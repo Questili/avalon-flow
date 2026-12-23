@@ -172,7 +172,7 @@ export const roleRecord = (full: string | null) => {
 };
 
 /** The Space whose folder this is, given up or not. */
-export const roleSpace = (full: string | null) =>
+const roleSpace = (full: string | null) =>
   full?.startsWith("space:") === true ? full.slice("space:".length).split("~")[0]! : undefined;
 
 export const rowsBy = (sql: SqlClient.SqlClient, where: Statement.Fragment) =>

@@ -1,3 +1,5 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   AVALON_DRAFT_OWNER,
@@ -91,11 +93,11 @@ function NewSpace({ target }: { readonly target: AvalonWorkTarget }) {
       ) : (
         <View className="gap-3">
           <ListSection
-            title={gt`What do you need to keep track of?`}
+            title={m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}
             footer={
               owner
-                ? gt`You get a draft to try first.`
-                : gt`Only an owner can publish Spaces, so this opens a chat to propose one.`
+                ? m(AVALON_ENGINE_PAGE_COPY.newSpaceDraft)
+                : m(AVALON_ENGINE_PAGE_COPY.onlyOwnersPublish)
             }
           >
             <AvalonWorkTextField
@@ -112,7 +114,7 @@ function NewSpace({ target }: { readonly target: AvalonWorkTarget }) {
             fullWidth
             tone={words.trim() === "" ? "secondary" : "primary"}
             icon="bubble.left"
-            label={gt`Ask Chief of staff`}
+            label={m(AVALON_ENGINE_PAGE_COPY.askChiefOfStaff)}
             loading={chief.busy}
             disabled={chief.busy || !online}
             onPress={() => chief.ask(avalonNewSpaceAsk(m, words))}
@@ -319,10 +321,10 @@ function UseStarter(props: {
           starter.status === "live"
             ? gt`Open ${{ name: starter.name }}`
             : starter.status === "draft"
-              ? gt`Open the draft`
+              ? m(AVALON_ENGINE_MANAGE_COPY.openTheDraft)
               : starter.status === "archived"
                 ? gt`Open the archived one`
-                : gt`Use this Space`
+                : m(AVALON_ENGINE_PAGE_COPY.takeSpace)
         }
         loading={busy}
         disabled={busy || (adds && (!online || !may))}

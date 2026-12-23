@@ -38,6 +38,7 @@ import {
   toolMarksView,
 } from "./marking.ts";
 import * as Operations from "../operations/Operations.ts";
+import { serviceIdOf } from "./readyServices.ts";
 
 export type ConnectionRow = {
   readonly connectionId: AvalonConnectionId;
@@ -248,7 +249,7 @@ export const resolveAmong = (live: ReadonlyArray<ConnectionRow>, name: string) =
     (row) =>
       row.label.toLowerCase() === wanted ||
       row.accountLabel?.toLowerCase() === wanted ||
-      row.preset === wanted,
+      serviceIdOf(row) === wanted,
   );
   if (matches.length === 1) return { _tag: "found" as const, row: matches[0]! };
   return { _tag: matches.length === 0 ? ("missing" as const) : ("ambiguous" as const), live };
@@ -451,7 +452,7 @@ export const proposalWaits = (sql: SqlClient.SqlClient, ask: string, now: number
       AND pa.widget_id = ${sql(ask)}.widget_id
       AND (pa.ending IS NOT NULL OR pa.expires_at <= ${now})))`;
 
-export const carriesEntry = (sql: SqlClient.SqlClient, ask: string) =>
+const carriesEntry = (sql: SqlClient.SqlClient, ask: string) =>
   sql`EXISTS (SELECT 1 FROM json_each(${sql(ask)}.payload_json, '$.attachments') f
     WHERE json_extract(f.value, '$.entryRecordId') = ${sql(ask)}.entry_record_id)`;
 
@@ -554,7 +555,7 @@ export const ownUntil = Effect.fn("AvalonConnectionRows.ownUntil")(function* (
 /** A mail address as Avalon keys it: one live connection per address in a company. */
 export const canonicalAddress = (address: string) => address.trim().toLowerCase();
 
-export const connectionNoteShown = (plan: ConnectionNotePlan) =>
+const connectionNoteShown = (plan: ConnectionNotePlan) =>
   plan.kind === "connection_note_apply"
     ? {
         label: "Apply",

@@ -1,3 +1,4 @@
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import {
   avalonBodyMarkdown,
   avalonChangedAfterReading,
@@ -1174,8 +1175,8 @@ export function AvalonPendingRow(props: {
               ask={
                 asking
                   ? {
-                      title: gt`Delete this message?`,
-                      detail: gt`It was never sent.`,
+                      title: m(AVALON_SCREEN_COPY.deleteThisMessage),
+                      detail: m(AVALON_SCREEN_COPY.itWasNeverSent),
                       action: gt`Delete`,
                       destructive: true,
                     }

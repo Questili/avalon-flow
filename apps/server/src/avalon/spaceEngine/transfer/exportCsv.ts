@@ -1,5 +1,5 @@
 import {
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   AvalonChatError,
   type AvalonEngineColumn,
   type AvalonEngineListBlock,
@@ -173,7 +173,7 @@ export const lookupFor = Effect.fnUntraced(function* (
     titles: yield* asker.store.titles(asker.org, asker.who, [...ids.records]),
     people: yield* asker.people([...ids.people]),
     files: yield* asker.store.files(asker.org, [...ids.files]),
-    home: asker.home ?? AVALON_DEFAULT_HOME_CURRENCY,
+    home: asker.home ?? AVALON_NO_CURRENCY,
   };
   return lookup;
 });

@@ -1,17 +1,7 @@
-import {
-  type AvalonOpenRead,
-  type AvalonOrgId,
-  type AvalonPulseFact,
-  type AvalonWaitingItem,
-} from "@t3tools/contracts";
+import { type AvalonOpenRead, type AvalonOrgId, type AvalonWaitingItem } from "@t3tools/contracts";
 
 import type { AvalonInboxState } from "./avalonInboxModel.ts";
 import type { AvalonInboxScreenState } from "./avalonScreenState.ts";
-
-/** What a deal or prospect stopping moving reads as: Tasks lists these for whoever has it. */
-export const AVALON_DEAL_SENSES: ReadonlySet<AvalonPulseFact["sense"]> = new Set<
-  AvalonPulseFact["sense"]
->(["deal_no_next_step", "deal_quiet", "deal_date_passed"]);
 
 const avalonOpenWaitingItems = (read: AvalonOpenRead): ReadonlyArray<AvalonWaitingItem> =>
   read.rows.flatMap((row) => (row.item._tag === "waiting" ? [row.item.waiting] : []));
@@ -23,7 +13,7 @@ const inboxCache = new WeakMap<AvalonInboxState, WeakMap<AvalonOpenRead, AvalonI
  * the chats it marks Needs you show the list's. Unchanged while there is no list (an older host),
  * or when the host's row cap cut some of the viewer's cards: the inbox holds every one.
  */
-export function avalonInboxWithOpen(
+function avalonInboxWithOpen(
   inbox: AvalonInboxState,
   orgId: AvalonOrgId | null,
   read: AvalonOpenRead | null | undefined,

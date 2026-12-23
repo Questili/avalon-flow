@@ -1,10 +1,11 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   formatAvalonWhen,
   type AvalonEngineTrigger,
   type AvalonEngineTriggerRun,
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -21,6 +22,7 @@ import { useAvalonEngineAutomations } from "./avalonEngineGovernHooks";
 export function EngineManageAutomations(props: EngineManagePartProps) {
   const { target, space, online } = props;
   const gt = useGT();
+  const m = useMessages();
   const { automations, refresh, may, busy, problem, clear, switchTo, remove, runs } =
     useAvalonEngineAutomations(target, space.space);
   const [removing, setRemoving] = useState<AvalonEngineTrigger | null>(null);
@@ -32,9 +34,7 @@ export function EngineManageAutomations(props: EngineManagePartProps) {
     <>
       <ManageNotice online={online} may={may} problem={problem} />
       {all.length === 0 ? (
-        <SpaceNote>
-          {gt`This Space does nothing by itself. Ask your agent to add something, like telling you when a record is late.`}
-        </SpaceNote>
+        <SpaceNote>{m(AVALON_ENGINE_MANAGE_COPY.noAutomations)}</SpaceNote>
       ) : (
         <ul className="flex flex-col gap-3">
           {all.map((one) => (
@@ -63,8 +63,8 @@ export function EngineManageAutomations(props: EngineManagePartProps) {
           removing === null
             ? null
             : {
-                title: gt`Remove this automation?`,
-                detail: gt`“${{ name: removing.name }}” stops for good. To stop it for now, switch it off instead.`,
+                title: m(AVALON_ENGINE_MANAGE_COPY.removeThisAutomation),
+                detail: m(AVALON_ENGINE_MANAGE_COPY.removeAutomationDetail(removing.name)),
                 action: gt`Remove`,
                 destructive: true,
               }
@@ -89,6 +89,7 @@ function Automation(props: {
 }) {
   const { one, blocked } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const router = useRouter();
   const on = one.state === "active";
@@ -96,7 +97,7 @@ function Automation(props: {
   const said = one.action.say;
   const ran =
     one.lastRanAt === null
-      ? gt`Hasn't run yet`
+      ? m(AVALON_ENGINE_MANAGE_COPY.hasntRunYet)
       : gt`Last ran ${{ when: formatAvalonWhen(one.lastRanAt, "dateTime", { zone: props.zone, locale }) }}`;
   return (
     <SpaceSurface

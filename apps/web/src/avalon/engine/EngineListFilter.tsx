@@ -5,7 +5,7 @@ import {
 import { avalonRangeRead, avalonRangeText } from "@t3tools/client-runtime/avalon/engine/viewLook";
 import {
   formatAvalonWhen,
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   avalonCurrency,
   avalonSpaceDayIn,
   type AvalonEngineColumn,
@@ -63,7 +63,7 @@ export function EngineListFilter(props: {
   const filters = query.filters ?? [];
   const [open, setOpen] = useState(false);
   const [selectedField, setSelectedField] = useState<string | null>(null);
-  const currency = host.currency ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const currency = host.currency ?? AVALON_NO_CURRENCY;
 
   const activeField =
     controls.filter.find((one) => one.name === selectedField) ?? controls.filter[0] ?? null;
@@ -303,7 +303,7 @@ export function EngineFilterChips(props: {
   const { block, query, host, onChange } = props;
   const filters = query.filters ?? [];
   if (filters.length === 0) return null;
-  const currency = host.currency ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const currency = host.currency ?? AVALON_NO_CURRENCY;
   const todayMs = avalonSpaceDayIn(host.zone)(host.now) * DAY_MS;
   const today = iso(todayMs);
   const tomorrow = iso(todayMs + DAY_MS);
@@ -864,7 +864,9 @@ function RangeFilterEditor(props: {
   return (
     <>
       <div className="text-xs font-medium text-muted-foreground">
-        {isMoney ? `${column.label} (${currency})` : column.label}
+        {isMoney && currency !== AVALON_NO_CURRENCY
+          ? `${column.label} (${currency})`
+          : column.label}
       </div>
       <form
         className="flex flex-col gap-2"

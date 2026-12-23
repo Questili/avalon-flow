@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   avalonPickedNames,
   avalonPickNeeds,
@@ -37,6 +38,7 @@ export function EngineAskPeople(props: {
 }) {
   const { target, spaces, online } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const resolve = useMessages();
   const [picks, setPicks] = useState<AvalonRolePicks>({});
@@ -60,11 +62,13 @@ export function EngineAskPeople(props: {
     props.onDone();
   };
   const title =
-    names.length === 1 ? gt`Who should have ${{ name: names[0]! }}?` : gt`Who should have these?`;
+    names.length === 1
+      ? m(AVALON_ENGINE_MANAGE_COPY.whoShouldHave(names[0]!))
+      : m(AVALON_ENGINE_MANAGE_COPY.whoShouldHaveThese);
   const note =
     names.length === 1
-      ? gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`
-      : gt`Only owners can open them now. Everyone means the whole team, and whoever joins later.`;
+      ? m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersYet)
+      : m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersYetSeveral);
   const roles = (
     <>
       <ManageNotice online={online} may={may} problem={problem} />
@@ -156,7 +160,7 @@ export function EngineAskPeople(props: {
   );
   const later = (
     <Button size="sm" variant="outline" disabled={busy} onClick={props.onDone}>
-      {gt`Only owners for now`}
+      {m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersForNow)}
     </Button>
   );
   return (

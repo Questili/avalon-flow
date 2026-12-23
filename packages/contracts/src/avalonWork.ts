@@ -184,9 +184,9 @@ export const AvalonPromiseFrom = Schema.Struct({
 export type AvalonPromiseFrom = typeof AvalonPromiseFrom.Type;
 
 /** A step's words: one checklist line under a task. */
-export const AVALON_WORK_STEP_MAX = 200;
+const AVALON_WORK_STEP_MAX = 200;
 /** How many steps a task holds. */
-export const AVALON_WORK_STEPS_MAX = 30;
+const AVALON_WORK_STEPS_MAX = 30;
 export const AvalonWorkStepTitle = AvalonTrimmedText.check(
   Schema.isMaxLength(AVALON_WORK_STEP_MAX),
 );
@@ -428,11 +428,6 @@ export const AVALON_TAKEN_DEFAULT_FIELD = `${STORED_ID.prefix}default`;
  * which stopped the task waiting on them: the question's id in `to`.
  */
 export const AVALON_DISMISSED_FIELD = `${STORED_ID.prefix}dismissed`;
-/**
- * The field a change carries when the person a task waited on said on Avalon's card that what it
- * waited on is done, which put it back to open: the card's id in `to`.
- */
-export const AVALON_WAITED_DONE_FIELD = `${STORED_ID.prefix}waited`;
 /** The field a deal's hand-over carries for each next step that went with it: the step's key in `to`. */
 export const AVALON_DEAL_STEP_FIELD = `${STORED_ID.prefix}step`;
 /**
@@ -906,7 +901,7 @@ export type AvalonWorkDiscussResult = typeof AvalonWorkDiscussResult.Type;
 // arithmetic on the client. Everything is computed on read from entries and their change logs.
 
 /** India's 15-character GST number. */
-export const AVALON_GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const AVALON_GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const AvalonGstin = Schema.String.check(Schema.isPattern(AVALON_GSTIN_PATTERN));
 /** GST state codes, as the first two digits of a GSTIN, and their states. */
 export const AVALON_GST_STATES: Readonly<Record<string, string>> = {
@@ -1317,7 +1312,7 @@ export const AvalonProjectPage = Schema.Struct({
   asOf: IsoDateTime,
 });
 export type AvalonProjectPage = typeof AvalonProjectPage.Type;
-export const AVALON_WORK_WS_METHODS = {
+const AVALON_WORK_WS_METHODS = {
   looked: "avalon.work.looked",
   discuss: "avalon.work.discuss",
 } as const;

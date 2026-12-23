@@ -7,6 +7,7 @@ import {
   avalonConnectionAddCheck,
   avalonConnectionDraft,
   avalonConnectionDraftTyped,
+  avalonServiceChoices,
   type AvalonConnectionDraft,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import {
@@ -43,6 +44,7 @@ import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonScrollView } from "../components/AvalonScrollView";
 import { useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
+import { AvalonServiceMark } from "./AvalonConnectionIcon";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import {
   decodeConnectionId,
@@ -249,7 +251,7 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
   const { environmentId, orgId } = props.target;
   const { view, result, reload } = useOwnView(props.target);
   const add = useAtomCommand(avalonClient.myConnectionAdd, { reportFailure: false });
-  const services = view?.keyServices ?? [];
+  const services = avalonServiceChoices(view?.keyServices ?? [], view?.moreServices);
   const [draft, setDraft] = useState<AvalonConnectionDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -318,6 +320,8 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
                   <ListChoiceRow
                     key={entry.service}
                     label={entry.label}
+                    leading={<AvalonServiceMark service={entry.service} label={entry.label} />}
+                    {...(entry.purpose === undefined ? {} : { description: entry.purpose })}
                     selected={entry.service === shown.service}
                     separated={index > 0}
                     disabled={busy}

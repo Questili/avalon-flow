@@ -25,6 +25,12 @@ export interface FakeTool {
   readonly description: string;
   /** The MCP hints the vendor sends with the tool, such as `readOnlyHint`. */
   readonly annotations?: Readonly<Record<string, boolean>>;
+  /** The JSON Schema of what it takes; one `amount` number when left out. */
+  readonly input?: Readonly<Record<string, unknown>>;
+  /** What a call gives back; "<name>: done" when left out. */
+  readonly answer?: string;
+  /** Every call fails with `answer`. */
+  readonly fails?: boolean;
   /** What the fake decision model answers for this tool; a question left out is "unsure". */
   readonly verdicts?: Partial<
     Record<
@@ -65,7 +71,10 @@ const serverFor = (path: string, tools: ReadonlyArray<FakeTool>) =>
               ...(tool.title === undefined ? {} : { title: tool.title }),
               description: tool.description,
               ...(tool.annotations === undefined ? {} : { annotations: tool.annotations }),
-              inputSchema: { type: "object", properties: { amount: { type: "number" } } },
+              inputSchema: tool.input ?? {
+                type: "object",
+                properties: { amount: { type: "number" } },
+              },
             }),
             annotations: Context.empty(),
             handle: (args) =>
@@ -76,7 +85,8 @@ const serverFor = (path: string, tools: ReadonlyArray<FakeTool>) =>
                   calls: [...(state.calls ?? []), { tool: tool.name, args }],
                 });
                 return new McpSchema.CallToolResult({
-                  content: [{ type: "text", text: `${tool.name}: done` }],
+                  content: [{ type: "text", text: tool.answer ?? `${tool.name}: done` }],
+                  ...(tool.fails === true ? { isError: true } : {}),
                 });
               }),
           });

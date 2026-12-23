@@ -10,6 +10,7 @@ import {
   AvalonOrgId,
   AvalonPersonId,
   ThreadId,
+  type AvalonAttachment,
   type AvalonPersonAccess,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -218,6 +219,7 @@ export const askTurn = Effect.fn("test.askTurn")(function* (
   id: string,
   chatId: AvalonChatId,
   who?: typeof rhea,
+  files: ReadonlyArray<AvalonAttachment> = [],
 ) {
   const chat = yield* AvalonChatService;
   const queue = yield* AvalonEventQueue;
@@ -235,7 +237,12 @@ export const askTurn = Effect.fn("test.askTurn")(function* (
       provenance: { _tag: "system" },
     });
   } else {
-    const message = yield* chat.send(who, { chatId, body: id, clientMessageId: id });
+    const message = yield* chat.send(who, {
+      chatId,
+      body: id,
+      clientMessageId: id,
+      ...(files.length > 0 ? { preStoredAttachments: files } : {}),
+    });
     yield* queue.enqueue(wakeEvent(message, agentId, undefined));
   }
   const [ready] = yield* queue.readyLeads(orgId);

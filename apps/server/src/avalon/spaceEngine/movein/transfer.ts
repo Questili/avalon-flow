@@ -17,7 +17,7 @@ import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import { runAvalonMigrations } from "../../persistence/AvalonMigrations.ts";
 import * as AvalonRecords from "./old/AvalonRecords.ts";
 import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
-import { leftovers, type LeftOut } from "../compare/left.ts";
+import { leftovers, type LeftOut, type Topic } from "../compare/left.ts";
 import { todaysFigures } from "../compare/figures.ts";
 import { EVERYONE } from "../store/held.ts";
 import { membersOf, openedBy, type RoleGiven } from "../compare/members.ts";
@@ -275,10 +275,17 @@ const count = (rows: ReadonlyArray<{ readonly kind: string }>) => {
   for (const { kind } of rows) out[kind] = (out[kind] ?? 0) + 1;
   return out;
 };
+/** Each of these invoices will owe another amount than today, so a yes is to these and no others. */
+const OWES_ANOTHER: ReadonlySet<Topic> = new Set<Topic>([
+  "paid_short",
+  "paid_over",
+  "credit_differs",
+]);
 /**
  * What the owner says yes to. The company goes on working between the rehearsal and the move, so one
  * more thing of a kind already agreed to changes nothing. Something new to do first, a new kind of
- * thing, or anybody reading or changing more or less than was said does.
+ * thing, another invoice that will owe a different amount, or anybody reading or changing more or
+ * less than was said does.
  */
 export const codeOf = (left: ReadonlyArray<LeftOut>) =>
   left.length === 0
@@ -289,7 +296,9 @@ export const codeOf = (left: ReadonlyArray<LeftOut>) =>
             left
               .map((one) => [
                 one.topic,
-                one.group === "first" || one.group === "sight" ? one.ids.toSorted() : [],
+                one.group === "first" || one.group === "sight" || OWES_ANOTHER.has(one.topic)
+                  ? one.ids.toSorted()
+                  : [],
               ])
               .toSorted((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
           ),

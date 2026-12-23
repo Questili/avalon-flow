@@ -10,7 +10,7 @@ import { msg, mSource } from "gt-i18n";
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createAvalonRpcCommand } from "../avalonAccess.ts";
 
-export const AVALON_PRINT_COPY = {
+const AVALON_PRINT_COPY = {
   print: msg("Print"),
   printNamed: (name: string) => msg`Print ${{ name }}`,
 } as const;

@@ -22,6 +22,7 @@ import {
 import { waitFact } from "../spaceEngine/waits/facts.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
+import { workingDays } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { asideRecords, type Hold } from "./holds.ts";
 import { noticeHolder } from "./holderNotice.ts";
@@ -34,7 +35,6 @@ import { markCounted, markTold, toldKeys, untold } from "./told.ts";
  * what waits on them, plus brief figures for owners. Quiet when there is nothing to say; once a day.
  */
 
-const WEEKDAYS = [1, 2, 3, 4, 5];
 const DEFAULT_AT = "08:00";
 /** After the start of their day, how long a page that couldn't go yet (quiet, away) may still go. */
 const WINDOW_MS = 6 * HOUR_MS;
@@ -66,14 +66,18 @@ export const morningJson = Schema.encodeSync(Schema.fromJsonString(StoredMorning
 
 /**
  * When a person's page comes: as they set it, else at their working hours' start on their working
- * days, else 08:00 on weekdays. A setting's `since` keeps a time already past that day for the next.
+ * days, else 08:00 on the company's. A setting's `since` keeps a time already past that day for the next.
  */
-export const morningOf = (hoursJson: string | null, morningJson: string | null = null) => {
+export const morningOf = (
+  hoursJson: string | null,
+  morningJson: string | null,
+  companyDays: ReadonlyArray<number>,
+) => {
   const set = morningJson === null ? undefined : Option.getOrUndefined(decodeMorning(morningJson));
   if (set !== undefined) return set;
   const hours = storedWorkHours(hoursJson);
   return hours === undefined || hours.days.length === 0
-    ? { at: DEFAULT_AT, days: WEEKDAYS, on: true }
+    ? { at: DEFAULT_AT, days: companyDays, on: true }
     : { at: hours.start, days: hours.days, on: true };
 };
 
@@ -132,9 +136,10 @@ export const pageMinuteSince = Effect.fn("AvalonPulse.pageMinuteSince")(function
   const people = yield* pageReaders(orgId);
   if (people.length === 0) return false;
   const zone = yield* ownerZone(orgId);
+  const days = yield* workingDays(orgId);
   return people.some((person) => {
     const due = morningStart(
-      morningOf(person.hours, person.morning),
+      morningOf(person.hours, person.morning, days),
       validZone(person.zone) ?? zone,
       to,
     );
@@ -153,10 +158,11 @@ export const pageComing = Effect.fn("AvalonPulse.pageComing")(function* (
   at: number,
 ) {
   const [person] = yield* pageReaders(orgId, personId);
+  const days = yield* workingDays(orgId);
   const due =
     person === undefined
       ? undefined
-      : morningStart(morningOf(person.hours, person.morning), zone, at);
+      : morningStart(morningOf(person.hours, person.morning, days), zone, at);
   if (due === undefined || at - due.start >= PAGE_GRACE_MS) return false;
   const sql = yield* SqlClient.SqlClient;
   const sent = yield* sql`SELECT 1 FROM avalon_pulse_told WHERE org_id = ${orgId}
@@ -165,9 +171,10 @@ export const pageComing = Effect.fn("AvalonPulse.pageComing")(function* (
 });
 
 /** One morning page's body: only sections with something to say. */
-export const morningBody = (sections: {
+const morningBody = (sections: {
   readonly needsYou: ReadonlyArray<string>;
   readonly figureGroups?: ReadonlyArray<SpaceBriefFigureGroup>;
+  readonly amounts?: ReadonlyArray<string>;
   readonly comingUp: ReadonlyArray<string>;
 }) => formatMorningSections(sections);
 
@@ -186,9 +193,10 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
   const sent: Array<{ readonly personId: string; readonly day: string }> = [];
   if (ctx.chief === undefined) return sent;
   const people = yield* pageReaders(orgId);
+  const days = yield* workingDays(orgId);
   for (const person of people) {
     const zone = validZone(person.zone) ?? ctx.zone;
-    const morning = morningOf(person.hours, person.morning);
+    const morning = morningOf(person.hours, person.morning, days);
     const day = morningDue(morning, zone, at);
     if (day === undefined) continue;
     const [done] = yield* sql`SELECT 1 FROM avalon_pulse_told WHERE org_id = ${orgId}
@@ -249,6 +257,7 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
     const news =
       untoldNeeds.length > 0 ||
       brief.figureGroups.length > 0 ||
+      brief.amounts.length > 0 ||
       activeComing.some(({ item }) => item.by?.slice(0, 10) === tomorrow);
     if (!news) {
       yield* sql`INSERT INTO avalon_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
@@ -264,6 +273,7 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
       body: morningBody({
         needsYou: untoldNeeds.map((one) => one.line),
         figureGroups: brief.figureGroups,
+        amounts: brief.amounts,
         comingUp: activeComing.map((one) => one.line),
       }),
       key: shortHash(`${orgId}\0${personId}\0morning\0${day}`, 32),

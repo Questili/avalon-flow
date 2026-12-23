@@ -179,9 +179,9 @@
     ],
     "regionExempt": [
       "apps/server/src/avalon/work/countryCurrency.ts",
-      "apps/server/src/avalon/work/region.ts",
       "apps/server/src/avalon/work/statements/statementRegion.ts",
-      "packages/contracts/src/avalonCurrency.ts"
+      "packages/contracts/src/avalonCurrency.ts",
+      "packages/contracts/src/avalonRegion.ts"
     ],
     "regionTerms": [
       "EUR",
@@ -514,6 +514,7 @@
     "apps/server/testkit/ProviderReplayHarness.ts",
     "apps/server/testkit/fixtures/claude_background_subagent_lifecycle/output.ts",
     "apps/server/testkit/fixtures/claude_background_task_interrupt/output.ts",
+    "apps/server/vite.config.ts",
     "apps/web/package.json",
     "apps/web/src/AppRoot.tsx",
     "apps/web/src/appInit.tsx",

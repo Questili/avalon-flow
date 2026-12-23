@@ -76,14 +76,6 @@ export function avalonReachableMainAgent(
   return chief === null ? null : (agents.find((agent) => agent.agentId === chief.agentId) ?? null);
 }
 
-/**
- * An entry as an Ask names it to an agent: an issued invoice's or quote's number, as the person
- * sees it, then the key the agent's tools take, "INV/26-27/004 (INV-1)"; else the key alone.
- */
-export function avalonAskName(key: string, number: unknown) {
-  return typeof number === "string" && number.trim() !== "" ? `${number.trim()} (${key})` : key;
-}
-
 /** Infers the record sheet kind from a key's prefix when the caller didn't supply one. */
 function avalonAskRecordKind(key: string): AvalonAskRecordKind {
   const prefix = key.trim().toUpperCase().split("-", 1)[0] ?? "";

@@ -1,7 +1,7 @@
 /**
  * What a country decides for a statement from it: the ways an expense is paid, how a numeric date
  * is ordered, which currency an unlabelled statement is in, the banks it may name and the payment
- * rails its narrations start with. What it decides for a company in it is `work/region.ts`.
+ * rails its narrations start with. What it decides for a company in it is contracts' `avalonRegion.ts`.
  */
 
 export type DateOrder = "dmy" | "mdy";

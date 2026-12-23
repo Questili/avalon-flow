@@ -1,5 +1,5 @@
 import {
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   AVALON_ENGINE_TRANSFER_MAX_ROWS,
   AvalonChatError,
   type AvalonEngineTransferApplyInput,
@@ -76,7 +76,7 @@ const TURN = 200;
 /** 1.234 is one and a bit in one file and over a thousand in another. */
 const TWO_WAYS = /^[^\d.,]*\d{1,3}\.\d{3}[^\d.,]*$/;
 
-const NO_CURRENCY = { say: "Use a three-letter currency code, such as INR or USD." };
+const NO_CURRENCY = { say: "Use a three-letter currency code, such as USD or EUR." };
 /** Names listed of what a link would add. */
 const NAMED = 20;
 
@@ -224,7 +224,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
 
   const { csv, fileName, upload } = yield* readSource(asker, input.source);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
-  const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const home = asker.home ?? AVALON_NO_CURRENCY;
   const { country, team, people, fitsIn } = yield* cellFits(asker, c, home);
   const peopleNames = new Map(team.map((one) => [one.id, one.name]));
   const names = new Map<string, ReadonlyArray<Named>>();

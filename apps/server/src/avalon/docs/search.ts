@@ -72,7 +72,7 @@ export const docSearchIndexed = Effect.fn("AvalonDocSearch.indexed")(function* (
 export const indexDoc = (orgId: string, recordId: string) => indexDocs(orgId, [recordId]);
 
 /** Refreshes the FTS5 index for a set of docs in the caller's write transaction. */
-export const indexDocs = Effect.fn("AvalonDocSearch.indexDocs")(function* (
+const indexDocs = Effect.fn("AvalonDocSearch.indexDocs")(function* (
   orgId: string,
   recordIds: ReadonlyArray<string>,
 ) {

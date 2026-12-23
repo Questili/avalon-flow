@@ -234,7 +234,11 @@ describe("a teammate's morning page", () => {
       assert.lengthOf(yield* bodies, 1);
       yield* tickAt(monday + 2 * DAY + 30 * MINUTE);
       assert.lengthOf(yield* bodies, 2);
-      assert.deepStrictEqual(morningOf(null), { at: "08:00", days: [1, 2, 3, 4, 5], on: true });
+      assert.deepStrictEqual(morningOf(null, null, [1, 2, 3, 4, 5]), {
+        at: "08:00",
+        days: [1, 2, 3, 4, 5],
+        on: true,
+      });
       // Six hours past her start it no longer comes that day.
       assert.isUndefined(morningDue({ at: "08:00", days: [1] }, "UTC", MONDAY + 6 * HOUR));
       assert.strictEqual(morningDue({ at: "08:00", days: [1] }, "UTC", MONDAY), "2026-11-02");

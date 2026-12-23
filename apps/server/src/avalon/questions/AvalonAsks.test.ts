@@ -11,12 +11,15 @@ import {
 import { askQuestion, askRequest, inAskTurn } from "./askTool.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import {
+  markChatAttachments,
   markOutside,
   outsideSource,
   outsideStamp,
   stampEvent,
+  stampReads,
   storedStamp,
 } from "../lead/OutsideContent.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -39,6 +42,7 @@ import {
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -46,6 +50,9 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerConfig from "../../config.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import * as AttachmentStore from "../chat/AvalonAttachmentStore.ts";
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { turnAsker, turnAudience } from "../lead/Audience.ts";
 import { canChatAudienceReadWidget, canPersonReadChoiceWidget } from "../chat/privateCards.ts";
@@ -54,6 +61,7 @@ import { cardText } from "../tasksKey/cardText.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
 import { keySentClientId } from "../chat/keySent.ts";
 import { DAY_MS } from "../durations.ts";
+import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { closeAboutDone } from "../open/followDone.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import type { DuplicateBillPlan } from "../widgets/cardPlans.ts";
@@ -86,6 +94,10 @@ import {
   zoya,
 } from "./AvalonAsks.testkit.ts";
 import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { prepareActCard } from "../spaceEngine/build/actCard.ts";
+import { cardRef, openCardLines } from "../spaceEngine/build/ownCards.ts";
+import { sealPlans } from "../widgets/cardPlans.ts";
+import { tappedBuilds } from "../work/ownRequest.ts";
 
 const decode = Schema.decodeUnknownSync(AvalonChoiceCardState);
 const tap = (widget: AvalonWidget, revision = widget.revision) => ({
@@ -248,7 +260,7 @@ it.effect(
       yield* markPrivate(lead, rhea.personId);
       assert.strictEqual(
         (yield* call({ ...args, question: "Another question?" }).pipe(Effect.flip)).message,
-        "This turn read outside text, so it can only ask Rhea here.",
+        "This turn read outside text, so it can only ask Rhea here. Tell them in one line to send you the request again on its own; don't call it refused.",
       );
       const here = yield* call(sameQuestion);
       assert.lengthOf(here.buttons, 5);
@@ -387,13 +399,14 @@ it.effect(
       );
       assert.lengthOf(rules, 12);
       assert.deepStrictEqual(
-        yield* sql`SELECT a.ask_id AS "askId", m.posting_wakeup_id AS "postedBy"
+        yield* sql`SELECT a.ask_id AS "askId", m.posting_wakeup_id AS "postedBy",
+            m.source_wakeup_id AS "drawnBelow"
           FROM avalon_asks a JOIN avalon_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
           JOIN avalon_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
           WHERE a.org_id = ${orgId} AND a.ask_id IN (${send.askId}, ${avalon.askId}) ORDER BY a.serial`,
         [
-          { askId: send.askId, postedBy: lead.wakeupId },
-          { askId: avalon.askId, postedBy: null },
+          { askId: send.askId, postedBy: lead.wakeupId, drawnBelow: lead.wakeupId },
+          { askId: avalon.askId, postedBy: null, drawnBelow: null },
         ],
       );
       assert.deepStrictEqual(
@@ -828,6 +841,99 @@ it.effect(
       );
       assert.isEmpty(yield* queue.readyLeads(orgId));
     }).pipe(Effect.provide(layer)),
+);
+
+const filesLayer = layer.pipe(
+  Layer.provideMerge(
+    AttachmentStore.layer.pipe(
+      Layer.provideMerge(DocumentText.layer),
+      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-ask-files-" })),
+      Layer.provideMerge(NodeServices.layer),
+    ),
+  ),
+);
+it.effect("asks an owner with the files its asker sent, and with nobody else's words", () =>
+  Effect.gen(function* () {
+    const { chat, sql, direct, queue } = yield* seed();
+    const store = yield* AttachmentStore.AvalonAttachmentStore;
+    const hers = yield* chat.createDirect(zoya, { orgId, agentId });
+    // A phone calls every photo the same.
+    const photo = (fill: number) =>
+      store.storeUpload({
+        bytes: new Uint8Array([137, 80, 78, 71, fill]),
+        name: "image.png",
+        mimeType: "image/png",
+      });
+    const photos = [yield* photo(1), yield* photo(2), yield* photo(3)];
+    const lead = yield* askTurn("Paid these myself, please add", hers.chatId, zoya, photos);
+    yield* markChatAttachments(lead, photos);
+    const stamp = yield* outsideStamp(lead);
+    assert.deepStrictEqual(stampReads(stamp!), [{ k: "attachment", own: "zoya" }]);
+    const call = (turn: typeof lead, input: Parameters<typeof askQuestion>[2]) =>
+      inAskTurn(turn, "avalon_ask", input, (one, chatId) => askQuestion(one, chatId, input));
+    const input = {
+      to: "Rhea",
+      question: "Repay Zoya for fuel 40, tape 5 and food 12?",
+      answers: [{ label: "Yes" }, { label: "No" }],
+      files: ["Image.png"],
+    };
+    const opened = yield* call(lead, input);
+    assert.include(opened.note, "with their 3 files");
+    const card = yield* chat.readAsk([rhea], opened.askId);
+    assert.strictEqual(card.chatId, direct.chatId);
+    const [shown] = yield* sql<{ files: string }>`SELECT attachments_json AS files
+      FROM avalon_messages WHERE message_id = ${card.widget.messageId}`;
+    const copies = (JSON.parse(shown!.files) as ReadonlyArray<{ id: string }>).map(({ id }) => id);
+    assert.lengthOf(yield* store.stored(copies), 3);
+    assert.isEmpty(copies.filter((id) => photos.some((one) => one.id === id)));
+    assert.strictEqual((yield* call(lead, input)).askId, opened.askId);
+    // Whatever answers it still knows the words came from files, and none of them the owner's.
+    yield* chat.act(rhea, tap(card.widget));
+    const [event] = yield* sql<{ id: string }>`SELECT event_id AS id FROM avalon_events
+      WHERE dedupe_key = ${`ask:${opened.askId}:answered`}`;
+    assert.strictEqual(yield* storedStamp(orgId, event!.id), stamp);
+
+    // Named a turn later, they are as much from outside as when they were sent.
+    yield* sql`DELETE FROM avalon_events WHERE event_id = ${event!.id}`;
+    yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
+    const later = yield* askTurn("Yes, ask Rhea", hers.chatId, zoya);
+    assert.isUndefined(yield* outsideStamp(later));
+    yield* call(later, { ...input, question: "And next week's?" });
+    assert.strictEqual(yield* outsideStamp(later), stamp);
+    const noSuch = yield* call(later, {
+      ...input,
+      question: "This?",
+      files: ["contract.pdf"],
+    }).pipe(Effect.flip);
+    assert.include(noSuch.message, "They sent no file “contract.pdf”");
+    // One mail read as well, and it asks nobody but her.
+    const asked = sql`SELECT 1 FROM avalon_asks`;
+    const before = (yield* asked).length;
+    yield* markOutside(later, "mail:test", [{ k: "mail", id: "mail:test" }]);
+    const refused = yield* call(later, { ...input, question: "With the mail?" }).pipe(Effect.flip);
+    assert.include(refused.message, "can only ask Zoya here");
+
+    // Forwarded by her, or sent by someone else, a file is not her own.
+    for (const change of [
+      sql`UPDATE avalon_messages SET origin_json = '{}' WHERE body = 'Forwarded'`,
+      sql`UPDATE avalon_messages SET origin_json = NULL, author_person_id = 'arjun'
+        WHERE body = 'Forwarded'`,
+    ]) {
+      yield* sql`DELETE FROM avalon_wakeup_outside_reads`;
+      const file = yield* photo(4);
+      yield* chat.send(zoya, {
+        chatId: hers.chatId,
+        body: "Forwarded",
+        clientMessageId: file.id,
+        preStoredAttachments: [file],
+      });
+      yield* change;
+      yield* markChatAttachments(later, [file]);
+      const not = yield* call(later, { to: "Rhea", question: "This one?" }).pipe(Effect.flip);
+      assert.include(not.message, "can only ask Zoya here");
+    }
+    assert.lengthOf(yield* asked, before);
+  }).pipe(Effect.provide(filesLayer)),
 );
 
 it.effect("refuses an agent turn after it reads outside text, even on a retry", () =>
@@ -4655,4 +4761,174 @@ it.effect(
         2,
       );
     }).pipe(Effect.provide(layer)),
+);
+
+/** The turn the last answer wakes, in the chat that hears it in full. */
+const wokenTurn = Effect.fn("test.wokenTurn")(function* (id: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const queue = yield* AvalonEventQueue;
+  yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+  const [ready] = yield* queue.readyLeads(orgId);
+  yield* TestClock.setTime(ready!.readyAt);
+  const wakeup = AvalonWakeupId.make(id);
+  yield* Effect.scoped(queue.claim({ orgId, agentId, wakeupId: wakeup, model: "test" }));
+  return { orgId, agentId, wakeupId: wakeup };
+});
+
+it.effect("an owner's yes to a change to a Space is their ask for exactly that, once", () =>
+  Effect.gen(function* () {
+    const { asks, chat, sql, direct } = yield* seed();
+    yield* addTask(orgId, rhea.personId, { title: "Book the truck" });
+    const own = yield* chat.createDirect(zoya, { orgId, agentId });
+    const about = ["build:tasks.kinds.tasks.fields.photo"];
+    const answers = [
+      { label: "Yes, add it", kind: "yes" as const },
+      { label: "No", kind: "no" as const },
+    ];
+    const lead = yield* askTurn("Can tasks have a photo?", own.chatId, zoya);
+    const call = (input: Parameters<typeof askQuestion>[2]) =>
+      inAskTurn(lead, "avalon_ask", input, (turn, here) => askQuestion(turn, here, input));
+    const question = "Zoya wants a photo on tasks. Add it?";
+    // Only an owner can be asked, with a yes and a no, for a part that isn't there.
+    for (const input of [
+      { question, about, answers },
+      { to: "Rhea", question, about },
+      { to: "Rhea", question, about: ["build:tasks.roles.team"], answers },
+      { to: "Rhea", question, about: ["build:tasks.kinds.tasks"], answers },
+    ])
+      assert.propertyVal(yield* Effect.flip(call(input)), "reason", "invalid_state");
+
+    const asked = yield* call({ to: "Rhea", question, about, answers });
+    const { widget, chatId } = yield* asks.read(asked.askId as AvalonAskId, [rhea]);
+    assert.strictEqual(chatId, direct.chatId);
+    assert.include(JSON.stringify(widget.state), "Finance drafts only this");
+    // The turn that asked has no such yes, before the tap or after it.
+    assert.isUndefined(yield* tappedBuilds(lead));
+    yield* chat.act(rhea, tap(widget));
+    assert.isUndefined(yield* tappedBuilds(lead));
+
+    const woken = yield* wokenTurn("rhea-said-yes");
+    assert.deepStrictEqual(yield* tappedBuilds(woken), {
+      personId: rhea.personId,
+      builds: [{ space: "tasks", places: ["kinds.tasks.fields.photo"] }],
+    });
+    const told = yield* askTurnText({
+      orgId,
+      agentId,
+      askId: asked.askId as AvalonAskId,
+      chatId: direct.chatId,
+      ending: "answered",
+    });
+    assert.include(told, "this alone: tasks: kinds.tasks.fields.photo");
+    // It ends with their access, and anything else in the turn ends it too.
+    yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${rhea.personId}`;
+    assert.isUndefined(yield* tappedBuilds(woken));
+    yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${rhea.personId}`;
+    assert.isDefined(yield* tappedBuilds(woken));
+    yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES ('other', ${orgId}, ${agentId}, 'routine', 'P2',
+        ${JSON.stringify({ chatId: direct.chatId })}, 0, 0, 'claimed', ${woken.wakeupId})`;
+    assert.isUndefined(yield* tappedBuilds(woken));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an owner's no to a change to a Space lets the agent draft nothing", () =>
+  Effect.gen(function* () {
+    const { asks, chat, direct } = yield* seed();
+    yield* addTask(orgId, rhea.personId, { title: "Book the truck" });
+    const lead = yield* askTurn("Ask me about photos later.", direct.chatId, rhea);
+    const input = {
+      question: "Add a photo to tasks?",
+      about: ["build:tasks.kinds.tasks.fields.photo"],
+      answers: [
+        { label: "Yes", kind: "yes" as const },
+        { label: "No", kind: "no" as const },
+      ],
+    };
+    const asked = yield* inAskTurn(lead, "avalon_ask", input, (turn, here) =>
+      askQuestion(turn, here, input),
+    );
+    const { widget } = yield* asks.read(asked.askId as AvalonAskId, [rhea]);
+    yield* chat.act(rhea, { ...tap(widget), value: "option-2" });
+    assert.isUndefined(yield* tappedBuilds(yield* wokenTurn("rhea-said-no")));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent takes back its own Space card before anyone taps it, and no other", () =>
+  Effect.gen(function* () {
+    const { chat, sql, direct } = yield* seed();
+    const task = yield* addTask(orgId, rhea.personId, { title: "Book the truck" });
+    const lead = yield* askTurn("Is the truck booked?", direct.chatId, rhea);
+    const post = Effect.fnUntraced(function* (key: string) {
+      const { plan, question, detail, button, line } = yield* prepareActCard({
+        orgId,
+        askerId: rhea.personId,
+        owner: true,
+        draw: { ...drawnFor(rhea), wakeupId: lead.wakeupId },
+        commands: [{ do: "move", id: task, by: "finish" }],
+      });
+      const widget = yield* chat.ask(
+        { ...lead, hostPosted: true },
+        {
+          chatId: direct.chatId,
+          clientMessageId: key,
+          question,
+          detail,
+          options: [
+            { label: button, kind: "yes" },
+            { label: "Not now", kind: "no" },
+          ],
+          actions: [{ label: button, line }, undefined],
+        },
+      );
+      yield* sealPlans({
+        orgId,
+        chatId: direct.chatId,
+        widgetId: widget.widgetId,
+        now: started,
+        plans: [{ optionId: "option-1", plan }],
+      });
+      return { widget, question };
+    });
+    const lines = openCardLines({ orgId, agentId, chatId: direct.chatId });
+    const close = (selector: string, answer?: string) => {
+      const input = { close: selector, ...(answer === undefined ? {} : { answer }) };
+      return inAskTurn(lead, "avalon_ask", input, (turn, here) => askQuestion(turn, here, input));
+    };
+    const wrong = yield* post("wrong");
+    assert.deepStrictEqual(yield* lines, [
+      `${cardRef(wrong.widget.widgetId)}: your card "${wrong.question}" waits for a tap.`,
+    ]);
+    // Its words name it while it is the only one that says them; two need the id.
+    const again = yield* post("again");
+    assert.include((yield* Effect.flip(close(wrong.question))).message, "More than one card");
+    assert.include(
+      (yield* Effect.flip(close(cardRef(wrong.widget.widgetId), "Yes"))).message,
+      "tap",
+    );
+    const closed = yield* close(cardRef(wrong.widget.widgetId));
+    assert.include(closed.note, "Took back");
+    assert.propertyVal(
+      yield* Effect.flip(chat.act(rhea, { ...tap(wrong.widget), revision: 2 })),
+      "reason",
+      "widget_changed",
+    );
+    assert.notStrictEqual(yield* taskStage(task), "done");
+    assert.include(
+      (yield* Effect.flip(close(cardRef(wrong.widget.widgetId)))).message,
+      "already tapped or closed",
+    );
+    // One that was tapped stays as it was answered.
+    yield* chat.act(rhea, tap(again.widget));
+    assert.strictEqual(yield* taskStage(task), "done");
+    assert.include((yield* Effect.flip(close(again.question))).message, "already tapped");
+    assert.deepStrictEqual(yield* lines, []);
+    // Another agent's card isn't this one's to take back.
+    yield* sql`UPDATE avalon_widgets SET closed_at = NULL WHERE widget_id = ${again.widget.widgetId}`;
+    assert.deepStrictEqual(
+      yield* openCardLines({ orgId, agentId: AvalonAgentId.make("other"), chatId: direct.chatId }),
+      [],
+    );
+  }).pipe(Effect.provide(layer)),
 );

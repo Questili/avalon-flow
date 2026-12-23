@@ -18,7 +18,7 @@ import { avalonEngineMoment } from "./cells.ts";
 import type { AvalonLookContext } from "./lookTypes.ts";
 
 /** Entries shown before folding into "Earlier changes". */
-export const AVALON_ENGINE_HISTORY_SHOWN = 3;
+const AVALON_ENGINE_HISTORY_SHOWN = 3;
 
 export type AvalonEngineUndoOutcome =
   | AvalonEngineUndoResult
@@ -129,7 +129,7 @@ type PageRead =
   | { readonly ok: false; readonly problem: string; readonly retry?: boolean };
 
 /** What was read so far with the page before it, as one page that ends where that one does. */
-export function avalonEngineHistoryMore(
+function avalonEngineHistoryMore(
   held: AvalonEngineHistoryPage,
   earlier: AvalonEngineHistoryPage,
 ): AvalonEngineHistoryPage {

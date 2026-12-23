@@ -87,6 +87,8 @@ describe("avalonTeamView", () => {
       people: [...list.people, person(AvalonPersonId.make("ines"), "Ines")],
       profiles: [
         { personId: mira, roleTags: ["design"], awayUntil: "2026-11-30" },
+        // A leave still ahead is not away yet.
+        { personId: "ines", roleTags: [], awayUntil: "2026-11-30", awayFrom: "2026-11-28" },
         { personId: owner, roleTags: [] },
       ] as never,
     };

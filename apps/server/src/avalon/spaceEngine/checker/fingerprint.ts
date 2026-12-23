@@ -14,10 +14,35 @@ const sourcesIn = (dir: string, at = ""): Array<string> =>
     return isSource && !NOT_ENGINE_FILES.has(path) ? [path] : [];
   });
 
-/** Changes when any file that decides, reads, stores or checks a Space changes. */
-export const engineFingerprint = (engineDir: string): string => {
+/** What a search is run from, and what says that two of them ask the same. */
+const SEARCH = [
+  "checker/search.ts",
+  "checker/behaviour.ts",
+  "checker/touched.ts",
+  "checker/read.ts",
+];
+const IMPORTS = /^(?:import|export)\s+(?!type\b)[^;]*?from\s+"(\.[^"]+)"/gm;
+/** Those files and every one of ours they run, wherever it is. */
+const searchedWith = (dir: string): ReadonlyArray<string> => {
+  const found = new Set(SEARCH);
+  // A set grows while it is read.
+  for (const path of found) {
+    const text = NodeFS.readFileSync(NodePath.join(dir, path), "utf8");
+    for (const [, from] of text.matchAll(IMPORTS))
+      found.add(NodePath.posix.join(NodePath.posix.dirname(path), from!));
+  }
+  return [...found];
+};
+
+/**
+ * Two parts. The first changes when any file that decides, reads, stores or checks a Space does, the
+ * second only when the answer of a search could: the passes that ship hold for that one.
+ */
+export const engineFingerprint = (engineDir: string): string =>
+  `${hashOf(engineDir, sourcesIn(engineDir))}-${hashOf(engineDir, searchedWith(engineDir))}`;
+const hashOf = (engineDir: string, paths: ReadonlyArray<string>): string => {
   const hash = NodeCrypto.createHash("sha256");
-  for (const path of sourcesIn(engineDir).toSorted()) {
+  for (const path of paths.toSorted()) {
     hash.update(`${path}\0`);
     hash.update(NodeFS.readFileSync(NodePath.join(engineDir, path)));
     hash.update("\0");

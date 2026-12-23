@@ -13,7 +13,7 @@ import { characterForTurn, characters, colleagueLine } from "./characters.ts";
 import { instructionsForTurn, instructionsOf } from "./agentInstructions.ts";
 import { aloneWith } from "../connections/turnMailbox.ts";
 import { validZone } from "../triggers/quietHold.ts";
-import { stillAway, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
+import { awayAt, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { describeHours, loads } from "./peopleRead.ts";
@@ -154,9 +154,10 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
     workHours: string | null;
     talk: string;
     away: string | null;
+    awayFrom: string | null;
   }>`SELECT person_id AS id, display_name AS name, access, role_tags_json AS "roleTags",
       time_zone AS "timeZone", work_hours_json AS "workHours", talk_style AS talk,
-      away_until AS away
+      away_until AS away, away_from AS "awayFrom"
     FROM avalon_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
       AND EXISTS (SELECT 1 FROM avalon_session_bindings b WHERE b.org_id = p.org_id
         AND b.person_id = p.person_id AND b.revoked_at IS NULL)
@@ -176,7 +177,7 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
   for (const label of displayNames) nameTotals.set(label, (nameTotals.get(label) ?? 0) + 1);
   const nameSeen = new Map<string, number>();
   const team = people.map((person, index) => {
-    const away = stillAway(person.away, validZone(person.timeZone) ?? company, now);
+    const away = awayAt(person, validZone(person.timeZone) ?? company, now);
     const tags = decodeTags(person.roleTags);
     const hours = storedWorkHours(person.workHours);
     const held = load?.(person.id);

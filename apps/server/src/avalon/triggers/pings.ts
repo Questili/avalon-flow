@@ -108,9 +108,6 @@ const aboutChase = (itemId: string) => `avalon-chase:${itemId}`;
  * parses as no markup and reads to an agent as quoted words, never as Avalon's own.
  */
 const quotedStep = (step: string) => `“${avalonCodeSpan(plainStep(step))}”`;
-export function quoted(value: string) {
-  return `> ${avalonCodeSpan(value)}`;
-}
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

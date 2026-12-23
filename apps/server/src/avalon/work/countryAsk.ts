@@ -1,5 +1,5 @@
 import {
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   AvalonAgentId,
   AvalonAnswerCountryCardInput,
   AvalonChatError,
@@ -11,7 +11,6 @@ import {
   ThreadId,
   STORED_ID,
 } from "@t3tools/contracts";
-import { avalonCompanySaid } from "@t3tools/shared/avalonProduct";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -56,15 +55,15 @@ const clientMessageId = (round: 1 | 2, personId: string) =>
 
 /** A new company starts with a currency nobody chose, which says nothing about where it is. */
 const isOnlyDefault = (profile: { readonly pending: boolean; readonly homeCurrency: string }) =>
-  profile.pending && profile.homeCurrency === AVALON_DEFAULT_HOME_CURRENCY;
+  profile.pending && profile.homeCurrency === AVALON_NO_CURRENCY;
 /** The countries the company's records allow: a GSTIN or PAN is India's; else its currency's. */
 const recordsFit = (
   profile: Pick<
     Effect.Success<ReturnType<typeof countryAskProfile>>,
-    "taxNumber" | "homeCurrency" | "pending"
+    "indian" | "homeCurrency" | "pending"
   >,
 ) => {
-  if (profile.taxNumber) return ["IN"];
+  if (profile.indian) return ["IN"];
   if (isOnlyDefault(profile)) return undefined;
   const fit = Object.keys(COUNTRY_CURRENCIES).filter(
     (code) => COUNTRY_CURRENCIES[code] === profile.homeCurrency,
@@ -153,9 +152,7 @@ const postCard = Effect.fn("AvalonCountryAsk.postCard")(function* (
   profile: Effect.Success<ReturnType<typeof countryAskProfile>>,
   round: 1 | 2,
 ) {
-  const name = yield* companyName(agent.orgId);
-  if (name === undefined) return false;
-  const company = avalonCompanySaid(name);
+  const company = (yield* companyName(agent.orgId)) ?? "your company";
   const fits = recordsFit(profile);
   const state = {
     company,

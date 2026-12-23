@@ -232,10 +232,18 @@ const isSteerRun = (wakeupId: AvalonWakeupId, run: { readonly userMessageId: str
   AvalonIdentity.isSteerMessage(wakeupId, run.userMessageId);
 /** The wake-up a run Avalon's server queued belongs to: its own, a steer, a rescue or a nudge. */
 const AVALON_RUN_MESSAGE = /^kin-(?:wakeup|steer|rescue|nudge)-msg:([^:]+)/;
-type ActiveWakeups = Map<AvalonWakeupId, AvalonAgentId>;
+type ActiveWakeups = Map<
+  AvalonWakeupId,
+  { readonly agentId: AvalonAgentId; readonly claimed: boolean }
+>;
 
-const belowWakeupLimit = (active: ActiveWakeups, agentId: AvalonAgentId, maxActive: number) =>
-  [...active.values()].filter((agent) => agent === agentId).length < maxActive;
+/** One fiber at a time waits to claim for an agent; the claim decides whether its turn may start. */
+const belowWakeupLimit = (active: ActiveWakeups, agentId: AvalonAgentId, maxActive: number) => {
+  const own = [...active.values()].filter((wakeup) => wakeup.agentId === agentId);
+  return maxActive <= 1
+    ? own.length === 0
+    : own.length <= maxActive && own.every((wakeup) => wakeup.claimed);
+};
 
 /** A busy lead never shortens the org loop's wait; a wake-up finish wakes the loop instead. */
 const orgLoopWaitMs = (
@@ -1723,7 +1731,19 @@ const make = Effect.gen(function* () {
               ),
             ),
           );
-          if (!progressed) yield* Effect.raceFirst(changed, turnChanged);
+          if (progressed) continue;
+          const gaveWay = yield* AvalonEventQueue.giveWay({ orgId, wakeupId }).pipe(
+            provideSql,
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Avalon background turn couldn't step aside", {
+                orgId,
+                wakeupId,
+                cause,
+              }).pipe(Effect.as(false)),
+            ),
+          );
+          if (gaveWay) yield* abort(orgId, wakeupId);
+          yield* Effect.raceFirst(changed, turnChanged);
         }
       });
       const startSteeringTurn = Effect.fn("WakeupRunner.startSteeringTurn")(function* () {
@@ -2317,14 +2337,20 @@ const make = Effect.gen(function* () {
       yield* Effect.scoped(
         Effect.gen(function* () {
           let events = yield* Effect.acquireRelease(
-            queue.claim({ orgId, agentId, wakeupId, model: record.model.model }, beside).pipe(
-              // Storage full before a turn could start: nothing was claimed; clean, once.
-              Effect.tapCause((cause) =>
-                Option.isSome(care) && troubleCause(cause) === "space"
-                  ? care.value.storageFailed(orgId)
-                  : Effect.void,
+            queue
+              .claim(
+                { orgId, agentId, wakeupId, model: record.model.model },
+                beside,
+                Option.isSome(bridge) ? bridge.value.waiting(orgId, agentId) : Effect.void,
+              )
+              .pipe(
+                // Storage full before a turn could start: nothing was claimed; clean, once.
+                Effect.tapCause((cause) =>
+                  Option.isSome(care) && troubleCause(cause) === "space"
+                    ? care.value.storageFailed(orgId)
+                    : Effect.void,
+                ),
               ),
-            ),
             (_, exit) =>
               cleanup(
                 row,
@@ -2342,6 +2368,9 @@ const make = Effect.gen(function* () {
               ),
           );
           row = { ...row, startedAt: yield* Clock.currentTimeMillis };
+          activeOf(orgId).set(wakeupId, { agentId, claimed: true });
+          // The next chat waiting on this agent may start now.
+          if (maxActive > 1) yield* queue.nudge(orgId);
           if (Option.isSome(care)) yield* care.value.devFullDisk;
           yield* Effect.gen(function* () {
             if (yield* paused(orgId)) {
@@ -2560,8 +2589,15 @@ const make = Effect.gen(function* () {
                 startedAt: row.startedAt,
               });
             const bills = yield* billsOnly(row).pipe(provideSql);
-            // A shared or bills-only turn has no file tools, so only another turn's refresh is for it.
-            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared" && !bills;
+            // The agent's own folder is emptied for each turn with file tools in it. Only a turn in
+            // its owner's chat works there, and a chat has one turn, so none empties another's.
+            const [answers] = yield* sql<{ chatId: string | null; ownerChat: number }>`
+              SELECT w.reply_chat_id AS "chatId", w.reply_chat_id IS l.owner_chat_id AS "ownerChat"
+              FROM avalon_wakeups w JOIN avalon_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
+              WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId}`;
+            const inOwnerChat = answers?.ownerChat === 1;
+            const fileTools =
+              inOwnerChat && (yield* turnAudience(row).pipe(provideSql)) !== "shared" && !bills;
             const pinned = yield* memory
               .prepareWakeup(
                 orgId,
@@ -2903,12 +2939,8 @@ const make = Effect.gen(function* () {
             const chatId = turnChatId;
             // The lead's checkout holds the owner's memory, so a shared turn, and a bills turn
             // reading outside text, works in its chat's own folder, which holds none.
-            const ownFolder = shared || bills;
-            const [reply] = ownFolder
-              ? yield* sql<{ chatId: string | null }>`SELECT reply_chat_id AS "chatId"
-                  FROM avalon_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
-              : [];
-            const folderChat = reply?.chatId ?? "";
+            const ownFolder = shared || bills || !inOwnerChat;
+            const folderChat = answers?.chatId ?? "";
             // A stranger's pull request is reviewed, and bills are read, on a thread that lists
             // only that turn's tools.
             const outside = shared ? yield* outsideReview(row).pipe(provideSql) : undefined;
@@ -2919,7 +2951,7 @@ const make = Effect.gen(function* () {
             // stays in the key: a turn still runs at their sight, narrower than without them.
             const outsideContent = bills || outside !== undefined || triage !== undefined;
             const behind =
-              ownFolder && !outsideContent && folderChat !== ""
+              shared && !outsideContent && folderChat !== ""
                 ? yield* peopleBehind({ orgId, agentId, wakeupId }).pipe(provideSql)
                 : undefined;
             const behindIds = behind === undefined ? [] : [...behind.readers, ...behind.askers];
@@ -3681,7 +3713,7 @@ const make = Effect.gen(function* () {
     const wakeupId = AvalonWakeupId.make(yield* ulid);
     const active = activeOf(orgId);
     return yield* Effect.acquireUseRelease(
-      Effect.sync(() => active.set(wakeupId, agentId)),
+      Effect.sync(() => active.set(wakeupId, { agentId, claimed: false })),
       () => runWakeup(orgId, agentId, wakeupId),
       () =>
         Effect.sync(() => {
@@ -3881,7 +3913,10 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const pending = rows.filter((row) => !active.has(AvalonWakeupId.make(row.wakeupId)));
           for (const raw of pending)
-            active.set(AvalonWakeupId.make(raw.wakeupId), AvalonAgentId.make(raw.agentId));
+            active.set(AvalonWakeupId.make(raw.wakeupId), {
+              agentId: AvalonAgentId.make(raw.agentId),
+              claimed: true,
+            });
           const drive = (raw: (typeof pending)[number]) =>
             restore(recoverRow(raw)).pipe(
               Effect.ensuring(
@@ -3996,7 +4031,7 @@ const make = Effect.gen(function* () {
             if (candidate.readyAt > now || !belowWakeupLimit(active, candidate.agentId, maxActive))
               continue;
             const wakeupId = AvalonWakeupId.make(yield* ulid);
-            active.set(wakeupId, candidate.agentId);
+            active.set(wakeupId, { agentId: candidate.agentId, claimed: false });
             yield* runWakeup(orgId, candidate.agentId, wakeupId).pipe(
               Effect.catchCause((cause) =>
                 Effect.logError("Avalon runner iteration failed", {

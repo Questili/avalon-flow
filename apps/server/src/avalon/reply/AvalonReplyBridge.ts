@@ -577,6 +577,8 @@ export class AvalonReplyBridge extends Context.Service<
       readonly agentId: AvalonAgentId;
       readonly wakeupId: AvalonWakeupId;
     }) => Effect.Effect<Option.Option<Lane>>;
+    /** Relabels what waits on the agent, as when the budget holds a turn back. */
+    readonly waiting: (orgId: AvalonOrgId, agentId: AvalonAgentId) => Effect.Effect<void>;
     /** A wake-up claimed its events and is preparing: its lane reads "Catching up". */
     readonly preparing: (input: {
       readonly orgId: AvalonOrgId;
@@ -3590,6 +3592,9 @@ const make = Effect.gen(function* () {
   return AvalonReplyBridge.of({
     lane,
     preparing,
+    waiting: Effect.fn("AvalonReplyBridge.waiting")((orgId, agentId) =>
+      syncQueued(presence, orgId, agentId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    ),
     begin,
     complete,
     recordRelayAttempt,

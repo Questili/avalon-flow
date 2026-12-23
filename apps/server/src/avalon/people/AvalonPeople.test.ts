@@ -3165,6 +3165,48 @@ it.effect(
         awayUntil: null,
       });
       assert.notProperty(cleared, "awayUntil");
+      // A leave booked ahead: both days while it is ahead, and away only once her first day comes.
+      const agentsSee = readPeople({
+        orgId,
+        agentId: AvalonAgentId.make("none"),
+        wakeupId: "none",
+      }).pipe(
+        Effect.map(({ people }) => people.find((one) => one.personId === asha.person.personId)),
+      );
+      const booked = yield* service.updateProfile(asha.session, {
+        orgId,
+        personId: asha.person.personId,
+        awayFrom: "2026-11-18",
+        awayUntil: "2026-11-20",
+      });
+      assert.deepInclude(booked, { awayFrom: "2026-11-18", awayUntil: "2026-11-20" });
+      assert.deepInclude(yield* agentsSee, { awayFrom: "2026-11-18", awayUntil: "2026-11-20" });
+      assert.isUndefined(yield* personHoldNow(orgId, asha.person.personId));
+      yield* TestClock.setTime(Date.parse("2026-11-17T18:30:00.000Z"));
+      const started = yield* agentsSee;
+      assert.deepInclude(started, { awayUntil: "2026-11-20", workingNow: false });
+      assert.notProperty(started, "awayFrom");
+      assert.strictEqual(yield* personHoldNow(orgId, asha.person.personId), "away");
+      yield* TestClock.setTime(Date.parse("2026-11-16T12:00:00.000Z"));
+      assert.propertyVal(
+        yield* service
+          .updateProfile(asha.session, {
+            orgId,
+            personId: asha.person.personId,
+            awayFrom: "2026-11-20",
+            awayUntil: "2026-11-20",
+          })
+          .pipe(Effect.flip),
+        "reason",
+        "invalid_state",
+      );
+      const cancelled = yield* service.updateProfile(asha.session, {
+        orgId,
+        personId: asha.person.personId,
+        awayUntil: null,
+      });
+      assert.notProperty(cancelled, "awayFrom");
+      assert.notProperty(cancelled, "awayUntil");
       // The owner's own away ends at midnight on his profile's clock, held and shown alike,
       // though his quiet hours keep the company's.
       yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,

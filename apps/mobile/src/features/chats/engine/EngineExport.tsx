@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   avalonExportFile,
@@ -155,7 +156,7 @@ function Body({ target, space, list, onClose, onRetry }: Props & { readonly onRe
             <Text textRole="footnote" className="px-2 text-foreground-muted">
               {list?.narrowed === true
                 ? gt`Only the records your search and filters show.`
-                : gt`It holds only what you can open.`}
+                : m(AVALON_ENGINE_PAGE_COPY.exportOnlyOpen)}
             </Text>
           </View>
         )}

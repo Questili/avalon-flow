@@ -72,7 +72,7 @@ export function avalonEngineDay(value: string, context: AvalonLookContext): stri
 }
 
 /** "Today, 11:00", "15 Dec". */
-export function avalonEngineWhen(value: string, context: AvalonLookContext): string {
+function avalonEngineWhen(value: string, context: AvalonLookContext): string {
   const day = avalonEngineDay(value, context);
   const time = avalonEngineTime(value, context);
   return time === null ? day : resolver(context)(COPY.dayAt(day, time));
@@ -160,7 +160,7 @@ export function avalonCellText(
   return texts.join(cell._tag === "money" ? " + " : ", ");
 }
 
-export function avalonCellRole(type: AvalonEngineValueType): AvalonCellRole {
+function avalonCellRole(type: AvalonEngineValueType): AvalonCellRole {
   switch (type._tag) {
     case "money":
       return "amount";

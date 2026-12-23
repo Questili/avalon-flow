@@ -6,7 +6,7 @@ import {
 import { EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 
-import type { UseViewerActions } from "../../../lib/avalonViewerActions";
+import type { UseViewerActions } from "../state/avalonViewerActions";
 import { useEngineMayImport } from "./importCalls";
 
 /** What the open file's menu adds for a file sent in a chat: importing its rows. */

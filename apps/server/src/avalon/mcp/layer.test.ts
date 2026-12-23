@@ -595,7 +595,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const http = yield* HttpRouter.toHttpEffect(routes);
         // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
         // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
-        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent, and the orchestrator's projection recovery.
+        // the document toolchain warm-up, the research helpers' sweep, the bell, and the scheduler's tick with its look in Sent, and the orchestrator's projection recovery.
         // T3's replay harness builds the real pull request cache, which parks its hourly prune.
         if (mode !== "run-now")
           assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 14 : 0) + 1);

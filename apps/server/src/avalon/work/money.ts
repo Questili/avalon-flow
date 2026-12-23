@@ -42,7 +42,7 @@ export const parseAmount = (
 export const formatMoney = (money: AvalonMoney) => formatMinor(BigInt(money.minor), money.currency);
 
 /** Exact minor units of any size, `-₹1,200.50` below zero; never through a float. */
-export const formatMinor = (minor: bigint, currency: string) =>
+const formatMinor = (minor: bigint, currency: string) =>
   formatAvalonMoney(minor, currency, { cents: "always" });
 
 /** A line people read: `₹4,20,000`, with paise only when there are some. */

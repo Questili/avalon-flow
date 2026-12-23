@@ -224,7 +224,7 @@ type SinceLookedAsk = AvalonEngineSinceLookedInput & { readonly viewer: string }
 type SightAsk = AvalonEngineSightInput & { readonly viewer: string };
 
 /** Client atoms and commands for live Space pages (E4), since-looked (E13), and sight (E14). */
-export function makeAvalonEngineLiveClient<R, ER>(
+function makeAvalonEngineLiveClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
   const readSpaces = avalonGuardedRead(

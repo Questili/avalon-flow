@@ -78,7 +78,7 @@ const distinct = (all: ReadonlyArray<AvalonEngineDoable>) =>
   all.filter((one, at) => all.findIndex((other) => same(one, other)) === at);
 
 /** What a list's rows start with in this view: first match wins, and only the definition decides. */
-export function avalonListLead(
+function avalonListLead(
   block: Pick<AvalonEngineListBlock, "views" | "on" | "columns" | "facts">,
   view = block.views[0],
 ): AvalonLookLeadKind {
@@ -492,6 +492,10 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     one.name === STAGE &&
     one.column.type._tag === "choice" &&
     row.cells[STAGE] === one.column.type.of[0]?.id;
+  // A job known by its number and its name needs both before any other fact.
+  const names = row.title.split(PARTED);
+  const isNamePart = (one: AvalonCellLook) =>
+    names.length > 1 && one.text !== null && names.includes(one.text);
   const second = line
     .filter(
       (one) =>
@@ -507,7 +511,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
         !isUnmoved(one) &&
         SECOND[one.role] !== undefined,
     )
-    .sort((a, b) => rank(a) - rank(b))
+    .sort((a, b) => Number(isNamePart(b)) - Number(isNamePart(a)) || rank(a) - rank(b))
     .slice(0, SECOND_LINE)
     .map((one) => ({
       ...one,

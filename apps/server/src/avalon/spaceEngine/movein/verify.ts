@@ -73,6 +73,7 @@ export type VerificationReport = {
 /** Leftovers another check speaks for: old changes, numbering, sight and what lies beside the lists. */
 const BESIDE: ReadonlySet<Topic> = new Set<Topic>([
   "number_style",
+  "same_number",
   "sees_less",
   "changes_less",
   "changes_more",
@@ -177,7 +178,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   say("Each chat, file, pin and match names the record it named", names.checked, names.wrong);
   const onDocs = yield* docLinksNow(orgId, old, back);
   say("Each link to a doc is on the doc", onDocs.checked, onDocs.wrong);
-  say("Every old entry, read a second way, against every new record", back.checked, back.wrong);
+  say("Every old entry, read again, says what its new record says", back.checked, back.wrong);
   const past = yield* readPast({ orgId, c, catalog, old, back, marked: new Set(input.marked) });
   say("History: who did what, when, in order, against the old log", past.checked, past.wrong);
   const heard: Array<string> = [];

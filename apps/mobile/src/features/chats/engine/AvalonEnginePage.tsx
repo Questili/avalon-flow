@@ -43,7 +43,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import { avalonViewLook } from "@t3tools/client-runtime/avalon/engine/viewLook";
 import {
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   avalonWhenParts,
   type AvalonEngineDoable,
   type AvalonEnginePageView,
@@ -150,7 +150,7 @@ export interface AvalonEnginePageProps {
 /** One person's page of a Space, whatever the Space is for. */
 export function AvalonEnginePage(props: AvalonEnginePageProps) {
   const { names } = useAvalonWorkDirectory(props.target, props.place !== null);
-  const currency = useAvalonHomeCurrency(props.target) ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const currency = useAvalonHomeCurrency(props.target) ?? AVALON_NO_CURRENCY;
   return (
     <EngineListStates
       page={props.page}

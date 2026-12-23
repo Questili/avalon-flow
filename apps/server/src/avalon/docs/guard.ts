@@ -28,7 +28,7 @@ export const DRAFT_OWN_CHAT_ONLY = new AvalonChatError({
   message:
     "A teammate's doc is filed only at their own word in their own chat with you. Nothing was written.",
 });
-export const HEAD_START_ONE_DOC = new AvalonChatError({
+const HEAD_START_ONE_DOC = new AvalonChatError({
   reason: "not_allowed",
   message: "This head start makes one doc, and it is already made. Nothing was written.",
 });

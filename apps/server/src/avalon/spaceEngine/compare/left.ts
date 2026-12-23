@@ -285,6 +285,11 @@ export const LEFT = {
     "Invoices, quotes, credit notes and receipts that go by another name",
     "Each goes by its number now, and what you called it is under For. Before it has a number it goes by its client and what it is for. The old name and the old key still find it.",
   ),
+  same_number: say(
+    "changed",
+    "Numbers used more than once",
+    "Each came over with the number it had. Check which one was sent.",
+  ),
   old_words: say(
     "changed",
     "Old changes the history tells in fewer words",

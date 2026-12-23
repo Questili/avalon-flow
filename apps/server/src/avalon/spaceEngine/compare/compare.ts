@@ -13,7 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Crm from "../movein/old/crm.ts";
 import * as Deals from "../movein/old/deals.ts";
 import { fieldList, fieldText, isMoney, parseFields } from "../movein/old/lists.ts";
-import { dayIn } from "../../work/money.ts";
+import { currencyDigits, dayIn } from "../../work/money.ts";
 import { moneySummary } from "../movein/old/moneyViews.ts";
 import { partnersOwed } from "../movein/old/partnersOwed.ts";
 import * as ProjectSpine from "../movein/old/projectSpine.ts";
@@ -45,7 +45,7 @@ import type { Opened, RoleGiven } from "./members.ts";
  * The ledger lines whose records and figures a check reads in full from both sides, by the ledgers'
  * own numbers: W for WORK.md, M for MONEY.md. Screens, actions and refusals are proven elsewhere.
  */
-export const COVERS = {
+const COVERS = {
   "tasks: what each one says": [
     "W.T13",
     "W.T14",
@@ -96,19 +96,6 @@ export const COVERS = {
   "money: figures": ["M.M4", "M.M5", "M.M9", "M.M11", "M.I17", "M.P5", "M.P9"],
   "money: partners": ["M.M7"],
 } as const satisfies Record<string, ReadonlyArray<string>>;
-/** Lines read only in part, with what is still unread: none of these is proven yet. */
-export const PARTLY: Readonly<Record<string, string>> = {
-  "W.T20": "the deal a task is filed under",
-  "W.C1": "what is next, and the last contact",
-  "W.C8": "a campaign as the source",
-  "W.P1": "the next day",
-  "W.P3": "the reasons given",
-  "W.D2": "promises, quote and activity",
-  "W.D4": "notes and quote",
-  "W.D14": "concerns, which no seeded deal has",
-  "W.D15": "months, win rate and the week",
-  "M.R3": "which receipts are unused",
-};
 export type CheckName = keyof typeof COVERS;
 
 export type Difference = {
@@ -171,6 +158,11 @@ const purse = (amounts: ReadonlyArray<readonly [string, number]>) => {
     .map(([currency, minor]) => `${currency} ${minor}`)
     .join(" + ");
   return text === "" ? "nothing" : text;
+};
+/** Rounded to a whole unit, half away from zero, as `aboutTotal` rounds today's. */
+const wholeUnits = (minor: number, currency: string) => {
+  const unit = 10 ** currencyDigits(currency);
+  return Math.sign(minor) * Math.round(Math.abs(minor) / unit) * unit;
 };
 const moneyIn = (money: AvalonMoney | null | undefined): ReadonlyArray<readonly [string, number]> =>
   money == null ? [] : [[money.currency, money.minor]];
@@ -432,7 +424,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
             supplier: filed.client,
             project: filed.project,
             paid_with:
-              { bank: "bank transfer", upi: "UPI" }[fieldText(fields, "paidWith") ?? ""] ??
+              { bank: "bank transfer", upi: "payment app" }[fieldText(fields, "paidWith") ?? ""] ??
               fieldText(fields, "paidWith"),
             paid_by: fieldText(fields, "paidBy")?.replace("person:", ""),
             tax:
@@ -567,7 +559,8 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
   const listed = rows.every((row) => row.registerId !== "deals" || row.partyId !== null);
   for (const state of listed ? (["open", "won", "lost"] as const) : []) {
     let offset = 0;
-    for (;;) {
+    let isFull: boolean;
+    do {
       // Someone without Clients is refused the list: today they can open no deal, which is an answer.
       const page = yield* Deals.deals(identity, { orgId, state, offset, limit: 50 }).pipe(
         Effect.catchIf(
@@ -588,9 +581,9 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
           concerns: one.concerns?.map((concern) => concern.label),
           private: yes(one.sensitive),
         });
-      if (page.deals.length < 50) break;
+      isFull = page.deals.length >= 50;
       offset += page.deals.length;
-    }
+    } while (isFull);
   }
   return {
     answers,
@@ -795,6 +788,7 @@ const engineFor = (
     name: string,
     period?: { readonly from: string; readonly to: string },
     more: Amounts | number = [],
+    whole = false,
   ) => {
     const { node } = c.figures[name]!;
     const x = sight.mine(node, "");
@@ -803,7 +797,8 @@ const engineFor = (
     if (typeof value === "number" && node.ty.t !== "money")
       return String(value + (typeof more === "number" ? more : 0));
     if (typeof more === "number") return bag(value);
-    if (typeof value === "number") return purse([[home, value], ...more]);
+    if (typeof value === "number")
+      return purse([[home, whole ? wholeUnits(value, home) : value], ...more]);
     return typeof value === "object" && value !== null
       ? purse([...Object.entries(value as Record<string, number>), ...more])
       : bag(value);
@@ -977,11 +972,13 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         today: [],
         now: [],
       },
+      whole = false,
     ) => {
       const now = engine.figure(
         asked,
         month === undefined ? undefined : { from: `${month}-01`, to: `${nextMonth(month)}-01` },
         typeof value === "number" ? (0 in odd ? odd[0] : 0) : 0 in odd ? [] : odd.today,
+        whole,
       );
       if (readsLess(asked.startsWith("invoices") ? "invoices" : "expenses")) return;
       // Nothing they could add up is nothing they lose.
@@ -1061,9 +1058,17 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
           ]),
           groupsText([...engine.paidIn(month), ...spentOld(month)]),
         );
-        // Without a rate in it, today's one-currency total is what reached the bank.
+        // Without a rate in it, today's one-currency total is what reached the bank. It is rounded
+        // to a whole unit and the Space's isn't, so the Space's is rounded the same way first.
         if (arrived !== undefined && arrived.basis === undefined && arrived.missing.length === 0)
-          figure("Reached the bank", [arrived.total], "invoices__reached_bank", month);
+          figure(
+            "Reached the bank",
+            [arrived.total],
+            "invoices__reached_bank",
+            month,
+            undefined,
+            true,
+          );
       }
       same(
         "money: partners",

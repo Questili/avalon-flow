@@ -31,7 +31,7 @@ function dedupe(items: ReadonlyArray<string>): ReadonlyArray<string> {
   return next;
 }
 
-export function parseEngineNavPrefs(raw: string | null): AvalonEngineNavPrefs {
+function parseEngineNavPrefs(raw: string | null): AvalonEngineNavPrefs {
   if (raw === null || raw === "") return EMPTY_ENGINE_NAV_PREFS;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -168,7 +168,7 @@ export function orderEngineSpaces<T extends Ordered>(
   return { visible, hidden, customizedOrder };
 }
 
-export function moveEngineSpace(
+function moveEngineSpace(
   visibleIds: ReadonlyArray<string>,
   space: string,
   delta: -1 | 1,
@@ -185,7 +185,7 @@ export function moveEngineSpace(
 }
 
 /** Keeps every place ever saved, so a Space that leaves another, or comes back, has one. */
-export function savedOrder(
+function savedOrder(
   current: AvalonEngineNavPrefs,
   visible: ReadonlyArray<Ordered>,
   space: string,
@@ -196,23 +196,20 @@ export function savedOrder(
   return dedupe([...moved.flatMap((id) => rows.get(id) ?? [id]), ...current.order]);
 }
 
-export function hideEngineSpace(prefs: AvalonEngineNavPrefs, space: string): AvalonEngineNavPrefs {
+function hideEngineSpace(prefs: AvalonEngineNavPrefs, space: string): AvalonEngineNavPrefs {
   if (prefs.hidden.includes(space)) return prefs;
   return { ...prefs, hidden: [...prefs.hidden, space] };
 }
 
-export function unhideEngineSpace(
-  prefs: AvalonEngineNavPrefs,
-  space: string,
-): AvalonEngineNavPrefs {
+function unhideEngineSpace(prefs: AvalonEngineNavPrefs, space: string): AvalonEngineNavPrefs {
   if (!prefs.hidden.includes(space)) return prefs;
   return { ...prefs, hidden: prefs.hidden.filter((item) => item !== space) };
 }
 
-export function resetEngineSpaceOrder(prefs: AvalonEngineNavPrefs): AvalonEngineNavPrefs {
+function resetEngineSpaceOrder(prefs: AvalonEngineNavPrefs): AvalonEngineNavPrefs {
   return { ...prefs, order: [] };
 }
 
-export function showAllEngineSpaces(prefs: AvalonEngineNavPrefs): AvalonEngineNavPrefs {
+function showAllEngineSpaces(prefs: AvalonEngineNavPrefs): AvalonEngineNavPrefs {
   return { ...prefs, hidden: [] };
 }

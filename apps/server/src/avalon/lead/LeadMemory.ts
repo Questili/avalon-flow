@@ -109,7 +109,7 @@ import {
 } from "./OutsideContent.ts";
 import { memoryPrivateTo, privateTo } from "../connections/privateTurn.ts";
 import { validZone } from "../triggers/quietHold.ts";
-import { stillAway } from "../triggers/quietHours.ts";
+import { awayAt } from "../triggers/quietHours.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { pauseTriggers } from "../triggers/AvalonTriggerStore.ts";
@@ -597,7 +597,7 @@ const make = Effect.gen(function* () {
   const writerAuthority = yield* Writer.MemoryWriterAuthority;
   const sql = yield* SqlClient.SqlClient;
   const schedules = yield* AvalonSchedules.AvalonSchedules;
-  // A lead runs one wake-up at a time, so the lock that orders its receipts is per lead:
+  // The lock that orders receipts is per lead, so its turns in several chats take it in turn:
   // keyed per wake-up, these maps would grow with every wake-up ever run.
   const locks = new Map<string, Semaphore.Semaphore>();
   const locked = Effect.fn("LeadMemory.locked")(function* <A, E, R>(
@@ -2116,8 +2116,14 @@ const make = Effect.gen(function* () {
           const [person] =
             target === undefined
               ? []
-              : yield* sql<{ name: string; zone: string | null; back: string | null }>`
-                  SELECT display_name AS name, time_zone AS zone, away_until AS back FROM avalon_people
+              : yield* sql<{
+                  name: string;
+                  zone: string | null;
+                  away: string | null;
+                  awayFrom: string | null;
+                }>`
+                  SELECT display_name AS name, time_zone AS zone, away_until AS away,
+                    away_from AS "awayFrom" FROM avalon_people
                   WHERE org_id = ${ctx.orgId} AND handle = ${target} AND removed_at IS NULL
                   ORDER BY person_id LIMIT 1`;
           const zone =
@@ -2127,9 +2133,9 @@ const make = Effect.gen(function* () {
           const back =
             person !== undefined &&
             zone !== undefined &&
-            person.back !== null &&
-            stillAway(person.back, zone, Date.parse(input.due))
-              ? person.back
+            person.away !== null &&
+            awayAt(person, zone, Date.parse(input.due))
+              ? person.away
               : undefined;
           const to = person === undefined ? "" : ` ${person.name}`;
           const selfWake = member !== undefined && input.onDue !== "remind";

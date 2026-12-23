@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { formatAvalonWhen } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonPartsStay } from "@t3tools/client-runtime/avalon/engine/places";
@@ -37,17 +38,15 @@ export function EngineManageStatus(props: EngineManagePartProps) {
   const asks = {
     pause: {
       title: gt`Pause ${name}?`,
-      detail: withParts(
-        gt`People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.`,
-      ),
+      detail: withParts(m(AVALON_ENGINE_MANAGE_COPY.pauseDetail)),
       action: gt({ context: "button, pauses a Space" })`Pause`,
     },
     archive: {
       title: gt`Archive ${name}?`,
       detail: withParts(
         !held
-          ? gt`It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in the sidebar.`
-          : gt`It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in the sidebar.`,
+          ? m(AVALON_ENGINE_MANAGE_COPY.archiveDetailSidebar)
+          : m(AVALON_ENGINE_MANAGE_COPY.archiveRolesDetailSidebar),
       ),
       action: gt({ context: "button, archives a Space" })`Archive`,
       destructive: true,
@@ -57,10 +56,16 @@ export function EngineManageStatus(props: EngineManagePartProps) {
     <>
       <ManageNotice online={online} may={may} problem={problem} />
       <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5">
-        <SpaceHeading title={space.paused ? gt`It is paused` : gt`It is on`} />
+        <SpaceHeading
+          title={
+            space.paused
+              ? m(AVALON_ENGINE_MANAGE_COPY.itIsPaused)
+              : m(AVALON_ENGINE_MANAGE_COPY.itIsOn)
+          }
+        />
         {space.paused ? (
           <p className="text-sm text-muted-foreground">
-            {gt`People can read it, but nothing in it can be changed.`}
+            {m(AVALON_ENGINE_MANAGE_COPY.pausedDetail)}
           </p>
         ) : null}
         <Button
@@ -71,7 +76,7 @@ export function EngineManageStatus(props: EngineManagePartProps) {
           aria-busy={busy}
           onClick={() => (space.paused ? void pause(space.space, false) : setAsking("pause"))}
         >
-          {space.paused ? gt`Turn it back on` : gt`Pause it`}
+          {space.paused ? m(AVALON_ENGINE_MANAGE_COPY.turnItBackOn) : gt`Pause it`}
         </Button>
       </SpaceSurface>
       <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5" data-engine-archive>
@@ -107,6 +112,7 @@ export function EngineManageStatus(props: EngineManagePartProps) {
 /** Everything an owner did to the Space itself, newest first. */
 function EngineDone(props: EngineManagePartProps) {
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const { read, notes, more, busy, problem, refresh } = useAvalonEngineNotes(
     props.target,
@@ -114,7 +120,7 @@ function EngineDone(props: EngineManagePartProps) {
   );
   return (
     <section className="flex flex-col gap-2">
-      <SpaceHeading title={gt`What was done here`} />
+      <SpaceHeading title={m(AVALON_ENGINE_MANAGE_COPY.whatWasDoneHere)} />
       {read._tag === "loading" && props.online ? (
         <SpaceRowSkeletons rows={2} />
       ) : read._tag !== "ready" ? (

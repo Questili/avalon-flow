@@ -63,22 +63,15 @@ export type PrintDef = {
   /** The first stands above the totals, the rest below them. */
   readonly lists?: Readonly<Record<string, PrintListDef>>;
   readonly totals?: ReadonlyArray<PrintTotalDef>;
-  /** The first of these amounts there is, written out in words. */
-  readonly in_words?: ReadonlyArray<string>;
+  /** The first of these amounts there is, written out in words. One whose `words` a company hasn't is left out. */
+  readonly in_words?: ReadonlyArray<PrintLineDef>;
   readonly notes?: ReadonlyArray<PrintLineDef>;
   readonly company?: ReadonlyArray<string>;
   readonly foot?: Words;
 };
 
 /** What a page may carry from the company's own details, beside its name and logo. */
-export const PRINT_COMPANY = [
-  "address",
-  "tax_number",
-  "state",
-  "bank",
-  "upi",
-  "signature",
-] as const;
+const PRINT_COMPANY = ["address", "tax_number", "state", "bank", "upi", "signature"] as const;
 
 export const lineOf = (line: PrintLineDef): PrintLine =>
   typeof line === "string" ? { show: line } : line;
@@ -128,10 +121,9 @@ const namesIn = (said: PrintDef): ReadonlyArray<string> => [
   ...(said.heading === undefined ? [] : [said.heading]),
   ...(said.stamps === undefined ? [] : ["stage"]),
   ...(said.to === undefined ? [] : [said.to.name]),
-  ...[said.to?.show, said.dates, said.facts, ownTotals(said), said.notes].flatMap((lines) =>
-    (lines ?? []).flatMap((line) => beside(lineOf(line))),
+  ...[said.to?.show, said.dates, said.facts, ownTotals(said), said.in_words, said.notes].flatMap(
+    (lines) => (lines ?? []).flatMap((line) => beside(lineOf(line))),
   ),
-  ...(said.in_words ?? []),
   ...Object.values(said.lists ?? {}).flatMap((one) => Object.values(one.none ?? {})),
 ];
 

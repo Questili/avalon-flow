@@ -25,6 +25,7 @@ import {
   type SpaceWaitItem,
 } from "../waits/query.ts";
 import { readSpaceBriefFigures, type SpaceBriefFigureGroup } from "./figures.ts";
+import { unseenAmountLines, unseenAmounts } from "./unseenAmounts.ts";
 import { peopleNames } from "../store/titles.ts";
 
 const SHOWN = 8;
@@ -76,6 +77,8 @@ export interface PersonMorningBrief {
   readonly needsYou: ReadonlyArray<{ readonly item: SpaceWaitItem; readonly line: string }>;
   readonly comingUp: ReadonlyArray<{ readonly item: SpaceWaitItem; readonly line: string }>;
   readonly figureGroups: ReadonlyArray<SpaceBriefFigureGroup>;
+  /** Amounts nobody who can see them has. */
+  readonly amounts: ReadonlyArray<string>;
   readonly empty: boolean;
 }
 
@@ -116,13 +119,23 @@ export const buildPersonMorning = Effect.fn("SpaceBrief.personMorning")(function
         mode: "morning",
       })
     : [];
-  const empty = needsYou.length === 0 && comingUp.length === 0 && figureGroups.length === 0;
-  return { needsYou, comingUp, figureGroups, empty };
+  const amounts = input.owner
+    ? unseenAmountLines(
+        yield* unseenAmounts({ orgId: input.orgId, personId: input.personId, now: input.at }),
+      )
+    : [];
+  const empty =
+    needsYou.length === 0 &&
+    comingUp.length === 0 &&
+    figureGroups.length === 0 &&
+    amounts.length === 0;
+  return { needsYou, comingUp, figureGroups, amounts, empty };
 });
 
 export const formatMorningSections = (sections: {
   readonly needsYou: ReadonlyArray<string>;
   readonly figureGroups?: ReadonlyArray<SpaceBriefFigureGroup>;
+  readonly amounts?: ReadonlyArray<string>;
   readonly comingUp: ReadonlyArray<string>;
 }) => {
   const block = (title: string, lines: ReadonlyArray<string>) =>
@@ -140,11 +153,12 @@ export const formatMorningSections = (sections: {
     ...(sections.figureGroups ?? []).flatMap((group) =>
       block(group.spaceName, group.figures.map(formatFigureLine)),
     ),
+    ...block("New amounts", sections.amounts ?? []),
     ...block("Coming up", sections.comingUp),
   ].join("\n\n");
 };
 
-export const isOwnerPerson = Effect.fn("SpaceBrief.isOwner")(function* (
+const isOwnerPerson = Effect.fn("SpaceBrief.isOwner")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId,
 ) {
@@ -217,6 +231,16 @@ export const briefLinesForChat = Effect.fn("SpaceBrief.linesForChat")(function* 
       for (const figure of group.figures)
         if (!alreadySaid(`${group.spaceName} ${figure.label}`))
           lines.push(`${group.spaceName}: ${formatFigureLine(figure)}.`);
+    const amounts = yield* unseenAmounts({
+      orgId: input.orgId,
+      chatId: input.chatId,
+      now: input.now,
+    });
+    lines.push(
+      ...unseenAmountLines(
+        amounts.filter(({ title, amount }) => !alreadySaid(title) || !alreadySaid(amount)),
+      ),
+    );
   }
   // Only what every reader may open, in the words each of them may read.
   const waits = (yield* readSharedSpaceWaits({
@@ -236,6 +260,7 @@ export interface WeeklySpaceBrief {
   readonly week: string;
   readonly ownerAudience: boolean;
   readonly figureGroups: ReadonlyArray<SpaceBriefFigureGroup>;
+  readonly amounts: ReadonlyArray<string>;
   readonly overdue: ReadonlyArray<string>;
   readonly comingUp: ReadonlyArray<string>;
   readonly byPerson: ReadonlyArray<string>;
@@ -260,6 +285,7 @@ export const buildWeeklySpaceBrief = Effect.fn("SpaceBrief.weekly")(function* (i
       week,
       ownerAudience: false,
       figureGroups: [],
+      amounts: [],
       overdue: [],
       comingUp: [],
       byPerson: [],
@@ -331,12 +357,19 @@ export const buildWeeklySpaceBrief = Effect.fn("SpaceBrief.weekly")(function* (i
     }
   }
 
+  const amounts =
+    ownerAudience && input.chatId !== undefined
+      ? unseenAmountLines(
+          yield* unseenAmounts({ orgId: input.orgId, chatId: input.chatId, now: input.now }),
+        )
+      : [];
   const empty =
     figureGroups.length === 0 &&
+    amounts.length === 0 &&
     overdue.length === 0 &&
     comingUp.length === 0 &&
     byPerson.length === 0;
-  return { week, ownerAudience, figureGroups, overdue, comingUp, byPerson, empty };
+  return { week, ownerAudience, figureGroups, amounts, overdue, comingUp, byPerson, empty };
 });
 
 const byDue = (a: SpaceWaitItem, b: SpaceWaitItem) =>
@@ -411,6 +444,7 @@ export const hasSpaceBriefNews = Effect.fn("SpaceBrief.hasNews")(function* (inpu
   readonly zone: string;
   readonly includeFigures: boolean;
   readonly todayOnly: boolean;
+  readonly chatId?: AvalonChatId;
 }) {
   const [first] = input.viewers;
   if (first === undefined) return false;
@@ -423,6 +457,11 @@ export const hasSpaceBriefNews = Effect.fn("SpaceBrief.hasNews")(function* (inpu
       mode: "morning",
     });
     if (figures.length > 0) return true;
+    if (
+      input.chatId !== undefined &&
+      (yield* unseenAmounts({ orgId: input.orgId, chatId: input.chatId, now: input.at })).length > 0
+    )
+      return true;
   }
   const today = dayIn(input.at, input.zone);
   const waits = yield* readSharedSpaceWaits({

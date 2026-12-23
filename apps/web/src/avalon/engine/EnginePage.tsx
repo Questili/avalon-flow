@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import {
   avalonActIdle,
@@ -150,7 +151,6 @@ export function EnginePage(props: {
 }
 
 function PageGap(props: { readonly state: EnginePageState; readonly pane?: boolean }) {
-  const gt = useGT();
   const m = useMessages();
   const { state } = props;
   if (state._tag === "failed")
@@ -168,11 +168,11 @@ function PageGap(props: { readonly state: EnginePageState; readonly pane?: boole
     return (
       <AvalonWorkNotice
         title={
-          props.pane === true ? gt`This isn't here any more` : m(AVALON_SPACE_COPY.noAccessTitle)
+          props.pane === true ? m(AVALON_ENGINE_PAGE_COPY.gone) : m(AVALON_SPACE_COPY.noAccessTitle)
         }
         detail={
           props.pane === true
-            ? gt`It was removed, or it's no longer shared with you.`
+            ? m(AVALON_ENGINE_PAGE_COPY.goneDetail)
             : m(AVALON_SPACE_COPY.goneDetail)
         }
       />
@@ -483,6 +483,7 @@ function PageNotes(props: {
   readonly space: AvalonEngineCard;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { host, readAt } = props;
   const time = readAt === null ? null : formatAvalonWhen(readAt, "time", { zone: host.zone });
   return (
@@ -498,9 +499,7 @@ function PageNotes(props: {
       )}
       {props.space.paused ? (
         <Alert variant="warning">
-          <AlertDescription>
-            {gt`This Space is paused. You can read it, but nothing can be changed.`}
-          </AlertDescription>
+          <AlertDescription>{m(AVALON_ENGINE_PAGE_COPY.pausedReadOnly)}</AlertDescription>
         </Alert>
       ) : null}
     </>

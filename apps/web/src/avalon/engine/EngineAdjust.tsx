@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   AVALON_ADJUST_CHOICES_MOST,
   AVALON_ADJUST_STEPS_MOST,
@@ -164,13 +165,11 @@ export function EngineAdjustEditor(props: {
 
       {view.draftWaits ? (
         <Alert variant="info" data-engine-adjust-waits>
-          <AlertTitle>{gt`Some changes wait in a draft`}</AlertTitle>
-          <AlertDescription>
-            {gt`These settings show what is live now. The draft goes live when you publish it.`}
-          </AlertDescription>
+          <AlertTitle>{m(AVALON_ENGINE_MANAGE_COPY.draftWaits)}</AlertTitle>
+          <AlertDescription>{m(AVALON_ENGINE_MANAGE_COPY.draftWaitsDetail)}</AlertDescription>
           <AlertAction>
             <Button size="xs" variant="outline" onClick={props.onOpenDraft}>
-              {gt`Open the draft`}
+              {m(AVALON_ENGINE_MANAGE_COPY.openTheDraft)}
             </Button>
           </AlertAction>
         </Alert>
@@ -178,7 +177,7 @@ export function EngineAdjustEditor(props: {
 
       {lastUndo !== null && lastUndo.version === view.version ? (
         <Alert ref={intoView} variant="success" data-engine-adjust-undo>
-          <AlertTitle>{gt`Updated right away`}</AlertTitle>
+          <AlertTitle>{m(AVALON_ENGINE_MANAGE_COPY.updatedRightAway)}</AlertTitle>
           <AlertDescription>
             {lastUndo.summary[0] ?? gt`Display changes are live for everyone.`}
           </AlertDescription>
@@ -197,7 +196,7 @@ export function EngineAdjustEditor(props: {
       ) : null}
 
       <section className="flex flex-col gap-2">
-        <SpaceHeading title={gt`Name and icon`} />
+        <SpaceHeading title={m(AVALON_ENGINE_MANAGE_COPY.nameAndIcon)} />
         <SpaceSurface className="flex flex-col gap-2 px-4 py-3.5">
           <div className="flex items-center gap-2">
             <EngineIconPick
@@ -339,7 +338,9 @@ export function EngineAdjustEditor(props: {
               aria-busy={busy || previewing}
               onClick={() => void submit(false)}
             >
-              {preview?.kind === "looks" ? gt`Save now` : gt`Make draft & check`}
+              {preview?.kind === "looks"
+                ? gt`Save now`
+                : m(AVALON_ENGINE_MANAGE_COPY.makeDraftAndCheck)}
             </Button>
           </div>
         </div>
@@ -350,7 +351,7 @@ export function EngineAdjustEditor(props: {
           confirmOverwrite
             ? {
                 title: gt`Replace the waiting draft?`,
-                detail: gt`There is already an unpublished draft of ${view.name}. Saving these settings replaces it.`,
+                detail: m(AVALON_ENGINE_MANAGE_COPY.replacesDraft(view.name)),
                 action: gt`Replace draft`,
               }
             : null
@@ -373,6 +374,7 @@ function KindSection(props: {
 }) {
   const { kind, draft, disabled, onChange } = props;
   const gt = useGT();
+  const m = useMessages();
   const [showLabels, setShowLabels] = useState(false);
 
   const { removed: removedStages, takes } = avalonStepsLeft(kind, draft);
@@ -424,7 +426,7 @@ function KindSection(props: {
           onClick={() => setShowLabels((open) => !open)}
         >
           {showLabels ? <ChevronDownIcon /> : <ChevronRightIcon />}
-          {gt`Field and button labels`}
+          {m(AVALON_ENGINE_MANAGE_COPY.fieldAndButtonLabels)}
         </Button>
 
         {showLabels ? (

@@ -1,5 +1,5 @@
 import {
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   AvalonChatError,
   type AvalonEngineCheckProgress,
   type AvalonEngineCheckReport,
@@ -19,7 +19,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { migrationNeedsLook, movingFor, onceMoved, type AdjustPlan } from "../adjust/migrate.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
-import { awakeSources, withAsleep } from "../asleep.ts";
+import { awakeSources, asMet } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
@@ -64,6 +64,8 @@ export type Asker = {
   readonly orgId: string;
   readonly personId: string;
   readonly owner: boolean;
+  /** The agent's turn acting for them. */
+  readonly turn?: string;
   /** The currency the company keeps its books in. */
   readonly home?: string;
   /** Its own day; a tool's answers name none, so there it isn't said. */
@@ -90,7 +92,7 @@ export type BuildDeps = {
     SqlError
   >;
   /** Runs in its own process. The last item is always the report. */
-  readonly check: (ask: CheckAsk) => Stream.Stream<AvalonEngineCheckProgress>;
+  readonly check: (ask: CheckAsk, orgId: string) => Stream.Stream<AvalonEngineCheckProgress>;
   /** Changes whenever the engine or the checker does. */
   readonly engine: string;
   readonly opened?: TellOpened;
@@ -109,6 +111,10 @@ export const noDraft = new AvalonChatError({
 });
 const MOVED =
   "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
+
+/** Saved by this person, and by this very turn when an agent acts for them. */
+const sameHand = (asker: Asker, was: SpaceDraft) =>
+  was.by === asker.personId && (asker.turn === undefined || was.turn === asker.turn);
 
 type DraftSave = {
   readonly space: string;
@@ -301,7 +307,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return new Set(sources.flatMap((one) => (met.has(one.space) ? [] : [one.space])));
   };
   /** The company as people will meet it. */
-  const seenIn = ({ c, asleep }: DraftState) => c && withAsleep(c, asleep);
+  const seenIn = ({ c, asleep, company }: DraftState) => c && asMet(c, asleep, company.details);
   const isNewIn = ({ met }: DraftState, space: string) => met.includes(space);
   const isLive = (company: Company, draft: SpaceDraft) =>
     awakeSources(company).some((one) => one.space === draft.space && one.body === draft.body);
@@ -357,7 +363,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         return yield* invalid(
           `Someone changed this draft; it is at rev ${was?.rev ?? 0}. Read it again first.`,
         );
-      if (input.rev === undefined && was && !was.brought && was.by !== asker.personId)
+      if (input.rev === undefined && was && !was.brought && !sameHand(asker, was))
         return yield* invalid(
           `Someone else is working on this draft; it is at rev ${was.rev}. Read it first, then save with that rev.`,
         );
@@ -367,6 +373,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         body: input.body,
         rev: (was?.rev ?? 0) + 1,
         by: asker.personId,
+        ...(asker.turn === undefined ? {} : { turn: asker.turn }),
         at: yield* Clock.currentTimeMillis,
         keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
         ...(input.back === undefined ? {} : { back: input.back }),
@@ -390,7 +397,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       const company = yield* store.company(orgId);
       const was = yield* drafts.get(orgId, input.space);
       if (was === undefined || was.brought || isLive(company, was)) return yield* noDraft;
-      if (input.rev === undefined ? was.by !== personId : input.rev !== was.rev)
+      if (input.rev === undefined ? !sameHand(asker, was) : input.rev !== was.rev)
         return yield* invalid("Someone else changed this draft. Read it again first.");
       // A check or a card was written down meanwhile, or somebody's own words, which stay.
       if (!(yield* drafts.drop(was))) return yield* discard(asker, { ...input, rev: was.rev });
@@ -587,17 +594,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               : onceMoved(company, state.draft.space, state.draft.adjust);
           if (before.problems.length) return Stream.make(failed(state, before.problems));
           const asking = deps
-            .check({
-              sources: state.sources,
-              // An earlier version is held to today's records directly, looked at above.
-              before:
-                state.draft.back !== undefined
-                  ? withoutSpace(company.sources, state.draft.space)
-                  : state.draft.adjust === undefined
-                    ? state.against
-                    : before.sources,
-              depth: "full",
-            })
+            .check(
+              {
+                sources: state.sources,
+                // An earlier version is held to today's records directly, looked at above.
+                before:
+                  state.draft.back !== undefined
+                    ? withoutSpace(company.sources, state.draft.space)
+                    : state.draft.adjust === undefined
+                      ? state.against
+                      : before.sources,
+                depth: "full",
+              },
+              asker.orgId,
+            )
             .pipe(
               Stream.map(inOwnWords),
               Stream.tap((step) =>
@@ -749,9 +759,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const fresh = state.met;
     const spaces = [...new Set([draft.space, ...fresh])];
     const isNew = fresh.includes(draft.space);
-    const c = withAsleep(sides.c, state.asleep);
+    const c = asMet(sides.c, state.asleep, company.details);
     const awake = awakeSources(state);
-    const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+    const home = asker.home ?? AVALON_NO_CURRENCY;
     const { needs, agent } = yield* powersOf(
       asker,
       needsOf(c.automations.filter((one) => spaces.includes(one.space))),
@@ -781,7 +791,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const unshared = fresh.filter((space) => space !== draft.space || given.length === 0);
     const { lines, brief } = cardLines({
       // Compiled as the new side is, whose roles go by the names their author gave them.
-      before: sideOf(withAsleep(was, unmet(company, state.against)), awakeSources(company)),
+      before: sideOf(
+        asMet(was, unmet(company, state.against), company.details),
+        awakeSources(company),
+      ),
       after: sideOf(c, awake),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
@@ -1114,6 +1127,14 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           ? Effect.map(drafts.all(asker.orgId), (all) => all.filter((one) => !one.brought))
           : Effect.succeed<ReadonlyArray<SpaceDraft>>([]),
       ),
+    /** How many wait for an owner's tap, for an agent whose asker may not read them. */
+    draftsWaiting: (orgId: string) =>
+      kept(
+        Effect.map(
+          drafts.all(orgId),
+          (all) => all.filter((one) => one.asked !== undefined && !one.brought).length,
+        ),
+      ),
     save: (...args: Parameters<typeof save>) => kept(save(...args)),
     patch: (...args: Parameters<typeof patch>) => kept(patch(...args)),
     startReady: (...args: Parameters<typeof startReady>) => kept(startReady(...args)),
@@ -1128,12 +1149,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           if (draft === undefined) return "gone" as const;
           const state = yield* stateOf(draft);
           if (isLive(state.company, draft)) return "live" as const;
-          return askedNow(state)?.checkId === checkId ? ("open" as const) : ("stale" as const);
+          if (askedNow(state)?.checkId === checkId) return "open" as const;
+          return draft.asked?.checkId === checkId && draft.check?.rev === draft.rev
+            ? ("overtaken" as const)
+            : ("stale" as const);
         }),
       ),
     /** The company of each draft as it is saved or discarded. */
     draftsMoved: drafts.moved ?? Stream.never,
-    /** `avalon.engine.draftSave`; `keep` names kinds this person wants beside a similar one. */
+    /** Saves a draft's text for the person asking; `keep` names kinds this person wants beside a similar one. */
     draftSave: (
       asker: Asker,
       input: {

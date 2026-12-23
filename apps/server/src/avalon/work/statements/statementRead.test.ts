@@ -1452,7 +1452,10 @@ describe("statement files", () => {
         ["1,234.56", 2, 123_456, 123_456],
         ["0,12345", 2, undefined, undefined],
         ["12,0000", 2, undefined, undefined],
-        ["1 234,56", 2, undefined, undefined],
+        ["1 234,56", 2, undefined, 123_456],
+        ["1'234.56", 2, undefined, 123_456],
+        ["1.234,56 €", 2, undefined, 123_456],
+        ["12 MAY", 2, undefined, undefined],
         // Points without a comma, as main.
         ["1.200", 2, 120, 120],
         ["1.234.567", 2, undefined, undefined],

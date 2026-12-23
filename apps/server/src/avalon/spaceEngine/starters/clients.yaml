@@ -26,11 +26,24 @@ kinds:
       tags: { words: Tags, type: text, many: true }
       terms: { words: Terms, type: text, long: true }
       address: { words: Address, type: text, long: true, as: address }
-      gstin: { words: GSTIN, type: text, as: tax_number }
+      # Where a tax number says which state its owner is in, one from abroad goes in the field below.
+      gstin:
+        {
+          words: company.tax_id_name,
+          type: text,
+          as: tax_number,
+          applies: { company.taxes_by_state: ["yes"] },
+        }
       tax_number: { words: Tax number, type: text }
       accounts_for_tax:
         { words: Pays the tax themselves, type: choice, of: ["yes", "no"], start: "'no'" }
-      place_of_supply: { words: Place of supply, type: text, as: place }
+      place_of_supply:
+        {
+          words: Place of supply,
+          type: text,
+          as: place,
+          applies: { company.taxes_by_state: ["yes"] },
+        }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
       check_in_days: { words: Check in every, type: number, unit: days }

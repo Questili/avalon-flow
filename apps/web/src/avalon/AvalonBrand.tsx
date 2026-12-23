@@ -1,3 +1,4 @@
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_BRAND,
@@ -21,7 +22,12 @@ import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 
-import type { EnvironmentId, AvalonAttachment, AvalonCompanyProfile } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type AvalonAttachment,
+  type AvalonCompanyProfile,
+  regionWords,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ImageUpIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -94,11 +100,13 @@ function SampleHeader(props: {
               {name}
             </p>
             <p className="text-xs" style={{ color: sample.secondary }}>
-              {props.profile.gstin === null ? "Invoice" : "Tax invoice"}
+              {props.profile.taxRegistered === false
+                ? "Invoice"
+                : regionWords(props.profile.country).invoice}
             </p>
           </div>
           <p className="text-right text-xs tabular-nums" style={{ color: sample.secondary }}>
-            INV/26-27/001
+            INV/001
           </p>
         </div>
         <div className="h-0.5 rounded-full" style={{ backgroundColor: sample.primary }} />
@@ -223,7 +231,7 @@ function LogoRow(
     const uploaded = await uploadLogo(environmentId, file, kind);
     if (!uploaded.ok) {
       setBusy(null);
-      return setProblem(uploaded.reason ?? gt`The logo didn't upload. Choose it again.`);
+      return setProblem(uploaded.reason ?? m(AVALON_SCREEN_COPY.logoFailed));
     }
     await send(avalonLogoSetInput(orgId, profile, uploaded.attachment));
     uploaded.release();

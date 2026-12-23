@@ -192,6 +192,8 @@ export const sampleLeak = Effect.fn("AvalonDocReferences.sampleLeak")(function* 
     profile.legalName,
     profile.tradeName,
     profile.gstin,
+    profile.taxNumber,
+    profile.secondTax?.number,
     profile.pan,
     profile.bank.accountNumber,
     profile.bank.upi,

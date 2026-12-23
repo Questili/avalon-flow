@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
@@ -118,7 +119,7 @@ export function AvalonEngineDraftPage(props: {
       <AvalonWorkFrame title={gt`Draft`} onBack={back}>
         <EmptyState
           variant="plain"
-          title={gt`Only an owner can build Spaces`}
+          title={m(AVALON_ENGINE_PAGE_COPY.onlyOwnersBuild)}
           detail={gt`Ask an owner to look at this draft and publish it.`}
         />
       </AvalonWorkFrame>
@@ -216,7 +217,7 @@ export function AvalonEngineDraftPage(props: {
             onRetry={page.refresh}
           />
         ) : (
-          <Notice message={gt`This isn't here any more.`} />
+          <Notice message={m(AVALON_ENGINE_PAGE_COPY.goneSentence)} />
         )}
       </AvalonWorkFrame>
     );

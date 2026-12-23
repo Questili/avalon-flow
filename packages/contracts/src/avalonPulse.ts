@@ -14,7 +14,7 @@ import { AvalonRecordId, AvalonRecordKey } from "./avalonWork.ts";
  */
 
 /** The senses the promises feature adds: a contract's notice day (`notice_due`). */
-export const AVALON_PROMISE_SENSES = ["notice_due"] as const;
+const AVALON_PROMISE_SENSES = ["notice_due"] as const;
 const AVALON_PULSE_SENSES = [
   "task_late",
   "task_due_soon",

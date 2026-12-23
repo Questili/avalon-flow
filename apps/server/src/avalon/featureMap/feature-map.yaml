@@ -1689,8 +1689,9 @@ features:
     tools: [away_set]
     note: >-
       Only the person sets how they like to be spoken to, their quiet hours, and whether Avalon Flow holds
-      non-urgent messages outside their working hours; others see these read-only. Their own away
-      date they also set by saying so in their own chat with an agent.
+      non-urgent messages outside their working hours; others see these read-only. The first
+      and last day they are away, now or ahead, they also set by saying so in their own chat with an
+      agent.
     proof:
       - packages/client-runtime/src/avalon/avalonProfiles.test.ts
       - apps/server/src/avalon/people/AvalonPeople.test.ts
@@ -1845,7 +1846,6 @@ unlisted:
   "phone:AvalonWorkdaysForm": One holiday line's sheet on Company details' working days, listed with "company".
   "rpc:avalon.engine.waits": Served; what waits on a person across Spaces. The clients read it through Home's list instead.
   "rpc:avalon.engine.triggerCreate": Served; an automation is made by asking an agent, and no screen has a form for it yet.
-  "rpc:avalon.engine.draftSave": Served; a draft is changed by asking an agent or in Adjust, and no screen saves its text by hand yet.
   "rpc:avalon.work.discuss": Served; opens a chat about a record. No screen starts one from a Space yet.
   "rpc:avalon.companySettings.get": Served; the names and on or off of the parts from before Spaces. No screen shows them any more.
   "rpc:avalon.companySettings.set": Served; as avalon.companySettings.get. No screen changes them any more.

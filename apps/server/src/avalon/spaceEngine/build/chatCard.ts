@@ -15,16 +15,21 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
+import { cardHiddenFrom } from "../../chat/privateCards.ts";
 import { turnChat } from "../../lead/Audience.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { sealPlans, type SpaceActFile } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
+import { choiceCardState } from "../../widgets/choiceCard.ts";
+import { isOwnChat } from "../service/ownAmounts.ts";
+import { SpaceRecords } from "../service/SpaceRecords.ts";
 import type { Cmd } from "../types.ts";
-import { prepareActCard } from "./actCard.ts";
+import { prepareActCard, resolveSpaceStore } from "./actCard.ts";
 import { SpaceBuildHost } from "./build.ts";
 import type { ManageChange, Proposed } from "./govern.ts";
+import { listed } from "./words.ts";
 
 /** Publish cards of one draft nobody has answered yet: a new ask replaces them. */
 const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
@@ -151,7 +156,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
 });
 
 /** Closes every publish card whose tap would now publish nothing: its draft moved on, is live or is gone. */
-export const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
+const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
   orgId: AvalonOrgId,
   chat: Pick<AvalonChatService["Service"], "closeReplaced">,
 ) {
@@ -175,7 +180,10 @@ export const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function
           ? { title: "Published", text: "Published from its draft." }
           : stands === "gone"
             ? { title: "Discarded", text: "The draft was discarded." }
-            : { title: "Out of date", text: "The draft changed after this card." },
+            : {
+                title: "Out of date",
+                text: `${stands === "overtaken" ? "Another Space" : "Its draft"} changed after this card. Open the draft under Spaces to check it again.`,
+              },
     });
   }
 });
@@ -291,8 +299,34 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     },
     commands,
     files,
+    ownChat: yield* isOwnChat(orgId, chat.chatId),
   });
   const { question, detail, button, line } = prepared;
+  const asks = {
+    question,
+    detail,
+    options: [
+      { label: button, kind: "yes" as const },
+      { label: "Not now", kind: "no" as const },
+    ],
+    actions: [{ label: button, line }, undefined],
+  };
+  // The chat would hide this card from the one person it waits for.
+  if (!owner) {
+    const shut = yield* cardHiddenFrom({
+      orgId,
+      personId: askerId,
+      isOwner: false,
+      card: choiceCardState(asks),
+      ask: undefined,
+      plans: [prepared.plan],
+    }).pipe(Effect.provideService(SpaceRecords, yield* resolveSpaceStore));
+    if (shut !== undefined)
+      return yield* new AvalonChatError({
+        reason: "invalid_state",
+        message: `Nothing was saved, and no card was posted: ${shut}. Save the rest without it, and ask them to add this one themselves with the buttons in ${listed(prepared.plan.spaces.map((one) => one.name))}.`,
+      });
+  }
   const plan = more === true ? { ...prepared.plan, more } : prepared.plan;
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* AvalonLevelGate;
@@ -310,13 +344,7 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     {
       chatId,
       clientMessageId: `space-act:${lead.wakeupId}:${seal}`,
-      question,
-      detail,
-      options: [
-        { label: button, kind: "yes" as const },
-        { label: "Not now", kind: "no" as const },
-      ],
-      actions: [{ label: button, line }, undefined],
+      ...asks,
     },
     (posted) =>
       Effect.flatMap(Clock.currentTimeMillis, (now) =>

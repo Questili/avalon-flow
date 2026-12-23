@@ -10,9 +10,7 @@ import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
-import { engineFingerprint } from "./src/avalon/spaceEngine/checker/fingerprint.ts";
-import { bodyOf } from "./src/avalon/spaceEngine/starters/bodies.ts";
-import { STARTERS } from "./src/avalon/spaceEngine/starters/starters.ts";
+import { spaceEnginePlugins } from "./src/avalon/spaceEngine/bundle.ts";
 import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.ts";
 
 // NSIS install time tracks file count, not bytes.
@@ -35,8 +33,6 @@ const serverAssets = Object.fromEntries(
 );
 
 const repoEnv = loadRepoEnv();
-let startersInlined = false;
-const spaceEngineDir = NodePath.join(import.meta.dirname, "src/avalon/spaceEngine");
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -119,15 +115,7 @@ export default mergeConfig(
             };
           },
         },
-        {
-          // The bundle has no source to read, so the engine's fingerprint is taken here.
-          name: "avalon:space-engine-id",
-          load(id) {
-            if (NodePath.resolve(id) !== NodePath.join(spaceEngineDir, "checker/engineId.ts"))
-              return;
-            return `export const ENGINE_ID = ${JSON.stringify(engineFingerprint(spaceEngineDir))};`;
-          },
-        },
+        ...spaceEnginePlugins({ needsStarters: !packBootstrap }),
         {
           // The web client beside the bundle already ships these engines.
           name: "t3code:office-engines",
@@ -148,21 +136,6 @@ export default mergeConfig(
           buildEnd() {
             if (!packBootstrap && bundledOfficeEngines.size !== 3)
               this.error("BetterOffice changed how it locates its engines.");
-          },
-        },
-        {
-          name: "avalon:starter-spaces",
-          load(id) {
-            if (NodePath.resolve(id) !== NodePath.join(spaceEngineDir, "starters/bodies.ts"))
-              return;
-            startersInlined = true;
-            const bodies = Object.fromEntries(STARTERS.map((space) => [space, bodyOf(space)]));
-            return `const BODIES = ${JSON.stringify(bodies)};\nexport const bodyOf = (space) => BODIES[space];`;
-          },
-          // Left out, only a company's move or its first Space would find out.
-          buildEnd() {
-            if (!packBootstrap && !startersInlined)
-              throw new Error("The starter Spaces aren't in the bundle: starters/bodies.ts moved.");
           },
         },
       ],

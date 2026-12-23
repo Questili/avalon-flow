@@ -1,6 +1,7 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_DRAFT_OWNER } from "@t3tools/client-runtime/avalon/engine/drafts";
 import type { AvalonEngineDraftRole } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -17,6 +18,7 @@ export function EngineTryAs(props: {
   readonly onRole: (role: string) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const { role, roles } = props;
   if (roles.length < 2) return null;
@@ -42,7 +44,9 @@ export function EngineTryAs(props: {
           {open ? <EngineRoleLines key={role} lines={active.says} /> : null}
           <ListActionRow
             tone="accent"
-            label={open ? gt`Hide what they see and do` : gt`What they see and do`}
+            label={
+              open ? gt`Hide what they see and do` : m(AVALON_ENGINE_MANAGE_COPY.whatTheySeeAndDo)
+            }
             onPress={() => setOpen(!open)}
           />
         </ListSection>

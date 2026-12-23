@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonEngineToday } from "@t3tools/client-runtime/avalon/engine/cells";
 import { avalonActSays, type AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
@@ -226,7 +227,7 @@ export function EngineFormDialog(props: {
       busy={busy}
       notReady={
         !host.online
-          ? gt`Needs a connection.`
+          ? m(AVALON_ENGINE_PAGE_COPY.needsAConnection)
           : !host.may
             ? gt`You can't change this from this device.`
             : uploading
@@ -340,7 +341,7 @@ export function Refusal(props: {
   readonly said?: boolean;
   readonly onOpen: ((row: AvalonEngineRow) => void) | undefined;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   return (
     <div className="flex flex-col gap-3" data-engine-refusal>
       {props.said === true ? null : (
@@ -350,7 +351,7 @@ export function Refusal(props: {
       )}
       {props.answer.fix.length === 0 ? null : (
         <FixRows
-          label={gt`Change one of these first`}
+          label={m(AVALON_ENGINE_PAGE_COPY.changeOneOfTheseFirst)}
           rows={props.answer.fix.map((one) => one.row)}
           onOpen={props.onOpen}
         />
@@ -365,13 +366,14 @@ function LooksTheSame(props: {
   readonly onChoose: ((row: AvalonEngineRow) => void) | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   return (
     <div className="flex flex-col gap-3" data-engine-same>
       <Alert variant="info">
         <AlertDescription>
           {props.onChoose === undefined
-            ? gt`This looks like one that's already here. If it's the same, open that one instead.`
-            : gt`This looks like one that's already here. If it's the same, choose that one instead.`}
+            ? m(AVALON_ENGINE_PAGE_COPY.alikeOpen)
+            : m(AVALON_ENGINE_PAGE_COPY.alikeChoose)}
         </AlertDescription>
       </Alert>
       <FixRows

@@ -18,7 +18,7 @@ const isIdentPart = (ch: string) => /[a-zA-Z0-9_]/.test(ch);
 const isDigit = (ch: string) => ch >= "0" && ch <= "9";
 
 /** Finds every numeric literal in a formula without touching string literals or identifiers. */
-export function scanNumbers(formula: string): ReadonlyArray<NumberToken> {
+function scanNumbers(formula: string): ReadonlyArray<NumberToken> {
   const tokens: Array<{
     readonly kind: string;
     readonly text: string;

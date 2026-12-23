@@ -2110,7 +2110,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Only the person sets how they like to be spoken to, their quiet hours, and whether Avalon Flow holds non-urgent messages outside their working hours; others see these read-only. Their own away date they also set by saying so in their own chat with an agent.",
+    "note": "Only the person sets how they like to be spoken to, their quiet hours, and whether Avalon Flow holds non-urgent messages outside their working hours; others see these read-only. The first and last day they are away, now or ahead, they also set by saying so in their own chat with an agent.",
     "form": false
   },
   {

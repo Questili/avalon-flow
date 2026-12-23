@@ -85,7 +85,7 @@ export const avalonTextsDraft = (texts: ReadonlyArray<string>) =>
   texts.some((one) => /[,;]/.test(one))
     ? texts.map((one) => `${one};`).join(" ")
     : texts.join(", ");
-export const avalonTextsTyped = (draft: string) => [
+const avalonTextsTyped = (draft: string) => [
   ...new Set(
     draft
       .split(draft.includes(";") ? ";" : /[,\n]/)
@@ -318,7 +318,8 @@ export function avalonFieldSent(
       const held = currencyOf(field.start);
       const currency = held ?? context.currency;
       const read = parseAvalonMoney(size, currency ?? "");
-      if ("error" in read) return problem(COPY.badAmount);
+      if ("error" in read)
+        return problem(currency === undefined ? COPY.noCurrency : COPY.badAmount);
       const { minor, currency: typed } = read.money;
       // A guess may be wrong: then what the person typed goes, and the host says if it can't be.
       const sure = held !== undefined || context.sure === true;

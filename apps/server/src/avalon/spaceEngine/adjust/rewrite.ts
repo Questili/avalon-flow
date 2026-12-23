@@ -54,11 +54,9 @@ const slugOf = (label: string, taken: ReadonlySet<string>): string => {
       .replace(/^_+|_+$/g, "")
       .replace(/^(\d)/, "s_$1")
       .slice(0, 48) || "step";
-  if (!taken.has(base)) return base;
-  for (let n = 2; ; n += 1) {
-    const next = `${base}_${n}`;
-    if (!taken.has(next)) return next;
-  }
+  let next = base;
+  for (let n = 2; taken.has(next); n += 1) next = `${base}_${n}`;
+  return next;
 };
 
 const each = <X>(parts: Readonly<Record<string, X>> | undefined, say: (part: X) => unknown) =>

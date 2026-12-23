@@ -114,7 +114,7 @@ export function avalonNoteMentionTargets(
 }
 
 /** Mention names for highlighting confirmed mentions on a stored comment. */
-export function avalonNoteMentionNames(
+function avalonNoteMentionNames(
   mentions: ReadonlyArray<AvalonEngineNoteMention>,
 ): ReadonlyArray<AvalonMentionName> {
   const out: Array<AvalonMentionName> = [];
@@ -179,7 +179,7 @@ interface NotesAsk {
   readonly viewer: string;
 }
 
-export function makeAvalonEngineNotesClient<R, ER>(
+function makeAvalonEngineNotesClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
   const readNotes = avalonGuardedRead(

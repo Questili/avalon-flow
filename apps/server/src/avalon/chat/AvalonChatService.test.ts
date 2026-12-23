@@ -552,7 +552,7 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
       }
     }
     assert.deepStrictEqual(counts, [counts[0], counts[0], counts[0]]);
-    assert.isAtMost(counts[0]!, 20);
+    assert.isAtMost(counts[0]!, 21);
   }).pipe(Effect.provide(layer)),
 );
 

@@ -591,7 +591,7 @@ const sendTools = (vendor: MailVendor) => {
           title: { type: "string" },
           start: { type: "string", format: "date-time" },
           end: { type: "string", format: "date-time" },
-          timeZone: { type: "string", description: "An IANA zone such as Asia/Kolkata." },
+          timeZone: { type: "string", description: "An IANA zone such as Europe/London." },
           location: { type: "string" },
           notes: { type: "string" },
           invitees: addresses(`Who is invited; ${words.inviter} emails each one.`),

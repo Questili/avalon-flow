@@ -50,7 +50,7 @@ import { directChatWith, theirDirectChat } from "../triggers/deferralOrigin.ts";
 import { iso } from "../dayText.ts";
 
 export type DeliveryKind = "reminder" | "routine" | "scheduled_task" | "card_tap";
-export const CARD_TAP_DEADLINE_MS = 60 * 60_000;
+const CARD_TAP_DEADLINE_MS = 60 * 60_000;
 
 /**
  * What the server does once the lead's wake-up for `eventId` ends. `reminder` and `routine`

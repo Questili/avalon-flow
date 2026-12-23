@@ -7,15 +7,15 @@ import * as Effect from "effect/Effect";
 export type Turns<A> = Generator<undefined, A>;
 
 export const atOnce = <A>(work: Turns<A>): A => {
-  for (;;) {
-    const step = work.next();
-    if (step.done) return step.value;
-  }
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
 };
 export const inTurns = Effect.fnUntraced(function* <A>(work: Turns<A>) {
-  for (;;) {
-    const step = work.next();
-    if (step.done) return step.value;
+  let step = work.next();
+  while (!step.done) {
     yield* Effect.yieldNow;
+    step = work.next();
   }
+  return step.value;
 });

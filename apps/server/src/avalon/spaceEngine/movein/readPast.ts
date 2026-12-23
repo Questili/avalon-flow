@@ -24,7 +24,9 @@ const bare = (text: string) => text.replaceAll("person:", "");
 const ANOTHER: Readonly<Record<string, ReadonlyArray<string>>> = {
   yes: ["true", "campaign"],
   no: ["false"],
-  UPI: ["upi"],
+  "payment app": ["upi", "UPI"],
+  "sales tax": ["gst", "GST"],
+  "tax withheld": ["tds", "TDS"],
   promise: ["obligation"],
   client: ["prospect"],
   week: ["every week", "every 7 days"],

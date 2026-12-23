@@ -1,5 +1,6 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { retryAvalonAccess } from "../avalonClient";
@@ -15,18 +16,19 @@ export function ManageGap(props: {
   readonly onRetry: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { state } = props;
   if (!props.online && (state._tag === "loading" || state._tag === "failed"))
     return (
       <Alert variant="info">
-        <AlertDescription>{gt`You're offline. This opens when you're back.`}</AlertDescription>
+        <AlertDescription>{m(AVALON_ENGINE_MANAGE_COPY.offlineOpensLater)}</AlertDescription>
       </Alert>
     );
   if (state._tag === "loading") return <SpaceRowSkeletons rows={3} />;
   if (state._tag === "failed")
     return (
       <AvalonLoadFailed
-        what={gt`Couldn't load this`}
+        what={m(AVALON_ENGINE_MANAGE_COPY.loadFailed)}
         cause={state.cause}
         onRetry={() => {
           retryAvalonAccess(props.target.environmentId);
@@ -38,7 +40,7 @@ export function ManageGap(props: {
     <Alert variant="info">
       <AlertDescription>
         {state._tag === "refused" && state.device === true
-          ? gt`This device can't manage Spaces. Use one you signed in as an owner.`
+          ? m(AVALON_ENGINE_MANAGE_COPY.deviceCantManageDetail)
           : gt`This isn't here any more, or only an owner can see it.`}
       </AlertDescription>
     </Alert>
@@ -54,12 +56,12 @@ export function ManageNotice(props: {
   readonly may: boolean;
   readonly problem: string | null;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   const quiet = !props.online
-    ? gt`You're offline. You can read this, and change it when you're back.`
+    ? m(AVALON_ENGINE_MANAGE_COPY.offlineReadOnly)
     : props.may
       ? null
-      : gt`This device can only read this.`;
+      : m(AVALON_ENGINE_MANAGE_COPY.deviceReadOnly);
   return (
     <>
       {quiet === null ? null : (

@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonCellText } from "@t3tools/client-runtime/avalon/engine/cells";
 import {
   AVALON_COLUMN_COPY,
@@ -189,9 +190,10 @@ function savedItems(input: {
   readonly label: string;
   readonly state: EngineListState;
   readonly gt: ReturnType<typeof useGT>;
+  readonly m: ReturnType<typeof useMessages>;
   readonly onAsk: (ask: EngineListAsk) => void;
 }): ReadonlyArray<AppBarMenuItem> {
-  const { gt, state } = input;
+  const { gt, m, state } = input;
   const { activeView: active, saved } = state;
   const pick = (views: ReadonlyArray<AvalonEngineSavedView>, icon: string) =>
     views.map((one) => ({
@@ -223,7 +225,7 @@ function savedItems(input: {
           },
         ]),
     ...group("saved:shared", gt`For everyone`, shared),
-    ...group("saved:mine", gt`Just for me`, mine),
+    ...group("saved:mine", m(AVALON_ENGINE_PAGE_COPY.justForMe), mine),
     {
       id: "saved:acts",
       inline: true,
@@ -240,7 +242,7 @@ function savedItems(input: {
           : []),
         {
           id: "saved:new",
-          title: gt`Save current view…`,
+          title: m(AVALON_ENGINE_PAGE_COPY.saveCurrentView),
           onPress: () => input.onAsk({ kind: "view", view: null }),
         },
         ...(active?.canEdit === true
@@ -450,7 +452,7 @@ export function engineListMenu(props: {
             id: "saved",
             title: gt`Saved views`,
             icon: "star",
-            items: savedItems({ label: list.label, state, gt, onAsk: props.onAsk }),
+            items: savedItems({ label: list.label, state, gt, m, onAsk: props.onAsk }),
           },
         ]
       : []),

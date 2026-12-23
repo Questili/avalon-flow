@@ -295,7 +295,7 @@ export const avalonWaitingChat = (
   chats: ReadonlyArray<AvalonChatSummary>,
 ) => chats.find((chat) => chat.orgId === item.orgId && chat.chatId === item.chatId);
 
-export const avalonCountedWaiting = (
+const avalonCountedWaiting = (
   waiting: ReadonlyArray<AvalonWaitingItem>,
   chats: ReadonlyArray<AvalonChatSummary>,
 ) =>

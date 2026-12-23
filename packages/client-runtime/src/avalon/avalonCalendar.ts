@@ -17,7 +17,7 @@ const calendarNotConnected = (connectionsInSettings: boolean) =>
     connectionsInSettings ? "Settings → Connections → Your mailboxes" : "Settings → Your mailboxes"
   } to see its events here.`;
 
-export const AVALON_CALENDAR = {
+const AVALON_CALENDAR = {
   toggle: "Calendar events",
   untitled: "(No title)",
   repeats: "Repeats",

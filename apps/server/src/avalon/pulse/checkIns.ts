@@ -28,6 +28,7 @@ import { ownsAgent } from "../people/AvalonAccess.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { nativeTapPending } from "../triggers/nativeTap.ts";
+import { workingDays } from "../work/companyProfile.ts";
 import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";
@@ -273,7 +274,7 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
 const pageOf = Effect.fn("AvalonBriefs.page")(function* (orgId: AvalonOrgId, personId: string) {
   const [reader] = yield* pageReaders(orgId, personId);
   if (reader === undefined) return undefined;
-  const { at, days, on } = morningOf(reader.hours, reader.morning);
+  const { at, days, on } = morningOf(reader.hours, reader.morning, yield* workingDays(orgId));
   return {
     zone: validZone(reader.zone) ?? (yield* ownerZone(orgId)),
     brief: { kind: "morning" as const, at, days: [...days], around: false, on, page: true },

@@ -14,6 +14,7 @@ import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { profileSets } from "../people/profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
+import { awayAt, leaveAhead } from "../triggers/quietHours.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { readSpaceWaits } from "../spaceEngine/waits/query.ts";
 import { timeIn } from "../work/money.ts";
@@ -21,18 +22,21 @@ import { ownerZone } from "../work/recordRows.ts";
 import { turnAsker } from "./Audience.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import type { resolveLead } from "./LeadMemory.ts";
+import { lastDay, leaveDays, leaveForOwner } from "./leaveNotice.ts";
 import { outsideStamp } from "./OutsideContent.ts";
 import { holdProfileCard } from "./peopleUpdate.ts";
 import { typedSql } from "../chat/keySent.ts";
 
+// Unannotated: the tool's own description says what the two days are, within its pinned size.
 export const AwaySetInput = Schema.Struct({
-  until: Schema.optional(Schema.NullOr(AvalonDay)).annotate({
-    description: "Their last day away, YYYY-MM-DD; today is allowed.",
-  }),
+  from: Schema.optional(Schema.NullOr(AvalonDay)),
+  until: Schema.optional(Schema.NullOr(AvalonDay)),
 });
 export type AwaySetInput = typeof AwaySetInput.Type;
 export const AwaySetResult = Schema.Struct({
   person: Schema.String,
+  /** Their first day away while it is still ahead; null when they are away already, or not at all. */
+  from: Schema.NullOr(AvalonDay),
   /** The last day they are away, on their calendar; null when they aren't. */
   until: Schema.NullOr(AvalonDay),
   saved: Schema.String,
@@ -110,9 +114,9 @@ export const ownTypedTurn = Effect.fn("AvalonOwnTypedTurn.resolve")(function* (
 });
 
 /**
- * Sets or clears the away date of the one person who said it, in their own chat with the agent,
- * through the profile's own writer. `until` is their last day away; the profile keeps the day
- * they are back. An unchanged date writes nothing.
+ * Sets or clears the leave of the one person who said it, in their own chat with the agent,
+ * through the profile's own writer. `from` is their first day away, now when left out, and `until`
+ * the last; the profile keeps the day they are back. Unchanged days write nothing.
  */
 export const setAway = Effect.fn("AvalonAwaySet.set")(function* (
   lead: Effect.Success<ReturnType<typeof resolveLead>>,
@@ -129,10 +133,11 @@ export const setAway = Effect.fn("AvalonAwaySet.set")(function* (
         name: string;
         zone: string | null;
         away: string | null;
+        awayFrom: string | null;
         updatedAt: number | null;
       }>`
         SELECT display_name AS name, time_zone AS zone, away_until AS away,
-          profile_updated_at AS "updatedAt" FROM avalon_people
+          away_from AS "awayFrom", profile_updated_at AS "updatedAt" FROM avalon_people
         WHERE org_id = ${lead.orgId} AND person_id = ${personId} AND removed_at IS NULL`;
       if (person === undefined) return yield* refused(NOT_THEIRS);
       const zone = validZone(person.zone) ?? (yield* ownerZone(lead.orgId));
@@ -147,19 +152,39 @@ export const setAway = Effect.fn("AvalonAwaySet.set")(function* (
         return yield* refused(
           `${written(until, today)} is more than a year away, so nothing was saved. Ask for the last day they are away.`,
         );
+      if (input.from != null && until === null)
+        return yield* refused("Nothing was saved: it needs their last day away too. Ask for it.");
+      if (input.from != null && until !== null && input.from > until)
+        return yield* refused(
+          `${written(input.from, today)} comes after ${written(until, today)}, so nothing was saved.`,
+        );
       const back = until === null ? null : dayAfter(until, { days: 1 });
+      // A first day that has come is from now, however it was kept.
+      const ahead = (from: string | null) => (from !== null && from > today ? from : null);
+      const from = ahead(input.from ?? null);
+      const changed = person.away !== back || ahead(person.awayFrom) !== from;
+      const planned = leaveAhead(person, zone, now);
+      const replaced =
+        !changed ||
+        person.away === null ||
+        !(planned || (from !== null && awayAt(person, zone, now)))
+          ? undefined
+          : planned
+            ? leaveDays(person.awayFrom!, lastDay(person.away))
+            : `their leave through ${written(lastDay(person.away), today)}`;
       const turn = { orgId: lead.orgId, agentId: lead.agentId, wakeupId: lead.wakeupId };
       const stamp = yield* outsideStamp(turn);
       const mail = stamp === undefined ? yield* privateTo(turn) : null;
-      const waits = person.away !== back && (stamp !== undefined || mail !== null);
-      if (!waits && person.away !== back) {
-        const set = yield* profileSets({ awayUntil: back }, now);
+      const waits = changed && (stamp !== undefined || mail !== null);
+      if (!waits && changed) {
+        const set = yield* profileSets({ awayUntil: back, awayFrom: from }, now);
         yield* reholdAfter(
           lead.orgId,
           personId,
           sql`UPDATE avalon_people SET ${sql.csv(set)}
             WHERE org_id = ${lead.orgId} AND person_id = ${personId}`,
         );
+        yield* leaveForOwner({ ...turn, personId, by: personId, before: person });
         yield* refresh.touch(lead.orgId, "people");
       }
       return {
@@ -169,17 +194,25 @@ export const setAway = Effect.fn("AvalonAwaySet.set")(function* (
         zone,
         today,
         until,
+        from,
         back,
         now,
         after: stamp ?? null,
         words: {
           person: person.name,
+          from,
           until,
           saved: waits
             ? "Not saved yet: this turn read outside text, so they have a card showing the away date, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved."
             : until === null || back === null
-              ? `${person.name} is not away.`
-              : `${person.name} is away through ${written(until, today)} and back on ${written(back, today)}, on ${zone} time.`,
+              ? planned
+                ? `${person.name} is no longer off ${leaveDays(person.awayFrom!, lastDay(person.away!))}.`
+                : `${person.name} is not away.`
+              : `${
+                  from === null
+                    ? `${person.name} is away through ${written(until, today)} and back on ${written(back, today)}, on ${zone} time.`
+                    : `${person.name} is off ${leaveDays(from, until)}, on ${zone} time. Nothing else is needed for it to start.`
+                }${replaced === undefined ? "" : ` It replaces ${replaced}: say so.`}`,
         },
       };
     }),
@@ -191,12 +224,14 @@ export const setAway = Effect.fn("AvalonAwaySet.set")(function* (
       slot: "away",
       baseUpdatedAt: outcome.person.updatedAt,
       baseAway: outcome.person.away,
-      patch: { awayUntil: outcome.back },
+      baseAwayFrom: outcome.person.awayFrom,
+      toldTo: lead.agentId,
+      patch: { awayUntil: outcome.back, awayFrom: outcome.from },
       summary: "away date",
       lines: [
         outcome.until === null || outcome.back === null
           ? "Clear away date (not away)"
-          : `Away through ${written(outcome.until, outcome.today)} (back ${written(outcome.back, outcome.today)}, ${outcome.zone})`,
+          : `${outcome.from === null ? "Away through" : `Away ${written(outcome.from, outcome.today)} to`} ${written(outcome.until, outcome.today)} (back ${written(outcome.back, outcome.today)}, ${outcome.zone})`,
       ],
       after: outcome.after,
     });
@@ -212,7 +247,9 @@ export const setAway = Effect.fn("AvalonAwaySet.set")(function* (
               on: outcome.personId,
               dueBy: dayAfter(outcome.back, { days: -1 }),
             }))
-              .filter((one) => one.state !== "late")
+              .filter(
+                (one) => one.state !== "late" && (outcome.from === null || one.by! >= outcome.from),
+              )
               .toSorted((a, b) => (a.by! < b.by! ? -1 : a.by! > b.by! ? 1 : 0))
               .map((one) => one.id),
           ),

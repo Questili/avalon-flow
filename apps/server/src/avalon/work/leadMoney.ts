@@ -9,11 +9,11 @@ import {
   AvalonCompanyBank,
   AvalonCompanyBrand,
   AvalonCompanyProfileSetInput,
-  AvalonGstin,
   AvalonPersonId,
   AvalonChatId,
   AvalonSacCode,
   AvalonWakeupId,
+  regionOf,
   TrimmedNonEmptyString,
   STORED_ID,
 } from "@t3tools/contracts";
@@ -40,6 +40,7 @@ import {
 import { admitted, type Lead, leadTool, retryKey, sourceOf, writerFor } from "./leadWork.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
 import { ownTypedTurn } from "../lead/awaySet.ts";
+import { WEEK } from "../spaceEngine/workdays.ts";
 
 /** The lead tools for lists and money. Model-facing text lives in `mcp/tools.ts`. */
 
@@ -56,7 +57,7 @@ const invalid = (message: string) => new AvalonChatError({ reason: "invalid_stat
  * company's set-up applies with no card. A set-up turn's changes, and a co-owner's first word, are
  * the agent's own suggestions, so they keep their cards.
  */
-export const ownerTypedAsk = Effect.fn("AvalonOwnerCards.ownerTypedAsk")(function* (lead: Lead) {
+const ownerTypedAsk = Effect.fn("AvalonOwnerCards.ownerTypedAsk")(function* (lead: Lead) {
   if ((yield* outsideStamp(lead)) !== undefined) return undefined;
   if ((yield* fileReadThisTurn(lead)) === "file") return undefined;
   const typed = yield* ownTypedTurn(lead);
@@ -72,7 +73,7 @@ export const ownerTypedAsk = Effect.fn("AvalonOwnerCards.ownerTypedAsk")(functio
   return setUp ? undefined : personId;
 });
 
-export const askOwner = Effect.fn("AvalonOwnerCards.ask")(function* (
+const askOwner = Effect.fn("AvalonOwnerCards.ask")(function* (
   lead: Lead,
   input: {
     readonly chatId: string;
@@ -114,19 +115,20 @@ export const ProfileInput = Schema.Struct({
       legalName: Schema.optional(ProfileText),
       tradeName: Schema.optional(ProfileText),
       address: Schema.optional(ProfileText),
-      gstin: Schema.optional(Schema.NullOr(AvalonGstin)),
-      pan: Schema.optional(
-        Schema.NullOr(Schema.String.check(Schema.isPattern(/^[A-Z]{5}\d{4}[A-Z]$/))),
-      ),
+      taxId: Schema.optional(ProfileText),
+      pan: Schema.optional(ProfileText),
       placeOfSupply: Schema.optional(ProfileText),
       sac: Schema.optional(Schema.NullOr(AvalonSacCode)),
       lutNumber: AvalonCompanyProfileSetInput.fields.lutNumber,
       lutDate: AvalonCompanyProfileSetInput.fields.lutDate,
+      daysOff: Schema.optional(Schema.Array(Schema.Literals(WEEK)).check(Schema.isMaxLength(6))),
+      openHours: AvalonCompanyProfileSetInput.fields.openHours,
+      holidays: AvalonCompanyProfileSetInput.fields.holidays,
       bank: Schema.optional(
         Schema.Struct({
           accountName: Schema.optional(AvalonCompanyBank.fields.accountName),
           accountNumber: Schema.optional(AvalonCompanyBank.fields.accountNumber),
-          ifsc: Schema.optional(AvalonCompanyBank.fields.ifsc),
+          code: Schema.optional(ProfileText),
           bankName: Schema.optional(AvalonCompanyBank.fields.bankName),
           branch: Schema.optional(AvalonCompanyBank.fields.branch),
           upi: Schema.optional(AvalonCompanyBank.fields.upi),
@@ -160,6 +162,67 @@ export const ProfileResult = Schema.Struct({
   sensitive: Schema.Literal(true),
 });
 
+const PAN = {
+  like: "[A-Z]{5}[0-9]{4}[A-Z]",
+  say: "That isn't a PAN. It has 5 letters, 4 digits and a letter.",
+};
+/** No country's own bank codes are written like one, so an agent gives either as the bank's code. */
+const SWIFT = /^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
+
+/** The tax number and bank code an agent gives, checked as the country writes them, in the fields that keep them. */
+const written = Effect.fnUntraced(function* (
+  country: string | null | undefined,
+  {
+    taxId,
+    pan,
+    bank,
+    daysOff,
+    holidays,
+    ...rest
+  }: Omit<NonNullable<(typeof ProfileInput.Type)["set"]>, "logo">,
+) {
+  const region = regionOf(country);
+  const isIndia = region?.byState !== undefined;
+  const fits = Effect.fnUntraced(function* (
+    said: string | null | undefined,
+    as: { readonly like: string; readonly say: string } | undefined,
+  ) {
+    const value = said?.replace(/[\s-]/g, "").toUpperCase();
+    if (value !== undefined && as !== undefined && !new RegExp(`^(?:${as.like})$`).test(value))
+      return yield* invalid(`${as.say} Nothing changed.`);
+    return as === undefined ? said : said === null ? null : value;
+  });
+  const ownPan = yield* fits(pan, PAN);
+  const number = yield* fits(taxId, region?.ownTaxNumber);
+  const { code: given, ...account } = bank ?? {};
+  const asSwift = given?.replace(/\s/g, "").toUpperCase();
+  const bic = asSwift !== undefined && SWIFT.test(asSwift) ? asSwift : undefined;
+  const bankCode = yield* fits(
+    bic === undefined ? given : undefined,
+    region?.bankCode ?? { like: "[0-9A-Z]{3,20}", say: "That isn't a bank code." },
+  );
+  return {
+    ...rest,
+    ...(daysOff === undefined
+      ? {}
+      : { daysOff: WEEK.flatMap((name, day) => (daysOff.includes(name) ? [day] : [])) }),
+    ...(holidays === undefined
+      ? {}
+      : { holidays: holidays.toSorted((a, b) => (a.day < b.day ? -1 : 1)) }),
+    ...(ownPan === undefined ? {} : { pan: ownPan }),
+    ...(number === undefined ? {} : isIndia ? { gstin: number } : { taxNumber: number }),
+    ...(bank === undefined
+      ? {}
+      : {
+          bank: {
+            ...account,
+            ...(bic === undefined ? {} : { swift: bic }),
+            ...(bankCode === undefined ? {} : isIndia ? { ifsc: bankCode } : { code: bankCode }),
+          },
+        }),
+  };
+});
+
 const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof ProfileInput.Type) {
   yield* admitted(lead, "company_profile", input);
   const {
@@ -173,7 +236,8 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
     if (input.sourceEventId === undefined)
       return yield* invalid("Pass this turn's sourceEventId to change the profile.");
     yield* sourceOf(lead, input.sourceEventId);
-    const { logo: logoId, ...fields } = input.set;
+    const { logo: logoId, ...said } = input.set;
+    const fields = yield* written(current.country, said);
     // The logo is an image the owner sent in this chat, copied now so clearing the chat keeps it.
     const taken =
       typeof logoId === "string"
@@ -259,10 +323,19 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
   const { rev, updatedAt: _updatedAt, bank, ...rest } = after?.shown ?? before;
   const kept = (value: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(value).filter(([, one]) => one !== null));
-  const shownBank = kept(bank);
+  const { gstin, taxNumber, daysOff, ...others } = rest;
+  const { ifsc, code, ...account } = bank;
+  const region = regionOf(current.country);
+  const shownBank = kept({ ...account, code: ifsc ?? code ?? null });
+  const number = gstin ?? taxNumber;
   const taxNote = notRegisteredFact(after?.profile ?? current);
   return {
-    profile: { ...kept(rest), ...(Object.keys(shownBank).length === 0 ? {} : { bank: shownBank }) },
+    profile: {
+      ...kept(others),
+      ...(daysOff === undefined ? {} : { daysOff: daysOff.map((day) => WEEK[day]!) }),
+      ...(number ? { taxId: number, taxIdCalled: region?.taxIdLabel } : {}),
+      ...(Object.keys(shownBank).length === 0 ? {} : { bank: shownBank }),
+    },
     rev,
     ...(proposed === undefined
       ? {}

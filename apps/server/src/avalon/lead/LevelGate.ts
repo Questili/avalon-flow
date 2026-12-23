@@ -53,7 +53,8 @@ import {
 } from "./Audience.ts";
 import * as AvalonLevels from "./AvalonLevels.ts";
 import { directKey } from "./LeadAccess.ts";
-import { chatMessagesShown, OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
+import { chatMessagesShown, OUTSIDE_ASK } from "./OutsideContent.ts";
+import { outsideBar } from "./ownFiles.ts";
 import { readablePrivately } from "../connections/privateCarry.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
@@ -584,7 +585,7 @@ const make = Effect.gen(function* () {
     function* (agent: AgentIdentity, chatId: AvalonChatId, personId: AvalonPersonId) {
       if (agent.wakeupId === undefined) return;
       const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId: agent.wakeupId };
-      if ((yield* outsideStamp(turn)) === undefined) return;
+      if ((yield* outsideBar(turn)) === undefined) return;
       if ((yield* turnChat(turn))?.chatId === chatId) return;
       const asker = yield* turnAsker(turn);
       if (

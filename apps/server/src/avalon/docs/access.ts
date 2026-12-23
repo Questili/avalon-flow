@@ -47,10 +47,7 @@ const roleFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
     ORDER BY rf.serial LIMIT 1)`;
 
 /** Doc `r`'s place in Files open to this person (`files/visibility.ts` `sees`). */
-export const docPlaceOpen = (
-  sql: SqlClient.SqlClient,
-  personId: AvalonPersonId | Statement.Fragment,
-) => {
+const docPlaceOpen = (sql: SqlClient.SqlClient, personId: AvalonPersonId | Statement.Fragment) => {
   const folderOpen = (start: Statement.Fragment) =>
     // oxlint-disable-next-line t3code/avalon-file-reads -- checks the doc's home folder through fileChainOpen.
     sql`COALESCE((SELECT ${fileChainOpen(sql, personId, "marks")} FROM avalon_files s
@@ -90,7 +87,7 @@ export const docOpen = (
   keptImages?: ReadonlyArray<string>,
 ) => sql`COALESCE(${docOwnOpen(sql, personId, keptImages)} AND ${docPlaceOpen(sql, personId)}, 0)`;
 
-export const docVersionSeen = (
+const docVersionSeen = (
   sql: SqlClient.SqlClient,
   personId: AvalonPersonId | Statement.Fragment,
   keptImages?: ReadonlyArray<string>,

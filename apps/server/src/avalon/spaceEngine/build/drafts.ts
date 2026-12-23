@@ -40,6 +40,8 @@ export type SpaceDraft = {
   readonly rev: number;
   readonly body: string;
   readonly by: string;
+  /** The agent's turn that saved it; another turn, even for the same person, names the rev it read. */
+  readonly turn?: string;
   readonly at: number;
   /** Kinds said to be something else than a similar one there is. The card tells the owner. */
   readonly keepBoth: ReadonlyArray<string>;

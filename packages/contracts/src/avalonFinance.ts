@@ -402,6 +402,12 @@ export const AvalonCompanyBank = Schema.Struct({
   bankName: ProfileText,
   branch: ProfileText,
   upi: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[\w.-]{2,256}@[A-Za-z]{2,64}$/))),
+  /** The bank's code outside India, as its region calls it: a sort code, a routing number. */
+  code: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isPattern(/^[0-9A-Z]{3,20}$/)))),
+  /** SWIFT or BIC, for money from abroad. */
+  swift: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isPattern(/^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/))),
+  ),
 });
 export type AvalonCompanyBank = typeof AvalonCompanyBank.Type;
 /** Logo files a recipe may show: drawn as sent, never re-encoded. */
@@ -475,6 +481,15 @@ export const AvalonCompanyTax = Schema.Struct({
   pricesInclude: Schema.NullOr(Schema.Boolean),
 });
 export type AvalonCompanyTax = typeof AvalonCompanyTax.Type;
+/** A tax number outside India, spaces out: "DE123456789", "GB123456789", "123456789RT0001". */
+export const AvalonTaxNumber = Schema.String.check(Schema.isPattern(/^[0-9A-Z./-]{3,40}$/));
+/** A second tax on the same price as the first, with a number of its own: Québec's QST beside GST. */
+export const AvalonSecondTax = Schema.Struct({
+  name: AvalonCompanyTax.fields.name,
+  rate: AvalonCompanyTax.fields.rate,
+  number: Schema.NullOr(AvalonTaxNumber),
+});
+export type AvalonSecondTax = typeof AvalonSecondTax.Type;
 /** A SAC or HSN code as GST writes it: 4 to 8 digits. */
 export const AvalonSacCode = Schema.String.check(Schema.isPattern(/^\d{4,8}$/));
 /** The days of a week the company doesn't work; 0 is Sunday. At least one is left to work. */
@@ -546,6 +561,9 @@ const AvalonCompanyProfileFields = {
   financialYearStartMonth: Schema.optional(AvalonMonthNumber),
   /** Null charges no tax; India's GST is worked out by the invoice recipe instead. */
   tax: Schema.optional(Schema.NullOr(AvalonCompanyTax)),
+  secondTax: Schema.optional(Schema.NullOr(AvalonSecondTax)),
+  /** The company's number for its tax outside India; India's is `gstin`. */
+  taxNumber: Schema.optional(Schema.NullOr(AvalonTaxNumber)),
   /**
    * False when an owner said the company is not registered for its country's tax: its documents
    * charge none and print no client's tax number. Absent or null when not said.
@@ -633,6 +651,8 @@ export const AvalonCompanyProfileSetInput = Schema.Struct({
       bankName: Schema.optional(AvalonCompanyBank.fields.bankName),
       branch: Schema.optional(AvalonCompanyBank.fields.branch),
       upi: Schema.optional(AvalonCompanyBank.fields.upi),
+      code: AvalonCompanyBank.fields.code,
+      swift: AvalonCompanyBank.fields.swift,
     }),
   ),
   /** A fresh upload of the caller's own, which the host checks and keeps as the logo; null clears it. */
@@ -653,6 +673,8 @@ export const AvalonCompanyProfileSetInput = Schema.Struct({
   country: Schema.optional(Schema.NullOr(AvalonCountryCode)),
   financialYearStartMonth: Schema.optional(AvalonMonthNumber),
   tax: Schema.optional(Schema.NullOr(AvalonCompanyTax)),
+  secondTax: AvalonCompanyProfileFields.secondTax,
+  taxNumber: AvalonCompanyProfileFields.taxNumber,
   /** False says the company is not registered for its tax, and clears its tax number; null unsays it. */
   taxRegistered: Schema.optional(Schema.NullOr(Schema.Literal(false))),
   /** A new country brings its own days off unless they are sent with it. */

@@ -12,8 +12,6 @@ packages/*/dist
 .env
 .env.local
 build/
-!/apps/server/src/avalon/spaceEngine/build/
-!/apps/web/src/avalon/engine/build/
 .logs/
 release/
 release-mock/

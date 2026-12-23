@@ -11,8 +11,6 @@ import {
   avalonSpaceIsBuiltin,
   type AvalonSpaceBlock,
   type AvalonSpaceContainer,
-  type AvalonSpaceList,
-  type AvalonSpaceView,
 } from "@t3tools/contracts";
 import { mSource, msg, type M } from "gt-i18n";
 
@@ -117,10 +115,6 @@ export const AVALON_SPACE_COPY = {
   openRecord: msg("Open the record"),
   stepFailed: msg("These steps changed since you opened them. Reload the record to see them."),
 } as const;
-
-/** The lists' fields and rows the host sent, by list. */
-export const avalonSpaceListView = (view: AvalonSpaceView, list: AvalonSpaceList) =>
-  view.lists.find((one) => one.list === list) ?? { list, fields: [], rows: [], more: 0 };
 
 /** A company-zoned calendar day for a Space cell, omitting the current year. */
 export function avalonSpaceDay(

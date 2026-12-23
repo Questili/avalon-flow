@@ -315,7 +315,7 @@ A partner, such as a consultant, sets up and runs Avalon Flow for a client that 
 
 Fix in code:
 
-1. **One lead writing at a time** (phase 1). Two events at once would start two lead sessions writing memory together. One queue per organization; events arriving within a short window merge into one wake-up, so 20 GitHub events from one push cost one session.
+1. **Several turns, one writer** (phase 1). A lead answers several chats at once, one turn in each, and their memory changes land one at a time, each checked against what it was read from. One queue per organization; events arriving within a short window merge into one wake-up, so 20 GitHub events from one push cost one session.
 2. **Cost of each wake-up** (phase 1). Choose the lead's model, cache the fixed part of its prompt (rules, `INDEX.md`), and set a daily budget. When it runs low: the owner's messages first, then due deferrals, then chasing, with dreaming last.
 3. **A stop button** (phase 1). One switch, in settings and on the lock screen, that pauses every lead, routine and worker in an organization at once.
 4. **Actions that run twice** (phase 1). A deferral that fires twice must not repeat the same action.

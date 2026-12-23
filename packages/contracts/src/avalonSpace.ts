@@ -36,7 +36,7 @@ const Label = AvalonTrimmedText;
 const Value = AvalonTrimmedText;
 
 /** The lists a source may read; each is read and written by its own governed code on the host. */
-export const AVALON_SPACE_LISTS = ["clients", "deals", "work", "projects", "invoices"] as const;
+const AVALON_SPACE_LISTS = ["clients", "deals", "work", "projects", "invoices"] as const;
 export const AvalonSpaceRegister = Schema.TemplateLiteral([
   Schema.Literal("list:"),
   AvalonListId,
@@ -139,7 +139,7 @@ const Fields = Schema.Array(AvalonSpaceFieldName).check(Schema.isMinLength(1));
 const PageId = PartId;
 
 /** How a list draws its records; `views` are the ones a reader may pick for themselves. */
-export const AVALON_SPACE_LAYOUTS = ["rows", "table", "board", "calendar"] as const;
+const AVALON_SPACE_LAYOUTS = ["rows", "table", "board", "calendar"] as const;
 export type AvalonSpaceLayout = (typeof AVALON_SPACE_LAYOUTS)[number];
 const listBase = {
   ...outer,
@@ -274,10 +274,6 @@ export const AVALON_SPACE_COMMANDS = {
 export type AvalonSpaceCommand = keyof typeof AVALON_SPACE_COMMANDS;
 export const avalonSpaceIsCommand = (slot: string): slot is AvalonSpaceCommand =>
   Object.hasOwn(AVALON_SPACE_COMMANDS, slot);
-export const avalonSpaceIsHomeSlot = (
-  slot: string,
-): slot is AvalonSpaceNativeSlot | AvalonSpaceCommand =>
-  avalonSpaceIsNativeSlot(slot) || avalonSpaceIsCommand(slot);
 
 /** These use only the record opened by the reader, never a layout-supplied key. */
 export const AVALON_SPACE_RECORD_SLOTS = {
@@ -468,7 +464,7 @@ export const AvalonSpaceCustomField = Schema.Struct({
 export type AvalonSpaceCustomField = typeof AvalonSpaceCustomField.Type;
 
 /** Pieces of a built-in space's home that the clients draw themselves and a person may hide. */
-export const AVALON_SPACE_HOME_PARTS = [
+const AVALON_SPACE_HOME_PARTS = [
   "tasks",
   "projects",
   "clients",
@@ -488,7 +484,7 @@ const HiddenParts = Schema.Array(AvalonSpaceHomePart).check(
   Schema.isMaxLength(AVALON_SPACE_HOME_PARTS.length),
 );
 
-export const AVALON_SPACE_ICONS = [
+const AVALON_SPACE_ICONS = [
   "tasks",
   "money",
   "clients",
@@ -635,8 +631,6 @@ export const AvalonSpaceBlockSummary = Schema.Struct({
 export type AvalonSpaceBlockSummary = typeof AvalonSpaceBlockSummary.Type;
 
 const ChildId = AvalonTrimmedText.check(Schema.isMaxLength(100));
-export const avalonSpaceChildId = ({ from, via }: { from: string; via: string }) =>
-  from + ":" + via;
 
 export const AvalonSpaceOpenedRecord = Schema.Struct({
   discussion: Schema.optional(Schema.Boolean),
@@ -746,33 +740,6 @@ export const AvalonSpaceView = Schema.Struct({
 });
 export type AvalonSpaceView = typeof AvalonSpaceView.Type;
 
-/** Primary Spaces keep their destination IDs so saved links and native dock badges still work. */
-export function avalonPrimarySpace(id: string | undefined) {
-  return id === "tasks" || id === "money" || id === "clients" ? id : null;
-}
-
-/**
- * Older bars could pin both the full view and its Space, Deals once Prospects exists, or Clients
- * once a project-only viewer has the Projects Space. Keep the first position.
- */
-export function avalonBarOrder(
-  order: readonly string[],
-  collapse: { readonly deals: boolean; readonly clients: boolean },
-) {
-  return [
-    ...new Set(
-      order.map((tab) => {
-        const canonical = tab.startsWith("space:")
-          ? (avalonPrimarySpace(tab.slice(6)) ?? tab)
-          : tab;
-        if (canonical === "deals" && collapse.deals) return "space:prospects";
-        if (canonical === "clients" && collapse.clients) return "space:projects";
-        return canonical;
-      }),
-    ),
-  ];
-}
-
 function walkBlocks(
   blocks: ReadonlyArray<AvalonSpaceBlock>,
   onlyVisible: boolean,
@@ -843,53 +810,6 @@ const BLOCK_SCHEMAS = {
   slot: [AvalonSpaceSlot],
 } as const;
 export type AvalonSpaceBlockType = keyof typeof BLOCK_SCHEMAS;
-export const AVALON_SPACE_BLOCK_TYPES = Object.keys(
-  BLOCK_SCHEMAS,
-) as ReadonlyArray<AvalonSpaceBlockType>;
-
-/** The props a block of this type takes, read from its schema; `?` marks the ones it may leave out. */
-export function avalonSpacePropsOf(type: AvalonSpaceBlockType): ReadonlyArray<string> {
-  const members = BLOCK_SCHEMAS[type];
-  const names = [...new Set(members.flatMap((member) => Object.keys(member.fields)))];
-  // Required only where every shape of the block requires it, as a board's groupBy is not.
-  return names.map((name) =>
-    members.every((member) => {
-      const field = (member.fields as Record<string, Schema.Top | undefined>)[name];
-      return field !== undefined && !SchemaAST.isOptional(field.ast);
-    })
-      ? name
-      : `${name}?`,
-  );
-}
-
-/** What each block kind needs beyond its props: the fit rules above, in words. */
-const BLOCK_NEEDS: Record<AvalonSpaceBlockType, string> = {
-  container: `holds parts side by side (direction "row") or stacked; column "side" sits beside the main column on a wide screen`,
-  list: `layout is ${AVALON_SPACE_LAYOUTS.join(", ")}; a board needs groupBy, a choice or person field; a calendar needs dateField, a date field; total is a number or money field; opens is a page with param "key"`,
-  figure: `agg is {"op":"count"} or {"op":"sum","field":<a number or money field>}; groupBy, a choice or person field, gives one line per value`,
-  chart: `chart is bar or line; axis is a choice, person or date field; agg as a figure's`,
-  actions: `items: [{id, label, op: ${AVALON_SPACE_ACTIONS.join(" | ")}, list, ask: fields asked for, set?: values it always sets}]`,
-  record: `the page's own record (a page with param "key"): fields to show, changeable where the list lets the person`,
-  slot: 'Use a slot id from slots, e.g. {type:"slot",id:"queue",slot:"taskQueue"}. Place it once per page. For bankAlerts and bankStatement, when:"bankUnread" shows the action only before a balance is read. Placing an action never runs it.',
-};
-
-const AVALON_SPACE_LIST_HELP =
-  "Spaces show lists the team works on. In Lists, open the list → List settings and turn on “The team works on this list”.";
-
-/**
- * Every block kind with what it takes, built from the schemas, so what an agent is told and what
- * the host accepts can't drift. Every data block takes the same `source`.
- */
-export const avalonSpaceBlockKit = () => [
-  ...AVALON_SPACE_BLOCK_TYPES.map((type) => ({
-    type,
-    takes: `{${avalonSpacePropsOf(type).join(", ")}}: ${BLOCK_NEEDS[type]}`,
-  })),
-  {
-    type: "source",
-    takes: `{list, where?: [{field, op, value}], sort?: {field, dir}}: op is ${AVALON_SPACE_OPS.join(", ")}; value may be "me", "today", "today+7" or "$param.key". ${AVALON_SPACE_LIST_HELP}`,
-  },
-];
 
 /** A group of a block's rows: one board column, or all of them when it isn't grouped. */
 export interface AvalonSpaceGroup {
@@ -926,20 +846,6 @@ export const avalonSpaceDayIn = (zone: string | undefined): ((ms: number) => num
   };
   dayCounters.set(zone, count);
   return count;
-};
-
-/** The first moment of the calendar day after `now`'s in `zone`: when "today" next changes. */
-export const avalonSpaceNextDayAt = (now: number, zone: string | undefined): number => {
-  const dayIn = avalonSpaceDayIn(zone);
-  const today = dayIn(now);
-  let before = now;
-  let after = now + 2 * DAY;
-  while (after - before > 1) {
-    const middle = Math.floor((before + after) / 2);
-    if (dayIn(middle) > today) after = middle;
-    else before = middle;
-  }
-  return after;
 };
 
 /** "today", "today+7", "today-30", an ISO day or a moment, as its calendar day in the context's zone. */
@@ -982,7 +888,7 @@ export interface AvalonSpaceContext {
 }
 
 /** Missing input is not a blank value. An unresolved reference makes the whole clause false. */
-export function avalonSpaceFilterValue(
+function avalonSpaceFilterValue(
   { op, value }: AvalonSpaceWhere,
   context: Pick<AvalonSpaceContext, "me" | "param">,
 ): AvalonSpaceWhere["value"] | null {
@@ -1046,7 +952,7 @@ const matches = (
 };
 
 /** Bucket granularity for a date axis chosen automatically from the span of the data. */
-export const avalonSpaceDateBucket = (
+const avalonSpaceDateBucket = (
   rows: ReadonlyArray<AvalonSpaceRow>,
   groupBy: string,
 ): AvalonSpaceBucket => {

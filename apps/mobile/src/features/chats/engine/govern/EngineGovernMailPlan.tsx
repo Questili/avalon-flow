@@ -1,3 +1,5 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { useNavigation } from "@react-navigation/native";
 import { avalonCurrencyName } from "@t3tools/client-runtime/avalon/avalonCurrency";
 import {
@@ -20,7 +22,7 @@ import type {
   AvalonEngineFeedRead,
   AvalonEngineFeedSample,
 } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -62,6 +64,7 @@ interface PlanProps {
 export function EngineGovernMailPlan(props: PlanProps) {
   const { target, online } = props;
   const gt = useGT();
+  const m = useMessages();
   const { feeds, refresh, ...acts } = useAvalonEngineFeeds(target, props.space);
   const ready = feeds._tag === "ready" ? feeds.value : null;
   const [first, setFirst] = useState<AvalonEngineFeed | null>(null);
@@ -89,7 +92,7 @@ export function EngineGovernMailPlan(props: PlanProps) {
         {() => (
           <EmptyState
             variant="plain"
-            title={gt`This isn't here any more`}
+            title={m(AVALON_ENGINE_PAGE_COPY.gone)}
             detail={gt`Its mail no longer becomes records.`}
           />
         )}
@@ -107,6 +110,7 @@ function Plan(
 ) {
   const { target, kinds, online, acts, plan: feed } = props;
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const mail = useAvalonMailPlan({
     space: props.space,
@@ -130,17 +134,17 @@ function Plan(
   const look = () => void mail.look().then(said);
   const askOn = () =>
     void Dialog.confirm({
-      title: gt`Turn on mail from ${{ address: mail.plan.address }}?`,
+      title: m(AVALON_ENGINE_MAIL_COPY.turnOnMailFrom(mail.plan.address)),
       message:
         shown?.samples.length === 0
-          ? gt`You haven't seen this work on real mail yet. Each new mail becomes a record on its own, with your rights. One that doesn't read cleanly waits for you.`
-          : gt`Each new mail becomes a record on its own, with your rights. One that doesn't read cleanly, or looks like a record already there, waits for you.`,
+          ? m(AVALON_ENGINE_MAIL_COPY.turnOnUntried)
+          : m(AVALON_ENGINE_MAIL_COPY.turnOnTried),
       confirmText: gt({ context: "button, starts making records from mail" })`Turn on`,
       onConfirm: () => void mail.keep(true).then(said),
     });
   return (
     <AvalonWorkFrame
-      title={feed === null ? gt`Add a sender` : feed.plan.address}
+      title={feed === null ? m(AVALON_ENGINE_MAIL_COPY.addASender) : feed.plan.address}
       form
       onBack={() => navigation.goBack()}
       guardBack={mail.typed}
@@ -154,8 +158,8 @@ function Plan(
           <ListRowLayout label={gt`Sender's address`} description={mail.address} />
         )}
         <AvalonWorkTextField
-          label={gt`Only when the subject has`}
-          hint={gt`Leave it empty to take every mail from this sender.`}
+          label={m(AVALON_ENGINE_MAIL_COPY.onlyWhenTheSubjectHas)}
+          hint={m(AVALON_ENGINE_MAIL_COPY.takesEveryMail)}
           value={mail.subject}
           maxLength={120}
           disabled={acts.busy}
@@ -164,7 +168,7 @@ function Plan(
         <AvalonListPickRow
           labelFirst
           needs={gt`Pick one`}
-          label={gt`Each one becomes`}
+          label={m(AVALON_ENGINE_MAIL_COPY.eachOneBecomes)}
           shown={kinds.find((one) => one.kind === kind)?.one ?? null}
           current={kind}
           choices={kinds.map((one) => ({ value: one.kind, label: one.one }))}
@@ -178,7 +182,7 @@ function Plan(
         <Button
           fullWidth
           tone="primary"
-          label={gt`Show its mail`}
+          label={m(AVALON_ENGINE_MAIL_COPY.showItsMail)}
           loading={acts.busy}
           disabled={blocked || mail.plan.address === "" || kind === ""}
           onPress={look}
@@ -189,7 +193,7 @@ function Plan(
           <Button
             fullWidth
             tone={mail.current ? "secondary" : "primary"}
-            label={gt`Try it on its mail`}
+            label={m(AVALON_ENGINE_MAIL_COPY.tryItOnItsMail)}
             loading={acts.busy}
             disabled={blocked || !mail.reading}
             onPress={look}
@@ -206,13 +210,13 @@ function Plan(
             <Button
               fullWidth
               tone="secondary"
-              label={gt`Save for later`}
+              label={m(AVALON_ENGINE_MAIL_COPY.saveForLater)}
               disabled={blocked || !mail.ready}
               onPress={() => void mail.keep(false).then(said)}
             />
             {mail.ready ? null : (
               <Text textRole="footnote" className="px-2 text-foreground-muted">
-                {gt`Try it first. Only what you tried can be turned on.`}
+                {m(AVALON_ENGINE_MAIL_COPY.tryFirst)}
               </Text>
             )}
           </View>
@@ -272,16 +276,17 @@ function Fields(props: {
 }) {
   const { mail, disabled } = props;
   const gt = useGT();
+  const m = useMessages();
   const { asks, written, setWritten } = mail;
   const needs = gt`Choose`;
   const marks = { ".": gt`Dot (1,234.50)`, ",": gt`Comma (1.234,50)` };
   const dates = {
-    dmy: gt`Day first (DD/MM)`,
-    mdy: gt`Month first (MM/DD)`,
+    dmy: m(AVALON_ENGINE_MAIL_COPY.dayFirst),
+    mdy: m(AVALON_ENGINE_MAIL_COPY.monthFirst),
     ymd: gt`Year first (YYYY-MM-DD)`,
   };
   return (
-    <ListSection title={gt`Where each field comes from`}>
+    <ListSection title={m(AVALON_ENGINE_MAIL_COPY.whereEachFieldComesFrom)}>
       {mail.fields.map((field) => (
         <FieldRead
           key={field.name}
@@ -357,6 +362,7 @@ function CurrencyRow(props: {
 }) {
   const { current } = props;
   const gt = useGT();
+  const m = useMessages();
   const home = useAvalonHomeCurrency(props.target);
   const other = () =>
     Dialog.prompt({
@@ -375,7 +381,7 @@ function CurrencyRow(props: {
     <AvalonListPickRow
       labelFirst
       needs={props.needs}
-      label={gt`Currency of amounts written without one`}
+      label={m(AVALON_ENGINE_MAIL_COPY.currencyWhenUnsaid)}
       shown={current}
       current={current}
       choices={[
@@ -403,13 +409,14 @@ type ReadOf<Tag extends AvalonEngineFeedRead["_tag"]> = Extract<
 function FieldRead(props: ReadProps<AvalonEngineFeedRead | null>) {
   const { field, read, disabled, onRead } = props;
   const gt = useGT();
+  const m = useMessages();
   const { label } = field;
   const how: AvalonMailHow = read?._tag ?? "none";
   const hows: Record<AvalonMailHow, string> = {
     none: gt`Leave empty`,
-    from: gt`Read from the mail`,
-    words: gt`Choose by words in the mail`,
-    always: gt`Always the same`,
+    from: m(AVALON_ENGINE_MAIL_COPY.readFromTheMail),
+    words: m(AVALON_ENGINE_MAIL_COPY.chooseByWords),
+    always: m(AVALON_ENGINE_MAIL_COPY.alwaysTheSame),
   };
   return (
     <>
@@ -453,12 +460,13 @@ function PartOf(props: {
   readonly onPart: (part: AvalonEngineFeedPart) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const parts: Record<AvalonEngineFeedPart, string> = {
-    text: gt`Text of the mail`,
+    text: m(AVALON_ENGINE_MAIL_COPY.textOfTheMail),
     subject: gt({ context: "part of a mail" })`Subject`,
     sender: gt`Sender's name`,
     address: gt`Sender's address`,
-    received: gt`Date it came`,
+    received: m(AVALON_ENGINE_MAIL_COPY.dateItCame),
   };
   return (
     <AvalonListPickRow
@@ -479,12 +487,13 @@ function PartOf(props: {
 
 function FromMail({ field, read, disabled, onRead }: ReadProps<ReadOf<"from">>) {
   const gt = useGT();
+  const m = useMessages();
   return (
     <>
       <PartOf part={read.part} disabled={disabled} onPart={(part) => onRead({ ...read, part })} />
       <AvalonWorkTextField
         label={gt`Words before ${{ label: field.label }}`}
-        placeholder={gt`Comes after, such as “Total:”`}
+        placeholder={m(AVALON_ENGINE_MAIL_COPY.comesAfter)}
         value={read.after ?? ""}
         keyboard="plain"
         maxLength={120}
@@ -493,7 +502,7 @@ function FromMail({ field, read, disabled, onRead }: ReadProps<ReadOf<"from">>) 
       />
       <AvalonWorkTextField
         label={gt`Words after ${{ label: field.label }}`}
-        placeholder={gt`Ends before, such as “on”`}
+        placeholder={m(AVALON_ENGINE_MAIL_COPY.endsBefore)}
         value={read.before ?? ""}
         keyboard="plain"
         maxLength={120}
@@ -506,6 +515,7 @@ function FromMail({ field, read, disabled, onRead }: ReadProps<ReadOf<"from">>) 
 
 function ByWords({ field, read, disabled, onRead }: ReadProps<ReadOf<"words">>) {
   const gt = useGT();
+  const m = useMessages();
   const { pick } = read;
   const put = (at: number, next: Partial<(typeof pick)[number]>) =>
     onRead({ ...read, pick: pick.map((old, place) => (place === at ? { ...old, ...next } : old)) });
@@ -516,7 +526,7 @@ function ByWords({ field, read, disabled, onRead }: ReadProps<ReadOf<"words">>) 
         // oxlint-disable-next-line react/no-array-index-key -- a line is its place until it is written.
         <View key={at}>
           <AvalonWorkTextField
-            label={gt`When it says`}
+            label={m(AVALON_ENGINE_MAIL_COPY.whenItSays)}
             value={has}
             keyboard="plain"
             maxLength={120}
@@ -597,13 +607,13 @@ function Tried(props: {
   readonly samples: ReadonlyArray<AvalonEngineFeedSample>;
 }) {
   const { mail, samples } = props;
-  const gt = useGT();
+  const m = useMessages();
   const read = mail.current && mail.reading;
   return (
     <View className="gap-5">
-      <ListSection title={gt`Its newest mail, as read`}>
+      <ListSection title={m(AVALON_ENGINE_MAIL_COPY.newestAsRead)}>
         {!mail.current && mail.reading ? (
-          <ListRowLayout label={gt`You changed something. Try it again to see how it reads now.`} />
+          <ListRowLayout label={m(AVALON_ENGINE_MAIL_COPY.changedTryAgain)} />
         ) : null}
         {read
           ? mail.shown?.problems.map(({ say }) => (
@@ -611,9 +621,7 @@ function Tried(props: {
             ))
           : null}
         {samples.length === 0 ? (
-          <ListRowLayout
-            label={gt`No mail from this sender is in the company's mailboxes yet, so there is nothing to try this on.`}
-          />
+          <ListRowLayout label={m(AVALON_ENGINE_MAIL_COPY.noMailToTry)} />
         ) : null}
         {samples.map((sample, at) => (
           // oxlint-disable-next-line react/no-array-index-key -- two mails can be word for word the same.
@@ -631,6 +639,7 @@ function Sample(props: {
 }) {
   const { sample, read } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = engineLocale(useLocale());
   const filled = props.fields.filter((field) => (sample.values[field.name] ?? "") !== "");
   return (
@@ -668,7 +677,7 @@ function Sample(props: {
             <ListRowLayout
               key={record.id}
               icon="exclamationmark.triangle"
-              label={gt`It looks like “${{ title: record.title }}”, which is already there. It would wait for you.`}
+              label={m(AVALON_ENGINE_MAIL_COPY.looksLike(record.title))}
             />
           ))}
         </View>

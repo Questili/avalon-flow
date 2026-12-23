@@ -63,6 +63,8 @@ export type RenderRequest = {
   readonly page?: boolean;
   /** The company's tax; India's GST when absent, as a recipe's own sample is worked out. */
   readonly tax?: TaxRegime;
+  /** The company's, for the shapes its characters take. */
+  readonly country?: string | null | undefined;
 };
 
 /** Pixels per inch of a page preview: an A4 page about 900 pixels wide. */
@@ -95,6 +97,7 @@ export class AvalonDocRenderer extends Context.Service<
       readonly data: unknown;
       readonly files: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
       readonly day: string;
+      readonly country?: string | null | undefined;
     }) => Effect.Effect<Rendered, AvalonChatError>;
   }
 >()("t3/avalon/gendocs/render/AvalonDocRenderer") {}
@@ -105,7 +108,7 @@ export const typstArgs = (input: {
   readonly output: string;
   readonly creationTimestamp: number;
   /** Avalon's pinned fonts, outside the root: fonts are read, never shown as files. */
-  readonly fonts?: string | undefined;
+  readonly fonts?: ReadonlyArray<string>;
   /** The first page as a PNG instead of the PDF. */
   readonly page?: boolean;
 }) => [
@@ -118,7 +121,7 @@ export const typstArgs = (input: {
   "--ignore-system-fonts",
   "--font-path",
   `${input.root}/recipe`,
-  ...(input.fonts === undefined ? [] : ["--font-path", input.fonts]),
+  ...(input.fonts ?? []).flatMap((folder) => ["--font-path", folder]),
   "--package-path",
   `${input.root}/.no-packages`,
   "--package-cache-path",
@@ -348,8 +351,12 @@ export const makeLayer = (limits: typeof RENDER_LIMITS = RENDER_LIMITS) =>
                   `the ${request.recipe.name} recipe has no template.typ, so Avalon Flow can't render it. Have it rewritten with writeRecipe`,
                 );
               const binary = yield* toolchain.ensure();
-              const fonts = yield* toolchain.fonts();
-              yield* fs.writeFileString(path.join(root, "inputs.json"), yield* encodeJson(data));
+              const inputs = yield* encodeJson(data);
+              const fonts = yield* toolchain.fonts({
+                text: `${inputs}${yield* fs.readFileString(path.join(root, "recipe", "template.typ"))}`,
+                country: request.country,
+              });
+              yield* fs.writeFileString(path.join(root, "inputs.json"), inputs);
               // Only a recipe that reads the logo gets its file, at the one place it names.
               if (
                 request.logo != null &&
@@ -484,14 +491,12 @@ export const makeLayer = (limits: typeof RENDER_LIMITS = RENDER_LIMITS) =>
                   path.join(root, "recipe", "template.typ"),
                   input.template,
                 );
-                yield* fs.writeFileString(
-                  path.join(root, "inputs.json"),
-                  yield* encodeJson(input.data),
-                );
+                const text = yield* encodeJson(input.data);
+                yield* fs.writeFileString(path.join(root, "inputs.json"), text);
                 for (const file of input.files)
                   yield* fs.writeFile(path.join(root, "recipe", "files", file.name), file.bytes);
                 const binary = yield* toolchain.ensure();
-                const fonts = yield* toolchain.fonts();
+                const fonts = yield* toolchain.fonts({ text, country: input.country });
                 const made: Array<Taken> = [];
                 for (const asPage of [false, true]) {
                   const run = yield* compile(

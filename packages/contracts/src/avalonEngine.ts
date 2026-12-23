@@ -718,18 +718,6 @@ export const AvalonEngineRpcs = [
     success: AvalonEngineActResult,
     error,
   }),
-  Rpc.make("avalon.engine.draftSave", {
-    payload: Schema.Struct({
-      orgId: AvalonOrgId,
-      space: Name,
-      body: Schema.String.check(Schema.isMaxLength(200_000)),
-      rev: Schema.optional(NonNegativeInt),
-      /** Kinds this person wants beside a similar one the company already has. No agent can send this. */
-      keep: Schema.optional(Schema.Array(Name).check(Schema.isMaxLength(20))),
-    }),
-    success: AvalonEngineDraftView,
-    error,
-  }),
   /** For good. `rev` is the one they looked at: a newer one stays. */
   Rpc.make("avalon.engine.draftDiscard", {
     payload: Schema.Struct({ ...Draft.fields, rev: NonNegativeInt }),
@@ -851,7 +839,6 @@ export const AVALON_ENGINE_RPC_SCOPES = {
   "avalon.engine.list": AuthAvalonChatScope,
   "avalon.engine.unseen": AuthAvalonChatScope,
   "avalon.engine.act": AuthAvalonChatScope,
-  "avalon.engine.draftSave": AuthAvalonChatScope,
   "avalon.engine.draftDiscard": AuthAvalonChatScope,
   "avalon.engine.draft": AuthAvalonChatScope,
   "avalon.engine.check": AuthAvalonChatScope,

@@ -21,7 +21,7 @@ import {
   formatAvalonWhen,
   avalonWhenParts,
 } from "@t3tools/contracts";
-import * as Context from "effect/Context";
+
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -192,13 +192,6 @@ export function nextMondayDue(now: number, timeZone: string): string {
   });
   return DateTime.formatIsoOffset(monday);
 }
-
-// With no switch supplied, automatic starts fail closed. A person's [Start now] doesn't read this.
-export const AvalonDeferralStopSwitch = Context.Reference<{
-  readonly isStopped: (orgId: AvalonOrgId) => Effect.Effect<boolean>;
-}>("t3/avalon/triggers/deferrals/AvalonDeferralStopSwitch", {
-  defaultValue: () => ({ isStopped: () => Effect.succeed(true) }),
-});
 
 /** The lead level work may start at by itself; an owner-level person's own [Start now] needs none. */
 export const startsAtLevel = (level: string) => level === "L2" || level === "L3";

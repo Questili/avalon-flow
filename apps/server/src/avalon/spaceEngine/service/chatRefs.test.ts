@@ -32,6 +32,7 @@ import { recordReferences } from "../../triggers/startAgain.ts";
 import { followPull } from "../../work/githubEntries.ts";
 import { discussSpaceRecord, pruneTaskChatsForLostAccess } from "../../work/taskDiscuss.ts";
 import { unreadableBy } from "../../work/teamView.ts";
+import { readCatalog, tableOf } from "../store/catalog.ts";
 import {
   canPersonSeeRecord,
   emailsForRecord,
@@ -958,6 +959,12 @@ roles:
             as: "acc",
             with: { name: "Orbit", terms: "Pays in\nsixty days, 5,500 a visit" },
           },
+          {
+            do: "add",
+            kind: "accounts",
+            with: { name: "Lumen", terms: "Pays only after two reminders" },
+          },
+          { do: "add", kind: "accounts", with: { name: "Quiet Harbour" } },
           { do: "add", kind: "people_there", with: { name: "Asha Verma", account: "$acc" } },
           {
             do: "add",
@@ -981,6 +988,16 @@ roles:
       assert.include((yield* unreadableBy(orgId, dev, repeated)) ?? "", "a field they can't see");
       assert.include((yield* unreadableBy(orgId, dev, "Is it 5500 each?")) ?? "", "a field they");
       assert.isUndefined(yield* unreadableBy(orgId, dev, repeated, dev));
+      // Words without a figure count too, and a record that came again with that field empty is no error.
+      const table = tableOf((yield* readCatalog(orgId)).get("accounts")!.kind);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql.unsafe(
+        `UPDATE ${table} SET repeated = 1 WHERE rid = (SELECT max(rid) FROM ${table})`,
+      );
+      assert.include(
+        (yield* unreadableBy(orgId, dev, "Lumen pays only after two reminders, ok?")) ?? "",
+        "it repeats a field",
+      );
       // A date is no secret figure: a hidden record due this year doesn't stop words about the year.
       assert.isUndefined(yield* unreadableBy(orgId, dev, `Do we open in 2026, by ${TODAY}?`));
       // Her own words never tell the asker that a record hidden from her exists.

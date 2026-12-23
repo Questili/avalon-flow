@@ -1,6 +1,11 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonRangeRead, avalonRangeText } from "@t3tools/client-runtime/avalon/engine/viewLook";
-import type { AvalonEngineColumn, AvalonEngineSavedView } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import {
+  AVALON_NO_CURRENCY,
+  type AvalonEngineColumn,
+  type AvalonEngineSavedView,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { Button } from "../../../components/ui/Button";
@@ -38,6 +43,7 @@ export function EngineViewSheet(props: {
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { state, view } = props;
   const [name, setName] = useState(view?.name ?? "");
   const [shared, setShared] = useState(view?.shared ?? false);
@@ -67,14 +73,14 @@ export function EngineViewSheet(props: {
             value={name}
             maxLength={60}
             autoFocus
-            placeholder={gt`e.g. Late this week`}
+            placeholder={m(AVALON_ENGINE_PAGE_COPY.viewNameExample)}
             disabled={state.saving}
             onChangeText={setName}
           />
           {state.canShare ? (
             <AvalonWorkToggleRow
               label={gt`For everyone`}
-              description={gt`People who can open this list will see this view.`}
+              description={m(AVALON_ENGINE_PAGE_COPY.viewForAll)}
               value={shared}
               disabled={state.saving}
               onValueChange={setShared}
@@ -176,7 +182,12 @@ export function EngineFilterSheet(props: {
     props.onClose();
   };
   return (
-    <Sheet title={currency === null ? label : `${label} (${currency})`} onClose={props.onClose}>
+    <Sheet
+      title={
+        currency === null || currency === AVALON_NO_CURRENCY ? label : `${label} (${currency})`
+      }
+      onClose={props.onClose}
+    >
       <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
         <ListSection>
           {type._tag === "date" ? (

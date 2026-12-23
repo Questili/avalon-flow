@@ -31,7 +31,7 @@ export function avalonSpaceDraft(
   return avalonSpaceValueKey(value) ?? "";
 }
 
-export function avalonSpaceMoney(text: string, currency?: string) {
+function avalonSpaceMoney(text: string, currency?: string) {
   const result = parseAvalonMoney(text, currency ?? "");
   return "money" in result && result.money.minor >= 0 ? result.money : null;
 }

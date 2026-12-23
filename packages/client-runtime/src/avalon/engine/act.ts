@@ -47,7 +47,7 @@ export const avalonActLeads = (
 
 type Adding = Pick<AvalonEngineDoable, "adds" | "label" | "to">;
 /** What a step that adds one for each of a list would add now: "95 fees". Null for any other. */
-export const avalonActAdds = ({ adds }: Adding, m: M): string | null =>
+const avalonActAdds = ({ adds }: Adding, m: M): string | null =>
   adds?.count === undefined ? null : adds.count === 0 ? m(COPY.nothingToAdd) : adds.what;
 /** A step's button, with what it would add: "Make fees · 95 fees". */
 export const avalonActLabel = (act: Adding, m: M): string =>

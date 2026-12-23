@@ -81,7 +81,7 @@ screens:
       sort: -paid_on
       total: amount
     partners:
-      words: Owed to partners
+      words: To pay back
       list: expenses
       where: "owed_back != 0"
       show: [funded_by, what, bought, owed_back]
@@ -126,7 +126,7 @@ screens:
       sort: renews
       total: amount
     partners:
-      words: Owed to partners
+      words: To pay back
       list: expenses
       where: "owed_back != 0"
       show: [funded_by, what, bought, owed_back]

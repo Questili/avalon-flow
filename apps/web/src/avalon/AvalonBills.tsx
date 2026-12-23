@@ -14,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
-import { AVALON_DEFAULT_HOME_CURRENCY, type AvalonFileRef } from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY, type AvalonFileRef } from "@t3tools/contracts";
 import { ArrowLeftIcon, ChevronRightIcon, FileIcon } from "lucide-react";
 import { memo, useState } from "react";
 
@@ -183,7 +183,7 @@ function AvalonBillBatchReview(
   const { environmentId } = props;
   const { state, rows, batch, refresh } = useAvalonBillBatch(props, props.batchId);
   const actions = useAvalonBillActions(props, props.batchId, refresh);
-  const home = useAvalonHomeCurrency(props) ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const home = useAvalonHomeCurrency(props) ?? AVALON_NO_CURRENCY;
   const now = new Date(useNowMinuteMs());
   const [fixing, setFixing] = useState<string | null>(null);
   const skipped = actions.kept?.skipped;

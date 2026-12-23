@@ -11713,7 +11713,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           const broke = yield* tap(first.widgetId, owner);
           if (broke === undefined || !("state" in broke)) return assert.fail("no outcome");
           assert.strictEqual(broke.state, "failed");
-          assert.include(broke.reason ?? "", "This may or may not have gone.");
+          assert.include(broke.reason ?? "", "It may still have gone through.");
           const triedAt = yield* tryOn(first.widgetId);
           fake.setDown(ACCOUNTS, false);
 
@@ -12271,7 +12271,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         if (broke === undefined || !("state" in broke) || broke.fresh === undefined)
           return assert.fail("no fresh card after a failed send");
         assert.strictEqual(broke.state, "failed");
-        assert.include(broke.reason ?? "", "This may or may not have gone.");
+        assert.include(broke.reason ?? "", "It may still have gone through.");
         assert.include(broke.reason ?? "", "the same mail below");
         assert.lengthOf(fake.sent(), 2);
         fake.setDown(HELLO, false);
@@ -12344,7 +12344,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         const endedB = yield* connections.sendAsk(orgId, tryB.askId);
         fake.setDown(HELLO, false);
         const triedB = yield* tryOf(tryB.askId);
-        assert.include(endedB.reason ?? "", "This may or may not have gone.");
+        assert.include(endedB.reason ?? "", "It may still have gone through.");
         assert.deepStrictEqual(
           (yield* connections.openWarnings(orgId, redraft.widgetId)).map((one) => [
             one.widgetId,
@@ -12417,7 +12417,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         fake.setDown(HELLO, false);
         assert.strictEqual(lost.state, "failed");
         assert.isUndefined(lost.fresh);
-        assert.include(lost.reason ?? "", "This may or may not have gone.");
+        assert.include(lost.reason ?? "", "It may still have gone through.");
         // The correction was drawn before that try ended: it is redrawn with the warning.
         const [warned, ...more] = yield* connections.openWarnings(orgId, draft.widgetId);
         assert.lengthOf(more, 0);
@@ -12536,7 +12536,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         const moved = yield* sendEdited(cards, toRavi, owner, { to: ["dev@lumen.example"] }, "m");
         fake.setDown(HELLO, false);
         const movedAt = yield* tryOf(moved.taps[0]!.askId!);
-        assert.include(moved.outcomes[0]?.reason ?? "", "This may or may not have gone.");
+        assert.include(moved.outcomes[0]?.reason ?? "", "It may still have gone through.");
         assert.lengthOf(fake.sent(), 7);
         fake.deliver({
           to: HELLO,
@@ -14624,7 +14624,7 @@ describe("large files, as each provider takes them", () => {
           if (outcome === undefined || !("state" in outcome) || outcome.fresh === undefined)
             return assert.fail("no fresh card");
           assert.strictEqual(outcome.state, "failed");
-          assert.include(outcome.reason ?? "", "may or may not have gone");
+          assert.include(outcome.reason ?? "", "may still have gone through");
           assert.lengthOf(fake.sent(), 1);
           const fresh = yield* (yield* AvalonConnections).freshAsk(orgId, outcome.fresh, NOW);
           if (fresh === undefined) return assert.fail("no fresh card");
@@ -14664,7 +14664,7 @@ describe("large files, as each provider takes them", () => {
             SET file_json = json_set(file_json, '$.bytes', ${40 * MB})
             WHERE org_id = ${orgId} AND record_id = 'rec_doc'`;
           const said = yield* connections.freshOutcome(orgId, outcome.fresh, reason);
-          assert.include(said, "may or may not have gone");
+          assert.include(said, "may still have gone through");
           assert.include(
             said,
             "before sending it again. It can't come back as it is now. Outlook takes up to 25 MB of files",
@@ -14824,7 +14824,7 @@ describe("large files, as each provider takes them", () => {
           delete gates.mailRequest;
           if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
           assert.strictEqual(outcome.state, "failed");
-          assert.include(outcome.reason ?? "", "This may or may not have gone.");
+          assert.include(outcome.reason ?? "", "It may still have gone through.");
           assert.include(outcome.reason ?? "", MAYBE_DRAFT.trim());
           assert.lengthOf(fake.sent(), 0);
           assert.lengthOf(fake.drafts(HELLO), 1);

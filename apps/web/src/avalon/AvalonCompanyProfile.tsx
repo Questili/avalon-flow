@@ -298,7 +298,7 @@ function ProfileDialog(
                     id: ids.control,
                     value: draft[field.id],
                     placeholder: field.placeholder,
-                    disabled: saving || (field.id === "gstin" && draft.notRegistered !== ""),
+                    disabled: saving || (field.id === "taxNumber" && draft.notRegistered !== ""),
                     "aria-invalid": fieldProblem !== undefined,
                   };
                   return (

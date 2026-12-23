@@ -14,7 +14,7 @@
     },
     "handover": {
       "desc": 325,
-      "schema": 402
+      "schema": 507
     },
     "away_set": {
       "desc": 303,
@@ -46,7 +46,7 @@
     },
     "company_profile": {
       "desc": 684,
-      "schema": 836
+      "schema": 1306
     },
     "doc_create": {
       "desc": 787,
@@ -117,8 +117,8 @@
       "schema": 170
     },
     "avalon_ask": {
-      "desc": 757,
-      "schema": 733
+      "desc": 703,
+      "schema": 784
     },
     "avalon_cancel": {
       "desc": 264,

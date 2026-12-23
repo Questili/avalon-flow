@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
   AVALON_DRAFT_DISCARD,
@@ -148,7 +149,7 @@ export function LiveEngineDraft(
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6">
         <AvalonWorkNotice
-          title={gt`Only an owner can build Spaces`}
+          title={m(AVALON_ENGINE_PAGE_COPY.onlyOwnersBuild)}
           detail={gt`Ask a company owner to review or publish this draft.`}
         />
       </div>

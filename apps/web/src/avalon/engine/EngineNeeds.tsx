@@ -1,5 +1,6 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import type { AvalonEngineNeed } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
@@ -10,6 +11,7 @@ export function NeedRow(props: {
   readonly onConnect: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { need } = props;
   if (need.ready)
     return (
@@ -22,9 +24,7 @@ export function NeedRow(props: {
     <div className="flex items-start justify-between gap-3" data-engine-need={need.need}>
       <div className="min-w-0">
         <p className="text-sm wrap-anywhere">{gt`Needs ${{ app: need.label }}`}</p>
-        <p className="text-xs text-muted-foreground">
-          {gt`What needs it waits until it is connected.`}
-        </p>
+        <p className="text-xs text-muted-foreground">{m(AVALON_ENGINE_PAGE_COPY.needsWait)}</p>
       </div>
       <Button
         size="xs"

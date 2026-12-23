@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
   avalonParseAddresses,
@@ -140,7 +141,7 @@ function PrintDialogBody(props: {
       if (!answer.ok) {
         setState({
           _tag: "failed",
-          message: answer.problem || gt`Couldn't prepare this PDF right now.`,
+          message: answer.problem || m(AVALON_ENGINE_PAGE_COPY.pdfFailed),
         });
         return;
       }
@@ -158,7 +159,7 @@ function PrintDialogBody(props: {
       active = false;
       if (madeUrl !== null) URL.revokeObjectURL(madeUrl);
     };
-  }, [option.id, recordId, space, target.environmentId, target.orgId, online, gt]);
+  }, [option.id, recordId, space, target.environmentId, target.orgId, online, m]);
 
   const handleShare = async () => {
     if (state._tag !== "ready") return;
@@ -178,11 +179,11 @@ function PrintDialogBody(props: {
     if (state._tag !== "ready" || mailing) return;
     const to = avalonParseAddresses(toText);
     if (to.length === 0) {
-      setMailError(gt`Enter at least one email address.`);
+      setMailError(m(AVALON_ENGINE_PAGE_COPY.needsAddress));
       return;
     }
     if (subject.trim() === "") {
-      setMailError(gt`Add a subject line.`);
+      setMailError(m(AVALON_ENGINE_PAGE_COPY.needsSubject));
       return;
     }
     setMailing(true);
@@ -205,7 +206,7 @@ function PrintDialogBody(props: {
     });
     setMailing(false);
     if (!answer.ok) {
-      setMailError(answer.problem || gt`Couldn't create the send card right now.`);
+      setMailError(answer.problem || m(AVALON_ENGINE_PAGE_COPY.sendCardFailed));
       return;
     }
     setMailSent(answer.value);
@@ -250,7 +251,7 @@ function PrintDialogBody(props: {
             {mailSent === null ? null : (
               <Alert variant="info">
                 <AlertDescription>
-                  {gt`Send card ready in chat with ${mailSent.fileName} attached. Review it there and tap Send when you're ready.`}
+                  {m(AVALON_ENGINE_PAGE_COPY.sendCardReadyReview(mailSent.fileName))}
                 </AlertDescription>
               </Alert>
             )}
@@ -325,7 +326,7 @@ function PrintDialogBody(props: {
                     onClick={() => void handleSendCard()}
                   >
                     {mailing ? <Spinner /> : <MailIcon />}
-                    {gt`Create send card`}
+                    {m(AVALON_ENGINE_PAGE_COPY.createSendCard)}
                   </Button>
                 </div>
               </div>
@@ -369,7 +370,7 @@ function PrintDialogBody(props: {
                 }}
               >
                 <MailIcon />
-                {composing ? gt`Back to preview` : gt`Attach to email`}
+                {composing ? gt`Back to preview` : m(AVALON_ENGINE_PAGE_COPY.attachToEmail)}
               </Button>
             ) : null}
           </>

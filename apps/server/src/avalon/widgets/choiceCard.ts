@@ -71,6 +71,9 @@ export const LeadAskInput = Schema.Struct({
     Schema.Array(AvalonTrimmedText.check(Schema.isMaxLength(200))).check(Schema.isMaxLength(8)),
   ),
   draft: Schema.optionalKey(AskDraftInput),
+  files: Schema.optionalKey(
+    Schema.Array(AvalonTrimmedText.check(Schema.isMaxLength(255))).check(Schema.isMaxLength(10)),
+  ),
   close: bounded(80),
   answer: bounded(200),
   action: Schema.optionalKey(Schema.Unknown),
@@ -180,8 +183,7 @@ export const choiceExpired = (widget: Pick<AvalonWidget, "updatedAt" | "state">,
   now - Date.parse(widget.updatedAt) >= AVALON_CHOICE_CARD_TTL_MS;
 
 /** The owner's tap as the lead reads it: their reply, in words. */
-export const choiceResumeText = (label: string, question: string) =>
-  `Chose "${label}" on "${question}"`;
+const choiceResumeText = (label: string, question: string) => `Chose "${label}" on "${question}"`;
 
 /** The option a tap names, and its text. Fixed by the card, so a replayed tap reads the same. */
 export const readChoice = Effect.fn("AvalonChoiceCard.read")(function* (

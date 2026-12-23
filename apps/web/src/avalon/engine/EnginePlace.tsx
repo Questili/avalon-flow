@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   avalonPlaceOf,
   avalonPlacesFor,
@@ -7,7 +8,7 @@ import {
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { FolderInputIcon, FolderOutputIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
@@ -138,6 +139,7 @@ export function EnginePlaceItems(props: {
   readonly row?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const owner = useAvalonOwnerLevel(props.target.environmentId);
   const { spaces } = useAtomValue(avalonEngineShownAtom(props.target));
   const { may, move } = usePlacing(props.target);
@@ -172,7 +174,7 @@ export function EnginePlaceItems(props: {
       {inside === undefined ? null : (
         <MenuItem onClick={() => void move(card, null)}>
           <FolderOutputIcon />
-          {gt`Take out of ${{ place: inside.name }}`}
+          {m(AVALON_ENGINE_MANAGE_COPY.takeOutOf(inside.name))}
         </MenuItem>
       )}
       {parts.length === 0 ? null : (

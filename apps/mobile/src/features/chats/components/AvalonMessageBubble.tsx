@@ -1,3 +1,4 @@
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { AvalonAttachmentImage } from "./AvalonAttachmentImage";
 import { AVALON_FOLD_MESSAGE, avalonFoldStart } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "./AvalonFold";
@@ -1472,8 +1473,8 @@ export function AvalonPendingBubble(props: {
   const remove = () => {
     if (edit !== null && refs.length === 0) return props.onDiscard(true);
     Dialog.confirm({
-      title: gt`Delete this message?`,
-      message: failed ? gt`It was never sent.` : gt`It hasn't been sent yet.`,
+      title: m(AVALON_SCREEN_COPY.deleteThisMessage),
+      message: failed ? m(AVALON_SCREEN_COPY.itWasNeverSent) : gt`It hasn't been sent yet.`,
       confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => props.onDiscard(false),

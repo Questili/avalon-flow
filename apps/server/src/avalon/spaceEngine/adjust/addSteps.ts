@@ -10,10 +10,9 @@ import { asMap, flowList, grantsAt, movesIn, stringList, type MoveNode } from ".
 type Step = { readonly id: string; readonly label: string };
 
 const slugged = (base: string, taken: ReadonlySet<string>) => {
-  for (let n = 1; ; n += 1) {
-    const name = n === 1 ? base : `${base}_${n}`;
-    if (!taken.has(name)) return name;
-  }
+  let name = base;
+  for (let n = 2; taken.has(name); n += 1) name = `${base}_${n}`;
+  return name;
 };
 /** A move that only comes back to its own step says something else, such as "keep". */
 const leads = (move: MoveNode) => !(move.from.length === 1 && move.from[0] === move.to);

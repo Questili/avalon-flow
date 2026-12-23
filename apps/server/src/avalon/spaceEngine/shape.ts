@@ -22,6 +22,11 @@ const isMap = (x: unknown): x is Record<string, unknown> =>
 const isPlain = (x: unknown) => ["string", "number", "boolean"].includes(typeof x);
 
 const WORDS: Shape = { either: ["text", { map: "text" }], say: "a label, or one per language" };
+/** A field's own, with what its choices are called. */
+const FIELD_WORDS: Shape = {
+  either: ["text", { map: "text", beside: { options: { map: "text" } } }],
+  say: "a label, or one per language, with `options` for its choices",
+};
 const TEST: Shape = {
   keys: { say: "text", is: "formula", tell: "flag" },
   need: ["say", "is"],
@@ -46,7 +51,7 @@ const WAIT: Shape = {
 const FIELD: Shape = {
   keys: {
     type: "text",
-    words: WORDS,
+    words: FIELD_WORDS,
     need: "flag",
     need_at: "names",
     auto: "flag",
@@ -158,7 +163,7 @@ const PRINT: Shape = {
       },
     },
     totals: TOTALS,
-    in_words: "names",
+    in_words: lines(),
     notes: lines(),
     company: "names",
     foot: WORDS,

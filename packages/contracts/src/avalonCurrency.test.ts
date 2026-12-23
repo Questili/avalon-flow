@@ -5,7 +5,6 @@ import {
   AVALON_CURRENCY_CODES,
   avalonCurrency,
   avalonImpliedRate,
-  avalonRateShown,
   mentionsAvalonMoney,
   parseAvalonMoney,
 } from "./avalonCurrency.ts";
@@ -16,24 +15,13 @@ const intlDecimals = (code: string) =>
 
 describe("one currency table", () => {
   it.each([
-    [
-      { minor: 100_000, currency: "USD" },
-      { minor: 8_350_000, currency: "INR" },
-      "83.500000",
-      "83.50",
-    ],
-    [{ minor: 12_000, currency: "JPY" }, { minor: 14_280, currency: "USD" }, "0.011900", "0.0119"],
-    [
-      { minor: 14_280, currency: "USD" },
-      { minor: 12_000, currency: "JPY" },
-      "84.033613",
-      "84.033613",
-    ],
+    [{ minor: 100_000, currency: "USD" }, { minor: 8_350_000, currency: "INR" }, "83.500000"],
+    [{ minor: 12_000, currency: "JPY" }, { minor: 14_280, currency: "USD" }, "0.011900"],
+    [{ minor: 14_280, currency: "USD" }, { minor: 12_000, currency: "JPY" }, "84.033613"],
   ] as const)(
     "uses major units and rounds the exact ratio to six places: %j / %j",
-    (owed, received, stored, shown) => {
+    (owed, received, stored) => {
       expect(avalonImpliedRate(owed, received)).toBe(stored);
-      expect(avalonRateShown(stored)).toBe(shown);
     },
   );
 

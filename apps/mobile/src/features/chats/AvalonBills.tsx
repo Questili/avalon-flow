@@ -29,7 +29,7 @@ import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
 import { AVALON_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/avalon/avalonPhotoFit";
 import {
   EnvironmentId,
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type AvalonFileRef,
 } from "@t3tools/contracts";
@@ -381,7 +381,7 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
   const { environmentId, orgId } = props;
   const { state, rows, batch, refresh } = useAvalonBillBatch(props, props.batchId);
   const actions = useAvalonBillActions(props, props.batchId, refresh);
-  const home = useAvalonHomeCurrency(props) ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const home = useAvalonHomeCurrency(props) ?? AVALON_NO_CURRENCY;
   const now = new Date(useNowMinuteMs());
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const skipped = actions.kept?.skipped;

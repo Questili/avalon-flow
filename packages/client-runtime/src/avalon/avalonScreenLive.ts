@@ -9,7 +9,7 @@ import { avalonViewerReachKey } from "./avalonJoin.ts";
 import type { AvalonScreenTarget } from "./avalonScreenReads.ts";
 import { avalonSessionEnds } from "./avalonSessionEnd.ts";
 
-export function avalonLiveViewer(
+function avalonLiveViewer(
   target: AvalonScreenTarget,
   me: AvalonAccessMeResult,
   sessionId = avalonSessionEnds.namespaceOf(target.environmentId).sessionId,

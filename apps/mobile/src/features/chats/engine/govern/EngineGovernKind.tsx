@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   AVALON_ADJUST_CHOICES_MOST,
   AVALON_ADJUST_STEPS_MOST,
@@ -52,6 +53,7 @@ const nounOf = (kind: AvalonEngineAdjustKind, count: number) =>
 export function EngineGovernKind(props: PartProps) {
   const { kind, edits } = props;
   const gt = useGT();
+  const m = useMessages();
   const labels = kind.fields.length + kind.moves.length;
   return (
     <ListSection title={kind.records > 0 ? `${kind.many} · ${kind.records}` : kind.many}>
@@ -60,7 +62,7 @@ export function EngineGovernKind(props: PartProps) {
       </AvalonFoldRow>
       {labels === 0 ? null : (
         <AvalonFoldRow
-          title={gt`Field and button labels`}
+          title={m(AVALON_ENGINE_MANAGE_COPY.fieldAndButtonLabels)}
           summary={gt`${plural(
             { count: labels },
             {

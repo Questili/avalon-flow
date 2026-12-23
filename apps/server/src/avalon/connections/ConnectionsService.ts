@@ -50,7 +50,8 @@ import {
   type AvalonConnectionCallsInput,
   type AvalonConnectionCallStatus,
   type AvalonConnectionDetail,
-  type AvalonConnectionPreset,
+  AvalonConnectionPreset,
+  type AvalonReadyServiceId,
   type AvalonConnectionRef,
   type AvalonConnectionSaveEdited,
   type AvalonConnectionSaveEditedInput,
@@ -268,11 +269,13 @@ import {
   CUSTOM_REACH,
   DEFAULT_KEY_HEADER,
   DEFAULT_SIGN_IN_ADDRESS,
-  KEY_PRESETS,
   keyHeaderValue,
+  keyPreset,
+  remoteSignIn,
   SERVICES,
-  SIGN_IN_PRESETS,
+  signInPreset,
 } from "./presets.ts";
+import { readyServices, serviceIdOf } from "./readyServices.ts";
 import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
@@ -566,7 +569,7 @@ export const isNotChecked = (error: unknown) =>
   isChatError(error) && error.reason === "conflict" && error.message === NOT_CHECKED;
 // Every unknown-delivery reason says this, the deployed build's included: a row from before the
 // marker reads as may-have-gone by it.
-const UNKNOWN_DELIVERY = "This may or may not have gone.";
+const UNKNOWN_DELIVERY = "It may still have gone through.";
 /** A stored definition: Avalon wrote it, so it parses; a bad row reads as empty. */
 const stored = (json: string): unknown => Option.getOrUndefined(fromJson(json));
 /** JSON with every object's keys in order: the same arguments, however the agent ordered them. */
@@ -714,6 +717,10 @@ export type AvalonKeyAsk = (ask: {
   AvalonChatError
 >;
 
+/** What the preset column holds: a ready service is known by its address instead. */
+const isPreset = Schema.is(AvalonConnectionPreset);
+const storedPreset = (service: string) => (isPreset(service) ? service : null);
+
 const ownKeyView = (row: ConnectionRow) => ({
   connectionId: row.connectionId,
   label: row.label,
@@ -817,7 +824,7 @@ type AskRow = {
   readonly outsideFrom: string | null;
   /** Held because a teammate asked (1): an owner's Confirm runs it even if the tool is Allowed. */
   readonly teammateHeld: number;
-  /** Held because others read the chat an owner asked in (1): it runs on Confirm even if Allowed. */
+  /** An owner's call on a service (1): its result goes to the confirmer's own chat with the agent. */
   readonly sharedHeld: number;
   /** The people below owner level the held ask was for, as a JSON list of person ids. */
   readonly askedBy: string | null;
@@ -1516,7 +1523,7 @@ type PendingSignIn = {
   readonly target:
     | {
         readonly _tag: "new";
-        readonly service: AvalonConnectionPreset;
+        readonly service: AvalonConnectionPreset | AvalonReadyServiceId;
         readonly label: string | undefined;
         readonly url: string | null;
         readonly secretUrl: string | undefined;
@@ -1695,11 +1702,16 @@ const make = Effect.gen(function* () {
       orgId,
       connections,
       services: yield* servicesFor(),
+      moreServices: readyList.filter(
+        (entry) => !rows.some((row) => serviceIdOf(row) === entry.service),
+      ),
       signInAddress,
       ...(mailboxes.length === 0 ? {} : { mailboxes }),
       ...(theirs.length === 0 ? {} : { theirs }),
     } satisfies AvalonConnectionsView;
   });
+  const readyList = readyServices(signInAddress);
+  const allServices = [...SERVICES.filter((entry) => entry.service !== "custom"), ...readyList];
   /** A service that signs in with the owner's own client shows "Needs setup" until it is saved. */
   const servicesFor = Effect.fn("AvalonConnections.services")(function* () {
     const missing = new Set<string>();
@@ -3013,12 +3025,12 @@ const make = Effect.gen(function* () {
     personId: string | null,
     owner?: boolean,
   ) {
-    if (input.service !== "custom" && KEY_PRESETS[input.service] === undefined)
+    const preset = input.service === "custom" ? undefined : keyPreset(input.service);
+    if (input.service !== "custom" && preset === undefined)
       return yield* fail(
         "invalid_state",
-        `${SERVICES.find((entry) => entry.service === input.service)?.label ?? input.service} connects by signing in.`,
+        `${allServices.find((entry) => entry.service === input.service)?.label ?? input.service} connects by signing in.`,
       );
-    const preset = input.service === "custom" ? undefined : KEY_PRESETS[input.service];
     const url = preset?.url ?? input.url;
     if (url === undefined || !URL.canParse(url))
       return yield* fail("invalid_state", "Enter the server's address, starting with https://.");
@@ -3037,7 +3049,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const row: ConnectionRow = {
       connectionId,
-      preset: input.service === "custom" ? null : input.service,
+      preset: storedPreset(input.service),
       label: input.label ?? preset?.label ?? new URL(url).host,
       kind: "remote",
       url,
@@ -3695,12 +3707,13 @@ const make = Effect.gen(function* () {
       mailboxes,
       services: MAIL_PRESETS.map((service) => ({
         service,
-        label: SIGN_IN_PRESETS[service]?.label ?? service,
+        label: signInPreset(service)?.label ?? service,
         ready: ready.has(service),
       })),
       signInAddress,
       keyConnections: rows.filter(isOwnService).map(ownKeyView),
       keyServices: SERVICES.filter((entry) => entry.connect === "key"),
+      moreServices: readyList.filter((entry) => entry.connect === "key"),
     } satisfies AvalonMyMailbox;
   });
   const mine = Effect.fn("AvalonConnections.mine")(function* (
@@ -4200,14 +4213,19 @@ const make = Effect.gen(function* () {
     if (again !== undefined && again.auth !== "oauth")
       return yield* fail("invalid_state", "This connection uses a key, not a sign-in.");
     const service = again === undefined ? input.service : (again.preset ?? undefined);
-    const preset = service === undefined ? undefined : SIGN_IN_PRESETS[service];
-    if (service === undefined || preset === undefined)
+    const preset =
+      service !== undefined
+        ? signInPreset(service)
+        : again?.url == null
+          ? undefined
+          : remoteSignIn(again.label, again.url);
+    if (preset === undefined)
       return yield* fail("invalid_state", "Pick a service that connects by signing in.");
     let plan: OAuth.SignInPlan;
     let client: OAuth.Client;
     let url: string | null = null;
     let secretUrl: string | undefined;
-    const provider = mailProviderOf({ kind: preset.kind, preset: service });
+    const provider = mailProviderOf({ kind: preset.kind, preset: service ?? null });
     if (provider !== undefined) {
       if (input.client !== undefined && !provider.signIn.accountClient)
         return yield* fail(
@@ -4216,7 +4234,7 @@ const make = Effect.gen(function* () {
         );
       if (input.client !== undefined && !provider.signIn.clientId.test(input.client.clientId))
         return yield* fail("invalid_state", provider.signIn.notClient);
-      const shared = Option.getOrUndefined(yield* secrets.getClient(service));
+      const shared = Option.getOrUndefined(yield* secrets.getClient(provider.preset));
       const stored =
         again === undefined
           ? undefined
@@ -4281,9 +4299,9 @@ const make = Effect.gen(function* () {
       plan,
       client,
       target:
-        again === undefined
-          ? { _tag: "new", service, label: input.label, url, secretUrl }
-          : { _tag: "again", connectionId: again.connectionId },
+        again !== undefined
+          ? { _tag: "again", connectionId: again.connectionId }
+          : { _tag: "new", service: service!, label: input.label, url, secretUrl },
     });
     const authorizationUrl = OAuth.authorizationUrl({
       plan,
@@ -4454,7 +4472,7 @@ const make = Effect.gen(function* () {
       yield* relist(input.orgId, { ...row, state: "active" }).pipe(Effect.ignore);
       return row.connectionId;
     }
-    const preset = SIGN_IN_PRESETS[target.service]!;
+    const preset = signInPreset(target.service)!;
     const connectionId = newConnectionId();
     const provider = mailProviderOf({ kind: preset.kind, preset: target.service });
     const account = yield* accountOf(provider, tokens.accessToken);
@@ -4482,7 +4500,7 @@ const make = Effect.gen(function* () {
       );
     const base: ConnectionRow = {
       connectionId,
-      preset: target.service,
+      preset: storedPreset(target.service),
       // Several accounts of one service read apart by their address.
       label: target.label ?? (provider === undefined ? null : account) ?? preset.label,
       kind: preset.kind,
@@ -5112,7 +5130,7 @@ const make = Effect.gen(function* () {
             return {
               connection: row.connectionId,
               label: row.label,
-              service: row.preset ?? `custom (${row.urlHost})`,
+              service: serviceIdOf(row) ?? `custom (${row.urlHost})`,
               ...(row.accountLabel === null ? {} : { account: row.accountLabel }),
               ...(sendsAs.length === 0 ? {} : { sendsAs }),
               ...(note === undefined ? {} : { note }),
@@ -5132,7 +5150,7 @@ const make = Effect.gen(function* () {
           ),
         };
       const connected = new Set([
-        ...rows.filter((row) => row.personId == null).map((row) => row.preset),
+        ...rows.filter((row) => row.personId == null).map(serviceIdOf),
         ...(yield* ownersMailboxes(turn.orgId, reach.alone)).map((row) => row.preset),
       ]);
       const recentlySent = yield* sentMail({ orgId: turn.orgId, limit: 10 }).pipe(provideSql);
@@ -5145,9 +5163,9 @@ const make = Effect.gen(function* () {
         ...(recentlySent.length === 0 ? {} : { recentlySent }),
         canConnect: [
           ...((yield* githubAccount)?.problem === null ? [] : ["github"]),
-          ...SERVICES.filter(
-            (service) => service.service !== "custom" && !connected.has(service.service),
-          ).map((service) => service.service),
+          ...allServices
+            .filter((service) => !connected.has(service.service))
+            .map((service) => service.service),
         ],
         note: [
           "Call with connection to see its tools; avalon_connection_offer asks the owner to connect a service.",
@@ -6568,7 +6586,7 @@ const make = Effect.gen(function* () {
     precomputed?: { readonly prepared: Prepared; readonly picked: string | null },
     ownerAsker = true,
     /** An owner's ask held only because others read the chat: it runs on Confirm even if Allowed. */
-    sharedHeld = false,
+    heldForReaders = false,
   ) {
     const provider = mailProviderOf(row);
     if (yield* sendSignInNeeded(row))
@@ -6652,6 +6670,9 @@ const make = Effect.gen(function* () {
       return yield* refuse(turn, entry, fail("not_allowed", "This turn has no chat to ask in."));
     // A teammate's ask on a company connection: held for an owner or co-owner, who sees who asked.
     const teammateHeld = !ownerAsker && row.personId == null;
+    // An owner's call on a service: what it returns comes back to the confirmer's own chat.
+    const sharedHeld =
+      heldForReaders || (ownerAsker && row.kind === "remote" && prepared._tag === "call");
     // Everyone below owner level it is for, schedule setters too: each is checked again at Confirm.
     const askers = teammateHeld ? yield* turnHeldAskers(turn).pipe(provideSql) : [];
     const askedBy = askers.length === 0 ? null : toJson(askers);
@@ -8658,8 +8679,8 @@ const make = Effect.gen(function* () {
               : prepared._tag === "eventDecline"
                 ? `${where} gave no clear answer, so the event may or may not be declined. Check the calendar before asking to decline it again.`
                 : toolFailed !== undefined
-                  ? `${where} answered that ${row.toolName} failed. ${UNKNOWN_DELIVERY} Check before sending again.`
-                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check before sending again.`,
+                  ? `${where} couldn't do this. ${UNKNOWN_DELIVERY} Check before trying again.`
+                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check before trying again.`,
           toolFailed !== undefined && (row.teammateHeld === 1 || row.sharedHeld === 1)
             ? { ...MAY_HAVE_GONE, quoted: toolFailed }
             : MAY_HAVE_GONE,
@@ -9027,7 +9048,7 @@ const make = Effect.gen(function* () {
                   } ${
                     email
                       ? "Check the account's sent mail before you confirm the same mail below."
-                      : "Check before sending again."
+                      : "Check before trying again."
                   }`;
         const [moved] = yield* sql.withTransaction(
           sql`UPDATE avalon_connection_asks
@@ -9050,6 +9071,8 @@ const make = Effect.gen(function* () {
         );
         if (moved === undefined || row.widgetId === null) continue;
         if (row.teammateHeld === 1) yield* tellAsker(orgId, row.widgetId, now, undefined);
+        else if (row.sharedHeld === 1 && row.decidedBy !== null)
+          yield* tellAsker(orgId, row.widgetId, now, undefined, AvalonPersonId.make(row.decidedBy));
         outcomes.push({
           widgetId: row.widgetId,
           state: "failed",
@@ -9151,7 +9174,7 @@ const make = Effect.gen(function* () {
         yield* record(turn, { ...entry, status: "offered" });
         return { note: offered("GitHub") };
       }
-      const service = SERVICES.find(
+      const service = [...SERVICES, ...readyList].find(
         (entry) => entry.service === wanted || entry.label.toLowerCase() === wanted,
       );
       const entry = {
@@ -9168,11 +9191,11 @@ const make = Effect.gen(function* () {
           entry,
           fail(
             "not_found",
-            `Avalon Flow can connect ${SERVICES.map((entry) => entry.service).join(", ")}; custom is any other MCP server.`,
+            `Avalon Flow can connect ${allServices.map((entry) => entry.service).join(", ")}; custom is any other MCP server.`,
           ),
         );
       const connected = (yield* liveConnections(turn.orgId).pipe(provideSql)).some(
-        (row) => row.preset === service.service,
+        (row) => serviceIdOf(row) === service.service,
       );
       if (connected)
         return {

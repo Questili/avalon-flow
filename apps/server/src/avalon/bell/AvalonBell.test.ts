@@ -7,6 +7,7 @@ import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -82,6 +83,8 @@ const company = Effect.gen(function* () {
           settle: (_, what) => Effect.sync(() => settled.push(what)),
         }),
       ),
+      // The tests tick it themselves.
+      Layer.provide(Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void })),
       Layer.provide(
         Layer.succeed(AvalonRefreshObserver, {
           ...observer,

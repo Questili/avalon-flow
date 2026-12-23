@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { avalonEngineToday } from "@t3tools/client-runtime/avalon/engine/cells";
 import {
   AVALON_COLUMN_COPY,
@@ -199,6 +200,7 @@ function ColumnRow(
   const { column, moved, problem, row } = props;
   const { type } = column;
   const gt = useGT();
+  const m = useMessages();
   const id = useId();
   const value = typeof props.value === "string" ? props.value : "";
   const put = (next: string) => props.onPut(row, next);
@@ -228,7 +230,7 @@ function ColumnRow(
         id={`${id}-name`}
         className="line-clamp-2 min-w-0 flex-1 basis-0 text-sm font-medium wrap-anywhere text-foreground"
       >
-        {row.title.trim() || gt`No name yet`}
+        {row.title.trim() || m(AVALON_ENGINE_COPY.untitled)}
       </span>
       <span
         className={cn(

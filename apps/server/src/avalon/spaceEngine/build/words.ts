@@ -1,4 +1,5 @@
 import type { C, Def, T } from "../lang.ts";
+import { detailNamed } from "../ours.ts";
 import { figureLabel } from "../service/words.ts";
 import { treeOf } from "./body.ts";
 
@@ -10,11 +11,14 @@ const lower = (text: string) =>
 /** What people call a part, from its own words or else its id. */
 const saidOf = (part: unknown, which: string, id: string) => {
   const words = treeOf(part).words;
-  if (typeof words === "string" && words.trim()) return words.trim();
+  // A company detail's name, where no company is asked: the part's own name says more.
+  const plain = (text: unknown) =>
+    typeof text === "string" && detailNamed(text) === undefined ? text.trim() : "";
+  if (plain(words)) return plain(words);
   const said = treeOf(words)[which];
   // One label, or one for each language, the first being how it was written.
   const first = typeof said === "string" ? said : Object.values(treeOf(said ?? words))[0];
-  return typeof first === "string" && first.trim() ? first.trim() : spaced(id);
+  return plain(first) || spaced(id);
 };
 export const manyOf = (def: Def, kind: string) => lower(saidOf(def.kinds[kind], "many", kind));
 export const oneOf = (def: Def, kind: string) => lower(saidOf(def.kinds[kind], "one", kind));

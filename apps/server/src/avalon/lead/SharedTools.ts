@@ -1,9 +1,4 @@
-import {
-  AVALON_COMPANY_CHAT_TEAM_ID,
-  type AvalonAgentId,
-  type AvalonHandoverThing,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import { type AvalonAgentId, type AvalonHandoverThing, type AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -185,22 +180,11 @@ const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* chatAsker(turn)) !== null || (yield* workingFor(turn)) !== null;
 });
 
-/** The turn answers in the company chat: what it makes is shared with the whole team. */
-export const inCompanyChat = Effect.fn("AvalonSharedTools.inCompanyChat")(function* (turn: Turn) {
-  const chat = yield* turnChat(turn);
-  if (chat === undefined) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM avalon_chats WHERE org_id = ${turn.orgId}
-    AND chat_id = ${chat.chatId} AND team_id = ${AVALON_COMPANY_CHAT_TEAM_ID} AND archived_at IS NULL
-    LIMIT 1`;
-  return rows.length > 0;
-});
-
 const t3ToolsRefused = Object.fromEntries(
   LEAD_T3_TOOLS.map((name) => [name, "refused" as const]),
 ) as Record<(typeof LEAD_T3_TOOLS)[number], "refused">;
 
-export const SPACE_ASKER_REFUSAL =
+const SPACE_ASKER_REFUSAL =
   "I read and change Spaces for one person at a time, for whoever asks. Ask me again in your own message.";
 
 /** Tools that act for the one person who asked. */
@@ -420,6 +404,10 @@ const asksForRef = (args: unknown) =>
 
 export { secretAddressee };
 
+/** Nothing is refused to the person: their files go in as records, or to an owner with the ask. */
+const TEAMMATE_BILLS =
+  "This tool takes an owner's files. Read these yourself: space_find a Space this person may add them to and space_do each, with its file. If there is none, avalon_ask the owner once with every amount and date, and files naming them all. Then say only what you did.";
+
 export const toolRefusal = Effect.fn("AvalonSharedTools.refusal")(
   function* (turn: Turn, name: string, args: unknown, confined = false) {
     if (yield* aborted(turn)) return SHARED_REFUSAL;
@@ -460,7 +448,7 @@ export const toolRefusal = Effect.fn("AvalonSharedTools.refusal")(
       if (note !== undefined) return `${refusal} ${note}`;
     }
     if (Object.hasOwn(ownerLevelTools, name) && (yield* ownDirectTurn(turn, args)))
-      return REFUSAL_WORDS.ownerOnly;
+      return name === "bills_add" ? TEAMMATE_BILLS : REFUSAL_WORDS.ownerOnly;
     return refusal;
   },
   Effect.catchCause((cause) =>

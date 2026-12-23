@@ -1,6 +1,8 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { useNavigation } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
@@ -23,7 +25,7 @@ export function GovernPage(props: {
   readonly refresh: () => void;
   readonly children: (onProblem: () => void) => ReactNode;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const [topTick, setTopTick] = useState(0);
   const pull = useAvalonListPull(false, props.refresh);
@@ -37,8 +39,8 @@ export function GovernPage(props: {
       {props.spaceName === undefined ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {props.spaceName === null
-            ? gt`Only owners see this.`
-            : gt`${{ space: props.spaceName }}. Only owners see this.`}
+            ? m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeThis)
+            : m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeSpace(props.spaceName))}
         </Text>
       )}
       {props.children(() => setTopTick((count) => count + 1))}
@@ -54,9 +56,10 @@ export function GovernGap(props: {
   readonly onRetry: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const kind = governGapKind(props.state, props.online);
   if (kind === "offline")
-    return <Notice icon="wifi.slash" message={gt`You're offline. This opens when you're back.`} />;
+    return <Notice icon="wifi.slash" message={m(AVALON_ENGINE_MANAGE_COPY.offlineOpensLater)} />;
   if (kind === "loading")
     return (
       <AvalonSkeletonStatus label={gt`Loading`}>
@@ -66,7 +69,7 @@ export function GovernGap(props: {
   if (kind === "failed")
     return (
       <AvalonLoadFailed
-        title={gt`Couldn't load this`}
+        title={m(AVALON_ENGINE_MANAGE_COPY.loadFailed)}
         cause={props.state._tag === "failed" ? props.state.cause : null}
         onRetry={() => {
           retryAvalonAccess(props.target.environmentId);
@@ -79,8 +82,8 @@ export function GovernGap(props: {
       variant="plain"
       title={
         kind === "device_refused"
-          ? gt`This device can't manage Spaces`
-          : gt`This isn't here any more`
+          ? m(AVALON_ENGINE_MANAGE_COPY.deviceCantManage)
+          : m(AVALON_ENGINE_PAGE_COPY.gone)
       }
       detail={
         kind === "device_refused"
@@ -103,7 +106,7 @@ export function GovernNotice(props: {
     readonly pending?: boolean;
   };
 }) {
-  const gt = useGT();
+  const m = useMessages();
   const quiet = governQuietNotice(props.online, props.may);
   return (
     <>
@@ -112,8 +115,8 @@ export function GovernNotice(props: {
           icon={quiet === "offline" ? "wifi.slash" : "lock"}
           message={
             quiet === "offline"
-              ? gt`You're offline. You can read this, and change it when you're back.`
-              : gt`This device can only read this.`
+              ? m(AVALON_ENGINE_MANAGE_COPY.offlineReadOnly)
+              : m(AVALON_ENGINE_MANAGE_COPY.deviceReadOnly)
           }
         />
       )}

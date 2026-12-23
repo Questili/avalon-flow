@@ -9,7 +9,9 @@ import * as TestClock from "effect/testing/TestClock";
 import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import { leftOpen } from "../pulse/leftForCheckIn.ts";
 import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { personHoldNow } from "../triggers/quietHold.ts";
 import { setAway } from "./awaySet.ts";
 
 const orgId = AvalonOrgId.make("ambermill");
@@ -121,8 +123,12 @@ const turn = (name: string) => ({
 
 const awayDates = Effect.fn(function* () {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{ person: string; away: string | null; at: number | null }>`SELECT
-      person_id AS person, away_until AS away, profile_updated_at AS at
+  return yield* sql<{
+    person: string;
+    away: string | null;
+    from: string | null;
+    at: number | null;
+  }>`SELECT person_id AS person, away_until AS away, away_from AS "from", profile_updated_at AS at
     FROM avalon_people WHERE org_id = ${orgId} ORDER BY person_id`;
 });
 
@@ -133,6 +139,7 @@ describe("away_set", () => {
       const set = yield* setAway(turn("own"), { until: "2026-11-23" });
       assert.deepStrictEqual(set, {
         person: "Zoya Sheikh",
+        from: null,
         until: "2026-11-23",
         saved:
           "Zoya Sheikh is away through Mon 23 Nov and back on Tue 24 Nov, on Asia/Kolkata time.",
@@ -160,6 +167,7 @@ describe("away_set", () => {
       const cleared = yield* setAway(turn("own"), {});
       assert.deepStrictEqual(cleared, {
         person: "Zoya Sheikh",
+        from: null,
         until: null,
         saved: "Zoya Sheikh is not away.",
         dueWhileAway: 0,
@@ -167,6 +175,69 @@ describe("away_set", () => {
       });
       assert.isNull((yield* awayDates()).find((row) => row.person === "zoya")?.away);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a leave booked ahead starts by itself, a second one replaces it, and either is undone",
+    () =>
+      Effect.gen(function* () {
+        yield* setup("own");
+        const sql = yield* SqlClient.SqlClient;
+        const zoya = AvalonPersonId.make("zoya");
+        // What the owner is left to hear at the next check-in, or in the chat when none is on.
+        const forOwner = sql<{ body: string }>`SELECT body FROM avalon_held_posts
+        WHERE org_id = ${orgId} AND person_id = 'rhea' AND chat_id = 'rhea-chief'
+          AND delivered_at IS NULL ORDER BY rowid`.pipe(
+          Effect.map((rows) => rows.map((row) => row.body)),
+        );
+        const first = yield* setAway(turn("own"), { from: "2026-11-20", until: "2026-11-21" });
+        // Only the task due inside the leave, not one due before it.
+        assert.deepStrictEqual(first, {
+          person: "Zoya Sheikh",
+          from: "2026-11-20",
+          until: "2026-11-21",
+          saved:
+            "Zoya Sheikh is off 20 and 21 November, on Asia/Kolkata time. Nothing else is needed for it to start.",
+          dueWhileAway: 1,
+          keys: ["tasks:1"],
+        });
+        assert.deepStrictEqual(yield* forOwner, ["Zoya Sheikh is off 20 and 21 November."]);
+        const rhea = AvalonPersonId.make("rhea");
+        assert.lengthOf(yield* leftOpen(orgId, rhea, { chatId: "rhea-chief", shared: false }), 1);
+        const second = yield* setAway(turn("own"), { from: "2026-11-24", until: "2026-11-26" });
+        assert.strictEqual(second.dueWhileAway, 0);
+        assert.include(second.saved, "is off 24 to 26 November");
+        assert.include(second.saved, "It replaces 20 and 21 November: say so.");
+        assert.deepStrictEqual(yield* forOwner, ["Zoya Sheikh is off 24 to 26 November."]);
+        // Her own midnights decide: 23:59 on the 23rd, all of the 24th to 26th, and not the 27th.
+        const holds = yield* Effect.forEach(
+          [
+            "2026-11-23T18:29:00Z",
+            "2026-11-23T18:30:00Z",
+            "2026-11-26T18:29:00Z",
+            "2026-11-26T18:30:00Z",
+          ],
+          (now) => personHoldNow(orgId, zoya, Date.parse(now)),
+        );
+        assert.deepStrictEqual(holds, [undefined, "away", "away", undefined]);
+        // Taken back before the owner heard: there is nothing left to say.
+        assert.strictEqual(
+          (yield* setAway(turn("own"), {})).saved,
+          "Zoya Sheikh is no longer off 24 to 26 November.",
+        );
+        assert.deepStrictEqual(yield* forOwner, []);
+        assert.deepInclude((yield* awayDates()).at(-1), { away: null, from: null });
+        // Heard, then taken back: the owner hears that too.
+        yield* setAway(turn("own"), { from: "2026-11-24", until: "2026-11-24" });
+        yield* sql`UPDATE avalon_held_posts SET delivered_at = ${NOW}`;
+        yield* TestClock.adjust("1 minute");
+        yield* setAway(turn("own"), {});
+        assert.deepStrictEqual(yield* forOwner, ["Zoya Sheikh is no longer off 24 November."]);
+        const backwards = yield* Effect.exit(
+          setAway(turn("own"), { from: "2026-11-25", until: "2026-11-24" }),
+        );
+        assert.include(JSON.stringify(backwards), "comes after Tue 24 Nov");
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect.each([

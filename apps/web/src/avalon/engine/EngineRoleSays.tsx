@@ -1,5 +1,6 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import type { AvalonEngineRole, AvalonEngineRoleLine } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -16,6 +17,7 @@ export function EngineRoleSays(props: {
   readonly whole?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const parts = props.role.in;
   if (parts.length > 1 && props.whole !== true && !open)
@@ -28,7 +30,7 @@ export function EngineRoleSays(props: {
           aria-label={gt`What ${{ role: props.role.name }} can see and do`}
           onClick={() => setOpen(true)}
         >
-          {gt`What they see and do`}
+          {m(AVALON_ENGINE_MANAGE_COPY.whatTheySeeAndDo)}
         </Button>
       </div>
     );
@@ -48,10 +50,15 @@ export function EngineRoleSays(props: {
 
 export function EngineRoleLines(props: { readonly lines: ReadonlyArray<AvalonEngineRoleLine> }) {
   const gt = useGT();
+  const m = useMessages();
   const [all, setAll] = useState(false);
   const { lines } = props;
   if (lines.length === 0)
-    return <p className="text-sm text-muted-foreground">{gt`This opens nothing yet.`}</p>;
+    return (
+      <p className="text-sm text-muted-foreground">
+        {m(AVALON_ENGINE_MANAGE_COPY.thisOpensNothingYet)}
+      </p>
+    );
   const shown = all || lines.length <= SHOWN + 1 ? lines : lines.slice(0, SHOWN);
   return (
     <div className="flex flex-col gap-2.5">
@@ -72,6 +79,7 @@ export function EngineRoleLines(props: { readonly lines: ReadonlyArray<AvalonEng
 function RoleLine(props: { readonly line: AvalonEngineRoleLine }) {
   const { line } = props;
   const gt = useGT();
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const behind = [
     ...(line.hidden === undefined ? [] : [line.hidden.join(", ")]),
@@ -84,7 +92,9 @@ function RoleLine(props: { readonly line: AvalonEngineRoleLine }) {
         {gt`Sees: ${{ what: line.sees }}`}
       </dd>
       <dd className="text-pretty text-muted-foreground wrap-anywhere">
-        {line.can === undefined ? gt`Can only look.` : gt`Can: ${{ what: line.can }}`}
+        {line.can === undefined
+          ? m(AVALON_ENGINE_MANAGE_COPY.canOnlyLook)
+          : gt`Can: ${{ what: line.can }}`}
       </dd>
       {line.hides === undefined ? null : (
         <dd className="text-pretty text-muted-foreground wrap-anywhere">

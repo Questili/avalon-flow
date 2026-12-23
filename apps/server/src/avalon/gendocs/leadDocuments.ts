@@ -230,7 +230,7 @@ export const ofRecord = leadTool("AvalonDocuments.ofRecord", (lead, input: Recor
     if (record === undefined || (input.recipe ?? input.file ?? input.doc) !== undefined)
       return yield* invalid("Nothing was made. record goes alone, or with print.");
     const { answered } = yield* requesterOf(lead, sourceEventId);
-    const { written, sensitive } = yield* fileRecordPdf(
+    const { written, sensitive, leavesOut } = yield* fileRecordPdf(
       lead,
       "avalon_document",
       { record, print },
@@ -247,7 +247,11 @@ export const ofRecord = leadTool("AvalonDocuments.ofRecord", (lead, input: Recor
       recipe: null,
       documents: [{ key, title: written.row.title, version: written.version.version }],
       ...(sensitive ? { sensitive: true as const } : {}),
-      next: `${filedLine([written.row])} To mail it, attach ${key}.`,
+      next: `${filedLine([written.row])} To mail it, attach ${key}.${
+        leavesOut.length
+          ? ` It holds only the record's own details, not its ${leavesOut.join(", ")}: never say it does. If they asked for those too, make a file that has them.`
+          : ""
+      }`,
     };
   }),
 );

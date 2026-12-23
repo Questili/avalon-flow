@@ -38,6 +38,11 @@ const settle = (path: string) => {
 };
 
 /**
+ * Every page in one step. Between steps SQLite starts the copy again whenever something was
+ * written, so beside a busy server a copy in small steps never ends.
+ */
+const ALL_AT_ONCE = 0x7fffffff;
+/**
  * Copies the database page for page, what is still in its write-ahead log included, into one
  * private file that is whole on disk before it gets its name. `VACUUM INTO` would renumber rows
  * that message search points at.
@@ -62,7 +67,7 @@ export const copyDatabase = Effect.fn("SpaceMovein.copyDatabase")(function* (
     try: async () => {
       const source = new NodeSqlite.DatabaseSync(from, { readOnly: true });
       try {
-        await NodeSqlite.backup(source, partial);
+        await NodeSqlite.backup(source, partial, { rate: ALL_AT_ONCE });
       } finally {
         source.close();
       }

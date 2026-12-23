@@ -76,7 +76,7 @@ import {
   startOfDay,
   workFailure,
 } from "./recordRows.ts";
-import { regionOf } from "../../../work/region.ts";
+import { regionOf } from "@t3tools/contracts";
 import {
   checkFields,
   defineList,

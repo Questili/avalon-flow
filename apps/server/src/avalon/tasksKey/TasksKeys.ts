@@ -31,7 +31,7 @@ import { isTasksKey, TasksKeyAudience } from "./audience.ts";
 import { iso } from "../dayText.ts";
 
 /** The session subject used by keys issued before reach was selectable. */
-export const AVALON_TASKS_KEY_SUBJECT = STORED_ID.codingAgent;
+const AVALON_TASKS_KEY_SUBJECT = STORED_ID.codingAgent;
 // The old endpoint refuses the new subject, so rolling back can't widen a tasks key.
 const subjectForReach = {
   spaces: "avalon-coding-agent-spaces",

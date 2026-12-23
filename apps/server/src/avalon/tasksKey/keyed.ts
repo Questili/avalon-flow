@@ -21,9 +21,7 @@ export const personOf = (holder: TasksKeyHolder): PersonIdentity => ({
   personId: holder.personId,
 });
 
-export const peopleOf = (holder: TasksKeyHolder): ReadonlyArray<PersonIdentity> => [
-  personOf(holder),
-];
+const peopleOf = (holder: TasksKeyHolder): ReadonlyArray<PersonIdentity> => [personOf(holder)];
 
 /** Verifies this key is still live and belongs to this person in the database right now. */
 export const verifyLiveKey = Effect.fn("AvalonTasksKey.verifyLiveKey")(function* (

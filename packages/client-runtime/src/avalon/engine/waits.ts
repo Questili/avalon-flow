@@ -19,7 +19,7 @@ export interface AvalonOpenSpaceWaitsSummary {
   readonly batches: ReadonlyArray<AvalonOpenBillBatch>;
 }
 
-export const EMPTY_SPACE_WAITS: AvalonOpenSpaceWaitsSummary = {
+const EMPTY_SPACE_WAITS: AvalonOpenSpaceWaitsSummary = {
   items: EMPTY_ITEMS,
   total: 0,
   bySpace: EMPTY_BY_SPACE,

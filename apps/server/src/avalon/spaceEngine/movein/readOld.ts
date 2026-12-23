@@ -136,12 +136,13 @@ const MONEY_LISTS = new Set(
 const HOW_PAID: Readonly<Record<string, string>> = {
   bank: "bank transfer",
   "bank transfer": "bank transfer",
-  upi: "UPI",
+  upi: "payment app",
   card: "card",
   cash: "cash",
   cheque: "cheque",
   other: "other",
 };
+const FILED: Readonly<Record<string, string>> = { gst: "sales tax", tds: "tax withheld" };
 const paidHow = (said: string | null) =>
   said === null ? null : (HOW_PAID[said.toLowerCase()] ?? said);
 const MEASURES: Readonly<Record<string, string>> = {
@@ -1526,7 +1527,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
       }
       case "dates":
         one.is("what", row.title!, "title");
-        one.is("sort", row.category!, "category");
+        one.is("sort", FILED[String(row.category).toLowerCase()] ?? row.category!, "category");
         one.is("form", one.text("form"), "fields.form");
         one.is("period", one.text("period"), "fields.period");
         one.is("due", dayOf(row.due_at), "due");

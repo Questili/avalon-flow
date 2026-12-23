@@ -1,8 +1,11 @@
 import {
   AVALON_AWAY,
-  avalonAwayDefault,
   avalonAwayLine,
-  avalonAwayProblem,
+  avalonIsAway,
+  avalonLeaveDraft,
+  avalonLeaveFirst,
+  avalonLeaveProblem,
+  avalonLeaveSaved,
 } from "@t3tools/client-runtime/avalon/avalonAway";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -39,14 +42,17 @@ export function AvalonAwayCompactRow(props: {
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const line = avalonAwayLine(profile, { mine: props.mine });
+  const line = avalonAwayLine(profile, { mine: props.mine, ahead: true });
   if (line === null && !props.mayEdit) return null;
-  const save = async (awayUntil: string | null) => {
+  const save = async (leave: {
+    readonly awayFrom: string | null;
+    readonly awayUntil: string | null;
+  }) => {
     setBusy(true);
     setProblem(null);
     const outcome = await update({
       environmentId: props.environmentId,
-      input: { orgId: props.orgId, personId: profile.personId, awayUntil },
+      input: { orgId: props.orgId, personId: profile.personId, ...leave },
     });
     setBusy(false);
     if (AsyncResult.isSuccess(outcome)) return true;
@@ -82,10 +88,10 @@ export function AvalonAwayCompactRow(props: {
         <View className="border-t border-border-subtle">
           <ListActionRow
             icon="arrow.uturn.backward"
-            label={AVALON_AWAY.back}
+            label={avalonIsAway(profile) ? AVALON_AWAY.back : AVALON_AWAY.remove}
             loading={busy}
             disabled={busy}
-            onPress={() => void save(null)}
+            onPress={() => void save({ awayFrom: null, awayUntil: null })}
           />
         </View>
       ) : null}
@@ -100,8 +106,8 @@ export function AvalonAwayCompactRow(props: {
           mine={props.mine}
           busy={busy}
           problem={problem}
-          onSave={async (day) => {
-            if (await save(day)) setPicking(false);
+          onSave={async (leave) => {
+            if (await save(leave)) setPicking(false);
           }}
           onClose={() => {
             setProblem(null);
@@ -118,24 +124,22 @@ function AvalonAwaySheet(props: {
   readonly mine: boolean;
   readonly busy: boolean;
   readonly problem: string | null;
-  readonly onSave: (day: string) => Promise<void>;
+  readonly onSave: (leave: ReturnType<typeof avalonLeaveSaved>) => Promise<void>;
   readonly onClose: () => void;
 }) {
   const bottomInset = useUnadjustedBottomInset();
   const { profile } = props;
-  const [day, setDay] = useState(
-    () => profile.awayUntil ?? avalonAwayDefault(new Date(), profile.timeZone),
-  );
+  const [draft, setDraft] = useState(() => avalonLeaveDraft(profile, new Date(), profile.timeZone));
   const [problem, setProblem] = useState<string | null>(null);
   const [opened] = useState(() => new Date());
   const shown = problem ?? props.problem;
   const submit = () => {
-    const wrong = avalonAwayProblem(day, new Date(), profile.timeZone);
+    const wrong = avalonLeaveProblem(draft, new Date(), profile.timeZone);
     setProblem(wrong);
-    if (wrong === null) void props.onSave(day);
+    if (wrong === null) void props.onSave(avalonLeaveSaved(draft, new Date(), profile.timeZone));
   };
   return (
-    <Sheet title={AVALON_AWAY.title} onClose={props.onClose} dismissDisabled={props.busy}>
+    <Sheet title={AVALON_AWAY.label} onClose={props.onClose} dismissDisabled={props.busy}>
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
@@ -147,13 +151,22 @@ function AvalonAwaySheet(props: {
         </Text>
         <ListSection>
           <AvalonDayField
-            label={AVALON_AWAY.dayLabel}
-            day={day}
+            label={AVALON_AWAY.firstLabel}
+            day={draft.first}
             zone={profile.timeZone ?? null}
             now={opened}
             none={null}
             disabled={props.busy}
-            onPick={(next) => setDay(next ?? day)}
+            onPick={(next) => setDraft(avalonLeaveFirst(draft, next ?? draft.first))}
+          />
+          <AvalonDayField
+            label={AVALON_AWAY.lastLabel}
+            day={draft.last}
+            zone={profile.timeZone ?? null}
+            now={opened}
+            none={null}
+            disabled={props.busy}
+            onPick={(next) => setDraft({ ...draft, last: next ?? draft.last })}
           />
         </ListSection>
         {shown === null ? null : <ErrorBanner message={shown} />}

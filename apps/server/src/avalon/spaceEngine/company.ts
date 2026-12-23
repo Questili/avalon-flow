@@ -50,7 +50,7 @@ const prefixed = (space: string, st: Step): Step => {
  * One holder each, and only one level. A held Space that isn't live is no problem here: it is put
  * away, and takes its place again when it comes back.
  */
-export function holdProblems(defs: ReadonlyArray<Def>, alone = false): ReadonlyArray<Problem> {
+function holdProblems(defs: ReadonlyArray<Def>, alone = false): ReadonlyArray<Problem> {
   const names = new Map(defs.map((d) => [d.space, d.name]));
   const holder = new Map<string, Def>();
   return defs.flatMap((d) => {

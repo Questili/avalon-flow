@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
 import {
   type AvalonOpenBillBatch,
@@ -5,7 +6,7 @@ import {
   type AvalonSpaceWaitRow,
 } from "@t3tools/client-runtime/avalon/engine/waits";
 import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -22,7 +23,7 @@ export function EngineWaitsList(props: {
   readonly onOpen: (space: string, recordId: string) => void;
   readonly onOpenBatch: (batchId: string) => void;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   if (props.rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
   return (
@@ -41,8 +42,8 @@ export function EngineWaitsList(props: {
             }
             label={
               row.count === null
-                ? gt`Show more in ${{ space: row.spaceName }}`
-                : gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`
+                ? m(AVALON_ENGINE_PAGE_COPY.moreIn(row.spaceName))
+                : m(AVALON_ENGINE_PAGE_COPY.countMoreIn(row.count, row.spaceName))
             }
             onPress={() => props.onUnfold(row.key)}
           />

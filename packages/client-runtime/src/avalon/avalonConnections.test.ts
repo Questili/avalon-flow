@@ -3,6 +3,7 @@ import {
   AvalonChatError,
   AvalonConnectionId,
   AvalonOrgId,
+  AvalonReadyServiceId,
   type AvalonConnection,
   type AvalonConnectionAddInput,
   type AvalonConnectionCall,
@@ -28,6 +29,8 @@ import {
   avalonCompanyMailLine,
   avalonConnectionStatus,
   avalonMailNeedingSignIn,
+  avalonServiceLine,
+  avalonServicesFound,
   avalonServicesToAdd,
   avalonWaitingCount,
   AVALON_OWNER_CLIENT_SETUP,
@@ -712,6 +715,30 @@ describe("Connections, grouped", () => {
     expect(
       avalonServicesToAdd(services, [posthog, { preset: null }, { preset: null }]).at(-1)?.service,
     ).toBe("custom");
+  });
+
+  it("adds the ready services by name and finds one by name or by what it is for", () => {
+    const stripe: AvalonConnectionService = {
+      service: AvalonReadyServiceId.make("stripe"),
+      label: "Stripe",
+      purpose: "Payments, customers and subscriptions",
+      available: true,
+      setup: null,
+      connect: "sign_in",
+      fields: [],
+      needsSetup: false,
+    };
+    const choices = avalonServicesToAdd(services, [posthog], [stripe]);
+    expect(choices.map((one) => one.service)).toEqual(["sentry", "stripe", "zoho_books", "custom"]);
+    for (const query of ["STRI", " payments customers "])
+      expect(avalonServicesFound(choices, query).map((one) => one.service)).toEqual([
+        "stripe",
+        "custom",
+      ]);
+    expect(avalonServicesFound(choices, "nothing like it").map((one) => one.service)).toEqual([
+      "custom",
+    ]);
+    expect(avalonServiceLine(stripe)).toBe("Payments, customers and subscriptions");
   });
 
   it("counts what waits only once the list is loaded", () => {

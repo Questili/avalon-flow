@@ -1,7 +1,7 @@
 import {
   AVALON_ENGINE_SAMPLES,
   AVALON_ENGINE_SAMPLE_TODAY,
-} from "@t3tools/client-runtime/avalon/engine/samples";
+} from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import { spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import type { AvalonEngineColumn, AvalonEngineRow } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";

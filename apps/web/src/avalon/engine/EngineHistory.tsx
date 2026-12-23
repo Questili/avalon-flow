@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   avalonEngineHistoryChanges,
@@ -190,7 +191,7 @@ export function EngineHistoryView(props: EngineHistoryViewProps) {
           </AlertDescription>
         </Alert>
       ) : fold.entries.length === 0 ? (
-        <SpaceNote>{gt`No changes recorded yet.`}</SpaceNote>
+        <SpaceNote>{m(AVALON_ENGINE_PAGE_COPY.noChangesRecordedYet)}</SpaceNote>
       ) : (
         <>
           <ol className="flex min-w-0 flex-col gap-3">
@@ -304,7 +305,7 @@ function HistoryRow(props: {
             onClick={() => setUnfolded(true)}
           >
             <ChevronDownIcon />
-            {gt`What it started with (${shownChanges.length})`}
+            {m(AVALON_ENGINE_PAGE_COPY.startedWith(shownChanges.length))}
           </Button>
         ) : shownChanges.length > 0 ? (
           <div className="flex min-w-0 flex-col gap-1.5">

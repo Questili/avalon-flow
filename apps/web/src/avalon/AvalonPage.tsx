@@ -36,7 +36,7 @@ import { AvalonUpdatedLine } from "./AvalonUpdatedLine";
 import { AvalonHomePage } from "./AvalonWaitingPage";
 import { avalonWaitingWatcher } from "./avalonWaitingWatcher";
 import { closeAvalonImportFile, avalonImportFileAtom } from "./engine/importFile";
-import { avalonEngineQuickAddAtom } from "./engine/useEngineSearch";
+import { avalonEngineQuickAddAtom } from "./engine/engineSearchHooks";
 import {
   AVALON_SETTINGS_TITLE,
   AvalonSettingsModalHost,

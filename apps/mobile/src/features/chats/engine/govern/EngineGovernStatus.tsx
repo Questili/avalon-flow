@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonPartsStay } from "@t3tools/client-runtime/avalon/engine/places";
 import { formatAvalonWhen } from "@t3tools/contracts";
@@ -92,10 +93,7 @@ export function EngineGovernStatus(props: {
     if (paused) return void runPause(false);
     void Dialog.confirm({
       title: gt`Pause ${{ name: spaceName }}?`,
-      message: withParts(
-        gt`People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.`,
-        stay,
-      ),
+      message: withParts(m(AVALON_ENGINE_MANAGE_COPY.pauseDetail), stay),
       confirmText: gt({ context: "button, pauses a Space" })`Pause`,
       onConfirm: () => void runPause(true),
     });
@@ -107,8 +105,8 @@ export function EngineGovernStatus(props: {
       title: gt`Archive ${{ name: spaceName }}?`,
       message: withParts(
         !held
-          ? gt`It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.`
-          : gt`It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.`,
+          ? m(AVALON_ENGINE_MANAGE_COPY.archiveDetailAllSpaces)
+          : m(AVALON_ENGINE_MANAGE_COPY.archiveRolesDetailAllSpaces),
         stay,
       ),
       confirmText: gt({ context: "button, archives a Space" })`Archive`,
@@ -122,15 +120,15 @@ export function EngineGovernStatus(props: {
       <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />
       <ListSection>
         <ListRowLayout
-          label={paused ? gt`It is paused` : gt`It is on`}
-          {...(paused
-            ? { description: gt`People can read it, but nothing in it can be changed.` }
-            : {})}
+          label={
+            paused ? m(AVALON_ENGINE_MANAGE_COPY.itIsPaused) : m(AVALON_ENGINE_MANAGE_COPY.itIsOn)
+          }
+          {...(paused ? { description: m(AVALON_ENGINE_MANAGE_COPY.pausedDetail) } : {})}
         />
         <ListActionRow
           icon={paused ? "play" : "pause"}
           tone="accent"
-          label={paused ? gt`Turn it back on` : gt`Pause it`}
+          label={paused ? m(AVALON_ENGINE_MANAGE_COPY.turnItBackOn) : gt`Pause it`}
           disabled={blocked}
           loading={busy && pending === "pause"}
           onPress={askPause}
@@ -170,11 +168,12 @@ function EngineDone(props: {
   readonly state: ReturnType<typeof useAvalonEngineNotes>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { read, notes, more, busy, problem, clear, refresh } = props.state;
   return (
     <>
       {read._tag === "loading" && props.online ? (
-        <ListSection title={gt`What was done here`}>
+        <ListSection title={m(AVALON_ENGINE_MANAGE_COPY.whatWasDoneHere)}>
           <AvalonSkeletonStatus label={gt`Loading`}>
             <AvalonWorkRowSkeletons />
           </AvalonSkeletonStatus>
@@ -182,7 +181,7 @@ function EngineDone(props: {
       ) : read._tag !== "ready" ? (
         <GovernGap target={props.target} state={read} online={props.online} onRetry={refresh} />
       ) : (
-        <ListSection title={gt`What was done here`}>
+        <ListSection title={m(AVALON_ENGINE_MANAGE_COPY.whatWasDoneHere)}>
           {notes.length === 0 ? (
             <ListRowLayout label={gt`Nothing yet.`} disabled />
           ) : (

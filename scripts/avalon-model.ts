@@ -77,6 +77,12 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/avalon/lead/Handoff.ts",
     "apps/server/src/avalon/pulse/nudge.ts",
   ],
+  turns: [
+    "apps/server/src/avalon/lead/AvalonEventQueue.ts",
+    "apps/server/src/avalon/lead/WakeupRunner.ts",
+    "apps/server/src/avalon/persistence/migrations/K271_RunningChatKey.ts",
+    "apps/server/src/avalon/persistence/migrations/K326_TurnsPerChat.ts",
+  ],
   people: [
     "apps/server/src/avalon/people/AvalonPeople.ts",
     "apps/server/src/avalon/people/AvalonAccess.ts",

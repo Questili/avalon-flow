@@ -2,13 +2,11 @@
 import { CLOSED } from "../closes.ts";
 import type { C, Node } from "../lang.ts";
 import {
-  decide as realDecide,
   eyes,
   fieldFor,
   find,
   follow,
   seer,
-  view as realView,
   type Answer,
   type Cmd,
   type State,
@@ -30,10 +28,6 @@ export type Engine = {
   readonly view: (s: State, who: Who) => View;
   readonly decide: (s: State, who: Who, cmd: Cmd) => Answer;
 };
-export const engineOf = (c: C): Engine => ({
-  view: (s, who) => realView(c, s, who),
-  decide: (s, who, cmd) => realDecide(c, s, who, [cmd]),
-});
 
 /** Hidden records that decide whether a shown one is shown: its access was written that way. */
 function heldUp(c: C, role: string, s: State, see: (r: Rec) => boolean): Set<string> {

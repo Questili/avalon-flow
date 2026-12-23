@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   avalonNeedChanges,
   avalonRoleChanges,
@@ -10,7 +11,7 @@ import type {
   AvalonEngineRole,
   AvalonEngineRoleChange,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -28,6 +29,7 @@ export function EnginePersonSpaces(props: {
   readonly name: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { spaces, may, busy, problem, setRoles } = useAvalonEnginePersonSpaces(
     props.target,
     props.person,
@@ -40,7 +42,7 @@ export function EnginePersonSpaces(props: {
       (role) => role.everyone !== undefined || role.people.length > 0,
     );
     return held.length === 0
-      ? gt`Can't open it`
+      ? m(AVALON_ENGINE_MANAGE_COPY.cantOpenIt)
       : held
           .map((role) =>
             role.everyone === undefined ? role.name : gt`${{ role: role.name }} (everyone)`,
@@ -50,7 +52,7 @@ export function EnginePersonSpaces(props: {
   return (
     <AvalonSettingsSection
       title={gt`Spaces`}
-      description={gt`What they can open, and as what.`}
+      description={m(AVALON_ENGINE_MANAGE_COPY.personSpacesDetail)}
       problem={problem}
     >
       {spaces.value.spaces.map((space) => (
@@ -100,6 +102,7 @@ function PersonRole(props: {
 }) {
   const { role } = props;
   const gt = useGT();
+  const m = useMessages();
   const named = role.people[0];
   const all = role.everyone !== undefined;
   const [picks, setPicks] = useState<AvalonNeedPicks>({});
@@ -132,7 +135,7 @@ function PersonRole(props: {
       </div>
       {all ? (
         <p className="text-pretty text-xs text-muted-foreground">
-          {gt`Everyone on the team has this. Take it from everyone where you manage the Space.`}
+          {m(AVALON_ENGINE_MANAGE_COPY.everyoneHasThis)}
         </p>
       ) : null}
       {only === undefined ? null : (

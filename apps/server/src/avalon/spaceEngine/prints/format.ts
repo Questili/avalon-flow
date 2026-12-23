@@ -59,9 +59,9 @@ export const formatPrintValue = (
     case "money": {
       if (typeof cell !== "object" || cell._tag !== "money") return null;
       if (cell.amounts.length === 0)
-        return formatAvalonMoney(0, currency ?? lookup.home, { cents: "always" });
+        return formatAvalonMoney(0, currency ?? lookup.home, { cents: "always", locale });
       return cell.amounts
-        .map((one) => formatAvalonMoney(one.minor, one.currency, { cents: "always" }))
+        .map((one) => formatAvalonMoney(one.minor, one.currency, { cents: "always", locale }))
         .join(" · ");
     }
     case "date": {

@@ -30,7 +30,7 @@ import { outsideRead } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
-import { ownRequest } from "../../work/ownRequest.ts";
+import { ownRequest, tappedBuilds } from "../../work/ownRequest.ts";
 import { countryNeeded, countryRefusal, homeCurrency } from "../../work/companyProfile.ts";
 import { askCountryHere } from "../../work/countryAsk.ts";
 import { dayIn } from "../../work/money.ts";
@@ -44,6 +44,8 @@ import { near } from "../parse.ts";
 import { saysAmount } from "../service/companyFacts.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
+import { isWholeFigure, opensAll } from "../sight.ts";
+import { rightsTogether, storeTogether } from "../service/together.ts";
 import { givenTo } from "../service/unseen.ts";
 import { triggerMaker } from "../triggers/wake.ts";
 import type { SpaceActFile } from "../../widgets/cardPlans.ts";
@@ -58,13 +60,17 @@ import type {
   Who,
 } from "../types.ts";
 import { filesGiven, fromChat, resolveSpaceFiles } from "./agentFiles.ts";
-import { definitionRead, treeOf } from "./body.ts";
+import { type AskedBuild, beyondAsked } from "./askedBuild.ts";
+import { type BodyPatch, definitionRead, patchBody, readBody, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { cardText } from "./can.ts";
 import { peopleIn } from "./layer.ts";
 import { postActCard, postCard, postManageCard } from "./chatCard.ts";
+import type { SpaceDraft } from "./drafts.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
+import { madeBefore } from "./madeBefore.ts";
+import { cardRef } from "./ownCards.ts";
 import { runImport, SpaceImportInput, SpaceImportResult } from "./importTool.ts";
 import { markShown } from "./outside.ts";
 import { approvedFor, madeUnderApproval } from "../../questions/approval.ts";
@@ -86,11 +92,14 @@ const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
 
-export const ENGINE_OFF = "Spaces built from a definition aren't on for this company yet.";
+const ENGINE_OFF = "Spaces built from a definition aren't on for this company yet.";
 export const ENGINE_BUILD_REFUSED =
-  "Only an owner or co-owner can have a Space built or changed, by asking themselves in their own chat with an agent.";
-export const ENGINE_SHARED_REFUSED =
-  "Others read this chat, and each person sees different records. Ask me again in your own chat with me.";
+  "Only an owner or co-owner can have a Space built or changed: by asking in their own chat with an agent, or by a yes to exactly that. To get their yes, avalon_ask them with a yes and a no, naming each new part in about, such as build:jobs.kinds.jobs.fields.due, or build:jobs.kinds.visits for a new list. Their tap wakes you with them to draft it.";
+const ENGINE_SHARED_REFUSED =
+  "Others read this chat, and this is the asker's alone. Call avalon_take_private, then say here only: I'll do this with you privately, not everyone here can see it.";
+/** On every answer others read, so that none tells by its wording that something was kept back. */
+const FOR_ALL_HERE =
+  "This is only what everyone in this chat may see. If the asker needs more, avalon_take_private answers them alone.";
 
 const SpaceId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/)).annotate({
   description: "Its id, such as loans: small letters, digits and _.",
@@ -131,7 +140,16 @@ export const SpaceMapResult = Schema.Struct({
   spaces: Schema.Array(MapSpace),
   links: Schema.Array(Schema.String),
   drafts: Schema.optional(
-    Schema.Array(Schema.Struct({ space: Schema.String, rev: Schema.Number })),
+    Schema.Array(
+      Schema.Struct({
+        space: Schema.String,
+        rev: Schema.Number,
+        /** Lists it would add. */
+        adds: Schema.optional(Schema.Array(Schema.String)),
+        /** Its publish card waits for an owner. */
+        waitsForTap: Schema.optional(Schema.Literal(true)),
+      }),
+    ),
   ),
   definition: Schema.optional(Schema.String),
   /** Set when `definition` is a draft: send it with the next space_draft. */
@@ -311,6 +329,7 @@ export const SpaceFindResult = Schema.Union([
     parts: Schema.optional(
       Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
     ),
+    leftOut: Schema.optional(Schema.Array(Schema.String)),
   }),
 ]);
 
@@ -394,11 +413,30 @@ export type SpaceTurn = {
   readonly asker: Asker & { readonly home: string };
   /** May see drafts and definitions, when an owner. */
   readonly own: boolean;
+  /** What the owner's tap that woke this turn said yes to: it may draft that and no more. */
+  readonly builds?: ReadonlyArray<AskedBuild>;
   /** The agent turn to mark with outside words it reads and writes; null for a coding key. */
   readonly wakeupId: string | null;
   /** Nobody asked: a trigger, a check-in or a reminder woke the agent. */
   readonly woken: boolean;
+  /** Everyone else below owner level who reads the answer: it holds only what they all may see. */
+  readonly others?: ReadonlyArray<Who>;
 };
+
+/** Someone who left, or was never on the team, opens nothing: with them there, neither does anyone. */
+const othersHere = Effect.fnUntraced(function* (
+  store: SpaceStore,
+  orgId: AvalonOrgId,
+  people: ReadonlyArray<string>,
+) {
+  if (people.length === 0) return [];
+  const team = yield* peopleIn(orgId);
+  return yield* Effect.forEach(people, (id) =>
+    team.some((one) => one.id === id && one.here)
+      ? store.who(orgId, { id, owner: false })
+      : Effect.succeed<Who>({ id, owner: false, roles: [] }),
+  );
+});
 
 /**
  * Who asked, and what they may do. The agent has their access and nothing of its own. A turn an
@@ -409,37 +447,67 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   lead: Lead,
   tool: string,
   input: unknown,
+  /** The answer goes by `others`. Without this, a chat others read is refused. */
+  reads = false,
 ) {
   yield* admitted(lead, tool, input);
   const build = yield* hostOf;
   if (build === undefined) return yield* refuse(ENGINE_OFF);
   const asked = yield* chatAsker(lead);
-  const personId = asked ?? (yield* triggerMaker(lead)) ?? (yield* workingFor(lead));
+  const tapped = asked === null ? yield* tappedBuilds(lead) : undefined;
+  const personId =
+    asked ?? tapped?.personId ?? (yield* triggerMaker(lead)) ?? (yield* workingFor(lead));
   const orgId = AvalonOrgId.make(lead.orgId);
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");
-  const shared = yield* viewOf(lead);
-  if (shared !== undefined && shared.people.some((one) => one !== personId))
-    return yield* refuse(ENGINE_SHARED_REFUSED);
+  const people = ((yield* viewOf(lead))?.people ?? []).filter((one) => one !== personId);
+  if (people.length > 0 && !reads) return yield* refuse(ENGINE_SHARED_REFUSED);
+  const others = yield* othersHere(build.store, orgId, people);
   const owner = yield* ownerLevel(orgId, personId);
   return {
     build,
     orgId,
-    asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
-    own: asked !== null && (yield* ownRequest(lead, personId)),
+    asker: { orgId, personId, owner, turn: lead.wakeupId, home: yield* homeCurrency(orgId) },
+    own: others.length === 0 && asked !== null && (yield* ownRequest(lead, personId)),
+    ...(others.length === 0 && tapped !== undefined ? { builds: tapped.builds } : {}),
     wakeupId: lead.wakeupId,
     woken: asked === null,
+    ...(others.length ? { others } : {}),
   } satisfies SpaceTurn;
 });
 /** Building changes what everyone may see and do, so it takes an owner's own fresh ask. */
 const builderOf = Effect.fn("SpaceEngineTools.builder")(function* (
   lead: Lead,
   tool: string,
-  input: unknown,
+  input: { readonly space?: string },
 ) {
   const turn = yield* turnOf(lead, tool, input);
-  if (!turn.asker.owner || !turn.own) return yield* refuse(ENGINE_BUILD_REFUSED);
-  return turn;
+  if (turn.asker.owner && turn.own) return turn;
+  const only = turn.builds?.find((one) => one.space === (input.space ?? one.space));
+  if (!turn.asker.owner || only === undefined || tool === "space_manage_ask")
+    return yield* refuse(ENGINE_BUILD_REFUSED);
+  return { ...turn, only };
+});
+
+/** Holds a draft to what the owner's tap said yes to (`tappedBuilds`), before any of it is saved. */
+const onlyAsked = Effect.fn("SpaceEngineTools.onlyAsked")(function* (
+  { build, asker }: SpaceTurn,
+  input: typeof SpaceDraftInput.Type,
+  only: AskedBuild,
+) {
+  const { space, body, set, clear } = input;
+  if (input.ready !== undefined || input.version !== undefined)
+    return yield* refuse("Their yes was to one change. Send only that, with set.");
+  const draft = (yield* build.drafts(asker)).find((one) => one.space === space);
+  const company = yield* build.store.company(asker.orgId);
+  const before = draft?.body ?? company.sources.find((one) => one.space === space)?.body;
+  const after = body ?? patchBody(before ?? `space: ${space}\n`, { set, clear } as BodyPatch).body;
+  const beyond = beyondAsked(before, after, only);
+  if (beyond !== undefined)
+    return yield* refuse(
+      `Nothing was saved. They said yes to ${only.places.join(", ")} and no more, and this changes ${beyond}. Leave that out, or ask them about it too.`,
+    );
+  return { ...input, ...(draft === undefined ? {} : { rev: input.rev ?? draft.rev }) };
 });
 
 const fieldLine = (name: string, field: FieldDef) =>
@@ -455,7 +523,11 @@ const fieldLine = (name: string, field: FieldDef) =>
   ].join(", ")}`;
 
 /** Pure, so the evals answer with it too. */
-export const mapOf = (company: Company, rights: Rights, only?: string) => {
+export const mapOf = (
+  company: Company,
+  rights: Omit<Rights, "mayWith" | "fills">,
+  only?: string,
+) => {
   const { c } = company;
   const awake = awakeSources(company);
   const defs = defsOf(awake);
@@ -559,16 +631,37 @@ export const mapNext = (live: boolean, ready: boolean) =>
     "Otherwise read space_guide, then space_draft.",
   ].join(" ");
 
+/** Drafts that say something not live yet, with the lists each would add and whether it waits for a tap. */
+const draftsListed = (company: Company, drafts: ReadonlyArray<SpaceDraft>) => {
+  const awake = awakeSources(company);
+  return drafts
+    .filter((one) => !awake.some((live) => live.body === one.body))
+    .map((draft) => {
+      const { space, rev, body } = draft;
+      const def = readBody(space, body).def;
+      const adds = Object.keys(def?.kinds ?? {})
+        .filter((kind) => company.c.kinds[kind] === undefined)
+        .map((kind) => capital(manyOf(def!, kind)));
+      return {
+        space,
+        rev,
+        ...(adds.length === 0 ? {} : { adds }),
+        ...(draft.asked === undefined ? {} : { waitsForTap: true as const }),
+      };
+    });
+};
+
 export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
-  { build, orgId, asker, own }: SpaceTurn,
+  { build, orgId, asker, own, builds, others = [] }: SpaceTurn,
   input: typeof SpaceMapInput.Type,
 ) {
   const company = yield* build.store.company(asker.orgId);
   const who = yield* build.store.who(asker.orgId, { id: asker.personId, owner: asker.owner });
-  const map = mapOf(company, rightsOf(company.c, who), input.space);
-  if (!asker.owner || !own) {
+  const rights = rightsTogether(company.c, who, others);
+  const map = mapOf(company, rights, input.space);
+  if (!asker.owner || (!own && builds === undefined)) {
     if (input.space !== undefined && !map.spaces.length) {
-      const open = mapOf(company, rightsOf(company.c, who)).spaces.map((one) => one.space);
+      const open = mapOf(company, rights).spaces.map((one) => one.space);
       return yield* invalid(
         `There is no Space "${input.space}" you can open.${
           open.length
@@ -577,7 +670,19 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
         }`,
       );
     }
-    return map;
+    // Known before anyone is asked to build what is already on its way.
+    if (others.length > 0 || input.space !== undefined) return map;
+    if (asker.owner) {
+      const waiting = draftsListed(company, yield* build.drafts(asker));
+      return waiting.length === 0 ? map : { ...map, drafts: waiting };
+    }
+    const count = yield* build.draftsWaiting(asker.orgId);
+    return count === 0
+      ? map
+      : {
+          ...map,
+          next: `${count === 1 ? "A draft waits" : `${count} drafts wait`} for an owner's tap, which can't be shown to this person. Before you ask an owner for something new to keep, ask them whether it is in there.`,
+        };
   }
   const awake = awakeSources(company);
   const drafts = (yield* build.drafts(asker)).filter(
@@ -586,10 +691,10 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
   );
   const away = (yield* build.archived(asker)).spaces;
   const archived = away.length ? { archived: away.map((one) => one.space) } : {};
-  const listed = drafts
-    .filter((one) => !awake.some((live) => live.body === one.body))
-    .filter((one) => !away.some((put) => put.space === one.space))
-    .map(({ space, rev }) => ({ space, rev }));
+  const listed = draftsListed(
+    company,
+    drafts.filter((one) => !away.some((put) => put.space === one.space)),
+  );
   const ready = readyOf(
     company,
     [...away, ...drafts].map((one) => one.space),
@@ -848,7 +953,7 @@ const TELLS_NOTHING_TO_DO =
   /^(?:The check can't know |Only one of the |A refusal can tell |Tried with up to |What people could do was tried |A formula compares a number )|tried only together with what changed\.$| is told why by /;
 
 /** What space_check answers: what to do next, and what that rests on. Pure, so the evals answer with it too. */
-export const checked = ({
+const checked = ({
   result,
   problems,
   notices,
@@ -887,7 +992,12 @@ const runPublishAsk = Effect.fnUntraced(function* (
   lead: Lead,
   input: typeof SpacePublishAskInput.Type,
 ) {
-  const { build, orgId, asker } = yield* builderOf(lead, "space_publish_ask", input);
+  const turn = yield* builderOf(lead, "space_publish_ask", input);
+  const { build, orgId, asker } = turn;
+  if ("only" in turn && input.give !== undefined)
+    return yield* refuse(
+      "They said yes to the change, not to giving anyone a role. Leave give out.",
+    );
   const view = yield* build.draft(asker, input.space).pipe(Effect.option);
   if (Option.isSome(view)) {
     const { checking, report, problems } = view.value;
@@ -971,16 +1081,20 @@ const showRows = Effect.fnUntraced(function* (
   return yield* shownRows(store, orgId, who, c, rows);
 });
 
+/** Without this, an answer from what one person may open is told as all there is. */
+const ONLY_THEIRS =
+  "Counts only what this person can open. There may be more they can't, so say it covers what they can see, never that there is nothing else.";
+
 export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
   turn: SpaceTurn,
   input: typeof SpaceFindInput.Type,
   size = 20,
 ) {
-  const { build, orgId, asker, wakeupId } = turn;
-  const { store } = build;
+  const { build, orgId, asker, wakeupId, others = [] } = turn;
+  const store = storeTogether(build.store, others);
   const { c } = yield* store.company(orgId);
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
-  const rights = rightsOf(c, who);
+  const rights = rightsTogether(c, who, others);
   for (const day of [input.from, input.before])
     if (day !== undefined && !isCalendarDay(day))
       return yield* invalid(`"${day}" isn't a day there is. Write one like 2026-12-31.`);
@@ -993,11 +1107,14 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
       ...(input.by === undefined ? {} : { by: input.by }),
     };
     const figures = Object.keys(c.figures).filter(rights.figure);
-    const open = figures.map((one) => one.replace("__", "."));
     const answer = figures.includes(name) ? yield* store.figure(orgId, who, ask) : undefined;
+    // One that comes out differently for some of them answers as one that isn't there.
+    const open = figures
+      .filter((one) => others.length === 0 || one !== name)
+      .map((one) => one.replace("__", "."));
     if (answer === undefined)
       return yield* invalid(
-        `There is no figure "${input.figure}" you can open. Available: ${open.join(", ") || "none"}.${
+        `There is no figure "${input.figure}" ${others.length ? "that is the same for everyone here" : "you can open"}. Available: ${open.join(", ") || "none"}.${
           open[0] ? ` Try space_find({"figure": "${open[0]}"}).` : ""
         }`,
       );
@@ -1013,6 +1130,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
             })),
           }
         : {}),
+      ...(others.length || isWholeFigure(c, who, name) ? {} : { leftOut: [ONLY_THEIRS] }),
     };
   }
   const kinds = Object.keys(c.kinds).filter(rights.opens);
@@ -1148,11 +1266,13 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
     ...(filters.length ? { filters } : {}),
   };
   const found = yield* store.list(orgId, who, ask);
-  if (found === undefined) return { rows: [], count: 0 };
+  const partly = others.length || opensAll(c, who, kind) ? {} : { leftOut: [ONLY_THEIRS] };
+  if (found === undefined) return { rows: [], count: 0, ...partly };
   return {
     rows: yield* showRows(turn, store, who, c, found.rows),
     count: found.count,
     ...(found.next === undefined ? {} : { next: found.next }),
+    ...partly,
   };
 });
 
@@ -1230,6 +1350,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     );
   });
   const requestId = call.requestId(commands);
+  const made = yield* madeBefore(store, orgId, who, c, commands);
   const explainFailure = Effect.fnUntraced(function* (
     done: Exclude<Outcome, { readonly ok: true }>,
   ) {
@@ -1303,16 +1424,15 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
   const once = Effect.fnUntraced(function* <E, R>(
     act: (ask: Parameters<typeof store.act>[2]) => Effect.Effect<Outcome, E, R>,
   ) {
-    for (let again = 0; ; again++) {
-      const saved = yield* act({
-        requestId: again === 0 ? requestId : `${requestId}:${again}`,
-        via: call.via,
-        commands,
-      });
-      if (!("ok" in saved) || !saved.repeat || !mayRunAgain) return saved;
+    let saved = yield* act({ requestId, via: call.via, commands });
+    let again = 0;
+    while ("ok" in saved && saved.repeat && mayRunAgain) {
       const now = yield* Effect.forEach(saved.wrote, ({ id }) => store.record(orgId, who, id));
-      if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) return saved;
+      if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) break;
+      again += 1;
+      saved = yield* act({ requestId: `${requestId}:${again}`, via: call.via, commands });
     }
+    return saved;
   });
   const { lead } = call;
   const saving =
@@ -1343,7 +1463,8 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
           ),
         );
   if ("ok" in done) {
-    const note = yield* unseenNote(store, orgId, who, commands, done.wrote);
+    const unseen = yield* unseenNote(store, orgId, who, commands, done.wrote);
+    const note = [unseen, made].filter(Boolean).join(" ") || undefined;
     return {
       ok: true as const,
       saved: yield* rows(done.wrote.map((one) => one.id)),
@@ -1394,17 +1515,33 @@ const unseenNote = Effect.fnUntraced(function* (
     : `${lines.join(". ")}. Say so: an owner can give them a role that opens it, and what it is linked to.`;
 });
 
+const isChatError = Schema.is(AvalonChatError);
+const saidToAll =
+  (turn: SpaceTurn) =>
+  <E>(error: E) =>
+    turn.others !== undefined && isChatError(error) && error.reason === "invalid_state"
+      ? invalid(`${error.message} ${FOR_ALL_HERE}`)
+      : error;
 const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapInput.Type) {
-  return yield* mapSpaces(yield* turnOf(lead, "space_map", input), input);
+  const turn = yield* turnOf(lead, "space_map", input, true);
+  const map = yield* mapSpaces(turn, input).pipe(Effect.mapError(saidToAll(turn)));
+  return turn.others === undefined ? map : { ...map, next: FOR_ALL_HERE };
 });
 const runDraft = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDraftInput.Type) {
-  return yield* draftSpace(yield* builderOf(lead, "space_draft", input), input);
+  const turn = yield* builderOf(lead, "space_draft", input);
+  return yield* draftSpace(turn, "only" in turn ? yield* onlyAsked(turn, input, turn.only) : input);
 });
 const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceCheckInput.Type) {
   return yield* checkSpace(yield* builderOf(lead, "space_check", input), input);
 });
 const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFindInput.Type) {
-  return yield* findRecords(yield* turnOf(lead, "space_find", input), input);
+  const turn = yield* turnOf(lead, "space_find", input, true);
+  const found = yield* findRecords(turn, input).pipe(Effect.mapError(saidToAll(turn)));
+  if (turn.others === undefined || !("rows" in found)) return found;
+  return {
+    ...found,
+    leftOut: [...("leftOut" in found ? (found.leftOut ?? []) : []), FOR_ALL_HERE],
+  };
 });
 const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInput.Type) {
   const turn = yield* turnOf(lead, "space_do", input);
@@ -1442,7 +1579,7 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
       const known = yield* Effect.forEach(named, (id) => store.record(orgId, who, id));
       const shown = known.flatMap((row) => (row === undefined ? [] : [row]));
       yield* markShown(lead, store, who, namedIn(c, shown));
-      const { prepared } = yield* postActCard(lead, orgId, {
+      const { prepared, widget } = yield* postActCard(lead, orgId, {
         askerId: asker.personId,
         commands,
         files,
@@ -1452,7 +1589,7 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
         ok: false as const,
         waiting: true as const,
         card: `${prepared.question}\n${prepared.detail}`,
-        say: `Not saved yet: it waits for a tap on the card in this chat${input.more ? ", which wakes you to do the rest" : ". The tap doesn't wake you: with more to do after it, send this same call again with more, and never ask them to say it's done"}. Don't repeat the card.`,
+        say: `Not saved yet: it waits for a tap on the card in this chat${input.more ? ", which wakes you to do the rest" : ". The tap doesn't wake you: with more to do after it, send this same call again with more, and never ask them to say it's done"}. Don't repeat the card. If it is wrong, take it back: avalon_ask close "${cardRef(widget.widgetId)}".`,
       };
     }),
   });
@@ -1559,7 +1696,6 @@ export const spaceImportTool = Tool.make("space_import", {
   success: SpaceImportResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 
-const isChatError = Schema.is(AvalonChatError);
 const kept = Effect.mapError((error: unknown) =>
   isChatError(error)
     ? error

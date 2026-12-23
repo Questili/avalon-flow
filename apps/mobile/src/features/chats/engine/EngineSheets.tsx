@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonActEnds } from "@t3tools/client-runtime/avalon/engine/act";
 import type {
   AvalonListLook,
@@ -5,7 +6,7 @@ import type {
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonRowBeside } from "@t3tools/client-runtime/avalon/engine/picks";
 import type { AvalonEngineRow } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import type { ComponentProps } from "react";
 import { View } from "react-native";
 
@@ -38,6 +39,7 @@ export function EngineAnswerBody(props: {
   readonly onKeepBoth: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { answer, onChoose } = props;
   const refused = answer._tag === "refused";
   const rows = (refused ? answer.fix : answer.like).slice(0, props.atMost);
@@ -47,14 +49,12 @@ export function EngineAnswerBody(props: {
     <View className="gap-4">
       <Notice
         icon="exclamationmark.triangle"
-        message={
-          refused
-            ? answer.say
-            : gt`This looks like one that's already here. Nothing has been saved yet.`
-        }
+        message={refused ? answer.say : m(AVALON_ENGINE_PAGE_COPY.alikeNotSaved)}
       />
       {rows.length === 0 ? null : (
-        <ListSection title={refused ? gt`Change one of these first` : gt`Already here`}>
+        <ListSection
+          title={refused ? m(AVALON_ENGINE_PAGE_COPY.changeOneOfTheseFirst) : gt`Already here`}
+        >
           {rows.map((row) =>
             // Opening one from here would throw away the form underneath.
             refused && onChoose !== undefined ? (

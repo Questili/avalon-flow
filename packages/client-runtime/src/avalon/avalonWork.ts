@@ -34,7 +34,7 @@ import {
   avalonLastUpdated,
   type AvalonAvatarView,
 } from "./avalonScreenState.ts";
-export const AVALON_WORK_NEW = "New task";
+const AVALON_WORK_NEW = "New task";
 export const AVALON_WORK_STALE = "Offline. Showing the last update.";
 export const AVALON_WORK_REFRESH_FAILED = "Avalon Flow isn't answering. Showing the last update.";
 

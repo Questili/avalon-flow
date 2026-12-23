@@ -1,5 +1,6 @@
 import type { AvalonChoiceOutcome } from "@t3tools/contracts";
 import {
+  AvalonAgentId,
   type AvalonChatId,
   AvalonDay,
   AvalonLeadCreateInput,
@@ -33,6 +34,7 @@ export const AVALON_CARD_ACTIONS = {
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
   "people.handover": "handover",
+  "connections.reach": "service_reach",
   "relay.send": "relay_send",
   "files.filing": "filing",
   "space.which": "space_which",
@@ -46,6 +48,7 @@ export const ASK_ACTIONS = {
   ...AVALON_CARD_ACTIONS,
   ...MAIL_ACTIONS,
   "space.act": "space_act",
+  "space.build": "space_build",
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
 
@@ -194,6 +197,14 @@ const HandoverPlan = Schema.Struct({
   thingName: Schema.String,
 });
 export type HandoverPlan = typeof HandoverPlan.Type;
+/** Opens a connected service to every teammate, or closes it: the owner level's tap, once. */
+const ServiceReachPlan = Schema.Struct({
+  kind: Schema.Literal("service_reach"),
+  open: Schema.Boolean,
+  connectionId: Schema.String,
+  service: Schema.String,
+});
+export type ServiceReachPlan = typeof ServiceReachPlan.Type;
 
 /**
  * Avalon's own card for an `avalon_relay` a turn wrote after reading outside text (`lead/relayCard.ts`):
@@ -256,7 +267,7 @@ export const isCharacterPlan = Schema.is(CharacterPlan);
 /**
  * A person's profile edit or away date, held after outside text (`peopleUpdate.ts`, `awaySet.ts`):
  * Apply writes on that person's tap, or on `asker`'s (still owner-level) tap for edits to someone
- * else's profile, while `profile_updated_at` (or `away_until` when `baseAway` is set) still matches.
+ * else's profile, while `profile_updated_at` (or their leave when `baseAway` is set) still matches.
  */
 const ProfilePlan = Schema.Struct({
   kind: Schema.Literals(["profile_apply", "profile_keep"]),
@@ -266,6 +277,9 @@ const ProfilePlan = Schema.Struct({
   slot: Schema.Literals(["profile", "away"]),
   baseUpdatedAt: Schema.NullOr(Schema.Number),
   baseAway: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  baseAwayFrom: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The agent they told of their leave: its owner hears of it once Apply is tapped. */
+  toldTo: Schema.optionalKey(AvalonAgentId),
   patch: Schema.Struct({
     displayName: Schema.optionalKey(AvalonPeopleUpdateProfileInput.fields.displayName),
     roleTags: Schema.optionalKey(AvalonPeopleUpdateProfileInput.fields.roleTags),
@@ -274,6 +288,7 @@ const ProfilePlan = Schema.Struct({
     workHours: Schema.optionalKey(AvalonPeopleUpdateProfileInput.fields.workHours),
     talkStyle: Schema.optionalKey(AvalonPeopleUpdateProfileInput.fields.talkStyle),
     awayUntil: Schema.optionalKey(Schema.NullOr(AvalonDay)),
+    awayFrom: Schema.optionalKey(Schema.NullOr(AvalonDay)),
   }),
   summary: Schema.String,
 });
@@ -413,6 +428,25 @@ export const SpaceActFile = Schema.Struct({
 });
 export type SpaceActFile = typeof SpaceActFile.Type;
 /**
+ * The amounts on a card made for one person in their own chat, each by its field, and every text
+ * that says one with the same text without it (`spaceEngine/service/ownAmounts.ts`).
+ */
+export const OwnAmounts = Schema.Struct({
+  person: Schema.String,
+  amounts: Schema.Array(
+    Schema.Struct({
+      kind: Schema.String,
+      field: Schema.String,
+      /** The record it is on, once there is one. */
+      id: Schema.optionalKey(Schema.String),
+      /** They gave it themselves on this card, doing these. */
+      set: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+  ),
+  said: Schema.Array(Schema.Struct({ text: Schema.String, words: Schema.String })),
+});
+export type OwnAmounts = typeof OwnAmounts.Type;
+/**
  * One general sealed proposal for any act or batch of acts in any Space: covers the exact commands,
  * every touched or referenced record's version and visible snapshot, and every touched Space's version.
  */
@@ -429,10 +463,25 @@ export const SpaceActPlan = Schema.Struct({
   line: Schema.String,
   /** What the card says once it is done. */
   did: Schema.optionalKey(Schema.Struct({ title: Schema.String, text: Schema.String })),
+  own: Schema.optionalKey(OwnAmounts),
   agentName: Schema.String,
   draw: CardDraw,
 });
 export type SpaceActPlan = typeof SpaceActPlan.Type;
+
+/**
+ * An owner's yes to a change an agent asked them for: the turn the tap wakes may draft these new
+ * parts of this Space and nothing else (`spaceEngine/build/askedBuild.ts`). It changes nothing live.
+ */
+const SpaceBuildPlan = Schema.Struct({
+  kind: Schema.Literal("space_build"),
+  space: Schema.String,
+  places: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+  button: Schema.String,
+  line: Schema.String,
+  draw: CardDraw,
+});
+export type SpaceBuildPlan = typeof SpaceBuildPlan.Type;
 
 const SpaceWhichAdd = Schema.Struct({
   do: Schema.Literal("add"),
@@ -478,6 +527,7 @@ const ImportPlan = Schema.Struct({
   also: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Its agent has more to do once they are in, so the tap wakes it. */
   more: Schema.optionalKey(Schema.Literal(true)),
+  own: Schema.optionalKey(OwnAmounts),
 });
 export type ImportPlan = typeof ImportPlan.Type;
 
@@ -531,6 +581,7 @@ export const CardPlan = Schema.Union([
     ]),
   }),
   SpaceActPlan,
+  SpaceBuildPlan,
   SpaceWhichPlan,
   RoutePlan,
   MailRulePlan,
@@ -539,6 +590,7 @@ export const CardPlan = Schema.Union([
   AnsweredPlan,
   LeaverPlan,
   HandoverPlan,
+  ServiceReachPlan,
   RelayPlan,
   QuietPlan,
   CharacterPlan,

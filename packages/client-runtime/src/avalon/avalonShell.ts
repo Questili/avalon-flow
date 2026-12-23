@@ -24,7 +24,7 @@ const held = (shell: AvalonShell | null | undefined, id: AvalonSectionId) =>
   shell?.sections.find((section) => section.id === id);
 
 /** The section's own switch as stored, whatever the sections it needs say. */
-export function avalonSectionSwitchOn(
+function avalonSectionSwitchOn(
   shell: AvalonShell | null | undefined,
   id: AvalonSectionId,
 ): boolean {
@@ -47,21 +47,18 @@ export function avalonSectionOn(
 }
 
 /** The section's name as this company says it: "Patients" for a renamed Clients. */
-export function avalonSectionName(
-  shell: AvalonShell | null | undefined,
-  id: AvalonSectionId,
-): string {
+function avalonSectionName(shell: AvalonShell | null | undefined, id: AvalonSectionId): string {
   return (id === "clients" ? held(shell, id)?.name : undefined) ?? AVALON_NAMES[id];
 }
 
 /** One of the section's records in a sentence: "client", or "patient" once renamed. */
-export function avalonSectionNoun(shell: AvalonShell | null | undefined, id: "clients"): string {
+function avalonSectionNoun(shell: AvalonShell | null | undefined, id: "clients"): string {
   const section = held(shell, id);
   return section?.noun ?? (section?.name === undefined ? "client" : lowerFirst(section.name));
 }
 
 /** Whether the company calls Clients something of its own. */
-export const avalonSectionRenamed = (shell: AvalonShell | null | undefined): boolean =>
+const avalonSectionRenamed = (shell: AvalonShell | null | undefined): boolean =>
   held(shell, "clients")?.name !== undefined;
 
 const upperFirst = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);

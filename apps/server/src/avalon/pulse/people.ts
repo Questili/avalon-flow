@@ -38,7 +38,7 @@ import {
 
 const SCREEN_CAP = 200;
 /** How long a burst of Space changes on `avalon.pulse.subscribe` gathers into one read. */
-export const AVALON_PULSE_SETTLE = Duration.millis(50);
+const AVALON_PULSE_SETTLE = Duration.millis(50);
 
 /** A failed read of Avalon's rows reaches a client as Avalon being unavailable, logged here. */
 const unavailableOn = (cause: unknown) =>

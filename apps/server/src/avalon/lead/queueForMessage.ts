@@ -183,7 +183,7 @@ export const showQueuedLine = Effect.fn("AvalonChatWake.showQueued")(
   Effect.catchCause((cause) => Effect.logWarning("Avalon queue line failed", { cause })),
 );
 
-export const admitTeammateTurn = Effect.fn("AvalonChatWake.admitted")(function* (
+const admitTeammateTurn = Effect.fn("AvalonChatWake.admitted")(function* (
   message: AvalonMessage,
   personId: AvalonPersonId,
   target: { readonly agentId: AvalonAgentId; readonly name: string; readonly direct: boolean },
@@ -285,7 +285,7 @@ export const admitTeammateTurn = Effect.fn("AvalonChatWake.admitted")(function* 
   return body;
 });
 
-export const enqueueWakeEvent = (
+const enqueueWakeEvent = (
   sql: SqlClient.SqlClient,
   queue: AvalonEventQueue["Service"],
   event: AvalonEvent,

@@ -2,9 +2,12 @@ import { useMessages } from "gt-react";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
 import {
   AVALON_AWAY,
-  avalonAwayDefault,
   avalonAwayLine,
-  avalonAwayProblem,
+  avalonIsAway,
+  avalonLeaveDraft,
+  avalonLeaveFirst,
+  avalonLeaveProblem,
+  avalonLeaveSaved,
 } from "@t3tools/client-runtime/avalon/avalonAway";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -20,7 +23,7 @@ import { useAvalonFormOpen } from "./avalonOverlayParts";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 import { AvalonSettingsRow } from "./settings/AvalonSettingsLayout";
 
-/** Away as a profile row: whoever may edit the profile opens it to set a day or say they're back. */
+/** Away as a profile row: whoever may edit the profile opens it to set two days or say they're back. */
 export function AvalonAwayRow(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
@@ -36,14 +39,17 @@ export function AvalonAwayRow(props: {
   const [picking, setPicking] = useAvalonFormOpen();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const line = avalonAwayLine(profile, { mine: props.mine, short: true });
+  const line = avalonAwayLine(profile, { mine: props.mine, short: true, ahead: true });
   if (line === null && !props.mayEdit) return null;
-  const save = async (awayUntil: string | null) => {
+  const save = async (leave: {
+    readonly awayFrom: string | null;
+    readonly awayUntil: string | null;
+  }) => {
     setBusy(true);
     setProblem(null);
     const outcome = await update({
       environmentId: props.environmentId,
-      input: { orgId: props.orgId, personId: profile.personId, awayUntil },
+      input: { orgId: props.orgId, personId: profile.personId, ...leave },
     });
     setBusy(false);
     if (AsyncResult.isSuccess(outcome)) return setPicking(false);
@@ -74,8 +80,8 @@ export function AvalonAwayRow(props: {
           mine={props.mine}
           busy={busy}
           problem={problem}
-          onSave={(day) => void save(day)}
-          onBack={line === null ? null : () => void save(null)}
+          onSave={(leave) => void save(leave)}
+          onBack={line === null ? null : () => void save({ awayFrom: null, awayUntil: null })}
           onClose={close}
         />
       ) : null}
@@ -88,46 +94,54 @@ function AvalonAwayForm(props: {
   readonly mine: boolean;
   readonly busy: boolean;
   readonly problem: string | null;
-  readonly onSave: (day: string) => void;
-  /** Null while they aren't away. */
+  readonly onSave: (leave: ReturnType<typeof avalonLeaveSaved>) => void;
+  /** Null while they have no leave. */
   readonly onBack: (() => void) | null;
   readonly onClose: () => void;
 }) {
   const { profile } = props;
-  const [initialDay] = useState(
-    () => profile.awayUntil ?? avalonAwayDefault(avalonNow(), profile.timeZone),
-  );
-  const [day, setDay] = useState(initialDay);
+  const [initial] = useState(() => avalonLeaveDraft(profile, avalonNow(), profile.timeZone));
+  const [draft, setDraft] = useState(initial);
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <AvalonSettingsFormDialog
-      title={AVALON_AWAY.title}
+      title={AVALON_AWAY.label}
       description={props.mine ? AVALON_AWAY.mineHint : AVALON_AWAY.theirHint(profile.displayName)}
       submitLabel={AVALON_AWAY.setSubmit}
       busy={props.busy}
       problem={problem ?? props.problem}
-      typed={day !== initialDay}
+      typed={draft.first !== initial.first || draft.last !== initial.last}
       secondary={
         props.onBack === null ? undefined : (
           <Button type="button" variant="outline" disabled={props.busy} onClick={props.onBack}>
-            {AVALON_AWAY.back}
+            {avalonIsAway(profile) ? AVALON_AWAY.back : AVALON_AWAY.remove}
           </Button>
         )
       }
       onSubmit={() => {
-        const wrong = avalonAwayProblem(day, avalonNow(), profile.timeZone);
+        const wrong = avalonLeaveProblem(draft, avalonNow(), profile.timeZone);
         setProblem(wrong);
-        if (wrong === null) props.onSave(day);
+        if (wrong === null) props.onSave(avalonLeaveSaved(draft, avalonNow(), profile.timeZone));
       }}
       onClose={props.onClose}
     >
-      <AvalonSettingsField label={AVALON_AWAY.dayLabel}>
+      <AvalonSettingsField label={AVALON_AWAY.firstLabel}>
         {(ids) => (
           <Input
             id={ids.control}
             type="date"
-            value={day}
-            onChange={(event) => setDay(event.currentTarget.value)}
+            value={draft.first}
+            onChange={(event) => setDraft(avalonLeaveFirst(draft, event.currentTarget.value))}
+          />
+        )}
+      </AvalonSettingsField>
+      <AvalonSettingsField label={AVALON_AWAY.lastLabel}>
+        {(ids) => (
+          <Input
+            id={ids.control}
+            type="date"
+            value={draft.last}
+            onChange={(event) => setDraft({ ...draft, last: event.currentTarget.value })}
           />
         )}
       </AvalonSettingsField>

@@ -1,5 +1,6 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import type { AvalonEngineRole, AvalonEngineRoleLine } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -19,6 +20,7 @@ export function EngineRoleSays(props: {
   readonly whole?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [all, setAll] = useState(false);
   const parts = props.role.in;
   const short = (lines: ReadonlyArray<AvalonEngineRoleLine>) =>
@@ -34,7 +36,7 @@ export function EngineRoleSays(props: {
         <ListRowLayout label={parts.map((part) => part.name).join(", ")} />
         <ListActionRow
           tone="accent"
-          label={gt`What they see and do`}
+          label={m(AVALON_ENGINE_MANAGE_COPY.whatTheySeeAndDo)}
           accessibilityLabel={gt`What ${{ role: props.role.name }} can see and do`}
           onPress={() => setAll(true)}
         />
@@ -49,7 +51,9 @@ export function EngineRoleSays(props: {
               {part.name}
             </Text>
           )}
-          {part.says.length === 0 ? <ListRowLayout label={gt`This opens nothing yet.`} /> : null}
+          {part.says.length === 0 ? (
+            <ListRowLayout label={m(AVALON_ENGINE_MANAGE_COPY.thisOpensNothingYet)} />
+          ) : null}
           {(all ? part.says : short(part.says)).map((line) => (
             <RoleLine key={line.of} line={line} all={all} />
           ))}
@@ -74,9 +78,11 @@ export function EngineRoleSays(props: {
 /** One role's lines on their own, for a role given together with another. */
 export function EngineRoleLines(props: { readonly lines: ReadonlyArray<AvalonEngineRoleLine> }) {
   const gt = useGT();
+  const m = useMessages();
   const [all, setAll] = useState(false);
   const { lines } = props;
-  if (lines.length === 0) return <ListRowLayout label={gt`This opens nothing yet.`} />;
+  if (lines.length === 0)
+    return <ListRowLayout label={m(AVALON_ENGINE_MANAGE_COPY.thisOpensNothingYet)} />;
   const shown = all || lines.length <= SHOWN + 1 ? lines : lines.slice(0, SHOWN);
   return (
     <>
@@ -97,13 +103,16 @@ export function EngineRoleLines(props: { readonly lines: ReadonlyArray<AvalonEng
 function RoleLine(props: { readonly line: AvalonEngineRoleLine; readonly all: boolean }) {
   const { line, all } = props;
   const gt = useGT();
+  const m = useMessages();
   const hides = all && line.hidden !== undefined ? line.hidden.join(", ") : line.hides;
   return (
     <ListRowLayout
       label={line.of}
       description={[
         gt`Sees: ${{ what: line.sees }}`,
-        line.can === undefined ? gt`Can only look.` : gt`Can: ${{ what: line.can }}`,
+        line.can === undefined
+          ? m(AVALON_ENGINE_MANAGE_COPY.canOnlyLook)
+          : gt`Can: ${{ what: line.can }}`,
         ...(hides === undefined ? [] : [gt`Can't see: ${{ what: hides }}.`]),
         ...(all ? (line.more ?? []) : []),
       ].join("\n")}

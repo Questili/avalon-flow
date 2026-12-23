@@ -1,4 +1,3 @@
-// oxlint-disable t3code/avalon-untranslated-copy, t3code/avalon-one-format -- made-up records, never shown to a person
 import {
   avalonCurrency,
   type AvalonEngineBlockView,

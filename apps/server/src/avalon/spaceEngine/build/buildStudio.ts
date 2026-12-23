@@ -14,8 +14,9 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { awakeSources, awakeWith, withAsleep } from "../asleep.ts";
+import { awakeSources, awakeWith, asMet } from "../asleep.ts";
 import { compileSources } from "../company.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
 import type { C, Def } from "../lang.ts";
 import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
@@ -56,7 +57,8 @@ const played = Effect.fn("SpaceStudio.played")(function* (
   c: C,
   def: Def,
   home: string,
-  asleep?: ReadonlySet<string>,
+  asleep: ReadonlySet<string>,
+  details: CompanyDetails | undefined,
 ) {
   // One that only shows other Spaces' records has none of its own to tell.
   const examples = def.examples?.length
@@ -67,7 +69,15 @@ const played = Effect.fn("SpaceStudio.played")(function* (
           : [],
       );
   let now = examples[0]?.today ?? "2026-01-01";
-  const store = makeMemoryStore({ sources, today: () => now, home, c, asleep, most: TRIED });
+  const store = makeMemoryStore({
+    sources,
+    today: () => now,
+    home,
+    ...(details === undefined ? {} : { company: () => details }),
+    c,
+    asleep,
+    most: TRIED,
+  });
   yield* playInto(store, orgId, { ...def, examples }, home, (next) => {
     now = next;
   });
@@ -244,7 +254,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const { whole, asleep } = together(company, draft, all, yield* store.kept(asker.orgId));
     const prevBody = touchRev(draft);
     /** As people will meet it. */
-    const c = whole.c && withAsleep(whole.c, asleep);
+    const c = whole.c && asMet(whole.c, asleep, company.details);
     return { draft, company, whole, c, asleep, prevBody };
   });
 
@@ -258,6 +268,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     def: Def,
     c: C,
     asleep: ReadonlySet<string>,
+    details: CompanyDetails | undefined,
   ) {
     const key = sandboxKey(asker, draft);
     const existing = sandboxes.get(key);
@@ -267,7 +278,15 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       return existing;
     }
     const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
-    const { store: pretend, now } = yield* played(asker.orgId, sources, c, def, home, asleep);
+    const { store: pretend, now } = yield* played(
+      asker.orgId,
+      sources,
+      c,
+      def,
+      home,
+      asleep,
+      details,
+    );
     const sampleList = extractSamplePeople(def, c);
     const entry: SandboxEntry = {
       store: pretend,
@@ -390,6 +409,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const depsNeeded = neededDrafts([], source, cachedStarters.sources);
     const previewSources: ReadonlyArray<Source> = [...depsNeeded, source];
     const { c } = compileSources(previewSources);
+    const { details } = yield* store.company(asker.orgId);
     const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
     const awake = awakeWith(cachedStarters.defs, [source.space]);
     const asleep = new Set(
@@ -402,9 +422,10 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       def,
       home,
       asleep,
+      details,
     );
     const samplePeople = extractSamplePeople(def, c);
-    const roles = rolesForDef(withAsleep(c, asleep), def, samplePeople, asker.personId);
+    const roles = rolesForDef(asMet(c, asleep, details), def, samplePeople, asker.personId);
     const who = whoForRole(asker, source.space, def, c, input.role);
     const peopleNames = new Map(samplePeople.map((one) => [one.id, one.name] as const));
     const page = yield* drawPage(
@@ -485,7 +506,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       const liveDef = liveSource ? readBody(draft.space, liveSource.body).def : undefined;
       const liveCompiled =
         liveSource !== undefined
-          ? withAsleep(compileSources(company.sources).c, company.asleep)
+          ? asMet(compileSources(company.sources).c, company.asleep, company.details)
           : undefined;
       if (liveCompiled !== undefined && liveDef !== undefined)
         sinceLive = plainChanges(
@@ -502,7 +523,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
         if (prevWhole.c !== undefined && prevWhole.def !== undefined)
           sinceLast = plainChanges(
             held,
-            sideOf(withAsleep(prevWhole.c, asleep), awake(prevWhole.sources)),
+            sideOf(asMet(prevWhole.c, asleep, company.details), awake(prevWhole.sources)),
             sideOf(c, awake(whole.sources)),
             prevWhole.def,
             whole.def,
@@ -537,7 +558,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       readonly record?: string | undefined;
     },
   ) {
-    const { draft, whole, c, asleep } = yield* loadDraft(asker, input.draftId);
+    const { draft, company, whole, c, asleep } = yield* loadDraft(asker, input.draftId);
     if (whole.problems.length > 0 || whole.def === undefined || !whole.c || !c) {
       return yield* invalid("Fix the draft's problems to try it.");
     }
@@ -548,6 +569,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       whole.def,
       whole.c,
       asleep,
+      company.details,
     );
     const peopleMap = yield* companyPeopleMap(asker.orgId);
     const who = whoForRole(asker, draft.space, whole.def, c, input.role);
@@ -571,7 +593,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       readonly role?: string | undefined;
     },
   ) {
-    const { draft, whole, c, asleep } = yield* loadDraft(asker, input.draftId);
+    const { draft, company, whole, c, asleep } = yield* loadDraft(asker, input.draftId);
     if (whole.problems.length > 0 || whole.def === undefined || !whole.c || !c) {
       return yield* invalid("Fix the draft's problems to try it.");
     }
@@ -582,6 +604,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       whole.def,
       whole.c,
       asleep,
+      company.details,
     );
     const peopleMap = yield* companyPeopleMap(asker.orgId);
     const who = whoForRole(asker, draft.space, whole.def, c, input.role);
@@ -599,7 +622,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       readonly commands: ReadonlyArray<unknown>;
     },
   ) {
-    const { draft, whole, c, asleep } = yield* loadDraft(asker, input.draftId);
+    const { draft, company, whole, c, asleep } = yield* loadDraft(asker, input.draftId);
     if (whole.problems.length > 0 || whole.def === undefined || !whole.c || !c) {
       return yield* invalid("Fix the draft's problems before trying actions.");
     }
@@ -610,6 +633,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       whole.def,
       whole.c,
       asleep,
+      company.details,
     );
     const peopleMap = yield* companyPeopleMap(asker.orgId);
     const who = whoForRole(asker, draft.space, whole.def, c, input.role);

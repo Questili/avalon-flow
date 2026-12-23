@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  formatAvalonLate,
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
-  avalonWhenParts,
-} from "./avalonWhen.ts";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE, avalonWhenParts } from "./avalonWhen.ts";
 
 // The same hour read "3:00 pm" in budget lines and "15:00" in prompts and away notes.
 const AT = Date.UTC(2026, 10, 17, 9, 30);
@@ -29,26 +24,6 @@ describe("one way to write a day and a time", () => {
         locale: AVALON_TEXT_LOCALE,
       }),
     ).toBe("09:05");
-  });
-
-  // V27: a task due in 1999 read "244382 hours past due".
-  it.each([
-    [0, "for under an hour"],
-    [1, "for 1 hour"],
-    [47, "for 47 hours"],
-    [48, "for 2 days"],
-    [59 * 24 + 23, "for 59 days"],
-    [60 * 24, "since 18 Sept 2026"],
-  ])("writes %i hours late as %s", (hours, text) => {
-    const from = AT - 60 * 24 * 3_600_000;
-    expect(
-      formatAvalonLate(from, from + hours * 3_600_000, { zone: ZONE, locale: AVALON_TEXT_LOCALE }),
-    ).toBe(text);
-  });
-  it("names the day a long-late thing began", () => {
-    expect(
-      formatAvalonLate(Date.UTC(1999, 0, 1, 6), AT, { zone: ZONE, locale: AVALON_TEXT_LOCALE }),
-    ).toBe("since 1 Jan 1999");
   });
 
   it("reads an instant's calendar fields in a zone", () => {

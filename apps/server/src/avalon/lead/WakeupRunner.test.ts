@@ -9791,11 +9791,12 @@ describe("WakeupRunner", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("answers two people in their own direct chats with one agent at the same time", () =>
+  it.effect("answers three people in their own direct chats with one agent at the same time", () =>
     Effect.gen(function* () {
       const holdOwner = yield* Deferred.make<void>();
       const ownerRunning = yield* Deferred.make<void>();
       const teammateRunning = yield* Deferred.make<void>();
+      const coOwnerRunning = yield* Deferred.make<void>();
       const prompts: AvalonLeadPromptInput[] = [];
       const chatOf = new Map<ThreadId, string>();
       // Provider sessions open only in a folder that exists.
@@ -9805,47 +9806,58 @@ describe("WakeupRunner", () => {
       const teammateFolder = `${folders}/memory-read-lead-cteammate`;
       yield* fs.makeDirectory(leadFolder);
       yield* fs.makeDirectory(teammateFolder);
+      const coOwnerFolder = `${folders}/memory-read-lead-ccoowner`;
+      yield* fs.makeDirectory(coOwnerFolder);
+      const emptied: boolean[] = [];
       const cwds = yield* Queue.unbounded<string | null>();
       const folderChats: string[] = [];
       const answer = (chat: string | undefined) =>
         chat === "teammate-direct"
           ? "Invented answer for the teammate."
-          : "Invented answer for the owner.";
+          : chat === "co-owner-direct"
+            ? "Invented answer for the co-owner."
+            : "Invented answer for the owner.";
       yield* Effect.gen(function* () {
         yield* privateRequest("owner-ask");
         const sql = yield* SqlClient.SqlClient;
         const queue = yield* AvalonEventQueue.AvalonEventQueue;
-        // The later release drops the old one-turn-per-agent index (K034).
-        yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
         const at = "2026-11-08T00:00:00.000Z";
         yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
-          VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at}, 'member')`;
+          VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at}, 'member'),
+            ('co-owner', ${orgId}, 'co-owner', 'Co-owner', ${at}, 'co_owner')`;
         yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-          VALUES ('teammate-direct', ${orgId}, 'direct', 'teammate:lead', 1, ${at})`;
+          VALUES ('teammate-direct', ${orgId}, 'direct', 'teammate:lead', 1, ${at}),
+            ('co-owner-direct', ${orgId}, 'direct', 'co-owner:lead', 1, ${at})`;
         yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
           VALUES ('teammate-in-direct', ${orgId}, 'teammate-direct', 'person', 'teammate', NULL, 'member', ${at}),
-            ('agent-in-teammate-direct', ${orgId}, 'teammate-direct', 'agent', NULL, ${agentId}, 'member', ${at})`;
+            ('agent-in-teammate-direct', ${orgId}, 'teammate-direct', 'agent', NULL, ${agentId}, 'member', ${at}),
+            ('co-owner-in-direct', ${orgId}, 'co-owner-direct', 'person', 'co-owner', NULL, 'member', ${at}),
+            ('agent-in-co-owner-direct', ${orgId}, 'co-owner-direct', 'agent', NULL, ${agentId}, 'member', ${at})`;
         yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
             author_member_id, author_role, kind, body, mentions_json, status, created_at)
           VALUES ('teammate-ask', ${orgId}, 'teammate-direct', 1, 'human', 'teammate', 'teammate-in-direct',
-            'member', 'text', 'Invented teammate question', '[]', 'posted', ${at})`;
+            'member', 'text', 'Invented teammate question', '[]', 'posted', ${at}),
+          ('co-owner-ask', ${orgId}, 'co-owner-direct', 1, 'human', 'co-owner', 'co-owner-in-direct',
+            'member', 'text', 'Invented co-owner question', '[]', 'posted', ${at})`;
         yield* (yield* WakeupRunner.WakeupRunner).start;
         yield* TestClock.adjust("20 seconds");
         yield* Deferred.await(ownerRunning);
-        // The teammate writes while the owner's turn runs.
+        // The teammate and the co-owner write while the owner's turn runs.
         const repo = yield* AvalonChatRepository.AvalonChatRepository;
-        yield* (yield* Floor.AvalonFloor).open(
-          Option.getOrThrow(
-            yield* repo.getMessage({ orgId, messageId: AvalonMessageId.make("teammate-ask") }),
-          ),
-          Option.getOrThrow(
-            yield* repo.getChat({ orgId, chatId: AvalonChatId.make("teammate-direct") }),
-          ),
-        );
-        yield* queue.enqueue({
-          ...laneMessage("teammate-ask", "teammate-direct", "teammate", "teammate-in-direct"),
-          receivedAt: yield* DateTime.now,
-        });
+        for (const who of ["teammate", "co-owner"]) {
+          yield* (yield* Floor.AvalonFloor).open(
+            Option.getOrThrow(
+              yield* repo.getMessage({ orgId, messageId: AvalonMessageId.make(`${who}-ask`) }),
+            ),
+            Option.getOrThrow(
+              yield* repo.getChat({ orgId, chatId: AvalonChatId.make(`${who}-direct`) }),
+            ),
+          );
+          yield* queue.enqueue({
+            ...laneMessage(`${who}-ask`, `${who}-direct`, who, `${who}-in-direct`),
+            receivedAt: yield* DateTime.now,
+          });
+        }
         yield* TestClock.adjust("3 seconds");
         const wakeups = () =>
           sql<{
@@ -9859,8 +9871,12 @@ describe("WakeupRunner", () => {
               w.reply_chat_id AS "chatId", w.audience
             FROM avalon_wakeups w JOIN avalon_events e ON e.why_wakeup_id = w.wakeup_id
             ORDER BY e.event_id`;
-        // Within three seconds the teammate's turn runs beside the owner's, on its own thread,
-        // read only by the teammate (a shared turn has no file tools).
+        // Within three seconds each one's turn runs beside the owner's, on its own thread, the
+        // teammate's read only by them (a shared turn has no file tools).
+        // Their provider starts read their folders from disk (the real project service and
+        // runtime policy), which no clock step waits for: await both turns, then only timers remain.
+        yield* Deferred.await(teammateRunning);
+        yield* Deferred.await(coOwnerRunning);
         const both = yield* wakeups();
         assert.deepStrictEqual(
           both.map(({ eventId, status, chatId, audience }) => ({
@@ -9870,6 +9886,12 @@ describe("WakeupRunner", () => {
             audience,
           })),
           [
+            {
+              eventId: "co-owner-ask",
+              status: "running",
+              chatId: "co-owner-direct",
+              audience: "owner_only",
+            },
             { eventId: "owner-ask", status: "running", chatId: "direct", audience: "owner_only" },
             {
               eventId: "teammate-ask",
@@ -9879,10 +9901,7 @@ describe("WakeupRunner", () => {
             },
           ],
         );
-        assert.notStrictEqual(both[0]!.threadId, both[1]!.threadId);
-        // The teammate's provider start reads its folder from disk (the real project service and
-        // runtime policy), which no clock step waits for: await its turn, then only timers remain.
-        yield* Deferred.await(teammateRunning);
+        assert.strictEqual(new Set(both.map(({ threadId }) => threadId)).size, 3);
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const passUntil = (statuses: ReadonlyArray<string>) =>
           Effect.gen(function* () {
@@ -9897,29 +9916,34 @@ describe("WakeupRunner", () => {
               statuses,
             );
           });
-        yield* passUntil(["running", "completed"]);
+        yield* passUntil(["completed", "running", "completed"]);
         const replies = () =>
           sql<{
             chatId: string;
             body: string;
           }>`SELECT chat_id AS "chatId", body FROM avalon_messages
             WHERE org_id = ${orgId} AND author_kind = 'agent' AND status = 'posted' ORDER BY seq, chat_id`;
-        assert.deepStrictEqual(yield* replies(), [
-          { chatId: "teammate-direct", body: answer("teammate-direct") },
-        ]);
-        yield* Deferred.succeed(holdOwner, undefined);
-        yield* passUntil(["completed", "completed"]);
         assert.sameDeepMembers(
           [...(yield* replies())],
           [
             { chatId: "teammate-direct", body: answer("teammate-direct") },
+            { chatId: "co-owner-direct", body: answer("co-owner-direct") },
+          ],
+        );
+        yield* Deferred.succeed(holdOwner, undefined);
+        yield* passUntil(["completed", "completed", "completed"]);
+        assert.sameDeepMembers(
+          [...(yield* replies())],
+          [
+            { chatId: "teammate-direct", body: answer("teammate-direct") },
+            { chatId: "co-owner-direct", body: answer("co-owner-direct") },
             { chatId: "direct", body: answer("direct") },
           ],
         );
         // Each turn was built from its own person's message only.
         assert.sameDeepMembers(
           prompts.map((prompt) => prompt.events.map((event) => event.eventId)),
-          [["owner-ask"], ["teammate-ask"]],
+          [["owner-ask"], ["teammate-ask"], ["co-owner-ask"]],
         );
         const chat = yield* ChatService.AvalonChatService;
         const teammate = {
@@ -9938,56 +9962,68 @@ describe("WakeupRunner", () => {
         });
         assert.notInclude(JSON.stringify(own), "Invented question");
         assert.notInclude(JSON.stringify(own), answer("direct"));
-        // The owner's turn runs in the lead's own folder; the teammate's in its chat's folder,
-        // which its thread keeps and its provider session opens in.
-        const done = yield* wakeups();
-        const threads = yield* sql<{ threadId: string; folder: string | null }>`
-          SELECT thread_id AS "threadId", json_extract(payload_json, '$.worktreePath') AS "folder"
-          FROM orchestration_v2_projection_threads WHERE thread_id IN (${done[0]!.threadId}, ${done[1]!.threadId})
-          ORDER BY thread_id = ${done[1]!.threadId}`;
+        // The owner's turn runs in the lead's own folder, emptied once, for it; each other turn
+        // in its chat's folder, which its thread keeps and its provider session opens in.
+        const threads = yield* sql<{ chatId: string; folder: string | null }>`
+          SELECT w.reply_chat_id AS "chatId", json_extract(t.payload_json, '$.worktreePath') AS "folder"
+          FROM avalon_wakeups w JOIN orchestration_v2_projection_threads t ON t.thread_id = w.thread_id
+          ORDER BY w.reply_chat_id`;
         assert.deepStrictEqual(threads, [
-          { threadId: done[0]!.threadId, folder: null },
-          { threadId: done[1]!.threadId, folder: teammateFolder },
+          { chatId: "co-owner-direct", folder: coOwnerFolder },
+          { chatId: "direct", folder: null },
+          { chatId: "teammate-direct", folder: teammateFolder },
         ]);
-        assert.sameMembers([...new Set(yield* Queue.clear(cwds))], [leadFolder, teammateFolder]);
-        assert.deepStrictEqual(folderChats, ["teammate-direct"]);
+        assert.deepStrictEqual(emptied, [true, false, false]);
+        assert.sameMembers(
+          [...new Set(yield* Queue.clear(cwds))],
+          [leadFolder, teammateFolder, coOwnerFolder],
+        );
+        assert.sameMembers(folderChats, ["teammate-direct", "co-owner-direct"]);
       }).pipe(
         Effect.provide(
           harnessWith(
             {
               prompts,
               realProjects: cwds,
-              prepare: () =>
-                Effect.succeed({
-                  head: "abc",
-                  indexAsOf: DateTime.makeUnsafe(0),
-                  read: leadFolder,
+              prepare: (_orgId, _wakeupId, _view, turn) =>
+                Effect.sync(() => {
+                  emptied.push(turn?.files === true);
+                  return { head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: leadFolder };
                 }),
               chatCheckout: (_orgId, _lead, chat) =>
                 Effect.sync(() => {
                   folderChats.push(chat);
-                  return teammateFolder;
+                  return chat === "teammate-direct" ? teammateFolder : coOwnerFolder;
                 }),
-              // A teammate's turn is shared and runs on a shared thread; the owner's does not.
+              // A teammate's turn is shared and runs on a shared thread; the owner's started first.
               beforeTurn: (input) =>
                 Effect.sync(() => {
+                  if (chatOf.has(input.threadId)) return;
                   chatOf.set(
                     input.threadId,
-                    input.threadId.startsWith(SHARED_THREAD_PREFIX) ? "teammate-direct" : "direct",
+                    input.threadId.startsWith(SHARED_THREAD_PREFIX)
+                      ? "teammate-direct"
+                      : chatOf.size === 0
+                        ? "direct"
+                        : "co-owner-direct",
                   );
                 }),
               holdRunning: (_ordinal, threadId) =>
                 chatOf.get(threadId) === "direct" ? holdOwner : undefined,
               onTurn: ({ threadId }) =>
-                chatOf.get(threadId) === "direct"
-                  ? Deferred.succeed(ownerRunning, undefined).pipe(Effect.asVoid)
-                  : Deferred.succeed(teammateRunning, undefined).pipe(Effect.asVoid),
+                Deferred.succeed(
+                  chatOf.get(threadId) === "direct"
+                    ? ownerRunning
+                    : chatOf.get(threadId) === "teammate-direct"
+                      ? teammateRunning
+                      : coOwnerRunning,
+                  undefined,
+                ).pipe(Effect.asVoid),
               replyText: (_ordinal, threadId) => answer(chatOf.get(threadId)),
             },
             ReplyBridge.layer.pipe(Layer.provideMerge(chatLayers)),
           ),
         ),
-        Effect.provideService(AvalonEventQueue.AvalonTurnOverlap, 2),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), provideDeterministicTestRuntime),
   );
@@ -11900,11 +11936,7 @@ describe("WakeupRunner", () => {
         });
         yield* Fiber.join(yield* run());
         assert.lengthOf(yield* sql`SELECT 1 FROM avalon_wakeups`, 2);
-      }).pipe(
-        Effect.provide(harness()),
-        Effect.provideService(AvalonEventQueue.AvalonTurnOverlap, kind === "direct" ? 2 : 1),
-        provideDeterministicTestRuntime,
-      ),
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
   it.effect(
@@ -12353,8 +12385,7 @@ describe("WakeupRunner", () => {
           const sameLead = other === "the same lead";
           const otherOrgId = sameLead ? orgId : "other-org";
           const otherAgentId = sameLead ? agentId : "other-lead";
-          if (sameLead) yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
-          else {
+          if (!sameLead) {
             yield* sql`INSERT INTO avalon_orgs VALUES ('other-org', 'Other', '2026-11-08T00:00:00.000Z')`;
             yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
               VALUES ('other-owner', 'other-org', 'owner', 'Owner', '2026-11-08T00:00:00.000Z')`;

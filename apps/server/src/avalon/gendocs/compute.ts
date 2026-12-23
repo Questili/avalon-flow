@@ -188,16 +188,19 @@ const inWords = (value: bigint, indian: boolean): string => {
   if (n > 0n) parts.push(belowThousand(Number(n)));
   return parts.join(" ");
 };
-/** "Rupees One Thousand and Ninety Nine Paise Only"; "Yen One Thousand Two Hundred Only". */
+/** "Kuwaiti Dinar", "Swiss Franc": a currency's English name, where it has none of ours. */
+const NAMES = new Intl.DisplayNames("en", { type: "currency" });
+/** "Rupees One Thousand and Ninety Nine Paise Only"; "Swiss Franc Ten and 50/100 Only". */
 export const amountInWords = (value: Money) => {
   const c = avalonCurrency(value.currency);
   const indian = c.grouping === "indian";
   const minor = BigInt(value.minor);
   const abs = minor < 0n ? -minor : minor;
   const unit = 10n ** BigInt(c.decimals);
-  const words = `${minor < 0n ? "Minus " : ""}${c.major} ${inWords(abs / unit, indian)}`;
+  const words = `${minor < 0n ? "Minus " : ""}${c.major === c.code ? NAMES.of(c.code) : c.major} ${inWords(abs / unit, indian)}`;
   const cents = abs % unit;
-  return `${cents > 0n ? `${words} and ${inWords(cents, indian)} ${c.minor || "Cents"}` : words} Only`;
+  if (cents === 0n) return `${words} Only`;
+  return `${words} and ${c.minor ? `${inWords(cents, indian)} ${c.minor}` : `${String(cents).padStart(c.decimals, "0")}/${unit}`} Only`;
 };
 
 const MONTHS = [
@@ -310,8 +313,8 @@ const gst = (args: {
               { name: UT_WITHOUT_LEGISLATURE.has(client!) ? "UTGST" : "SGST", ...half },
             ]
           : [{ name: "IGST", ...rate }];
-  // oxlint-disable-next-line t3code/avalon-one-format -- GST is charged in rupees (finding 16 owns tax regimes).
-  const currency = args.taxable?.currency ?? args.total?.currency ?? "INR";
+  const currency =
+    args.taxable?.currency ?? args.total?.currency ?? fail("there is no amount and no lines");
   for (const one of [args.taxable, args.total, args.recordedTax])
     if (one !== null && one.currency !== currency) fail(`every amount must be in ${currency}`);
   let taxable: bigint;
@@ -391,6 +394,8 @@ export type TaxRegime = (
       readonly name: string;
       readonly rate: string | null;
       readonly pricesInclude: boolean;
+      /** A second tax on the same value, such as Quebec's beside Canada's. */
+      readonly second?: { readonly name: string; readonly rate: string } | undefined;
       /** The line its documents print instead: the company said it isn't registered for it. */
       readonly notRegistered?: string;
     }
@@ -416,7 +421,13 @@ const flatTax = (
     if (one !== null && one.currency !== currency) fail(`every amount must be in ${currency}`);
   if (tax.notRegistered !== undefined) refuseRecordedTax(args.recordedTax, tax.name);
   const charged = tax.rate !== null && tax.notRegistered === undefined;
-  const rate = !charged || tax.rate === null ? { num: 0n, den: 1n } : fraction(tax.rate);
+  const none = { num: 0n, den: 1n };
+  const first = !charged || tax.rate === null ? none : fraction(tax.rate);
+  const other = first.num === 0n || tax.second === undefined ? none : fraction(tax.second.rate);
+  const rate = {
+    num: first.num * other.den + other.num * first.den,
+    den: first.den * other.den,
+  };
   const outOf = (gross: bigint) =>
     args.recordedTax !== null && charged
       ? gross - BigInt(args.recordedTax.minor)
@@ -425,7 +436,8 @@ const flatTax = (
   let amount: bigint;
   if (args.taxable !== null && !tax.pricesInclude) {
     taxable = BigInt(args.taxable.minor);
-    amount = divide(taxable * rate.num, rate.den * 100n);
+    amount =
+      divide(taxable * first.num, first.den * 100n) + divide(taxable * other.num, other.den * 100n);
   } else {
     const gross = args.taxable ?? args.total ?? fail("there is no amount and no lines");
     if (args.recordedTax !== null && !charged && args.recordedTax.minor !== 0)
@@ -437,6 +449,12 @@ const flatTax = (
     fail(
       `the lines come to ${formatMoney(money(taxable + amount, currency))} with tax, but the entry is recorded at ${formatMoney(args.total)}: correct the lines or the entry's amount`,
     );
+  const secondly = other.num === 0n ? 0n : divide(amount * other.num * first.den, rate.num);
+  const line = (name: string, at: typeof first, of: bigint) => ({
+    name,
+    rate: decimalText(at.num, at.den),
+    amount: money(of, currency),
+  });
   return {
     registered: false,
     exported: false,
@@ -446,7 +464,10 @@ const flatTax = (
     country: null,
     taxable: money(taxable, currency),
     taxes: charged
-      ? [{ name: tax.name, rate: decimalText(rate.num, rate.den), amount: money(amount, currency) }]
+      ? [
+          line(tax.name, first, amount - secondly),
+          ...(other.num === 0n ? [] : [line(tax.second!.name, other, secondly)]),
+        ]
       : [],
     tax: money(amount, currency),
     total: money(taxable + amount, currency),
@@ -619,8 +640,7 @@ const markdownBlocks = (markdown: string): ReadonlyArray<Block> => {
         header,
         numeric: header.map(
           (_, c) =>
-            rows.length > 0 &&
-            rows.every((row) => /^[-+]?[₹$€£]?[\d,]+(\.\d+)?%?$/.test(row[c] ?? "")),
+            rows.length > 0 && rows.every((row) => /^[-+]?\p{Sc}?[\d,.]+%?$/u.test(row[c] ?? "")),
         ),
         rows: rows.map((row) => header.map((_, c) => spansOf(row[c] ?? ""))),
       });

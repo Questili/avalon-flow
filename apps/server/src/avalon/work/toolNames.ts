@@ -80,7 +80,7 @@ export const orgOwner = Effect.fn("AvalonToolNames.orgOwner")(function* (
 });
 
 /** Every person's and agent's name in an org, with whoever "owner" means to this reader. */
-export const toolNamesOf = Effect.fn("AvalonToolNames.load")(function* (
+const toolNamesOf = Effect.fn("AvalonToolNames.load")(function* (
   orgId: AvalonOrgId | string,
   owner: string | null,
 ) {

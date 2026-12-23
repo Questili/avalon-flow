@@ -55,7 +55,7 @@ export const formatMinorExact = (minor: number, currency: string): string => {
 };
 
 /** Exact integer minor units from a normalized decimal string ("1250.5"). */
-export const decimalToMinor = (amountText: string, currency: string): number | undefined => {
+const decimalToMinor = (amountText: string, currency: string): number | undefined => {
   const trimmed = amountText.trim();
   const match = /^(-)?(\d+)(?:\.(\d+))?$/.exec(trimmed);
   if (match === null) return undefined;
@@ -154,9 +154,10 @@ export const parseNumberCell = (
   return { ok: true, value: num };
 };
 
-const SIZES = "(?:crores?|cr\\.?|lakhs?|lacs?|l|k|thousand|m|mn|millions?)";
+const SIZES =
+  "(?:crores?|cr\\.?|lakhs?|lacs?|l|k|thousand|m|mn|mio|millions?|bn|mrd|billions?|万|億)";
 /** "1.5L", "2 lakh", "10k": a figure with its size said beside it. */
-const IN_WORDS = new RegExp(`\\d\\s*${SIZES}(?:\\s*(?:[a-z]{3}|rupees|/-))?$`, "i");
+const IN_WORDS = new RegExp(`\\d\\s*${SIZES}(?:\\s*(?:[a-z]{3}|rupees|/-|円|元))?$`, "i");
 /** A mark many currencies share, with no letters before it to say whose. */
 const SHARED_MARK = /(?<!\p{L})[$¥]/gu;
 /** Whether an amount leaves its currency to be taken from elsewhere: "500", "$ 40", "1.5L". */

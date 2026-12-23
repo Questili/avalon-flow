@@ -1,7 +1,7 @@
 /**
  * What a country decides for a statement from it: the ways an expense is paid, how a numeric date
  * is ordered, which currency an unlabelled statement is in, the banks it may name and the payment
- * rails its narrations start with. What it decides for a company in it is `work/region.ts`.
+ * rails its narrations start with. What it decides for a company in it is the region table, contracts' `avalonRegion.ts`.
  */
 
 export type DateOrder = "dmy" | "mdy";
@@ -98,11 +98,11 @@ export const regionNamedIn = (text: string) =>
   STATEMENT_REGIONS.find((region) => region.marker !== undefined && region.marker.test(text));
 
 /** The company's region, by its home currency; none for a currency no row has. */
-export const companyRegion = (home: string): StatementRegion | undefined =>
+const companyRegion = (home: string): StatementRegion | undefined =>
   STATEMENT_REGIONS.find((region) => region.currency === home);
 
 /** How an expense is paid where no region says: ways every country has. */
-export const NEUTRAL_PAID_WITH: ReadonlyArray<string> = ["card", "bank", "cash"];
+const NEUTRAL_PAID_WITH: ReadonlyArray<string> = ["card", "bank", "cash"];
 
 /**
  * The region a statement reads in: the one its text names, else the company's by its home
@@ -120,7 +120,7 @@ export const statementRegion = (text: string, home: string): StatementRegion =>
 
 /** The currencies offered when a statement proves none, the home one first. */
 export const likelyCurrencies = (home: string) => [
-  ...new Set([home, ...STATEMENT_REGIONS.map((region) => region.currency), "EUR", "AED", "SGD"]),
+  ...new Set([home, "USD", "EUR", "GBP", ...STATEMENT_REGIONS.map((region) => region.currency)]),
 ];
 
 const NUMERIC = /^(\d{1,2})[/.-](\d{1,2})[/.-](?:\d{4}|\d{2})(?:$|[\s|,T])/;

@@ -1,5 +1,6 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import type { AvalonEngineNeed } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
@@ -10,6 +11,7 @@ export function EngineNeedRow(props: {
   readonly onConnect: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { need } = props;
   return need.ready ? (
     <ListRowLayout icon="checkmark.circle" label={gt`Connected to ${{ app: need.label }}`} />
@@ -18,7 +20,7 @@ export function EngineNeedRow(props: {
       icon="cable.connector"
       tone="accent"
       label={gt`Connect ${{ app: need.label }}`}
-      description={gt`What needs it waits until it is connected.`}
+      description={m(AVALON_ENGINE_PAGE_COPY.needsWait)}
       onPress={props.onConnect}
     />
   );

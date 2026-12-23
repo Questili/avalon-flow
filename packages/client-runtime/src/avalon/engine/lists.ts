@@ -45,7 +45,7 @@ export function avalonListQuery(query: AvalonListQuery): AvalonListQuery {
 export const avalonListNarrowed = (query: AvalonListQuery) =>
   query.search !== undefined || query.filters !== undefined;
 
-export const avalonViewFilterActive = (filter: AvalonEngineViewFilter): boolean =>
+const avalonViewFilterActive = (filter: AvalonEngineViewFilter): boolean =>
   (filter.is?.length ?? 0) > 0 ||
   (filter.contains !== undefined && filter.contains.trim() !== "") ||
   filter.from !== undefined ||

@@ -78,7 +78,7 @@ export const avalonPastedLines = (text: string): ReadonlyArray<string> =>
     .map((line) => (line.split("\t")[0] ?? "").trim());
 
 /** A copied cell as this field holds it, or why it can't be. */
-export function avalonPastedValue(
+function avalonPastedValue(
   { type }: Pick<AvalonEngineColumn, "type">,
   text: string,
   m: M,
@@ -118,7 +118,7 @@ export const avalonColumnLeft = (key: string): string | undefined => kept.get(ke
 export const avalonColumnForget = (key: string) => void kept.delete(key);
 
 /** The newest rows in the order already on screen, so nothing moves under who types. */
-export function avalonColumnRows(
+function avalonColumnRows(
   shown: ReadonlyArray<AvalonEngineRow>,
   newest: ReadonlyArray<AvalonEngineRow>,
 ): ReadonlyArray<AvalonEngineRow> {

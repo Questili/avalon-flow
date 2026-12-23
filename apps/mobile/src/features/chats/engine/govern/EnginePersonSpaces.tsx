@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   avalonNeedChanges,
   avalonRoleChanges,
@@ -11,7 +12,7 @@ import type {
   AvalonEngineRole,
   AvalonEngineRoleChange,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -44,6 +45,7 @@ export function EnginePersonSpaces(props: PersonProps) {
 
 function PersonSpaces({ target, person, name }: PersonProps) {
   const gt = useGT();
+  const m = useMessages();
   const { spaces, may, busy, problem, clear, setRoles } = useAvalonEnginePersonSpaces(
     target,
     person,
@@ -58,7 +60,7 @@ function PersonSpaces({ target, person, name }: PersonProps) {
       (role) => role.everyone !== undefined || role.people.length > 0,
     );
     return held.length === 0
-      ? gt`Can't open it`
+      ? m(AVALON_ENGINE_MANAGE_COPY.cantOpenIt)
       : held
           .map((role) =>
             role.everyone === undefined ? role.name : gt`${{ role: role.name }} (everyone)`,
@@ -68,9 +70,7 @@ function PersonSpaces({ target, person, name }: PersonProps) {
   const note = (role: AvalonEngineRole) => {
     const only = role.people[0]?.only ?? role.everyone?.only;
     return [
-      ...(role.everyone === undefined
-        ? []
-        : [gt`Everyone on the team has this. Take it from everyone where you manage the Space.`]),
+      ...(role.everyone === undefined ? [] : [m(AVALON_ENGINE_MANAGE_COPY.everyoneHasThis)]),
       ...(only === undefined
         ? []
         : [gt`Only in ${{ spaces: avalonRoleOnlyIn(role, only).join(", ") }}.`]),
@@ -86,7 +86,7 @@ function PersonSpaces({ target, person, name }: PersonProps) {
   const shown = spaces.value.spaces.find((one) => one.space === open);
   return (
     <>
-      <ListSection title={gt`Spaces`} footer={gt`What they can open, and as what.`}>
+      <ListSection title={gt`Spaces`} footer={m(AVALON_ENGINE_MANAGE_COPY.personSpacesDetail)}>
         {spaces.value.spaces.map((space) => (
           <ListRow
             key={space.space}

@@ -1,13 +1,10 @@
 import type {
   AvalonListDefinition,
   AvalonListGroupBy,
-  AvalonListId,
   AvalonMoney,
   AvalonMoneyTotals,
-  AvalonOrgId,
   AvalonRecord,
   AvalonRecordState,
-  AvalonWorkListInput,
 } from "@t3tools/contracts";
 import { formatAvalonMoney, avalonCurrency } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -163,24 +160,15 @@ export function avalonListName(
 /** How many digits follow the point in `currency`: 2 for rupees, 0 for yen. */
 export const avalonMinorDigits = (currency: string) => avalonCurrency(currency).decimals;
 
-/**
- * What a person calls an entry: its issued number (INV/26-27/004), else its key while it has none.
- * `number` is a ref's own, or an entry's `fields.number`.
- */
-export const avalonRecordName = (key: string, number: unknown) =>
-  typeof number === "string" && number.trim() !== "" ? number.trim() : key;
-
 /** An exact amount: "₹4,20,000", with paise only when there are some unless `paise` keeps them. */
 export const avalonMoneyText = (money: AvalonMoney, paise = false) =>
   formatAvalonMoney(money.minor, money.currency, { cents: paise ? "always" : "some", minus: "−" });
 
 /** One line per currency. Currencies are never added together. */
-export const avalonTotalsLines = (
-  totals: AvalonMoneyTotals,
-  paise = false,
-): ReadonlyArray<string> => totals.map((money) => avalonMoneyText(money, paise));
+const avalonTotalsLines = (totals: AvalonMoneyTotals, paise = false): ReadonlyArray<string> =>
+  totals.map((money) => avalonMoneyText(money, paise));
 
-export const AVALON_MONEY_NOTHING = "Nothing";
+const AVALON_MONEY_NOTHING = "Nothing";
 
 const readableCategory = (category: string) => {
   const [first] = category;
@@ -192,10 +180,6 @@ export const avalonCategoryLabel = (
   category: string,
   def?: Pick<AvalonListDefinition, "categoryLabels"> | null,
 ) => def?.categoryLabels?.[category] ?? readableCategory(category);
-
-/** "Today" reads as "today" after a label; a date keeps its capitals. */
-export const afterLabel = (when: string) =>
-  /^(Today|Tomorrow|Yesterday)/.test(when) ? when.charAt(0).toLowerCase() + when.slice(1) : when;
 
 /** Totals in a sentence: "₹4,20,000 and $13", or "Nothing". */
 export const avalonTotalsText = (totals: AvalonMoneyTotals, nothing = AVALON_MONEY_NOTHING) =>
@@ -229,12 +213,12 @@ export interface AvalonPeriod {
   readonly to: string;
 }
 
-export const AVALON_SUGGESTED = msg("Suggested");
+const AVALON_SUGGESTED = msg("Suggested");
 /**
  * An entry nobody with the right has kept or dropped, whatever its state or amount: it waits on
  * Keep. The host counts it in no figure.
  */
-export const avalonSuggestion = (record: Pick<AvalonRecord, "confirmed" | "state">) =>
+const avalonSuggestion = (record: Pick<AvalonRecord, "confirmed" | "state">) =>
   !record.confirmed && record.state !== "dropped";
 export const AVALON_SUGGESTION_NOTE = "Not in any Money figure until you keep it.";
 /** Lists whose Waiting is issued or sent, which nobody made a suggestion. */
@@ -282,41 +266,6 @@ export interface AvalonListFilter {
   readonly groupBy: AvalonListGroupBy;
 }
 
-export function avalonListQuery(
-  orgId: AvalonOrgId,
-  list: AvalonListId,
-  filter: AvalonListFilter,
-): AvalonWorkListInput {
-  const text = filter.text.trim();
-  return {
-    orgId,
-    list,
-    ...(filter.show === "all"
-      ? {}
-      : filter.show === "notClosed"
-        ? { open: true }
-        : { states: [filter.show] }),
-    ...(filter.late ? { late: true } : {}),
-    ...(filter.noCategory
-      ? { listCategory: null }
-      : filter.category === null
-        ? {}
-        : { listCategory: filter.category as NonNullable<AvalonWorkListInput["listCategory"]> }),
-    ...(filter.period === null ? {} : { dateFrom: filter.period.from, dateTo: filter.period.to }),
-    ...(filter.paid === null ? {} : { paidFrom: filter.paid.from, paidTo: filter.paid.to }),
-    ...(filter.spent === null ? {} : { spentFrom: filter.spent.from, spentTo: filter.spent.to }),
-    ...(filter.noParty
-      ? { party: null }
-      : filter.party === null
-        ? {}
-        : { party: filter.party.key }),
-    ...(filter.project === null ? {} : { project: filter.project.key }),
-    ...(filter.kept === null ? {} : { kept: filter.kept }),
-    ...(text === "" ? {} : { text }),
-    totalsBy: filter.groupBy,
-  };
-}
-
 /** An amount as someone would type it back: "50000.50", with its code when it isn't the list's. */
 export function avalonMoneyDraft(money: AvalonMoney, listCurrency: string): string {
   const number = formatAvalonMoney(money.minor, money.currency, { bare: true });
@@ -336,7 +285,7 @@ export type AvalonListOutcome<A> =
       readonly slip?: string;
     };
 
-export const AVALON_AMOUNT_SLIP = {
+const AVALON_AMOUNT_SLIP = {
   far: (list: string, largest: string) =>
     `That is far above anything in ${list} so far (the largest is ${largest}). Save it anyway?`,
   empty: (list: string) => `That is far above what ${list} holds so far. Save it anyway?`,
@@ -344,7 +293,7 @@ export const AVALON_AMOUNT_SLIP = {
 };
 
 /** The line a form asks when the host found its amount far above its list; null for other errors. */
-export function avalonAmountSlipLine(error: unknown): string | null {
+function avalonAmountSlipLine(error: unknown): string | null {
   if (!isAvalonChatError(error) || error.farAbove === undefined) return null;
   const { list, largest } = error.farAbove;
   return largest === null

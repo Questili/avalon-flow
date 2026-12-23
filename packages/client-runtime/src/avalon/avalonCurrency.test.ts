@@ -1,16 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  avalonConvert,
-  avalonEstimate,
-  avalonRateMicros,
-  type AvalonRates,
-} from "./avalonCurrency.ts";
+import { avalonConvert, avalonRateMicros } from "./avalonCurrency.ts";
 
-const rates: AvalonRates = {
-  home: "INR",
-  rates: [{ currency: "USD", rate: "84.25", asOf: "2026-11-10" }],
-};
 const usd = (dollars: number) => ({ minor: dollars * 100, currency: "USD" });
 const inr = (rupees: number) => ({ minor: rupees * 100, currency: "INR" });
 
@@ -38,13 +29,5 @@ describe("avalonCurrency", () => {
     expect([usd(1), usd(-1)].map((one) => avalonConvert(one, "83.333", "INR")?.minor)).toEqual([
       8333, -8333,
     ]);
-  });
-
-  it("estimates foreign amounts only, and only with a rate", () => {
-    expect(avalonEstimate(usd(100), rates)?.text).toBe("about ₹8,425");
-    expect(avalonEstimate(usd(100), rates)?.basis).toMatch(/^At ₹84.25 per \$1, as of /);
-    expect(avalonEstimate(inr(100), rates)).toBeNull();
-    expect(avalonEstimate({ minor: 100, currency: "EUR" }, rates)).toBeNull();
-    expect(avalonEstimate(usd(100), null)).toBeNull();
   });
 });

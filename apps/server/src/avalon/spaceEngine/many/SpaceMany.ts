@@ -1,5 +1,5 @@
 import {
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   AVALON_ENGINE_MANY_MAX,
   AvalonChatError,
   type AvalonEngineManyApplied,
@@ -397,7 +397,7 @@ const make = Effect.gen(function* () {
                   titles: new Map(),
                   people: new Map(),
                   files: new Map(),
-                  home: asker.home ?? AVALON_DEFAULT_HOME_CURRENCY,
+                  home: asker.home ?? AVALON_NO_CURRENCY,
                 },
               },
               kindName,

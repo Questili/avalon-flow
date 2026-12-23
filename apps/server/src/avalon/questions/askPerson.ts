@@ -38,6 +38,7 @@ import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import type { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent } from "../lead/OutsideContent.ts";
+import { outsideBar } from "../lead/ownFiles.ts";
 import { OUTSIDE_WORDS_REFUSAL } from "./answerFromWords.ts";
 import * as Reach from "../lead/Reach.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
@@ -168,7 +169,7 @@ export const askPerson = Effect.fn("AvalonQuestions.askPerson")(function* (
   deps: AskDeps,
 ) {
   // Refused before a redraft's card is looked for, let alone closed.
-  if ((yield* outsideStamp(lead)) !== undefined) return yield* outsideAsk;
+  if ((yield* outsideBar(lead)) !== undefined) return yield* outsideAsk;
   const of =
     input.draft === undefined
       ? undefined
@@ -495,11 +496,11 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
       const redone = from._tag === "redo" ? { ...from.of, wakeupId: from.lead.wakeupId } : null;
       // An agent tells no one in another chat what its turn read outside. A person may: they read
       // the card before sending it up, and the ask keeps the mark for whatever answers it.
-      if (turn !== null && (yield* outsideStamp(turn)) !== undefined) return yield* outsideAsk;
+      if (turn !== null && (yield* outsideBar(turn)) !== undefined) return yield* outsideAsk;
+      // What was read is kept on the question either way: a turn's own files, or what its card was made from.
+      const madeIn = turn?.wakeupId ?? press?.madeIn;
       const cardStamp =
-        press?.madeIn === undefined
-          ? undefined
-          : yield* outsideStamp({ orgId, wakeupId: press.madeIn });
+        madeIn === undefined ? undefined : yield* outsideStamp({ orgId, wakeupId: madeIn });
       if (press !== null) yield* press.mayPost;
       // A redraft goes to her chat only while she is still a member who may write there.
       if (redone !== null) {

@@ -4488,6 +4488,8 @@ it.effect("a reaction-only ending leaves a question steered mid-turn for the nex
       ],
     );
 
+    // The run has ended by the time its turn does; the chat's next turn waits for its thread.
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = ${runId}`;
     const next = yield* Effect.scoped(
       queue.claim({
         orgId: owner.orgId,

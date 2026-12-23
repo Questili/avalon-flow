@@ -1,6 +1,6 @@
 // What a list is and how it is drawn, for a page and for a view alike.
 import {
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   type AvalonEngineCard,
   type AvalonEngineDoable,
   type AvalonEngineListBlock,
@@ -93,7 +93,7 @@ export type ListSpec = {
 };
 export type Grouped = { readonly type: T; readonly values: ReadonlyArray<Raw> };
 
-export const FIRST_PAGE = 40;
+const FIRST_PAGE = 40;
 const SHORT_PAGE = 10;
 export const PICK = "pick.";
 const LINKED = "linked.";
@@ -103,7 +103,7 @@ export const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) 
   const details = drawing.store.details && (yield* drawing.store.details(drawing.org));
   const outlines = outlinesFor(company);
   const rights = rightsOf(company.c, drawing.who);
-  const home = drawing.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const home = drawing.home ?? AVALON_NO_CURRENCY;
   const holders = holdersOf(outlines, company.paused);
   return { ...drawing, home, details, company, c: company.c, outlines, holders, rights };
 });

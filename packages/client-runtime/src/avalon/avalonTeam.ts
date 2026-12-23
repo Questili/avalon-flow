@@ -26,6 +26,7 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { AvalonAvatarView } from "./avalonScreenState.ts";
+import { avalonIsAway } from "./avalonAway.ts";
 import { avalonRoleLine } from "./avalonProfiles.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 
@@ -267,9 +268,7 @@ export function avalonTeamView(
     (list.profiles ?? []).map((profile) => [profile.personId, avalonRoleLine(profile.roleTags)]),
   );
   const away = new Set(
-    (list.profiles ?? []).flatMap((profile) =>
-      profile.awayUntil === undefined ? [] : [profile.personId],
-    ),
+    (list.profiles ?? []).flatMap((profile) => (avalonIsAway(profile) ? [profile.personId] : [])),
   );
   const loads = new Map(
     (list.profiles ?? []).flatMap((profile) =>

@@ -70,7 +70,7 @@ import { AvalonDevicesScreen } from "./AvalonDevicesScreen";
 import { AvalonProfileEditScreen, AvalonProfileScreen } from "./AvalonProfileScreen";
 import { AvalonTeammateScreen } from "./AvalonTeammateScreen";
 import { AvalonWaitingScreen } from "./AvalonWaitingScreen";
-import { setAvalonViewerActions } from "../../lib/avalonViewerActions";
+import { setAvalonViewerActions } from "./state/avalonViewerActions";
 
 setAvalonViewerActions(useImportFromViewer);
 

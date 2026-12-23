@@ -290,7 +290,7 @@ export const layer = Layer.unwrap(
  * places, rounded half up, without floats. `undefined` when it rounds to zero or won't fit a
  * typed rate's seven whole digits.
  */
-export const crossRate = (perEurHome: string, perEurOther: string) => {
+const crossRate = (perEurHome: string, perEurOther: string) => {
   const home = fixedPointRate(perEurHome, 10);
   const other = fixedPointRate(perEurOther, 10);
   if (home === undefined || other === undefined || home === 0n || other === 0n) return undefined;

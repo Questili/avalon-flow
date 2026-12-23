@@ -66,14 +66,14 @@ const leadT3Set: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
  */
 export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   agent_update: "Add an agent, or change its model or effort",
-  away_set: "Mark this person away or back",
+  away_set: "Set this person's days away",
   bill_cut: "Split a photo or PDF of several bills",
   bill_read: "Send back what this turn's bills say",
   bill_recut: "Cut a bill photo again as the person says",
   bill_set: "Set fields a person stated on unkept bills",
   bills_add: "Read sent bill or receipt files into expenses",
   bills_list: "A batch's bills not kept yet",
-  company_profile: "Legal name, address, tax, bank, logo",
+  company_profile: "Legal name, address, tax, bank, logo, days off, holidays",
   delegate_task: "Deep research, comparisons or code in a child thread; its result wakes you",
   device_list: "List simulators and emulators",
   doc_link: "Link a doc to a record or doc",

@@ -109,8 +109,10 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
   const spaces = new Map(outlinesFor(company).map((one) => [one.space, one.name]));
   const held = new Map<number, Held["row"]>();
   let before = ask.upTo === undefined ? Number.MAX_SAFE_INTEGER : ask.upTo + 1;
-  for (;;) {
-    const log = yield* sql<LogRow>`SELECT h.seq, h.at, h.by_id AS "by", h.via, h.op, h.was,
+  let isFull = true;
+  while (isFull) {
+    const log: ReadonlyArray<LogRow> =
+      yield* sql<LogRow>`SELECT h.seq, h.at, h.by_id AS "by", h.via, h.op, h.was,
         h.became, h.kind, h.rid, i.id
       FROM avalon_engine_changes h JOIN avalon_engine_ids i ON i.org_id = h.org_id AND i.rid = h.rid
       WHERE h.org_id = ${orgId} AND h.seq < ${before} AND h.seq > ${ask.after ?? 0}
@@ -198,8 +200,9 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
         outside: outside.has(row.id),
       });
     }
-    if (log.length < PAGE) return { items, more: false };
+    isFull = log.length >= PAGE;
   }
+  return { items, more: false };
 });
 
 /** The same for what a turn or a day is told to: the owner level, or people who each may read it. */

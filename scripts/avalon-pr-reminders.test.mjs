@@ -317,7 +317,7 @@ it.each([
   ],
   ["region moves", ours, diffSource('\nconst next = "GST"', 'const prior = "GST"'), []],
   ["region in comment", ours, diffSource("// INR\n/* India */"), []],
-  ["region in region module", "apps/server/src/avalon/work/region.ts", diffSource('"INR"'), []],
+  ["region in region module", "packages/contracts/src/avalonRegion.ts", diffSource('"INR"'), []],
   ["region in fixture", "apps/server/src/avalon/__fixtures__/demo.ts", diffSource('"INR"'), []],
   ["region in story", "apps/server/src/avalon/demo.story.tsx", diffSource('"INR"'), []],
   [

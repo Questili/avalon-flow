@@ -10,6 +10,7 @@ import { tell } from "../../bell/bell.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { isOwnerLevelSql } from "../../people/AvalonAccess.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
+import { sqlPasses } from "../checker/keptPasses.ts";
 import { checkSpaces } from "../checker/process.ts";
 import { SpaceBuilding, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
@@ -48,6 +49,7 @@ export const layer = Layer.effectContext(
     const sql = yield* SqlClient.SqlClient;
     const store = yield* SpaceRecords;
     const drafts = yield* sqlDrafts;
+    const passes = yield* sqlPasses;
     const checks = makeJoinedChecks(yield* Effect.scope);
     const people = (orgId: string) =>
       peopleIn(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
@@ -92,7 +94,7 @@ export const layer = Layer.effectContext(
       powers,
       store,
       drafts,
-      check: checkSpaces,
+      check: (ask, orgId) => checkSpaces(ask, { passes: passes(orgId) }),
       engine: ENGINE_ID,
       checks,
     });
@@ -106,12 +108,6 @@ export const layer = Layer.effectContext(
       if (card === null && live !== true) yield* build.askToPublish(asker, draftId);
     });
     const building = SpaceBuilding.of({
-      draftSave: Effect.fn("SpaceBuilding.draftSave")(
-        (asker: SpaceAsker, input: Input<"draftSave">) =>
-          build
-            .draftSave(askerOf(asker), input)
-            .pipe(Effect.tap(() => studio.notify(asker.orgId, input.space))),
-      ),
       draftDiscard: Effect.fn("SpaceBuilding.draftDiscard")(
         (asker: SpaceAsker, input: Input<"draftDiscard">) =>
           build

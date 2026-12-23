@@ -748,28 +748,34 @@ it.effect("an open publish card closes by itself however its draft moves on or g
     yield* followPublishCards(orgId, {
       closeReplaced: ({ widgetId, outcome }) =>
         sql`UPDATE avalon_widgets SET closed_at = ${at} WHERE widget_id = ${widgetId}`.pipe(
-          Effect.andThen(Queue.offer(closed, [widgetId, outcome?.title] as const)),
+          Effect.andThen(Queue.offer(closed, [widgetId, outcome?.text] as const)),
           Effect.orDie,
         ),
     }).pipe(Effect.provideService(SpaceBuildHost, build), Effect.forkChild);
 
     yield* build.draftSave(rhea, { space: "orders", body: `${ORDERS_V1}# Again.\n` });
-    assert.deepEqual(yield* Queue.take(closed), ["edited", "Out of date"]);
+    assert.deepEqual(yield* Queue.take(closed), [
+      "edited",
+      "Its draft changed after this card. Open the draft under Spaces to check it again.",
+    ]);
 
     // Something else goes live, so what was checked is no longer what would be published.
     yield* post("behind");
     yield* seedLive([{ space: "clients", version: 1, body: CLIENTS }]);
-    assert.deepEqual(yield* Queue.take(closed), ["behind", "Out of date"]);
+    assert.deepEqual(yield* Queue.take(closed), [
+      "behind",
+      "Another Space changed after this card. Open the draft under Spaces to check it again.",
+    ]);
 
     // Published from its own page, not from this card.
     const { checkId } = yield* post("live");
     yield* build.publish(rhea, { draftId: "orders", checkId });
-    assert.deepEqual(yield* Queue.take(closed), ["live", "Published"]);
+    assert.deepEqual(yield* Queue.take(closed), ["live", "Published from its draft."]);
 
     yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PACKED });
     yield* post("dropped");
     yield* build.discard(rhea, { space: "orders" });
-    assert.deepEqual(yield* Queue.take(closed), ["dropped", "Discarded"]);
+    assert.deepEqual(yield* Queue.take(closed), ["dropped", "The draft was discarded."]);
     assert.strictEqual(yield* Queue.size(closed), 0);
   }).pipe(Effect.provide(layer)),
 );

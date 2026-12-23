@@ -673,6 +673,88 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a turn an owner's yes woke drafts what the card named, and is held to it", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DELETE FROM avalon_events WHERE event_id = 'ask-event'`;
+    const event = {
+      chatId: "own-chat",
+      subject: { type: "ask", askId: "ASK-1", ending: "answered" },
+    };
+    yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES ('answered', ${orgId}, ${lead}, 'deferral.due', 'P0', ${JSON.stringify(event)}, 0, 0,
+        'claimed', 'wake')`;
+    yield* sql`INSERT INTO avalon_asks (org_id, ask_id, serial, agent_id, asker_chat_id, person_id,
+        recipient, chat_id, widget_id, request_key, about_json, question, due_at, expires_at, asked_at,
+        agent_name, person_name, chat_name, buttons_json, protected, ending, answer_json)
+      VALUES (${orgId}, 'ASK-1', 1, ${lead}, 'own-chat', ${rhea}, 'person', 'own-chat', 'card',
+        'key', '[]', 'Add it?', 0, 0, 0, 'Chief', 'Rhea', 'Chief', '[]', 1, 'answered',
+        ${JSON.stringify({ personId: rhea, button: "Yes", outcome: "Drafting it." })})`;
+    const plan = {
+      kind: "space_build",
+      space: "clients",
+      places: ["kinds.clients.fields.photo"],
+      button: "Yes",
+      line: "Yes",
+      draw: { agentId: lead, wakeupId: "w", ceiling: "team", people: [zoya], askers: [zoya] },
+    };
+    yield* sql`INSERT INTO avalon_card_plans (org_id, widget_id, option_id, chat_id, plan_json,
+        created_at)
+      VALUES (${orgId}, 'card', 'option-1', 'own-chat', ${JSON.stringify(plan)}, 0)`;
+    const photo = { "kinds.clients.fields.photo": { type: "file" } };
+    for (const [tool, args, says] of [
+      ["space_draft", { space: "visits", body: VISITS }, Tools.ENGINE_BUILD_REFUSED],
+      ["space_draft", { space: "clients", version: 1 }, "Their yes was to one change"],
+      [
+        "space_draft",
+        { space: "clients", set: { ...photo, "kinds.clients.fields.fee": { type: "money" } } },
+        "this changes kinds.clients.fields.fee",
+      ],
+      ["space_manage_ask", { space: "clients", change: "archive" }, Tools.ENGINE_BUILD_REFUSED],
+    ] as const)
+      assert.include((yield* call(tool, args)).text, says, tool);
+    const drafted = yield* call("space_draft", { space: "clients", set: photo });
+    assert.isTrue(drafted.json.ok, drafted.text);
+    // The map shows what is on its way, here and to any later turn of an owner's.
+    const map = yield* call("space_map", {});
+    assert.deepInclude(map.json.drafts, { space: "clients", rev: 1 });
+    yield* build.discard(owner, { space: "clients" });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent sees the lists in a waiting draft; for a teammate, only that one waits", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const drafts = memoryDrafts();
+    const on = makeSpaceBuild({
+      store,
+      drafts,
+      engine: ENGINE_ID,
+      people: () => Effect.succeed([]),
+      check: () => Stream.empty,
+    });
+    const body = GUIDE_EXAMPLE;
+    yield* on.save(owner, { space: "loans", body });
+    const draft = (yield* drafts.get(orgId, "loans"))!;
+    const seen = yield* callOn(on, "space_map", {});
+    assert.deepStrictEqual(seen.json.drafts, [
+      { space: "loans", rev: 1, adds: seen.json.drafts[0].adds },
+    ]);
+    assert.isNotEmpty(seen.json.drafts[0].adds);
+    yield* drafts.save({ ...draft, asked: { checkId: "c", by: rhea, card: {} as never } }, draft);
+    const waiting = yield* callOn(on, "space_map", {});
+    assert.isTrue(waiting.json.drafts[0].waitsForTap);
+
+    yield* askedBy(zoya);
+    const hers = yield* callOn(on, "space_map", {});
+    assert.isUndefined(hers.json.drafts);
+    assert.include(hers.json.next, "A draft waits for an owner's tap");
+    for (const adds of seen.json.drafts[0].adds) assert.notInclude(hers.text, adds);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("an agent asked by someone who isn't an owner can't draft, check or ask to publish", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -1558,6 +1640,29 @@ roles:
       const refreshed = yield* offer(rhea);
       assert.strictEqual(refreshed.prepared.plan.revs[0]?.rev, 2);
 
+      // A card that only rewords stands while something else on the record changes, not its own words.
+      const reword = (note: string) =>
+        postActCard(actLead, orgId, {
+          askerId: rhea,
+          commands: [{ do: "edit", id: orderId, with: { note } }],
+        }).pipe(withActHost);
+      const mutate = (requestId: string, fields: Record<string, string | number>) =>
+        actStore.act(orgId, rheaWho, {
+          requestId,
+          via: "app",
+          commands: [{ do: "edit", id: orderId, with: fields }],
+        });
+      const worded = yield* reword("Reworded note");
+      assert.notInclude(worded.prepared.detail, "Amount");
+      yield* mutate("amount-meanwhile", { amount: 250000 });
+      assert.notStrictEqual((yield* tapped(rhea, worded)).title, "Nothing was done");
+      const reworded = yield* actStore.record(orgId, rheaWho, orderId);
+      assert.deepInclude(reworded?.cells, { note: "Reworded note", amount: 250000 });
+      const second = yield* reword("Third note");
+      yield* mutate("note-meanwhile", { note: "Someone else's note" });
+      assert.strictEqual((yield* tapped(rhea, second)).title, "Nothing was done");
+      yield* mutate("back-again", { note: "Updated note", amount: 240000 });
+
       // 4. Space version bumps (v1 -> v2): tapping the v1 card refuses and names the version change.
       const ORDERS_V2 = ORDERS_V1.replace("name: Orders", "name: Orders\n# v2");
       const nowComp = yield* actStore.company(orgId);
@@ -1603,10 +1708,10 @@ roles:
       const history = yield* actStore.history(orgId, rheaWho, orderId);
       const cardChanges = (history ?? []).filter(
         (entry) =>
+          entry.by === zoya &&
           entry.via === actCardVia(hers.prepared.plan.draw.wakeupId, lead, "Chief of staff"),
       );
       assert.lengthOf(cardChanges, 1);
-      assert.strictEqual(cardChanges[0]?.by, zoya);
 
       // 6. Posted record add sealed against linked order's worked-out `owed`: if another receipt lands first, stale catches `owed` change.
       const payCard = yield* postActCard(actLead, orgId, {
@@ -1979,6 +2084,182 @@ it.effect("a tap on a move is called off when a part or a linked record changed 
     });
     assert.include(shared.text, "Others read this chat");
     assert.lengthOf(posted, cards);
+  }).pipe(Effect.provide(layer)),
+);
+
+const GEAR = `space: gear
+name: Gear rentals
+kinds:
+  kits:
+    title: name
+    words: {one: Kit, many: Kits}
+    fields:
+      name: {type: text, need: true}
+    values:
+      times: "count(hires)"
+      busy: "count(hires) > 1"
+  hires:
+    title: what
+    words: {one: Hire, many: Hires}
+    fields:
+      what: {type: text, need: true}
+      kit: {type: link, to: kits, need: true}
+      holder: {type: person, need: true}
+      day: {type: date, need: true}
+      price: {type: money}
+      note: {type: text}
+figures:
+  going_out: "count(hires)"
+  takings: "sum(hires.price)"
+  kits_owned: "count(kits)"
+roles:
+  desk:
+    kits: {see: all, do: [add]}
+    hires: {see: all, show: [what, kit, holder, day], do: [add]}
+  runner:
+    kits: {see: all}
+    hires: {see: "holder = me", show: [what, holder, day, note], do: [add]}
+`;
+it.effect("in a group a Space answers with what everyone there may see, and tells no more", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const dev = AvalonPersonId.make("dev");
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${dev}, ${orgId}, 'dev', 'Dev', ${at}, 'member')`;
+    const join = (person: AvalonPersonId) => sql`INSERT INTO avalon_chat_members
+      (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES (${`${person}-in`}, ${orgId}, 'own-chat', 'person', ${person}, 'member', ${at})`;
+    const kept = yield* spaceStore();
+    const source = { space: "gear", version: 1, body: GEAR };
+    yield* kept.publish(orgId, { sources: [source], over: 0, checkId: "check", by: rhea });
+    const inMemory = makeMemoryStore({ sources: [source], today: () => "2026-12-22" });
+    const hire = (what: string, kit: string, holder: string, day: string, price: number) => ({
+      do: "add" as const,
+      kind: "hires",
+      with: { what, kit, holder, day: `2026-12-${day}`, price, note: `${what} note` },
+    });
+    const ids: Array<ReadonlyArray<string>> = [];
+    for (const one of [kept, inMemory]) {
+      const done = yield* one.act(orgId, yield* one.who(orgId, { id: rhea, owner: true }), {
+        requestId: "s1",
+        via: "app",
+        commands: [
+          { do: "add", kind: "kits", as: "a", with: { name: "Camera A" } },
+          { do: "add", kind: "kits", as: "b", with: { name: "Lights" } },
+          hire("Body", "$a", dev, "24", 900),
+          hire("Lens", "$a", zoya, "23", 300),
+          hire("Lamp", "$b", dev, "22", 100),
+          hire("Stand", "$b", zoya, "26", 700),
+          hire("Cable", "$b", rhea, "25", 500),
+        ],
+      });
+      assert.isTrue("ok" in done, JSON.stringify(done));
+      ids.push("ok" in done ? done.wrote.map((row) => row.id) : []);
+    }
+    assert.deepStrictEqual(ids[0], ids[1]);
+    const [camera, , body, lens] = ids[0]!;
+    const roles = Effect.fnUntraced(function* (
+      person: AvalonPersonId,
+      held: ReadonlyArray<string>,
+    ) {
+      for (const one of [kept, inMemory])
+        yield* one.setRoles(orgId, { space: "gear", person, roles: held, by: rhea });
+    });
+    yield* join(zoya);
+    yield* join(dev);
+    yield* recordAudience(turn, yield* turnAudience(turn));
+    const { on } = yield* jobsOn(
+      makeMemoryStore({ sources: [jobsSource], today: () => "2026-12-22" }),
+    );
+    /** Asked of both stores, which have to agree. */
+    const ask = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
+      const said = yield* Effect.forEach([kept, inMemory], (one) =>
+        callOn({ ...on, store: one }, name, args),
+      );
+      // A page's cursor and a change's number and time are each store's own.
+      const [db, memory] = said.map(({ json: { next: _next, history, ...json } }) => ({
+        ...json,
+        history: history?.map((one: { changed: unknown }) => one.changed),
+      }));
+      assert.deepStrictEqual(db, memory, name);
+      if (said[0]!.failed) assert.strictEqual(said[0]!.text, said[1]!.text);
+      return said[0]!;
+    });
+    const find = (args: Record<string, unknown>) => ask("space_find", args);
+    const titles = (said: { readonly json: { rows?: ReadonlyArray<{ title: string }> } }) =>
+      (said.json.rows ?? []).map((row) => row.title);
+
+    // The owner asks. Both others open every hire, neither reads its price or its note.
+    yield* roles(zoya, ["desk"]);
+    yield* roles(dev, ["desk"]);
+    const all = yield* find({ kind: "hires", sort: "day" });
+    assert.deepStrictEqual(titles(all), ["Lamp", "Lens", "Body", "Cable", "Stand"], all.text);
+    assert.strictEqual(all.json.count, 5);
+    assert.notMatch(all.text, /price|note|900/);
+    assert.include(all.json.leftOut.join(), "everyone in this chat");
+    for (const args of [
+      { kind: "hires", sort: "-price" },
+      { kind: "hires", is: { note: "Body note" } },
+    ]) {
+      const said = yield* find(args);
+      assert.include(said.text, "has no", said.text);
+      assert.include(said.text, "Available: what, kit, holder, day.");
+    }
+    assert.strictEqual((yield* find({ kind: "hires", search: "note" })).json.count, 0);
+    assert.strictEqual((yield* find({ figure: "gear.going_out" })).json.value, "5");
+    const map = yield* ask("space_map", { space: "gear" });
+    assert.deepStrictEqual(map.json.spaces[0].figures, ["gear.going_out", "gear.kits_owned"]);
+    assert.notMatch(map.text, /price|takings|definition|roles/);
+    const page = yield* find({ kind: "hires", sort: "-day" });
+    assert.deepStrictEqual(titles(page), ["Stand", "Cable", "Body", "Lens", "Lamp"]);
+
+    // Dev now opens only what he holds: the rest is neither listed, counted, named nor hinted at.
+    yield* roles(dev, ["runner"]);
+    const his = yield* find({ kind: "hires", sort: "day" });
+    assert.deepStrictEqual(titles(his), ["Lamp", "Body"], his.text);
+    assert.strictEqual(his.json.count, 2);
+    assert.notMatch(his.text, /note|kit"|Lens|Stand|Cable/);
+    const shut = yield* find({ id: lens });
+    const never = yield* find({ id: "hires:999" });
+    assert.strictEqual(shut.text.replace(lens!, "ID"), never.text.replace("hires:999", "ID"));
+    const past = yield* find({ id: body, history: true });
+    assert.deepStrictEqual(Object.keys(past.json.history[0].changed), ["what", "holder", "day"]);
+    // The same for everyone, and not: hires counted by who asks.
+    assert.strictEqual((yield* find({ figure: "gear.kits_owned" })).json.value, "2");
+    const differs = yield* find({ figure: "gear.going_out" });
+    const missing = yield* find({ figure: "gear.takings" });
+    assert.isTrue(differs.failed);
+    assert.notMatch(differs.text, /\b[25]\b/);
+    assert.include(missing.text, "that is the same for everyone here");
+    // A worked-out value that isn't the same for all of them neither shows nor sorts.
+    const kits = yield* find({ kind: "kits", sort: "-times" });
+    assert.deepStrictEqual(titles(kits), ["Camera A", "Lights"]);
+    assert.deepStrictEqual(kits.json.rows[0].fields, { name: "Camera A" });
+    assert.strictEqual((yield* find({ kind: "kits", is: { busy: true } })).json.count, 0);
+    assert.isFalse((yield* find({ id: camera })).failed);
+
+    // Each opens only their own: nothing is left in common, whoever asks.
+    yield* roles(zoya, ["runner"]);
+    for (const person of [rhea, dev]) {
+      yield* sql`UPDATE avalon_messages SET author_person_id = ${person} WHERE message_id = 'ask'`;
+      yield* sql`UPDATE avalon_events SET json = json_set(json, '$.provenance.personId', ${person})
+        WHERE event_id = 'ask-event'`;
+      const none = yield* find({ kind: "hires", search: "Body" });
+      assert.deepStrictEqual([none.json.rows, none.json.count], [[], 0], none.text);
+      assert.isUndefined(none.json.next);
+    }
+    // Changes stay in a person's own chat.
+    const change = yield* ask("space_do", {
+      commands: [{ do: "edit", id: body, with: { what: "Mine" } }],
+    });
+    assert.include(change.text, "avalon_take_private");
+    // Someone who isn't on the team any more still reads here.
+    yield* roles(zoya, ["desk"]);
+    yield* roles(dev, ["desk"]);
+    yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id = ${zoya}`;
+    assert.deepStrictEqual((yield* ask("space_map", {})).json.spaces, []);
+    assert.isTrue((yield* find({ kind: "hires" })).failed);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2642,6 +2923,17 @@ it.effect("an agent starts from a ready-made Space, with what it stands on, when
     assert.notInclude(seen.ready?.join("\n") ?? "", "deals:");
     const twice = yield* Effect.flip(Tools.draftSpace(turn, { space: "deals", ready: true }));
     assert.include(twice.message, "isn't a ready-made Space you can start from now");
+    // Two turns for one person at once: the second never writes over what it hasn't read.
+    const body = (yield* fresh.draft(asker, "deals")).body;
+    const inTurn = (id: string) => ({ ...turn, wakeupId: id, asker: { ...asker, turn: id } });
+    const { rev } = yield* Tools.draftSpace(inTurn("one"), {
+      space: "deals",
+      body,
+      rev: drafted.rev,
+    });
+    const blind = yield* Effect.flip(Tools.draftSpace(inTurn("two"), { space: "deals", body }));
+    assert.include(blind.message, `it is at rev ${rev}`);
+    assert.isTrue((yield* Tools.draftSpace(inTurn("one"), { space: "deals", body })).ok);
   }).pipe(Effect.provide(layer)),
 );
 

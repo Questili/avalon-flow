@@ -34,7 +34,7 @@ export const AVALON_HOST_OFFLINE = msg("Avalon Flow is offline");
 /** Under a heading that already says what failed, for a request that got no answer. */
 export const AVALON_CHECK_CONNECTION = msg("Check your connection to the server and try again.");
 export const AVALON_BUSY = msg("Avalon Flow isn't answering right now. Try again in a moment.");
-export const AVALON_CHANGED = msg(
+const AVALON_CHANGED = msg(
   "This changed while you were looking at it. Here is the latest, so check it and try again.",
 );
 /** A page with nothing held, once a connection failed or was lost. */

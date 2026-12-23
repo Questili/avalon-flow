@@ -30,16 +30,24 @@ export const ensureMoveinTable = Effect.fn("SpaceMovein.ensureTable")(function* 
 const CLOSED = "These lists are Spaces now. Add it or change it there.";
 /**
  * Whatever still writes to the old lists is refused once a company has moved. It would be kept
- * where no Space reads it, and nobody would know.
+ * where no Space reads it, and nobody would know. Clearing a chat still empties the one column that
+ * names a message there (`MESSAGE_POINTERS`), or no chat an old record came from could be cleared.
  */
 export const closeOldLists = Effect.fn("SpaceMovein.closeOldLists")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  for (const table of ["avalon_records", "avalon_record_payments"])
-    for (const write of ["INSERT", "UPDATE"])
-      yield* sql.unsafe(`CREATE TRIGGER IF NOT EXISTS ${table}_moved_${write.toLowerCase()}
+  for (const table of ["avalon_records", "avalon_record_payments"]) {
+    const columns = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info(${table})
+      WHERE name <> 'source_message_id'`;
+    const update = `UPDATE OF ${columns.map((one) => `"${one.name}"`).join(", ")}`;
+    for (const [name, write] of [
+      ["insert", "INSERT"],
+      ["update", update],
+    ] as const)
+      yield* sql.unsafe(`CREATE TRIGGER IF NOT EXISTS ${table}_moved_${name}
         BEFORE ${write} ON ${table}
         WHEN NEW.org_id IN (SELECT org_id FROM avalon_engine_movein)
         BEGIN SELECT RAISE(ABORT, '${CLOSED}'); END`);
+  }
 });
 
 /**

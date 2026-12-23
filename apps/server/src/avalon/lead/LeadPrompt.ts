@@ -146,7 +146,6 @@ export {
   AvalonLeadPromptError,
   type AvalonLeadPromptInput,
   ownMailboxLine,
-  PASSED_ON_SPEAKER,
   PROMPT_HEADINGS,
   QUOTE_LABELS,
   REPLY_SHAPE,

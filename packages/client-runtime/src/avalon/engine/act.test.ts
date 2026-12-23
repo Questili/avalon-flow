@@ -32,7 +32,7 @@ import {
   avalonPickNear,
   avalonPickRead,
 } from "./picks.ts";
-import { AVALON_ENGINE_SAMPLES } from "./samples.ts";
+import { AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
 
 const pay: ReadonlyArray<AvalonEngineCommand> = [
   { do: "add", kind: "payments", with: { invoice: "invoices:41", amount: 1_000_000 } },

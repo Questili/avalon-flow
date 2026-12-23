@@ -683,7 +683,7 @@ describe("a law", () => {
 
 describe("the checker's own process", () => {
   const run = (ask: CheckAsk, limits?: Partial<CheckerLimits>) =>
-    checkSpaces(ask, { ...CHECKER_LIMITS[ask.depth], ...limits }).pipe(
+    checkSpaces(ask, { limits: { ...CHECKER_LIMITS[ask.depth], ...limits } }).pipe(
       Stream.runCollect,
       Effect.map((items): ReadonlyArray<AvalonEngineCheckProgress> => [...items]),
     );

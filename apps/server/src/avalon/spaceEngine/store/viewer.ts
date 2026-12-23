@@ -1,4 +1,4 @@
-import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -35,7 +35,7 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
     WHERE org_id = ${one.org} ORDER BY code`).map((row) => row.code);
   const facts = yield* companyFacts(one.org);
   const now = one.now ?? `${one.today}T00:00`;
-  const home = one.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const home = one.home ?? AVALON_NO_CURRENCY;
   const rights = rightsOf(c, who);
 
   const query = () => new Query(c, names, who, now, codes, facts);

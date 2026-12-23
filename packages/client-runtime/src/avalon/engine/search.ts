@@ -13,7 +13,7 @@ import { createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonFailure } from "../avalonAnswers.ts";
 import { AVALON_TYPING_PAUSE_MS } from "../avalonWork.ts";
 
-export const AVALON_ENGINE_SEARCH_LIMIT = 20;
+const AVALON_ENGINE_SEARCH_LIMIT = 20;
 export const AVALON_ENGINE_SEARCH_MAX = 200;
 
 export interface AvalonEngineSearchState {

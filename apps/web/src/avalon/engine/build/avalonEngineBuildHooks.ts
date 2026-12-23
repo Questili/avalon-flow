@@ -2,7 +2,7 @@ import { makeAvalonEngineBuildHooks } from "@t3tools/client-runtime/avalon/engin
 
 import { avalonHookApp } from "../../avalonHookApp";
 
-export const avalonEngineBuildHooks = makeAvalonEngineBuildHooks(avalonHookApp);
+const avalonEngineBuildHooks = makeAvalonEngineBuildHooks(avalonHookApp);
 export const {
   useAvalonEngineStarters,
   useAvalonEngineStarterPage,

@@ -108,7 +108,7 @@ const DOC_KEY = /\bD-\d{1,6}\b/g;
 /**
  * Why `text` can't go to this person, or undefined: no amount, money document number, private
  * field, or key, name or title of a record or doc they don't see. `askedBy`'s words meet only what
- * they all read. `own`: figures theirs to read, exempt from the sum checks.
+ * they all read. `own`: their own words, whose figures and phrases are no secret from them.
  */
 export const unreadableBy = Effect.fn("AvalonTeamView.unreadableBy")(function* (
   orgId: AvalonOrgId,
@@ -129,6 +129,7 @@ export const unreadableBy = Effect.fn("AvalonTeamView.unreadableBy")(function* (
     return `“${written.trim()}” reads as an amount of money, which they may not see`;
   const inSpaces = yield* hiddenInText(orgId, personId, text, {
     figures: figuresIn(sums),
+    ...(own === undefined ? {} : { own }),
     ...(askers === undefined ? {} : { askedBy: askers }),
   });
   if (inSpaces !== undefined) return inSpaces;

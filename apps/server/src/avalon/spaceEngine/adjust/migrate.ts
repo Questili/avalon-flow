@@ -44,7 +44,7 @@ type Way = { readonly by: ReadonlyArray<string>; readonly fills: ReadonlyArray<s
  * for a tap or gives a number, and no locked step. Only a single move may fill in fields, since the
  * card says which.
  */
-export function wayBetween(kind: CKind, from: string, to: string): Way | undefined {
+function wayBetween(kind: CKind, from: string, to: string): Way | undefined {
   const numbers = new Set(
     Object.values(kind.fields).flatMap(({ d }) =>
       d.type === "serial" && d.at !== undefined ? [d.at] : [],
@@ -96,7 +96,7 @@ const allMatchingRows = Effect.fn("SpaceAdjust.matchingRows")(function* (
 ): Effect.fn.Return<ReadonlyArray<RawRow>, SqlError> {
   const out: Array<RawRow> = [];
   let cursor: string | undefined;
-  for (;;) {
+  do {
     const page = yield* store.list(orgId, who, {
       kind,
       filters: [{ name: field, is: [value] }],
@@ -105,9 +105,8 @@ const allMatchingRows = Effect.fn("SpaceAdjust.matchingRows")(function* (
     });
     if (page === undefined || page.rows.length === 0) break;
     out.push(...page.rows);
-    if (page.next === undefined) break;
     cursor = page.next;
-  }
+  } while (cursor !== undefined);
   return out;
 });
 

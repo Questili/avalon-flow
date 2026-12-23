@@ -127,7 +127,7 @@ export function avalonManySays(
       : [check.undo.why]),
   ];
 }
-export const avalonManyStayed = (check: Pick<AvalonEngineManyCheck, "stays">) =>
+const avalonManyStayed = (check: Pick<AvalonEngineManyCheck, "stays">) =>
   check.stays.reduce((sum, group) => sum + group.count, 0);
 
 /** The names of those that stay for one reason, as many as fit on a line or two. */
@@ -198,7 +198,7 @@ export interface AvalonManyWay {
   readonly does: "set" | "move" | "remove";
   readonly asks: AvalonEngineDoable["asks"];
 }
-export const avalonManyWays = ({
+const avalonManyWays = ({
   can,
 }: Pick<AvalonEngineManyOptions, "can">): ReadonlyArray<AvalonManyWay> =>
   can.flatMap((one): ReadonlyArray<AvalonManyWay> => {
@@ -215,7 +215,7 @@ type Asked =
   | { readonly ok: true; readonly change: AvalonEngineManyChange }
   | { readonly ok: false; readonly problems: Readonly<Record<string, string>> };
 /** The change as the host takes it, or what is wrong with what was typed. */
-export function avalonManyChange(
+function avalonManyChange(
   way: AvalonManyWay,
   draft: AvalonEngineDraft,
   context: AvalonFormContext = {},
@@ -363,7 +363,9 @@ export function makeAvalonManySend(input: {
     const key = JSON.stringify([pick, change]);
     const failed = (answer: { readonly problem: string; readonly unanswered?: boolean }) =>
       ({ ok: false, problem: answer.problem, unanswered: answer.unanswered === true }) as const;
-    for (let look = 1; ; look += 1) {
+    let refused: { readonly problem: string; readonly unanswered?: boolean };
+    let looks = 0;
+    do {
       let held = unanswered?.key === key ? unanswered : null;
       unanswered = null;
       if (held === null) {
@@ -383,8 +385,10 @@ export function makeAvalonManySend(input: {
       if (answer.ok)
         return { ok: true, check, saved: avalonManySavedAs(calls, orgId, answer.value) };
       if (answer.unanswered === true) unanswered = held;
-      if (answer.unanswered === true || look === LOOKS) return failed(answer);
-    }
+      refused = answer;
+      looks += 1;
+    } while (refused.unanswered !== true && looks < LOOKS);
+    return failed(refused);
   };
 }
 

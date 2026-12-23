@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_IMPORT_COPY } from "@t3tools/client-runtime/avalon/engine/importCopy";
 import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import {
   avalonImportCanBlank,
@@ -54,6 +55,7 @@ interface AskProps {
 /** What a check found, and everything to settle before the rows can come in. */
 export function EngineImportReview(props: AskProps) {
   const gt = useGT();
+  const m = useMessages();
   const { check, answers, busy, onAnswer } = props;
   const skip = (rows: ReadonlyArray<number>) =>
     onAnswer({ skipRows: avalonImportWithRows(answers.skipRows, rows) });
@@ -83,7 +85,7 @@ export function EngineImportReview(props: AskProps) {
             disabled={busy}
             onClick={() => onAnswer({ skipRows: [] })}
           >
-            {gt`Bring them back`}
+            {m(AVALON_ENGINE_IMPORT_COPY.bringThemBack)}
           </Button>
         </div>
       )}
@@ -165,6 +167,7 @@ function EveryRow(props: {
   readonly onSay: (value: string) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { field, busy } = props;
   const [draft, setDraft] = useState("");
   return (
@@ -180,7 +183,7 @@ function EveryRow(props: {
         <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">
-            {gt`No column for ${{ field: field.label }}`}
+            {m(AVALON_ENGINE_IMPORT_COPY.noColumnFor(field.label))}
           </p>
           <p className="text-xs text-muted-foreground">
             {gt`Choose one above, or give every row the same.`}
@@ -197,7 +200,7 @@ function EveryRow(props: {
           onChange={(event) => setDraft(event.target.value)}
         />
         <Button size="sm" variant="outline" type="submit" disabled={busy || draft.trim() === ""}>
-          {gt`Use for every row`}
+          {m(AVALON_ENGINE_IMPORT_COPY.everyRow)}
         </Button>
       </div>
     </form>
@@ -207,6 +210,7 @@ function EveryRow(props: {
 /** How the file writes its dates and amounts, where the file itself doesn't settle it. */
 function Formats({ check, busy, onAnswer }: AskProps) {
   const gt = useGT();
+  const m = useMessages();
   const { asks, mapping } = check;
   return (
     <>
@@ -236,9 +240,7 @@ function Formats({ check, busy, onAnswer }: AskProps) {
       {asks.currency === true ? (
         <SpaceSurface className="flex flex-col gap-3 p-4">
           <SpaceHeading title={gt`Currency`} />
-          <p className="text-sm text-muted-foreground">
-            {gt`Some amounts don't say their currency. They are read as this one.`}
-          </p>
+          <p className="text-sm text-muted-foreground">{m(AVALON_ENGINE_IMPORT_COPY.noCurrency)}</p>
           <Select
             disabled={busy}
             value={mapping.currency ?? ""}
@@ -319,6 +321,7 @@ type SkipProps = AskProps & { readonly onSkip: (rows: ReadonlyArray<number>) => 
 
 function Links({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
   const gt = useGT();
+  const m = useMessages();
   const { links, moreLinks } = check.asks;
   if (links.length === 0) return null;
   return (
@@ -342,7 +345,7 @@ function Links({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
       </ul>
       {moreLinks === 0 ? null : (
         <p className="text-xs text-muted-foreground">
-          {gt`And ${{ count: moreLinks }} more. They show here as you settle these.`}
+          {m(AVALON_ENGINE_IMPORT_COPY.moreLater(moreLinks))}
         </p>
       )}
     </SpaceSurface>
@@ -356,6 +359,7 @@ function LinkAsk(props: {
   readonly onSkip: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { ask, busy } = props;
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
@@ -392,7 +396,7 @@ function LinkAsk(props: {
       </div>
       {ask.moreCandidates === 0 ? null : (
         <p className="text-xs text-muted-foreground">
-          {gt`${{ count: ask.moreCandidates }} more match and aren't listed. If yours is one of them, write its full name in the file.`}
+          {m(AVALON_ENGINE_IMPORT_COPY.moreMatches(ask.moreCandidates))}
         </p>
       )}
     </li>
@@ -411,7 +415,7 @@ function LookAlikes({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
   return (
     <SpaceSurface className="flex flex-col gap-3 p-4" data-engine-import-lookalikes>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <SpaceHeading title={gt`These may be here already`} count={lookAlikeRows.length} />
+        <SpaceHeading title={m(AVALON_ENGINE_IMPORT_COPY.mayBeHere)} count={lookAlikeRows.length} />
         {lookAlikeRows.length < 2 ? null : (
           <div className="flex flex-wrap items-center gap-1">
             {joining.length < 2 ? null : (
@@ -451,7 +455,7 @@ function LookAlikes({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
       </ul>
       {more <= 0 ? null : (
         <p className="text-xs text-muted-foreground">
-          {gt`And ${{ count: more }} more. They show here as you settle these.`}
+          {m(AVALON_ENGINE_IMPORT_COPY.moreLater(more))}
         </p>
       )}
     </SpaceSurface>
@@ -505,6 +509,7 @@ function LookAlike(props: {
 
 function Problems({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
   const gt = useGT();
+  const m = useMessages();
   const { problems, moreProblems, problemRows } = check;
   if (problems.length === 0) return null;
   return (
@@ -533,7 +538,7 @@ function Problems({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
       </ul>
       {moreProblems === 0 ? null : (
         <p className="text-xs text-muted-foreground">
-          {gt`And ${{ count: moreProblems }} more. They show here as you settle these.`}
+          {m(AVALON_ENGINE_IMPORT_COPY.moreLater(moreProblems))}
         </p>
       )}
     </SpaceSurface>
@@ -548,6 +553,7 @@ function ProblemRow(props: {
   readonly onSkip: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { one, busy } = props;
   const { field } = one;
   const [draft, setDraft] = useState(one.value);
@@ -603,7 +609,7 @@ function ProblemRow(props: {
               disabled={busy}
               onClick={() => props.onFix(field, "")}
             >
-              {gt`Leave it empty`}
+              {m(AVALON_ENGINE_IMPORT_COPY.leaveItEmpty)}
             </Button>
           ) : null}
           {skip}

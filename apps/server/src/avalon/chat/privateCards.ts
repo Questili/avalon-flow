@@ -2,6 +2,7 @@ import {
   decodeAvalonAskBlocks,
   AVALON_DOC_CARD,
   AvalonChoiceCardState,
+  avalonChoiceActionNote,
   type AvalonAskId,
   type AvalonAskRefAsked,
   type AvalonSendCard,
@@ -23,6 +24,7 @@ import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/AvalonAccess.ts";
 import { holders, holds } from "../people/handoverRows.ts";
 import { CardPlan, cardHandover, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
+import { ownAmounts } from "../spaceEngine/service/ownAmounts.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { openToAll } from "../docs/homes.ts";
 import { actorCanSeeChat, readableMemberForPerson } from "./memberAccess.ts";
@@ -63,9 +65,16 @@ const cardVisibleText = (
   card: ChoiceCard,
   about: ReadonlyArray<string>,
   plans: ReadonlyArray<CardPlan>,
+  without: (text: string) => string = (text) => text,
 ) => {
   const parts: Array<string> = [card.question, ...about];
-  if (card.detail != null) parts.push(card.detail);
+  if (card.detail != null) {
+    // The server put its buttons' lines under the detail (`choiceCardState`): each is its own text.
+    const note = avalonChoiceActionNote(card.options);
+    const noted = note !== "" && card.detail.endsWith(note);
+    parts.push(noted ? card.detail.slice(0, -note.length).trimEnd() : card.detail);
+    if (noted) parts.push(...card.options.map((option) => option.action?.line ?? ""));
+  }
   if (card.draft !== undefined) parts.push(card.draft);
   if (card.whileOpen !== undefined) parts.push(card.whileOpen);
   if (card.askedBy !== undefined) parts.push(card.askedBy);
@@ -104,7 +113,7 @@ const cardVisibleText = (
     }
     if (blocks.status !== undefined) parts.push(blocks.status.text);
   }
-  return parts.filter(Boolean).join("\n");
+  return parts.map(without).filter(Boolean).join("\n");
 };
 
 const cardRecordIds = (card: ChoiceCard, plans: ReadonlyArray<CardPlan>) => {
@@ -137,7 +146,7 @@ const withoutRecordId = (text: string, id: string | undefined) =>
 // A teammate with no access of their own: the strictest reader anyone later put on a task can be.
 const LATER_TEAMMATE = AvalonPersonId.make(`${STORED_ID.prefix}later-teammate`);
 
-export const canPersonReadCard = Effect.fn("AvalonPrivateCards.canPersonRead")(function* (input: {
+type CardRead = {
   readonly orgId: AvalonOrgId;
   readonly personId: AvalonPersonId;
   readonly isOwner: boolean;
@@ -146,8 +155,17 @@ export const canPersonReadCard = Effect.fn("AvalonPrivateCards.canPersonRead")(f
   readonly plans: ReadonlyArray<CardPlan>;
   /** The record this chat is about: it never hides a card from someone in the chat. */
   readonly onRecord?: string | undefined;
-}) {
-  if (input.isOwner) return true;
+};
+const NOT_THEIRS = "it isn't for them";
+
+/**
+ * Why this card is hidden from this person now, or undefined when they may read it. The one rule
+ * for the chat, Home, a push and what an agent is told of it.
+ */
+export const cardHiddenFrom = Effect.fn("AvalonPrivateCards.hiddenFrom")(function* (
+  input: CardRead,
+) {
+  if (input.isOwner) return undefined;
   if (
     (input.card.send !== undefined || input.plans.some((plan) => plan.kind === "mail_read")) &&
     ((input.ask?.recipient === "person" && input.ask.personId === input.personId) ||
@@ -155,29 +173,40 @@ export const canPersonReadCard = Effect.fn("AvalonPrivateCards.canPersonRead")(f
         input.card.addressedTo?.kind === "person" &&
         input.card.addressedTo.personId === input.personId))
   )
-    return true;
+    return undefined;
   if (isOwnerOnlyCard(input.card, input.ask, input.plans)) {
     if (
       input.card.send !== undefined ||
       input.card.draft !== undefined ||
       input.card.draftDoc !== undefined
     )
-      return false;
-    if (input.ask?.recipient === "person" && input.ask.personId !== input.personId) return false;
+      return NOT_THEIRS;
+    if (input.ask?.recipient === "person" && input.ask.personId !== input.personId)
+      return NOT_THEIRS;
     const thing = cardHandover(input.plans);
-    return thing !== undefined && (yield* holds(input.orgId, input.personId, thing));
+    return thing !== undefined && (yield* holds(input.orgId, input.personId, thing))
+      ? undefined
+      : NOT_THEIRS;
   }
   for (const recordId of cardRecordIds(input.card, input.plans)) {
     if (recordId === input.onRecord) continue;
-    if (!(yield* openToAll(input.orgId, [input.personId], recordId))) return false;
+    if (!(yield* openToAll(input.orgId, [input.personId], recordId)))
+      return `${recordId} is something they can't see`;
   }
   const about =
     input.ask === undefined
       ? []
       : Option.getOrElse(decodeStringsJson(input.ask.aboutJson), () => []);
-  const text = withoutRecordId(cardVisibleText(input.card, about, input.plans), input.onRecord);
-  return (yield* unreadableBy(input.orgId, input.personId, text)) === undefined;
+  const own = yield* ownAmounts(input.orgId, input.personId, input.plans);
+  if (own?.open === false) return "it shows an amount their role doesn't show them";
+  const text = withoutRecordId(
+    cardVisibleText(input.card, about, input.plans, own?.without),
+    input.onRecord,
+  );
+  return yield* unreadableBy(input.orgId, input.personId, text);
 });
+export const canPersonReadCard = (input: CardRead) =>
+  Effect.map(cardHiddenFrom(input), (why) => why === undefined);
 
 /**
  * What a send card asks of the owners, for the asking chat's line: an email, a calendar change,
@@ -420,9 +449,14 @@ export const canChatAudienceReadWidget = Effect.fn("AvalonPrivateCards.canChatAu
       if (input.ask?.recipient === "owner_level") {
         return yield* ownerLevel(input.orgId, member.personId);
       }
+      const plans = (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId);
+      if (
+        isSpaceCard(plans ?? []) &&
+        !(yield* canPersonReadChoiceWidget(input.orgId, member.personId, input.widgetId))
+      )
+        return false;
       if (input.ask?.recipient === "person") {
         if (member.personId !== input.ask.personId) return false;
-        const plans = (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId);
         const thing = cardHandover(plans ?? []);
         return thing === undefined || (yield* holds(input.orgId, member.personId, thing));
       }
@@ -612,6 +646,22 @@ export const canPersonReadChoiceWidget = Effect.fn("AvalonPrivateCards.canPerson
     });
   },
 );
+
+const isSpaceCard = (plans: ReadonlyArray<CardPlan>) =>
+  plans.some((plan) => plan.kind === "space_act" || plan.kind === "space_import");
+
+/** Of these cards, the ones for a Space that this person may not read now, whoever's list they are on. */
+export const hiddenSpaceCards = Effect.fn("AvalonPrivateCards.hiddenSpaceCards")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+  widgetIds: ReadonlyArray<AvalonWidgetId>,
+) {
+  if (widgetIds.length === 0) return new Set<AvalonWidgetId>();
+  const cards = [...(yield* loadPlansByWidget(orgId, [...new Set(widgetIds)]))].flatMap(
+    ([id, plans]) => (isSpaceCard(plans) ? [id] : []),
+  );
+  return new Set(cards).difference(yield* readableChoiceWidgetIds(orgId, personId, cards));
+});
 
 /** Batched read-time check for which stored choice widgets `personId` may currently read. */
 export const readableChoiceWidgetIds = Effect.fn("AvalonPrivateCards.readableChoiceWidgetIds")(

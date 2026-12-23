@@ -25,7 +25,7 @@ import {
 
 /** Everything with a date, whatever list it is in: an agenda by day, and a month to look across. */
 
-export const AVALON_DATES = {
+const AVALON_DATES = {
   title: "All dates",
   summary: "Everything due or dated, across every list",
   loadFailed: "Couldn't load your dates",
@@ -45,7 +45,7 @@ export const AVALON_DATES = {
 };
 
 /** Today where the owner is. */
-export const avalonOwnerToday = (now: Date, names: AvalonWorkNames) =>
+const avalonOwnerToday = (now: Date, names: AvalonWorkNames) =>
   avalonWorkAllDay(now.toISOString(), true, names) ?? avalonWorkDayOf(now);
 
 /** Today for whoever is reading, which heads the agenda and marks the month, as Tasks counts it. */

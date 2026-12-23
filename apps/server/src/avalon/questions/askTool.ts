@@ -21,7 +21,8 @@ import { mayReadChat, SHARED_REFUSAL, turnAsker } from "../lead/Audience.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import type { resolveLead } from "../lead/LeadMemory.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
-import { outsideStamp } from "../lead/OutsideContent.ts";
+import { markChatAttachments, outsideStamp } from "../lead/OutsideContent.ts";
+import { outsideBar, ownFilesNamed } from "../lead/ownFiles.ts";
 import { refuseOutsideWords } from "./answerFromWords.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
@@ -35,6 +36,8 @@ import {
   type AskResult,
   type LeadAskInput,
 } from "../widgets/choiceCard.ts";
+import { askedBuildIn } from "../spaceEngine/build/askedBuild.ts";
+import { cardNamed, cardRef } from "../spaceEngine/build/ownCards.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { DRAFT_OPTIONS } from "./approval.ts";
 import { askDraft } from "./askPerson.ts";
@@ -122,7 +125,7 @@ export const askRecipient = Effect.fn("AvalonAskTool.recipient")(function* (
   const source = yield* outsideStamp(lead);
   const privatePerson = yield* privateTo(lead);
   const asker = yield* confinedAsker(lead, direct);
-  const confined = source !== undefined || privatePerson !== null;
+  const confined = (yield* outsideBar(lead)) !== undefined || privatePerson !== null;
 
   let target: Recipient;
   if (to === undefined) {
@@ -164,7 +167,9 @@ export const askRecipient = Effect.fn("AvalonAskTool.recipient")(function* (
     return yield* denied(
       name === undefined
         ? "This turn read outside text, so ask in the person's own chat when they message you."
-        : "This turn read outside text, so it can only ask " + name + " here.",
+        : "This turn read outside text, so it can only ask " +
+            name +
+            " here. Tell them in one line to send you the request again on its own; don't call it refused.",
     );
   }
   if (typeof target === "string") {
@@ -183,7 +188,7 @@ export const askRecipient = Effect.fn("AvalonAskTool.recipient")(function* (
 });
 
 type Receipt = Omit<Effect.Success<ReturnType<AvalonAsks["Service"]["open"]>>, "toldAt">;
-export const askReceipt = (opened: Receipt): typeof AskResult.Type => {
+export const askReceipt = (opened: Receipt, files = 0): typeof AskResult.Type => {
   const to = opened.where.personName;
   const owners = opened.where.ownerLevel;
   const inGroup = opened.where.inGroup;
@@ -200,7 +205,9 @@ export const askReceipt = (opened: Receipt): typeof AskResult.Type => {
     note:
       (opened.retry ? "Already asked, unchanged: " : "Asked ") +
       to +
-      " on a card, posted in " +
+      " on a card" +
+      (files === 0 ? "" : " with their " + (files === 1 ? "file" : files + " files")) +
+      ", posted in " +
       where +
       (opened.buttons.length > 0 ? ". Its buttons: " + opened.buttons.join(", ") : "") +
       ". Its id: " +
@@ -215,6 +222,40 @@ export const askReceipt = (opened: Receipt): typeof AskResult.Type => {
           "; any other chat hears only that it ended."),
   };
 };
+
+/** Takes back a card of the agent's own for a Space, as it withdraws an ask: before anyone taps. */
+const closeCard = Effect.fn("AvalonAskTool.closeCard")(function* (
+  lead: Lead,
+  chatId: AvalonChatId,
+  selector: string,
+  answered: boolean,
+) {
+  const card = yield* cardNamed(lead.orgId, lead.agentId, chatId, selector);
+  if (card === undefined) return yield* missingAsk();
+  if (card._tag === "several")
+    return yield* refuseAsk(`More than one card asks that; use one id: ${card.refs.join(", ")}.`);
+  if (card._tag === "closed")
+    return yield* refuseAsk("That card was already tapped or closed. Read what it says now.");
+  if (answered)
+    return yield* refuseAsk("Only a tap answers that card. Leave out answer to take it back.");
+  const sql = yield* SqlClient.SqlClient;
+  const [agent] = yield* sql<{ name: string }>`SELECT name FROM avalon_leads
+    WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}`;
+  yield* (yield* AvalonChatService).closeReplaced({
+    orgId: lead.orgId,
+    widgetId: card.widgetId,
+    outcome: { title: "Withdrawn", text: `Withdrawn by ${agent?.name ?? "the agent"}.` },
+  });
+  const person = yield* personOfChat(lead.orgId, chatId);
+  const name = person === undefined ? undefined : yield* personLabel(lead, person);
+  return {
+    askId: cardRef(card.widgetId),
+    to: name ?? "This chat",
+    where: "this chat",
+    buttons: [],
+    note: `Took back "${card.question}": nothing was saved, and it takes no more taps.`,
+  };
+});
 
 const closeAsk = Effect.fn("AvalonAskTool.close")(function* (
   lead: Lead,
@@ -267,7 +308,7 @@ const closeAsk = Effect.fn("AvalonAskTool.close")(function* (
     }
   }
   const matches = byKey.length > 0 ? byKey : yield* select("text");
-  if (matches.length === 0) return yield* missingAsk();
+  if (matches.length === 0) return yield* closeCard(lead, chatId, selector, answer !== undefined);
   if (matches.length > 1)
     return yield* refuseAsk(
       "More than one ask matches; use one id: " + matches.map((row) => row.askId).join(", ") + ".",
@@ -332,6 +373,8 @@ const validate = (input: Input) => {
     return "Choose one: answers, fill, or draft.";
   if (input.other && (input.fill !== undefined || input.draft !== undefined))
     return "Use other only with a question or answers.";
+  if (input.files !== undefined && input.draft !== undefined)
+    return "Send files with a question, not a draft.";
   if (input.draft !== undefined && input.to === undefined)
     return "Name the owner in to to send a draft up.";
   if (input.answers?.length === 1) return "Give the card two or more answers.";
@@ -348,6 +391,8 @@ export const askQuestion = Effect.fn("AvalonAskTool.ask")(function* (
   if (invalid !== undefined) return yield* refuseAsk(invalid);
   if (input.close !== undefined) return yield* closeAsk(lead, chatId, input.close, input.answer);
   const asks = yield* AvalonAsks;
+  const change = askedBuildIn(input.about ?? []);
+  if (change !== undefined && "wrong" in change) return yield* refuseAsk(change.wrong);
   const { target, asker, direct } = yield* askRecipient(lead, chatId, input.to, false);
   if (typeof target !== "string") return yield* refuseAsk("Name one person in to.");
   if (input.draft !== undefined) {
@@ -413,10 +458,28 @@ export const askQuestion = Effect.fn("AvalonAskTool.ask")(function* (
     if (why !== undefined)
       return yield* denied("Ask without information they can't read: " + why + ".");
   }
-  const main = Math.max(
-    0,
-    options.findIndex((one) => "kind" in one && one.kind === "yes"),
-  );
+  const yes = options.findIndex((one) => "kind" in one && one.kind === "yes");
+  const main = Math.max(0, yes);
+  if (change !== undefined) {
+    if (!(yield* ownerLevel(lead.orgId, target)))
+      return yield* refuseAsk("Only an owner can say yes to a change to a Space: name one in to.");
+    if (yes === -1 || options.filter((one) => "kind" in one && one.kind === "yes").length > 1)
+      return yield* refuseAsk('Give it two answers, one of them kind "yes".');
+  }
+  // Read here: at load it is a cycle.
+  const catalogue = yield* Effect.promise(() => import("../widgets/actionCatalogue.ts"));
+  const sealed =
+    change === undefined
+      ? undefined
+      : yield* catalogue.prepare(
+          "space.build",
+          { ...change, button: options[yes]!.label },
+          {
+            by: "agent",
+            lead,
+            turn: { drawn: yield* catalogue.drawOf(lead), teammates: [] },
+          },
+        );
   const buttons = state.options.map(({ optionId: id, label }, index): AvalonAskButton => {
     return {
       id,
@@ -433,9 +496,14 @@ export const askQuestion = Effect.fn("AvalonAskTool.ask")(function* (
   const blocks: AvalonAskBlocks = {
     v: AVALON_ASK_BLOCKS_VERSION,
     ...(wordsOnly ? { wordsOnly: true as const } : {}),
-    show: input.detail?.trim()
-      ? [{ type: "text", text: input.detail, fallback: capText(input.detail, 600) }]
-      : [],
+    show: [
+      ...(input.detail?.trim()
+        ? [{ type: "text" as const, text: input.detail, fallback: capText(input.detail, 600) }]
+        : []),
+      ...(sealed === undefined
+        ? []
+        : [{ type: "text" as const, text: sealed.line, fallback: sealed.line }]),
+    ],
     ask:
       input.fill?.map(({ label, value }, index) => ({
         type: "value" as const,
@@ -464,17 +532,30 @@ export const askQuestion = Effect.fn("AvalonAskTool.ask")(function* (
     if ("refused" in due) return yield* refuseAsk(due.refused);
     dueAt = due.at;
   }
+  const files = input.files?.length
+    ? yield* ownFilesNamed(lead, chatId, yield* turnAsker(lead), input.files)
+    : [];
+  // Sent in an earlier message, they are outside words this turn passes on all the same.
+  yield* markChatAttachments(lead, files);
   const opened = yield* asks.open({
     ...request,
+    files,
     question: card.question,
     options,
     detail,
     about,
     taskKeys,
     blocks,
+    ...(sealed === undefined
+      ? {}
+      : {
+          plans: options.map((_, index) =>
+            index === yes ? { ...sealed, label: sealed.button } : undefined,
+          ),
+        }),
     ...(dueAt === undefined ? {} : { dueAt }),
   });
   if (!opened.retry)
     yield* reopenAsked({ ...lead, personId: target, about: [...new Set([...about, ...taskKeys])] });
-  return askReceipt(opened);
+  return askReceipt(opened, files.length);
 });

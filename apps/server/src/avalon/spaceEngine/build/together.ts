@@ -30,7 +30,7 @@ const COUNTED = /\b(sum|count|earliest|latest|min|max|first|last)(\(\s*)([a-z][a
  * The same definition with other names for some kinds, and maybe for itself. Nobody reads these
  * names. Whoever uses this compiles the result: a name this missed is then one nothing has.
  */
-export function renamed(
+function renamed(
   body: string,
   kinds: ReadonlyMap<string, string>,
   spaces: ReadonlyMap<string, string>,
@@ -84,7 +84,9 @@ type Room = {
   readonly against: ReadonlyArray<Source>;
 };
 const freeName = (name: string, taken: ReadonlySet<string>) => {
-  for (let n = 2; ; n++) if (!taken.has(`${name}_${n}`)) return `${name}_${n}`;
+  let n = 2;
+  while (taken.has(`${name}_${n}`)) n++;
+  return `${name}_${n}`;
 };
 
 /**

@@ -1446,7 +1446,9 @@ const cardOf = (
     return {
       question:
         prepared.eventId === null
-          ? "Add this event and send the invitations?"
+          ? prepared.invitees.length === 0
+            ? "Add this event?"
+            : "Add this event and send the invitations?"
           : changing === null
             ? "Change this event and tell the guests?"
             : `Change “${capText(changing, 80)}” and tell the guests?`,

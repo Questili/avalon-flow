@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  AvalonBillSendersResult,
-  AvalonCompanyProfile,
-  AvalonMessageRef,
+import {
+  AVALON_NO_CURRENCY,
+  type AvalonBillSendersResult,
+  type AvalonCompanyProfile,
+  type AvalonMessageRef,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -101,7 +102,8 @@ export function makeAvalonCompanyHooks<R, ER>(
 
   /** The company's home currency, which a form starts amounts in: every member reads it, rates or not. */
   function useAvalonHomeCurrency(target: AvalonScreenTarget) {
-    return useAtomValue(avalonAccessMeAtom(runtime, target.environmentId))?.homeCurrency;
+    const home = useAtomValue(avalonAccessMeAtom(runtime, target.environmentId))?.homeCurrency;
+    return home === AVALON_NO_CURRENCY ? undefined : home;
   }
 
   /** Whether the company was made new and its country is not chosen: no money is recorded until it is. */
@@ -148,7 +150,7 @@ export function makeAvalonCompanyHooks<R, ER>(
     };
   }
 
-  /** The company's country, which decides whether forms ask for India's tax fields. */
+  /** The company's country, which decides the tax fields its forms ask for. */
   function useAvalonCompanyCountry(target: AvalonScreenTarget) {
     return useAtomValue(avalonAccessMeAtom(runtime, target.environmentId))?.country;
   }

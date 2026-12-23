@@ -13,6 +13,9 @@ message your Chief of staff on your phone:
 > Make a Space for equipment loans. Track what we own and who has it out, stop anyone borrowing
 > more than we have, and let teammates see only their own loans.
 
+If someone else asks for a change, their agent can ask an owner on a card. Saying yes there is
+enough: the agent drafts just that, and the owner still taps to publish it.
+
 The Chief of staff checks what your company already keeps so it links to existing records instead of
 making duplicates, asks at most three questions about rules and access, and saves a draft. Say who
 should have it and one tap both publishes and shares it. Nothing changes for your team while it is
@@ -79,8 +82,11 @@ key); press and hold a row on a phone for quick moves.
   ask you to confirm first.
 - **Through an agent:** ask any agent in your own direct chat to find records, read a figure, or
   add, edit or move records in Spaces you can open, using your access only. Uneditable entries (such
-  as payments or stock counts) and tap-only steps still wait for you in the Space. Agents don't read
-  or change these Spaces in group chats, because each person sees different records.
+  as payments or stock counts) and tap-only steps still wait for you in the Space.
+- **In a group chat:** an agent answers from a Space with only what everyone in that chat can see. It
+  makes changes, and answers anything more, in your own chat with it.
+- **Handing something in:** send your agent photos or files, such as receipts. It adds them to a Space
+  you can add to, or asks the owner on a card that shows your files.
 
 ## Files on a record
 

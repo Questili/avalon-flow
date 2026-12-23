@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useNavigation } from "@react-navigation/native";
 import { avalonAdjustBlockKey } from "@t3tools/client-runtime/avalon/engine/adjustEdit";
 import {
@@ -165,18 +166,21 @@ function Settings(props: {
       {saved === null || saved.version !== view.version || patch !== null ? null : (
         <Notice
           icon="checkmark.circle"
-          message={[gt`Updated right away`, ...saved.summary].join("\n")}
+          message={[m(AVALON_ENGINE_MANAGE_COPY.updatedRightAway), ...saved.summary].join("\n")}
           action={{ label: gt`Undo`, onPress: () => void undo(saved), pending: blocked }}
         />
       )}
       {view.draftWaits ? (
         <Notice
           icon="pencil"
-          message={gt`Some changes wait in a draft. These settings show what is live now.`}
-          action={{ label: gt`Open the draft`, onPress: () => openDraft(view.space) }}
+          message={m(AVALON_ENGINE_MANAGE_COPY.draftWaitsLiveShown)}
+          action={{
+            label: m(AVALON_ENGINE_MANAGE_COPY.openTheDraft),
+            onPress: () => openDraft(view.space),
+          }}
         />
       ) : null}
-      <ListSection title={gt`Name and icon`}>
+      <ListSection title={m(AVALON_ENGINE_MANAGE_COPY.nameAndIcon)}>
         <AvalonWorkTextField
           label={gt`Space name`}
           value={edits.name}
@@ -275,6 +279,7 @@ function Review(props: {
 }) {
   const { view, preview, busy } = props;
   const gt = useGT();
+  const m = useMessages();
   const [open, setOpen] = useState(true);
   const [made, setMade] = useState<number | null>(null);
   const impact = preview?.impact ?? [];
@@ -317,14 +322,18 @@ function Review(props: {
           {meaning && preview.canApply ? (
             <Text textRole="footnote" className="px-2 text-foreground-muted">
               {view.draftWaits
-                ? gt`There is already an unpublished draft of ${{ name: view.name }}. Saving these settings replaces it.`
+                ? m(AVALON_ENGINE_MANAGE_COPY.replacesDraft(view.name))
                 : gt`This changes rules or steps, so it is checked first. Nothing is live until you publish it.`}
             </Text>
           ) : null}
           <Button
             fullWidth
             tone="primary"
-            label={view.draftWaits && meaning ? gt`Replace draft` : gt`Make draft & check`}
+            label={
+              view.draftWaits && meaning
+                ? gt`Replace draft`
+                : m(AVALON_ENGINE_MANAGE_COPY.makeDraftAndCheck)
+            }
             loading={busy}
             disabled={props.blocked || preview === null || !preview.canApply}
             onPress={() =>

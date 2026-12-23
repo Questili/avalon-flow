@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
   avalonLikeStarterAsk,
   avalonNewSpaceAsk,
@@ -143,7 +144,7 @@ export function NewSpaceDialog(props: {
         {picked === null ? (
           <>
             <DialogHeader>
-              <DialogTitle>{gt`What do you need to keep track of?`}</DialogTitle>
+              <DialogTitle>{m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}</DialogTitle>
             </DialogHeader>
             <DialogPanel>
               <div className="flex flex-col gap-5">
@@ -160,7 +161,7 @@ export function NewSpaceDialog(props: {
                         rows={3}
                         value={words}
                         disabled={sending}
-                        aria-label={gt`What do you need to keep track of?`}
+                        aria-label={m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}
                         placeholder={gt`For example: client bookings with session packages, or site visits and approvals`}
                         onChange={(event) => setWords(event.target.value)}
                         onKeyDown={(event) => {
@@ -178,8 +179,8 @@ export function NewSpaceDialog(props: {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-muted-foreground">
                           {owner
-                            ? gt`You get a draft to try first.`
-                            : gt`Only an owner can publish Spaces, so this opens a chat to propose one.`}
+                            ? m(AVALON_ENGINE_PAGE_COPY.newSpaceDraft)
+                            : m(AVALON_ENGINE_PAGE_COPY.onlyOwnersPublish)}
                         </span>
                         <Button
                           size="sm"
@@ -190,7 +191,7 @@ export function NewSpaceDialog(props: {
                           <MessageSquareIcon />
                           {words.trim().length > 0
                             ? gt`Build with Chief of staff`
-                            : gt`Ask Chief of staff`}
+                            : m(AVALON_ENGINE_PAGE_COPY.askChiefOfStaff)}
                         </Button>
                       </div>
                     </>
@@ -344,7 +345,7 @@ export function NewSpaceDialog(props: {
                   ? gt`Open draft`
                   : picked.status === "archived"
                     ? gt`View archived Space`
-                    : gt`Use this Space`}
+                    : m(AVALON_ENGINE_PAGE_COPY.takeSpace)}
               </Button>
             </DialogFooter>
           </>

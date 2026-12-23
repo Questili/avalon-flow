@@ -163,7 +163,7 @@ export const companyChatOf = Effect.fn("AvalonGroups.companyChatOf")(function* (
 });
 
 /** A lead no longer hears a chat it left: what was queued for it there never runs. */
-export const dropQueued = Effect.fn("AvalonGroups.dropQueued")(function* (
+const dropQueued = Effect.fn("AvalonGroups.dropQueued")(function* (
   sql: SqlClient.SqlClient,
   presence: Option.Option<AvalonPresence["Service"]>,
   chat: Pick<AvalonChat, "orgId" | "chatId">,

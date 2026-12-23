@@ -16,7 +16,8 @@ import type { ReactNode } from "react";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 import { avalonEngineHooks } from "./avalonEngineHooks";
 
-export const { useAvalonEnginePage, useAvalonEngineList, useAvalonEngineAct } = avalonEngineHooks;
+export const { useAvalonEnginePage, useAvalonEngineAct } = avalonEngineHooks;
+const { useAvalonEngineList } = avalonEngineHooks;
 
 /** One list as this reader narrowed it, and the ways to narrow it further. */
 export type EngineListRead = ReturnType<typeof useAvalonEngineList> & {

@@ -109,8 +109,6 @@ export const REPO_READ_REFUSAL = (name: string | undefined) =>
     ? "This turn read a repo for this chat, so it can only answer here: do that. Anything else waits for the next message."
     : `This turn read a repo for ${name}, so it can only answer ${name} here: do that. Anything else waits for ${name}'s next message.`;
 
-const EXPENSE_FILE_REFUSAL = "This turn read a file or photo. Use bills_add to enter the expense.";
-
 // A read is not visible work and must not suppress recovery of an interrupted wake.
 const fileReadKey = (wakeupId: string) => `read-file:${wakeupId}`;
 
@@ -129,13 +127,6 @@ export const markFileRead = Effect.fn("AvalonOutsideContent.markFileRead")(funct
 /** What this turn read from a file someone attached: "file" or "photo", else undefined. */
 export const fileReadThisTurn = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
   storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
-
-export const expenseFileRefusal = Effect.fn("AvalonOutsideContent.expenseFileRefusal")(function* (
-  turn: Pick<Turn, "orgId" | "wakeupId">,
-) {
-  const read = yield* storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
-  return read === undefined ? undefined : EXPENSE_FILE_REFUSAL;
-});
 
 const field = (args: unknown, name: string) =>
   Predicate.hasProperty(args, name) ? args[name] : undefined;
@@ -372,7 +363,8 @@ const PART_MAX = 120;
 
 /**
  * One outside read: its kind, the connection (`id`) or account it came through, and its parts.
- * `own`: read from that person's own mailbox, whose detail is theirs alone (`renderSource`).
+ * `own`: read from that person's own mailbox, whose detail is theirs alone (`renderSource`), or a
+ * file they sent the agent themselves.
  */
 export type OutsideReadItem = { readonly id?: string; readonly own?: string } & (
   | {
@@ -487,16 +479,15 @@ export const stampReads = (stamp: string): ReadonlyArray<OutsideReadItem> => {
   return [keyRead(stampKey(stamp))];
 };
 
-/** A full stamp may have dropped later reads, so it can't establish a sole source. */
-export const ownMailSources = (stamp: string, personId: string) => {
+/** Whose files these are, when they are all a stamp records: sent by one person in their own words. */
+export const onlyOwnFiles = (stamp: string) => {
   const reads = stampReads(stamp);
-  const ids: string[] = [];
-  if (reads.length >= READS_MAX) return ids;
-  for (const read of reads) {
-    if (read.k !== "mail" || read.own !== personId || read.id === undefined) return [];
-    ids.push(read.id);
-  }
-  return ids;
+  const own = reads[0]?.own;
+  return stampKey(stamp) === "attachment" &&
+    reads.length < READS_MAX &&
+    reads.every((read) => read.k === "attachment" && read.own === own)
+    ? own
+    : undefined;
 };
 
 const readKey = (read: OutsideReadItem) => JSON.stringify(read);
@@ -1748,11 +1739,26 @@ const pastedIn = Effect.fnUntraced(function* (orgId: AvalonOrgId, eventIds: Read
 
 // Mark before handing out even a path: the provider may open it without a file tool. Audio too: a
 // company chat's own microphone only types words, so an audio file is always one from elsewhere.
-export const markChatAttachments = (
+export const markChatAttachments = Effect.fn("AvalonOutsideContent.markChatAttachments")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
   files: ReadonlyArray<AvalonAttachment>,
-) =>
-  files.length > 0 ? markOutside(turn, "attachment", [{ k: "attachment" }], "wakeup") : Effect.void;
+) {
+  if (files.length === 0) return;
+  const sql = yield* SqlClient.SqlClient;
+  const ids = [...new Set(files.map((file) => file.id))];
+  // Forwarded, relayed or sent through a key, a file is someone else's.
+  const senders = yield* sql<{ personId: string; sent: number }>`SELECT
+      m.author_person_id AS "personId", COUNT(*) AS sent
+    FROM avalon_message_attachments a
+    JOIN avalon_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
+    WHERE a.org_id = ${turn.orgId} AND a.attachment_id IN ${sql.in(ids)}
+      AND m.author_person_id IS NOT NULL AND m.relay_json IS NULL
+      AND ${sql.literal(typedSql("m"))}
+    GROUP BY m.author_person_id`;
+  const [one] = senders;
+  const own = senders.length === 1 && one!.sent === ids.length ? { own: one!.personId } : {};
+  yield* markOutside(turn, "attachment", [{ k: "attachment", ...own }], "wakeup");
+});
 
 /** The files that came with an owner's or co-owner's own message in this turn, by id. */
 export const filesSentHere = Effect.fn("AvalonOutsideContent.filesSentHere")(function* (

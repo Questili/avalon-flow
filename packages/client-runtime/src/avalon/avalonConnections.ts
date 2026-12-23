@@ -12,6 +12,7 @@ import {
   type AvalonConnectionDetail,
   type AvalonConnectionId,
   type AvalonConnectionRef,
+  type AvalonConnectionPreset,
   type AvalonConnectionService,
   type AvalonConnectionSetSignInClientInput,
   type AvalonConnectionSetToolModesInput,
@@ -74,6 +75,7 @@ export const AVALON_CONNECTIONS_COPY = {
   addTitle: msg("Add a connection"),
   serviceLabel: msg("Service"),
   chooseService: msg("Choose a service"),
+  searchServices: msg("Search services"),
   nameLabel: msg("Name"),
   nameOptional: msg("Name (optional)"),
   namePlaceholder: msg("Shown to you and your agents"),
@@ -609,6 +611,37 @@ export const avalonServiceNote = (service: AvalonConnectionService) =>
       : service.connect === "sign_in"
         ? AVALON_CONNECTIONS_COPY.signIn
         : undefined;
+
+/** The quiet line under a service in the Add list: what it is for, unless something comes first. */
+export const avalonServiceLine = (service: AvalonConnectionService) =>
+  service.available && !service.needsSetup && service.purpose !== undefined
+    ? service.purpose
+    : avalonServiceNote(service);
+
+/** Every service one can add, by name, with the server you name yourself last. */
+export const avalonServiceChoices = (
+  services: ReadonlyArray<AvalonConnectionService>,
+  more: ReadonlyArray<AvalonConnectionService> | undefined,
+): ReadonlyArray<AvalonConnectionService> =>
+  [...services, ...(more ?? [])].sort(
+    (a, b) =>
+      Number(a.service === "custom") - Number(b.service === "custom") ||
+      Number(b.available) - Number(a.available) ||
+      a.label.localeCompare(b.label),
+  );
+
+/** The choices a search finds by name or purpose. Another service stays: it is what's left. */
+export const avalonServicesFound = (
+  choices: ReadonlyArray<AvalonConnectionService>,
+  query: string,
+): ReadonlyArray<AvalonConnectionService> => {
+  const words = query.trim().toLowerCase().split(/\s+/);
+  return choices.filter(
+    (one) =>
+      one.service === "custom" ||
+      words.every((word) => `${one.label} ${one.purpose ?? ""}`.toLowerCase().includes(word)),
+  );
+};
 
 export { avalonIsOwnerClientService, type AvalonOwnerClientService };
 
@@ -1524,24 +1557,24 @@ export function avalonCompanyMailLine(
 }
 
 /**
- * Services the Add a service menu offers: the key services not connected yet, and the custom
+ * Services the Add a service list offers: those not connected yet by name, and the custom
  * server last, which can be added any number of times. Mail has its own add, so it isn't here.
  */
 export function avalonServicesToAdd(
   services: ReadonlyArray<AvalonConnectionService>,
   connections: ReadonlyArray<Pick<AvalonConnection, "preset">>,
+  more?: ReadonlyArray<AvalonConnectionService>,
 ): ReadonlyArray<AvalonConnectionService> {
   const held = new Set(connections.flatMap((one) => (one.preset === null ? [] : [one.preset])));
-  return [
-    ...avalonAddableServices(
-      services.filter(
-        (service) =>
-          service.service !== "google" &&
-          service.service !== "microsoft" &&
-          (service.service === "custom" || !held.has(service.service)),
-      ),
+  return avalonServiceChoices(
+    services.filter(
+      (service) =>
+        service.service !== "google" &&
+        service.service !== "microsoft" &&
+        !held.has(service.service as AvalonConnectionPreset),
     ),
-  ].sort((a, b) => Number(a.service === "custom") - Number(b.service === "custom"));
+    more,
+  );
 }
 
 /** How many entries in a loaded list wait for someone's answer; null while it isn't loaded. */

@@ -1,6 +1,7 @@
 import {
   EnvironmentAuthorizationError,
   type AvalonAskBlock,
+  AvalonConnectionId,
   type AvalonHandoverThing,
   AvalonChatError,
   type AvalonChoiceOutcome,
@@ -16,7 +17,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import { SHARED_REFUSAL, aborted, peopleBehind } from "../lead/Audience.ts";
+import { SHARED_REFUSAL, aborted, peopleBehind, turnChat } from "../lead/Audience.ts";
 import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import * as Handovers from "../people/AvalonHandovers.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
@@ -27,6 +28,8 @@ import {
   HANDOVER_OWNERS_ONLY,
   handoverGone,
   handoverShown,
+  serviceReachGone,
+  serviceReachShown,
   runHandover,
 } from "../people/handoverCard.ts";
 import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
@@ -39,15 +42,20 @@ import * as Operations from "../operations/Operations.ts";
 
 const isAuthError = Schema.is(EnvironmentAuthorizationError);
 import {
+  agentDisplayName,
   checkActPlan,
   prepareActCard,
   resolveSpaceStore,
   runActPlan,
   SpaceActInput,
 } from "../spaceEngine/build/actCard.ts";
+import { askedBuildWords } from "../spaceEngine/build/askedBuild.ts";
 import { filesGiven } from "../spaceEngine/build/agentFiles.ts";
 import { commandsOf } from "../spaceEngine/build/records.ts";
 import { runWhich, whichWaits } from "../spaceEngine/feeds/which.ts";
+import { outlinesFor } from "../spaceEngine/service/compose.ts";
+import { isOwnChat } from "../spaceEngine/service/ownAmounts.ts";
+import { cutText } from "../text.ts";
 import {
   ASK_ACTIONS,
   CARD_HANDOVERS,
@@ -58,10 +66,12 @@ import {
   CardPlan,
   type FilingPlan,
   type HandoverPlan,
+  type ServiceReachPlan,
   type LeaverPlan,
   type RelayPlan,
   type MailPlan,
   type SpaceActPlan,
+  type SpaceBuildPlan,
   type SpaceWhichPlan,
   markStalePlan,
 } from "./cardPlans.ts";
@@ -469,6 +479,48 @@ const handoverEntry = define({
   }),
 });
 
+const serviceReachEntry = define({
+  name: "connections.reach",
+  kind: "service_reach",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: ServiceReachPlan) => serviceReachShown(plan),
+  prepare: Effect.fn("AvalonActionCatalogue.prepareServiceReach")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "service_reach") return yield* notTheKind();
+    const gone = yield* serviceReachGone(ctx.orgId, plan);
+    if (gone !== undefined) return yield* refuse(`${gone}.`);
+    return { plan, ...serviceReachShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkServiceReach")(function* (
+    plan: ServiceReachPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner) return yield* HANDOVER_OWNERS_ONLY;
+    const gone = yield* serviceReachGone(ctx.tap.orgId, plan);
+    if (gone !== undefined) return yield* stale(gone);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runServiceReach")(function* (
+    plan: ServiceReachPlan,
+    ctx: TapCtx,
+  ) {
+    const { orgId, personId } = ctx.tap;
+    yield* (yield* connectionsNow).setReach([{ _tag: "person", orgId, personId }], {
+      orgId,
+      connectionId: AvalonConnectionId.make(plan.connectionId),
+      reach: plan.open ? "open" : "closed",
+    });
+    return plan.open
+      ? { title: "Done", text: `Teammates can use ${plan.service} now.` }
+      : { title: "Done", text: `Only owners can use ${plan.service} now.` };
+  }),
+});
+
 const filingShown = (plan: FilingPlan) =>
   plan.apply
     ? { button: "Apply", line: "Make the changes shown in Files" }
@@ -555,6 +607,7 @@ const AVALON_CARD_ENTRIES = [
   leaverEntry,
   filingEntry,
   handoverEntry,
+  serviceReachEntry,
   relayEntry,
   spaceWhichEntry,
 ] as const;
@@ -726,7 +779,7 @@ const spaceActEntry = define({
     const readers = [...new Set([...ctx.turn.drawn.people, ...ctx.turn.teammates])];
     if (readers.length > 1)
       return yield* notAllowed(
-        "Others read this chat, and each person sees different records. Ask me again in your own chat with me.",
+        "Others read this chat, and this is the asker's alone. Call avalon_take_private, then say here only: I'll do this with you privately, not everyone here can see it.",
       );
     const asker = ctx.turn.drawn.askers[0] ?? ctx.turn.drawn.people[0];
     if (asker === undefined)
@@ -748,6 +801,7 @@ const spaceActEntry = define({
       input.commands,
     );
     const { commands } = yield* commandsOf(store, orgId, who, company, given.commands);
+    const chat = yield* turnChat(ctx.lead);
     const prepared = yield* prepareActCard({
       orgId,
       askerId,
@@ -755,6 +809,7 @@ const spaceActEntry = define({
       draw: ctx.turn.drawn,
       commands,
       files: given.files,
+      ownChat: chat !== undefined && (yield* isOwnChat(orgId, chat.chatId)),
     });
     return {
       plan: prepared.plan,
@@ -794,12 +849,75 @@ const spaceActEntry = define({
   }),
 });
 
+const SpaceBuildInput = Schema.Struct({
+  space: Schema.String,
+  places: Schema.Array(Schema.String),
+  button: Schema.String,
+});
+const spaceBuildEntry = define({
+  name: "space.build",
+  kind: "space_build",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "agent",
+  input: SpaceBuildInput,
+  shown: (plan: SpaceBuildPlan) => ({ button: plan.button, line: plan.line }),
+  prepare: Effect.fn("AvalonActionCatalogue.prepareSpaceBuild")(function* (
+    input: typeof SpaceBuildInput.Type,
+    ctx: AgentCtx,
+  ) {
+    const { orgId, agentId } = ctx.lead;
+    const store = yield* resolveSpaceStore;
+    const company = yield* store.company(orgId);
+    const name = outlinesFor(company).find((one) => one.space === input.space)?.name;
+    const whole = input.places.find(
+      (place) => name !== undefined && company.c.kinds[place.replace(/^kinds\./, "")] !== undefined,
+    );
+    if (whole !== undefined)
+      return yield* refuse(`${whole} is already there: name the new part of it.`);
+    const words = askedBuildWords(company.c, input.places);
+    const agent = yield* agentDisplayName(orgId, agentId);
+    const line = cutText(
+      `${agent} drafts only this${name === undefined ? "" : ` in ${name}`}: ${words}. You publish it on the next card.`,
+      200,
+    );
+    const plan: SpaceBuildPlan = {
+      kind: "space_build",
+      ...input,
+      line,
+      draw: ctx.turn.drawn,
+    };
+    return { plan, button: input.button, line };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkSpaceBuild")(function* (
+    plan: SpaceBuildPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner) return yield* notAllowed("Only an owner can have a Space changed.");
+    const [lead] = ctx.draws;
+    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    if (why !== undefined || lead?.agentId !== plan.draw.agentId)
+      return yield* stale(why ?? "another agent asked for it");
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runSpaceBuild")(function* (
+    plan: SpaceBuildPlan,
+    ctx: TapCtx,
+  ) {
+    const agent = yield* agentDisplayName(ctx.tap.orgId, plan.draw.agentId);
+    return {
+      title: "You said yes",
+      text: `${agent} is drafting it. Nothing changes until you tap Update on the next card.`,
+    } satisfies AvalonChoiceOutcome;
+  }),
+});
+
 const ENTRIES = [
   ...AVALON_CARD_ENTRIES,
   mailEntry("mail.read", "mail_read"),
   mailSendEntry,
   mailCancelEntry,
   spaceActEntry,
+  spaceBuildEntry,
 ] as const;
 
 type Entry = (typeof ENTRIES)[number];

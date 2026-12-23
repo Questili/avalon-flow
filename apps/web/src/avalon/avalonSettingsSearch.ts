@@ -92,7 +92,9 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     id: "company-details",
     title: "Company details",
     to: "/settings/company",
-    searchTerms: ["avalon legal name address gstin pan tax bank account ifsc upi invoice"],
+    searchTerms: [
+      "avalon legal name address tax number vat gst gstin ein bank account iban ifsc sort code routing upi invoice",
+    ],
   },
   {
     id: "avalon-working-days",
@@ -110,7 +112,9 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     id: "avalon-connections",
     title: "Connections",
     to: "/settings/avalon-connections",
-    searchTerms: ["avalon connected services tools posthog github key agents read"],
+    searchTerms: [
+      "avalon connected services tools apps integrations add service connect posthog github stripe notion key agents read",
+    ],
   },
   {
     id: "avalon-mail-rules",

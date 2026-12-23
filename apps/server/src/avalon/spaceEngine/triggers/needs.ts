@@ -6,7 +6,8 @@ import {
   personConnections,
   type ConnectionRow,
 } from "../../connections/ConnectionRows.ts";
-import { KEY_PRESETS, SIGN_IN_PRESETS } from "../../connections/presets.ts";
+import { SERVICES } from "../../connections/presets.ts";
+import { readyLabels, serviceIdOf } from "../../connections/readyServices.ts";
 import { capital } from "../build/words.ts";
 
 /** Both come from the one sign-in the app has for a mailbox. */
@@ -16,14 +17,14 @@ const plain = (text: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
-const presets = Object.entries({ ...KEY_PRESETS, ...SIGN_IN_PRESETS });
+const labels = [...SERVICES.filter((one) => one.service !== "custom"), ...readyLabels];
 
 const works = (row: ConnectionRow) =>
   row.pausedAt === null && (row.state === "active" || row.state === "needs_review");
 const answers = (row: ConnectionRow, need: string) =>
   OWN.has(need)
     ? row.kind === "builtin"
-    : [row.preset ?? "", row.label].some((name) => plain(name) === plain(need));
+    : [serviceIdOf(row) ?? "", row.label].some((name) => plain(name) === plain(need));
 
 /** Which connected apps these name, as this person may use them: the company's and their own. */
 export const readNeeds = Effect.fn("SpaceTriggers.needs")(function* (
@@ -38,10 +39,10 @@ export const readNeeds = Effect.fn("SpaceTriggers.needs")(function* (
   ].filter(works);
   return needs.map((need): AvalonEngineNeed => {
     const found = rows.find((row) => answers(row, need));
-    const preset = presets.find(([id]) => plain(id) === plain(need))?.[1];
+    const service = labels.find((one) => plain(one.service) === plain(need));
     return {
       need,
-      label: OWN.has(need) ? need : (preset?.label ?? found?.label ?? capital(need)),
+      label: OWN.has(need) ? need : (service?.label ?? found?.label ?? capital(need)),
       ready: found !== undefined,
     };
   });

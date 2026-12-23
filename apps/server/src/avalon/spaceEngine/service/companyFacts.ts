@@ -3,7 +3,7 @@ import { avalonDayName, AvalonOrgId, type AvalonCompanyProfile } from "@t3tools/
 
 import { homeStateOf } from "../../gendocs/compute.ts";
 import { agentProfile, countryFirst } from "../../work/companyProfile.ts";
-import { regionOf } from "../../work/region.ts";
+import { regionOf } from "@t3tools/contracts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { typeOf } from "../build/words.ts";
 import { kindOfId } from "../engine.ts";
@@ -15,26 +15,27 @@ const undertakingOf = ({ lutNumber, lutDate }: AvalonCompanyProfile) =>
   !lutNumber ? null : lutDate ? `${lutNumber}, dated ${avalonDayName(lutDate)}` : lutNumber;
 
 export const factsOfProfile = (profile: AvalonCompanyProfile): CompanyDetails => {
-  const rate = profile.tax?.rate == null ? Number.NaN : Number(profile.tax.rate);
+  const rateOf = (tax: { readonly rate: string | null } | null | undefined) =>
+    tax?.rate == null ? null : Number(tax.rate);
   const region = regionOf(profile.country);
   // Only a region that taxes a sale at home in two halves says who the second one goes to.
-  const home = region?.keepsTaxNumber
-    ? homeStateOf(profile.gstin, profile.placeOfSupply)
-    : undefined;
+  const home = region?.byState ? homeStateOf(profile.gstin, profile.placeOfSupply) : undefined;
   return {
     country: profile.country ?? null,
     state: home?.name ?? profile.placeOfSupply,
     tax_registered: profile.taxRegistered === false ? "no" : "yes",
-    tax_rate: Number.isFinite(rate) ? rate : null,
+    tax_rate: rateOf(profile.tax),
     // As documents have it: a tax split by state always goes on top of the prices.
     prices_include_tax: home === undefined && profile.tax?.pricesInclude === true ? "yes" : "no",
     year_start_month: profile.financialYearStartMonth,
     home_currency: profile.homeCurrency,
     name: profile.tradeName ?? profile.legalName,
-    tax_number: region?.keepsTaxNumber ? profile.gstin : null,
+    tax_number: (region?.byState ? profile.gstin : profile.taxNumber) ?? null,
     tax_id_name: region?.taxIdLabel ?? null,
     tax_name: profile.tax?.name ?? region?.tax ?? null,
     state_tax_name: home?.tax ?? null,
+    second_tax_name: profile.secondTax?.name ?? null,
+    second_tax_rate: rateOf(profile.secondTax),
     tax_code: profile.sac,
     export_undertaking: undertakingOf(profile),
     ...(profile.daysOff === undefined

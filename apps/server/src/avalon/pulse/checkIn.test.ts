@@ -46,6 +46,7 @@ import * as AvalonPulse from "./AvalonPulse.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { raiseAt } from "../questions/rules.ts";
 import { inHoursAt, nudge } from "./nudge.ts";
+import { newCompanyProfileJson } from "../work/companyProfile.ts";
 import {
   mailLine,
   type OutsideRead,
@@ -2143,6 +2144,35 @@ describe("pulse check-ins", () => {
         );
         assert.isTrue(saved.every((input) => input.keepWording === true));
       }).pipe(Effect.provide(layer)),
+  );
+  it.effect("untouched defaults follow the week the company works", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* companyClock("Asia/Kuwait");
+      using _hostClock = vi.spyOn(AvalonSchedules, "hostTimeZone").mockReturnValue("Asia/Kuwait");
+      yield* scheduleRow({ slug: "evening", at: "18:25", looseAt: "18:30", days: [1, 2, 3, 4, 5] });
+      yield* scheduleRow({ slug: "weekly", at: "08:55", looseAt: "09:00", days: [1] });
+      yield* scheduleRow({ slug: "afternoon", at: "15:25", looseAt: "15:30", days: [2, 4] });
+      const saved: Array<AvalonSchedules.SaveInput> = [];
+      const schedules = AvalonSchedules.AvalonSchedules.of({
+        save: (input) => Effect.sync(() => void saved.push(input)),
+        cancel: () => Effect.void,
+        applyTaps: () => Effect.void,
+      });
+      yield* followOwnerZone(orgId, schedules);
+      assert.deepStrictEqual(saved, []);
+      yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
+          updated_by_kind, updated_by_id)
+        VALUES (${orgId}, json_set(${yield* newCompanyProfileJson}, '$.country', 'KW'), 1, 1, 'person',
+          ${owner})
+        ON CONFLICT (org_id) DO UPDATE SET profile_json = excluded.profile_json`;
+      yield* followOwnerZone(orgId, schedules);
+      assert.deepStrictEqual(
+        Object.fromEntries(saved.map((one) => [one.scheduleId, one.every?.days])),
+        { "checkin-evening": [0, 1, 2, 3, 4], "checkin-weekly": [0] },
+      );
+    }).pipe(Effect.provide(layer)),
   );
   it.effect(
     "a check-in set in Settings or in chat keeps the owner's time across a clock change",

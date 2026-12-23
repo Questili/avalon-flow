@@ -59,7 +59,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "f229453e17aeef5a";
+export const REVIEWED_RUNNER = "cd6449c754143f75";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */
@@ -165,23 +165,6 @@ const PLACE_SOURCES = sources([
   "apps/server/src/avalon/featureMap/places.ts",
 ]);
 const TOOL_EXPOSURE_SOURCE = sources(["apps/server/src/mcp/McpToolExposure.ts"]);
-/**
- * avalon.ts `recordCreateRefusal`: every file defining a schema, check, transform, constant or message
- * CreateInput's decode reaches (the record_create schema hash covers only its advertised shape),
- * plus LISTS and the calendar readers that judge `due` and `at`. Imports used only by other exports
- * of these files are left out.
- */
-const RECORD_CREATE_SOURCES = sources([
-  "apps/server/src/avalon/lead/eventIds.ts",
-  "apps/server/src/avalon/work/leadSchemas.ts",
-  "apps/server/src/avalon/work/leadWork.ts",
-  "apps/server/src/avalon/work/lists.ts",
-  "apps/server/src/avalon/work/nameMatch.ts",
-  "packages/contracts/src/baseSchemas.ts",
-  "packages/contracts/src/avalonMoney.ts",
-  "packages/contracts/src/avalonPulse.ts",
-  "packages/contracts/src/avalonWork.ts",
-]);
 const QUOTED_MESSAGE = /BEGIN QUOTE: (?:owner|co-owner|member human|guest human) message/;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -229,8 +212,6 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
     );
   // avalon_place runs the matcher over the generated map, whether or not the case has mocks.
   if (tools.has("avalon_place")) later["avalon/featureMap/placeTool.ts"] = PLACE_SOURCES;
-  // A record_create the real service would refuse answers with that refusal, not the mock.
-  if (tools.has("record_create")) later.recordCreateRefusal = RECORD_CREATE_SOURCES;
   if (tools.has("tool_search")) later["mcp/McpToolExposure.ts"] = TOOL_EXPOSURE_SOURCE;
   if (tools.has("t3_theme_read")) later.THEME_GUIDE = hash(THEME_GUIDE);
   if (tools.has("t3_theme_read") || tools.has("t3_theme_set"))

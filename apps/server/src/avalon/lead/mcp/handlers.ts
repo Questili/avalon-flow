@@ -53,6 +53,19 @@ import * as OwnMessages from "../../chat/ownMessages.ts";
 import { AvalonPushSender } from "../../push/AvalonPushSender.ts";
 import { AvalonLeadToolkit } from "./tools.ts";
 
+/** A chat turns "(tasks:4)" into a link; a page would print it, so a real record's id is left out. */
+const withoutRecordIds = Effect.fn("AvalonLeadToolkit.withoutRecordIds")(function* (
+  orgId: string,
+  html: string,
+) {
+  const ids = [...new Set(Array.from(html.matchAll(/ \(([a-z_]+:\d+)\)/g), ([, id]) => id!))];
+  if (ids.length === 0) return html;
+  const sql = yield* SqlClient.SqlClient;
+  const known = yield* sql<{ id: string }>`SELECT id FROM avalon_engine_ids
+    WHERE org_id = ${orgId} AND id IN ${sql.in(ids)}`;
+  return known.reduce((text, { id }) => text.replaceAll(` (${id})`, ""), html);
+});
+
 const isAvalonChatError = Schema.is(AvalonChatError);
 const failure = (error: unknown) =>
   isAvalonChatError(error)
@@ -276,7 +289,7 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
         });
       const page = {
         title: input.title,
-        html: input.html,
+        html: yield* withoutRecordIds(lead.orgId, input.html),
         ...(input.height === undefined ? {} : { height: input.height }),
       };
       const key = sha256Hex(stableStringify(page));

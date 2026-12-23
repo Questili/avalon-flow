@@ -81,7 +81,7 @@ const holdRows = Effect.fn("AvalonHolds.rows")(function* (
 });
 
 /** Titles in the company's own truth: `AvalonPulse` says them again as the reader may know them. */
-export const spaceTitles = Effect.fn("AvalonHolds.spaceTitles")(function* (
+const spaceTitles = Effect.fn("AvalonHolds.spaceTitles")(function* (
   orgId: AvalonOrgId,
   ids: ReadonlyArray<string>,
 ) {

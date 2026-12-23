@@ -24,8 +24,8 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { turnAsker, turnAskerIsOwnerLevel, turnChat } from "../lead/Audience.ts";
 import { AvalonToolText } from "../work/leadSchemas.ts";
 import { admitted, type Lead, leadTool } from "../work/leadWork.ts";
-import type { HandoverPlan } from "../widgets/cardPlans.ts";
-import { HANDOVER_WORDS, handoverShown } from "./handoverCard.ts";
+import type { HandoverPlan, ServiceReachPlan } from "../widgets/cardPlans.ts";
+import { HANDOVER_WORDS, handoverShown, serviceReachShown } from "./handoverCard.ts";
 import { holders, list } from "./AvalonHandovers.ts";
 import { isOwnerLevelSql } from "./AvalonAccess.ts";
 import { personMiss, personNamed } from "./personNamed.ts";
@@ -40,6 +40,9 @@ export const HandoverInput = Schema.Struct({
   thing: Schema.optional(AvalonHandoverThing),
   mailbox: Schema.optional(AvalonToolText(120)).annotate({
     description: "For mailbox: the shared mailbox's name or address.",
+  }),
+  service: Schema.optional(AvalonToolText(80)).annotate({
+    description: "A connected service, sent alone: every teammate's or none's.",
   }),
 });
 export const HandoverResult = Schema.Struct({
@@ -77,6 +80,102 @@ const sharedMailbox = Effect.fn("AvalonHandoverTool.mailbox")(function* (
   );
 });
 
+const sharedServices = Effect.fn("AvalonHandoverTool.sharedServices")(function* (
+  orgId: AvalonOrgId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ id: string; label: string; reach: string }>`SELECT
+      connection_id AS id, label, reach FROM avalon_connections
+    WHERE org_id = ${orgId} AND kind = 'remote' AND person_id IS NULL AND removed_at IS NULL
+    ORDER BY label, connection_id`;
+});
+const reachLine = (one: { readonly label: string; readonly reach: string }) =>
+  `${one.label}: ${one.reach === "open" ? "every teammate" : "owners only"}`;
+
+const ALREADY = "It was already so: nothing changed and no card was posted. Say that in one line.";
+
+/** A connected service opened to every teammate, or closed to the owners again. */
+const runService = Effect.fn("AvalonHandoverTool.service")(function* (
+  lead: Lead,
+  input: typeof HandoverInput.Type,
+  typed: string,
+) {
+  const services = yield* sharedServices(lead.orgId);
+  const wanted = typed.trim().toLowerCase();
+  const found = services.filter((one) => one.id === typed || one.label.toLowerCase() === wanted);
+  if (found.length !== 1)
+    return yield* invalid(
+      services.length === 0
+        ? "No service is connected."
+        : `Name one service: ${services.map((one) => one.label).join(", ")}.`,
+    );
+  const { id, label, reach } = found[0]!;
+  const open = input.action === "give";
+  const now = reachLine(found[0]!);
+  if (input.action === "list") return { lines: [now] };
+  if ((reach === "open") === open) return { lines: [now], next: ALREADY };
+  if (input.person !== undefined || input.thing !== undefined)
+    return yield* invalid(
+      `A service is every teammate's or the owners' only, never one person's. Say so if they named someone, and send service alone.`,
+    );
+  const plan: ServiceReachPlan = { kind: "service_reach", open, connectionId: id, service: label };
+  const shown = serviceReachShown(plan);
+  const next = yield* askOwner(lead, {
+    about: label,
+    key: `service:${id}:${open}`,
+    question: open ? `Let every teammate use ${label}?` : `Keep ${label} to the owners?`,
+    detail: open
+      ? "Payments, outgoing mail, access changes and deletions still wait for an owner."
+      : "Teammates' requests to it will no longer run.",
+    plan,
+    label: shown.button,
+    line: shown.line,
+  });
+  return { lines: [now], next };
+});
+
+/** Avalon's own card for the owners: here when an owner asked, else in their own chat. */
+const askOwner = Effect.fn("AvalonHandoverTool.ask")(function* (
+  lead: Lead,
+  card: {
+    readonly about: string;
+    readonly key: string;
+    readonly question: string;
+    readonly detail: string;
+    readonly plan: HandoverPlan | ServiceReachPlan;
+    readonly label: string;
+    readonly line: string;
+  },
+) {
+  // An owner who asks answers the card here; anyone else's ask goes to the owners.
+  const asker = yield* turnAsker(lead);
+  const ownerAsked = asker !== null && (yield* turnAskerIsOwnerLevel(lead));
+  const chat = ownerAsked ? yield* turnChat(lead) : undefined;
+  const askerName =
+    asker === null || ownerAsked ? undefined : (yield* names(lead.orgId)).get(asker)?.name;
+  yield* (yield* AvalonChatService).openHostAsk({
+    source: "host",
+    orgId: lead.orgId,
+    agentId: lead.agentId,
+    to: ownerAsked ? AvalonPersonId.make(asker) : { level: "owner" },
+    about: [card.about],
+    clientId: `${STORED_ID.handover}${lead.wakeupId}:${card.key}`,
+    ...(chat === undefined ? {} : { askerChatId: AvalonChatId.make(chat.chatId) }),
+    render: () => ({
+      question: card.question,
+      detail: [card.detail, ...(askerName === undefined ? [] : [`${askerName} asked.`])].join(" "),
+      options: [
+        { label: card.label, kind: undefined },
+        { label: "Not now", kind: undefined },
+      ],
+      plans: [{ plan: card.plan, label: card.label, line: card.line }, undefined],
+    }),
+  });
+  return ownerAsked
+    ? "Nothing has changed yet: it applies when they tap the card in this chat. Say so in one line."
+    : "Nothing has changed yet: the owners have a card, and it applies when one of them taps it. Say so in one line.";
+});
+
 const names = Effect.fn("AvalonHandoverTool.names")(function* (orgId: AvalonOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ id: string; name: string; top: number }>`SELECT p.person_id AS id,
@@ -89,6 +188,7 @@ const runList = Effect.fn("AvalonHandoverTool.list")(function* (
   lead: Lead,
   input: typeof HandoverInput.Type,
 ) {
+  if (input.service !== undefined) return yield* runService(lead, input, input.service);
   const people = yield* names(lead.orgId);
   const mailboxes = new Map(
     (yield* (yield* SqlClient.SqlClient)<{ id: string; label: string }>`SELECT
@@ -123,11 +223,12 @@ const runList = Effect.fn("AvalonHandoverTool.list")(function* (
   const lines = [...byPerson].map(
     ([id, things]) => `${people.get(id)?.name ?? id}: ${things.join(", ")}`,
   );
+  if (only !== undefined) return { lines: lines.length === 0 ? ["Holds none."] : lines };
   return {
-    lines:
-      lines.length === 0
-        ? [only === undefined ? "No teammate holds any." : "Holds none."]
-        : [...lines, ...(only === undefined ? ["Owners hold every one."] : [])],
+    lines: [
+      ...(lines.length === 0 ? ["No teammate holds any."] : [...lines, "Owners hold every one."]),
+      ...(yield* sharedServices(lead.orgId)).map(reachLine),
+    ],
   };
 });
 
@@ -135,6 +236,7 @@ const runChange = Effect.fn("AvalonHandoverTool.change")(function* (
   lead: Lead,
   input: typeof HandoverInput.Type,
 ) {
+  if (input.service !== undefined) return yield* runService(lead, input, input.service);
   const give = input.action === "give";
   if (input.person === undefined || input.thing === undefined)
     return yield* invalid("Name the person and the thing.");
@@ -149,6 +251,12 @@ const runChange = Effect.fn("AvalonHandoverTool.change")(function* (
   if ((yield* names(lead.orgId)).get(person.id)?.top === 1)
     return { lines: [`${person.name} is an owner and holds every one already.`] };
   const box = thing === "mailbox" ? yield* sharedMailbox(lead.orgId, input.mailbox ?? "") : null;
+  const has = (yield* holders(lead.orgId, thing, box?.id)).has(person.id);
+  if (has === give)
+    return {
+      lines: [`${person.name} ${give ? "holds" : "doesn't hold"} ${nameOf(thing, box?.label)}`],
+      next: ALREADY,
+    };
   const plan: HandoverPlan = {
     kind: "handover",
     give,
@@ -158,49 +266,26 @@ const runChange = Effect.fn("AvalonHandoverTool.change")(function* (
     ...(box === null ? {} : { scope: box.id }),
     thingName: nameOf(thing, box?.label),
   };
-  // An owner who asks answers the card here; anyone else's ask goes to the owners.
-  const asker = yield* turnAsker(lead);
-  const ownerAsked = asker !== null && (yield* turnAskerIsOwnerLevel(lead));
-  const chat = ownerAsked ? yield* turnChat(lead) : undefined;
   const shown = handoverShown(plan);
   const lets = thing === "mailbox" ? "read and send from it" : HANDOVER_WORDS[thing].lets;
-  const askerName =
-    asker === null || ownerAsked ? undefined : (yield* names(lead.orgId)).get(asker)?.name;
-  yield* (yield* AvalonChatService).openHostAsk({
-    source: "host",
-    orgId: lead.orgId,
-    agentId: lead.agentId,
-    to: ownerAsked ? AvalonPersonId.make(asker) : { level: "owner" },
-    about: [person.name],
-    clientId: `${STORED_ID.handover}${lead.wakeupId}:${person.id}:${thing}:${box?.id ?? ""}:${give}`,
-    ...(chat === undefined ? {} : { askerChatId: AvalonChatId.make(chat.chatId) }),
-    render: () => ({
-      question: give
-        ? `Give ${person.name} ${plan.thingName}?`
-        : `Take back ${plan.thingName} from ${person.name}?`,
-      detail: [
-        give
-          ? `${person.name} can ${lets} until an owner takes it back.`
-          : `${person.name} will no longer ${lets}.`,
-        ...(askerName === undefined ? [] : [`${askerName} asked.`]),
-      ].join(" "),
-      options: [
-        { label: shown.label, kind: undefined },
-        { label: "Not now", kind: undefined },
-      ],
-      plans: [{ plan, label: shown.label, line: shown.line }, undefined],
-    }),
+  const next = yield* askOwner(lead, {
+    about: person.name,
+    key: `${person.id}:${thing}:${box?.id ?? ""}:${give}`,
+    question: give
+      ? `Give ${person.name} ${plan.thingName}?`
+      : `Take back ${plan.thingName} from ${person.name}?`,
+    detail: give
+      ? `${person.name} can ${lets} until an owner takes it back.`
+      : `${person.name} will no longer ${lets}.`,
+    plan,
+    label: shown.label,
+    line: shown.line,
   });
-  return {
-    lines: [shown.line],
-    next: ownerAsked
-      ? "Nothing has changed yet: it applies when they tap the card in this chat. Say so in one line."
-      : "Nothing has changed yet: the owners have a card, and it applies when one of them taps it. Say so in one line.",
-  };
+  return { lines: [shown.line], next };
 });
 
 /** `list` reads only, so it needs no chat service. */
-export const handoverList = leadTool(
+const handoverList = leadTool(
   "AvalonHandoverTool.runList",
   Effect.fnUntraced(function* (lead: Lead, input: typeof HandoverInput.Type) {
     yield* admitted(lead, "handover", input);
@@ -241,7 +326,7 @@ export const handoverTool = Tool.make("handover", {
     AvalonChatService,
     SqlClient.SqlClient,
   ],
-  description: `Who may do an owner's thing, and handing one to a teammate until taken back. Things: ${AVALON_HANDOVERS.join(", ")}; books records and confirms money; mailbox is one shared mailbox. list answers now. give and take_back post a card for an owner; nothing changes until it is tapped.`,
+  description: `Who may do an owner's thing, handing one to a teammate, or a connected service to all of them, until taken back. Things: ${AVALON_HANDOVERS.join(", ")}; books records and confirms money. list answers now; give and take_back post a card that waits for an owner's tap.`,
   parameters: HandoverInput,
   success: HandoverResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

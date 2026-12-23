@@ -69,7 +69,7 @@ import * as Handoff from "../lead/Handoff.ts";
 import { LeadMemory } from "../lead/LeadMemory.ts";
 import { AvalonLeadPrompt } from "../lead/LeadPrompt.ts";
 import * as Memory from "../memory/Memory.ts";
-import { markOutside, storedStamp } from "../lead/OutsideContent.ts";
+import { markOutside, outsideStamp, storedStamp } from "../lead/OutsideContent.ts";
 import { ownerLevelAsked } from "../people/AvalonAccess.ts";
 import { AvalonMemoryChanges } from "../memory/MemoryChanges.ts";
 import { markPrivate } from "../connections/privateTurn.ts";
@@ -1719,6 +1719,17 @@ it.effect("who may be asked for someone else, and what refuses it", () =>
         yield* sql`SELECT 1 FROM avalon_questions WHERE intent = 'vendor account'`,
         0,
       );
+      // Files she sent it herself are her own to ask with, and the question keeps the mark.
+      const sent = yield* wakeOn("chief", "rhea", chatOf("chief"), "Ask Arjun about this photo.");
+      yield* markOutside({ orgId, wakeupId: sent }, "attachment", [
+        { k: "attachment", own: owner.personId },
+      ]);
+      yield* askFor("chief", sent, { to: "Arjun", intent: "own photo" });
+      const [own] = yield* sql<{ id: string }>`SELECT question_id AS id FROM avalon_questions
+        WHERE intent = 'own photo'`;
+      const kept = yield* storedStamp(orgId, own!.id);
+      assert.isDefined(kept);
+      assert.strictEqual(kept, yield* outsideStamp({ orgId, wakeupId: sent }));
     }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   ),
 );

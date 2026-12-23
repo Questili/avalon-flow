@@ -147,7 +147,12 @@ import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
 import { chatsShownTo, type StoredChat } from "./recordChat.ts";
 import { holds } from "../people/handoverRows.ts";
-import { cardsForViewer, OPEN_CARD_HANDOVERS, sendTapRefused } from "./privateCards.ts";
+import {
+  cardsForViewer,
+  hiddenSpaceCards,
+  OPEN_CARD_HANDOVERS,
+  sendTapRefused,
+} from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { chips as fileChips } from "../files/visibility.ts";
@@ -634,6 +639,8 @@ export type AvalonChatServiceShape = {
       readonly personId: AvalonPersonId;
       readonly state: AvalonChoiceCardState;
       readonly clientMessageId: string;
+      /** Stored for this card alone; they show above it. */
+      readonly files?: ReadonlyArray<AvalonAttachment>;
       /** Group-hosted work approval: visible to every member in the group. */
       readonly forChat?: true;
       /** Avalon's own unprompted card: it waits in Needs you but never rings. */
@@ -981,6 +988,12 @@ const WORKING_PRESENCE: ReadonlySet<AvalonPresenceState> = new Set([
   "stalled",
 ]);
 
+/** A Space card is off a person's list while its chat hides it; one that can't be judged is too. */
+const hiddenCards = (identity: PersonIdentity, widgetIds: ReadonlyArray<AvalonWidgetId>) =>
+  hiddenSpaceCards(identity.orgId, identity.personId, widgetIds).pipe(
+    Effect.orElseSucceed(() => new Set(widgetIds)),
+  );
+
 /**
  * What waits on a person in chats they are still in: the chat list's rule, and the open list's.
  * With `others`, after them, what of someone else's they may see (`listOwnersOpenWaiting`).
@@ -1007,7 +1020,13 @@ export const waitingFor = Effect.fn("AvalonChatService.waitingFor")(function* (
     Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
     Effect.orElseSucceed(() => new Set<AvalonChatId>()),
   );
-  return combined.filter((item) => visible.has(item.chatId));
+  const hidden = yield* hiddenCards(
+    identity,
+    combined.flatMap((item) => (item.widgetId === null ? [] : [item.widgetId])),
+  ).pipe(Effect.provideService(SqlClient.SqlClient, sqlOpt.value));
+  return combined.filter(
+    (item) => visible.has(item.chatId) && (item.widgetId === null || !hidden.has(item.widgetId)),
+  );
 });
 
 /** Someone else's row leaving a viewer's list: its ids and that it is settled, nothing it says. */
@@ -3388,6 +3407,7 @@ const make = Effect.gen(function* () {
       readonly state: Effect.Effect<unknown, AvalonChatError>;
       /** A stored file the card draws; read under the same rule as the message. */
       readonly file?: string;
+      readonly files?: ReadonlyArray<AvalonAttachment> | undefined;
       readonly askPersonId?: AvalonPersonId;
       readonly forChat?: true;
       readonly silent?: true | undefined;
@@ -3445,6 +3465,7 @@ const make = Effect.gen(function* () {
     const message = yield* post(identity, member, {
       chatId: input.chatId,
       body: "",
+      attachments: input.files,
       intent: input.intent,
       kind: "text",
       mentions: [],
@@ -4622,6 +4643,14 @@ const make = Effect.gen(function* () {
                         ? personCanReadChat(viewer.orgId, viewer.personId, item.chatId)
                         : actorCanSeeChat(viewer, item.chatId)
                     ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+                  )
+                    return yield* notFound;
+                  if (
+                    item.resolvedAt === null &&
+                    item.widgetId !== null &&
+                    (yield* hiddenCards(viewer, [item.widgetId]).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    )).size > 0
                   )
                     return yield* notFound;
                   return { _tag: "waiting" as const, item, cursor: null };
@@ -5964,6 +5993,7 @@ const make = Effect.gen(function* () {
         chatId: input.chatId,
         clientMessageId: input.clientMessageId,
         askPersonId: input.personId,
+        files: input.files,
         ...(input.forChat === true ? { forChat: true as const } : {}),
         silent: input.silent,
         type: "choice",

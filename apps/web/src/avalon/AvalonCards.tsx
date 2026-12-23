@@ -1,3 +1,4 @@
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useAvalonTaskControls } from "@t3tools/client-runtime/avalon/react/avalonTaskControls";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
@@ -1033,7 +1034,6 @@ function AvalonChoiceCard(props: {
   readonly direct?: boolean | undefined;
   readonly chatId: AvalonChatId | null;
 }) {
-  const gt = useGT();
   const { choice, environmentId } = props;
   // A Stop on a card follows the one stopping rule: the group's answer says whether to offer it.
   const membersAtom: Atom.Atom<AvalonMembersRead> =
@@ -1552,7 +1552,7 @@ function AvalonChoiceCard(props: {
                         />
                       }
                     >
-                      {gt`Look at it first`}
+                      {m(AVALON_SCREEN_COPY.lookAtItFirst)}
                     </Button>
                   )}
                   {dismissible ? (

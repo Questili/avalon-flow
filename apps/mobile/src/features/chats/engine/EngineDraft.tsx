@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
   AVALON_DRAFT_DISCARD,
   avalonDraftChanges,
@@ -77,7 +78,7 @@ export function EngineDraft(props: EngineDraftProps) {
     return (
       <Notice
         icon="checkmark.circle"
-        message={gt`This is live. People who may open it will find it in All Spaces.`}
+        message={m(AVALON_ENGINE_PAGE_COPY.liveInAllSpaces)}
         action={{ label: gt`Open it`, onPress: props.onOpenLive }}
       />
     );
@@ -333,6 +334,7 @@ const NOTE_MAX = 200;
 /** What an owner reads before the tap: who can open it, or what people will notice. */
 function EnginePublish(props: EngineDraftProps & { readonly card: AvalonEnginePublishCard }) {
   const gt = useGT();
+  const m = useMessages();
   const { busy, card, mayPublish, online, problem } = props;
   const [why, setWhy] = useState("");
   return (
@@ -340,7 +342,7 @@ function EnginePublish(props: EngineDraftProps & { readonly card: AvalonEnginePu
       <ListSection
         title={
           card.backTo !== undefined
-            ? gt`Go back to version ${{ version: card.backTo }} of ${{ name: card.name }}?`
+            ? m(AVALON_ENGINE_PAGE_COPY.goBackToOf(card.backTo, card.name))
             : card.isNew
               ? gt`Publish ${{ name: card.name }}?`
               : gt`Update ${{ name: card.name }}?`

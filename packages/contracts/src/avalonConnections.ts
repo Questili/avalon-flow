@@ -26,6 +26,20 @@ const AVALON_CONNECTION_PRESETS = [
 export const AvalonConnectionPreset = Schema.Literals(AVALON_CONNECTION_PRESETS);
 export type AvalonConnectionPreset = typeof AvalonConnectionPreset.Type;
 
+/**
+ * A ready service from the host's own list, such as `stripe`. An open id, so a service added later
+ * never fails a phone's decode; its connection is stored with no preset and known by its address.
+ */
+export const AvalonReadyServiceId = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9_]{0,39}$/),
+).pipe(Schema.brand("AvalonReadyServiceId"));
+export type AvalonReadyServiceId = typeof AvalonReadyServiceId.Type;
+const AvalonServiceId = Schema.Union([
+  AvalonConnectionPreset,
+  Schema.Literal("custom"),
+  AvalonReadyServiceId,
+]);
+
 export const AvalonConnectionId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
   Schema.brand("AvalonConnectionId"),
 );
@@ -59,8 +73,10 @@ export type AvalonConnectionField = typeof AvalonConnectionField.Type;
 
 /** A service the owner can add, or one that can't be added yet (`available: false`). */
 export const AvalonConnectionService = Schema.Struct({
-  service: Schema.Union([AvalonConnectionPreset, Schema.Literal("custom")]),
+  service: AvalonServiceId,
   label: Schema.String,
+  /** One short line on what it is for; absent from servers before it. */
+  purpose: Schema.optional(Schema.String),
   available: Schema.Boolean,
   /** One line on where to make the key, for key presets, or what signing in involves. */
   setup: Schema.NullOr(Schema.String),
@@ -233,6 +249,8 @@ export const AvalonConnectionsView = Schema.Struct({
   orgId: AvalonOrgId,
   connections: Schema.Array(AvalonConnection),
   services: Schema.Array(AvalonConnectionService),
+  /** Ready services not connected yet, apart from `services` so an older app can still read that. */
+  moreServices: Schema.optional(Schema.Array(AvalonConnectionService)),
   /** Where a service sends the browser back after sign-in; pasted into Google's client setup. */
   signInAddress: Schema.String,
   /** Each person's own mailbox; absent from servers before own mailboxes. */
@@ -272,6 +290,8 @@ export const AvalonMyMailbox = Schema.Struct({
   keyConnections: Schema.optional(Schema.Array(AvalonOwnKeyConnection)),
   /** The services they may add as their own. */
   keyServices: Schema.optional(Schema.Array(AvalonConnectionService)),
+  /** Ready services they may add as their own, apart from `keyServices` for older apps. */
+  moreServices: Schema.optional(Schema.Array(AvalonConnectionService)),
 });
 export type AvalonMyMailbox = typeof AvalonMyMailbox.Type;
 
@@ -309,7 +329,7 @@ const HeaderName = Schema.String.check(Schema.isPattern(/^[!#$%&'*+\-.^_`|~0-9A-
 
 export const AvalonConnectionAddInput = Schema.Struct({
   orgId: AvalonOrgId,
-  service: Schema.Union([AvalonConnectionPreset, Schema.Literal("custom")]),
+  service: AvalonServiceId,
   label: Schema.optional(TrimmedNonEmptyString),
   /** Custom only: the server's https URL. */
   url: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
@@ -441,7 +461,7 @@ export const AVALON_SIGN_IN_APP_RETURN_URL = "https://app.avalonflow.app/kin-oau
 /** Starts a sign-in: for a new connection (`service`), or again for one (`connectionId`). */
 export const AvalonConnectionSignInStartInput = Schema.Struct({
   orgId: AvalonOrgId,
-  service: Schema.optional(AvalonConnectionPreset),
+  service: Schema.optional(Schema.Union([AvalonConnectionPreset, AvalonReadyServiceId])),
   connectionId: Schema.optional(AvalonConnectionId),
   label: Schema.optional(TrimmedNonEmptyString),
   org: Schema.optional(

@@ -227,7 +227,7 @@ const toolchain = Layer.succeed(AvalonToolchain, {
   ensure: () =>
     Effect.fail(new AvalonChatError({ reason: "unavailable", message: "no Typst in these tests" })),
   present: () => Effect.undefined,
-  fonts: () => Effect.undefined,
+  fonts: () => Effect.succeed([]),
 });
 const makeLayer = (
   baseDirOrPrefix: string | { readonly prefix: string } = { prefix: "avalon-documents-" },

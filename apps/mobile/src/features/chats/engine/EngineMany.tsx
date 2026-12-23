@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
   AVALON_MANY_ALL,
   AVALON_MANY_COPY,
@@ -184,7 +185,6 @@ export function EngineManySheet(props: {
 }) {
   const { pick, target } = props;
   const { environmentId, orgId } = target;
-  const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const online = avalonHostLink(useAvalonHostAt(environmentId)) === "connected";
@@ -236,7 +236,7 @@ export function EngineManySheet(props: {
       onClose={props.onClose}
     >
       <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
-        {online ? null : <Notice message={gt`Needs a connection.`} />}
+        {online ? null : <Notice message={m(AVALON_ENGINE_PAGE_COPY.needsAConnection)} />}
         {options?.ok === false ? <Notice tone="danger" message={options.problem} /> : null}
         {form.problem === null ? null : <Notice tone="danger" message={form.problem} />}
         {what !== null && ways.length === 0 ? (

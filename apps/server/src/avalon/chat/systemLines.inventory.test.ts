@@ -35,6 +35,7 @@ const IN_CHATS: Readonly<Record<string, readonly [lines: number, what: string]>>
   "lead/WakeupRunner.ts": [1, "what this reply couldn't keep"],
   "lead/directClose.ts": [1, "who answers in this chat now"],
   "lead/helperBatch.ts": [1, "a reply whose helpers didn't finish"],
+  "lead/leaveNotice.ts": [1, "leave asked for or answered, in the chat it was asked in"],
   "lead/privateNoticeChat.ts": [1, "the writer behind `postPrivateNotice`"],
   "lead/queueForMessage.ts": [2, "why a message here got no reply"],
   "lead/relayCard.ts": [2, "an agent's message to someone"],

@@ -11,7 +11,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { avalonCurrencyName } from "@t3tools/client-runtime/avalon/avalonCurrency";
 import { avalonWorkDayOf, avalonWorkDueLabel } from "@t3tools/client-runtime/avalon/avalonWork";
-import { AVALON_DEFAULT_HOME_CURRENCY, AvalonBillSha256 } from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY, AvalonBillSha256 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
@@ -70,7 +70,7 @@ function BillFixForm(
   const gt = useGT();
   const navigation = useNavigation();
   const now = new Date(useNowMinuteMs());
-  const home = useAvalonHomeCurrency(props) ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const home = useAvalonHomeCurrency(props) ?? AVALON_NO_CURRENCY;
   const [opened] = useState(() => avalonBillFixStartOf(props.params, home));
   const [draft, setDraft] = useState<AvalonBillFixDraft>(opened);
   const [problem, setProblem] = useState<{

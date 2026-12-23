@@ -569,19 +569,14 @@ const everything = Effect.fn(function* (
   size = 200,
 ) {
   const rows: Array<RawRow> = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = yield* store.list(org, who, {
-      kind,
-      size,
-      ...(list === undefined ? {} : { list }),
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    if (!page) return undefined;
+  const ask = { kind, size, ...(list === undefined ? {} : { list }) };
+  let page = yield* store.list(org, who, ask);
+  while (page) {
     rows.push(...page.rows);
-    cursor = page.next;
-    if (cursor === undefined) return { ...page, rows };
+    if (page.next === undefined) return { ...page, rows };
+    page = yield* store.list(org, who, { ...ask, cursor: page.next });
   }
+  return undefined;
 });
 
 /** Every record, list and figure this person has, from SQL and from the in-memory reader. */
@@ -832,6 +827,15 @@ it.effect("holds a link to any record to its own company, and lists what links t
         { do: "add", kind: "notes", with: { about: "$j" } },
       ]),
     );
+    // A change to a saved record says what it is worth with all that counts towards it.
+    const dry = yield* store.act("a", owner, {
+      requestId: "dry",
+      via: "app",
+      commands: [{ do: "edit", id: client!.id, with: { name: "In A" } }],
+      dry: true,
+      shown: { clients: ["notes"] },
+    });
+    assert.strictEqual("ok" in dry && dry.would?.[0]?.cells.notes, 1);
     const linkedTo = (to: string) =>
       store.list("a", owner, { kind: "notes", linked: { field: "about", to } });
     assert.deepStrictEqual(

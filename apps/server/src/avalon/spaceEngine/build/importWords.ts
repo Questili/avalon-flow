@@ -1,12 +1,14 @@
 import {
   formatAvalonMoney,
-  AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   type AvalonEngineTransferCheck,
+  type AvalonPersonId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { cutText } from "../../text.ts";
 import { inside, type C, type Node } from "../lang.ts";
+import { amountMarks } from "../service/ownAmounts.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { ABOVE_NAMES, type planImport } from "../transfer/importPlan.ts";
 import type { Numbers, Outcome, RawRow, Shown } from "../types.ts";
@@ -98,7 +100,8 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
   note: string | undefined,
 ) {
   const { check, numbers } = plan;
-  const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const marks = amountMarks();
+  const home = asker.home ?? AVALON_NO_CURRENCY;
   const rows = (dry.would ?? []).filter((_, at) => dry.wrote[at]?.as !== undefined);
   const made = new Map(rows.map((row) => [row.id, { currency: row.currency, fields: row.cells }]));
   const known = new Map<string, string | undefined>();
@@ -142,7 +145,10 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
       }
       if (by.size > 0)
         said.push(
-          `${fieldWord(c.def, kind, name)} ${[...by].map(([unit, minor]) => formatAvalonMoney(minor, unit)).join(" + ")}`,
+          `${fieldWord(c.def, kind, name)} ${marks.mark(
+            { kind, field: name, set: ["add"] },
+            [...by].map(([unit, minor]) => formatAvalonMoney(minor, unit)).join(" + "),
+          )}`,
         );
     }
     return said.length === 0 ? "" : `: ${said.join(", ")}`;
@@ -191,11 +197,13 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
   if (note !== undefined) beside.push(`Note: ${cutText(note, 600)}`);
   // A sheet's own title is no news to whoever keeps it.
   beside.push(...check.notices.filter((one) => !one.startsWith(ABOVE_NAMES)));
+  const count = counted(c, check.kind, main.length);
   return {
-    lines: beside.length === 0 ? lines : [...lines, "", ...beside],
-    /** What most of them come to. */
-    most: lines[0]!,
-    count: counted(c, check.kind, main.length),
+    detail: marks.say((beside.length === 0 ? lines : [...lines, "", ...beside]).join("\n")),
+    count,
+    /** What the card says once they are in, with what most of them come to. */
+    added: marks.say(`Added ${count}. ${lines[0]!}`, 160),
+    own: marks.sealed(asker.who.id as AvalonPersonId),
   };
 });
 

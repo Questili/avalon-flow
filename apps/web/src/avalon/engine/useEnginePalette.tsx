@@ -21,7 +21,7 @@ import {
   openAvalonEngineQuickAdd,
   useAvalonEngineQuickAddOptions,
   useAvalonEngineSearch,
-} from "./useEngineSearch";
+} from "./engineSearchHooks";
 
 const noEngineAtom: ReturnType<typeof avalonEngineShownAtom> = Atom.make({
   spaces: [],

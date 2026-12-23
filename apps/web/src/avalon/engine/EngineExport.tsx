@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
   avalonCsvFile,
   avalonExportFile,
@@ -5,7 +6,8 @@ import {
   type AvalonSavedFile,
 } from "@t3tools/client-runtime/avalon/engine/transfer";
 import type { AvalonEngineCard, AvalonEngineTransferExport } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
+import { useGT, useMessages } from "gt-react";
 import { DownloadIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -36,7 +38,7 @@ function download(file: AvalonSavedFile) {
   document.body.append(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  scheduleAvalonBounded({ delayMs: 10_000, maxRuns: 1 }, () => URL.revokeObjectURL(url));
 }
 
 /** Takes out a list as it is on screen, one kind of record, or everything this person can open here. */
@@ -49,6 +51,7 @@ export function EngineExportPanel(props: {
   readonly onSave?: ((file: AvalonSavedFile) => void) | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const live = useEngineExportCall(props.target);
   const call = props.call ?? live;
   const save = props.onSave ?? download;
@@ -131,8 +134,8 @@ export function EngineExportPanel(props: {
           {what === LIST && list?.narrowed === true
             ? gt`Only the records your search and filters show, with the columns you see.`
             : what === ALL && space.kinds.length > 1
-              ? gt`One ZIP file with a spreadsheet for each kind of record. It holds only what you can open.`
-              : gt`One spreadsheet. It holds only what you can open.`}
+              ? m(AVALON_ENGINE_PAGE_COPY.exportZip)
+              : m(AVALON_ENGINE_PAGE_COPY.exportSheet)}
         </p>
         <Button disabled={!online || busy} aria-busy={busy} onClick={() => void run()}>
           {busy ? <Spinner /> : <DownloadIcon />}

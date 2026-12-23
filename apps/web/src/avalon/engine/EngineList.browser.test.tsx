@@ -1,4 +1,4 @@
-import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples";
+import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import type { AvalonViewQuery } from "@t3tools/client-runtime/avalon/engine/lists";
 import {

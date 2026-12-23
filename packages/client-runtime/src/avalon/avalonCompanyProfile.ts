@@ -7,8 +7,12 @@ import {
   type AvalonCompanyProfile,
   type AvalonCompanyProfileSetInput,
   type AvalonOrgId,
+  AvalonSecondTax,
+  AvalonTaxNumber,
   type AvalonWidget,
   type AvalonWidgetId,
+  regionOf,
+  regionWords,
 } from "@t3tools/contracts";
 import { avalonCompanySaid } from "@t3tools/shared/avalonProduct";
 import { msg } from "gt-i18n";
@@ -32,7 +36,7 @@ export const AVALON_COMPANY = {
   notSet: "Not set",
   countryRequired: msg("Choose a country before saving a draft with an amount."),
   templateName: msg("The starter invoice template needs a legal name."),
-  notRegistered: "Not registered for GST",
+  notRegistered: (tax: string) => `Not registered for ${tax}`,
   timeZone: "Time zone",
   timeZoneUse: "Check-ins, due days and your agents' times follow it.",
   /** How it changes: the owner's device sets it once per app run (`createAvalonOwnerTimeZoneSync`). */
@@ -81,7 +85,7 @@ export const AVALON_COMPANY_SETTINGS = {
   /** The first time, while nothing is filled in. */
   add: "Add company details",
   save: "Save details",
-  countryHelp: "Type a country's name or code, such as India or GB.",
+  countryHelp: "Type a country's name or code, such as Japan or GB.",
   exportRow: "Download everything",
   exportDetail: "A copy of your company's work in Avalon Flow, in one zip.",
   timeAndLimits: "Time and limits",
@@ -99,8 +103,12 @@ export type AvalonCompanyFieldId =
   | "financialYearStartMonth"
   | "taxName"
   | "taxRate"
-  | "gstin"
+  | "pricesInclude"
+  | "taxNumber"
   | "notRegistered"
+  | "secondTaxName"
+  | "secondTaxRate"
+  | "secondTaxNumber"
   | "pan"
   | "placeOfSupply"
   | "sac"
@@ -108,7 +116,8 @@ export type AvalonCompanyFieldId =
   | "lutDate"
   | "accountName"
   | "accountNumber"
-  | "ifsc"
+  | "bankCode"
+  | "swift"
   | "bankName"
   | "branch"
   | "upi";
@@ -125,8 +134,8 @@ interface FieldSpec {
   /** A calendar day, picked rather than typed. */
   readonly day?: true;
   readonly problem?: string;
-  /** Shown only for a company in India, or only for one elsewhere. */
-  readonly india?: boolean;
+  /** What decides it is in the company's country, and what else that country says of it. */
+  readonly here?: (country: string | null) => Partial<FieldSpec> | null;
   /** Common on invoices: show blanks even for fields the starter template can omit. */
   readonly invoice?: true;
   /** A yes-or-no choice: the draft holds "yes" or "". */
@@ -134,6 +143,23 @@ interface FieldSpec {
   /** Means something only for a company registered for its tax: no gap and no field without it. */
   readonly registered?: true;
 }
+
+const PLAIN = regionWords(null);
+const SECOND = "Second tax";
+const RATE = "Write the rate as a percent from 0 to 100, like 20 or 7.5.";
+
+/** Where a tax is split by state, invoices say more: an income tax id, a place of supply, an undertaking. */
+const byState = (country: string | null) =>
+  regionOf(country)?.byState === undefined ? null : ({} as Partial<FieldSpec>);
+const oneTax = (country: string | null) => (byState(country) === null ? {} : null);
+const taxHere = (country: string | null): Partial<FieldSpec> | null => {
+  const name = regionOf(country)?.tax;
+  return byState(country) !== null ? null : name == null ? {} : { placeholder: name };
+};
+const secondTax = (country: string | null): Partial<FieldSpec> | null => {
+  const name = regionOf(country)?.secondTax;
+  return name === undefined ? null : { placeholder: name };
+};
 
 /** The form in the order an invoice needs it. */
 const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
@@ -174,48 +200,83 @@ const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
         id: "taxName",
         label: "Tax charged",
         placeholder: "Name of the tax",
-        india: false,
+        here: taxHere,
         problem: "Name the tax in 40 characters or fewer, like VAT.",
       },
       {
         id: "taxRate",
-        label: "Tax rate, in percent",
-        india: false,
-        problem: "Write the rate as a percent from 0 to 100, like 20 or 7.5.",
+        label: "Usual tax rate, in percent",
+        here: oneTax,
+        problem: RATE,
+      },
+      { id: "pricesInclude", label: "Prices include tax", here: oneTax, choice: true },
+      {
+        id: "taxNumber",
+        label: PLAIN.taxNumber,
+        code: true,
+        here: (country) => {
+          const region = regionOf(country);
+          const own = region?.ownTaxNumber;
+          return {
+            ...(region === undefined ? {} : { label: region.taxIdLabel }),
+            ...(own === undefined ? {} : { invoice: true as const, problem: own.say }),
+          };
+        },
       },
       {
-        id: "gstin",
-        label: "GSTIN",
-        india: true,
-        code: true,
-        invoice: true,
-        problem: "A GSTIN is 15 characters, like 29ABCDE1234F1Z5.",
+        id: "notRegistered",
+        label: AVALON_COMPANY.notRegistered("tax"),
+        here: (country) => {
+          const region = regionOf(country);
+          return region?.tax === null
+            ? null
+            : region === undefined
+              ? {}
+              : { label: AVALON_COMPANY.notRegistered(region.tax) };
+        },
+        choice: true,
       },
-      { id: "notRegistered", label: "Not registered for GST", india: true, choice: true },
+      {
+        id: "secondTaxName",
+        label: SECOND,
+        here: secondTax,
+      },
+      {
+        id: "secondTaxRate",
+        label: `${SECOND} rate, in percent`,
+        here: (country) => secondTax(country) && {},
+        problem: RATE,
+      },
+      {
+        id: "secondTaxNumber",
+        label: `${SECOND} number`,
+        here: (country) => secondTax(country) && {},
+        code: true,
+      },
       {
         id: "pan",
-        india: true,
+        here: byState,
         label: "PAN",
         code: true,
         problem: "A PAN is 10 characters, like ABCDE1234F.",
       },
       {
         id: "placeOfSupply",
-        india: true,
+        here: byState,
         label: "Place of supply",
         invoice: true,
         registered: true,
       },
       {
         id: "sac",
-        india: true,
+        here: byState,
         registered: true,
         label: "Usual SAC code",
         problem: "A SAC code is 4 to 8 digits.",
       },
       {
         id: "lutNumber",
-        india: true,
+        here: byState,
         registered: true,
         label: "LUT ARN, for exports",
         code: true,
@@ -223,7 +284,7 @@ const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
       },
       {
         id: "lutDate",
-        india: true,
+        here: byState,
         registered: true,
         label: "LUT filed on",
         day: true,
@@ -237,25 +298,36 @@ const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
       { id: "accountName", label: "Account name", invoice: true },
       {
         id: "accountNumber",
-        label: "Account number",
+        label: PLAIN.accountNumber,
+        here: (country) => ({ label: regionWords(country).accountNumber }),
         code: true,
         invoice: true,
         problem: "An account number is 6 to 34 letters and digits.",
       },
       {
-        id: "ifsc",
-        india: true,
-        label: "IFSC",
+        id: "bankCode",
+        label: PLAIN.bankCode,
+        here: (country) => {
+          const region = regionOf(country);
+          if (region === undefined) return {};
+          const code = region.bankCode;
+          if (code !== undefined) return { label: code.label, problem: code.say, invoice: true };
+          // An IBAN says which bank by itself.
+          return region.words?.accountNumber === undefined ? {} : null;
+        },
         code: true,
-        invoice: true,
-        problem: "An IFSC is 11 characters, like HDFC0001234.",
+      },
+      {
+        id: "swift",
+        label: "SWIFT or BIC",
+        code: true,
       },
       { id: "bankName", label: "Bank", invoice: true },
       { id: "branch", label: "Branch" },
       {
         id: "upi",
-        india: true,
-        label: "UPI ID",
+        here: byState,
+        label: `${regionWords("IN").paymentApp} ID`,
         placeholder: "name@bank",
         problem: "A UPI ID looks like name@bank.",
       },
@@ -287,15 +359,51 @@ const monthOf = (text: string): number | null => {
   );
   return index === -1 ? null : index + 1;
 };
-const MONEY_FIELDS = ["country", "financialYearStartMonth", "taxName", "taxRate"] as const;
+const MONEY_FIELDS = [
+  "country",
+  "financialYearStartMonth",
+  "taxName",
+  "taxRate",
+  "pricesInclude",
+  "secondTaxName",
+  "secondTaxRate",
+  "secondTaxNumber",
+] as const;
 const isMoneyField = (id: AvalonCompanyFieldId): id is (typeof MONEY_FIELDS)[number] =>
   (MONEY_FIELDS as ReadonlyArray<string>).includes(id);
 
-const BANK = ["accountName", "accountNumber", "ifsc", "bankName", "branch", "upi"] as const;
+const BANK = [
+  "accountName",
+  "accountNumber",
+  "bankCode",
+  "swift",
+  "bankName",
+  "branch",
+  "upi",
+] as const;
+/** India keeps its two under names of their own, from before other countries had any. */
+const numberIn = (country: string | null) => (byState(country) === null ? "taxNumber" : "gstin");
+const codeIn = (country: string | null) => (byState(country) === null ? "code" : "ifsc");
+/** A host too old to say its country is in India. */
+const countryOf = (profile: AvalonCompanyProfile) =>
+  profile.country === undefined ? "IN" : profile.country;
 const isBank = (id: AvalonCompanyFieldId): id is (typeof BANK)[number] =>
   (BANK as ReadonlyArray<string>).includes(id);
 
-const valid: Record<AvalonCompanyFieldId, (value: string | null) => boolean> = {
+const isTaxNumber = Schema.is(Schema.NullOr(AvalonTaxNumber));
+const isSwift = Schema.is(AvalonCompanyBank.fields.swift);
+const fitsHere = (
+  field: "ownTaxNumber" | "bankCode",
+  value: string | null,
+  country: string | null,
+) => {
+  const like = regionOf(country)?.[field]?.like;
+  return value === null || like === undefined || new RegExp(`^(?:${like})$`).test(value);
+};
+const valid: Record<
+  AvalonCompanyFieldId,
+  (value: string | null, country: string | null) => boolean
+> = {
   country: Schema.is(Schema.NullOr(AvalonCountryCode)),
   financialYearStartMonth: (value) => value !== null && monthOf(value) !== null,
   taxName: Schema.is(Schema.NullOr(AvalonCompanyTax.fields.name)),
@@ -303,8 +411,12 @@ const valid: Record<AvalonCompanyFieldId, (value: string | null) => boolean> = {
   legalName: Schema.is(AvalonCompanyProfileData.fields.legalName),
   tradeName: Schema.is(AvalonCompanyProfileData.fields.tradeName),
   address: Schema.is(AvalonCompanyProfileData.fields.address),
-  gstin: Schema.is(AvalonCompanyProfileData.fields.gstin),
+  pricesInclude: () => true,
+  taxNumber: (value, country) => isTaxNumber(value) && fitsHere("ownTaxNumber", value, country),
   notRegistered: () => true,
+  secondTaxName: Schema.is(Schema.NullOr(AvalonSecondTax.fields.name)),
+  secondTaxRate: Schema.is(AvalonSecondTax.fields.rate),
+  secondTaxNumber: isTaxNumber,
   pan: Schema.is(AvalonCompanyProfileData.fields.pan),
   placeOfSupply: Schema.is(AvalonCompanyProfileData.fields.placeOfSupply),
   sac: Schema.is(AvalonCompanyProfileData.fields.sac),
@@ -312,7 +424,9 @@ const valid: Record<AvalonCompanyFieldId, (value: string | null) => boolean> = {
   lutDate: Schema.is(AvalonCompanyProfileData.fields.lutDate),
   accountName: Schema.is(AvalonCompanyBank.fields.accountName),
   accountNumber: Schema.is(AvalonCompanyBank.fields.accountNumber),
-  ifsc: Schema.is(AvalonCompanyBank.fields.ifsc),
+  bankCode: (value, country) =>
+    (value === null || /^[0-9A-Z]{3,20}$/.test(value)) && fitsHere("bankCode", value, country),
+  swift: (value) => isSwift(value),
   bankName: Schema.is(AvalonCompanyBank.fields.bankName),
   branch: Schema.is(AvalonCompanyBank.fields.branch),
   upi: Schema.is(AvalonCompanyBank.fields.upi),
@@ -320,8 +434,20 @@ const valid: Record<AvalonCompanyFieldId, (value: string | null) => boolean> = {
 
 const YES = "yes";
 const stored = (profile: AvalonCompanyProfile, id: AvalonCompanyFieldId): string | null => {
-  if (isBank(id)) return profile.bank[id];
+  const country = countryOf(profile);
+  if (id === "bankCode") return profile.bank[codeIn(country)] ?? null;
+  if (isBank(id)) return profile.bank[id] ?? null;
   switch (id) {
+    case "taxNumber":
+      return profile[numberIn(country)] ?? null;
+    case "pricesInclude":
+      return profile.tax?.pricesInclude === true ? YES : null;
+    case "secondTaxName":
+      return profile.secondTax?.name ?? null;
+    case "secondTaxRate":
+      return profile.secondTax?.rate ?? null;
+    case "secondTaxNumber":
+      return profile.secondTax?.number ?? null;
     case "country":
       return profile.country ?? null;
     case "financialYearStartMonth":
@@ -344,7 +470,22 @@ const keepsZone = (region: string, zone: string): boolean => {
   // An old code (UK, DD) reads as the country it is now.
   return locale.region === region && locale.getTimeZones?.()?.includes(zone) === true;
 };
+const namedRegion = (locale: string): string | null => {
+  const language = (typeof navigator === "undefined" ? undefined : navigator.language) ?? locale;
+  return /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(language)?.[1] ?? null;
+};
 const regionsByZone = new Map<string, string | null>();
+
+/** This device's country where its language and its clock name the same one: certain enough to need no asking. */
+export function avalonSureDeviceRegion(): string | null {
+  try {
+    const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const named = namedRegion(locale);
+    return named !== null && keepsZone(named, timeZone) ? named : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * This device's country: where its clock is, since many computers outside the US are set to US
@@ -353,8 +494,7 @@ const regionsByZone = new Map<string, string | null>();
 export function avalonDeviceRegion(): string | null {
   try {
     const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
-    const language = (typeof navigator === "undefined" ? undefined : navigator.language) ?? locale;
-    const named = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(language)?.[1] ?? null;
+    const named = namedRegion(locale);
     if (named !== null && keepsZone(named, timeZone)) return named;
     let zoned = regionsByZone.get(timeZone);
     if (zoned === undefined) {
@@ -547,7 +687,7 @@ export const avalonCountryOffer = (
   typed: string,
   region: string | null,
 ): { readonly label: string; readonly country: string } | null =>
-  region === null || typed.trim() !== "" || !valid.country(region)
+  region === null || typed.trim() !== "" || !valid.country(region, region)
     ? null
     : {
         label: AVALON_COMPANY.useCountry(avalonCountryName(region)),
@@ -582,17 +722,15 @@ export const avalonCompanyCountrySuggestion = (
     : { label: offer.label, accept: () => ({ ...draft, country: offer.country }) };
 };
 
-/**
- * The form's sections for a company in `country`: India's tax ids only for India, and for a host
- * too old to say; the company's own tax everywhere else.
- */
-const avalonCompanySections = (country: string | null | undefined) => {
-  const india = country === undefined || country === "IN";
-  return AVALON_COMPANY_SECTIONS.map((section) => ({
+/** The form's sections for a company in `country`, in that country's words. */
+const avalonCompanySections = (country: string | null) =>
+  AVALON_COMPANY_SECTIONS.map((section) => ({
     ...section,
-    fields: section.fields.filter((field) => field.india === undefined || field.india === india),
+    fields: section.fields.flatMap((field) => {
+      const here = field.here === undefined ? {} : field.here(country);
+      return here === null ? [] : [{ ...field, ...here }];
+    }),
   }));
-};
 
 /**
  * The draft after a tap on a choice: saying the company isn't registered clears its tax number,
@@ -605,10 +743,10 @@ export const avalonCompanyDraftEdit = (
 ): AvalonCompanyDraft => {
   if (id === "notRegistered")
     return value === true
-      ? { ...draft, notRegistered: YES, gstin: "" }
+      ? { ...draft, notRegistered: YES, taxNumber: "" }
       : { ...draft, notRegistered: "" };
-  const next = { ...draft, [id]: typeof value === "string" ? value : "" };
-  return id === "gstin" && String(value).trim() !== "" ? { ...next, notRegistered: "" } : next;
+  const next = { ...draft, [id]: typeof value === "string" ? value : value ? YES : "" };
+  return id === "taxNumber" && String(value).trim() !== "" ? { ...next, notRegistered: "" } : next;
 };
 
 /** The sections while editing: they follow the country typed or picked, once it matches one. */
@@ -619,7 +757,7 @@ export const avalonCompanyEditSections = (
   const typed = draft.country.trim();
   const resolved = typed === "" ? null : avalonCountryCodeOf(typed);
   const sections = avalonCompanySections(
-    profile.country === undefined ? undefined : typed === "" ? null : (resolved ?? profile.country),
+    profile.country === undefined ? "IN" : typed === "" ? null : (resolved ?? profile.country),
   );
   if (draft.notRegistered === "") return sections;
   return sections.map((section) => ({
@@ -658,7 +796,14 @@ export function avalonCompanyInput(
   const top: Record<string, unknown> = {};
   const bank: Record<string, string | null> = {};
   const money: Partial<Record<(typeof MONEY_FIELDS)[number], string | null>> = {};
-  for (const field of AVALON_COMPANY_SECTIONS.flatMap((section) => section.fields)) {
+  const country = avalonCountryCodeOf(draft.country) ?? countryOf(profile);
+  const shown = new Map(
+    avalonCompanySections(country).flatMap((section) =>
+      section.fields.map((field) => [field.id, field] as const),
+    ),
+  );
+  for (const plain of AVALON_COMPANY_SECTIONS.flatMap((section) => section.fields)) {
+    const field = shown.get(plain.id) ?? plain;
     let value: string | null;
     if (field.id === "country") {
       const raw = draft.country.trim();
@@ -679,25 +824,64 @@ export function avalonCompanyInput(
       value = cleaned(field, draft[field.id]);
     }
     if (value === stored(profile, field.id)) continue;
-    if (!valid[field.id](value)) {
-      problems[field.id] = field.problem ?? `${field.label} is too long.`;
+    if (!valid[field.id](value, country)) {
+      problems[field.id] =
+        field.problem ??
+        (field.code
+          ? `Check the ${field.label}: it doesn't look right.`
+          : `${field.label} is too long.`);
       continue;
     }
     if (isMoneyField(field.id)) money[field.id] = value;
     else if (field.id === "notRegistered") top.taxRegistered = value === null ? null : false;
+    else if (field.id === "bankCode") bank[codeIn(country)] = value;
+    else if (field.id === "taxNumber") top[numberIn(country)] = value;
     else (isBank(field.id) ? bank : top)[field.id] = value;
   }
   if (money.country !== undefined) top.country = money.country;
   if (money.financialYearStartMonth != null)
     top.financialYearStartMonth = monthOf(money.financialYearStartMonth);
-  if (money.taxName !== undefined || money.taxRate !== undefined) {
-    const name = money.taxName === undefined ? (profile.tax?.name ?? null) : money.taxName;
-    const rate = money.taxRate === undefined ? (profile.tax?.rate ?? null) : money.taxRate;
+  const isMoved = money.country !== undefined;
+  const region = regionOf(country);
+  if (
+    money.taxName !== undefined ||
+    money.taxRate !== undefined ||
+    money.pricesInclude !== undefined
+  ) {
+    const had = isMoved ? undefined : profile.tax;
+    const rate = money.taxRate === undefined ? (had?.rate ?? null) : money.taxRate;
+    // A rate with no name is for the one tax its country has.
+    const usual = rate === null ? null : (region?.tax ?? null);
+    const name = (money.taxName === undefined ? had?.name : money.taxName) ?? usual;
     if (name === null && rate !== null)
       problems.taxName = "Name the tax this rate is for, like VAT.";
     else
       top.tax =
-        name === null ? null : { name, rate, pricesInclude: profile.tax?.pricesInclude ?? null };
+        name === null
+          ? null
+          : {
+              name,
+              rate,
+              pricesInclude:
+                money.pricesInclude === undefined
+                  ? (had?.pricesInclude ?? null)
+                  : money.pricesInclude === YES,
+            };
+  }
+  if (
+    money.secondTaxName !== undefined ||
+    money.secondTaxRate !== undefined ||
+    money.secondTaxNumber !== undefined
+  ) {
+    const had = isMoved ? undefined : profile.secondTax;
+    const said = (id: "secondTaxName" | "secondTaxRate" | "secondTaxNumber", was?: string | null) =>
+      money[id] === undefined ? (was ?? null) : money[id];
+    const rate = said("secondTaxRate", had?.rate);
+    const number = said("secondTaxNumber", had?.number);
+    const name = said("secondTaxName", had?.name);
+    if (name === null && (rate !== null || number !== null))
+      problems.secondTaxName = "Name the second tax, like QST.";
+    else top.secondTax = name === null ? null : { name, rate, number };
   }
   if (Object.keys(problems).length > 0) return { ok: false, problems };
   if (Object.keys(top).length === 0 && Object.keys(bank).length === 0)
@@ -729,14 +913,21 @@ export function avalonCompanyRead(profile: AvalonCompanyProfile): ReadonlyArray<
 }> {
   // A UPI id is a way to be paid too: with one, the account's details are no gap.
   const paid = profile.bank.accountNumber !== null || profile.bank.upi !== null;
-  return avalonCompanySections(profile.country).map((section) => ({
+  return avalonCompanySections(countryOf(profile)).map((section) => ({
     title: section.title,
     rows: section.fields.flatMap((field) => {
       if (field.choice) return [];
       // A company not registered has no tax number to set: that is no gap.
-      if (field.id === "gstin" && profile.taxRegistered === false)
+      if (field.id === "taxNumber" && profile.taxRegistered === false)
         return [
-          { id: field.id, label: field.label, value: AVALON_COMPANY.notRegistered, missing: false },
+          {
+            id: field.id,
+            label: field.label,
+            value: AVALON_COMPANY.notRegistered(
+              regionOf(countryOf(profile))?.tax ?? profile.tax?.name ?? "tax",
+            ),
+            missing: false,
+          },
         ];
       const value = stored(profile, field.id);
       if (value === null && field.registered === true && profile.taxRegistered === false) return [];
@@ -760,11 +951,13 @@ export function avalonCompanyGlance(
     .map((section) => ({
       ...section,
       rows: section.rows.flatMap((row) => {
-        if (row.id === "financialYearStartMonth" || row.id === "taxRate") return [];
+        if (["financialYearStartMonth", "taxRate", "secondTaxRate"].includes(row.id)) return [];
         if (row.missing) return [row];
         if (row.id === "country") return [{ ...row, value: avalonCountryName(row.value) }];
         if (row.id === "taxName" && rate !== null)
           return [{ ...row, value: `${row.value} at ${rate}%` }];
+        if (row.id === "secondTaxName" && profile.secondTax?.rate)
+          return [{ ...row, value: `${row.value} at ${profile.secondTax.rate}%` }];
         return [row];
       }),
     }))

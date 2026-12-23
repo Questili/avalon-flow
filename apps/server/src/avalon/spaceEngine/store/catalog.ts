@@ -410,10 +410,7 @@ const mineByLink = (c: C): ReadonlyMap<string, ReadonlyArray<readonly [string, s
 };
 
 /** Creates the indexes generated SQL reads, without touching rows. */
-export const ensureIndexes = Effect.fn("SpaceStore.ensureIndexes")(function* (
-  c: C,
-  catalog: Catalog,
-) {
+const ensureIndexes = Effect.fn("SpaceStore.ensureIndexes")(function* (c: C, catalog: Catalog) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql.unsafe(
     `CREATE INDEX IF NOT EXISTS avalon_engine_ids_kind_id ON avalon_engine_ids (kind, id)`,

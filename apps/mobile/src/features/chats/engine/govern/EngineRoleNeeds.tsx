@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   avalonNeedPick,
   avalonNeedSays,
@@ -35,7 +36,7 @@ export function EngineRoleNeeds(props: {
       <ListSection
         key={`${need.space}:${need.follow}`}
         {...(need.roles.length === 0
-          ? { footer: gt`No role in ${{ space: need.name }} opens them by itself.` }
+          ? { footer: m(AVALON_ENGINE_MANAGE_COPY.noRoleOpens(need.name)) }
           : {})}
       >
         <ListRowLayout

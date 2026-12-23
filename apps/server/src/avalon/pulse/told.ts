@@ -28,7 +28,7 @@ const entryDueSoon = (fact: Pick<AvalonPulseFact, "sense" | "key">) =>
 const comingDue = (fact: AvalonPulseFact) => entryDueSoon(fact) || fact.key.includes(":soon=");
 
 /** The band `hours` late falls in, in days, told again at each: 0, then 3 days, 7, then weekly. */
-export const lateBandDays = (hours: number) => {
+const lateBandDays = (hours: number) => {
   const days = Math.floor(hours / 24);
   return days < 3 ? 0 : days < 7 ? 3 : Math.floor(days / 7) * 7;
 };

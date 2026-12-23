@@ -1250,28 +1250,6 @@ const refreshCard = Effect.fn("AvalonBills.refreshCard")(function* (
   return rowName;
 });
 
-const DeferCardRefresh = Context.Reference("t3/avalon/bills/bills/DeferCardRefresh", {
-  defaultValue: () => false,
-});
-
-export const refreshForExpense = Effect.fn("AvalonBills.refreshForExpense")(function* (
-  orgId: AvalonOrgId,
-  recordId: string,
-) {
-  if (yield* DeferCardRefresh) return;
-  const repo = yield* Effect.serviceOption(AvalonChatRepository);
-  const hub = yield* Effect.serviceOption(AvalonChatHub);
-  if (Option.isNone(repo) || Option.isNone(hub)) return;
-  const sql = yield* SqlClient.SqlClient;
-  const batches = yield* sql<{ batchId: string }>`SELECT DISTINCT batch_id AS "batchId"
-    FROM avalon_bill_reads WHERE org_id = ${orgId} AND record_id = ${recordId}`;
-  for (const { batchId } of batches)
-    yield* refreshCard(orgId, batchId).pipe(
-      Effect.provideService(AvalonChatRepository, repo.value),
-      Effect.provideService(AvalonChatHub, hub.value),
-    );
-});
-
 /** A time on the company's clock, as the card's words say it. */
 const clockTime = Effect.fn("AvalonBills.clockTime")(function* (orgId: AvalonOrgId, at: number) {
   return formatAvalonWhen(at, "time", {

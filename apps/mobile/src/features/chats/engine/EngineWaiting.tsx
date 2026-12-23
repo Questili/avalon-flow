@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { useNavigation } from "@react-navigation/native";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
@@ -48,12 +49,12 @@ export function EngineWaiting(props: {
           variant="plain"
           title={
             props.record
-              ? gt`This isn't here any more`
+              ? m(AVALON_ENGINE_PAGE_COPY.gone)
               : m(state._tag === "gone" ? AVALON_SPACE_COPY.gone : AVALON_SPACE_COPY.noAccessTitle)
           }
           detail={
             props.record
-              ? gt`It was removed, or it's no longer shared with you.`
+              ? m(AVALON_ENGINE_PAGE_COPY.goneDetail)
               : state._tag === "gone"
                 ? m(AVALON_SPACE_COPY.goneDetail)
                 : gt`An owner can open it to you.`

@@ -72,7 +72,82 @@ const FONT_FILES: ReadonlyArray<{ readonly path: string; readonly sha256: string
     sha256: "7d22891cd57507b04af95a67ffaf59b7073b3595a27d1cfbbcefb418de820a12",
   },
 ];
-const MAX_FONT_BYTES = 2 * 1024 * 1024;
+/** What a page says, and the company's country: Japan and China write one character differently. */
+export type PageText = { readonly text: string; readonly country?: string | null | undefined };
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const HAN = /\p{Script=Han}/u;
+const isJapanese = ({ text, country }: PageText) => country === "JP" || KANA.test(text);
+/**
+ * Scripts the fonts above would print as empty boxes. Each font, regular to bold in one file, is
+ * fetched the first time a page holds its script. Same source and licence.
+ */
+const SCRIPT_FONTS: ReadonlyArray<{
+  readonly path: string;
+  readonly sha256: string;
+  readonly writes: (page: PageText) => boolean;
+}> = [
+  {
+    path: "ofl/notosansjp/NotoSansJP[wght].ttf",
+    sha256: "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f",
+    writes: (page) => isJapanese(page) && (KANA.test(page.text) || HAN.test(page.text)),
+  },
+  {
+    path: "ofl/notosanssc/NotoSansSC[wght].ttf",
+    sha256: "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
+    writes: (page) => !isJapanese(page) && HAN.test(page.text),
+  },
+  {
+    path: "ofl/notosanskr/NotoSansKR[wght].ttf",
+    sha256: "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252",
+    writes: ({ text }) => /\p{Script=Hangul}/u.test(text),
+  },
+  {
+    path: "ofl/notosansarabic/NotoSansArabic[wdth,wght].ttf",
+    sha256: "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e",
+    writes: ({ text }) => /\p{Script=Arabic}/u.test(text),
+  },
+  {
+    path: "ofl/notosansthai/NotoSansThai[wdth,wght].ttf",
+    sha256: "5a1c559bb539583c8a1fd99d1c5b9491e5e14478c9cd2bd0970d5c3096cc9ef8",
+    writes: ({ text }) => /\p{Script=Thai}/u.test(text),
+  },
+  {
+    path: "ofl/notosansbengali/NotoSansBengali[wdth,wght].ttf",
+    sha256: "dcd42978094e584a849c84a51450eeac40c8826057d566ea6d4b9627a403a05a",
+    writes: ({ text }) => /\p{Script=Bengali}/u.test(text),
+  },
+  {
+    path: "ofl/notosansgujarati/NotoSansGujarati[wdth,wght].ttf",
+    sha256: "9901d8552f1dd5d2c50dbd4caa6f6e174e74e8264f06594ab259ae6e7b1ac428",
+    writes: ({ text }) => /\p{Script=Gujarati}/u.test(text),
+  },
+  {
+    path: "ofl/notosansgurmukhi/NotoSansGurmukhi[wdth,wght].ttf",
+    sha256: "1e6f728fa620e566f842d81e220265813faa12771214765d289c98e035adc5f2",
+    writes: ({ text }) => /\p{Script=Gurmukhi}/u.test(text),
+  },
+  {
+    path: "ofl/notosanskannada/NotoSansKannada[wdth,wght].ttf",
+    sha256: "cca4f3b3a8cb12fb261f1b43baf5d2f7f59d90fe123d41f0065ed3a183997ec9",
+    writes: ({ text }) => /\p{Script=Kannada}/u.test(text),
+  },
+  {
+    path: "ofl/notosansmalayalam/NotoSansMalayalam[wdth,wght].ttf",
+    sha256: "312e0e7c3cc15fa09eb42a8f749eeb246b593ed420e3c81aafe8d910c3a6fb56",
+    writes: ({ text }) => /\p{Script=Malayalam}/u.test(text),
+  },
+  {
+    path: "ofl/notosanstamil/NotoSansTamil[wdth,wght].ttf",
+    sha256: "aa3a9b321f4b0bb2c40203ffbde9af89713227866e0e13f76e5b9eeea727cf88",
+    writes: ({ text }) => /\p{Script=Tamil}/u.test(text),
+  },
+  {
+    path: "ofl/notosanstelugu/NotoSansTelugu[wdth,wght].ttf",
+    sha256: "e618af7bf999df192ed4f388eba2e563f2b5015034e9cbb317b5bd793bd7334d",
+    writes: ({ text }) => /\p{Script=Telugu}/u.test(text),
+  },
+];
+const MAX_FONT_BYTES = 20 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 256 * 1024 * 1024;
 const MAX_MEMBERS = 200;
@@ -110,6 +185,8 @@ export const toolDirectories = (baseDir: string) => [
 /** A font fetch gives up after this, and a failed one isn't tried again for the pause. */
 const FONT_FETCH_TIMEOUT = "1 minute";
 const FONT_RETRY_PAUSE_MS = 10 * 60_000;
+/** One for a whole script is up to 17 MB. */
+const SCRIPT_FONT_FETCH_TIMEOUT = "10 minutes";
 const fontsDirectory = (baseDir: string) =>
   `${toolsRoot(baseDir)}/fonts-${FONTS_COMMIT.slice(0, 12)}`;
 /** The pinned fonts' file names, as a page loads them (`AVALON_VISUAL_FONTS`). */
@@ -127,8 +204,11 @@ export class AvalonToolchain extends Context.Service<
     readonly ensure: () => Effect.Effect<string, AvalonChatError>;
     /** The pinned Typst's path when this host already has it; never fetches. */
     readonly present: () => Effect.Effect<string | undefined>;
-    /** The folder of Avalon's pinned fonts, fetched first if need be; `undefined` when it can't be. */
-    readonly fonts: () => Effect.Effect<string | undefined>;
+    /**
+     * The folders of the fonts a page needs, fetched first if need be: Avalon's own, left out when they
+     * can't be, and one for each other script it holds, without which it isn't made.
+     */
+    readonly fonts: (page?: PageText) => Effect.Effect<ReadonlyArray<string>, AvalonChatError>;
   }
 >()("t3/avalon/gendocs/toolchain/AvalonToolchain") {}
 
@@ -301,63 +381,100 @@ export const layer = Layer.effect(
     );
     const fontsDir = fontsDirectory(baseDir);
     const failedAt = yield* Ref.make<number | undefined>(undefined);
-    /** Each pinned font, fetched once and checked; a font that won't fetch leaves Typst's own. */
+    /** A pinned font in `folder`, fetched once and checked. */
+    const fetchFont = Effect.fn("AvalonToolchain.fetchFont")(function* (
+      font: { readonly path: string; readonly sha256: string },
+      folder: string,
+    ) {
+      const target = path.join(folder, path.basename(font.path));
+      const have = yield* fs.readFile(target).pipe(
+        Effect.flatMap(sha256),
+        Effect.orElseSucceed(() => ""),
+      );
+      if (have === font.sha256) return;
+      const response = yield* http.get(
+        `https://cdn.jsdelivr.net/gh/google/fonts@${FONTS_COMMIT}/${font.path.split("/").map(encodeURIComponent).join("/")}`,
+      );
+      const chunks: Array<Uint8Array> = [];
+      let received = 0;
+      yield* response.stream.pipe(
+        Stream.runForEach((chunk) => {
+          received += chunk.length;
+          if (received > MAX_FONT_BYTES) return Effect.fail(unavailable("font too large"));
+          chunks.push(chunk);
+          return Effect.void;
+        }),
+      );
+      const bytes = new Uint8Array(received);
+      let at = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, at);
+        at += chunk.length;
+      }
+      if ((yield* sha256(bytes)) !== font.sha256)
+        return yield* unavailable(`${font.path} didn't match its pinned checksum`);
+      yield* fs.makeDirectory(folder, { recursive: true });
+      const scratch = `${target}.tmp`;
+      yield* fs.writeFile(scratch, bytes);
+      yield* fs.rename(scratch, target);
+    });
+    /** Avalon's own fonts; one that won't fetch leaves Typst's own. */
     const fetchFonts = Effect.fn("AvalonToolchain.fetchFonts")(
       function* () {
-        for (const font of FONT_FILES) {
-          const target = path.join(fontsDir, path.basename(font.path));
-          const have = yield* fs.readFile(target).pipe(
-            Effect.flatMap(sha256),
-            Effect.orElseSucceed(() => ""),
-          );
-          if (have === font.sha256) continue;
-          const response = yield* http.get(
-            `https://raw.githubusercontent.com/google/fonts/${FONTS_COMMIT}/${font.path}`,
-          );
-          const chunks: Array<Uint8Array> = [];
-          let received = 0;
-          yield* response.stream.pipe(
-            Stream.runForEach((chunk) => {
-              received += chunk.length;
-              if (received > MAX_FONT_BYTES) return Effect.fail(unavailable("font too large"));
-              chunks.push(chunk);
-              return Effect.void;
-            }),
-          );
-          const bytes = new Uint8Array(received);
-          let at = 0;
-          for (const chunk of chunks) {
-            bytes.set(chunk, at);
-            at += chunk.length;
-          }
-          if ((yield* sha256(bytes)) !== font.sha256)
-            return yield* unavailable(`${font.path} didn't match its pinned checksum`);
-          yield* fs.makeDirectory(fontsDir, { recursive: true });
-          const scratch = `${target}.tmp`;
-          yield* fs.writeFile(scratch, bytes);
-          yield* fs.rename(scratch, target);
-        }
+        for (const font of FONT_FILES) yield* fetchFont(font, fontsDir);
         return fontsDir;
       },
       Effect.timeout(FONT_FETCH_TIMEOUT),
       lock.withPermits(1),
     );
-    const fonts: AvalonToolchain["Service"]["fonts"] = Effect.fn("AvalonToolchain.fonts")(
-      function* () {
-        const last = yield* Ref.get(failedAt);
-        if (last !== undefined && (yield* Clock.currentTimeMillis) - last < FONT_RETRY_PAUSE_MS)
-          return undefined;
-        return yield* fetchFonts().pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Avalon couldn't fetch its fonts; recipes get Typst's own", {
-              cause,
-            }).pipe(
-              Effect.andThen(Clock.currentTimeMillis),
-              Effect.flatMap((now) => Ref.set(failedAt, now)),
-              Effect.as(undefined),
+    const scriptLock = yield* Semaphore.make(1);
+    /** By itself, so a page waiting for a large font keeps no other from being made. */
+    const scriptFont = (font: (typeof SCRIPT_FONTS)[number]) => {
+      const folder = `${fontsDir}/${path.basename(font.path).replace(/[[.].*$/, "")}`;
+      return fetchFont(font, folder).pipe(
+        Effect.timeout(SCRIPT_FONT_FETCH_TIMEOUT),
+        Effect.as(folder),
+        scriptLock.withPermits(1),
+        Effect.catch((cause) =>
+          Effect.logWarning("Avalon couldn't fetch a script's font", {
+            font: font.path,
+            cause,
+          }).pipe(
+            Effect.andThen(
+              Effect.fail(
+                unavailable(
+                  "Avalon Flow couldn't fetch the font this page's writing needs. Try again in a minute.",
+                ),
+              ),
             ),
           ),
-        );
+        ),
+      );
+    };
+    const ownFonts = Effect.fn("AvalonToolchain.ownFonts")(function* () {
+      const last = yield* Ref.get(failedAt);
+      if (last !== undefined && (yield* Clock.currentTimeMillis) - last < FONT_RETRY_PAUSE_MS)
+        return undefined;
+      return yield* fetchFonts().pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Avalon couldn't fetch its fonts; recipes get Typst's own", {
+            cause,
+          }).pipe(
+            Effect.andThen(Clock.currentTimeMillis),
+            Effect.flatMap((now) => Ref.set(failedAt, now)),
+            Effect.as(undefined),
+          ),
+        ),
+      );
+    });
+    const fonts: AvalonToolchain["Service"]["fonts"] = Effect.fn("AvalonToolchain.fonts")(
+      function* (page) {
+        const own = yield* ownFonts();
+        const scripts = page === undefined ? [] : SCRIPT_FONTS.filter((font) => font.writes(page));
+        return [
+          ...(own === undefined ? [] : [own]),
+          ...(yield* Effect.forEach(scripts, scriptFont)),
+        ];
       },
     );
     const present: AvalonToolchain["Service"]["present"] = Effect.fn("AvalonToolchain.present")(

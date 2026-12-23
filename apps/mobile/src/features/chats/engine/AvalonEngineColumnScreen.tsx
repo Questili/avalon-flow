@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
@@ -178,7 +179,7 @@ function Filling(props: {
   const unit = type._tag === "number" ? type.unit : type._tag === "money" ? currency : undefined;
   const draw = (row: AvalonEngineRow, index: number) => {
     const box = filling.boxOf(row);
-    const title = row.title.trim() || gt`No name yet`;
+    const title = row.title.trim() || m(AVALON_ENGINE_COPY.untitled);
     const note = box.moved === null ? null : AVALON_WORK_COPY.nowSays(box.moved || gt`nothing`);
     const value = typeof box.value === "string" ? box.value : "";
     if (!typesText)

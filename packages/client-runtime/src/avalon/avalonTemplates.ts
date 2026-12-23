@@ -119,15 +119,6 @@ export function avalonTemplateGroups(
     }));
 }
 
-export const AVALON_NOTES = {
-  earlier: (count: number) => (count === 1 ? "1 earlier version" : `${count} earlier versions`),
-  first: "First version",
-  restore: "Restore",
-  restoreTitle: "Restore this version of the notes?",
-  restoreDetail:
-    "It replaces the notes now, as a new change. The current notes stay in the history.",
-};
-
 export interface AvalonNotesVersion {
   readonly key: string;
   readonly text: string;

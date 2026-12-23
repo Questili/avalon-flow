@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useNavigation } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
@@ -69,6 +70,7 @@ export function EngineArchivedBody(props: {
   const { target, away, online, archiveState } = props;
   const { may, busy, problem, clear, bringBack } = archiveState;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const waits = useEngineDraftWaits(target, away.space);
   const openDraft = useOpenEngineDraft(target);
@@ -96,19 +98,15 @@ export function EngineArchivedBody(props: {
     const replacing = forceReplace || waits;
     void Dialog.confirm({
       title: gt`Bring ${{ name: away.name }} back?`,
-      message: governArchivedLines(
-        gt`Its records come back with it. If Spaces beside it changed meanwhile, it comes back as a draft to check first.`,
-        away,
-        {
-          allGetBack: (role) => gt`Everyone on the team gets ${{ role }} back.`,
-          getsBack: (person, role) => gt`${{ person }} gets ${{ role }} back.`,
-          ...(replacing
-            ? {
-                replacesDraft: gt`If it comes back as a draft, the draft that is waiting now is replaced.`,
-              }
-            : {}),
-        },
-      ),
+      message: governArchivedLines(m(AVALON_ENGINE_MANAGE_COPY.bringBackDetail), away, {
+        allGetBack: (role) => m(AVALON_ENGINE_MANAGE_COPY.everyoneGetsBack(role)),
+        getsBack: (person, role) => gt`${{ person }} gets ${{ role }} back.`,
+        ...(replacing
+          ? {
+              replacesDraft: m(AVALON_ENGINE_MANAGE_COPY.bringBackReplaces),
+            }
+          : {}),
+      }),
       confirmText: gt({ context: "button, brings an archived Space back" })`Bring back`,
       onConfirm: () => void runBringBack(replacing),
     });
@@ -139,7 +137,7 @@ export function EngineArchivedBody(props: {
       <Button
         fullWidth
         tone="primary"
-        label={gt`Bring it back`}
+        label={m(AVALON_ENGINE_MANAGE_COPY.bringItBack)}
         disabled={blocked}
         loading={busy}
         onPress={() => askBringBack()}
@@ -191,6 +189,7 @@ function OwnersGone(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const { target, space } = props;
   const archiveState = useAvalonEngineArchive(target);
   const { archived, refresh } = archiveState;
@@ -203,7 +202,7 @@ function OwnersGone(props: {
   if (view._tag === "offline")
     return (
       <AvalonWorkFrame title="" onBack={() => navigation.goBack()}>
-        <Notice icon="wifi.slash" message={gt`You're offline. This opens when you're back.`} />
+        <Notice icon="wifi.slash" message={m(AVALON_ENGINE_MANAGE_COPY.offlineOpensLater)} />
       </AvalonWorkFrame>
     );
 
@@ -220,7 +219,7 @@ function OwnersGone(props: {
     return (
       <AvalonWorkFrame title="" onBack={() => navigation.goBack()}>
         <AvalonLoadFailed
-          title={gt`Couldn't load this`}
+          title={m(AVALON_ENGINE_MANAGE_COPY.loadFailed)}
           cause={view.cause}
           onRetry={() => {
             retryAvalonAccess(target.environmentId);

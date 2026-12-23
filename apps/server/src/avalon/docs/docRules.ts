@@ -11,7 +11,7 @@ import { personReads } from "../chat/sharing.ts";
  * both `work/teamView.ts` and `docs/access.ts` share the exact same doc rules without cycles.
  */
 
-export const DOC_PICTURE_ORIGIN = "picture:";
+const DOC_PICTURE_ORIGIN = "picture:";
 const PICTURE_DOC_PATTERN = `'${DOC_PICTURE_ORIGIN.replaceAll("'", "''")}%'`;
 
 /** Doc kinds that carry prices: labelled when made (`Docs.create`). */
@@ -38,7 +38,7 @@ export const docHomeGone = (sql: SqlClient.SqlClient) =>
     OR (r.project_id IS NOT NULL AND NOT ${isRecord(sql, sql`r.org_id`, sql`r.project_id`)}))`;
 
 /** Doc `r` is filed under a record its Space keeps to the owners. */
-export const docParentLabelled = (sql: SqlClient.SqlClient) =>
+const docParentLabelled = (sql: SqlClient.SqlClient) =>
   sql`(${docHome(sql)} IS NOT NULL
     AND ${recordKeptToOwners(sql, sql`r.org_id`, docHome(sql))})`;
 
@@ -111,7 +111,7 @@ const docFileVersion = (sql: SqlClient.SqlClient, kind: Statement.Fragment) =>
     AND fv.record_id = r.record_id AND fv.body_kind = 'file' AND ${kind})`;
 
 /** Doc `r` is a quote or was made from a record: what it says is that record's. */
-export const docMoneyKind = (sql: SqlClient.SqlClient) =>
+const docMoneyKind = (sql: SqlClient.SqlClient) =>
   sql`(r.category = 'quote' OR EXISTS (SELECT 1
     FROM avalon_doc_versions mv
     JOIN avalon_doc_jobs mj ON mj.org_id = mv.org_id AND mj.worker_id = mv.worker_id
@@ -119,7 +119,7 @@ export const docMoneyKind = (sql: SqlClient.SqlClient) =>
       AND mj.entry_record_id IS NOT NULL))`;
 
 /** Doc `r` holds company money: a quote or proposal, an invoice's file, or one made from a record. */
-export const docMoneyDoc = (sql: SqlClient.SqlClient) =>
+const docMoneyDoc = (sql: SqlClient.SqlClient) =>
   sql`(COALESCE(r.category IN ${sql.in(DOC_MONEY_KINDS)}, 0) OR COALESCE(${docMoneyKind(sql)}, 0)
     OR ${docFileVersion(sql, sql`json_valid(fv.file_json) AND json_extract(fv.file_json, '$.number') IS NOT NULL`)})`;
 

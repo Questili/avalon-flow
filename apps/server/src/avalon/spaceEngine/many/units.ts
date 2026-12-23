@@ -21,7 +21,7 @@ export type Picked = {
 };
 
 /** Of each group that stays, the first ones by name. The count says how many there are. */
-export const NAMED = 50;
+const NAMED = 50;
 
 const handed = (held: Picked["held"], from: string, to: string) =>
   Object.fromEntries(

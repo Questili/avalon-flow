@@ -39,7 +39,7 @@ type Script = Array<{ i: number; readonly n: number; readonly of?: unknown }>;
 
 const IMPOSSIBLE = new Error("no such company");
 export const TOO_MUCH = new Error("too much to go through");
-export const NOTHING: Lin = { c: 0, t: new Map() };
+const NOTHING: Lin = { c: 0, t: new Map() };
 export const count = (n: number): Num => ({ lin: { c: Math.round(n * UNIT), t: new Map() } });
 export const word = (v: string): Sym => ({ sym: `'${v}` });
 const isWord = (key: string) => key.startsWith("'");
@@ -963,9 +963,11 @@ export class Company {
     }
   }
   private isContradiction(also: ReadonlyArray<Law>, isBrief: boolean): boolean {
-    for (;;) {
-      let best: { key: string; ways: Company[] } | undefined;
-      let isFurther = false;
+    let best: { key: string; ways: Company[] } | undefined;
+    let isFurther: boolean;
+    do {
+      best = undefined;
+      isFurther = false;
       for (const law of [...also, ...this.laws()]) {
         if (this.asked.has(law.key)) continue;
         const ways = this.every((p) => p.assume(law.holds(p))).map(({ p }) => p);
@@ -976,13 +978,13 @@ export class Company {
           isFurther = true;
         } else if (!best || ways.length < best.ways.length) best = { key: law.key, ways };
       }
-      if (isFurther) continue;
-      if (!best || isBrief) return false;
-      return best.ways.every((p) => {
-        p.asked.add(best.key);
-        return p.isContradiction(also, isBrief);
-      });
-    }
+    } while (isFurther);
+    if (!best || isBrief) return false;
+    const { key, ways } = best;
+    return ways.every((p) => {
+      p.asked.add(key);
+      return p.isContradiction(also, isBrief);
+    });
   }
 }
 /** A record still being filled in, which no rule has been asked about. */

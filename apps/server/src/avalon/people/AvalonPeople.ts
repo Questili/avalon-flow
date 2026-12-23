@@ -100,6 +100,7 @@ import {
 import { advanceSharedFloor, recordJoin } from "../chat/sharing.ts";
 import { AvalonStop } from "../lead/AvalonStop.ts";
 import { AvalonPresence, syncQueued } from "../reply/AvalonPresence.ts";
+import { leaveForOwner } from "../lead/leaveNotice.ts";
 import { loads } from "../lead/peopleRead.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
 import { placesOf } from "../work/teamView.ts";
@@ -110,7 +111,12 @@ import {
   isOwnerLevelSql,
   ownerLevel,
 } from "./AvalonAccess.ts";
-import { AVALON_NO_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
+import {
+  awayAt,
+  AVALON_NO_QUIET_HOURS,
+  leaveAhead,
+  storedWorkHours,
+} from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import { companyMoney, companyName, countryNeeded } from "../work/companyProfile.ts";
@@ -198,16 +204,24 @@ const decodeProfile = (
     readonly talkStyle: string;
     readonly quietHours: string | null;
     readonly away: string | null;
+    readonly awayFrom: string | null;
     readonly removed: number;
   },
-  awayNow: (day: string, timeZone: string | null) => boolean,
+  company: string,
+  now: number,
 ) => {
   // An unset field stays off the wire, so the Team list's answer doesn't grow for nothing.
-  const { talkStyle, quietHours, away, removed, ...rest } = row;
+  const { talkStyle, quietHours, away, awayFrom, removed, ...rest } = row;
+  const zone = validZone(row.timeZone) ?? company;
   return decodeProfileRow({
     ...rest,
     ...(removed === 1 ? { removed: true } : {}),
-    ...(away !== null && awayNow(away, row.timeZone) ? { awayUntil: away } : {}),
+    // A leave ends on its day, on their own clock: the profile stops saying it then.
+    ...(leaveAhead(row, zone, now)
+      ? { awayFrom, awayUntil: away }
+      : awayAt(row, zone, now)
+        ? { awayUntil: away }
+        : {}),
     ...(talkStyle === "" ? {} : { talkStyle }),
     // A stored value that won't read is no value: the company's hours apply, as they do when held.
     ...Option.match(decodeQuiet(quietHours), {
@@ -2120,7 +2134,7 @@ export const make = Effect.gen(function* () {
         display_name AS "displayName", handle, avatar_attachment_id AS "pictureId",
         role_tags_json AS "roleTags", skills, time_zone AS "timeZone", work_hours_json AS "workHours",
         talk_style AS "talkStyle", quiet_hours_json AS "quietHours", away_until AS away,
-        removed_at IS NOT NULL AS removed
+        away_from AS "awayFrom", removed_at IS NOT NULL AS removed
       FROM avalon_people WHERE org_id = ${orgId}
         ${personId === undefined ? sql`` : sql`AND person_id = ${personId}`}
       ORDER BY display_name, person_id`;
@@ -2128,10 +2142,7 @@ export const make = Effect.gen(function* () {
       const company = rows.some((row) => row.away !== null)
         ? yield* ownerZone(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql))
         : "UTC";
-      // Away ends on its day, on their own clock: the profile stops saying it then.
-      return rows.map((row) =>
-        decodeProfile(row, (day, zone) => stillAway(day, validZone(zone) ?? company, now)),
-      );
+      return rows.map((row) => decodeProfile(row, company, now));
     },
     Effect.mapError(toPersistenceSqlError("AvalonPeople.profiles")),
   );
@@ -2251,6 +2262,11 @@ export const make = Effect.gen(function* () {
         reason: "not_allowed",
         message: "Only they can choose where what they open from a chat shows.",
       });
+    if (input.awayFrom != null && !(input.awayUntil != null && input.awayFrom < input.awayUntil))
+      return yield* new AvalonChatError({
+        reason: "invalid_state",
+        message: "The last day away can't be before the first.",
+      });
     const picture = input.picture;
     if (picture != null && picture.type !== "image")
       return yield* new AvalonChatError({
@@ -2282,8 +2298,13 @@ export const make = Effect.gen(function* () {
               input.orgId,
               input.personId,
             );
-          const [before] = yield* sql<{ pictureId: string | null }>`
-            SELECT avatar_attachment_id AS "pictureId" FROM avalon_people
+          const [before] = yield* sql<{
+            pictureId: string | null;
+            away: string | null;
+            awayFrom: string | null;
+          }>`
+            SELECT avatar_attachment_id AS "pictureId", away_until AS away,
+              away_from AS "awayFrom" FROM avalon_people
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
             Effect.mapError(toPersistenceSqlError("AvalonPeople.updateProfile")),
           );
@@ -2304,6 +2325,13 @@ export const make = Effect.gen(function* () {
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.mapError(toPersistenceSqlError("AvalonPeople.updateProfile")),
           );
+          if (input.awayUntil !== undefined)
+            yield* leaveForOwner({
+              orgId: input.orgId,
+              personId: input.personId,
+              by: caller.personId,
+              before,
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
           yield* refresh.touch(input.orgId, "people");
           const [row] = yield* profileRows(input.orgId, input.personId);
           if (row === undefined) return yield* missing;

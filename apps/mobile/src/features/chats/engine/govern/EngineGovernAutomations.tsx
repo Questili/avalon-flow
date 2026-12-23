@@ -1,10 +1,11 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useNavigation } from "@react-navigation/native";
 import {
   formatAvalonWhen,
   type AvalonEngineTrigger,
   type AvalonEngineTriggerRun,
 } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import * as Dialog from "../../../../components/ui/Dialog";
@@ -34,6 +35,7 @@ export function EngineGovernAutomations(props: {
   const { target, online, state } = props;
   const { automations, refresh, may, busy, problem, clear, switchTo, remove } = state;
   const gt = useGT();
+  const m = useMessages();
   if (automations._tag !== "ready")
     return <GovernGap target={target} state={automations} online={online} onRetry={refresh} />;
   const blocked = governBlocked({ online, may, busy });
@@ -47,8 +49,8 @@ export function EngineGovernAutomations(props: {
   };
   const askRemove = (one: AvalonEngineTrigger) =>
     void Dialog.confirm({
-      title: gt`Remove this automation?`,
-      message: gt`“${{ name: one.name }}” stops for good. To stop it for now, switch it off instead.`,
+      title: m(AVALON_ENGINE_MANAGE_COPY.removeThisAutomation),
+      message: m(AVALON_ENGINE_MANAGE_COPY.removeAutomationDetail(one.name)),
       confirmText: gt`Remove`,
       destructive: true,
       onConfirm: () => void send(() => remove(one.triggerId)),
@@ -61,7 +63,7 @@ export function EngineGovernAutomations(props: {
         <EmptyState
           variant="plain"
           title={gt`Nothing by itself yet`}
-          detail={gt`Ask your agent to add something, like telling you when a record is late.`}
+          detail={m(AVALON_ENGINE_MANAGE_COPY.askForAutomation)}
         />
       ) : (
         all.map((one) => (
@@ -94,6 +96,7 @@ function Automation(props: {
 }) {
   const { one, blocked } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = engineLocale(useLocale());
   const navigation = useNavigation();
   const [held, setHeld] = useState<{
@@ -116,7 +119,9 @@ function Automation(props: {
   const on = one.state === "active";
   const said = one.action.say;
   const ran =
-    one.lastRanAt === null ? gt`Hasn't run yet` : gt`Last ran ${{ when: when(one.lastRanAt) }}`;
+    one.lastRanAt === null
+      ? m(AVALON_ENGINE_MANAGE_COPY.hasntRunYet)
+      : gt`Last ran ${{ when: when(one.lastRanAt) }}`;
   return (
     <ListSection>
       <ListToggleRow

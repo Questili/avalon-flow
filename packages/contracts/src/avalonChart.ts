@@ -117,7 +117,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const AvalonMonth = Schema.String.check(Schema.isPattern(MONTH));
 
 /** A `YYYY-MM-DD` the calendar has; `2026-02-30` is not one. */
-export const avalonRealDay = (label: string) => {
+const avalonRealDay = (label: string) => {
   const match = DAY.exec(label);
   if (match === null) return false;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
@@ -132,7 +132,7 @@ const unnamed = (name: string) => blank(name) || name !== name.trim();
 
 const currencyProblem = (unit: AvalonChartUnit) =>
   unit.kind === "money" && !/^[A-Z]{3}$/.test(unit.currency)
-    ? 'currency must be a three-letter ISO 4217 code in capitals, such as "INR" or "USD".'
+    ? 'currency must be a three-letter ISO 4217 code in capitals, such as "USD" or "EUR".'
     : null;
 
 const valueProblem = (unit: AvalonChartUnit, value: number) =>

@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatAvalonWhen,
@@ -5,7 +6,7 @@ import {
   type AvalonEngineVersion,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
@@ -36,6 +37,7 @@ export const useEngineDraftWaits = (target: AvalonWorkTarget, space: string) =>
 export function EngineManageVersions(props: EngineManagePartProps) {
   const { target, space, online } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const { versions, refresh, may, busy, problem, clear, goBack } = useAvalonEngineVersions(
     target,
@@ -70,7 +72,7 @@ export function EngineManageVersions(props: EngineManagePartProps) {
             title={gt`Version ${{ version: misfits.version }} doesn't fit today's records`}
           />
           <p className="text-sm text-muted-foreground">
-            {gt`Nothing has changed for anyone. Fix these first, then go back again.`}
+            {m(AVALON_ENGINE_MANAGE_COPY.goBackBlocked)}
           </p>
           <ul className="flex list-disc flex-col gap-1.5 ps-4 text-sm">
             {misfits.draft.problems.map((one) => (
@@ -85,7 +87,7 @@ export function EngineManageVersions(props: EngineManagePartProps) {
             className="self-start"
             onClick={() => openDraft(space.space)}
           >
-            {gt`Open the draft`}
+            {m(AVALON_ENGINE_MANAGE_COPY.openTheDraft)}
           </Button>
         </SpaceSurface>
       )}
@@ -113,7 +115,7 @@ export function EngineManageVersions(props: EngineManagePartProps) {
                 </p>
                 {one.backTo === undefined ? null : (
                   <p className="text-sm text-foreground">
-                    {gt`Went back to version ${{ version: one.backTo }}.`}
+                    {m(AVALON_ENGINE_MANAGE_COPY.wentBack(one.backTo))}
                   </p>
                 )}
                 {one.why === undefined ? null : (
@@ -121,7 +123,9 @@ export function EngineManageVersions(props: EngineManagePartProps) {
                 )}
                 <VersionSays says={one.says} />
                 {one.live ? null : one.version === live?.backTo ? (
-                  <p className="text-xs text-muted-foreground">{gt`This is what is live now.`}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {m(AVALON_ENGINE_MANAGE_COPY.liveNow)}
+                  </p>
                 ) : (
                   <Button
                     size="sm"
@@ -135,7 +139,7 @@ export function EngineManageVersions(props: EngineManagePartProps) {
                       else void back(one.version);
                     }}
                   >
-                    {gt`Go back to version ${{ version: one.version }}`}
+                    {m(AVALON_ENGINE_MANAGE_COPY.goBackTo(one.version))}
                   </Button>
                 )}
               </SpaceSurface>
@@ -148,9 +152,9 @@ export function EngineManageVersions(props: EngineManagePartProps) {
           asking === null
             ? null
             : {
-                title: gt`Go back to version ${{ version: asking.version }}?`,
-                detail: gt`The draft that is waiting now will be replaced.`,
-                action: gt`Make the draft`,
+                title: m(AVALON_ENGINE_MANAGE_COPY.goBackToAsk(asking.version)),
+                detail: m(AVALON_ENGINE_MANAGE_COPY.waitingDraftReplaced),
+                action: m(AVALON_ENGINE_MANAGE_COPY.makeTheDraft),
               }
         }
         onConfirm={() => {

@@ -187,9 +187,7 @@ export const playbookThreshold = Effect.fn("AvalonPlaybooks.threshold")(function
  * `playbookThreshold` for many keys and clients over one read of the playbooks, for a sweep that
  * asks once per client or project.
  */
-export const playbookThresholds = Effect.fn("AvalonPlaybooks.thresholds")(function* (
-  orgId: AvalonOrgId,
-) {
+const playbookThresholds = Effect.fn("AvalonPlaybooks.thresholds")(function* (orgId: AvalonOrgId) {
   const sql = yield* SqlClient.SqlClient;
   return thresholdsOf(yield* livePlaybooks(sql, orgId));
 });

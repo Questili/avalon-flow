@@ -1,4 +1,4 @@
-import { AVALON_DEFAULT_HOME_CURRENCY, AvalonChatError } from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY, AvalonChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -43,7 +43,7 @@ const fitter = Effect.fn("SpaceTransfer.fitter")(function* (asker: SpaceAsker) {
   const company = yield* asker.store.company(asker.org);
   const { c } = company;
   const rights = rightsOf(c, asker.who);
-  const { fitsIn } = yield* cellFits(asker, c, asker.home ?? AVALON_DEFAULT_HOME_CURRENCY);
+  const { fitsIn } = yield* cellFits(asker, c, asker.home ?? AVALON_NO_CURRENCY);
   const known = new Map<string, ReturnType<typeof nameFinder>>();
   const places = outlinesFor(company).flatMap((outline) =>
     outline.kinds.flatMap((kind) =>
@@ -142,7 +142,7 @@ const sheetsIn = Effect.fn("SpaceTransfer.sheetsIn")(function* (
     return isAvalonError(csv) ? [] : [{ names: [title], table: csv }];
   });
   if (!/\.(?:pdf|xlsx?)$/iu.test(file.name)) return yield* one(file.bytes);
-  const read = yield* readIsolated(file.bytes, asker.home ?? AVALON_DEFAULT_HOME_CURRENCY);
+  const read = yield* readIsolated(file.bytes, asker.home ?? AVALON_NO_CURRENCY);
   if (read._tag === "read")
     return yield* one(new TextEncoder().encode(statementCsv(read.statement)));
   if (read._tag !== "sheet") return [];

@@ -142,7 +142,7 @@ export function workFailure<A, E extends { readonly _tag: string }, R>(
   );
 }
 
-export const isClosed = (state: AvalonRecordState) => state === "done" || state === "dropped";
+const isClosed = (state: AvalonRecordState) => state === "done" || state === "dropped";
 
 export const principal = (kind: string | null, id: string | null): Principal | null =>
   id === null
@@ -168,7 +168,7 @@ export const actorOf = (kind: string, id: string | null): Actor =>
  * due, received or spent nowhere until the owner or a co-owner keeps it; as work or a date it is
  * still there. `AvalonRecords` alone decides the flag (`keepsAsked`).
  */
-export const isSuggestion = (row: { readonly confirmed: number }) => row.confirmed === 0;
+const isSuggestion = (row: { readonly confirmed: number }) => row.confirmed === 0;
 
 const pullNumber = (url: string) => {
   const found = /\/pull\/(\d+)(?:[/?#]|$)/.exec(url)?.[1];
@@ -178,7 +178,7 @@ const pullNumber = (url: string) => {
 const WORK_CATEGORIES: ReadonlyArray<string> = ["task", "issue", "obligation"];
 
 /** A client's category says whether it is one we sell to or buy from. */
-export const partyKind = (category: string | null): AvalonPartyKind =>
+const partyKind = (category: string | null): AvalonPartyKind =>
   category === "vendor" ? "vendor" : "client";
 
 const refOf = (recordId: string | null, key: string | null, title: string | null) =>
@@ -260,7 +260,7 @@ export const toRecord = (row: RecordRow, now: number, showMoney = true): AvalonR
 };
 
 /** `person:<id>` or `agent:<id>`, as a list of people in an entry's fields stores one. */
-export const storedPrincipal = (text: string) => {
+const storedPrincipal = (text: string) => {
   const at = text.indexOf(":");
   return at < 1 || at === text.length - 1 ? null : principal(text.slice(0, at), text.slice(at + 1));
 };
@@ -286,7 +286,7 @@ const StepsJson = Schema.fromJsonString(
 
 const decodeSteps = Schema.decodeUnknownOption(StepsJson);
 
-export const stepsOf = (row: Pick<RecordRow, "registerId" | "stepsJson">) =>
+const stepsOf = (row: Pick<RecordRow, "registerId" | "stepsJson">) =>
   row.registerId !== "work" || row.stepsJson === null
     ? []
     : Option.getOrElse(decodeSteps(row.stepsJson), () => []);
@@ -350,7 +350,7 @@ const moneyOf = (row: RecordRow, showMoney: boolean) => {
   };
 };
 
-export const amountOf = (row: RecordRow) =>
+const amountOf = (row: RecordRow) =>
   row.amountMinor === null || row.currency === null
     ? undefined
     : { minor: row.amountMinor, currency: row.currency };
@@ -373,7 +373,7 @@ const RepeatJson = Schema.fromJsonString(StoredRepeat);
 
 const decodeRepeat = Schema.decodeUnknownOption(RepeatJson);
 
-export const repeatOf = (json: string | null) =>
+const repeatOf = (json: string | null) =>
   json === null ? undefined : Option.getOrUndefined(decodeRepeat(json));
 
 const numberText = (value: unknown) =>
@@ -460,7 +460,7 @@ export const chatLinksFor = Effect.fn("AvalonRecords.chatLinksFor")(function* <
 const decodeOwnerZone = Schema.decodeUnknownOption(AvalonTrigger.fields.timeZone);
 
 /** The zone Avalon uses until the owner sets one: the host's, whose clock check-ins run on. */
-export const unsetOwnerZone = () =>
+const unsetOwnerZone = () =>
   Option.getOrElse(decodeOwnerZone(Intl.DateTimeFormat().resolvedOptions().timeZone), () => "UTC");
 
 export const readOwnerZone = Effect.fn("AvalonRecords.readOwnerZone")(function* (

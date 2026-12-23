@@ -17,7 +17,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { AvalonServer } from "../../AvalonServer.ts";
 import { shortHash } from "../../shortHash.ts";
-import { cutText } from "../../text.ts";
 import {
   SpaceActCmd,
   type CardDraw,
@@ -25,10 +24,12 @@ import {
   type SpaceActPlan,
 } from "../../widgets/cardPlans.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
+import { unreadableBy } from "../../work/teamView.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
+import { amountMarks, type AmountMarks } from "../service/ownAmounts.ts";
 import { ownTitle, UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { peopleNames } from "../store/titles.ts";
@@ -78,7 +79,7 @@ export const actCardVia = (wakeupId: string, agentId: string, agentName: string)
   `card:${wakeupId}:${agentId}:${agentName.trim() || agentId}`;
 
 /** Deterministic request id for a card tap so tapping twice acts once. */
-export const actCardRequestId = (widgetId: string, commands: ReadonlyArray<SpaceActCmd>) =>
+const actCardRequestId = (widgetId: string, commands: ReadonlyArray<SpaceActCmd>) =>
   `space-act:${widgetId}:${shortHash(toJson(commands), 16)}`;
 
 /** Resolves the live `SpaceStore` from context (`SpaceRecords`, `SpaceBuildHost`, or `AvalonServer`). */
@@ -98,7 +99,7 @@ export const resolveSpaceStore = Effect.gen(function* () {
   return yield* unavailable;
 });
 
-const agentDisplayName = Effect.fn("SpaceActCard.agentName")(function* (
+export const agentDisplayName = Effect.fn("SpaceActCard.agentName")(function* (
   orgId: AvalonOrgId,
   agentId: string,
 ) {
@@ -363,26 +364,34 @@ const lineText = (line: Line) =>
   line.was === undefined
     ? `${line.label}: ${line.value}`
     : `${line.label}: ${line.was} → ${line.value}`;
-const textBlock = (text: string, heading?: true): AvalonAskBlock => ({
+const textBlock = ({ say }: AmountMarks, text: string, heading?: true): AvalonAskBlock => ({
   type: "text",
-  text,
+  text: say(text),
   ...(heading === undefined ? {} : { heading }),
-  fallback: cutText(text, 600),
+  fallback: say(text, 600),
 });
 
 const detailOf = (sections: ReadonlyArray<Section>) =>
   sections
-    .flatMap((section) => [
-      ...(sections.length > 1 || section.lines.length === 0 ? [section.heading] : []),
-      ...section.lines.map(lineText),
-    ])
-    .join("\n");
+    .map((section) =>
+      [
+        ...(sections.length > 1 || section.lines.length === 0 ? [section.heading] : []),
+        ...section.lines.map(lineText),
+      ].join("\n"),
+    )
+    .join("\n\n");
 
 /** What fits a card's table is a table. What doesn't is written out: a person agrees to all of it. */
-const blocksOf = (sections: ReadonlyArray<Section>): ReadonlyArray<AvalonAskBlock> => {
+const blocksOf = (
+  marks: AmountMarks,
+  sections: ReadonlyArray<Section>,
+): ReadonlyArray<AvalonAskBlock> => {
+  const { full, say } = marks;
   const blocks = sections.flatMap((section): Array<AvalonAskBlock> => {
     const short = (line: Line) =>
-      line.label.length <= 80 && line.value.length <= 200 && (line.was?.length ?? 0) <= 200;
+      full(line.label).length <= 80 &&
+      full(line.value).length <= 200 &&
+      full(line.was ?? "").length <= 200;
     const rows = section.lines.filter(short);
     const long = section.lines.filter((line) => !short(line));
     const tables: Array<AvalonAskBlock> = [];
@@ -390,25 +399,31 @@ const blocksOf = (sections: ReadonlyArray<Section>): ReadonlyArray<AvalonAskBloc
       const some = rows.slice(at, at + 12);
       tables.push({
         type: "table",
-        rows: some,
-        fallback: cutText(some.map(lineText).join("\n"), 600),
+        rows: some.map(({ label, value, was }) => ({
+          label: say(label),
+          value: say(value),
+          ...(was === undefined ? {} : { was: say(was) }),
+        })),
+        fallback: say(some.map(lineText).join("\n"), 600),
       });
     }
     return [
       ...(sections.length > 1 || section.lines.length === 0
-        ? [textBlock(section.heading, true)]
+        ? [textBlock(marks, section.heading, true)]
         : []),
       ...tables,
-      ...(long.length ? [textBlock(long.map(lineText).join("\n\n"))] : []),
+      ...(long.length ? [textBlock(marks, long.map(lineText).join("\n\n"))] : []),
     ];
   });
-  return blocks.length <= 12 ? blocks : [textBlock(detailOf(sections))];
+  return blocks.length <= 12 ? blocks : [textBlock(marks, detailOf(sections))];
 };
 
 /** One record the commands write, with all they do to it. */
 type Touched = {
   readonly kind: string;
   readonly verbs: Array<string>;
+  /** The acts of a role these are, such as add. */
+  readonly acts: Array<string>;
   readonly before: RawRow | undefined;
   readonly typed: Record<string, Raw>;
   readonly reversed: boolean;
@@ -425,6 +440,8 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   readonly draw: CardDraw;
   readonly commands: ReadonlyArray<Cmd>;
   readonly files?: ReadonlyArray<SpaceActFile>;
+  /** It goes to the asker's own chat with the agent, which nobody else reads. */
+  readonly ownChat?: boolean;
 }) {
   const { orgId, files = [] } = input;
   const store = yield* resolveSpaceStore;
@@ -484,11 +501,13 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const one = touched.get(key) ?? {
       kind,
       verbs: [],
+      acts: [],
       before,
       typed: {},
       reversed: cmd.do === "reverse",
     };
     touched.set(key, one);
+    one.acts.push(cmd.do === "move" ? cmd.by : cmd.do);
     const verb =
       cmd.do === "move"
         ? stepWord(moveWord(c.def, kind, cmd.by))
@@ -560,7 +579,11 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     ]),
   };
 
+  const reworded = rewordedIn(c, commands);
+  const marks = amountMarks();
+  const { say } = marks;
   const doings: Array<Doing> = [];
+  const days: Array<string> = [];
   const said: Array<{
     readonly verbs: string;
     /** The same verbs once done; undefined where a step's own word has no past here. */
@@ -573,8 +596,20 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const { row, typed } = rows[at]!;
     const { before } = one;
     const cells = (one.reversed ? before : undefined)?.cells ?? row.cells;
-    const value = (name: string, of: Raw | undefined, blank?: string) =>
-      formatValue(lookup, row, name, of, blank);
+    const value = (name: string, of: Raw | undefined, blank?: string) => {
+      const text = formatValue(lookup, row, name, of, blank);
+      if (isBlank(of) || typeOf(c, one.kind, name)?.t !== "money") return text;
+      const isSet = Object.hasOwn(typed, name) && sameRaw(of, cells[name]);
+      return marks.mark(
+        {
+          kind: one.kind,
+          field: name,
+          ...(before === undefined ? {} : { id: before.id }),
+          ...(isSet ? { set: one.acts } : {}),
+        },
+        text,
+      );
+    };
     const title =
       before !== undefined
         ? (lookup.titles.get(before.id) ?? "")
@@ -618,7 +653,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
         else lines.push({ label, was: value(name, prior), value: value(name, next, "Cleared") });
       }
     }
-    if (!one.reversed)
+    if (!one.reversed && !(before !== undefined && reworded.has(before.id)))
       for (const name of leadAmounts(c, one.kind)) {
         const amount = cells[name];
         const label = fieldLabel(held, name);
@@ -637,8 +672,22 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       title,
     });
     doings.push({ verbs, kind: one.kind, title, removes: one.reversed, lines });
+    const dated = Object.keys(held.fields).find(
+      (name) => typeOf(c, one.kind, name)?.t === "date" && !isBlank(cells[name]),
+    );
+    days.push(dated === undefined ? "" : value(dated, cells[dated]));
   }
-  const sections = sectionsOf(c, doings);
+  // Two of one name, such as a client's two bookings, are told apart by their day.
+  const sections = sectionsOf(
+    c,
+    doings.map((one, at) =>
+      one.title !== "" &&
+      days[at] !== "" &&
+      doings.some((two, i) => i !== at && two.title === one.title)
+        ? { ...one, title: `${one.title} · ${days[at]}` }
+        : one,
+    ),
+  );
 
   // Everything the person looks at or agrees to by tapping: any of it changing calls the tap off.
   const whole = takenWhole(commands);
@@ -693,7 +742,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   let question = `Make ${groups.length} changes in ${listed(names)}?`;
   let title = `Made ${groups.length} changes in ${listed(names)}`;
   if (sections.length === 1 && doings.length > 1) {
-    button = cutText(sections[0]!.heading, 40);
+    button = say(sections[0]!.heading, 40);
     question = `${sections[0]!.heading} in ${listed(names)}?`;
     const { did, verbs } = said[0]!;
     title =
@@ -702,7 +751,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
         : `${did}${sections[0]!.heading.slice(verbs.length)}`;
   }
   if (first !== undefined && (others.length === 0 || addsParts)) {
-    button = cutText(`${first.verbs} ${first.noun}`, 40);
+    button = say(`${first.verbs} ${first.noun}`, 40);
     const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
     const withParts = addsParts
       ? ` with ${parts.length} ${partKinds.size === 1 ? count : "parts"}`
@@ -711,6 +760,17 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     title = `${summaryDid[0]}${withParts}`;
   }
   const lineOf = doings.length === 1 ? sections[0]!.lines.map(lineText).join(", ") : "";
+  const shown = {
+    question: say(question),
+    detail: say(detailOf(sections)),
+    show: blocksOf(marks, sections),
+    line: say(lineOf ? `${summary[0]} (${lineOf})` : summary.join("; "), 200),
+    did: {
+      title: say(title, 160),
+      text: say(lineOf ? `${summaryDid[0]} (${lineOf})` : summaryDid.join("; "), 200),
+    },
+  };
+  const own = input.ownChat === true && !input.owner ? marks.sealed(input.askerId) : undefined;
   const plan: SpaceActPlan = {
     kind: "space_act",
     commands,
@@ -719,23 +779,53 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     revs,
     ...(files.length === 0 ? {} : { files }),
     button,
-    line: cutText(lineOf ? `${summary[0]} (${lineOf})` : summary.join("; "), 200),
-    did: {
-      title: cutText(title, 160),
-      text: cutText(lineOf ? `${summaryDid[0]} (${lineOf})` : summaryDid.join("; "), 200),
-    },
+    line: shown.line,
+    did: shown.did,
+    ...(own === undefined ? {} : { own }),
     agentName: yield* agentDisplayName(orgId, input.draw.agentId),
     draw: input.draw,
   };
   return {
     plan,
-    question,
-    detail: detailOf(sections),
+    question: shown.question,
+    detail: shown.detail,
     button,
     line: plan.line,
-    show: blocksOf(sections),
+    show: shown.show,
   } satisfies PreparedActCard;
 });
+
+/**
+ * The records a card only rewords, each with the text fields it sets: nothing is worked out from
+ * them, so a change elsewhere on the record leaves what the person agreed to as it was.
+ */
+const rewordedIn = (c: C, commands: ReadonlyArray<SpaceActCmd>) => {
+  const fields = new Map<string, Set<string>>();
+  const others = new Set<string>();
+  for (const cmd of commands) {
+    if (cmd.do === "add") continue;
+    const kind = c.kinds[kindOfId(cmd.id)];
+    const names = cmd.do === "edit" ? Object.keys(cmd.with ?? {}) : [];
+    if (names.length > 0 && names.every((name) => kind?.fields[name]?.ty.t === "text"))
+      fields.set(cmd.id, new Set([...(fields.get(cmd.id) ?? []), ...names]));
+    else others.add(cmd.id);
+  }
+  for (const id of others) fields.delete(id);
+  return fields;
+};
+/** The commands as they run now: one that only rewords goes on from the record as it is. */
+const onNow = (
+  c: C,
+  commands: ReadonlyArray<SpaceActCmd>,
+  now: ReadonlyMap<string, { readonly rev: number }>,
+) => {
+  const reworded = rewordedIn(c, commands);
+  return commands.map((cmd) =>
+    cmd.do === "edit" && reworded.has(cmd.id) && now.has(cmd.id)
+      ? { ...cmd, rev: now.get(cmd.id)!.rev }
+      : cmd,
+  );
+};
 
 /** What a tap agrees to: what is kept, and the amounts it leads with, or all of them. The rest follows from it. */
 const agreedOf = (c: C, row: RawRow) => {
@@ -759,6 +849,9 @@ const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
   c: C,
   sealed: SpaceActPlan["revs"][number],
   live: RawRow,
+  /** A teammate's card names an amount only in its field, so what is said of it here has none. */
+  sums: boolean,
+  only?: ReadonlySet<string>,
 ) {
   const held = c.kinds[sealed.kind];
   if (held === undefined) return ["it changed"];
@@ -768,20 +861,33 @@ const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
     (name) =>
       !Object.hasOwn(held.facts, name) &&
       Object.hasOwn(sealed.cells, name) &&
+      (only?.has(name) ?? true) &&
       !sameRaw(sealed.cells[name], live.cells[name]),
   );
   if (changed.length === 0) return [];
   const lookup = yield* lookupFor(store, orgId, who, c, [sealed, live]);
   const say = (name: string, value: Raw | undefined) => formatValue(lookup, live, name, value);
   return [
-    ...changed
-      .slice(0, 3)
-      .map(
-        (name) =>
-          `${fieldLabel(held, name).toLowerCase()} is now ${say(name, live.cells[name])}, was ${say(name, sealed.cells[name])}`,
-      ),
+    ...changed.slice(0, 3).map((name) => {
+      const label = fieldLabel(held, name).toLowerCase();
+      return !sums && typeOf(c, sealed.kind, name)?.t === "money"
+        ? `${label} changed`
+        : `${label} is now ${say(name, live.cells[name])}, was ${say(name, sealed.cells[name])}`;
+    }),
     ...(changed.length > 3 ? [`${changed.length - 3} more changed`] : []),
   ];
+});
+
+/**
+ * What a rule or a role answered a tap with, unless the teammate the card was made for may not read
+ * it in a chat: the card would then be hidden from them.
+ */
+const saidOn = Effect.fnUntraced(function* (orgId: AvalonOrgId, plan: SpaceActPlan, no: string) {
+  if (plan.draw.ceiling === "owner") return no;
+  for (const person of plan.draw.people)
+    if ((yield* unreadableBy(orgId, person as AvalonPersonId, no)) !== undefined)
+      return "This can't be saved as things stand now.";
+  return no;
 });
 
 const offered = (why: string, then = "Ask again if you still want this.") =>
@@ -860,10 +966,21 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
       } added)`,
       details,
     );
+  const reworded = rewordedIn(company.c, plan.commands);
   for (const sealed of plan.revs) {
     const live = now.get(sealed.id)!;
-    const diffs = yield* describeRecordDiff(store, orgId, who, company.c, sealed, live);
-    if (live.rev !== sealed.rev || diffs.length > 0)
+    const only = reworded.get(sealed.id);
+    const diffs = yield* describeRecordDiff(
+      store,
+      orgId,
+      who,
+      company.c,
+      sealed,
+      live,
+      plan.draw.ceiling === "owner",
+      only,
+    );
+    if ((only === undefined && live.rev !== sealed.rev) || diffs.length > 0)
       return offered(
         diffs.length > 0
           ? `${sealed.title} changed (${diffs.join("; ")})`
@@ -876,16 +993,17 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
   const dry = yield* store.act(orgId, who, {
     requestId: `dry:${shortHash(toJson([who.id, plan.commands]), 16)}`,
     via: "dry",
-    commands: plan.commands,
+    commands: onNow(company.c, plan.commands, now),
     dry: true,
     newFiles: new Set((plan.files ?? []).map((one) => one.key)),
   });
   if ("no" in dry) {
     if (dry.rule === "role") return yield* notAllowed(dry.no);
+    const no = yield* saidOn(orgId, plan, dry.no);
     return {
       ok: false,
-      why: dry.no.replace(/\.$/, ""),
-      text: `${dry.no} Nothing was done. Ask again if you still want this.`,
+      why: no.replace(/\.$/, ""),
+      text: `${no} Nothing was done. Ask again if you still want this.`,
     } satisfies ActStaleCheck;
   }
   if ("ask" in dry) return offered("A similar record was added since this card was made");
@@ -904,10 +1022,16 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
 ) {
   const store = yield* resolveSpaceStore;
   const who = yield* store.who(tap.orgId, { id: tap.personId, owner: tap.owner });
+  const { c } = yield* store.company(tap.orgId);
+  const now = new Map<string, RawRow>();
+  for (const id of rewordedIn(c, plan.commands).keys()) {
+    const row = yield* store.record(tap.orgId, who, id);
+    if (row !== undefined) now.set(id, row);
+  }
   const act = {
     requestId: actCardRequestId(tap.widgetId, plan.commands),
     via: actCardVia(plan.draw.wakeupId, plan.draw.agentId, plan.agentName),
-    commands: plan.commands,
+    commands: onNow(c, plan.commands, now),
   };
   const { agentId, wakeupId } = plan.draw;
   const outcome =
@@ -934,7 +1058,10 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
     };
   }
   if ("no" in outcome && outcome.rule === "role") return yield* notAllowed(outcome.no);
-  const why = "no" in outcome ? outcome.no : "A similar record was added since this card was made.";
+  const why =
+    "no" in outcome
+      ? yield* saidOn(tap.orgId, plan, outcome.no)
+      : "A similar record was added since this card was made.";
   return {
     stale: true as const,
     outcome: {

@@ -38,7 +38,7 @@ export type ViewedRecord = ResolvedRecord & {
 };
 
 /** Canonical Space record id: `<kind>:<number>`, such as `tasks:1` or `bookings:42`. */
-export const SPACE_RECORD_ID_RE = /^[a-z][a-z0-9_]*:[1-9]\d*$/;
+const SPACE_RECORD_ID_RE = /^[a-z][a-z0-9_]*:[1-9]\d*$/;
 const SPACE_RECORD_ID_IN_TEXT_RE = /(?<![a-z0-9_:])([a-z][a-z0-9_]*:[1-9]\d*)(?![a-z0-9_:])/g;
 const OLD_RECORD_ID_IN_TEXT_RE = /(?<!\w)rec_[0-9a-z]+(?!\w)/g;
 const SERIAL_IN_TEXT_RE =
@@ -270,7 +270,7 @@ export const holderFields = (cKind: CKind): ReadonlyArray<Field> => {
 };
 
 /** The primary single-person field that holds a record: `waits[0].on` if it names a field, else first editable `person` field. */
-export const primaryHolderField = (cKind: CKind): Field | undefined => {
+const primaryHolderField = (cKind: CKind): Field | undefined => {
   for (const wait of cKind.waits) {
     const direct = cKind.fields[wait.on];
     if (direct !== undefined && direct.ty.t === "person") return direct;
@@ -463,7 +463,12 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
   {
     figures = [],
     askedBy = [],
-  }: { readonly figures?: ReadonlyArray<number>; readonly askedBy?: ReadonlyArray<string> } = {},
+    own = "",
+  }: {
+    readonly figures?: ReadonlyArray<number>;
+    readonly askedBy?: ReadonlyArray<string>;
+    readonly own?: string;
+  } = {},
 ) {
   const store = yield* spaceStore();
   const company = yield* store.company(orgId);
@@ -494,7 +499,9 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
   const sql = yield* SqlClient.SqlClient;
   const catalog = yield* readCatalog(orgId);
   const { opens, reads } = rightsOf(c, who);
-  const folded = text.toLowerCase().replace(/\s+/g, " ");
+  const fold = (words: string) => words.toLowerCase().replace(/\s+/g, " ");
+  const folded = fold(text);
+  const theirs = fold(own);
   const amounts = [...new Set(figures.flatMap((n) => MONEY_FACTORS.map((by) => n * by)))];
   for (const cKind of Object.values(c.kinds)) {
     const table = catalog.get(cKind.name);
@@ -513,7 +520,8 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
           return "it names a private record they can't see";
     }
     // Words in a field they can't read, on a record they may well open. An asker's words are never
-    // weighed against one, so no answer of theirs depends on what it says.
+    // weighed against one, so no answer of theirs depends on what it says. A few words, such as
+    // "Site visit", are anyone's, not that field's.
     const unread =
       askers.length > 0
         ? []
@@ -522,12 +530,14 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
           );
     for (const { field } of unread) {
       const said = `lower(replace(replace(t.${columnOf(field)}, char(13), ''), char(10), ' '))`;
-      const rows = yield* sql.unsafe<{ body: string; repeated: number }>(
-        `SELECT t.${columnOf(field)} AS body, length(${said}) >= 10 AND instr(?, ${said}) > 0 AS repeated
-         ${from} AND (repeated OR (? AND ${said} GLOB '*[0-9]*'))`,
+      // Not `repeated`: every kind's table has that column, and SQLite would read it instead.
+      const rows = yield* sql.unsafe<{ body: string; quoted: number }>(
+        `SELECT t.${columnOf(field)} AS body, length(${said}) >= 20 AND instr(?, ${said}) > 0 AS quoted
+         ${from} AND (quoted OR (? AND ${said} GLOB '*[0-9]*'))`,
         [folded, orgId, figures.length > 0 ? 1 : 0],
       );
-      if (rows.some((row) => row.repeated === 1)) return "it repeats a field they can't see";
+      if (rows.some((row) => row.quoted === 1 && !theirs.includes(fold(row.body))))
+        return "it repeats a field they can't see";
       if (rows.some((row) => figuresIn(row.body).some((n) => figures.includes(n))))
         return "it carries a figure from a field they can't see";
     }

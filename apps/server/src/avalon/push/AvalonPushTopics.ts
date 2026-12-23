@@ -26,7 +26,6 @@ export const cardTopic = (widgetId: AvalonWidgetId) => `w:${widgetId}` as Avalon
 export const questionTopic = (questionId: string) => `q:${questionId}` as AvalonPushTopic;
 export const bellTopic = (ring: number) => `b:${ring}` as AvalonPushTopic;
 export const troubleTopic = (cause: string) => `t:${cause}` as AvalonPushTopic;
-export const uniqueTopic = (id: string) => `u:${id}` as AvalonPushTopic;
 
 /**
  * `apns-collapse-id` and Android's `tag` for a topic: a newer push with it replaces the shown one.
