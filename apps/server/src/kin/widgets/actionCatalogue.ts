@@ -713,7 +713,7 @@ const spaceActEntry = define({
     const readers = [...new Set([...ctx.turn.drawn.people, ...ctx.turn.teammates])];
     if (readers.length > 1)
       return yield* notAllowed(
-        "Others read this chat, and each person sees different records. Ask me again in your own chat with me.",
+        "Others read this chat, and this is the asker's alone. Call kin_take_private, then say here only: I'll do this with you privately, not everyone here can see it.",
       );
     const asker = ctx.turn.drawn.askers[0] ?? ctx.turn.drawn.people[0];
     if (asker === undefined)

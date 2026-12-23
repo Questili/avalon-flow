@@ -58,6 +58,7 @@ import type {
   Who,
   Written,
 } from "../types.ts";
+import { rowTogether } from "./together.ts";
 import { wouldSave } from "./wouldSave.ts";
 
 type Moved = {
@@ -178,7 +179,8 @@ const fitsFilter = (row: RawRow, filter: NonNullable<ListAsk["filters"]>[number]
   );
 };
 
-const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined => {
+/** Every record this list has for one person, as they read it, in the order they were added. */
+const matching = (room: Room, who: Who, ask: ListAsk): ReadonlyArray<RawRow> | undefined => {
   const { c } = room.company;
   const at = eyes(c, room.state, who);
   const list = ask.list === undefined ? undefined : c.lists.find((one) => one.id === ask.list);
@@ -213,6 +215,25 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
       ),
     );
   for (const filter of ask.filters ?? []) rows = rows.filter((row) => fitsFilter(row, filter));
+  return rows;
+};
+const listRows = (
+  room: Room,
+  who: Who,
+  ask: ListAsk,
+  others: ReadonlyArray<Who> = [],
+): ListAnswer | undefined => {
+  const { c } = room.company;
+  if (others.length > 0 && (ask.list !== undefined || ask.group !== undefined)) return;
+  const mine = matching(room, who, ask);
+  const theirs = others.map((one) => matching(room, one, ask));
+  if (mine === undefined || theirs.includes(undefined)) return;
+  const byId = theirs.map((rows) => new Map(rows?.map((row) => [row.id, row])));
+  let rows = mine.flatMap((row) => {
+    const seen = byId.flatMap((held) => held.get(row.id) ?? []);
+    return seen.length < others.length ? [] : [others.length ? rowTogether([row, ...seen]) : row];
+  });
+  const list = ask.list === undefined ? undefined : c.lists.find((one) => one.id === ask.list);
   const usual = list && usualSort(c, who, list);
   const sort = ask.sort ?? (usual === undefined ? undefined : { name: usual, down: list?.down });
   if (sort) {
@@ -451,7 +472,7 @@ export const makeMemoryStore = (options: {
         const found = opened(room, who, id);
         return found && rowOf(room, found.at, found.record);
       }),
-    list: (org, who, ask) => Effect.sync(() => listRows(roomOf(org), who, ask)),
+    list: (org, who, ask, others) => Effect.sync(() => listRows(roomOf(org), who, ask, others)),
     figure: (org, who, ask) =>
       Effect.sync(() => {
         const room = roomOf(org);

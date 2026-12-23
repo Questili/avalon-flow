@@ -342,7 +342,16 @@ export interface SpaceStore {
    */
   readonly holding: (org: string) => Io<ReadonlyMap<string, ReadonlyArray<string>>>;
   readonly record: (org: string, who: Who, id: string) => Io<RawRow | undefined>;
-  readonly list: (org: string, who: Who, ask: ListAsk) => Io<ListAnswer | undefined>;
+  readonly list: (
+    org: string,
+    who: Who,
+    ask: ListAsk,
+    /**
+     * Others who read the answer: it finds, counts, orders and shows only what each of them would
+     * be given alone. Not for a list on a screen, its groups or its total.
+     */
+    others?: ReadonlyArray<Who>,
+  ) => Io<ListAnswer | undefined>;
   readonly figure: (org: string, who: Who, ask: FigureAsk) => Io<FigureAnswer | undefined>;
   /** Titles of the records among these that the asker can open. */
   readonly titles: (

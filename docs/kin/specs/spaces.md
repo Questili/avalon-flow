@@ -102,6 +102,9 @@ One rule: **everything a Space does is done by a person, with that person's acce
 
 - People act by their role in the definition. Owners see and may do everything.
 - An agent acts for the person it is working for, and never sees or does more than they may.
+  In a chat others read, it answers with only what each of them may see: a record all may open, a
+  field all may read, a figure that comes out the same for all. An answer says when it may be
+  narrowed, whether or not it was. Changes and drafts stay in the person's own chat.
 - An automation acts as whoever switched it on: the owner who published the version it came with,
   or the owner who switched it on again since. Moving a Space into another or out of it changes
   nothing here. If they stop being an owner, it stops and says so.
