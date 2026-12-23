@@ -168,6 +168,7 @@ export const pageComing = Effect.fn("KinPulse.pageComing")(function* (
 export const morningBody = (sections: {
   readonly needsYou: ReadonlyArray<string>;
   readonly figureGroups?: ReadonlyArray<SpaceBriefFigureGroup>;
+  readonly amounts?: ReadonlyArray<string>;
   readonly comingUp: ReadonlyArray<string>;
 }) => formatMorningSections(sections);
 
@@ -249,6 +250,7 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     const news =
       untoldNeeds.length > 0 ||
       brief.figureGroups.length > 0 ||
+      brief.amounts.length > 0 ||
       activeComing.some(({ item }) => item.by?.slice(0, 10) === tomorrow);
     if (!news) {
       yield* sql`INSERT INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
@@ -264,6 +266,7 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       body: morningBody({
         needsYou: untoldNeeds.map((one) => one.line),
         figureGroups: brief.figureGroups,
+        amounts: brief.amounts,
         comingUp: activeComing.map((one) => one.line),
       }),
       key: shortHash(`${orgId}\0${personId}\0morning\0${day}`, 32),

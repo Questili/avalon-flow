@@ -4,7 +4,7 @@ import {
   KinEventId,
   KinPulseOutsideLine,
   type KinAgentId,
-  type KinChatId,
+  KinChatId,
   type KinPersonId,
   type KinMemoryItemId,
   type KinOrgId,
@@ -419,6 +419,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
             zone: company,
             includeFigures: ownerOnlyChat && wholeDay,
             todayOnly: !wholeDay,
+            chatId: KinChatId.make(chat.chatId),
           }));
         if (!spaceNews && input.sumUp !== true) return { _tag: "nothing_new" } as const;
       }

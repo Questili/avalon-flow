@@ -407,6 +407,100 @@ describe("spaceEngine/brief", () => {
   );
 
   it.effect(
+    "an amount made by someone who can't see it is one line in an owner's next brief, and only theirs",
+    () =>
+      Effect.gen(function* () {
+        yield* seedBase;
+        const store = yield* publishSpaces([
+          {
+            space: "shop",
+            version: 1,
+            body: `
+space: shop
+name: Shop
+kinds:
+  prices:
+    title: name
+    fields: { name: { type: text, need: true }, price: { type: money } }
+  jobs:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      of: { type: link, to: prices }
+      fee: { type: money, start: "of.price" }
+      tip: { type: money }
+roles:
+  maker:
+    prices: { see: all, show: [name] }
+    jobs: { see: all, show: [what, of, tip], do: [add, edit] }
+`,
+          },
+        ]);
+        yield* store.setRoles(orgId, { space: "shop", person: DEV, roles: ["maker"], by: OWNER });
+        const owner = { id: OWNER, owner: true, roles: [] };
+        const act = Effect.fnUntraced(function* (
+          who: Parameters<typeof store.act>[1],
+          at: number,
+          command: Parameters<typeof store.act>[2]["commands"][number],
+        ) {
+          yield* TestClock.setTime(at);
+          const done = yield* store.act(orgId, who, {
+            requestId: `${at}`,
+            via: "app",
+            commands: [command],
+          });
+          if (!("ok" in done)) throw new Error(JSON.stringify(done));
+          return done.wrote[0]!.id;
+        });
+        const hour = 3_600_000;
+        const price = yield* act(owner, MORNING_AT - 5 * hour, {
+          do: "add",
+          kind: "prices",
+          with: { name: "Rewind", price: 1_300_000 },
+        });
+        const dev = yield* store.who(orgId, { id: DEV, owner: false });
+        const job = (what: string, more = {}) =>
+          ({ do: "add", kind: "jobs", with: { what, of: price, ...more } }) as const;
+        const first = yield* act(dev, MORNING_AT - 4 * hour, job("Rewind the coil", { tip: 500 }));
+        const known = yield* act(dev, MORNING_AT - 3 * hour, job("Known already"));
+        yield* act(owner, MORNING_AT - 2 * hour, {
+          do: "edit",
+          id: known,
+          with: { fee: 1_200_000 },
+        });
+        yield* TestClock.setTime(MORNING_AT);
+
+        const line = "Rewind the coil (Shop): Fee ₹13,000. Dev added it and can't see the amount.";
+        const read = (chatId: KinChatId, now = MORNING_AT, said?: string) =>
+          Effect.map(briefLinesForChat({ orgId, chatId, now, said }), (lines) =>
+            lines.filter((one) => one.includes("see the amount")),
+          );
+        assert.deepStrictEqual(yield* read(OWNER_CHAT), [line]);
+        assert.deepStrictEqual(yield* read(GROUP_CHAT), []);
+        assert.deepStrictEqual(
+          yield* read(OWNER_CHAT, MORNING_AT, "Rewind the coil came to ₹13,000."),
+          [],
+        );
+        assert.include(yield* weeklyFigures({ orgId, chatId: OWNER_CHAT, now: MORNING_AT }), line);
+        const morning = (personId: KinPersonId, isOwner: boolean) =>
+          buildPersonMorning({ orgId, personId, owner: isOwner, at: MORNING_AT, zone: "UTC" });
+        assert.deepStrictEqual((yield* morning(OWNER, true)).amounts, [line]);
+        assert.deepStrictEqual((yield* morning(DEV, false)).amounts, []);
+
+        // The next brief starts where this one ended.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state)
+          VALUES ('brief', ${orgId}, ${CHIEF}, 'pulse', 'P2',
+            '{"checkIn":{"scheduleId":"checkin-morning"}}', ${MORNING_AT}, ${MORNING_AT}, 'done')`;
+        const next = MORNING_AT + 23 * hour;
+        assert.deepStrictEqual(yield* read(OWNER_CHAT, next), []);
+        yield* act(dev, next - hour, { do: "edit", id: first, with: { tip: 700 } });
+        assert.deepStrictEqual(yield* read(OWNER_CHAT, next), []);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "works end to end on the real starter Spaces without leaking hidden records or linked titles",
     () =>
       Effect.gen(function* () {
