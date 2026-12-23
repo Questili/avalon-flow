@@ -733,6 +733,65 @@ describe("SpaceSearch over a made-up Space", () => {
     }).pipe(Effect.provide(kept)),
   );
 
+  it.effect(
+    "a list finds a record by the person or the record it is called by, as far as they may see",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const { definition, sources: live } = yield* store.company(orgId);
+        const body = `
+space: rota
+name: Rota
+kinds:
+  workers:
+    title: person
+    fields: {person: {type: person, need: true}, rate: {type: number}}
+  shifts:
+    title: worker
+    fields: {worker: {type: link, to: workers, need: true}}
+  notes:
+    title: shift
+    fields: {shift: {type: link, to: shifts, need: true}, said: {type: text}}
+roles:
+  desk: {workers: {see: all, show: [person]}, shifts: {see: all}, notes: {see: all}}
+  door: {workers: {see: "person = me"}, shifts: {see: all}, notes: {see: all, show: [said]}}
+screens:
+  home: {all: {list: shifts, show: [worker]}}
+`;
+        const done = yield* store.publish(orgId, {
+          sources: [...live, { space: "rota", version: 1, body }],
+          over: definition,
+          checkId: "chk",
+          by: "rhea",
+        });
+        assert.isTrue(done.ok, JSON.stringify(done));
+        yield* store.setRoles(orgId, { space: "rota", person: "dev", roles: ["desk"], by: "rhea" });
+        yield* store.setRoles(orgId, {
+          space: "rota",
+          person: "zoya",
+          roles: ["door"],
+          by: "rhea",
+        });
+        yield* act("rhea", [
+          { do: "add", kind: "workers", as: "w", with: { person: "dev" } },
+          { do: "add", kind: "shifts", as: "s", with: { worker: "$w" } },
+          { do: "add", kind: "notes", with: { shift: "$s" } },
+        ]);
+        const counted = Effect.fnUntraced(function* (person: string, kind: string, search: string) {
+          const who = yield* store.who(orgId, { id: person, owner: person === "rhea" });
+          return (yield* store.list(orgId, who, { kind, search }))?.count;
+        });
+        for (const kind of ["workers", "shifts", "notes"]) {
+          assert.strictEqual(yield* counted("rhea", kind, "pat"), 1, kind);
+          assert.strictEqual(yield* counted("dev", kind, "dev patel"), 1, kind);
+          assert.strictEqual(yield* counted("rhea", kind, "dev khan"), 0, kind);
+          // Zoya may open neither Dev's record nor what a note is called by.
+          assert.strictEqual(yield* counted("zoya", kind, "pat"), 0, kind);
+        }
+      }).pipe(Effect.provide(Layer.fresh(kept))),
+  );
+
   it.effect("asks for every word of a long search", () =>
     Effect.gen(function* () {
       yield* deskSeed;

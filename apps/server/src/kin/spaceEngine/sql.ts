@@ -16,6 +16,8 @@ import {
   type T,
 } from "./lang.ts";
 import { phoneTyped, ringsIn } from "./search/phones.ts";
+import { matchedWordsForPerson, normalizeSearch } from "./search/rank.ts";
+import { titleFields } from "./service/shapes.ts";
 import * as Sight from "./sight.ts";
 import { stateBookOf } from "./textShapes.ts";
 import {
@@ -36,6 +38,8 @@ import type { ListAsk, Raw, Who } from "./types.ts";
  * text. Numbers are whole at a fixed count of decimal places, so every step stays exact.
  */
 export type Bound = string | number | bigint | null;
+/** Someone a record may be called by. */
+export type Called = { readonly id: string; readonly name: string };
 export type Names = {
   readonly table: (kind: string) => string;
   readonly column: (kind: string, field: string) => string;
@@ -1955,7 +1959,7 @@ export class Query {
   }
 
   /** Undefined when a name in the ask isn't this asker's to use. */
-  list(ask: ListAsk, after: After | undefined, size: number) {
+  list(ask: ListAsk, after: After | undefined, size: number, people?: ReadonlyArray<Called>) {
     const { kind } = ask;
     const def =
       ask.list === undefined
@@ -2025,7 +2029,7 @@ export class Query {
               `(SELECT rid FROM kin_engine_ids WHERE id = ${this.bind(ask.linked.to)} AND kind = ${this.bind(this.names.kind(from))})`,
             ),
           link && this.open(link, plain),
-          ...this.searched(kind, a, ask.search),
+          ...this.searched(kind, a, ask.search, people),
           ...pushedWhere.map((part) => this.expr(part, plain, whereHow)),
           ...(sifted?.first ?? []).map((part) => this.#holds(part, plain, whereHow, !ask.linked)),
           ...pushedFilters.map((f) => this.#filter(f.filter, f.col!, plain)),
@@ -2121,8 +2125,17 @@ export class Query {
       );
     return ways.length === 0 ? "0" : joined([`(${ways.join(" OR ")})`, open]);
   }
-  /** Every word must begin a word in some text field the asker may read on that record. */
-  searched(kind: string, a: string, search: string | undefined): ReadonlyArray<string> {
+  /**
+   * Every word must begin a word in some text field the asker may read on that record, or in the
+   * name of a person or a record it is called by.
+   */
+  searched(
+    kind: string,
+    a: string,
+    search: string | undefined,
+    people: ReadonlyArray<Called> = [],
+    above: ReadonlyArray<string> = [],
+  ): ReadonlyArray<string> {
     const words = (search ?? "").normalize("NFC").match(/[\p{L}\p{N}\p{M}\p{Co}]+/gu) ?? [];
     if (words.length === 0) return search?.trim() ? ["0"] : [];
     const fields = Object.values(this.c.kinds[kind]!.fields)
@@ -2138,7 +2151,8 @@ export class Query {
           },
         ];
       });
-    if (fields.length === 0) return ["0"];
+    const called = this.#calledBy(kind, a, people, [...above, kind]);
+    if (fields.length === 0 && called.length === 0) return ["0"];
     const digits = phoneTyped(search ?? "");
     const rings =
       digits === undefined
@@ -2146,7 +2160,7 @@ export class Query {
         : fields.flatMap(({ phone, gate }) =>
             phone === undefined ? [] : [`(${joined([ringsIn(phone, this.bind(digits)), gate])})`],
           );
-    const worded = words.map((word) => {
+    const written = (word: string) => {
       const w = this.alias();
       const open = fields.map(({ number, gate }) =>
         gate === undefined
@@ -2156,8 +2170,53 @@ export class Query {
       const correlated = fields.some((f) => f.gate !== undefined);
       const hits = `SELECT ${w}.rid FROM kin_engine_words f JOIN kin_engine_words_of ${w} ON ${w}.word_id = f.rowid WHERE kin_engine_words MATCH ${this.bind(`"${word}"*`)} AND ${w}.kind = ${this.bind(this.names.kind(kind))} AND (${open.join(" OR ")})`;
       return correlated ? `EXISTS (${hits} AND ${w}.rid = ${a}.rid)` : `${a}.rid IN (${hits})`;
+    };
+    const worded = words.map((word) => {
+      const ways = [
+        ...(fields.length === 0 ? [] : [written(word)]),
+        ...called.map((named) => named(word)),
+      ];
+      return ways.length === 1 ? ways[0]! : `(${ways.join(" OR ")})`;
     });
     return rings.length === 0 ? worded : [`((${joined(worded)}) OR ${rings.join(" OR ")})`];
+  }
+  /** For each person or record this kind is called by, how a word is looked for in that one's name. */
+  #calledBy(
+    kind: string,
+    a: string,
+    people: ReadonlyArray<Called>,
+    above: ReadonlyArray<string>,
+  ): ReadonlyArray<(word: string) => string> {
+    return titleFields(this.c.kinds[kind]!).flatMap((name) => {
+      const ty = this.c.kinds[kind]!.fields[name]?.ty;
+      const col = ty && this.column(kind, name);
+      if (!col) return [];
+      const at = this.#plain(kind, a);
+      const gate = this.open(col, at);
+      const held = `${a}.${this.names.column(kind, name)}`;
+      if (ty.t === "person")
+        return [
+          (word: string) => {
+            const ids = people.filter(
+              (one) =>
+                matchedWordsForPerson({ ...one, handle: "" }, [normalizeSearch(word)]).length > 0,
+            );
+            const list = this.bind(JSON.stringify(ids.map(({ id }) => id)));
+            return `(${joined([`COALESCE(${held} IN (SELECT value FROM json_each(${list})), 0)`, gate])})`;
+          },
+        ];
+      if (ty.t !== "link" || ty.to === ANY || above.includes(ty.to)) return [];
+      return [
+        (word: string) => {
+          const l = this.alias();
+          const those = joined([
+            this.live(ty.to, l, this.who.owner ? undefined : SHOWN, true),
+            ...this.searched(ty.to, l, word, people, above),
+          ]);
+          return `(${joined([`COALESCE(${held} IN (SELECT ${l}.rid FROM ${this.names.table(ty.to)} ${l} WHERE ${those}), 0)`, gate])})`;
+        },
+      ];
+    });
   }
 }
 
