@@ -394,6 +394,7 @@ it.effect("everyone on the team has a role, now and later, until it is taken bac
       person: null,
     });
     assert.include(asked.detail, "Zoya still has it by name.");
+    assert.match(asked.detail, /^Everyone but Zoya will no longer see orders/m);
     const after = yield* build.setRoles(rhea, one(all, false));
     assert.isTrue(yield* hears);
     assert.isUndefined(after.roles[0]!.everyone);
@@ -981,5 +982,61 @@ examples:
     assert.strictEqual(report.result, "passed", JSON.stringify(report.problems));
     const { card } = yield* build.askToPublish(rhea, "calls");
     assert.deepEqual(card.lines, ["Owners and Zoya (Sales) can open them."]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("giving or taking a role says what it changes for them, beside the roles they keep", () =>
+  Effect.gen(function* () {
+    const { store, build, publishBody } = yield* started;
+    yield* publishBody(
+      "freelancers",
+      `space: freelancers
+name: Freelancers
+kinds:
+  freelancers:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      trade: {type: text}
+      phone: {type: text}
+roles:
+  team:
+    freelancers: {see: all, show: [name, trade], do: []}
+  phones:
+    freelancers: {see: all, show: [name, phone], do: []}
+  names:
+    freelancers: {see: all, show: [name], do: []}
+examples:
+  - say: A freelancer is kept.
+    today: 2026-12-22
+    steps:
+      - {add: freelancers, as: one, with: {name: Lumen}}
+      - {expect: {one.name: Lumen}}
+`,
+    );
+    const hold = (person: string | null, roles: ReadonlyArray<string>) =>
+      store.setRoles(orgId, { space: "freelancers", person, roles, by: "rhea" });
+    const asks = (change: "give_role" | "take_role", role: string) =>
+      Effect.map(
+        build.propose(rhea, "freelancers", { do: change, role, person: "zoya" }),
+        (one) => one.detail,
+      );
+    // With nothing else there, the role's own words say it.
+    assert.include(yield* asks("give_role", "phones"), "Can't see trade.");
+    yield* hold(null, ["team"]);
+    assert.strictEqual(yield* asks("give_role", "phones"), "Zoya will see phone on freelancers.");
+    assert.strictEqual(
+      yield* asks("give_role", "names"),
+      "It adds nothing to what they can see and do already.",
+    );
+    yield* hold("zoya", ["phones", "names"]);
+    assert.strictEqual(
+      yield* asks("take_role", "phones"),
+      "Zoya will no longer see phone on freelancers.\nWhat they added stays.",
+    );
+    assert.strictEqual(
+      yield* asks("take_role", "names"),
+      "Nothing changes in what they see and do: another role gives them the same.\nWhat they added stays.",
+    );
   }).pipe(Effect.provide(layer)),
 );

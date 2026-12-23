@@ -18,12 +18,13 @@ import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
 import { iconPart } from "../service/icons.ts";
 import { cantAdd, leastFirst, needsOf } from "../roleNeeds.ts";
-import { heldIn, offeredIn } from "../roles.ts";
+import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import type { Company, HeldRole, RolesGiven, Source, SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
 import type { DraftStore } from "./drafts.ts";
 import { roleSays, roleText } from "./roleWords.ts";
+import { namedHolders, openedBy, peopleSay } from "./peopleWords.ts";
 import { heldNames, partsStay, placed } from "./place.ts";
 import { defsOf, withoutSpace } from "./whole.ts";
 import { capital, either, listed, manyOf, roleWord } from "./words.ts";
@@ -666,6 +667,75 @@ export const makeSpaceGovern = (deps: Governing) => {
     };
   });
 
+  /** What giving or taking these roles changes for each person, given all else they and everyone have. */
+  const changesFor = Effect.fn("SpaceGovern.changesFor")(function* (
+    orgId: string,
+    company: Company,
+    roles: ReadonlyArray<{ readonly space: string; readonly role: string }>,
+    them: CompanyPerson | null,
+    has: boolean,
+  ) {
+    const { c } = company;
+    const held = namedHolders(yield* store.held(orgId), yield* deps.people(orgId));
+    const person = them?.id ?? null;
+    const isAsked = (one: { readonly space: string; readonly role: string }) =>
+      roles.some(({ space, role }) => one.space === space && one.role === role);
+    const side = { c, def: c.def, spaces: new Set<string>() };
+    const { gains, losses, isMore } = peopleSay({
+      before: side,
+      after: side,
+      held,
+      now: has
+        ? [...held, ...roles.map((one) => ({ ...one, person, name: them?.name ?? "everyone" }))]
+        : held.filter((one) => one.person !== person || !isAsked(one)),
+    });
+    const kinds = openedBy(
+      c,
+      roles.map(({ space, role }) => heldIn(space, role)),
+    );
+    const asks = (some: ReadonlyArray<{ readonly space: string; readonly role: string }>) =>
+      new Set(
+        some.flatMap(({ space, role }) => {
+          const all = withAlso(c, [heldIn(space, role)]).map((one) => one.slice(space.length + 1));
+          return Object.values(c.kinds)
+            .filter(
+              (kind) =>
+                kind.space === space &&
+                kind.waits.some((one) => one.who === undefined && all.includes(one.on)),
+            )
+            .map((kind) => manyOf(c.def, kind.name));
+        }),
+      );
+    const rest = asks(
+      held.filter(
+        (one) =>
+          (one.person === null || one.person === person) &&
+          (has || one.person !== person || !isAsked(one)),
+      ),
+    );
+    const asked = [...asks(roles)].filter((many) => !rest.has(many));
+    const besides = held
+      .filter((one) => person === null || one.person === null || one.person === person)
+      .map(({ space, role }) => heldIn(space, role));
+    const who = them?.name ?? "Everyone";
+    const stay = person === null && held.some((one) => one.person !== null && isAsked(one));
+    return {
+      says: [
+        ...(has ? (isMore ? gains.map((one) => one.full) : []) : losses.map((one) => one.say)),
+        ...(asked.length
+          ? [
+              has
+                ? `${who} will be asked about ${listed(asked)} until someone answers.`
+                : stay
+                  ? `Only those who still have it will be asked about ${listed(asked)}.`
+                  : `${who} will no longer be asked about ${listed(asked)}.`,
+            ]
+          : []),
+      ],
+      isBeside: openedBy(c, besides).some((kind) => kinds.includes(kind)),
+    };
+  });
+
   /** What a card asks before any of these, in the host's own words. Refused here if it can't be done. */
   const propose = Effect.fn("SpaceGovern.propose")(function* (
     asker: Asker,
@@ -752,6 +822,17 @@ export const makeSpaceGovern = (deps: Governing) => {
               ),
           ).values(),
         ];
+        const given = [...seen.in, ...others.map((one) => one.part)];
+        const { isBeside, says: moved } = yield* changesFor(
+          orgId,
+          company,
+          [
+            { space, role },
+            ...others.map((one) => ({ space: one.part.space, role: one.found.role })),
+          ],
+          them,
+          true,
+        );
         return {
           version,
           question:
@@ -796,9 +877,12 @@ export const makeSpaceGovern = (deps: Governing) => {
                   ),
               ].join(" "),
             ),
-            ...[...seen.in, ...others.map((one) => one.part)].flatMap((part) =>
-              roleText(part.says),
-            ),
+            // Beside what they have already, a role's own words would deny what another gives them.
+            ...(isBeside
+              ? moved.length
+                ? moved
+                : ["It adds nothing to what they can see and do already."]
+              : given.flatMap((part) => roleText(part.says))),
             ...first.flatMap((one) => [
               `${one.name} in ${one.in.name} gives this:`,
               ...roleText(one.says),
@@ -813,6 +897,7 @@ export const makeSpaceGovern = (deps: Governing) => {
             ? `${who} has ${seen.name} because everyone does. Take it from everyone, then give it to some.`
             : `${capital(who)} ${them === null ? "wasn't given" : "doesn't have"} ${seen.name} in ${def.name}.`,
         );
+      const { says: lost } = yield* changesFor(orgId, company, [{ space, role }], them, false);
       const keep = [
         ...(them === null && seen.people.length > 0
           ? [
@@ -821,7 +906,12 @@ export const makeSpaceGovern = (deps: Governing) => {
           : []),
         ...(them !== null && seen.everyone !== undefined
           ? ["They still have it, because everyone does."]
-          : ["They stop seeing what it showed them at once. What they added stays."]),
+          : [
+              ...(lost.length
+                ? lost
+                : ["Nothing changes in what they see and do: another role gives them the same."]),
+              "What they added stays.",
+            ]),
       ];
       return {
         version,
