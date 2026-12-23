@@ -13,6 +13,8 @@ export interface ActiveReadSession {
   readonly cache: Map<string, unknown>;
   readonly passes: Map<string, PreparedPass>;
   readonly tables: Array<string>;
+  /** What each list and figure of this read asks of a kind, once whoever draws it has said. */
+  readonly uses: Map<string, Array<Node | undefined>>;
 }
 
 export const CurrentReadSession = Context.Reference<ActiveReadSession | undefined>(
@@ -34,6 +36,7 @@ export const withReadSession = <A, E, R>(
       cache: new Map(),
       passes: new Map(),
       tables: [],
+      uses: new Map(),
     };
     const cleanup = Effect.forEach(
       session.tables,

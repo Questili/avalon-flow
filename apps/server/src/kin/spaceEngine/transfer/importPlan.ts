@@ -399,7 +399,13 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     return finder;
   });
   let turns = 0;
-  const turn = Effect.suspend(() => ((turns += 1) % TURN === 0 ? Effect.yieldNow : Effect.void));
+  let spent = effort.left;
+  const turn = Effect.suspend(() => {
+    // Looking one name up among a hundred thousand is as much as many rows.
+    const looked = spent !== effort.left;
+    spent = effort.left;
+    return (turns += 1) % TURN === 0 || looked ? Effect.yieldNow : Effect.void;
+  });
 
   // Links come first: an amount can take its currency from the record its row links to.
   let moreLinks = 0;
@@ -932,12 +938,14 @@ export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
   if (!check.ready)
     return yield* invalid("Some rows still need a fix or a choice before importing.");
 
+  const ahead = yield* asker.store.ahead(asker.org, asker.who, commands);
   const done = yield* sql.withTransaction(
     Effect.gen(function* () {
       const outcome = yield* asker.store.act(asker.org, asker.who, {
         requestId: `transfer:${batch}`,
         via: `import:${batch}`,
         commands,
+        ahead,
       });
       if ("ask" in outcome)
         return yield* invalid("A record like one of these was just added. Check again first.");

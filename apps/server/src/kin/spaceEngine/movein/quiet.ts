@@ -30,10 +30,10 @@ export const startQuietly = Effect.fn("SpaceMovein.startQuietly")(function* (inp
   const told = { orgId, eventId: BY_THE_MOVE, at };
   const locale = yield* textLocale(orgId);
   let late = 0;
-  for (const [id, kinds] of yield* readWaitHolders(orgId, input.moment)) {
+  for (const [id, waiting] of yield* readWaitHolders(orgId, input.moment)) {
     const person = people.get(id);
     if (person === undefined) continue;
-    const facts = (yield* dueFor({ ...look, person, kinds, locale })).flatMap(({ item, fact }) =>
+    const facts = (yield* dueFor({ ...look, person, waiting, locale })).flatMap(({ item, fact }) =>
       item.state === "late" ? [{ ...fact, handled: null }] : [],
     );
     yield* markTold({ ...told, personId: id, zone: person.zone, facts });

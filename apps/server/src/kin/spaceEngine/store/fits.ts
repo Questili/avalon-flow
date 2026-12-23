@@ -1,5 +1,5 @@
 import { fieldWord, listed, manyOf, oneOf } from "../build/words.ts";
-import { checksOf, cx, type Rec, type State } from "../engine.ts";
+import { checksOf, cx, type Check, type Rec, type State } from "../engine.ts";
 import { largest, placesOf, show, walk, type C, type Node } from "../lang.ts";
 
 const NAMED = 5;
@@ -148,6 +148,93 @@ export function outgrown(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyA
   );
 }
 
+/**
+ * Kinds with something a record can hold and the new definition can't: only their records have to be
+ * read to find one. A step, choice or field that is added, and any change of words, loses nothing.
+ */
+export const kindsAtRisk = (was: C, now: C): ReadonlySet<string> => {
+  const out = new Set<string>();
+  for (const name of new Set([...Object.keys(was.kinds), ...Object.keys(now.kinds)])) {
+    const [before, after] = [was.kinds[name], now.kinds[name]];
+    const loses =
+      before === undefined ||
+      after === undefined ||
+      !!before.d.posted !== !!after.d.posted ||
+      before.stages.some((stage) => !after.stages.includes(stage)) ||
+      Object.values(before.fields).some(({ name: field, ty }) => {
+        const next = after.fields[field]?.ty;
+        if (next === undefined) return false;
+        if (ty.t === "choice" && next.t === "choice") {
+          const { of } = next;
+          return ty.of.some((one) => !of.includes(one));
+        }
+        return JSON.stringify(ty) !== JSON.stringify(next);
+      });
+    if (loses) out.add(name);
+  }
+  return out;
+};
+
+/** A rule with every value it goes by written out. */
+const rulesOf = (c: C) => {
+  const out = new Map<string, { readonly text: string; readonly check: Check }>();
+  for (const check of checksOf(c).all) {
+    const k = c.kinds[check.kind]!;
+    const own = check.compares
+      ? [k.unique, k.apart].flatMap((one) =>
+          one ? [one.where, ...("from" in one ? [one.from, one.to] : [])] : [],
+        )
+      : k.rules.flatMap((rule) => (rule.name === check.name ? [rule.node] : []));
+    const parts: Array<unknown> = check.compares
+      ? [
+          k.unique?.fields,
+          k.apart?.by,
+          Object.values(k.fields).map((one) => [one.name, one.ty, one.until]),
+        ]
+      : [];
+    const seen = new Set<string>();
+    const follow = (node: Node | undefined) => {
+      if (node === undefined) return;
+      parts.push(node);
+      walk(node, (one) => {
+        const at = "kind" in one ? one.kind : "to" in one ? one.to : undefined;
+        if (typeof at === "string") parts.push(c.kinds[at]?.cur);
+        if (one.op !== "value" || seen.has(`${one.kind}.${one.name}`)) return;
+        seen.add(`${one.kind}.${one.name}`);
+        follow(c.kinds[one.kind]!.values[one.name]!.node);
+      });
+    };
+    for (const node of own) follow(node);
+    out.set(`${check.kind}.${check.name}`, { text: JSON.stringify(parts), check });
+  }
+  return out;
+};
+/**
+ * Rules that ask something new, and every kind they or what they replace read. A rule that asks what
+ * it always did is kept by every record that kept it, so nothing is read for it.
+ */
+export const rulesToAsk = (was: C, now: C) => {
+  const before = rulesOf(was);
+  const rules = new Set<string>();
+  const kinds = new Set<string>();
+  const reads = (check: Check) => {
+    kinds.add(check.kind);
+    for (const { kind, steps } of check.reads) {
+      if (kind) kinds.add(kind);
+      for (const step of steps)
+        kinds.add("up" in step ? step.to : "down" in step ? step.down : step.all);
+    }
+  };
+  for (const [name, { text, check }] of rulesOf(now)) {
+    const had = before.get(name);
+    if (had?.text === text) continue;
+    rules.add(name);
+    reads(check);
+    if (had) reads(had.check);
+  }
+  return { rules, kinds };
+};
+
 /** What decides which records of a kind clash, with every value it goes by written out. */
 const clashes = (c: C, kind: string) => {
   const { unique, apart } = c.kinds[kind]!;
@@ -167,13 +254,14 @@ const clashes = (c: C, kind: string) => {
   return JSON.stringify(parts);
 };
 /** Every record that breaks a rule of this definition, by rule. */
-function broken(c: C, state: State, skip: (kind: string) => boolean) {
+function broken(c: C, state: State, skip: (kind: string) => boolean, rules: ReadonlySet<string>) {
   const x = cx(c, state);
   const out = new Map<
     string,
     { readonly say: string; readonly kind: string; readonly at: string; readonly recs: Rec[] }
   >();
   for (const check of checksOf(c).all) {
+    if (!rules.has(`${check.kind}.${check.name}`)) continue;
     // Comparing every record with every other is only worth it when what is compared has changed.
     if (check.compares && skip(check.kind)) continue;
     const recs = (state.by[check.kind] ?? []).filter((rec) => !rec.undone && check.bad(x, rec));
@@ -188,12 +276,14 @@ function broken(c: C, state: State, skip: (kind: string) => boolean) {
 export function brokenRules(
   was: { readonly c: C; readonly state: State },
   now: { readonly c: C; readonly state: State },
+  /** Those `rulesToAsk` names. */
+  rules: ReadonlySet<string>,
 ): ReadonlyArray<Unfit> {
   const same = (kind: string) =>
     was.c.kinds[kind] !== undefined && clashes(was.c, kind) === clashes(now.c, kind);
-  const found = [...broken(now.c, now.state, same).values()];
+  const found = [...broken(now.c, now.state, same, rules).values()];
   if (found.length === 0) return [];
-  const before = broken(was.c, was.state, same);
+  const before = broken(was.c, was.state, same, rules);
   return found.flatMap(({ at, kind, say, recs }) => {
     const already = new Set(before.get(at)?.recs.map((rec) => rec.id));
     const fresh = recs.filter((rec) => !already.has(rec.id));
