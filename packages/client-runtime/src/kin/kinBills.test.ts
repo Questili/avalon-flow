@@ -453,7 +453,6 @@ describe("a batch", () => {
       },
       changes: () => changes,
       onChange: () => {},
-      schedule: () => () => {},
     });
     const answer = async () => {
       waiting.shift()?.();

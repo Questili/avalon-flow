@@ -580,8 +580,6 @@ export const kinBillsCanKeepAll = (
   (rows === undefined ||
     rows.some((row) => row.state === "read" && row.mail?.unconfirmed !== true));
 
-const ALL_BATCHES = { text: "" };
-
 /**
  * Every batch, newest first, on Work's pager: Earlier reads the host's next page. The host sends
  * no total or change number for batches, so `changes` stands in for the number and the rows held
@@ -593,16 +591,12 @@ export function createKinBillBatchesList(options: {
   ) => Promise<AtomCommandResult<KinBillsListResult, unknown>>;
   /** Rises whenever the batches may have changed. */
   readonly changes: () => number;
-  readonly onChange: (state: KinPagedListState<typeof ALL_BATCHES, KinBillBatchSummary>) => void;
-  readonly schedule: (run: () => void, ms: number) => () => void;
+  readonly onChange: (state: KinPagedListState<KinBillBatchSummary>) => void;
 }) {
-  return createKinPagedList<typeof ALL_BATCHES, KinBillBatchSummary>({
-    initial: ALL_BATCHES,
-    sameFilter: () => true,
+  return createKinPagedList<KinBillBatchSummary>({
     idOf: (batch) => batch.batchId,
     onChange: options.onChange,
-    schedule: options.schedule,
-    read: async (_filter, page) => {
+    read: async (page) => {
       const seq = options.changes();
       return mapPage(
         await options.read(page.cursor === undefined ? undefined : Number(page.cursor)),

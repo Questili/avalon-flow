@@ -28,7 +28,7 @@ import { kinWorkReadState } from "../kinWorkForms.ts";
 import type { KinSynced } from "../kinStreams.ts";
 import { useRereadOnChange, type KinHookApp } from "./kinHookApp.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
-import { kinSchedule, type KinPeopleHooks } from "./kinPeopleHooks.ts";
+import { type KinPeopleHooks } from "./kinPeopleHooks.ts";
 
 /** The app's own hooks bills' hooks read through. */
 export interface KinBillsUses {
@@ -39,7 +39,6 @@ const none: Atom.Atom<AsyncResult.AsyncResult<KinBillsListResult, unknown>> = At
   AsyncResult.initial(),
 );
 const NO_ROWS: ReadonlyArray<KinBillRow> = [];
-const ALL_BATCHES = { text: "" };
 type ChatResult = AsyncResult.AsyncResult<KinSynced<KinChatState>, unknown> | null;
 const noChat: Atom.Atom<ChatResult> = Atom.make<ChatResult>(null);
 
@@ -71,8 +70,7 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
     const allowed = useAtomValue(kinClient.billsRead.permissionAtom(environmentId));
     const changes = kinClient.billsChanges(target);
     const seq = useAtomValue(changes);
-    const paged = uses.useKinPagedList<{ readonly text: string }, KinBillBatchSummary>(
-      ALL_BATCHES,
+    const paged = uses.useKinPagedList<KinBillBatchSummary>(
       (onChange) =>
         createKinBillBatchesList({
           read: (cursor) =>
@@ -82,10 +80,8 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
             }),
           changes: () => registry.get(changes),
           onChange,
-          schedule: kinSchedule,
         }),
       allowed ? seq : null,
-      undefined,
       allowed,
     );
     return { allowed, ...paged };

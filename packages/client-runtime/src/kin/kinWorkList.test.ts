@@ -15,7 +15,6 @@ import {
 
 const isChatError = Schema.is(KinChatError);
 type Held = { readonly key: string };
-type Narrow = { readonly view: "all" | "late"; readonly text: string };
 const page = (from: number, count: number, total: number, seq: number): KinPage<Held> => ({
   rows: Array.from({ length: count }, (_, index) => ({ key: `W-${from + index}` })),
   total,
@@ -23,17 +22,14 @@ const page = (from: number, count: number, total: number, seq: number): KinPage<
   seq,
 });
 
-/** A host whose answers the test releases one at a time, and a clock it winds by hand. */
+/** A host whose answers the test releases one at a time. */
 function harness() {
-  const asked: Array<Narrow & { readonly limit: number; readonly cursor?: string }> = [];
+  const asked: Array<{ readonly limit: number; readonly cursor?: string }> = [];
   const waiting: Array<(result: KinPage<Held> | KinChatError | null) => void> = [];
-  const timers: Array<() => void> = [];
-  const list = createKinPagedList<Narrow, Held>({
-    initial: { view: "all", text: "" },
-    sameFilter: (a, b) => a.view === b.view && a.text === b.text,
+  const list = createKinPagedList<Held>({
     idOf: (row) => row.key,
-    read: (filter, input) => {
-      asked.push({ ...filter, ...input });
+    read: (input) => {
+      asked.push(input);
       return new Promise((resolve) =>
         waiting.push((result) =>
           resolve(
@@ -50,10 +46,6 @@ function harness() {
     },
     onChange: () => {},
     now: () => Date.parse("2026-11-11T08:00:00.000Z"),
-    schedule: (run) => {
-      timers.push(run);
-      return () => timers.splice(timers.indexOf(run), 1);
-    },
   });
   const answer = async (result: KinPage<Held> | KinChatError | null) => {
     waiting.shift()?.(result);
@@ -65,7 +57,6 @@ function harness() {
     list,
     asked,
     answer,
-    timers,
     state: () => list.getState(),
     pending: () => waiting.length,
   };
@@ -130,56 +121,6 @@ describe("createKinPagedList", () => {
     await h.answer(page(51, KIN_WORK_PAGE, 121, 8));
     expect(h.state().records).toHaveLength(100);
     expect(h.state()).toMatchObject({ seq: 8, total: 121, more: true, refreshing: false });
-  });
-
-  it("drops an answer for a filter the owner has left", async () => {
-    const h = harness();
-    h.list.start();
-    h.list.setFilter({ view: "late", text: "" });
-    expect(h.asked.at(-1)).toMatchObject({ view: "late" });
-    await h.answer(page(1, 5, 5, 7));
-    expect(h.state().loading).toBe(true);
-    await h.answer(page(9, 1, 1, 7));
-    expect(h.state().records.map((held) => held.key)).toEqual(["W-9"]);
-  });
-
-  it("keeps the rows up while another filter is read, then shows its own", async () => {
-    const h = harness();
-    h.list.start();
-    await h.answer(page(1, 3, 3, 7));
-    h.list.setFilter({ view: "late", text: "" });
-    // Switching Mine to Team draws what was there until the new rows come, never a blank list.
-    expect(h.state().records).toHaveLength(3);
-    expect(h.state()).toMatchObject({ refreshing: true, seq: 7 });
-    await h.answer(page(9, 1, 1, 7));
-    expect(h.state().records.map((held) => held.key)).toEqual(["W-9"]);
-    expect(h.state()).toMatchObject({ refreshing: false, loading: false });
-  });
-
-  it("drops the rows of a filter it has left when the new one's read fails", async () => {
-    const h = harness();
-    h.list.start();
-    await h.answer(page(1, 3, 3, 7));
-    h.list.setFilter({ view: "late", text: "" });
-    await h.answer(null);
-    expect(h.state().records).toHaveLength(0);
-    expect(h.state().seq).toBe(null);
-  });
-
-  it("waits for a pause in typing, keeping the rows up meanwhile", async () => {
-    const h = harness();
-    h.list.start();
-    await h.answer(page(1, 3, 3, 7));
-    h.list.setFilter({ view: "all", text: "q" });
-    h.list.setFilter({ view: "all", text: "quote" });
-    expect(h.asked).toHaveLength(1);
-    expect(h.timers).toHaveLength(1);
-    expect(h.state().records).toHaveLength(3);
-
-    h.timers.shift()?.();
-    expect(h.asked.at(-1)).toMatchObject({ text: "quote" });
-    await h.answer(page(2, 1, 1, 7));
-    expect(h.state().records.map((held) => held.key)).toEqual(["W-2"]);
   });
 
   it("keeps the rows up when reading again fails, and tries on the next change", async () => {
@@ -248,48 +189,38 @@ describe("createKinPagedList", () => {
 
 describe("createKinPagedList recovering from a list that moved", () => {
   type Row = { key: string; rev: number };
-  type Fact = KinPage<Row> & { fact: string };
-  const top = (seq: number, total = 101): Fact => ({
+  const top = (seq: number, total = 101): KinPage<Row> => ({
     rows: Array.from({ length: 50 }, (_, i) => ({ key: `INV-${i + 1}`, rev: seq })),
     nextCursor: total > 50 ? "o:50" : null,
     seq,
     total,
-    fact: seq === 10 ? "paidOn:2026-11-02" : "credited",
   });
-  const next = (from: number, length: number, seq: number, total: number): Fact => ({
+  const next = (from: number, length: number, seq: number, total: number): KinPage<Row> => ({
     rows: Array.from({ length }, (_, i) => ({ key: `INV-${from + i}`, rev: seq })),
     nextCursor: from + length - 1 < total ? `o:${from + length - 1}` : null,
     seq,
     total,
-    fact: "continuation",
   });
 
   /** 100 rows held; Show more meets a repeat, and every read from the top after it moves again or fails. */
   async function moving(mode: "keeps-moving" | "unavailable") {
     const cursors: Array<string | undefined> = [];
-    const took: Array<string> = [];
     const ready = Promise.withResolvers<void>();
     const settled = Promise.withResolvers<void>();
     let rounds = 0;
     let rejected = false;
-    const list = createKinPagedList<{ text: string }, Row, Fact>({
-      initial: { text: "" },
-      sameFilter: (a, b) => a.text === b.text,
+    const list = createKinPagedList<Row>({
       idOf: (row) => row.key,
-      schedule: () => () => {},
-      took: (_filter, _cursor, value) => {
-        if (value !== null) took.push(value.fact);
-      },
       onChange: (state) => {
         if (state.seq === 10 && !state.loading) ready.resolve();
         if (rejected && (!state.refreshing || state.stale)) settled.resolve();
       },
-      read: async (_filter, { cursor }) => {
+      read: async ({ cursor }) => {
         cursors.push(cursor);
         if (cursors.length === 1) return AsyncResult.success(top(10));
         if (!rejected && cursor === "o:100") {
           rejected = true;
-          return AsyncResult.success({ ...next(100, 1, 11, 101), fact: "rejected-credit" });
+          return AsyncResult.success(next(100, 1, 11, 101));
         }
         if (!rejected) return AsyncResult.success(next(51, 50, 10, 101));
         if (mode === "unavailable")
@@ -305,26 +236,25 @@ describe("createKinPagedList recovering from a list that moved", () => {
     await list.loadMore();
     await list.loadMore();
     await settled.promise;
-    return { list, took, cursors: cursors.map((one) => one ?? "top") };
+    return { list, cursors: cursors.map((one) => one ?? "top") };
   }
 
   it("restarts from the top at most twice for one Show more, then keeps what was shown, stale", async () => {
-    const { list, took, cursors } = await moving("keeps-moving");
+    const { list, cursors } = await moving("keeps-moving");
     expect(cursors).toEqual(["top", "o:50", "o:100", "top", "o:50", "top", "o:50"]);
     const state = list.getState();
-    expect([state.records.length, state.records.at(-1), state.total, state.seq, took]).toEqual([
+    expect([state.records.length, state.records.at(-1), state.total, state.seq]).toEqual([
       100,
       { key: "INV-100", rev: 10 },
       101,
       10,
-      ["paidOn:2026-11-02", "continuation"],
     ]);
     expect(state).toMatchObject({ stale: true, refreshing: false, loadingMore: false, more: true });
     list.dispose();
   });
 
   it("leaves Show more usable when the read again after a repeat fails", async () => {
-    const { list, took } = await moving("unavailable");
+    const { list } = await moving("unavailable");
     expect(list.getState()).toMatchObject({
       seq: 10,
       stale: true,
@@ -332,10 +262,7 @@ describe("createKinPagedList recovering from a list that moved", () => {
       loadingMore: false,
       more: true,
     });
-    expect([list.getState().records.length, took]).toEqual([
-      100,
-      ["paidOn:2026-11-02", "continuation"],
-    ]);
+    expect(list.getState().records).toHaveLength(100);
     list.dispose();
   });
 });
@@ -426,123 +353,5 @@ describe("kinPeoplePicker", () => {
     // Part of a name still finds them.
     expect(names(picker("zo").everyone)).toEqual(["Zoya Sheikh"]);
     expect(names(picker("fin").agents)).toEqual(["Finance"]);
-  });
-});
-
-describe("createKinPagedList across stream epoch resets", () => {
-  type Item = { readonly id: string; readonly label: string };
-  function genericHarness() {
-    const waiting: Array<(result: KinPage<Item>) => void> = [];
-    const list = createKinPagedList<{ readonly text: string }, Item>({
-      initial: { text: "" },
-      sameFilter: (a, b) => a.text === b.text,
-      idOf: (row) => row.id,
-      onChange: () => {},
-      schedule: (run) => {
-        run();
-        return () => {};
-      },
-      read: () =>
-        new Promise((resolve) => {
-          waiting.push((value) => resolve(AsyncResult.success(value)));
-        }),
-    });
-    const answerAt = async (index: number, value: KinPage<Item>) => {
-      waiting[index]?.(value);
-      await Promise.resolve();
-      await Promise.resolve();
-    };
-    const rowsOf = (label: string, seq: number): KinPage<Item> => ({
-      rows: [{ id: "c-1", label }],
-      total: 1,
-      nextCursor: null,
-      seq,
-    });
-    return { list, waiting, answerAt, rowsOf };
-  }
-
-  it("re-reads at 100 -> reset to 3 -> change at 4 and shows the change", async () => {
-    const h = genericHarness();
-    h.list.start();
-    await h.answerAt(0, h.rowsOf("Initial at 100", 100));
-    h.list.changed({ seq: 100, epoch: 1 });
-    expect(h.waiting).toHaveLength(1);
-
-    // Role switch resets the stream to personal sequence 3 in epoch 2.
-    h.list.changed({ seq: 3, epoch: 2 });
-    expect(h.waiting).toHaveLength(2);
-    await h.answerAt(1, h.rowsOf("Reset at 3", 3));
-    expect(h.list.getState()).toMatchObject({ seq: 3, refreshing: false });
-    expect(h.list.getState().records[0]?.label).toBe("Reset at 3");
-
-    // Change at personal sequence 4 must trigger one more read and show the updated row.
-    h.list.changed({ seq: 4, epoch: 2 });
-    expect(h.waiting).toHaveLength(3);
-    await h.answerAt(2, h.rowsOf("Changed at 4", 4));
-    expect(h.list.getState()).toMatchObject({ seq: 4, refreshing: false });
-    expect(h.list.getState().records[0]?.label).toBe("Changed at 4");
-  });
-
-  it("re-reads once when a reset lands on the identical sequence number", async () => {
-    const h = genericHarness();
-    h.list.start();
-    await h.answerAt(0, h.rowsOf("Epoch 1 at 100", 100));
-    h.list.changed({ seq: 100, epoch: 1 });
-    expect(h.waiting).toHaveLength(1);
-
-    // Same sequence number (100), new epoch (2): still triggers exactly one re-read.
-    h.list.changed({ seq: 100, epoch: 2 });
-    expect(h.waiting).toHaveLength(2);
-    await h.answerAt(1, h.rowsOf("Epoch 2 at 100", 100));
-    expect(h.list.getState().records[0]?.label).toBe("Epoch 2 at 100");
-
-    // Repeating the same (seq, epoch) does not re-read again.
-    h.list.changed({ seq: 100, epoch: 2 });
-    expect(h.waiting).toHaveLength(2);
-  });
-
-  it("handles two back-to-back resets with one read each and discards stale in-flight results", async () => {
-    const h = genericHarness();
-    h.list.start();
-    await h.answerAt(0, h.rowsOf("Epoch 1", 100));
-    h.list.changed({ seq: 100, epoch: 1 });
-
-    // Reset 1 starts read #1 (index 1); before it settles, reset 2 starts read #2 (index 2).
-    h.list.changed({ seq: 3, epoch: 2 });
-    expect(h.waiting).toHaveLength(2);
-    h.list.changed({ seq: 1, epoch: 3 });
-    expect(h.waiting).toHaveLength(3);
-
-    // Epoch-2 read resolves late and must be discarded.
-    await h.answerAt(1, h.rowsOf("Stale Epoch 2", 3));
-    expect(h.list.getState().records[0]?.label).toBe("Epoch 1");
-    expect(h.waiting).toHaveLength(3);
-
-    // Epoch-3 read resolves and commits.
-    await h.answerAt(2, h.rowsOf("Fresh Epoch 3", 1));
-    expect(h.list.getState()).toMatchObject({ seq: 1, refreshing: false });
-    expect(h.list.getState().records[0]?.label).toBe("Fresh Epoch 3");
-  });
-
-  it("queues a lower-numbered same-epoch change that arrives while the reset read is in flight (real mount order)", async () => {
-    const h = genericHarness();
-    // Real hook mount order: start() runs before changed(mark) and before read #0 resolves.
-    h.list.start();
-    h.list.changed({ seq: 100, epoch: 1 });
-    await h.answerAt(0, h.rowsOf("Epoch 1", 100));
-    expect(h.waiting).toHaveLength(1);
-
-    // Reset starts read #1 (state.seq is still 100 from epoch 1 while it runs).
-    h.list.changed({ seq: 3, epoch: 2 });
-    expect(h.waiting).toHaveLength(2);
-    // Change 4 in epoch 2 arrives before read #1 settles.
-    h.list.changed({ seq: 4, epoch: 2 });
-    expect(h.waiting).toHaveLength(2);
-
-    // Read #1 resolves at seq 3 -> triggers the queued read #2 for seq 4.
-    await h.answerAt(1, h.rowsOf("Reset at 3", 3));
-    expect(h.waiting).toHaveLength(3);
-    await h.answerAt(2, h.rowsOf("Updated at 4", 4));
-    expect(h.list.getState().records[0]?.label).toBe("Updated at 4");
   });
 });
