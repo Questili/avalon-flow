@@ -148,9 +148,7 @@ export const personTrust = (
       : ("member" as const);
 
 export const SearchInput = Schema.Struct({
-  text: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description: "Words to find in an item's title or body, any case.",
-  }),
+  text: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
   kind: Schema.optional(MemoryItemFrontMatter.fields.kind),
   status: Schema.optional(MemoryItemFrontMatter.fields.status),
   dueBefore: Schema.optional(date),
@@ -187,7 +185,7 @@ const WriteItem = Schema.Struct({
   links: Schema.optional(writableFields.links),
   sender_mail_voice: writableFields.sender_mail_voice.annotate({
     description:
-      "true only when the person telling you describes their own mail style (greeting, sign-off, tone); drafts in their name follow it. Not for anyone else's, such as a client's.",
+      "true only when they describe their own mail style (greeting, sign-off, tone); drafts in their name follow it.",
   }),
   id: Schema.optional(itemId),
   chat: Schema.optional(KinChatId),
@@ -216,18 +214,17 @@ export const WriteInput = Schema.Struct({
   supersedes: Schema.optional(KinMemoryItemId),
 });
 const ALONE =
-  'In a chat with other people it fires there; true sends it to the asker\'s own chat with you ("remind me").';
+  'true: fires in the asker\'s own chat with you ("remind me"), not in this shared one.';
 export const DeferInput = Schema.Struct({
   itemId: Schema.optional(itemId),
   what: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
   due: deferDue,
   onDue: Schema.Literals(["remind", "start", "ask", "chase"]).annotate({
     description:
-      "What happens when it comes due. remind: posts a person's reminder without an agent run. start: Avalon Flow asks on a card whether to start it, move it or cancel it; nothing starts on its own. Work meant to begin then is start, never remind.",
+      "remind: posts a person's reminder without an agent run. start: asks on a card whether to start it, move it or cancel it; nothing starts on its own. Work meant to begin then is start, never remind.",
   }),
   ask: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description:
-      "With onDue ask or chase: the person you will ask or chase when it comes due, by name; omit it when that is whoever asked you.",
+    description: "With ask or chase: who, by name; omit for whoever asked you.",
   }),
   chatId: KinChatId,
   alone: Schema.optional(Schema.Boolean).annotate({ description: ALONE }),
@@ -246,11 +243,11 @@ export const ScheduleInput = Schema.Struct({
   replaces: Schema.optional(KinMemoryItemId),
   around: Schema.optional(Schema.Boolean).annotate({
     description:
-      'Loose: fires once somewhere from 5 minutes before to 20 after at, a different minute each day. For "around", "-ish" or a check-in; a plain time stays exact. A replacement keeps what it replaces unless set.',
+      'Fires within 5 minutes before to 20 after at. For "around", "-ish" or a check-in; a plain time stays exact.',
   }),
   checkIn: Schema.optional(Schema.Boolean).annotate({
     description:
-      "A check-in: each run wakes you with what needs attention and what is new on connected sources, and is skipped when nothing is. A replacement keeps what it replaces unless set.",
+      "Each run wakes you with what needs attention and is new, and is skipped when nothing is.",
   }),
 });
 export const CancelInput = Schema.Struct({

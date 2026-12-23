@@ -32,23 +32,19 @@ export const DocumentInput = Schema.Struct({
   doc: Schema.optional(KinRecordKey).annotate({
     description: "Doc key to render with the report recipe; don't copy its text into inputs.",
   }),
-  inputs: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
-    description: "Only named recipe inputs the owner gave you.",
-  }),
+  inputs: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   file: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))).annotate({
     description:
       "No recipe: full path to your PDF, PNG, JPEG, WebP, SVG, CSV, XLSX, DOCX, PPTX, Markdown, text or JSON.",
   }),
-  writeRecipe: Schema.optional(Schema.Boolean).annotate({
-    description: "Write or change the named recipe.",
-  }),
+  writeRecipe: Schema.optional(Schema.Boolean),
   references: Schema.optional(
     Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(128))).check(
       Schema.isMaxLength(REFERENCE_CAPS.files),
     ),
   ).annotate({
     description:
-      "First writeRecipe call: names of owner files to copy in look only (PDF, PNG, JPEG, WebP, SVG).",
+      "First writeRecipe call: names of owner files to copy the look of (PDF, PNG, JPEG, WebP, SVG).",
   }),
   sourceEventId: TurnEvent,
 });
@@ -79,7 +75,7 @@ const AgentInputRow = RecipeInputRow.mapFields(({ from: _from, ...fields }) => f
 export const RecipesInput = Schema.Struct({
   recipe: Schema.optional(recipeName).annotate({
     description:
-      "One recipe to read in full: adds the inputs Avalon Flow reads itself (from is where), the fields it computes and its output files.",
+      "One recipe in full: also the inputs Avalon Flow reads itself, the fields it computes and its output files.",
   }),
 });
 export const RecipesResult = Schema.Struct({

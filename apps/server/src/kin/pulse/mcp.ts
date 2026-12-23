@@ -56,25 +56,23 @@ import { nudge } from "./nudge.ts";
 
 export const PulseReadInput = Schema.Struct({
   family: Schema.optional(KinPulseFamily).annotate({
-    description:
-      "work (what Spaces say waits on someone) or system (stuck tasks, held work, mail Avalon Flow missed).",
+    description: "work (what waits on someone) or system (stuck tasks, held work, missed mail).",
   }),
   includeHandled: Schema.optional(Schema.Boolean).annotate({
-    description: "Also show facts someone already has in hand. Default false.",
+    description: "Also facts someone has in hand.",
   }),
 });
 export const PulseHandleInput = Schema.Struct({
   factKey: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(300))).annotate({
-    description: "The fact's key, exactly as pulse_read or the Pulse section gave it.",
+    description: "Exactly as given.",
   }),
   record: Schema.optional(KinRecordName).annotate({
-    description:
-      "Instead of factKey: a record's id (tasks:4), also when nothing about it is open yet.",
+    description: "Instead of factKey: a record's id (tasks:4).",
   }),
   action: Schema.optional(Schema.Literals([...KinPulseHandleAction.literals, "declined"])).annotate(
     {
       description:
-        "got_it (default): in hand; back after until, or 3 days. not_a_problem: dropped until it changes. set_aside: a person said to leave it; until the day in until, or until lifted. undo: takes any back. declined: the person this turn answers turned down a nudge about it; no more nudges to them until it changes or they raise it.",
+        "got_it (default): in hand; back after until, or 3 days. not_a_problem: dropped until it changes. set_aside: a person said to leave it. undo: takes any back. declined: they turned down a nudge about it; no more until it changes or they raise it.",
     },
   ),
   until: Schema.optional(
@@ -88,11 +86,9 @@ export const PulseHandleInput = Schema.Struct({
     ]),
   ).annotate({
     description:
-      "got_it: hidden until this day or time. set_aside: the day the person named; leave it out for until they say.",
+      "The day it comes back. set_aside: the day the person named; leave it out for until they say.",
   }),
-  note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))).annotate({
-    description: "One line on what is being done.",
-  }),
+  note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
 });
 
 export const PulseReadResult = Schema.Struct({
@@ -119,7 +115,7 @@ export const PulseNudgeInput = Schema.Struct({
   ),
   factKey: TrimmedNonEmptyString.check(Schema.isMaxLength(300)).pipe(
     Schema.annotateEncoded({
-      description: "The fact it is about, exactly as the Pulse section or pulse_read gave it.",
+      description: "Exactly as given.",
     }),
   ),
   text: TrimmedNonEmptyString.check(
@@ -483,21 +479,21 @@ export const KinPulseToolkit = Toolkit.make(
   Tool.make("pulse_read", {
     ...shared,
     description:
-      "What needs attention now, computed from the company's Spaces and Avalon Flow's own work: what waits on someone and is late, due or open, stuck tasks, held work, mail it missed; each fact with a key, its consequence and who should act. Use it, not memory, for what is late, overdue or due today. Read-only.",
+      "What needs attention now: what waits on someone and is late, due or open, stuck tasks, held work, missed mail; each fact with a key, its consequence and who should act. Use it, not memory, for what is late, overdue or due today.",
     parameters: PulseReadInput,
     success: PulseReadResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("pulse_handle", {
     ...shared,
     description:
-      "Once a pulse fact is dealt with, or a person said to leave it: got_it (optionally until a day) or not_a_problem stops it coming back; undo takes either back. When a person's own message or tap this turn says to leave something until a day or until they say (\"leave that invoice for a month\", \"they'll pay in two weeks, don't remind me\"), set_aside its fact or record, with until for a day and without for until lifted. Do it yourself, in that turn, also for a record another agent looks after: never hand it off, as a hand-off can't carry their word. It covers only that person's reminders, and only that record. Don't duplicate the reminder. Report only the result. If it is refused, tell them plainly it is not set aside and that they can do it from Needs attention. In any other turn it is refused.",
+      "Once a pulse fact is dealt with, or a person said to leave it: got_it (optionally until a day) or not_a_problem stops it coming back; undo takes either back. When a person's own message or tap this turn says to leave something until a day or until they say (\"leave that invoice for a month\", \"they'll pay in two weeks, don't remind me\"), set_aside its fact or record, with until for a day and without for until lifted. Do it yourself, also for a record another agent looks after: a hand-off can't carry their word. It covers only that person's reminders and that record. If it is refused, say plainly it is not set aside and that they can do it from Needs attention.",
     parameters: PulseHandleInput,
     success: Schema.Union([KinPulseFact, PulseAsideResult]),
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("pulse_nudge", {
     ...shared,
     description:
-      "Nudge a teammate about something that waits on them: Avalon Flow posts your one line in their chat with you. Only with a concrete consequence (a date missed, someone blocked, a client waiting). At most one nudge per person per day; refused if they turned down a nudge about this task.",
+      "Nudge a teammate about something that waits on them: your one line is posted in their chat with you. Only with a concrete consequence (a date missed, someone blocked, a client waiting). At most one nudge per person per day.",
     parameters: PulseNudgeInput,
     success: PulseNudgeResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

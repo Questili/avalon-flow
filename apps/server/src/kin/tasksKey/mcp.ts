@@ -114,7 +114,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("space_map", {
     ...shared,
     description:
-      "What this company keeps in the Spaces this person can open: each Space, its kinds, fields, links, stages, figures and what the person may do. Start here before reading or changing records. Read-only.",
+      "The Spaces this person can open: kinds, fields, links, stages, figures and what they may do. Start here before reading or changing records.",
     parameters: SpaceMapInput,
     success: Spaces.KeySpaceMapResult,
   })
@@ -125,7 +125,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("space_find", {
     ...shared,
     description:
-      "Find records in a Space, read one by id with its parts and history, or read a figure, strictly in this person's sight. count covers only matching records they can open. Pass next back as cursor for the next page. Read-only.",
+      "Find records, read one by id with its parts and history, or read a figure, in this person's sight. count covers all matches they can open. Pass next back as cursor.",
     parameters: Spaces.KeySpaceFindInput,
     success: Spaces.KeySpaceFindResult,
   })
@@ -136,7 +136,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("space_do", {
     ...shared,
     description:
-      "Add, edit, move or reverse records in a Space as this person, by their rules and sight. All commands are saved or none. A refusal says why: pass it on, don't work round it. What waits for a person's tap, posted money included, they do in Avalon Flow.",
+      "Add, edit, move or reverse records as this person, all commands or none. A refusal says why: pass it on, don't work round it. What waits for a person's tap they do in Avalon Flow.",
     parameters: Spaces.KeySpaceDoInput,
     success: SpaceDoResult,
   })
@@ -147,7 +147,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("space_guide", {
     ...shared,
     description:
-      "For owners and co-owners: one page on how to write a Space definition, with a full example. Read it once before space_draft. Read-only.",
+      "For owners and co-owners: how to write a Space, with a full example. Read it once before space_draft.",
     success: SpaceGuideResult,
   })
     .annotate(Tool.Readonly, true)
@@ -157,7 +157,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("space_draft", {
     ...shared,
     description:
-      "For owners and co-owners: save or update a Space draft. Live Spaces and records stay unchanged until an owner publishes in Avalon Flow. Send body for a whole YAML definition, or set and clear for parts.",
+      "For owners and co-owners: save or update a Space draft; nothing live changes until an owner publishes in Avalon Flow. Send body for a whole definition, or set and clear for parts.",
     parameters: SpaceDraftInput,
     success: SpaceDraftResult,
   })
@@ -168,7 +168,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("space_check", {
     ...shared,
     description:
-      "For owners and co-owners: run the full check on a Space draft (its examples and a search for ways it could go wrong). If it answers checking, run it again. Publishing still needs an owner's tap in Avalon Flow.",
+      "For owners and co-owners: test a Space draft. If it answers checking, run it again. Publishing still needs an owner's tap in Avalon Flow.",
     parameters: SpaceCheckInput,
     success: SpaceCheckResult,
   })
@@ -339,7 +339,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("ask_agent", {
     ...shared,
     description:
-      "Send a message to one of Avalon Flow's agents (a name from list_people), as the person, in their own chat with it; it starts that agent's turn as their message would, and the chat shows it came from their coding agent. Use the returned turnId with get_agent_reply to read its answer. To read or change Space records, use space_map, space_find and space_do directly.",
+      "Send a message to one of Avalon Flow's agents (a name from list_people), as the person, in their own chat with it; the chat shows it came from their coding agent. get_agent_reply with the returned turnId reads its answer. For Space records use space_map, space_find and space_do directly.",
     parameters: Schema.Struct({
       agent: PersonName.annotate({ description: "The agent's name, as list_people gives it." }),
       text: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)).pipe(
@@ -384,11 +384,11 @@ const OWNER_BUILD_TOOLS = new Set<string>([
 
 /** Standing instructions for a spaces-only coding-agent key: names only the tools it actually has. */
 export const SPACES_ONLY_INSTRUCTIONS =
-  "Avalon Flow (called Kin until December 2026), Spaces-only key for the person this key belongs to: every tool acts as them with exactly their sight in the company's Spaces, and what it writes is marked as from their coding agent. Start with space_map to see the Spaces, kinds, fields, figures and moves they can use; use space_find to look up records and figures; use list_people to name teammates; and use space_do to add, edit or move records within their rules. This key cannot open chats, message agents, answer cards, or draft or check Spaces; for those, the person needs an everything key or Avalon Flow. Never manage keys or people, change roles or handovers, publish Spaces, or enter a connection secret.";
+  "Avalon Flow (called Kin until December 2026), Spaces-only key: every tool acts as the person it belongs to, in exactly their sight, and what it writes is marked as from their coding agent. Start with space_map; space_find reads records and figures, space_do changes them, list_people names teammates. This key cannot open chats, message agents, answer cards, or draft or check Spaces; for those, the person needs an everything key or Avalon Flow. Never manage keys or people, change roles or handovers, publish Spaces, or enter a connection secret.";
 
 /** Standing instructions for an everything-reach coding-agent key: who it acts as, and what it can't. */
 export const EVERYTHING_KEY_INSTRUCTIONS =
-  "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with exactly what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Start with space_map to see the Spaces, kinds, fields, figures and moves they can use; use space_find and space_do to read and work with records. Owners and co-owners can also draft and check Spaces with space_guide, space_draft and space_check, though publishing always requires an owner's tap in Avalon Flow. Name people and agents as list_people gives them; use list_chats, read_chat and send_message for teammate or group chats, ask_agent and get_agent_reply for agents, and list_needs_you for cards waiting on the person. Only if this key was made to answer cards, use answer_card for cards that include an id and revision. Secret cards, Space publishing, role changes, and signed approvals always stay in Avalon Flow. Never manage keys or people, change roles or handovers, or enter a connection secret.";
+  "Avalon Flow (called Kin until December 2026): every tool acts as the person this key belongs to, with exactly what they can see and do, and what it writes is marked as from their coding agent. Start with space_map; space_find reads records and figures, space_do changes them. Owners and co-owners can draft and check Spaces (space_guide, space_draft, space_check); publishing takes an owner's tap in Avalon Flow. Name people and agents as list_people gives them; list_chats, read_chat and send_message are for teammate or group chats, ask_agent and get_agent_reply for agents, list_needs_you for cards waiting on the person. Only if this key was made to answer cards, use answer_card for cards that include an id and revision. Secret cards, Space publishing, role changes and signed approvals stay in Avalon Flow. Never manage keys or people, change roles or handovers, or enter a connection secret.";
 
 // Capture the registered name, not arguments or response text. Count the handler's
 // exit before MCP turns a declared KinChatError into a successful protocol response.

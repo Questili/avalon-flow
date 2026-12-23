@@ -34,7 +34,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 export const HandoverInput = Schema.Struct({
   action: Schema.Literals(["give", "take_back", "list"]),
   person: Schema.optional(KinToolText(80)).annotate({
-    description: "As list_people names them. give and take_back need one.",
+    description: "As people_read names them.",
   }),
   thing: Schema.optional(KinHandoverThing),
   mailbox: Schema.optional(KinToolText(120)).annotate({
@@ -240,7 +240,7 @@ export const handoverTool = Tool.make("handover", {
     KinChatService,
     SqlClient.SqlClient,
   ],
-  description: `Who may do an owner's thing, and handing one to a teammate until taken back. Things: ${KIN_HANDOVERS.join(", ")} (books records and confirms money; mailbox is one shared mailbox). list answers now. give and take_back post one card, to the asker if an owner, else to the owners; nothing changes until it is tapped.`,
+  description: `Who may do an owner's thing, and handing one to a teammate until taken back. Things: ${KIN_HANDOVERS.join(", ")}; books records and confirms money; mailbox is one shared mailbox. list answers now. give and take_back post a card for an owner; nothing changes until it is tapped.`,
   parameters: HandoverInput,
   success: HandoverResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
