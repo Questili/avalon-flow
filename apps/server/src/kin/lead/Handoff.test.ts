@@ -4592,3 +4592,56 @@ it.effect("a relay's Send tap whose message couldn't be posted posts it when tap
     }),
   ),
 );
+
+it.effect.each(["first", "second"])(
+  "other words for someone already on a Send all card take the place of the first (%s)",
+  (place) =>
+    run(({ ctx, handoff }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, owner, chats, services } = ctx;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner'),
+            ('dev', ${orgId}, 'dev', 'Dev Rao', ${at}, 'co_owner')`;
+        yield* markPrivate({ orgId, wakeupId: "chief-wake" }, owner.personId);
+        const { postTo } = Context.get(services, KinLevelGate);
+        const relay = (to: string, text: string) =>
+          handoff.relay(scopeFor(chief), { to, text, sourceEventId: "ask-event" }, postTo);
+        for (const to of place === "first" ? ["Meera", "Dev"] : ["Dev", "Meera"])
+          yield* relay(to, `The crate for ${to} arrives Thursday.`);
+        yield* relay("Meera", "The crate for Meera arrives Friday.");
+        const got = (personId: string) =>
+          Effect.gen(function* () {
+            const { chatId } = yield* chats.createDirect(
+              { _tag: "person", orgId, personId: KinPersonId.make(personId) },
+              { orgId, agentId: chief },
+            );
+            return (yield* sql<{
+              body: string;
+            }>`SELECT body FROM kin_messages WHERE org_id = ${orgId}
+              AND chat_id = ${chatId} AND author_kind = 'agent' ORDER BY seq`).map(
+              (row) => row.body,
+            );
+          });
+        const cards = yield* sql<{ widgetId: KinWidgetId; revision: number; question: string }>`
+          SELECT widget_id AS "widgetId", revision, json_extract(state_json, '$.question') AS question
+          FROM kin_widgets WHERE org_id = ${orgId} AND closed_at IS NULL
+            AND json_extract(state_json, '$.question') LIKE 'Send th%' ORDER BY question`;
+        assert.deepStrictEqual(
+          cards.map((one) => one.question),
+          ["Send these 2 messages?"],
+        );
+        for (const { widgetId, revision } of cards)
+          yield* chats.act(owner, {
+            widgetId,
+            revision,
+            actionId: "choose",
+            value: "option-1",
+            clientActionId: `${widgetId}:send`,
+          });
+        assert.deepStrictEqual(yield* got("meera"), ["The crate for Meera arrives Friday."]);
+        assert.deepStrictEqual(yield* got("dev"), ["The crate for Dev arrives Thursday."]);
+        const late = yield* Effect.flip(relay("Meera", "The crate for Meera arrives Monday."));
+        assert.include(late.message, "already answered");
+      }),
+    ),
+);
