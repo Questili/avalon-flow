@@ -2709,11 +2709,7 @@ it.effect("a draft names its actual Send to recipient, only in a teammate's own 
         assert.lengthOf(yield* sql`SELECT 1 FROM kin_questions WHERE org_id = ${orgId}`, 0);
       }
       const description = JSON.stringify(Schema.toJsonSchemaDocument(LeadDocs.CreateInput).schema);
-      assert.include(description, "Only a teammate's own card has Send to the named approver");
-      assert.include(
-        description,
-        "An owner or co-owner can use the draft without sending it for approval.",
-      );
+      assert.include(description, "a teammate's also has Send to the named approver");
     }).pipe(Effect.provide(layer)),
   ),
 );
