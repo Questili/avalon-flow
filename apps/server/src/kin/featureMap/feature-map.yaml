@@ -737,7 +737,7 @@ features:
     tools: [doc_history, doc_restore]
     proof:
       - packages/client-runtime/src/kin/kinDocChanges.test.ts
-      - .agents/skills/verify-kin/scripts/invoice-multiturn-pdf.sh
+      - apps/server/src/kin/docs/docs.test.ts
     walk: [web, phone]
 
   - id: doc-changes
