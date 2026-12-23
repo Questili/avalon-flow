@@ -95,8 +95,8 @@ import {
   kinPageHead,
   kinStreamLayout,
   type KinMessageLayout,
-  kinNoticeParts,
 } from "@t3tools/client-runtime/kin/kinMessagePage";
+import { kinNoticeParts } from "@t3tools/client-runtime/kin/kinNotice";
 import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
 import { AgentMessageFoldHeader, MessageAttachmentList } from "../../threads/ThreadFeed";
 import { attachmentImageGallery } from "../../threads/messageImageGallery";

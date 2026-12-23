@@ -21,8 +21,8 @@ import {
   kinPageHead,
   kinStreamLayout,
   type KinMessageLayout,
-  kinNoticeParts,
 } from "@t3tools/client-runtime/kin/kinMessagePage";
+import { kinNoticeParts } from "@t3tools/client-runtime/kin/kinNotice";
 import {
   KIN_UNSENT_OUTSIDE_MEDIA,
   kinMessageOutsideMedia,

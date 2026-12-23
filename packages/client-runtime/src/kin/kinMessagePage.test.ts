@@ -13,7 +13,6 @@ import {
   kinStreamLayout,
   kinDraftMarkdown,
   kinLinkedMarkdown,
-  kinNoticeParts,
   kinLinkTitle,
   kinLinkOf,
   kinMessageCopyText,
@@ -24,6 +23,7 @@ import {
   kinPageHead,
   kinPageView,
 } from "./kinMessagePage.ts";
+import { kinNoticeParts } from "./kinNotice.ts";
 
 const agent = {
   _tag: "agent",
