@@ -321,6 +321,8 @@ const closeAsk = Effect.fn("KinAskTool.close")(function* (
   if (answer === undefined) {
     if ((yield* service.withdraw({ ...lead, askId: row.askId })) !== 1) return yield* missingAsk();
   } else {
+    if (row.source !== "agent")
+      return yield* refuseAsk("Only a tap answers that card. Leave out answer to take it back.");
     if (row.protected === 1 || row.chatId !== chatId || (yield* turnAsker(lead)) !== row.personId)
       return yield* denied(
         "Use their reply in this ask's own chat, or leave out answer to withdraw it.",

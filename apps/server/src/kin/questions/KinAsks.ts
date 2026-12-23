@@ -71,6 +71,7 @@ import { hashedEventId } from "../lead/eventIds.ts";
 import { mayReadChat } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
 import { outsideBar } from "../lead/ownFiles.ts";
+import { RELAY_CARD } from "../lead/relayCard.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
@@ -392,8 +393,9 @@ const makerOf = (input: Open | ToolRequest) =>
 const agentsOwn = `json_extract(request_key, '$[0]') IN ('agent', 'host')`;
 /** Asks whose answer an agent may be woken with: its own, the host's for it, and Kin's that tell it. */
 const tellsAgent = `json_extract(request_key, '$[0]') <> 'kin'`;
-/** Asks an agent's tools may close or answer: only those its own tool made. */
-const madeByAgent = `json_extract(request_key, '$[0]') = 'agent'`;
+/** Asks an agent's tools may close: those its own tool made, and its own words waiting to go. */
+const madeByAgent = `(json_extract(request_key, '$[0]') = 'agent'
+  OR json_extract(request_key, '$[2]') GLOB '${RELAY_CARD}*')`;
 
 const personName = Effect.fn("KinAsks.personName")(function* (
   orgId: KinOrgId,

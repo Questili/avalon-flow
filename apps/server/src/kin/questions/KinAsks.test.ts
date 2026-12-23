@@ -20,6 +20,7 @@ import {
   stampReads,
   storedStamp,
 } from "../lead/OutsideContent.ts";
+import { holdRelay } from "../lead/relayCard.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -204,6 +205,30 @@ it.effect(
       assert.include(state.detail, input.detail);
       assert.lengthOf(state.options, 9);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent takes back its own words waiting for a Send tap, and can't tap for them", () =>
+  Effect.gen(function* () {
+    const { chat, direct } = yield* seed();
+    const lead = yield* askTurn("Ask Zoya about the shipment", direct.chatId, rhea);
+    const call = (input: Parameters<typeof askQuestion>[2]) =>
+      inAskTurn(lead, "kin_ask", input, (turn, chatId) => askQuestion(turn, chatId, input));
+    yield* holdRelay(lead, {
+      asker: rhea.personId,
+      to: { personId: zoya.personId, name: "Zoya" },
+      chatId: direct.chatId,
+      messageId: KinMessageId.make("held-words"),
+      body: "Which shipment moves?",
+      relay: {},
+    });
+    const close = "Send this to Zoya?";
+    assert.match(
+      (yield* call({ close, answer: "Send" }).pipe(Effect.flip)).message,
+      /^Only a tap answers that card/,
+    );
+    const closed = yield* call({ close });
+    assert.isNotNull((yield* chat.readAsk([rhea], closed.askId)).widget.closedAt);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

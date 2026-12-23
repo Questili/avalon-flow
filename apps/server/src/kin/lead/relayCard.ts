@@ -66,9 +66,14 @@ export const relayBlocked = Effect.fn("KinRelayCard.blocked")(function* (
   return undefined;
 });
 
+/** Starts the key of a held relay's card: `KinAsks` lets the agent that wrote the words take it back. */
+export const RELAY_CARD = "kin-relay-card:";
+
+const relayQuestion = (name: string) => cutText(`Send this to ${name}?`, 240);
+
 /** `kin_relay`'s note while its words wait on the asking person's card. */
 export const RELAY_WAITING = (name: string, files: boolean) =>
-  `Nothing was sent yet: the words wait on a card for the person you're acting for, and go to ${name} only on their tap.${files ? " Files don't go from that card; they can share them from Files." : ""} Don't send it another way. Say in one sentence that it waits for their tap.`;
+  `Nothing was sent yet: the words wait on a card for the person you're acting for, and go to ${name} only on their tap.${files ? " Files don't go from that card; they can share them from Files." : ""} Don't send it another way. Say in one sentence that it waits for their tap. To take it back: kin_ask close "${relayQuestion(name)}".`;
 
 type Lead = { readonly orgId: KinOrgId; readonly agentId: string; readonly wakeupId: string };
 
@@ -103,9 +108,9 @@ export const holdRelay = Effect.fn("KinRelayCard.hold")(function* (
     agentId: KinAgentId.make(lead.agentId),
     to: input.asker === null ? { level: "owner" } : KinPersonId.make(input.asker),
     about: [input.messageId],
-    clientId: `kin-relay-card:${input.messageId}`,
+    clientId: `${RELAY_CARD}${input.messageId}`,
     render: () => ({
-      question: cutText(`Send this to ${input.to.name}?`, 240),
+      question: relayQuestion(input.to.name),
       detail: parts.join("\n\n"),
       // Shown whole, as plain text.
       blocks: {

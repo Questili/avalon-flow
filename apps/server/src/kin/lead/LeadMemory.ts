@@ -2298,6 +2298,8 @@ const make = Effect.gen(function* () {
             const loose = input.around ?? (replaced !== undefined && replaced.looseAt !== null);
             const pulse = input.checkIn ?? replaced?.checkIn === 1;
             const every = everyText(days, `${loose ? "about " : ""}${input.at}`);
+            const zone =
+              input.zone ?? KinSchedules.namedZone(replaced?.ownerTime ?? null) ?? anchor;
             const where =
               place?.direct === 1
                 ? "in your chat with me"

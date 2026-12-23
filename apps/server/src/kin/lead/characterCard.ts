@@ -206,7 +206,7 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
       return yield* askAgentCard(lead, to, {
         clientMessageId: `kin-character-held:${lead.wakeupId}:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
         question: `Change how ${name} sounds?`,
-          detail: `${why}${draft}${held.after === undefined ? "" : `\n\n${CHECK_IT}`}`,
+        detail: `${why}${draft}${held.after === undefined ? "" : `\n\n${CHECK_IT}`}`,
         whileOpen: `Until you choose, ${name} sounds as it does now.`,
         draft,
         plans,
