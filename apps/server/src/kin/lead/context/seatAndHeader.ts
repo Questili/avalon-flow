@@ -291,7 +291,12 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
                   : [
                       sharedPart(
                         "header",
-                        ctx.groupLine(ctx.room, ctx.agentId, ctx.laneChat.leadAgentId ?? null),
+                        ctx.groupLine(
+                          ctx.room,
+                          ctx.agentId,
+                          ctx.laneChat.leadAgentId ?? null,
+                          ctx.input.lane.mode === "reply",
+                        ),
                       ),
                     ]),
               ...(pausedHere === undefined ? [] : [sharedPart("header", pausedHere)]),

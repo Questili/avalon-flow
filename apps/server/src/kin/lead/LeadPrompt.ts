@@ -3143,6 +3143,8 @@ function groupLine(
   }>,
   self: KinAgentId,
   leadAgentId: KinAgentId | null,
+  /** Someone's message started the turn; a reminder or routine is always sent. */
+  asked: boolean,
 ): string {
   const here = room.filter(({ member }) => member.leftAt === null);
   // A group made before leads were chosen follows the lead who joined first.
@@ -3157,7 +3159,9 @@ function groupLine(
   return [
     `In this group: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. Everyone in it reads your reply.`,
     lead === self
-      ? "You are this group's default agent: you answer a message that names nobody, and one that names you."
+      ? asked
+        ? "You are this group's default agent: answer if named, plainly asked or only you know; else kin_skip."
+        : "You are this group's default agent."
       : "You answer here only when a message names you.",
   ].join("\n");
 }
