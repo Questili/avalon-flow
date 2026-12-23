@@ -374,6 +374,37 @@ describe("spaceLook", () => {
     expect(titles(columns.slice(1))).toEqual(rows.map((one) => one.title));
   });
 
+  it("keeps every part of a name on the row before its other facts", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const { done: _, late: __, ...row } = list!.rows[0]!;
+    const plain = { worked: false, editable: false };
+    const text = (name: string) => ({
+      ...plain,
+      name,
+      label: name,
+      type: { _tag: "text" as const },
+    });
+    const date = { _tag: "date" as const, time: false };
+    const columns = [
+      ...["number", "name", "branch", "manager"].map(text),
+      { ...plain, name: "starts", label: "Start", type: date },
+    ];
+    const rows = [1, 2].map((at) => ({
+      ...row,
+      id: `jobs:${at}`,
+      title: `26-000${at} · Boiler ${at}`,
+      cells: {
+        number: `26-000${at}`,
+        name: `Boiler ${at}`,
+        branch: `Branch ${at}`,
+        manager: `Lead ${at}`,
+        starts: `2026-12-0${at}`,
+      },
+    }));
+    const [first] = kinListLook({ ...list!, columns, rows, count: 2, facts: {} }, context).rows;
+    expect([first!.title, first!.second[0]?.text]).toEqual(["26-0001", "Boiler 1"]);
+  });
+
   it("says which is which when a row holds two numbers counted in the same unit", () => {
     const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const { done: _, late: __, ...row } = list!.rows[0]!;
