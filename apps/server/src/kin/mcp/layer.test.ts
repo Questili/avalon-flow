@@ -2920,7 +2920,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.isDefined(caller);
         const agent = yield* identity.resolveAgent(caller);
         const rows = yield* chatService.read(agent, { chatId: chat.chatId });
-        assert.lengthOf(rows, 1);
+        // Its post, and the price it asked for above.
+        assert.lengthOf(rows, 2);
         assert.strictEqual(rows[0]?.author._tag, "agent");
         // Every remaining gate (role/shared, private mailbox, bills, triage) refuses tool_call
         // identically to a direct call.

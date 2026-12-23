@@ -1214,14 +1214,17 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
     .replace(
       /\{\{SPACE_WAIT:([^|{}]+)\|([^|{}]+)\|(\d+)\|([^|{}]*)\}\}/g,
       (_, title, spaceName, late, say) =>
-        formatWaitLine({
-          title,
-          spaceName,
-          say: say === "" ? undefined : say,
-          state: late === "0" ? "today" : "late",
-          daysOverdue: Number(late),
-          by: null,
-        }),
+        formatWaitLine(
+          {
+            title,
+            spaceName,
+            say: say === "" ? undefined : say,
+            state: late === "0" ? "today" : "late",
+            daysOverdue: Number(late),
+            by: null,
+          },
+          "en-IN",
+        ),
     )
     .replaceAll("{{CHECK_IN_PULSE_RULE}}", CHECK_IN_PULSE_RULE)
     .replaceAll("{{LEFT_RULE}}", LEFT_RULE)
