@@ -4418,7 +4418,7 @@ roles:
       assert.deepStrictEqual(alerts([push!]), [
         {
           title: "2 notifications",
-          body: "Brand deck · Jobs · Due tomorrow\nLogo files · Jobs · Due tomorrow",
+          body: "Brand deck · Due tomorrow\nLogo files · Due tomorrow",
         },
       ]);
       // Several open the bell; one would open its record.
