@@ -45,6 +45,7 @@ import { saysAmount } from "../service/companyFacts.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { isWholeFigure, opensAll } from "../sight.ts";
+import { rightsTogether, storeTogether } from "../service/together.ts";
 import { givenTo } from "../service/unseen.ts";
 import { triggerMaker } from "../triggers/wake.ts";
 import type { SpaceActFile } from "../../widgets/cardPlans.ts";
@@ -91,7 +92,10 @@ export const ENGINE_OFF = "Spaces built from a definition aren't on for this com
 export const ENGINE_BUILD_REFUSED =
   "Only an owner or co-owner can have a Space built or changed, by asking themselves in their own chat with an agent.";
 export const ENGINE_SHARED_REFUSED =
-  "Others read this chat, and each person sees different records. Ask me again in your own chat with me.";
+  "Others read this chat, and this is the asker's alone. Call kin_take_private, then say here only: I'll do this with you privately, not everyone here can see it.";
+/** On every answer others read, so that none tells by its wording that something was kept back. */
+const FOR_ALL_HERE =
+  "This is only what everyone in this chat may see. If the asker needs more, kin_take_private answers them alone.";
 
 const SpaceId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/)).annotate({
   description: "Its id, such as loans: small letters, digits and _.",
@@ -400,7 +404,24 @@ export type SpaceTurn = {
   readonly wakeupId: string | null;
   /** Nobody asked: a trigger, a check-in or a reminder woke the agent. */
   readonly woken: boolean;
+  /** Everyone else below owner level who reads the answer: it holds only what they all may see. */
+  readonly others?: ReadonlyArray<Who>;
 };
+
+/** Someone who left, or was never on the team, opens nothing: with them there, neither does anyone. */
+const othersHere = Effect.fnUntraced(function* (
+  store: SpaceStore,
+  orgId: KinOrgId,
+  people: ReadonlyArray<string>,
+) {
+  if (people.length === 0) return [];
+  const team = yield* peopleIn(orgId);
+  return yield* Effect.forEach(people, (id) =>
+    team.some((one) => one.id === id && one.here)
+      ? store.who(orgId, { id, owner: false })
+      : Effect.succeed<Who>({ id, owner: false, roles: [] }),
+  );
+});
 
 /**
  * Who asked, and what they may do. The agent has their access and nothing of its own. A turn an
@@ -411,6 +432,8 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   lead: Lead,
   tool: string,
   input: unknown,
+  /** The answer goes by `others`. Without this, a chat others read is refused. */
+  reads = false,
 ) {
   yield* admitted(lead, tool, input);
   const build = yield* hostOf;
@@ -420,17 +443,18 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   const orgId = KinOrgId.make(lead.orgId);
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");
-  const shared = yield* viewOf(lead);
-  if (shared !== undefined && shared.people.some((one) => one !== personId))
-    return yield* refuse(ENGINE_SHARED_REFUSED);
+  const people = ((yield* viewOf(lead))?.people ?? []).filter((one) => one !== personId);
+  if (people.length > 0 && !reads) return yield* refuse(ENGINE_SHARED_REFUSED);
+  const others = yield* othersHere(build.store, orgId, people);
   const owner = yield* ownerLevel(orgId, personId);
   return {
     build,
     orgId,
     asker: { orgId, personId, owner, turn: lead.wakeupId, home: yield* homeCurrency(orgId) },
-    own: asked !== null && (yield* ownRequest(lead, personId)),
+    own: others.length === 0 && asked !== null && (yield* ownRequest(lead, personId)),
     wakeupId: lead.wakeupId,
     woken: asked === null,
+    ...(others.length ? { others } : {}),
   } satisfies SpaceTurn;
 });
 /** Building changes what everyone may see and do, so it takes an owner's own fresh ask. */
@@ -457,7 +481,11 @@ const fieldLine = (name: string, field: FieldDef) =>
   ].join(", ")}`;
 
 /** Pure, so the evals answer with it too. */
-export const mapOf = (company: Company, rights: Rights, only?: string) => {
+export const mapOf = (
+  company: Company,
+  rights: Omit<Rights, "mayWith" | "fills">,
+  only?: string,
+) => {
   const { c } = company;
   const awake = awakeSources(company);
   const defs = defsOf(awake);
@@ -562,15 +590,16 @@ export const mapNext = (live: boolean, ready: boolean) =>
   ].join(" ");
 
 export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
-  { build, orgId, asker, own }: SpaceTurn,
+  { build, orgId, asker, own, others = [] }: SpaceTurn,
   input: typeof SpaceMapInput.Type,
 ) {
   const company = yield* build.store.company(asker.orgId);
   const who = yield* build.store.who(asker.orgId, { id: asker.personId, owner: asker.owner });
-  const map = mapOf(company, rightsOf(company.c, who), input.space);
+  const rights = rightsTogether(company.c, who, others);
+  const map = mapOf(company, rights, input.space);
   if (!asker.owner || !own) {
     if (input.space !== undefined && !map.spaces.length) {
-      const open = mapOf(company, rightsOf(company.c, who)).spaces.map((one) => one.space);
+      const open = mapOf(company, rights).spaces.map((one) => one.space);
       return yield* invalid(
         `There is no Space "${input.space}" you can open.${
           open.length
@@ -982,11 +1011,11 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
   input: typeof SpaceFindInput.Type,
   size = 20,
 ) {
-  const { build, orgId, asker, wakeupId } = turn;
-  const { store } = build;
+  const { build, orgId, asker, wakeupId, others = [] } = turn;
+  const store = storeTogether(build.store, others);
   const { c } = yield* store.company(orgId);
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
-  const rights = rightsOf(c, who);
+  const rights = rightsTogether(c, who, others);
   for (const day of [input.from, input.before])
     if (day !== undefined && !isCalendarDay(day))
       return yield* invalid(`"${day}" isn't a day there is. Write one like 2026-12-31.`);
@@ -999,11 +1028,14 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
       ...(input.by === undefined ? {} : { by: input.by }),
     };
     const figures = Object.keys(c.figures).filter(rights.figure);
-    const open = figures.map((one) => one.replace("__", "."));
     const answer = figures.includes(name) ? yield* store.figure(orgId, who, ask) : undefined;
+    // One that comes out differently for some of them answers as one that isn't there.
+    const open = figures
+      .filter((one) => others.length === 0 || one !== name)
+      .map((one) => one.replace("__", "."));
     if (answer === undefined)
       return yield* invalid(
-        `There is no figure "${input.figure}" you can open. Available: ${open.join(", ") || "none"}.${
+        `There is no figure "${input.figure}" ${others.length ? "that is the same for everyone here" : "you can open"}. Available: ${open.join(", ") || "none"}.${
           open[0] ? ` Try space_find({"figure": "${open[0]}"}).` : ""
         }`,
       );
@@ -1019,7 +1051,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
             })),
           }
         : {}),
-      ...(isWholeFigure(c, who, name) ? {} : { leftOut: [ONLY_THEIRS] }),
+      ...(others.length || isWholeFigure(c, who, name) ? {} : { leftOut: [ONLY_THEIRS] }),
     };
   }
   const kinds = Object.keys(c.kinds).filter(rights.opens);
@@ -1155,7 +1187,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
     ...(filters.length ? { filters } : {}),
   };
   const found = yield* store.list(orgId, who, ask);
-  const partly = opensAll(c, who, kind) ? {} : { leftOut: [ONLY_THEIRS] };
+  const partly = others.length || opensAll(c, who, kind) ? {} : { leftOut: [ONLY_THEIRS] };
   if (found === undefined) return { rows: [], count: 0, ...partly };
   return {
     rows: yield* showRows(turn, store, who, c, found.rows),
@@ -1403,8 +1435,17 @@ const unseenNote = Effect.fnUntraced(function* (
     : `${lines.join(". ")}. Say so: an owner can give them a role that opens it, and what it is linked to.`;
 });
 
+const isChatError = Schema.is(KinChatError);
+const saidToAll =
+  (turn: SpaceTurn) =>
+  <E>(error: E) =>
+    turn.others !== undefined && isChatError(error) && error.reason === "invalid_state"
+      ? invalid(`${error.message} ${FOR_ALL_HERE}`)
+      : error;
 const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapInput.Type) {
-  return yield* mapSpaces(yield* turnOf(lead, "space_map", input), input);
+  const turn = yield* turnOf(lead, "space_map", input, true);
+  const map = yield* mapSpaces(turn, input).pipe(Effect.mapError(saidToAll(turn)));
+  return turn.others === undefined ? map : { ...map, next: FOR_ALL_HERE };
 });
 const runDraft = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDraftInput.Type) {
   return yield* draftSpace(yield* builderOf(lead, "space_draft", input), input);
@@ -1413,7 +1454,13 @@ const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceChe
   return yield* checkSpace(yield* builderOf(lead, "space_check", input), input);
 });
 const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFindInput.Type) {
-  return yield* findRecords(yield* turnOf(lead, "space_find", input), input);
+  const turn = yield* turnOf(lead, "space_find", input, true);
+  const found = yield* findRecords(turn, input).pipe(Effect.mapError(saidToAll(turn)));
+  if (turn.others === undefined || !("rows" in found)) return found;
+  return {
+    ...found,
+    leftOut: [...("leftOut" in found ? (found.leftOut ?? []) : []), FOR_ALL_HERE],
+  };
 });
 const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInput.Type) {
   const turn = yield* turnOf(lead, "space_do", input);
@@ -1568,7 +1615,6 @@ export const spaceImportTool = Tool.make("space_import", {
   success: SpaceImportResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 
-const isChatError = Schema.is(KinChatError);
 const kept = Effect.mapError((error: unknown) =>
   isChatError(error)
     ? error

@@ -32,7 +32,7 @@ import { askTurnText } from "../../questions/KinAsks.ts";
 import { started } from "../../questions/KinAsks.testkit.ts";
 import { admits } from "../../rpcHandlers.ts";
 import { REFUSAL_WORDS } from "../../refusalWords.ts";
-import { itemSource, outsideStamp } from "../OutsideContent.ts";
+import { itemSource, markChatAttachments, outsideStamp } from "../OutsideContent.ts";
 import { KinLeadPrompt } from "../LeadPrompt.ts";
 import { firingOrigin } from "../../triggers/deferralOrigin.ts";
 import * as KinSchedules from "../../triggers/kinSchedules.ts";
@@ -308,60 +308,77 @@ journey(
     }),
 );
 
-journey(
-  "6. Zoya submits a taxi receipt (known blocked: SHARED_TOOLS and owner_level (friction #8 and #9))",
-  (ctx) =>
-    Effect.gen(function* () {
-      const { agent, play, chat, zoya, orgId, services, sql, fs, attachmentsDir, taps } = ctx;
-      const lead = yield* agent("Finance", "finance", true);
-      const direct = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
-      const sessionId = AuthSessionId.make("zoya-session");
-      const uploader = testUploadOwner(sessionId);
-      const id = createPendingAttachmentId("pdf");
-      const receipt = "%PDF-1.4 Tidewater Freight taxi receipt";
-      yield* fs.writeFileString(NodePath.join(attachmentsDir, `${id}.pdf`), receipt);
-      recordTestUploadOwner(attachmentsDir, id, uploader);
-      const message = yield* chat.send(zoya, {
-        chatId: direct.chatId,
-        clientMessageId: "zoya-receipt",
-        uploader,
-        body: "Please enter my taxi receipt for the Tidewater Freight visit.",
-        attachments: [
-          {
-            id,
-            type: "file",
-            name: "taxi.pdf",
-            mimeType: "application/pdf",
-            sizeBytes: receipt.length,
-          },
-        ],
-      });
-      assert.strictEqual(message.attachments?.[0]?.name, "taxi.pdf");
-      yield* startAgentWakeup({ ...lead, message });
-      const [list, add] = yield* play(lead.threadId, [
-        { name: "tools/list" },
-        { name: "bills_add", arguments: { paidBy: "me" } },
-      ]);
-      assert.include(JSON.stringify(list), "kin_ask");
-      assert.notInclude(JSON.stringify(list), '"name":"bills_add"');
-      // A direct call still checks this turn’s books handover, even for a tool not listed above.
-      assert.strictEqual(add?.response?.error?.message, REFUSAL_WORDS.ownerOnly);
-      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
-      VALUES (${sessionId}, ${orgId}, ${zoya.personId}, 0)`;
-      const rpc = yield* admits(
+journey("6. Zoya hands in a taxi receipt, and Rhea's card shows it", (ctx) =>
+  Effect.gen(function* () {
+    const { agent, play, chat, rhea, zoya, orgId, services, sql, fs, attachmentsDir, taps } = ctx;
+    const lead = yield* agent("Finance", "finance", true);
+    const direct = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+    const sessionId = AuthSessionId.make("zoya-session");
+    const uploader = testUploadOwner(sessionId);
+    const id = createPendingAttachmentId("pdf");
+    const receipt = "%PDF-1.4 Tidewater Freight taxi receipt";
+    yield* fs.writeFileString(NodePath.join(attachmentsDir, `${id}.pdf`), receipt);
+    recordTestUploadOwner(attachmentsDir, id, uploader);
+    const message = yield* chat.send(zoya, {
+      chatId: direct.chatId,
+      clientMessageId: "zoya-receipt",
+      uploader,
+      body: "Please enter my taxi receipt for the Tidewater Freight visit.",
+      attachments: [
         {
-          sessionId,
-          subject: "browser",
-          method: "browser-session-cookie",
-          scopes: [AuthKinChatScope],
+          id,
+          type: "file",
+          name: "taxi.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: receipt.length,
         },
-        Option.some(services),
-        kinRpcAccess("kin.bills.add"),
-      ).pipe(Effect.flip);
-      assert.strictEqual(rpc.message, REFUSAL_WORDS.ownerOnly);
-      assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_bill_reads`, []);
-      assert.strictEqual(taps(), 0);
-    }),
+      ],
+    });
+    assert.strictEqual(message.attachments?.[0]?.name, "taxi.pdf");
+    const wakeupId = yield* startAgentWakeup({ ...lead, message });
+    yield* markChatAttachments({ orgId, wakeupId }, message.attachments ?? []);
+    const [list, add, asked] = yield* play(lead.threadId, [
+      { name: "tools/list" },
+      { name: "bills_add", arguments: { paidBy: "me" } },
+      {
+        name: "kin_ask",
+        arguments: {
+          to: "Rhea",
+          question: "Zoya paid 640 for a taxi on 22 December. Add it and repay her?",
+          answers: [{ label: "Add and repay" }, { label: "Not now" }],
+          files: ["taxi.pdf"],
+        },
+      },
+    ]);
+    assert.include(JSON.stringify(list), "kin_ask");
+    assert.notInclude(JSON.stringify(list), '"name":"bills_add"');
+    // A direct call still checks this turn’s books handover, even for a tool not listed above.
+    assert.include(add?.response?.error?.message, "kin_ask the owner");
+    const answer = asked?.response?.result?.structuredContent;
+    if (!Predicate.hasProperty(answer, "askId") || typeof answer.askId !== "string")
+      return yield* Effect.die(`Rhea was not asked: ${JSON.stringify(asked)}`);
+    const { widget } = yield* chat.readAsk([rhea], answer.askId);
+    const page = yield* chat.history(rhea, { chatId: widget.chatId, beforeSeq: 999, limit: 100 });
+    const card = page.messages.find((one) => one.messageId === widget.messageId);
+    const [shown] = card?.attachments ?? [];
+    assert.strictEqual(shown?.name, "taxi.pdf");
+    assert.notStrictEqual(shown?.id, message.attachments?.[0]?.id);
+    yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+      VALUES (${sessionId}, ${orgId}, ${zoya.personId}, 0)`;
+    const rpc = yield* admits(
+      {
+        sessionId,
+        subject: "browser",
+        method: "browser-session-cookie",
+        scopes: [AuthKinChatScope],
+      },
+      Option.some(services),
+      kinRpcAccess("kin.bills.add"),
+    ).pipe(Effect.flip);
+    assert.strictEqual(rpc.message, REFUSAL_WORDS.ownerOnly);
+    assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_bill_reads`, []);
+    assert.strictEqual(taps(), 0);
+  }),
 );
 
 journey(

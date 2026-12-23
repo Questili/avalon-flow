@@ -70,6 +70,9 @@ export const LeadAskInput = Schema.Struct({
     Schema.Array(KinTrimmedText.check(Schema.isMaxLength(200))).check(Schema.isMaxLength(8)),
   ),
   draft: Schema.optionalKey(AskDraftInput),
+  files: Schema.optionalKey(
+    Schema.Array(KinTrimmedText.check(Schema.isMaxLength(255))).check(Schema.isMaxLength(10)),
+  ),
   close: bounded(80),
   answer: bounded(200),
   action: Schema.optionalKey(Schema.Unknown),

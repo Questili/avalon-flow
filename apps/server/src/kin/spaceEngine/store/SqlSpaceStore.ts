@@ -39,6 +39,7 @@ import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
+import { rowTogether } from "../service/together.ts";
 import { numbersNext, wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
@@ -251,7 +252,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     );
   const committed = (org: string) =>
     Effect.tap(liveOf(org), (live) => (kept.get(org) === live ? Effect.void : remember(org, live)));
-  const asking = Effect.fn("SpaceStore.asking")(function* (org: string, live: Live, who: Who) {
+  const asking = Effect.fn("SpaceStore.asking")(function* (
+    org: string,
+    live: Live,
+    who: Who,
+    /** Not who this session draws for: what it worked out beforehand is that person's alone. */
+    beside = false,
+  ) {
     const session = yield* CurrentReadSession;
     const key = `asking:${org}`;
     let env = session?.cache.get(key) as
@@ -277,7 +284,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       session?.cache.set(key, env);
     }
     return () =>
-      new Query(live.c, live.names, who, env.moment, env.codes, env.company, session?.passes);
+      new Query(
+        live.c,
+        live.names,
+        who,
+        env.moment,
+        env.codes,
+        env.company,
+        beside ? undefined : session?.passes,
+      );
   });
   const preparePass = Effect.fnUntraced(function* (
     session: ActiveReadSession | undefined,
@@ -362,11 +377,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const titles: SpaceStore["titles"] = (org, who, ids) =>
     reading(Effect.flatMap(committed(org), (live) => called(org, live, who, ids)));
 
-  const list: SpaceStore["list"] = (org, who, ask: ListAsk) =>
+  const list: SpaceStore["list"] = (org, who, ask: ListAsk, others = []) =>
     reading(
       Effect.gen(function* () {
         const live = yield* committed(org);
-        if (!opens(live, who, ask.kind)) return undefined;
+        if (![who, ...others].every((one) => opens(live, one, ask.kind))) return undefined;
+        if (others.length > 0 && (ask.list !== undefined || ask.group !== undefined))
+          return undefined;
         const query = yield* asking(org, live, who);
         const session = yield* CurrentReadSession;
         if (
@@ -380,7 +397,18 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const asked = fingerprint([same, live.definition]).slice(0, 12);
         const after = cursor === undefined ? undefined : fromCursor(cursor, asked);
         const people = ask.search?.trim() ? yield* provide(everyoneNamed(org)) : [];
-        const plan = query().list(ask, after, size, people);
+        const alike = new Map<string, Statement>();
+        for (const one of others) {
+          const theirs = (yield* asking(org, live, one, true))().list(ask, undefined, 1, people);
+          if (!theirs) return undefined;
+          // Two people it comes out the same for, down to every value, are asked about once.
+          const matched = theirs.matched();
+          alike.set(
+            fingerprint([matched.text, matched.values.map((value) => `${typeof value}:${value}`)]),
+            matched,
+          );
+        }
+        const plan = query().list(ask, after, size, people, [...alike.values()]);
         if (!plan) return undefined;
         const [page, sums] = pageAndSums(yield* run(plan.asked));
         const shown = page.slice(0, size);
@@ -390,6 +418,17 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             ? []
             : yield* rowsOf(ask.kind, query().records(ask.kind, { rids }), live.c, who);
         const found = new Map(rows.map((one) => [one.rid, one.row]));
+        for (const one of rids.length === 0 ? [] : others) {
+          const asked = (yield* asking(org, live, one, true))().records(ask.kind, { rids });
+          const theirs = new Map(
+            (yield* rowsOf(ask.kind, asked, live.c, one)).map(({ rid, row }) => [rid, row]),
+          );
+          for (const [rid, row] of found) {
+            const seen = theirs.get(rid);
+            if (seen === undefined) found.delete(rid);
+            else found.set(rid, rowTogether([row, seen]));
+          }
+        }
         const last = shown.at(-1);
         const { group } = plan;
         const answer: ListAnswer = {

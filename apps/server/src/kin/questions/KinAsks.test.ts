@@ -11,12 +11,15 @@ import {
 import { askQuestion, askRequest, inAskTurn } from "./askTool.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import {
+  markChatAttachments,
   markOutside,
   outsideSource,
   outsideStamp,
   stampEvent,
+  stampReads,
   storedStamp,
 } from "../lead/OutsideContent.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -38,6 +41,7 @@ import {
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -45,6 +49,9 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerConfig from "../../config.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import * as AttachmentStore from "../chat/KinAttachmentStore.ts";
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { turnAsker, turnAudience } from "../lead/Audience.ts";
 import { canChatAudienceReadWidget, canPersonReadChoiceWidget } from "../chat/privateCards.ts";
@@ -247,7 +254,7 @@ it.effect(
       yield* markPrivate(lead, rhea.personId);
       assert.strictEqual(
         (yield* call({ ...args, question: "Another question?" }).pipe(Effect.flip)).message,
-        "This turn read outside text, so it can only ask Rhea here.",
+        "This turn read outside text, so it can only ask Rhea here. Tell them in one line to send you the request again on its own; don't call it refused.",
       );
       const here = yield* call(sameQuestion);
       assert.lengthOf(here.buttons, 5);
@@ -827,6 +834,99 @@ it.effect(
       );
       assert.isEmpty(yield* queue.readyLeads(orgId));
     }).pipe(Effect.provide(layer)),
+);
+
+const filesLayer = layer.pipe(
+  Layer.provideMerge(
+    AttachmentStore.layer.pipe(
+      Layer.provideMerge(DocumentText.layer),
+      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-ask-files-" })),
+      Layer.provideMerge(NodeServices.layer),
+    ),
+  ),
+);
+it.effect("asks an owner with the files its asker sent, and with nobody else's words", () =>
+  Effect.gen(function* () {
+    const { chat, sql, direct, queue } = yield* seed();
+    const store = yield* AttachmentStore.KinAttachmentStore;
+    const hers = yield* chat.createDirect(zoya, { orgId, agentId });
+    // A phone calls every photo the same.
+    const photo = (fill: number) =>
+      store.storeUpload({
+        bytes: new Uint8Array([137, 80, 78, 71, fill]),
+        name: "image.png",
+        mimeType: "image/png",
+      });
+    const photos = [yield* photo(1), yield* photo(2), yield* photo(3)];
+    const lead = yield* askTurn("Paid these myself, please add", hers.chatId, zoya, photos);
+    yield* markChatAttachments(lead, photos);
+    const stamp = yield* outsideStamp(lead);
+    assert.deepStrictEqual(stampReads(stamp!), [{ k: "attachment", own: "zoya" }]);
+    const call = (turn: typeof lead, input: Parameters<typeof askQuestion>[2]) =>
+      inAskTurn(turn, "kin_ask", input, (one, chatId) => askQuestion(one, chatId, input));
+    const input = {
+      to: "Rhea",
+      question: "Repay Zoya for fuel 40, tape 5 and food 12?",
+      answers: [{ label: "Yes" }, { label: "No" }],
+      files: ["Image.png"],
+    };
+    const opened = yield* call(lead, input);
+    assert.include(opened.note, "with their 3 files");
+    const card = yield* chat.readAsk([rhea], opened.askId);
+    assert.strictEqual(card.chatId, direct.chatId);
+    const [shown] = yield* sql<{ files: string }>`SELECT attachments_json AS files
+      FROM kin_messages WHERE message_id = ${card.widget.messageId}`;
+    const copies = (JSON.parse(shown!.files) as ReadonlyArray<{ id: string }>).map(({ id }) => id);
+    assert.lengthOf(yield* store.stored(copies), 3);
+    assert.isEmpty(copies.filter((id) => photos.some((one) => one.id === id)));
+    assert.strictEqual((yield* call(lead, input)).askId, opened.askId);
+    // Whatever answers it still knows the words came from files, and none of them the owner's.
+    yield* chat.act(rhea, tap(card.widget));
+    const [event] = yield* sql<{ id: string }>`SELECT event_id AS id FROM kin_events
+      WHERE dedupe_key = ${`ask:${opened.askId}:answered`}`;
+    assert.strictEqual(yield* storedStamp(orgId, event!.id), stamp);
+
+    // Named a turn later, they are as much from outside as when they were sent.
+    yield* sql`DELETE FROM kin_events WHERE event_id = ${event!.id}`;
+    yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
+    const later = yield* askTurn("Yes, ask Rhea", hers.chatId, zoya);
+    assert.isUndefined(yield* outsideStamp(later));
+    yield* call(later, { ...input, question: "And next week's?" });
+    assert.strictEqual(yield* outsideStamp(later), stamp);
+    const noSuch = yield* call(later, {
+      ...input,
+      question: "This?",
+      files: ["contract.pdf"],
+    }).pipe(Effect.flip);
+    assert.include(noSuch.message, "They sent no file “contract.pdf”");
+    // One mail read as well, and it asks nobody but her.
+    const asked = sql`SELECT 1 FROM kin_asks`;
+    const before = (yield* asked).length;
+    yield* markOutside(later, "mail:test", [{ k: "mail", id: "mail:test" }]);
+    const refused = yield* call(later, { ...input, question: "With the mail?" }).pipe(Effect.flip);
+    assert.include(refused.message, "can only ask Zoya here");
+
+    // Forwarded by her, or sent by someone else, a file is not her own.
+    for (const change of [
+      sql`UPDATE kin_messages SET origin_json = '{}' WHERE body = 'Forwarded'`,
+      sql`UPDATE kin_messages SET origin_json = NULL, author_person_id = 'arjun'
+        WHERE body = 'Forwarded'`,
+    ]) {
+      yield* sql`DELETE FROM kin_wakeup_outside_reads`;
+      const file = yield* photo(4);
+      yield* chat.send(zoya, {
+        chatId: hers.chatId,
+        body: "Forwarded",
+        clientMessageId: file.id,
+        preStoredAttachments: [file],
+      });
+      yield* change;
+      yield* markChatAttachments(later, [file]);
+      const not = yield* call(later, { to: "Rhea", question: "This one?" }).pipe(Effect.flip);
+      assert.include(not.message, "can only ask Zoya here");
+    }
+    assert.lengthOf(yield* asked, before);
+  }).pipe(Effect.provide(filesLayer)),
 );
 
 it.effect("refuses an agent turn after it reads outside text, even on a retry", () =>

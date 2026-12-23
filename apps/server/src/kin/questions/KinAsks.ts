@@ -15,6 +15,7 @@ import {
   KinMessageId,
   KinPersonId,
   type KinAgentId,
+  type KinAttachment,
   type KinAskSubmit,
   type KinChoiceOutcome,
   type KinOrgId,
@@ -38,6 +39,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Pure content fingerprint.
 import * as NodeCrypto from "node:crypto";
 
+import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import {
@@ -65,6 +67,7 @@ import {
 import { hashedEventId } from "../lead/eventIds.ts";
 import { mayReadChat } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
+import { outsideBar } from "../lead/ownFiles.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
@@ -114,6 +117,8 @@ type CardContent = Pick<AskInput, "question" | "detail" | "options"> & {
 type AgentSource = {
   readonly source: "agent";
   readonly wakeupId: KinWakeupId;
+  /** Shown above the card, as copies of its own: a stored file belongs to one message. */
+  readonly files?: ReadonlyArray<KinAttachment>;
   readonly toolInput?: unknown;
 };
 type Open = {
@@ -450,6 +455,8 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(Clock.Clock, clock),
     );
+  // As the chat service takes it: absent where no attachments directory exists.
+  const store = yield* Effect.serviceOption(KinAttachmentStore);
   const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     context(sql.withTransaction(effect));
   const required = <A>(value: Option.Option<A>) =>
@@ -522,8 +529,9 @@ const make = Effect.gen(function* () {
         AND status = 'running'`;
     if (running.length === 0) return yield* notAllowed;
     const outside = yield* outsideStamp({ orgId, wakeupId });
+    const barred = yield* outsideBar({ orgId, agentId, wakeupId });
     const privatePerson = yield* privateTo({ orgId, wakeupId });
-    if (outside !== undefined || privatePerson !== null) {
+    if (barred !== undefined || privatePerson !== null) {
       const direct = yield* personOfChat(orgId, askerChatId);
       const asker = yield* confinedAsker({ orgId, agentId, wakeupId }, direct);
       // After outside text alone: the asker, or with no asker the books holders (owners for an
@@ -543,7 +551,7 @@ const make = Effect.gen(function* () {
       )
         return yield* invalid(OUTSIDE_ASK);
     }
-    return { outside, privatePerson };
+    return { outside, barred, privatePerson };
   });
 
   const retry = Effect.fn("KinAsks.retry")(function* (input: ToolRequest) {
@@ -1065,7 +1073,7 @@ const make = Effect.gen(function* () {
               ("draw" in one.plan && one.plan.draw.agentId !== agentId))),
     );
 
-  const open = Effect.fn("KinAsks.open")(function* (input: Open) {
+  const openWith = Effect.fn("KinAsks.open")(function* (input: Open, copied: Array<string>) {
     const chat = yield* KinChatService;
     const { orgId, agentId } = input;
     const kin = kinOwn(input);
@@ -1077,10 +1085,10 @@ const make = Effect.gen(function* () {
       return yield* invalid(
         "Only the agent whose chat holds Avalon Flow's own card is told its answer.",
       );
-    const { outside, privatePerson } =
+    const { outside, barred, privatePerson } =
       input.source === "agent"
         ? yield* agentSource(input)
-        : { outside: input.outside, privatePerson: null };
+        : { outside: input.outside, barred: input.outside, privatePerson: null };
     const card = input.source === "agent" ? input : input.render();
     const about = [
       ...new Set(
@@ -1165,7 +1173,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     // A confined turn learns nothing of asks in chats it can't read: it sees its own chat's, and
     // what confined turns sent elsewhere from it, so a repeat revises its routed card.
-    const confined = outside !== undefined || privatePerson !== null;
+    const confined = barred !== undefined || privatePerson !== null;
     const seen = confined
       ? sql`AND (chat_id = ${asked} OR (asker_chat_id = ${asked} AND EXISTS (SELECT 1
           FROM kin_event_outside o WHERE o.org_id = kin_asks.org_id
@@ -1233,7 +1241,7 @@ const make = Effect.gen(function* () {
       askerChat !== undefined &&
       askerChat.kind !== "direct" &&
       !isPrivateOnlyAsk(card) &&
-      outside === undefined &&
+      barred === undefined &&
       privatePerson === null;
     let groupWaitingPerson: PersonIdentity | undefined;
     if (groupEligible) {
@@ -1275,7 +1283,7 @@ const make = Effect.gen(function* () {
         // After outside text only a money card leaves the asking chat (`agentSource`).
         if (
           home.chatId !== askerChatId &&
-          (privatePerson !== null || (outside !== undefined && !isMoneyAsk(card)))
+          (privatePerson !== null || (barred !== undefined && !isMoneyAsk(card)))
         )
           return yield* notAllowed;
       } else if (
@@ -1342,6 +1350,11 @@ const make = Effect.gen(function* () {
       protectedAsk,
     });
 
+    const given = input.source === "agent" ? (input.files ?? []) : [];
+    if (given.length > 0 && Option.isNone(store)) return yield* unavailable;
+    const files = Option.isSome(store) ? yield* store.value.copy(given) : [];
+    copied.push(...files.map((file) => file.id));
+
     // In the asking turn's own chat the card is that turn's, so it draws below the turn's words.
     const turn =
       input.source === "agent" && targetChatId === askerChatId ? { wakeupId: input.wakeupId } : {};
@@ -1365,6 +1378,7 @@ const make = Effect.gen(function* () {
           addressedTo: owner ? { kind: "owner_level" } : { kind: "person", personId },
         },
         clientMessageId: `kin-ask:${askId}`,
+        ...(files.length > 0 ? { files } : {}),
         // Written for whoever reads the chat it lands in: a group, or the asked person's own
         // chat, though an owner's turn asks. It holds only what the agent wrote to ask.
         ...(inGroup || !owner ? { forChat: true as const } : {}),
@@ -1440,6 +1454,13 @@ const make = Effect.gen(function* () {
     }
     return { ...(yield* opened(row!)), retry: false as const };
   }, transaction);
+  const open = (input: Open) =>
+    Effect.suspend(() => {
+      const copied: Array<string> = [];
+      return openWith(input, copied).pipe(
+        Effect.onError(() => (Option.isSome(store) ? store.value.remove(copied) : Effect.void)),
+      );
+    });
 
   /**
    * The host's new version of its own open card, in place: the same person and chat, what it shows

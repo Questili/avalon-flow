@@ -53,7 +53,7 @@ export const KinBillToolkit = turnEventToolkit(
   Tool.make("bills_add", {
     ...shared,
     description:
-      "Have Avalon Flow read every photo or PDF on a message in the background, each becoming a suggested expense for the owner to keep. Call it for any bill or receipt sent to be entered, shown or not: go by the person's words or a file plainly sent as a bill, not just the presence of files. If that message says who paid or is to be repaid, pass paidBy. Never enter or quote the bill's figures. An owner's or co-owner's message only.",
+      "Have Avalon Flow read every photo or PDF on an owner's message in the background, each a suggested expense for them to keep. Call it for any bill or receipt sent to be entered, shown or not: go by their words or a file plainly a bill. If they say who paid or is repaid, pass paidBy. Never enter or quote figures. A teammate's: read them yourself; space_do where they may add, else kin_ask the owner with amounts, dates, files.",
     parameters: Bills.AddInput,
     success: Bills.AddResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

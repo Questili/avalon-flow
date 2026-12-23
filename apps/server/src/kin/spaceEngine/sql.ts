@@ -442,12 +442,12 @@ export class Query {
   bind(value: string | number | null): string {
     // A plain number is bound as a fraction, which would turn whole-number sums into fractions.
     const v = typeof value === "number" && Number.isSafeInteger(value) ? BigInt(value) : value;
-    let at = this.#bound.get(v);
-    if (at === undefined) {
-      this.#values.push(v);
-      at = `?${this.#values.length}`;
-      this.#bound.set(v, at);
-    }
+    return this.#bound.get(v) ?? this.#keep(v);
+  }
+  #keep(v: Bound): string {
+    this.#values.push(v);
+    const at = `?${this.#values.length}`;
+    this.#bound.set(v, at);
     return at;
   }
   done(written: string): Statement {
@@ -2059,7 +2059,14 @@ export class Query {
   }
 
   /** Undefined when a name in the ask isn't this asker's to use. */
-  list(ask: ListAsk, after: After | undefined, size: number, people?: ReadonlyArray<Called>) {
+  list(
+    ask: ListAsk,
+    after: After | undefined,
+    size: number,
+    people?: ReadonlyArray<Called>,
+    /** What `matched` said for each of the others who read the answer. */
+    others: ReadonlyArray<Statement> = [],
+  ) {
     const { kind } = ask;
     const def =
       ask.list === undefined
@@ -2172,15 +2179,38 @@ export class Query {
     ]);
     const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;
     const page = `SELECT rid, s FROM matches WHERE ${this.after(after, down)} ${order} LIMIT ${this.bind(size === 0 ? 0 : size + 1)}`;
-    const withMatches = [...src.ctes, `matches AS MATERIALIZED (${found})`].join(", ");
+    const matches =
+      others.length === 0
+        ? [`matches AS MATERIALIZED (${found})`]
+        : [`mine AS MATERIALIZED (${found})`, `matches AS MATERIALIZED ({others})`];
+    const withMatches = [...src.ctes, ...matches].join(", ");
+    const written = `WITH ${withMatches} SELECT row_number() OVER (${order}) AS place, rid, s, NULL AS g, NULL AS k, NULL AS n, NULL AS filled, NULL AS open, NULL AS v FROM (${page}) UNION ALL ${counted(path)}`;
     return {
+      /** Every match and what it is ordered by, for an answer others read too. */
+      matched: () =>
+        this.done(`WITH ${[...src.ctes, `mine AS (${found})`].join(", ")} SELECT rid, s FROM mine`),
       // One statement, so what every match needs is worked out once: a page's rows have a place.
       asked: this.done(
-        `WITH ${withMatches} SELECT row_number() OVER (${order}) AS place, rid, s, NULL AS g, NULL AS k, NULL AS n, NULL AS filled, NULL AS open, NULL AS v FROM (${page}) UNION ALL ${counted(path)}`,
+        // Theirs names its own layers, so it goes in once this one's columns are written out.
+        others.length === 0
+          ? written
+          : this.#carried(written).replace("{others}", () => this.#shared(others)),
       ),
       group: group?.node.ty,
       total: total && { ty: total.node.ty },
     };
+  }
+  /**
+   * The matches everyone has. Ordered by what isn't the same for all of them, a record would tell
+   * what it is for one, so it counts as blank there, as it is on the answer itself.
+   */
+  #shared(others: ReadonlyArray<Statement>): string {
+    const arms = others.map(({ text, values }) => {
+      const at = values.map((value) => this.#bound.get(value) ?? this.#keep(value));
+      return `SELECT rid, s FROM (${text.replace(/\?(\d+)/g, (_, n: string) => at[Number(n) - 1]!)})`;
+    });
+    const all = 1 + others.length;
+    return `SELECT rid, CASE WHEN COUNT(s) = ${all} AND MIN(s) = MAX(s) THEN MIN(s) END AS s, NULL AS g, 0 AS v, NULL AS k, 1 AS o FROM (SELECT rid, s FROM mine UNION ALL ${arms.join(" UNION ALL ")}) GROUP BY rid HAVING COUNT(*) = ${all}`;
   }
   /** What a list's test stands on for this asker, and the grants that open its records to it. */
   listed(def: CList): Way | undefined {
