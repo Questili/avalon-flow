@@ -932,7 +932,7 @@ const make = Effect.gen(function* () {
           if (task === undefined || !(yield* KinSchedules.runnable(sql, schedule, task)))
             return true;
           // Feeds filled the numbers list that Spaces replaced, and nothing records there any more.
-          return schedule.scheduleId.startsWith("feed-");
+          return schedule.sourceEvent.startsWith("kin-numbers:");
         }
         return yield* memory
           .readItemQuietly(orgId, subject.itemId, "triggers")

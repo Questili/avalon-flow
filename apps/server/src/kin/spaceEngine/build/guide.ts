@@ -78,7 +78,7 @@ Fields (under kinds.<k>.fields)
   kind: {type: choice, of: [a, b], start: "'a'"}        # choice values in formulas use single quotes: 'a'
   who: {type: person, many: true, start: "me"}          # many: true works on text, person, link, file (not choice)
   client: {type: link, to: clients, part: true}         # part: true = owned by parent (omit from roles); else use follows
-  paid: {type: money, suggest: "invoice.owed"}          # suggest: what the form offers when opened on that record; also today, now, me or a set answer. Prefer it to start for days and amounts people should look at
+  paid: {type: money, suggest: "invoice.owed"}          # suggest: what the form offers when opened on that record; also today, now, me, a company detail or a set answer. Prefer it to start for days and amounts people should look at
   code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27, counted afresh each year
   pdf: {type: file, print: invoice}                     # keeps the PDF each time that print (one of the kind's prints) is made
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
@@ -121,7 +121,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE on add (not edit) or on a move; MAY read today/now
   unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages
   # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save, instead of refusing.
-  apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}
+  apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # A plain day at the end stays free for the next one, as at a hotel. When the last day is used up too (time off, a hire by the day): to: "last_day + 1"
   done: "stage = 'paid'"                                # every stage must be able to reach done
   waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}
   repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
@@ -140,7 +140,7 @@ Figures, roles and screens (top-level)
     paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" goes BEFORE "where"; enables "in 2026-12" & "by month"
   roles:
     staff:                                              # unlisted kinds/fields are hidden; owners see and do all
-      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], do: [add, edit, send]}
+      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], do: [add, edit, send]} # see: all opens every one; show: all shows every field. They can only add ones they could open afterwards
       # Omit part: true child kinds from roles; if a role must hide child fields, use follows: instead of part: true.
   screens:
     home:
@@ -171,7 +171,7 @@ Formulas
   sum(lines.amount by tax_rate as round(amount * tax_rate / 100)) # worked out once per tax_rate, then added
   currency = the record's code: "where currency = this.currency" keeps a sum in one currency; "currency = advance.currency and amount <= advance.amount" compares two.
   today, now (due < now fits dates and timestamps), me, added_by, added_at, changed_at, stage_since.
-  company.state, .country, .tax_registered, .tax_rate, .year_start, .year_end, .three_months_ago, .last_month_end, .home_currency, .name,
+  company.state, .country, .tax_registered, .tax_rate, .year_start, .year_end (its last day), .three_months_ago, .last_month_end, .home_currency, .name,
     .tax_number, .tax_id_name (GSTIN, VAT number), .tax_name (GST, VAT), .state_tax_name (SGST; blank where a tax isn't split by state), .tax_code (its usual HSN or SAC), .export_undertaking. Any may be blank.
   One hop through a link (item.name). Blank != 0. Different currencies never add.
   Money formulas only use 0 or another money field (no non-zero money literals; store thresholds/fees as a money field on a record).

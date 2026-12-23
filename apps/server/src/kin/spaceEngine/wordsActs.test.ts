@@ -188,6 +188,7 @@ kinds:
     values:
       same_state: "if(place = company.state, 'yes', 'no')"
       in_year: "if(added_at >= company.year_start, 'yes', 'no')"
+      year_days: "days(company.year_start, company.year_end) + 1"
       tax_amount: "if(company.tax_registered = 'yes' and not blank(company.tax_rate), round(amount * company.tax_rate / 100), 0)"
     done: "stage = 'issued'"
 examples:
@@ -197,7 +198,7 @@ examples:
     steps:
       - { add: bills, as: a, with: { place: Karnataka, amount: 100 } }
       - { move: a, by: issue }
-      - { expect: { a.number: "INV/26-27/001", a.same_state: "yes", a.in_year: "yes", a.tax_amount: 18 } }
+      - { expect: { a.number: "INV/26-27/001", a.same_state: "yes", a.in_year: "yes", a.year_days: 365, a.tax_amount: 18 } }
       - { day: 2027-04-05 }
       - { add: bills, as: b, with: { place: Goa, amount: 100 } }
       - { move: b, by: issue }

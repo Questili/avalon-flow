@@ -3,6 +3,7 @@ import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
+import type { CompanyDetails } from "./companyDetails.ts";
 import type { C } from "./lang.ts";
 
 /** Who asks. An owner sees and does everything; anyone else has what their roles give them. */
@@ -248,6 +249,8 @@ export type PrintToKeep = {
  */
 export interface SpaceStore {
   readonly company: (org: string) => Io<Company>;
+  /** What formulas read as `company.x`. */
+  readonly details?: ((org: string) => Io<CompanyDetails>) | undefined;
   readonly who: (org: string, person: { readonly id: string; readonly owner: boolean }) => Io<Who>;
   readonly setRoles: (
     org: string,

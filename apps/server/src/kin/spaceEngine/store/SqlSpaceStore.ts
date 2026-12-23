@@ -1078,6 +1078,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
 
   return {
     company: (org) => reading(committed(org)),
+    details: options.company,
     who: (org, person) =>
       NodeSqliteClient.readOnly(provide(rolesOf(org, person.id))).pipe(
         Effect.map((roles) => ({ ...person, roles })),
