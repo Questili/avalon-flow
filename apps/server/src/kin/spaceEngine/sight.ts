@@ -279,9 +279,7 @@ export const canHave = (c: C, who: Asker, kind: string, name: string): boolean =
   who.owner || givers(c, who, kind, name).length > 0;
 export const listOpen = (c: C, who: Asker, l: CList): boolean =>
   who.owner ||
-  (grantsOf(c, who, l.kind).length > 0 &&
-    (!l.where || mayRead(c, who, l.where, l.kind)) &&
-    (!l.sort || canHave(c, who, l.kind, l.sort)));
+  (grantsOf(c, who, l.kind).length > 0 && (!l.where || mayRead(c, who, l.where, l.kind)));
 
 const outerAggs = (n: Node, out: Array<Extract<Node, { op: "agg" }>> = []) => {
   if (n.op === "agg") out.push(n);
@@ -317,5 +315,8 @@ export function splitLens(c: C, who: Asker, node: Node, field: string): Lens | u
 export const usualSort = (c: C, who: Asker, { kind, sort }: CList): string | undefined => {
   const ty = sort === undefined ? undefined : fieldNode(c, kind, sort)?.ty;
   if (ty?.t === "money" && ty.cur === "each") return undefined;
-  return !who.owner && (ty?.t === "link" || ty?.t === "links") ? undefined : sort;
+  if (who.owner || sort === undefined) return sort;
+  // Sorted by what they aren't shown it would tell them, so it comes in the order it was added.
+  if (ty?.t === "link" || ty?.t === "links" || !canHave(c, who, kind, sort)) return undefined;
+  return sort;
 };

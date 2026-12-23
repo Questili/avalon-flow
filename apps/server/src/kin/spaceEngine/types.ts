@@ -375,6 +375,12 @@ export interface SpaceStore {
   ) => Io<SiftedOutcome>;
   /** Brings back records just as they were removed, each one that can come, with its parts. */
   readonly putBack: SpaceStore["takeBack"];
+  /** Adds the next of each of these repeating records that this day brings, each by itself, and names those. */
+  readonly rounds: (
+    org: string,
+    who: Who,
+    ask: { readonly via: string; readonly ids: ReadonlyArray<string>; readonly since: string },
+  ) => Io<ReadonlyArray<string>>;
   /** Puts a record's print into the field that keeps it, on a locked step too. False: not saved. */
   readonly keepPrint: (org: string, who: Who, ask: PrintToKeep) => Io<boolean>;
   readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;

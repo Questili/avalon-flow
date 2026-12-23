@@ -1,8 +1,9 @@
 import type { KinEngineCan, KinEngineNeed } from "@t3tools/contracts";
 
 import type { Automation } from "../automations.ts";
-import type { C } from "../lang.ts";
+import { OWNERS, type C } from "../lang.ts";
 import { knownBy } from "../roles.ts";
+import { goesByDay } from "../rounds.ts";
 import { readable } from "../service/words.ts";
 import { automationSays } from "../triggers/say.ts";
 import { listed, manyOf, oneOf, roleWord } from "./words.ts";
@@ -84,12 +85,14 @@ export function canOf(input: {
             `Reminds whoever ${listed(dated.map((kind) => manyOf(c.def, kind.name)))} wait on: the day before, on the day and once late.`,
           ]
         : []),
-      ...[...byRoleAsked].map(
-        ([role, asked]) =>
-          `Asks everyone with the role ${readable(role)} about ${listed(asked.map((one) => one.many))} until one of them answers, or the owners when none of them can.`,
+      ...[...byRoleAsked].map(([role, asked]) =>
+        role === OWNERS && !(OWNERS in c.roles)
+          ? `Asks the owners about ${listed(asked.map((one) => one.many))} until one of them answers.`
+          : `Asks everyone with the role ${readable(role)} about ${listed(asked.map((one) => one.many))} until one of them answers, or the owners when none of them can.`,
       ),
       ...again.map(
-        (kind) => `Adds the next ${oneOf(c.def, kind.name)} when one that repeats is done.`,
+        (kind) =>
+          `Adds the next ${oneOf(c.def, kind.name)} when ${goesByDay(kind) ? "the day comes for one that repeats" : "one that repeats is done"}.`,
       ),
       ...automations.map((one) => automationLine(c, one, input.home, input.agent)),
       ...(automations.some(({ does }) => "agent" in does)

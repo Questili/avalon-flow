@@ -118,7 +118,8 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
     # sets only writes valid values of a field's type; clears empties fields.
     reopen: {from: [sent, paid], to: previous, clears: [sent_on]} # previous = the stage it had before
     bill: {from: [sent], to: sent, makes: {kind: invoices, link: order, once: true, with: {client: client}, parts: {from: order_lines, to: invoice_lines, with: {what: item, amount: amount}}}}
-    # makes: one save makes that record and copies its parts; once: true refuses a second.
+    # makes: one save makes that record and copies its parts (parts takes a where too); once: true refuses a second.
+    fees: {from: [open], to: open, makes: {kind: fees, link: month, once: true, each: {student: students}, where: "stage = 'active'", with: {amount: monthly_fee, due: this.due}}} # each: one for every such record this person opens, linked by that field. where and with read it; this. is the record the step is on. once: again makes only what is missing. Rows of the record itself too: a blank mark for each student, link = their part field
   posted: true                                          # add or reverse only, never edit; no stages/moves
   same: [client, amount, paid_on]                       # asks "is it this one?" and lets a real duplicate through; or {fields: [...], where, say}. On posted kinds use this, NOT unique
   currency: own                                         # or a link (currency: invoice); records take currency in with (not a list by/show field)
@@ -132,9 +133,9 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # A plain day at the end stays free for the next one, as at a hotel. When the last day is used up too (time off, a hire by the day): to: "last_day + 1"
   # each: [doctor, room, patient] instead of by: no two that share any ONE of them overlap. Never write an overlap as a count() rule.
   done: "stage = 'paid'"                                # every stage must be able to reach done
-  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}. on: a person field, or a role here: everyone who holds it until one of them acts, or the owners when nobody can
+  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}. on: a person field, or a role here: everyone who holds it until one of them acts, or the owners when nobody can; on: owners asks just them
   # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and on the move only_if "who != me". me = whoever is asked, so nobody is asked about their own. No by: it shows at once.
-  repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
+  repeats: {on: due, every: every, when: "owed = 0"}    # makes the next one, once, when \`when\` comes to be so by any save, on this record or another. "owed = 0 or due <= today" also brings it by itself on its day, paid or not. every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
   follows: client                                       # or [client, project]; hides record if viewer can't open linked one. A role that doesn't open clients too then shows none of these: say so to the owner, who gives both in one tap
 
 One place for several Spaces (top-level holds)
@@ -160,7 +161,7 @@ Figures, roles and screens (top-level)
       top: {figures: [paid in this_month, paid by month, paid by method]} # by a choice, text, person, link or date field, or stage
       do: {buttons: [add orders]}                       # include add <kind> for starting kinds
       open: {list: orders, where: "stage = 'open'", show: [name, due], as: [rows, board, calendar], by: stage, on: due, sort: due, total: amount}
-      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # tab beside open; "-" puts the newest or largest first
+      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # only roles shown all that its where reads get a list; tab beside open; "-" puts the newest or largest first
     order:
       of: orders                                        # record detail screen: record takes a LIST of field names
       info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3 of them, large under the name: what someone opens it to find out
@@ -181,8 +182,9 @@ Formulas
   Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
   if(test, a, b); round(x) (keeps money type; a money value or figure that divides, or multiplies by decimals, needs it); blank(x); not blank(x); days(a, b);
   workdays(first_day, last_day): days worked, both ends counted, without days off and holidays (Company details; past the last holiday listed, only days off): time off from Friday to Monday is 2. add_workdays(asked_on, 2): the day 2 working days later. In an example: company: {days_off: [sat, sun], holidays: [2026-12-25]};
+  workhours(from, to) and add_workhours(asked_at, 4): the same in hours the company is open (hours: ["09:00", "18:00"] in an example's company), both on fields with time: true, as in "answer within 4 working hours". They can go in waits.by through a value;
   state_of(x): the state a place or tax number is in, blank for one abroad or that names none;
-  sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); ("on" ALWAYS before "where").
+  sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); max(k.f) and min(k.f) of a number or amount, blank with none; ("on" ALWAYS before "where").
   first(k.f on d) and last(k.f on d): the value on the oldest or newest record by d.
   sum(expenses.amount on bought from starts to ends where category = this.category) # both days count; this.x = the record the formula is on; no link needed
   sum(lines.amount by tax_rate as round(amount * tax_rate / 100)) # worked out once per tax_rate, then added

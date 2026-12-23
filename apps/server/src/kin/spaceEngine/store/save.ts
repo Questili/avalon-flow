@@ -238,7 +238,9 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
   yield* saveLinks(org, rids, changed);
   yield* saveWords(org, c, changed);
 
-  const said = changed.map(({ was, now, columns }) => {
+  // That the next one of a record was made is kept on it, and is no change anybody made to it.
+  const told = changed.filter(({ was, now }) => was?.rev !== now.rev);
+  const said = told.map(({ was, now, columns }) => {
     const values = (rec: Rec | undefined) =>
       JSON.stringify({
         ...(rec?.stage === was?.stage && rec?.stage === now.stage
@@ -249,7 +251,7 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
     return { was: values(was), became: values(now) };
   });
   const lines = yield* overRows<{ seq: number; rid: number; rev: number }>(
-    changed.map(({ was, now, table, rid }, at) => [
+    told.map(({ was, now, table, rid }, at) => [
       org,
       table.kind,
       rid,
@@ -267,7 +269,7 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
       VALUES ${values} RETURNING seq, rid, rev`,
   );
   const seqs = new Map(lines.map(({ seq, rid, rev }) => [`${rid} ${rev}`, seq]));
-  return changed.map(({ now, rid }, at): Saved => ({
+  return told.map(({ now, rid }, at): Saved => ({
     rec: now,
     rid,
     seq: seqs.get(`${rid} ${now.rev}`)!,

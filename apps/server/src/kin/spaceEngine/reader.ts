@@ -7,7 +7,15 @@ import { fieldNode, largest, placesOf, type C, type CKind, type Node, type T } f
 import { holding, recIn } from "./recList.ts";
 import { stateOf } from "./textShapes.ts";
 import type { Raw } from "./types.ts";
-import { FROM_1970, workdayAfter, workdaysIn, workWeekOf } from "./workdays.ts";
+import {
+  FROM_1970,
+  minuteOf,
+  minutesOpen,
+  momentAfter,
+  workdayAfter,
+  workdaysIn,
+  workWeekOf,
+} from "./workdays.ts";
 
 export { largest, placesOf } from "./lang.ts";
 
@@ -169,6 +177,7 @@ const moved = (d: string, seconds: bigint) => {
   return DateTime.formatIso(DateTime.makeUnsafe(to * 1000)).slice(0, d.length > 10 ? 16 : 10);
 };
 export const addDate = (d: string, n: number, unit: string) => moved(d, BigInt(n * UNIT[unit]!));
+const openAt = (d: string) => ({ day: dayNumber(d) + FROM_1970, minute: minuteOf(d) });
 const dayNumber = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / 864e5;
 
 /**
@@ -411,6 +420,34 @@ function build(n: Node): Fn {
         return to === null ? null : moved(d, BigInt(to - FROM_1970 - from) * 86400n);
       };
     }
+    case "workhours": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      return (x, r) => {
+        const p = a(x, r) as string | null;
+        const q = b(x, r) as string | null;
+        if (p === null || q === null) return null;
+        // In hundredths of an hour, half of one going up.
+        const minutes = minutesOpen(workWeekOf(x.s.company), openAt(p), openAt(q));
+        return Math.floor((10 * minutes + 3) / 6) / 100;
+      };
+    }
+    case "add_workhours": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      const places = placesOf(n.b.ty);
+      return (x, r) => {
+        const d = a(x, r) as string | null;
+        const q = b(x, r) as number | null;
+        if (d === null || q === null) return null;
+        const minutes = Math.trunc((whole(q, places) * 60) / scale(places));
+        if (minutes === 0) return d;
+        const to = momentAfter(workWeekOf(x.s.company), openAt(d), minutes);
+        return (
+          to && moved("1970-01-01T00:00", BigInt((to.day - FROM_1970) * 1440 + to.minute) * 60n)
+        );
+      };
+    }
     case "in": {
       const a = fn(n.a);
       const of = new Set(n.of);
@@ -571,9 +608,9 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
     const first = n.fn === "earliest";
     return (x, r) => {
       const sub = within(x, r);
-      let best: string | null = null;
+      let best: string | number | null = null;
       for (const c of counted(x, n, r)) {
-        const v = it(sub, c) as string | null;
+        const v = it(sub, c) as string | number | null;
         if (v !== null && (best === null || (first ? v < best : v > best))) best = v;
       }
       return best;

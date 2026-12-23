@@ -416,23 +416,36 @@ export class Company {
     if (had) return had.below;
     const out = { blank: false, below: true };
     known.set(key, out);
-    const worked = Object.values(c.kinds).flatMap((from) => [
-      ...(from === k && f.start ? [{ from, node: f.start }] : []),
-      ...(from === k ? Object.values(from.sets).flat() : [])
-        .filter(({ name }) => name === f.name)
-        .map(({ node }) => ({ from, node })),
-      ...Object.values(from.makes)
-        .filter((mk) => mk.kind === k.name)
-        .flatMap((mk) => mk.with)
-        .filter(({ name }) => name === f.name)
-        .map(({ node }) => ({ from, node })),
-    ]);
-    const isUnder = ({ from, node }: (typeof worked)[number]) => {
+    const worked = Object.values(c.kinds).flatMap(
+      (
+        from,
+      ): {
+        readonly from: CKind;
+        readonly node: Node;
+        readonly step?: CKind;
+      }[] => [
+        ...(from === k && f.start ? [{ from, node: f.start }] : []),
+        ...(from === k ? Object.values(from.sets).flat() : [])
+          .filter(({ name }) => name === f.name)
+          .map(({ node }) => ({ from, node })),
+        ...Object.values(from.makes)
+          .filter((mk) => mk.kind === k.name)
+          .flatMap((mk) =>
+            mk.with.map((one) => ({
+              ...one,
+              ...(mk.each ? { from: c.kinds[mk.each.kind]!, step: from } : { from }),
+            })),
+          )
+          .filter(({ name }) => name === f.name),
+      ],
+    );
+    const isUnder = ({ from, node, step }: (typeof worked)[number]) => {
       const any = new Company({ ...this.given, settled: new Set() });
       any.records.set(DRAFT, from.name);
+      if (step) any.records.set(STEP, step.name);
       return any
         .every((q) => {
-          const val = q.ev(node, DRAFT, 0);
+          const val = q.ev(node, DRAFT, 0, step && STEP);
           return val === null || (isNum(val) && q.isLeast(val.lin));
         })
         .some(({ p, r }) => !r && !p.isRuledOut());
@@ -557,6 +570,27 @@ export class Company {
         const further = plus(plus(out, a.lin, -1), b.lin, -1);
         this.learn(this.isLeast(b.lin) ? further : times(further, -1)!);
         return { lin: out, timed: !!a.timed };
+      }
+      case "workhours": {
+        const a = this.ev(n.a, o, v, env);
+        const b = a === null ? null : this.ev(n.b, o, v, env);
+        if (!isNum(a) || !isNum(b)) return null;
+        const span = plus(b.lin, a.lin, -1);
+        if (!this.isLeast(span)) return count(0);
+        // When it is open isn't known: anything from not at all to every hour of those days.
+        const out = this.amount(`workhours(${keyOf(a.lin)}, ${keyOf(b.lin)})`, 2, true);
+        this.learn(plus(times(plus(span, count(1).lin), 24)!, out, -1));
+        return { lin: out };
+      }
+      case "add_workhours": {
+        const a = this.ev(n.a, o, v, env);
+        const b = a === null ? null : this.ev(n.b, o, v, env);
+        if (!isNum(a) || !isNum(b)) return null;
+        if (!b.lin.t.size && !b.lin.c) return a;
+        const out = this.amount(`add_workhours(${keyOf(a.lin)}, ${keyOf(b.lin)})`, 0, false);
+        const further = plus(out, a.lin, -1);
+        this.learn(this.isLeast(b.lin) ? further : times(further, -1)!);
+        return { lin: out, timed: true };
       }
       case "cmp": {
         const a = this.ev(n.a, o, v, env);
@@ -946,6 +980,8 @@ export class Company {
 }
 /** A record still being filled in, which no rule has been asked about. */
 const DRAFT = "draft";
+/** The record a step is on, while what it makes for others is worked out. */
+const STEP = "step";
 const MOST_DOUBTS = 1_500;
 const HEAVY = 50;
 const told = (v: Val) => (isNum(v) ? keyOf(v.lin) : v);

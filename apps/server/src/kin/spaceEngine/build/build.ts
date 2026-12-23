@@ -40,7 +40,7 @@ import {
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
 import { placeSays } from "./place.ts";
 import { playInto } from "./played.ts";
-import { secondKinds } from "./reuse.ts";
+import { keptBeside, secondKinds } from "./reuse.ts";
 import { defsOf, neededDrafts, readWhole, withoutSpace } from "./whole.ts";
 import { makeSpaceGovern, type CompanyPerson } from "./govern.ts";
 import { capital, fieldWord, listed, roleWord } from "./words.ts";
@@ -106,7 +106,7 @@ type DraftSave = {
   readonly space: string;
   readonly body: string;
   readonly rev?: number;
-  /** Only ever a person's own choice, never an agent's. */
+  /** An agent may say so too: nothing is kept beside another until an owner reads that on the card and taps. */
   readonly keepBoth?: ReadonlyArray<string>;
   /** Set only by going back, which sends that version's own body. */
   readonly back?: number;
@@ -337,7 +337,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   /** Changes parts of the draft, starting from the live Space when there is no draft yet. */
   const patch = Effect.fn("SpaceBuild.patch")(function* (
     asker: Asker,
-    input: { readonly space: string; readonly rev?: number } & BodyPatch,
+    input: {
+      readonly space: string;
+      readonly rev?: number;
+      readonly keepBoth?: ReadonlyArray<string>;
+    } & BodyPatch,
   ) {
     yield* owners(asker);
     const was = yield* drafts.get(asker.orgId, input.space);
@@ -363,6 +367,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const state = yield* save(asker, {
       space: input.space,
       body: patched.body,
+      ...(input.keepBoth === undefined ? {} : { keepBoth: input.keepBoth }),
       // What was changed is what was read here, so nobody's save in between is lost.
       rev: input.rev ?? was?.rev ?? 0,
     });
@@ -694,7 +699,18 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       after,
       look,
       people,
-      places: placeSays(state.company.sources, state.sources),
+      places: [
+        ...placeSays(state.company.sources, state.sources),
+        ...[state.draft, ...state.beside].flatMap((one) => {
+          const all = defsOf(state.sources);
+          const def = all.get(one.space);
+          const others = new Map([...all].filter(([other]) => other !== one.space));
+          const was = defsOf(state.company.sources).get(one.space);
+          return def === undefined
+            ? []
+            : keptBeside({ draft: def, was, others, keepBoth: one.keepBoth });
+        }),
+      ],
       naming: { home, agent },
     });
     // An owner agreed to an earlier version's examples when it first went live, and new words change no answer.

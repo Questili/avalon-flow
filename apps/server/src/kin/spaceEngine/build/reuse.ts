@@ -1,5 +1,6 @@
 import type { Def, KindDef } from "../lang.ts";
 import { problem, treeOf, type ProblemLine } from "./body.ts";
+import type { Say } from "./card.ts";
 import { capital, manyOf } from "./words.ts";
 
 const SHARED_FIELDS = 3;
@@ -38,43 +39,53 @@ const alike = (a: KindDef, b: KindDef) => {
   return shared >= SHARED_FIELDS && shared / Math.min(mine.size, theirs.size) >= ALIKE;
 };
 
-/**
- * New kinds that are really ones the company has: the same name, or the same facts about the same
- * thing. Only a person's `keepBoth` lets one through.
- */
-export function secondKinds(input: {
+type Drafted = {
   readonly draft: Def;
   readonly was: Def | undefined;
   readonly others: ReadonlyMap<string, Def>;
+  /** Kinds said to be something else after all. The card then says so, and an owner's tap decides. */
   readonly keepBoth: ReadonlyArray<string>;
-}): ReadonlyArray<ProblemLine> {
-  const out: ProblemLine[] = [];
-  for (const [id, kind] of Object.entries(input.draft.kinds)) {
-    if (input.was?.kinds[id] !== undefined || input.keepBoth.includes(id)) continue;
+};
+/** New kinds that look like ones the company has: the same name, or the same facts about the same thing. */
+function* seconds({ draft, was, others }: Omit<Drafted, "keepBoth">) {
+  for (const [id, kind] of Object.entries(draft.kinds)) {
+    if (was?.kinds[id] !== undefined) continue;
     const names = namesOf(kind, id);
-    for (const [, other] of input.others)
+    for (const [, other] of others)
       for (const [theirId, theirs] of Object.entries(other.kinds)) {
         // The same id is refused by the join itself, in its own words.
         if (theirId === id || belongsTo(kind) !== belongsTo(theirs)) continue;
         const sameName = [...namesOf(theirs, theirId)].some((one) => names.has(one));
-        if (!sameName && !alike(kind, theirs)) continue;
-        const have = new Set(Object.keys(theirs.fields));
-        const extra = Object.keys(kind.fields).filter((field) => !have.has(field));
-        out.push(
-          problem(
-            `kinds.${id}`,
-            `${capital(manyOf(other, theirId))} are already kept in the Space ${other.name} (kind ${theirId}). Link to them instead of making ${id}. Only a person can choose to keep both, from the draft in the app.`,
-            [
-              `clear kinds.${id}, and link with {type: link, to: ${theirId}}`,
-              ...(extra.length
-                ? [
-                    `uses: {${theirId}: {fields: {${extra.map((one) => `${one}: {...}`).join(", ")}}}}`,
-                  ]
-                : []),
-            ],
-          ),
-        );
+        if (sameName || alike(kind, theirs)) yield { id, kind, other, theirId, theirs };
       }
   }
-  return out;
 }
+export const secondKinds = ({ keepBoth, ...input }: Drafted): ReadonlyArray<ProblemLine> =>
+  [...seconds(input)].flatMap(({ id, kind, other, theirId, theirs }) => {
+    if (keepBoth.includes(id)) return [];
+    const have = new Set(Object.keys(theirs.fields));
+    const extra = Object.keys(kind.fields).filter((field) => !have.has(field));
+    return [
+      problem(
+        `kinds.${id}`,
+        `${capital(manyOf(other, theirId))} are already kept in the Space ${other.name} (kind ${theirId}). Link to them instead of making ${id}. If ${id} really are something else, send space_draft with "keep": ["${id}"]: the card tells the owner there will be both, and their tap decides.`,
+        [
+          `clear kinds.${id}, and link with {type: link, to: ${theirId}}`,
+          ...(extra.length
+            ? [`uses: {${theirId}: {fields: {${extra.map((one) => `${one}: {...}`).join(", ")}}}}`]
+            : []),
+        ],
+      ),
+    ];
+  });
+/** What an owner is told before the tap that keeps both. */
+export const keptBeside = ({ keepBoth, ...input }: Drafted): ReadonlyArray<Say> =>
+  [...seconds(input)]
+    .flatMap(({ id, other, theirId }) =>
+      keepBoth.includes(id)
+        ? [
+            `Keeps ${manyOf(input.draft, id)} apart from the ${manyOf(other, theirId)} in ${other.name}.`,
+          ]
+        : [],
+    )
+    .map((long) => ({ long, short: long }));

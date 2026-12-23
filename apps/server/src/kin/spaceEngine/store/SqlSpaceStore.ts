@@ -758,7 +758,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               field: unknown.field,
             } satisfies Outcome;
           const named = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
-          const wrote = answer.wrote.map((rec): Written => {
+          // That its next one was made is kept on a record, and changed nothing somebody would ask about.
+          const changed = answer.wrote.filter(
+            (rec) => loader.recs.get(rec.id)?.rec.rev !== rec.rev,
+          );
+          const wrote = changed.map((rec): Written => {
             const as = named.get(rec.id);
             return {
               id: rec.id,
@@ -770,7 +774,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           if (ask.dry) {
             const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
             FROM kin_engine_changes WHERE org_id = ${org}`;
-            const would = wouldSave(live.c, answer.state, who, answer.wrote);
+            const would = wouldSave(live.c, answer.state, who, changed);
             return { ok: true, seq: last!.seq, wrote, repeat: false, would } satisfies Outcome;
           }
           if (decided.taken) return decided.taken;
@@ -879,6 +883,33 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, { via });
         return true;
       }),
+    );
+
+  const round = Effect.fn("SpaceStore.round")(function* (
+    org: string,
+    who: Who,
+    { via, id, since }: { readonly via: string; readonly id: string; readonly since: string },
+  ) {
+    const live = yield* liveOf(org);
+    if (live.paused.has(live.c.kinds[kindOf(id)]?.space ?? "")) return [];
+    const loader = new Loader(sql, org, live.c, live.catalog, who);
+    yield* Effect.gen(() => loader.round(id));
+    const state = yield* loadedState(org, live.c, loader);
+    const answer = decide(live.c, state, who, [], undefined, { id, since });
+    if ("no" in answer)
+      yield* Effect.logWarning("The next one of a repeating record was refused", {
+        org,
+        id,
+        rule: answer.rule,
+      });
+    if (!("ok" in answer) || answer.wrote.length === 0) return [];
+    yield* write(org, live, loader, state, answer, who, { via });
+    return answer.wrote.flatMap((rec) => (rec.id === id ? [] : [rec.id]));
+  });
+  const rounds: SpaceStore["rounds"] = (org, who, { ids, ...ask }) =>
+    Effect.map(
+      Effect.forEach(ids, (id) => sql.withTransaction(round(org, who, { ...ask, id }))),
+      (made) => made.flat(),
     );
 
   const bumped = Effect.fn("SpaceStore.bumped")(function* (org: string) {
@@ -1293,6 +1324,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     putBack,
     sift,
     keepPrint,
+    rounds,
     history,
     publish,
     misfits,

@@ -31,6 +31,7 @@ import { chiefRequest } from "../../work/chiefRequest.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
+import { beaten } from "../history/beaten.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import { playExamples } from "../examples.ts";
 import { kindOfId } from "../engine.ts";
@@ -148,6 +149,10 @@ export const SpaceDraftInput = Schema.Struct({
   }),
   clear: Schema.optional(Schema.Array(Schema.String)).annotate({
     description: 'Places to take away: ["kinds.loans.rules.enough"].',
+  }),
+  keep: Schema.optional(Schema.Array(Schema.String)).annotate({
+    description:
+      "Kinds a problem says are already kept elsewhere and that really are something else. The card tells the owner, who decides.",
   }),
   rev: Schema.optional(NonNegativeInt).annotate({
     description: "The rev you last read; refused if someone changed the draft since.",
@@ -589,7 +594,9 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
   input: typeof SpaceDraftInput.Type,
 ) {
   const { space, body, set, clear, rev } = input;
-  const patching = set !== undefined || clear !== undefined;
+  const keepBoth = input.keep === undefined ? {} : { keepBoth: input.keep };
+  const patching =
+    set !== undefined || clear !== undefined || (input.keep !== undefined && body === undefined);
   if (input.version !== undefined) {
     if (patching || body !== undefined)
       return yield* invalid(
@@ -603,11 +610,17 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
       `Send either body or set/clear, never both. Example: {"space": "${space}", "body": "..."} or {"space": "${space}", "set": {"kinds.x.fields.note": {"type": "text"}}}.`,
     );
   if (body !== undefined) {
-    const state = yield* build.save(asker, { space, body, ...(rev === undefined ? {} : { rev }) });
+    const state = yield* build.save(asker, {
+      space,
+      body,
+      ...keepBoth,
+      ...(rev === undefined ? {} : { rev }),
+    });
     return drafted(space, state.draft.rev, state.problems);
   }
   const done = yield* build.patch(asker, {
     space,
+    ...keepBoth,
     ...(set === undefined ? {} : { set }),
     ...(clear === undefined ? {} : { clear }),
     ...(rev === undefined ? {} : { rev }),
@@ -1169,7 +1182,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     return {
       ok: false as const,
       command: done.step + 1,
-      say: `Nothing was saved. ${done.no}${field === undefined ? "" : ` (${field})`}${hint}`,
+      say: `Nothing was saved. ${yield* beaten({ orgId, store, who, c, commands, outcome: done })}${field === undefined ? "" : ` (${field})`}${hint}`,
       ...(done.fix?.length ? { fix: yield* rows(done.fix) } : {}),
     };
   });

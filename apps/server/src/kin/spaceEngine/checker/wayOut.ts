@@ -408,7 +408,8 @@ export function waysOut(now: C, live?: C): WaysOut {
           if (no) return no;
         }
         if (act.do === "add") {
-          const no = add(kind, act.of, given) ?? saved(v0);
+          // What it brings may finish the record it is about, and so bring the next of that.
+          const no = add(kind, act.of, given) ?? comesAgain(k, "r", v0) ?? saved(v0);
           if (no) return no;
           continue;
         }
@@ -470,9 +471,9 @@ export function waysOut(now: C, live?: C): WaysOut {
         });
         const refused = onlyIf(kind, act.by!, id);
         if (refused) return refused;
-        fillIn(clears.map((name) => [name, null]));
         for (const { name, node } of kind.sets[act.by!] ?? [])
           fillIn([[name, worked(node, kind.fields[name]!, id)]]);
+        fillIn(clears.map((name) => [name, null]));
         for (const f of Object.values(kind.fields))
           if (f.d.type === "serial" && f.d.at === act.by) fillIn([[f.name, p.something()]]);
         signed(kind, [
@@ -498,7 +499,7 @@ export function waysOut(now: C, live?: C): WaysOut {
         const v = p.writes.length;
         if (mk.parts) return { at: i, rank, say: `it makes ${said(mk.kind)} with parts` };
         const target = c.kinds[mk.kind]!;
-        if (mk.once && mk.link) {
+        if (mk.once && mk.link && !mk.each) {
           const no = must(
             (q) => {
               const to = q.read(q.record(mk.kind), mk.link!, v);
@@ -508,13 +509,26 @@ export function waysOut(now: C, live?: C): WaysOut {
           );
           if (no) return no;
         }
-        const given = new Map<string, Val>();
-        for (const { name, node } of mk.with) {
-          const val = p.ev(node, id, v);
-          if (val !== null) given.set(name, val);
+        const from = (row: string, own: ReadonlyArray<readonly [string, Val]>, n: number) => {
+          const given = new Map<string, Val>(own);
+          for (const { name, node } of mk.with) {
+            const val = p.ev(node, row, v, row === id ? "" : id);
+            if (val !== null) given.set(name, val);
+          }
+          if (mk.link) given.set(mk.link, { sym: id });
+          return add(target, `made ${i} ${n}`, given);
+        };
+        if (!mk.each) return from(id, [], 0);
+        // Any two of them, or as many as there are: what is so of these is so of all.
+        const { field, kind: of, where } = mk.each;
+        const rows = [p.record(of), p.record(of)] as const;
+        p.assume(!p.isRecord(rows[0], rows[1]));
+        for (const [n, row] of rows.entries()) {
+          if (where && p.ev(where, row, v, id) !== true) continue;
+          const no = from(row, [[field, { sym: row }]], n);
+          if (no) return no;
         }
-        if (mk.link) given.set(mk.link, { sym: id });
-        return add(target, `made ${i}`, given);
+        return undefined;
       }
       /** The next one in a row of them. It begins as this one did, and has a way out of its own. */
       function comesAgain(kind: CKind, id: string, v0: number): Reason | undefined {

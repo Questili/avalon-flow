@@ -13,7 +13,6 @@ import {
   givenBy,
   grantsBy,
   listOpen,
-  maySet,
   standsOnFull,
   topKind,
 } from "../sight.ts";
@@ -66,26 +65,6 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
         `Which ${k} ${role} can open depends on ${from.join(", ")} they may not be able to open`,
       );
   for (const line of proof.copies) notice(line);
-  for (const [k, g] of own)
-    for (const [move, mk] of Object.entries(c.kinds[k]!.makes)) {
-      const into = c.kinds[mk.kind]!;
-      if (!g.do.has(move) || into.part) continue;
-      const given = grantsBy(c, role, mk.kind);
-      const isFilled = (f: string) =>
-        !!into.fields[f]!.d.auto ||
-        given.some((one) => one.do.has("add") && maySet(c, one, mk.kind, f));
-      const kept = [...mk.with.map(({ name }) => name), ...(mk.link ? [mk.link] : [])].filter(
-        (f) => !isFilled(f),
-      );
-      if (!given.some((one) => one.do.has("add")))
-        notice(
-          `${role} is given ${k}.${move} but it always refuses them: it makes ${mk.kind}, which they may not add. Put add in roles.${role}.${mk.kind}.do, or take ${move} away`,
-        );
-      else if (kept.length)
-        notice(
-          `${role} is given ${k}.${move} but it always refuses them: it fills in ${mk.kind}.${kept.join(", ")}, which they may not set. Show it to them, or make it \`auto: true\``,
-        );
-    }
   if (unshown.length)
     notice(
       `A refusal can tell ${role} one yes or no about fields they aren't shown: ${unshown.join(", ")}`,

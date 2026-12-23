@@ -242,6 +242,8 @@ function formulas(
     if (names.length > 0 && (deep <= 0 || chance(0.3))) return one(names);
     if (deep <= 0) return LAST[sort];
     const next = (s: Sort) => write(kind, s, deep - 1);
+    /** A moment, never a plain day. */
+    const moment = () => (known[kind]?.day.includes("at") && chance(0.7) ? "at" : "now");
     /** Records read by a sum: those linked here, or every record with `this.` and a span to choose. */
     const over = (tail: (child: string) => { item: string; on?: boolean; by?: string }) => {
       const child =
@@ -280,7 +282,9 @@ function formulas(
           () => `round(${next("num")})`,
           () => `days(${next("day")}, ${next("day")})`,
           () => `workdays(${next("day")}, ${next("day")})`,
+          () => `workhours(${moment()}, ${moment()})`,
           () => `count(${over((child) => ({ item: child }))})`,
+          () => `${one(["min", "max"])}(${over((child) => ({ item: of(child, "num") }))})`,
           () => summed("num"),
           () => picked("num"),
         ])();
@@ -314,6 +318,7 @@ function formulas(
           () =>
             `(${known[kind]?.day.includes("at") ? "at" : next("day")} + ${known[kind]?.num.includes("rate") ? "mins" : next("num")})`,
           () => `add_workdays(${next("day")}, round(${next("num")}))`,
+          () => `add_workhours(${moment()}, ${next("num")})`,
           () => either("day"),
           () => `${one(["earliest", "latest"])}(${over((child) => ({ item: of(child, "day") }))})`,
           () => picked("day"),

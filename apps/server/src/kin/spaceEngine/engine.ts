@@ -9,6 +9,7 @@ import {
   type CGrant,
   type CKind,
   type Field,
+  type Makes,
   type Node,
   type Read,
   type Rule,
@@ -673,9 +674,10 @@ export function draft(
         since: targetStage === was!.stage ? was!.since : stamp,
         ...(prevStage ? { prevStage } : {}),
       };
-      for (const f of m.clears ?? []) now.f[f] = null;
+      // It fills in from the record as it was, and only then empties it: who had it can be kept as it is cleared.
       const x = cx(c, s, who.id);
       for (const { name, node } of k.sets[cmd.by] ?? []) now.f[name] = run(x, node, now);
+      for (const f of m.clears ?? []) now.f[f] = null;
       // One already filled in is enough only for whoever is shown it, or the answer would tell them.
       const isUnknown = (f: string) =>
         !(f in vals) &&
@@ -836,6 +838,72 @@ export const sharesNumber = (
   return out;
 };
 
+/** The most one step makes at once. */
+const MOST_MADE = 2_000;
+/**
+ * Which records a step makes one for: of those this person opens, the ones `where` holds for as they
+ * may know it. With `once`, one that has its own from this very record is passed over.
+ */
+function eachFor(c: C, s: State, who: Who, mk: Makes, now: Rec): { of: ReadonlyArray<Rec> } | No {
+  const { field, kind, where } = mk.each!;
+  const e = eyes(c, s, who);
+  const mine = where && e.mine(where, kind);
+  if (where && !mine) return { no: "You can't do this here.", rule: "role" };
+  const had = new Set(
+    mk.once && mk.link
+      ? holding(s.by[mk.kind]!, mk.link, now.id).flatMap((r) => (r.undone ? [] : [r.f[field]]))
+      : [],
+  );
+  const of = s.by[kind]!.filter(
+    (r) =>
+      !r.undone &&
+      !had.has(r.id) &&
+      (!e.see || e.see(r)) &&
+      (!where || run({ ...mine!, outer: now }, where, r) === true),
+  );
+  return of.length > MOST_MADE
+    ? { no: `This would add ${of.length}. Up to ${MOST_MADE} can be added at once.`, rule: "type" }
+    : { of };
+}
+
+/** Asks for the next of one repeating record because of the day it is, and since when its Space has done that. */
+export type Round = { readonly id: string; readonly since: string };
+/** Repeating records whose next one may be due now that these were written: themselves, and those that go by them. */
+function repeating(c: C, s0: State, s1: State, written: ReadonlyArray<Rec>): Set<string> {
+  const out = new Set<string>();
+  for (const { name, repeat } of Object.values(c.kinds)) {
+    if (!repeat?.every || !repeat.when) continue;
+    for (const now of written) {
+      const was = find(s0, now.id);
+      if (now.kind === name) out.add(now.id);
+      for (const { kind, steps } of repeat.reads)
+        if (kind === now.kind && steps.length) {
+          for (const r of readers(s1, now, steps, name)) out.add(r.id);
+          if (was) for (const r of readers(s0, was, steps, name)) out.add(r.id);
+        }
+    }
+  }
+  return out;
+}
+/** Whether somebody added the next of this one already: on its day, and otherwise saying the same but for amounts. */
+function hasNext(c: C, s: State, rec: Rec): boolean {
+  const k = c.kinds[rec.kind]!;
+  const { on, every } = k.repeat!;
+  const [day, often] = [rec.f[on], rec.f[every!]];
+  if (typeof day !== "string" || (typeof often !== "string" && typeof often !== "number"))
+    return false;
+  const next = nextRepeatDate(day, often, rec.anchorDay ?? dayOfMonth(day));
+  const same = nextLike(k);
+  return s.by[k.name]!.some(
+    (o) => !o.undone && o.f[on] === next && same.every((f) => !differs(o.f[f], rec.f[f])),
+  );
+}
+/** What the next one says just as this one does, whoever adds it. */
+export const nextLike = (k: CKind): string[] =>
+  Object.values(k.fields).flatMap((f) =>
+    ["text", "link", "person", "choice"].includes(f.ty.t) && isKept(k, f) ? [f.name] : [],
+  );
+
 /**
  * All of a request or none of it. Each command sees the ones before it. Every rule is asked once, at
  * the end, about every record the request touched, so two halves that are only right together can be saved.
@@ -846,6 +914,7 @@ export function decide(
   who: Who,
   cmds: ReadonlyArray<Cmd>,
   numbers?: Numbers,
+  round?: Round,
 ): Answer {
   const bring = bringing(c, state, who, cmds, numbers);
   if (!("s" in bring)) return bring;
@@ -858,6 +927,79 @@ export function decide(
   /** What they filled in on each record they add. */
   const filledIn = new Map<string, ReadonlyArray<string>>();
   const sent = new Map<string, Sent>();
+  /** Written since it was last asked whether the next one of something comes of it. */
+  let written: Rec[] = [];
+  const note = (one: Sent) => {
+    sent.set(one.rec.id, one);
+    written.push(one.rec);
+  };
+  /**
+   * Adds the next of a repeating record, which is then never done for this one again. With `isLast`, only
+   * when that next one doesn't already call for one of its own.
+   */
+  const comeAgain = (
+    step: number,
+    now: Rec,
+    as?: string,
+    isLast = false,
+  ): Rec | ReturnType<typeof refusal> | undefined => {
+    const k = c.kinds[now.kind]!;
+    const { on, every, when } = k.repeat!;
+    const day = now.f[on];
+    const often = now.f[every!];
+    if (typeof day !== "string" || (typeof often !== "string" && typeof often !== "number"))
+      return undefined;
+    const anchor = now.anchorDay ?? dayOfMonth(day);
+    const nextDate = nextRepeatDate(day, often, anchor);
+    if (nextDate === TOO_FAR)
+      return refusal(
+        step,
+        isShown(eyes(c, s, who), made, k.name, now, every!)
+          ? {
+              no: "The next one would come after the year 9999. Make it come sooner.",
+              rule: "type",
+              field: every!,
+            }
+          : { no: PLAIN, rule: "hidden" },
+      );
+    if (!nextDate) return undefined;
+    const marked: Rec = { ...now, repeated: true };
+    const nextWith: Record<string, unknown> = { [on]: nextDate };
+    const kept: Record<string, Cell> = {};
+    for (const f of Object.values(k.fields))
+      if (isKept(k, f)) kept[f.name] = marked.f[f.name] ?? null;
+    if (k.cur === "@") nextWith.currency = marked.cur;
+    const add: Cmd = { do: "add", kind: k.name, with: nextWith };
+    const rd = draft(c, put(s, marked, false), { ...who, owner: true }, add, made, kept);
+    if ("no" in rd)
+      return refusal(
+        step,
+        rd.field && !isShown(eyes(c, s, who), made, k.name, now, rd.field)
+          ? { no: PLAIN, rule: "hidden" }
+          : rd,
+      );
+    const spawned: Rec = { ...rd.now, anchorDay: anchor };
+    const after = put(rd.s1, spawned, true);
+    if (isLast && run(cx(c, after, who.id), when!, spawned) === true) return undefined;
+    s = after;
+    made.add(spawned.id);
+    autoMade.add(spawned.id);
+    if (as) names[as] = spawned.id;
+    const fields = new Set([...Object.keys(kept), ...Object.keys(nextWith)]);
+    for (const rec of [marked, spawned]) {
+      const had = sent.get(rec.id);
+      sent.set(
+        rec.id,
+        had ? { ...had, rec } : { step, fields: rec === spawned ? fields : none, rec },
+      );
+    }
+    const x = cx(c, s, who.id);
+    for (const r of k.only.add ?? []) {
+      const check = ruleCheck(r);
+      if (check.bad(x, spawned)) return refusal(step, explain(c, s, who, check, spawned, sent));
+    }
+    return spawned;
+  };
   for (const [step, asked] of cmds.entries()) {
     const swapped = named(c, who, asked, names);
     if ("no" in swapped) return refusal(step, swapped);
@@ -922,7 +1064,7 @@ export function decide(
       ...(sent.get(now.id)?.fields ?? []),
       ...Object.keys(cmd.do === "reverse" ? {} : (cmd.with ?? {})),
     ]);
-    sent.set(now.id, { step, fields, rec: now });
+    note({ step, fields, rec: now });
     // Its parts go with it, and theirs.
     if (cmd.do === "reverse") {
       const left = partsOf(c, s, now);
@@ -943,7 +1085,7 @@ export function decide(
         }
         const gone = { ...part, rev: part.rev + 1, changed: now.changed, undone: now.changed };
         s = put(s, gone, false);
-        sent.set(gone.id, { step, fields: new Set(), rec: gone });
+        note({ step, fields: new Set(), rec: gone });
         left.push(...partsOf(c, s, gone));
       }
     }
@@ -969,7 +1111,7 @@ export function decide(
     if (cmd.do === "move" && k.makes[cmd.by]) {
       const mk = k.makes[cmd.by]!;
       const targetKind = c.kinds[mk.kind]!;
-      if (mk.once && mk.link) {
+      if (mk.once && mk.link && !mk.each) {
         const clashes = s.by[mk.kind]!.filter((r) => !r.undone && r.f[mk.link!] === now.id);
         if (clashes.length) {
           const ev = eyes(c, s, who);
@@ -983,33 +1125,51 @@ export function decide(
           });
         }
       }
-      const mx = cx(c, s, who.id);
-      const targetWith: Record<string, unknown> = {};
-      for (const { name, node } of mk.with) {
-        const v = run(mx, node, now);
-        if (v !== null) targetWith[name] = v;
+      const make = (from: Rec, cur: string, more: Record<string, unknown>) => {
+        const mx: Cx = { ...cx(c, s, who.id), outer: now };
+        const targetWith: Record<string, unknown> = { ...more };
+        for (const { name, node } of mk.with) {
+          const v = run(mx, node, from);
+          if (v !== null) targetWith[name] = v;
+        }
+        if (mk.link) targetWith[mk.link] = now.id;
+        if (targetKind.cur === "@") targetWith.currency = cur;
+        const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made, {}, true);
+        if ("no" in td) return refusal(step, td);
+        s = put(td.s1, td.now, true);
+        made.add(td.now.id);
+        note({ step, fields: new Set(Object.keys(targetWith)), rec: td.now });
+        const tx = cx(c, s, who.id);
+        for (const r of targetKind.only.add ?? []) {
+          const check = ruleCheck(r);
+          if (check.bad(tx, td.now)) return refusal(step, explain(c, s, who, check, td.now, sent));
+        }
+        return td.now;
+      };
+      const stepCur = k.cur === "@" ? now.cur : homeOf(s);
+      if (mk.each) {
+        const rows = eachFor(c, s, who, mk, now);
+        if ("no" in rows) return refusal(step, rows);
+        for (const row of rows.of) {
+          const cur = c.kinds[row.kind]!.cur === "@" ? row.cur : stepCur;
+          const one = make(row, cur, { [mk.each.field]: row.id });
+          if ("no" in one) return one;
+        }
       }
-      if (mk.link) targetWith[mk.link] = now.id;
-      if (targetKind.cur === "@") targetWith.currency = k.cur === "@" ? now.cur : homeOf(s);
-      const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made, {}, true);
-      if ("no" in td) return refusal(step, td);
-      s = put(td.s1, td.now, true);
-      made.add(td.now.id);
-      if (cmd.as) names[cmd.as] = td.now.id;
-      sent.set(td.now.id, { step, fields: new Set(Object.keys(targetWith)), rec: td.now });
-      const tx = cx(c, s, who.id);
-      for (const r of targetKind.only.add ?? []) {
-        const check = ruleCheck(r);
-        if (check.bad(tx, td.now)) return refusal(step, explain(c, s, who, check, td.now, sent));
-      }
-      if (mk.parts) {
+      const td = mk.each ? undefined : make(now, stepCur, {});
+      if (td && "no" in td) return td;
+      if (td && cmd.as) names[cmd.as] = td.id;
+      if (mk.parts && td) {
         const partKind = c.kinds[mk.parts.to]!;
         const srcParts = s.by[mk.parts.from]!.filter(
-          (p) => !p.undone && p.f[mk.parts!.fromField] === now.id,
+          (p) =>
+            !p.undone &&
+            p.f[mk.parts!.fromField] === now.id &&
+            (!mk.parts!.where || run(cx(c, s, who.id), mk.parts!.where, p) === true),
         );
         for (const p of srcParts) {
           const px = cx(c, s, who.id);
-          const partWith: Record<string, unknown> = { [mk.parts.toField]: td.now.id };
+          const partWith: Record<string, unknown> = { [mk.parts.toField]: td.id };
           for (const { name, node } of mk.parts.with) {
             const v = run(px, node, p);
             if (v !== null) partWith[name] = v;
@@ -1026,7 +1186,7 @@ export function decide(
           if ("no" in pd) return refusal(step, pd);
           s = put(pd.s1, pd.now, true);
           made.add(pd.now.id);
-          sent.set(pd.now.id, { step, fields: new Set(Object.keys(partWith)), rec: pd.now });
+          note({ step, fields: new Set(Object.keys(partWith)), rec: pd.now });
           const ptx = cx(c, s, who.id);
           for (const r of partKind.only.add ?? []) {
             const check = ruleCheck(r);
@@ -1036,79 +1196,31 @@ export function decide(
         }
       }
     }
-    if (
-      k.repeat?.every &&
-      k.repeat.when &&
-      !now.repeated &&
-      (cmd.do === "move" || cmd.do === "edit") &&
-      was
-    ) {
-      const wasWhen = run(cx(c, sBeforeStep, who.id), k.repeat.when, was) === true;
-      const nowWhen = run(cx(c, s, who.id), k.repeat.when, now) === true;
-      const dateVal = now.f[k.repeat.on];
-      const everyVal = now.f[k.repeat.every];
-      if (
-        !wasWhen &&
-        nowWhen &&
-        typeof dateVal === "string" &&
-        (typeof everyVal === "string" || typeof everyVal === "number")
-      ) {
-        const anchor = now.anchorDay ?? dayOfMonth(dateVal);
-        const nextDate = nextRepeatDate(dateVal, everyVal, anchor);
-        if (nextDate === TOO_FAR)
-          return refusal(
-            step,
-            isShown(eye, made, k.name, was, k.repeat.every)
-              ? {
-                  no: "The next one would come after the year 9999. Make it come sooner.",
-                  rule: "type",
-                  field: k.repeat.every,
-                }
-              : { no: PLAIN, rule: "hidden" },
-          );
-        if (nextDate) {
-          const marked: Rec = { ...now, repeated: true };
-          s = put(s, marked, false);
-          sent.set(marked.id, { ...sent.get(marked.id)!, rec: marked });
-          const nextWith: Record<string, unknown> = { [k.repeat.on]: nextDate };
-          const kept: Record<string, Cell> = {};
-          for (const f of Object.values(k.fields))
-            if (isKept(k, f)) kept[f.name] = marked.f[f.name] ?? null;
-          if (k.cur === "@") nextWith.currency = marked.cur;
-          const rd = draft(
-            c,
-            s,
-            { ...who, owner: true },
-            { do: "add", kind: k.name, with: nextWith },
-            made,
-            kept,
-          );
-          if ("no" in rd)
-            return refusal(
-              step,
-              rd.field && !isShown(eye, made, k.name, was, rd.field)
-                ? { no: PLAIN, rule: "hidden" }
-                : rd,
-            );
-          const spawned: Rec = { ...rd.now, anchorDay: anchor };
-          s = put(rd.s1, spawned, true);
-          made.add(spawned.id);
-          autoMade.add(spawned.id);
-          if (cmd.do === "move" && cmd.as && !k.makes[cmd.by]) names[cmd.as] = spawned.id;
-          sent.set(spawned.id, {
-            step,
-            fields: new Set([...Object.keys(kept), ...Object.keys(nextWith)]),
-            rec: spawned,
-          });
-          const rx = cx(c, s, who.id);
-          for (const r of k.only.add ?? []) {
-            const check = ruleCheck(r);
-            if (check.bad(rx, spawned))
-              return refusal(step, explain(c, s, who, check, spawned, sent));
-          }
-        }
-      }
+    const ready = repeating(c, sBeforeStep, s, written);
+    written = [];
+    for (const id of ready) {
+      const before = find(sBeforeStep, id);
+      const after = find(s, id)!;
+      if (!before || before.undone || after.undone || after.repeated) continue;
+      const { when } = c.kinds[after.kind]!.repeat!;
+      if (run(cx(c, sBeforeStep, who.id), when!, before) === true) continue;
+      if (run(cx(c, s, who.id), when!, after) !== true) continue;
+      const as = cmd.do === "move" && id === now.id && !k.makes[cmd.by] ? cmd.as : undefined;
+      const next = comeAgain(step, after, as);
+      if (next && "no" in next) return next;
     }
+  }
+  let last = round && find(s, round.id);
+  const from = last && round && last.changed > round.since ? last.changed : (round?.since ?? "");
+  while (last && !last.undone && !last.repeated) {
+    const { when } = c.kinds[last.kind]!.repeat ?? {};
+    if (!when || run(cx(c, s, who.id), when, last) !== true || hasNext(c, s, last)) break;
+    // So already when it was last looked at, it may be one of many old ones: only the last of them goes on.
+    const then = { ...s, today: from.slice(0, 10), now: from };
+    const isOld = run(cx(c, then, who.id), when, last) === true;
+    const next = comeAgain(0, last, undefined, isOld);
+    if (next && "no" in next) return next;
+    last = next;
   }
   const e = eyes(c, s, who);
   for (const [id, { step, numbers: had }] of broughtBy) {
