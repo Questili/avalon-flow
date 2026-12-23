@@ -79,17 +79,25 @@ const sharedMailbox = Effect.fn("KinHandoverTool.mailbox")(function* (
   );
 });
 
+const sharedServices = Effect.fn("KinHandoverTool.sharedServices")(function* (orgId: KinOrgId) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ id: string; label: string; reach: string }>`SELECT
+      connection_id AS id, label, reach FROM kin_connections
+    WHERE org_id = ${orgId} AND kind = 'remote' AND person_id IS NULL AND removed_at IS NULL
+    ORDER BY label, connection_id`;
+});
+const reachLine = (one: { readonly label: string; readonly reach: string }) =>
+  `${one.label}: ${one.reach === "open" ? "every teammate" : "owners only"}`;
+
+const ALREADY = "It was already so: nothing changed and no card was posted. Say that in one line.";
+
 /** A connected service opened to every teammate, or closed to the owners again. */
 const runService = Effect.fn("KinHandoverTool.service")(function* (
   lead: Lead,
   input: typeof HandoverInput.Type,
   typed: string,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const services = yield* sql<{ id: string; label: string; reach: string }>`SELECT
-      connection_id AS id, label, reach FROM kin_connections
-    WHERE org_id = ${lead.orgId} AND kind = 'remote' AND person_id IS NULL AND removed_at IS NULL
-    ORDER BY label, connection_id`;
+  const services = yield* sharedServices(lead.orgId);
   const wanted = typed.trim().toLowerCase();
   const found = services.filter((one) => one.id === typed || one.label.toLowerCase() === wanted);
   if (found.length !== 1)
@@ -100,8 +108,9 @@ const runService = Effect.fn("KinHandoverTool.service")(function* (
     );
   const { id, label, reach } = found[0]!;
   const open = input.action === "give";
-  const now = `${label}: ${reach === "open" ? "every teammate" : "owners only"}`;
-  if (input.action === "list" || (reach === "open") === open) return { lines: [now] };
+  const now = reachLine(found[0]!);
+  if (input.action === "list") return { lines: [now] };
+  if ((reach === "open") === open) return { lines: [now], next: ALREADY };
   if (input.person !== undefined || input.thing !== undefined)
     return yield* invalid(
       `A service is every teammate's or the owners' only, never one person's. Say so if they named someone, and send service alone.`,
@@ -211,11 +220,12 @@ const runList = Effect.fn("KinHandoverTool.list")(function* (
   const lines = [...byPerson].map(
     ([id, things]) => `${people.get(id)?.name ?? id}: ${things.join(", ")}`,
   );
+  if (only !== undefined) return { lines: lines.length === 0 ? ["Holds none."] : lines };
   return {
-    lines:
-      lines.length === 0
-        ? [only === undefined ? "No teammate holds any." : "Holds none."]
-        : [...lines, ...(only === undefined ? ["Owners hold every one."] : [])],
+    lines: [
+      ...(lines.length === 0 ? ["No teammate holds any."] : [...lines, "Owners hold every one."]),
+      ...(yield* sharedServices(lead.orgId)).map(reachLine),
+    ],
   };
 });
 
@@ -238,6 +248,12 @@ const runChange = Effect.fn("KinHandoverTool.change")(function* (
   if ((yield* names(lead.orgId)).get(person.id)?.top === 1)
     return { lines: [`${person.name} is an owner and holds every one already.`] };
   const box = thing === "mailbox" ? yield* sharedMailbox(lead.orgId, input.mailbox ?? "") : null;
+  const has = (yield* holders(lead.orgId, thing, box?.id)).has(person.id);
+  if (has === give)
+    return {
+      lines: [`${person.name} ${give ? "holds" : "doesn't hold"} ${nameOf(thing, box?.label)}`],
+      next: ALREADY,
+    };
   const plan: HandoverPlan = {
     kind: "handover",
     give,
