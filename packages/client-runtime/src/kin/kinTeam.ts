@@ -34,20 +34,12 @@ export const KIN_TEAM_ADD = "Add teammate";
 export const KIN_TEAM_LOAD_FAILED = "Couldn't load your team";
 export const KIN_TEAMMATE_NAME_MAX = 80;
 
-/** What a teammate never sees. Where Kin is the whole app there is no code to name. */
-const kinTeamPrivacy = (kinOnly: boolean) =>
-  kinOnly
-    ? "They see only what you let them, and none of your settings."
-    : "They can't see your code or settings.";
-
 export const KIN_TEAM_ADD_COPY = {
   linkDropped: (name: string) =>
     `The connection dropped before the link could be shown. Make a new link for ${name} from Team once you're back online.`,
   title: "Add a teammate",
-  detail: (kinOnly: boolean) =>
-    `Avalon Flow makes a link for you to send them. Opening it lets them chat with you, your agents and the groups you add them to. ${kinTeamPrivacy(kinOnly)}`,
+  detail: "You get a link to send them. They see only what you let them.",
   nameLabel: "Their name",
-  nameHint: "This is how they appear in chats.",
   submit: "Make link",
   someoneElse: "Someone else with the same name",
   seesFooter: "The Spaces they are in, always. You can change this on their page later.",
@@ -681,7 +673,7 @@ export function kinInviteLinkCopy(invite: {
   const name = invite.displayName;
   return {
     title: `Send this link to ${name}`,
-    detail: `Anyone with this link can join as ${name} until it is used. It works once, until ${formatKinInviteDay(invite.expiresAt)}. Avalon Flow doesn't send it for you and won't show it again; if it gets lost, make a new one here.${invite.replaced ? " The earlier link no longer works." : ""}`,
+    detail: `It works once, until ${formatKinInviteDay(invite.expiresAt)}, and isn't shown again. Anyone who has it can join as ${name}.${invite.replaced ? " The earlier link no longer works." : ""}`,
   };
 }
 

@@ -21,7 +21,6 @@ import { useState, useRef, type ComponentRef } from "react";
 import { TextInput, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import { KIN_ONLY } from "../../lib/kinOnly";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -169,7 +168,7 @@ function KinInviteForm(target: KinTeamTarget) {
           ) : (
             <>
               {problem === null ? null : <ErrorBanner message={problem} />}
-              <ListSection footer={KIN_TEAM_ADD_COPY.nameHint}>
+              <ListSection footer={KIN_TEAM_ADD_COPY.detail}>
                 <KinWorkFieldBox label={KIN_TEAM_ADD_COPY.nameLabel} input={nameField}>
                   <TextInput
                     ref={nameField}
@@ -211,9 +210,6 @@ function KinInviteForm(target: KinTeamTarget) {
                   </Text>
                 </KinFoldSection>
               ) : null}
-              <Text textRole="footnote" className="px-4 text-foreground-muted">
-                {KIN_TEAM_ADD_COPY.detail(KIN_ONLY)}
-              </Text>
             </>
           )}
         </KinScrollView>

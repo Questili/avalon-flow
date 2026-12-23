@@ -179,7 +179,7 @@ function NameForm(props: {
     >
       <DialogHeader>
         <DialogTitle>{KIN_TEAM_ADD_COPY.title}</DialogTitle>
-        <DialogDescription>{KIN_TEAM_ADD_COPY.detail(false)}</DialogDescription>
+        <DialogDescription>{KIN_TEAM_ADD_COPY.detail}</DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col gap-4">
@@ -196,7 +196,6 @@ function NameForm(props: {
                 props.onTyped(kinInviteTyped({ name: event.target.value, sees }));
               }}
             />
-            <p className="text-xs text-muted-foreground">{KIN_TEAM_ADD_COPY.nameHint}</p>
           </div>
           {match === null ? null : (
             <Alert variant="warning">
