@@ -1,7 +1,9 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { markShown } from "../../spaceEngine/build/outside.ts";
 import { resolveRecordForViewer, recordTitle, whoFor } from "../../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../../spaceEngine/service/SpaceRecords.ts";
 import { EVERYTHING } from "../../spaceEngine/waits/query.ts";
 import { sensitiveShown } from "../../work/sensitiveReads.ts";
 import { turnPeople } from "../Audience.ts";
@@ -49,7 +51,10 @@ export const taskContext: LeadContextProvider = {
           if (value === null || value === undefined || value === "") return [];
           return [[field.name, typeof value === "string" ? clip(value, 600) : value] as const];
         });
-      yield* sensitiveShown({ orgId, wakeupId: ctx.input.wakeupId });
+      const turn = { orgId, wakeupId: ctx.input.wakeupId };
+      yield* sensitiveShown(turn);
+      const store = yield* spaceStore();
+      for (const who of readers) yield* markShown(turn, store, who, [first.id]);
       return quote("Record this chat is about", {
         id: first.id,
         title: clip(recordTitle(first.cKind, first.row), 200),

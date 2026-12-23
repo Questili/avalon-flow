@@ -185,6 +185,14 @@ export const outsideIn = Effect.fn("SpaceOutside.in")(function* (
   return [...stamps];
 });
 
+/** Which of these records say something now that came from outside the company. */
+export const fromOutside = Effect.fn("SpaceOutside.from")(function* (
+  orgId: KinOrgId,
+  ids: ReadonlyArray<string>,
+) {
+  return new Set((yield* marksOn(orgId, ids)).filter((mark) => mark.standing).map(({ id }) => id));
+});
+
 /** Marks the turn for outside words these records show it. Before they reach it. */
 export const markShown = Effect.fn("SpaceOutside.markShown")(function* (
   turn: { readonly orgId: KinOrgId; readonly wakeupId: string },

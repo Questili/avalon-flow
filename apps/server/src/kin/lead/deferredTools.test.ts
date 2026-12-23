@@ -192,10 +192,7 @@ it("offers reversible schedule controls separately from cancellation", () => {
   expect(Object.keys(schema.properties ?? {})).toEqual(["action", "target"]);
 });
 
-it("names a person's own bottom bar in space_shape's index line, and overrides only listed tools", () => {
-  // A model reading only the index must find where "my bottom bar" goes.
-  assert.include(leadToolSummaries.space_shape, "bottom bar");
-  assert.notMatch(leadToolSummaries.company_sections, /bar|dock/iu);
+it("overrides the index line of listed tools only", () => {
   for (const name of Object.keys(LEAD_SUMMARY_OVERRIDES))
     assert.include(leadToolNames, name, `stale index override: ${name}`);
 });

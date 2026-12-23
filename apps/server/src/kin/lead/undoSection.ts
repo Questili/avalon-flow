@@ -2,8 +2,10 @@ import type { KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { markShown } from "../spaceEngine/build/outside.ts";
 import { recentChanges } from "../spaceEngine/history/recent.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { cutText } from "../text.ts";
 import { parseChanges } from "../work/recordRows.ts";
 import { chatAsker } from "./Audience.ts";
@@ -90,13 +92,16 @@ const spaceChanges = Effect.fn("KinLeadPrompt.spaceChanges")(function* (turn: Ch
     WHERE org_id = ${orgId} AND agent_id = ${agentId} AND reply_chat_id = ${chatId}
       AND (ended_at IS NULL OR ended_at >= ${since})
     ORDER BY started_at DESC LIMIT ${CHANGES}`;
+  const who = yield* whoFor(orgId, personId);
   const { items } = yield* recentChanges({
     orgId,
-    who: yield* whoFor(orgId, personId),
+    who,
     from: since,
     wakeups: wakeups.map((one) => one.wakeupId),
     limit: CHANGES,
   });
+  const outside = items.flatMap((one) => (one.outside ? [one.entry.record.id] : []));
+  yield* markShown(turn, yield* spaceStore(), who, outside, true);
   return items.map(({ entry, wakeupId }): Change => {
     const fields = entry.changes
       .map((one) => `${one.label} ${shown(one.from)} → ${shown(one.to)}`)

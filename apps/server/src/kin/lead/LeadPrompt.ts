@@ -58,6 +58,9 @@ import { docSensitiveNow } from "../docs/docRules.ts";
 import { sectionsOf } from "../docs/docBody.ts";
 import { countryChosenLine } from "../work/companyProfile.ts";
 import { outsideText } from "../pulse/prompt.ts";
+import { markShown } from "../spaceEngine/build/outside.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { inheritPrivacy, privateTo } from "../connections/privateTurn.ts";
 import { inheritCarried, readablePrivately } from "../connections/privateCarry.ts";
 import { isEveningCheckIn, isMorningCheckIn, wantsWeekly } from "../pulse/weekly.ts";
@@ -67,7 +70,6 @@ import { isOwnService, personConnections } from "../connections/ConnectionRows.t
 import { readingPerson } from "../connections/turnMailbox.ts";
 import { companyRepo, repoRouting } from "../github/githubWatchStore.ts";
 import {
-  firstOutsideChange,
   inheritOutside,
   itemSource,
   markLabelledRead,
@@ -361,16 +363,13 @@ export class KinLeadPrompt extends Context.Service<
             const { kind, title, number } = record.ref;
             yield* Effect.gen(function* () {
               if (record.sensitive) yield* sensitiveShown({ orgId, wakeupId });
-              const stamp =
-                record.outsideSource ?? (yield* firstOutsideChange(orgId, record.recordId))?.source;
-              if (stamp !== undefined) {
-                yield* markLabelledRead(
-                  { orgId, agentId },
-                  kind === "doc" ? "doc" : "record",
+              if (kind !== "doc")
+                return yield* markShown({ orgId, wakeupId }, yield* spaceStore(), systemWho(), [
                   record.recordId,
-                );
-                yield* markOutside({ orgId, wakeupId }, stamp, undefined, "wakeup");
-              }
+                ]);
+              if (record.outsideSource === null) return;
+              yield* markLabelledRead({ orgId, agentId }, "doc", record.recordId);
+              yield* markOutside({ orgId, wakeupId }, record.outsideSource, undefined, "wakeup");
             }).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.mapError(

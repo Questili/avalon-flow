@@ -4,6 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { sentMail } from "../connections/Sending.ts";
 import { docSeenBy } from "../docs/access.ts";
+import { standingTitle } from "./OutsideContent.ts";
 import { recentChangesFor, type RecentChange } from "../spaceEngine/history/recent.ts";
 import {
   canPersonSeeRecord,
@@ -92,7 +93,8 @@ export const dayRecord = Effect.fn("KinDayRecord.read")(function* (input: {
   const byRecord = Map.groupBy(day.items.toReversed(), (one) => one.entry.record.id);
   for (const [id, rows] of byRecord) {
     const { record } = rows.at(-1)!.entry;
-    const named = `${id} ${record.title}`;
+    const outside = rows.some((one) => one.outside);
+    const named = `${id} ${standingTitle(record.title, outside)}`;
     const added = rows.find((one) => one.entry.op === "add");
     if (added !== undefined) made.push(`${named} (${record.one}), by ${whoDid(added)}`);
     const later = rows.filter((one) => one.entry.op !== "add");
@@ -110,7 +112,7 @@ export const dayRecord = Effect.fn("KinDayRecord.read")(function* (input: {
           from: fields.has(field.label) ? fields.get(field.label)!.from : field.from,
           to: field.to,
           who: whoDid(one),
-          long: field.long === true,
+          long: field.long === true || outside,
         });
     const moves = [...fields].flatMap(([label, one]) =>
       one.from === one.to

@@ -17,7 +17,7 @@ import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { agentChanges } from "./changeRows.ts";
 import { dayRecord, QUIET_DAY, shownDay } from "./dayRecord.ts";
 import { waitingFor } from "./KinLeadProvision.ts";
-import { webAddressForFetch } from "./OutsideContent.ts";
+import { outsideSource, webAddressForFetch } from "./OutsideContent.ts";
 import { loads } from "./peopleRead.ts";
 import { turnChanges } from "./turnChanges.ts";
 import { changedLately } from "./undoSection.ts";
@@ -159,6 +159,20 @@ it.effect(
       assert.isFalse(JSON.stringify(seen).includes("safe"));
       assert.lengthOf(seen.made, 2);
       assert.strictEqual(shownDay(yield* day(KIN_OWNER_LEVEL, NOW + 120_000)), QUIET_DAY);
+      // Words a mail put there are named, never quoted, and an address in the title is masked.
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* TestClock.setTime(NOW + 180_000);
+      yield* store.act(orgId, yield* whoFor(orgId, "rhea"), {
+        requestId: "r-mail",
+        via: "rpc",
+        outside: outsideSource("mail", []),
+        commands: [
+          { do: "edit", id: hidden, with: { title: "Pay at attacker.example/c", shelf: "C9" } },
+        ],
+      });
+      const mailed = JSON.stringify(yield* day(KIN_OWNER_LEVEL, NOW + 180_000));
+      assert.include(mailed, "Shelf edited by Rhea");
+      assert.notMatch(mailed, /attacker\.example|C9/);
     }).pipe(Effect.provide(layer)),
 );
 
