@@ -45,7 +45,9 @@ const valueOf = (field: Field, raw: KinEngineCell | undefined): KinSpaceValue =>
   if (raw._tag === "money" && raw.amounts.length === 1 && raw.amounts[0] !== undefined)
     return raw.amounts[0];
   if (raw._tag === "texts") return kinTextsDraft(raw.texts);
-  if (raw._tag === "people" && raw.who.length === 1) return raw.who[0]?.id ?? null;
+  // A field for one person is read by their id, one for several by their names.
+  if (raw._tag === "people" && field.column.type._tag === "person" && !field.column.type.many)
+    return raw.who[0]?.id ?? null;
   if (raw._tag === "links" && raw.to.length === 1) {
     const one = raw.to[0];
     return one === undefined || one.id === null ? field.text : { key: one.id, title: one.title };
