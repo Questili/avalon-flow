@@ -34,20 +34,12 @@ export const KIN_TEAM_ADD = "Add teammate";
 export const KIN_TEAM_LOAD_FAILED = "Couldn't load your team";
 export const KIN_TEAMMATE_NAME_MAX = 80;
 
-/** What a teammate never sees. Where Kin is the whole app there is no code to name. */
-const kinTeamPrivacy = (kinOnly: boolean) =>
-  kinOnly
-    ? "They see only what you let them, and none of your settings."
-    : "They can't see your code or settings.";
-
 export const KIN_TEAM_ADD_COPY = {
   linkDropped: (name: string) =>
     `The connection dropped before the link could be shown. Make a new link for ${name} from Team once you're back online.`,
   title: "Add a teammate",
-  detail: (kinOnly: boolean) =>
-    `Avalon Flow makes a link for you to send them. Opening it lets them chat with you, your agents and the groups you add them to. ${kinTeamPrivacy(kinOnly)}`,
+  detail: "You get a link to send them. They see only what you let them.",
   nameLabel: "Their name",
-  nameHint: "This is how they appear in chats.",
   submit: "Make link",
   someoneElse: "Someone else with the same name",
   seesFooter: "The Spaces they are in, always. You can change this on their page later.",
@@ -123,6 +115,7 @@ export type KinTeammateState = "you" | "owner" | "joined" | "invited" | "no_acce
 
 export interface KinTeammate {
   readonly key: string;
+  readonly handle: string;
   readonly name: string;
   readonly avatar: KinAvatarView;
   /** Null until the invite is opened: only then is there a person. */
@@ -257,6 +250,8 @@ const kinTeammateLine = (
   return [state === "you" ? resolve(msg("You")) : "", kind, roles].filter(Boolean).join(" · ");
 };
 
+const INVITE_KEY = "invite:";
+
 /** Everyone on the team, joined or not, with the owner first. */
 export function kinTeamView(
   list: KinTeamList,
@@ -305,6 +300,7 @@ export function kinTeamView(
     const roleLine = roles.get(person.personId) ?? "";
     rows.push({
       key: `person:${person.personId}`,
+      handle: person.handle,
       name: person.displayName,
       avatar: { kind: "person", seed: `person:${person.personId}`, name: person.displayName },
       personId: person.personId,
@@ -353,7 +349,8 @@ export function kinTeamView(
   for (const invite of invites) {
     if (invite.personId !== null) continue;
     rows.push({
-      key: `invite:${invite.inviteId}`,
+      key: `${INVITE_KEY}${invite.handle}`,
+      handle: invite.handle,
       name: invite.displayName,
       avatar: { kind: "person", seed: `invite:${invite.inviteId}`, name: invite.displayName },
       personId: null,
@@ -374,6 +371,22 @@ export function kinTeamView(
     (a, b) =>
       ORDER[a.state] - ORDER[b.state] || a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1),
   );
+}
+
+/**
+ * The row an open page is for. The host gives whoever opens an invite its handle, so the page of
+ * someone still invited becomes their own the moment they have joined.
+ */
+export function kinTeammateAt(
+  rows: ReadonlyArray<KinTeammate>,
+  key: string | null,
+): KinTeammate | null {
+  if (key === null) return null;
+  const held = rows.find((row) => row.key === key);
+  if (held !== undefined) return held;
+  if (!key.startsWith(INVITE_KEY)) return null;
+  const handle = key.slice(INVITE_KEY.length);
+  return rows.find((row) => row.personId !== null && row.handle === handle) ?? null;
 }
 
 /** People with an open link to get back in; a first invite has no person yet. */
@@ -615,8 +628,9 @@ export function kinInviteTargetJoined(
 
 /**
  * Live status of an open invite view. "joined" needs the person to go from not signed in to
- * signed in. A link for another device of someone already signed in has no such signal: gone from
- * the list, it was used or another owner cancelled it, so it reads "used", never "joined".
+ * signed in; a brand-new person exists only once they have opened their link. A link for another
+ * device of someone already signed in has no such signal. Gone from the list with no such sign, a
+ * link was used or someone else cancelled it: "used", never "joined" or "expired".
  */
 export function kinInviteLiveState(input: {
   readonly invite: Pick<KinMadeInvite, "inviteId" | "handle" | "expiresAt"> & {
@@ -643,11 +657,11 @@ export function kinInviteLiveState(input: {
       : list.people.find((person) => person.handle === invite.handle);
   const personJoined =
     matchedPerson !== undefined &&
-    list.joined.includes(matchedPerson.personId) &&
+    (targetPersonId === null || list.joined.includes(matchedPerson.personId)) &&
     !edits.removed.has(matchedPerson.personId);
   // A fast join can land before the first refresh ever showed the invite.
   if (personJoined) return "joined";
-  return seen ? "expired" : "waiting";
+  return seen ? "used" : "waiting";
 }
 
 /** What the owner reads beside a link, once: who it lets in, that it works once, and until when. */
@@ -659,7 +673,7 @@ export function kinInviteLinkCopy(invite: {
   const name = invite.displayName;
   return {
     title: `Send this link to ${name}`,
-    detail: `Anyone with this link can join as ${name} until it is used. It works once, until ${formatKinInviteDay(invite.expiresAt)}. Avalon Flow doesn't send it for you and won't show it again; if it gets lost, make a new one here.${invite.replaced ? " The earlier link no longer works." : ""}`,
+    detail: `It works once, until ${formatKinInviteDay(invite.expiresAt)}, and isn't shown again. Anyone who has it can join as ${name}.${invite.replaced ? " The earlier link no longer works." : ""}`,
   };
 }
 

@@ -216,6 +216,24 @@ describe("Settings → Team: adding and invites", () => {
       .not.toBeInTheDocument();
   });
 
+  it("opens someone's own page when they joined while their row still said invited", async () => {
+    setup({ people: owner, invites: invited });
+    await using _screen = await renderTeam();
+    await page.getByRole("button", { name: /Invited, not joined yet/ }).click();
+    host.people = {
+      people: [...owner.people, person("arjun", "Arjun Rao", "member")],
+      joined: ["rhea", "arjun"],
+    };
+    host.invites = { invites: [] };
+    await page.getByRole("button", { name: "Open Arjun Rao" }).click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Link for another device" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Arjun Rao" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Cancel invite" }).query()).toBeNull();
+  });
+
   it("says when the host refuses the cancel and keeps the invite", async () => {
     setup({ people: owner, invites: invited, refuse: "not_allowed" });
     await using _screen = await renderTeam();

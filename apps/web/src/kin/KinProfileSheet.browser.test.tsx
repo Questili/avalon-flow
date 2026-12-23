@@ -14,6 +14,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinGroupDialogHost } from "./KinGroupDialog";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { openKinProfile } from "./KinProfileSheet";
+import { KinOwnerNameGate } from "./KinOwnerNameGate";
 import { KinProfileSheetGate } from "./KinProfileSheetGate";
 import { KinGithubLoginRow, KinTeammateStatus } from "./KinGithubLogin";
 import { KinSettingsRow } from "./settings/KinSettingsLayout";
@@ -28,6 +29,8 @@ const state = vi.hoisted(() => ({
   }>,
   /** Each profile save, as sent. */
   updates: [] as Array<Record<string, unknown>>,
+  /** What everyone reads for the owner, Rhea. */
+  ownerName: "Rhea",
   /** Whether Rhea has a picture of her own. */
   pictured: false,
   /** How the next save is answered. */
@@ -55,10 +58,11 @@ const orgId = KinOrgId.make("org-1");
 const rhea = KinPersonId.make("rhea");
 const zoya = KinPersonId.make("zoya");
 
-vi.mock("./useKinHost", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./useKinHost")>()),
-  useKinHostAt: () => ({
+vi.mock("./useKinHost", async (importOriginal) => {
+  const host = {
     _tag: "host",
+    environmentId: "env-1",
+    connected: true,
     probe: {
       _tag: "ready",
       orgs: {
@@ -66,8 +70,13 @@ vi.mock("./useKinHost", async (importOriginal) => ({
         me: [{ orgId: "org-1", personId: "rhea", displayName: "Rhea" }],
       },
     },
-  }),
-}));
+  };
+  return {
+    ...(await importOriginal<typeof import("./useKinHost")>()),
+    useKinHost: () => host,
+    useKinHostAt: () => host,
+  };
+});
 
 vi.mock("./kinPictures", async () => {
   const { AsyncResult: R } = await import("effect/reactivity");
@@ -87,7 +96,7 @@ vi.mock("./kinPictures", async () => {
     };
   };
   const profiles = (): KinPeopleProfilesResult => ({
-    profiles: [profile("rhea", "Rhea"), profile("zoya", "Zoya")],
+    profiles: [profile("rhea", state.ownerName), profile("zoya", "Zoya")],
     ownerPersonId: contracts.KinPersonId.make("rhea"),
   });
   return { useKinProfiles: () => R.success(profiles()) };
@@ -202,6 +211,45 @@ const overlaysShown = () =>
     (one) =>
       (one as HTMLElement).offsetParent !== null || getComputedStyle(one).position === "fixed",
   ).length;
+
+describe("an owner nobody has named", () => {
+  const gate = (path = "/kin") =>
+    render(
+      <AppAtomRegistryProvider>
+        <KinOwnerNameGate />
+      </AppAtomRegistryProvider>,
+      { router: path },
+    );
+  const ask = page.getByRole("dialog", { name: "Set up your profile" });
+
+  it("is asked for their name once, and may skip it", async () => {
+    setup({}, "saved");
+    localStorage.clear();
+    state.ownerName = "Owner";
+    await using _named = {
+      [Symbol.asyncDispose]: async () => {
+        state.ownerName = "Rhea";
+        localStorage.clear();
+      },
+    };
+    {
+      await using _first = await gate();
+      await userEvent.fill(ask.getByRole("textbox", { name: "Your name" }), " Rhea ");
+      await ask.getByRole("button", { name: "Continue" }).click();
+      await expect.element(ask).not.toBeInTheDocument();
+      expect(state.updates).toEqual([{ orgId, personId: rhea, displayName: "Rhea" }]);
+    }
+    localStorage.clear();
+    {
+      await using _again = await gate();
+      await ask.getByRole("button", { name: "Skip" }).click();
+      await expect.element(ask).not.toBeInTheDocument();
+    }
+    await using _later = await gate();
+    await expect.element(ask).not.toBeInTheDocument();
+    expect(state.updates).toHaveLength(1);
+  });
+});
 
 describe("a profile and New group", () => {
   it("Back to a profile while New group is open keeps one sheet, and the profile comes after", async () => {

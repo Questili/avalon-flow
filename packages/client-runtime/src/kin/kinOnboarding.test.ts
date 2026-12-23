@@ -5,7 +5,6 @@ import {
   kinHasActiveConnection,
   kinOnboardingDismissKey,
   kinOwnerSetupChecklist,
-  kinTeammateWelcomeActions,
 } from "./kinOnboarding.ts";
 
 describe("kinOnboarding", () => {
@@ -77,13 +76,6 @@ describe("kinOnboarding", () => {
     expect(
       kinHasActiveConnection(null, { account: { ...account, problem: "sign-in expired" } }),
     ).toBe(false);
-  });
-
-  it("hides the Chief tile when a teammate can't reach it", () => {
-    expect(kinTeammateWelcomeActions({}).map((a) => a.id)).toEqual(["chief", "notifications"]);
-    expect(kinTeammateWelcomeActions({ hasChief: false }).map((a) => a.id)).toEqual([
-      "notifications",
-    ]);
   });
 
   it("scopes dismissal key to environment, org, and person", () => {

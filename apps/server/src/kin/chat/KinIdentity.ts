@@ -1,6 +1,7 @@
 import {
   AuthStandardClientScopes,
   AuthKinChatScope,
+  KIN_OWNER_NAME_UNSET,
   type AuthSessionId,
   KinChatError,
   TrimmedNonEmptyString,
@@ -44,7 +45,7 @@ export class KinIdentityConfig extends Context.Service<
         Config.withDefault("owner"),
       ),
       ownerDisplayName: Config.schema(TrimmedNonEmptyString, "KIN_OWNER_DISPLAY_NAME").pipe(
-        Config.withDefault("Owner"),
+        Config.withDefault(KIN_OWNER_NAME_UNSET),
       ),
     }),
   );

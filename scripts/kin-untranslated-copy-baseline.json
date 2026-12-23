@@ -19,7 +19,7 @@
   "apps/mobile/src/features/chats/KinAgentSections.tsx": 2,
   "apps/mobile/src/features/chats/KinBills.tsx": 6,
   "apps/mobile/src/features/chats/KinChatsCatalog.tsx": 22,
-  "apps/mobile/src/features/chats/KinChatScreen.tsx": 14,
+  "apps/mobile/src/features/chats/KinChatScreen.tsx": 13,
   "apps/mobile/src/features/chats/KinChatsScreen.tsx": 1,
   "apps/mobile/src/features/chats/KinCheckIns.tsx": 1,
   "apps/mobile/src/features/chats/KinDevicesScreen.tsx": 10,

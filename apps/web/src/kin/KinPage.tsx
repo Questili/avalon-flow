@@ -22,6 +22,7 @@ import { kinLeadFormAtom } from "./kinLeadForm";
 import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
 import { KinAlertNotice, KinMessageAlerts } from "./KinNotifications";
 import { KinOnboardingCard } from "./KinOnboardingCard";
+import { KinOwnerNameGate } from "./KinOwnerNameGate";
 import { startKinOutbox } from "./kinOutbox";
 import { KinLoadingLine } from "./KinPageLine";
 import { kinPeoplePickAtom } from "./kinPeoplePickerState";
@@ -159,6 +160,7 @@ export function KinPage() {
       <KinFilePreviewHost />
       <KinProfileSheetGate />
       <KinPeoplePickerGate />
+      <KinOwnerNameGate />
       <KinMessageAlerts />
       <KinDesktopAlerts />
       <KinSettingsModalHost />

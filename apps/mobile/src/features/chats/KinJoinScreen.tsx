@@ -21,6 +21,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { Linking, TextInput, View } from "react-native";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -38,7 +39,7 @@ import { kinHaptics } from "./kinHaptics";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { readKinIsHome } from "./state/kinHome";
-import { joinKin, readKinJoinStanding } from "./state/kinJoin";
+import { joinKin, kinSavedSignInAtom, readKinJoinStanding } from "./state/kinJoin";
 import { kinLeavingAtom } from "./state/kinLeaving";
 import { KinWorkFieldBox } from "./components/KinWorkPieces";
 import { readKinSignedInAs } from "./state/useKinReconnect";
@@ -71,7 +72,12 @@ function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: 
   // An opened link fills the form and shows its host; nothing is sent until Join is pressed.
   const [arrived] = useState(() => kinJoinArrived(props.openedLink, readKinJoinStanding));
   const [problem, setProblem] = useState<string | null>(arrived.problem);
-  const [standing, setStanding] = useState<Standing | null>(signingOut ? null : arrived.standing);
+  const [found, setStanding] = useState<Standing | null>(signingOut ? null : arrived.standing);
+  // Full access is read from what is saved, before the host has said whether it still holds.
+  const signIn = useAtomValue(
+    kinSavedSignInAtom(found?._tag === "fullAccess" ? found.environmentId : null),
+  );
+  const standing = signIn === "refused" ? null : found;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const focused = useIsFocused();
   const [scanning, setScanning] = useState(false);
@@ -176,7 +182,11 @@ function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: 
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
-          {standing !== null ? (
+          {standing !== null && signIn === "asking" ? (
+            <View className="items-center py-12">
+              <AppActivityIndicator />
+            </View>
+          ) : standing !== null ? (
             <EmptyState
               variant="plain"
               title={

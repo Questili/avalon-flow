@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CommonActions, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import {
   KIN_ONBOARDING_COPY,
@@ -7,7 +7,6 @@ import {
   kinHasActiveConnection,
   kinOnboardingDismissKey,
   kinOwnerSetupChecklist,
-  kinTeammateWelcomeActions,
   type KinSetupStepAction,
 } from "@t3tools/client-runtime/kin/kinOnboarding";
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
@@ -207,96 +206,66 @@ export function KinOwnerSetupChecklist(props: {
   );
 }
 
-function KinTeammateWelcomeCard(props: {
+/** A new teammate's one first step, gone once they have written to the Chief of staff. */
+function KinTeammateFirstStep(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly onDismiss: () => void;
 }) {
   const { environmentId, orgId } = props;
-  const navigation = useNavigation();
   const m = useMessages();
   const openChat = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
-  const leadsResult = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
-  const chiefAgent = kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)));
-  const actions = kinTeammateWelcomeActions({
-    hasChief: chiefAgent !== null,
+  const inbox = useKinInbox();
+  const leads = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
+  const chief = kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leads)));
+  if (chief === null || inbox.state._tag !== "ready") return null;
+  const chatted = kinChiefChatted(inbox.state.inbox.value.chats, {
+    orgId,
+    agentId: chief.agentId,
+    me: kinDirectory(inbox.host).me,
   });
+  if (chatted) return null;
 
-  const runAction = (id: "chief" | "notifications") => {
-    if (id === "notifications") {
-      navigation.dispatch(CommonActions.navigate({ name: "KinNotifications" }));
-      return;
-    }
-    if (chiefAgent === null) return;
-    if (chiefAgent.chatId !== null) {
-      openChat(environmentId, orgId, chiefAgent.chatId, m(KIN_ONBOARDING_COPY.chiefStarterPrompt));
-      return;
-    }
-    void openAgentChat(
-      environmentId,
-      orgId,
-      chiefAgent.agentId,
-      m(KIN_ONBOARDING_COPY.chiefStarterPrompt),
-    ).then((problem) => {
+  const open = () => {
+    const prompt = m(KIN_ONBOARDING_COPY.chiefStarterPrompt);
+    if (chief.chatId !== null) return openChat(environmentId, orgId, chief.chatId, prompt);
+    void openAgentChat(environmentId, orgId, chief.agentId, prompt).then((problem) => {
       if (problem !== null) Dialog.alert(problem);
     });
   };
 
   return (
-    <View className="overflow-hidden rounded-2xl border border-border-subtle bg-grouped-card">
-      <View className="flex-row items-start justify-between gap-2 px-4 py-3">
+    <View className="mx-4 my-2 flex-row items-center overflow-hidden rounded-2xl border border-border-subtle bg-grouped-card">
+      <Pressable
+        accessibilityRole="button"
+        onPress={open}
+        className="flex-1 flex-row items-center gap-3 px-4 py-2.5 active:bg-subtle-strong"
+      >
+        <SymbolView name="text.bubble" size={17} tintColorClassName="accent-icon-muted" />
         <View className="flex-1">
-          <Text textRole="body" className="font-t3-semibold text-foreground">
+          <Text textRole="body" className="font-t3-medium text-foreground">
             {m(KIN_ONBOARDING_COPY.teammateTitle)}
           </Text>
-          <Text textRole="footnote" className="mt-0.5 text-foreground-muted">
-            {m(KIN_ONBOARDING_COPY.teammateSubtitle)}
+          <Text textRole="caption" className="text-foreground-muted">
+            {m(KIN_ONBOARDING_COPY.teammateDetail)}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={props.onDismiss}
-          className="py-0.5 active:opacity-60"
-        >
-          <Text textRole="footnote" className="font-t3-semibold text-primary-text">
-            {m(KIN_ONBOARDING_COPY.teammateDismiss)}
-          </Text>
-        </Pressable>
-      </View>
-      <View className="border-t border-border-subtle">
-        {actions.map((action, index) => (
-          <Pressable
-            key={action.id}
-            accessibilityRole="button"
-            onPress={() => runAction(action.id)}
-            className={`flex-row items-center gap-3 px-4 py-2.5 ${
-              index === 0 ? "" : "border-t border-border-subtle"
-            } active:bg-subtle-strong`}
-          >
-            <SymbolView
-              name={action.id === "chief" ? "text.bubble" : "bell.badge"}
-              size={17}
-              tintColorClassName="accent-icon-muted"
-            />
-            <View className="flex-1">
-              <Text textRole="body" className="font-t3-medium text-foreground">
-                {m(action.title)}
-              </Text>
-              <Text textRole="caption" className="text-foreground-muted">
-                {m(action.detail)}
-              </Text>
-            </View>
-            <SymbolView name="chevron.right" size={13} tintColorClassName="accent-icon-muted" />
-          </Pressable>
-        ))}
-      </View>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={m(KIN_ONBOARDING_COPY.hideFromHome)}
+        hitSlop={8}
+        onPress={props.onDismiss}
+        className="mr-3 p-1 active:opacity-60"
+      >
+        <SymbolView name="xmark" size={14} tintColorClassName="accent-icon-muted" />
+      </Pressable>
     </View>
   );
 }
 
-/** First-run card at the top of Mobile Chats: Owner live checklist or Teammate welcome. */
+/** First-run card at the top of Mobile Chats: Owner live checklist or a teammate's first step. */
 export function KinOnboardingCard(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
@@ -323,12 +292,6 @@ export function KinOnboardingCard(props: {
   return ownerLevel ? (
     <KinOwnerSetupChecklist environmentId={environmentId} orgId={orgId} onDismiss={handleDismiss} />
   ) : (
-    <View className="px-4 pb-2 pt-2">
-      <KinTeammateWelcomeCard
-        environmentId={environmentId}
-        orgId={orgId}
-        onDismiss={handleDismiss}
-      />
-    </View>
+    <KinTeammateFirstStep environmentId={environmentId} orgId={orgId} onDismiss={handleDismiss} />
   );
 }

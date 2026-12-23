@@ -6,7 +6,12 @@ import {
   kinPersonSeed,
 } from "@t3tools/client-runtime/kin/kinProfiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, KinOrgId, KinPersonProfile } from "@t3tools/contracts";
+import {
+  KIN_OWNER_NAME_UNSET,
+  type EnvironmentId,
+  type KinOrgId,
+  type KinPersonProfile,
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
@@ -24,7 +29,10 @@ import { KinAvatar } from "./KinAvatar";
 import { KinScrollView } from "./KinScrollView";
 import { KinWorkFieldBox } from "./KinWorkPieces";
 
-/** First-join setup sheet: lets a newly joined teammate confirm their name and add a photo. */
+/**
+ * First-join setup sheet: a newly joined teammate confirms their name and adds a photo; an owner
+ * nobody has named yet types theirs.
+ */
 export function KinJoinSetupSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
@@ -35,7 +43,8 @@ export function KinJoinSetupSheet(props: {
   const m = useMessages();
   const nameField = useRef<ComponentRef<typeof TextInput>>(null);
   const update = useAtomCommand(kinClient.profileUpdate, { reportFailure: false });
-  const [displayName, setDisplayName] = useState(profile.displayName);
+  const [unnamed] = useState(profile.displayName === KIN_OWNER_NAME_UNSET);
+  const [displayName, setDisplayName] = useState(unnamed ? "" : profile.displayName);
   const [busy, setBusy] = useState<"saving" | "picture" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [pictureDone, setPictureDone] = useState<string | null>(null);
@@ -100,9 +109,11 @@ export function KinJoinSetupSheet(props: {
           gap: 20,
         }}
       >
-        <Text textRole="footnote" className="px-2 text-center text-foreground-muted">
-          {m(KIN_JOIN_SETUP.subtitle)}
-        </Text>
+        {unnamed ? null : (
+          <Text textRole="footnote" className="px-2 text-center text-foreground-muted">
+            {m(KIN_JOIN_SETUP.subtitle)}
+          </Text>
+        )}
         <View className="items-center gap-3">
           <KinAvatar
             avatar={{
