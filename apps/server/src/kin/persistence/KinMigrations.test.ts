@@ -4915,12 +4915,17 @@ it.effect("K229 keeps every old bank alert, and K322 leaves no list of senders o
     yield* BankSendersMigration;
     assert.deepStrictEqual(yield* bankAlertRows(sql), rows);
     yield* sql`UPDATE kin_bank_alerts SET outcome = 'held' WHERE alert_id = 'a5'`;
+    for (const kind of ["ui", "chart"])
+      yield* sql`INSERT INTO kin_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
+          kind, embed_json, client_message_id, created_at)
+        VALUES ('existing', ${kind}, 'wake', 'lead', 'chat', ${kind}, '{}', ${kind}, 1)`;
     yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 322`;
     assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(322));
     assert.deepStrictEqual(
       yield* bankAlertRows(sql),
       rows.filter((row) => row.alert_id !== "a5"),
     );
+    assert.deepStrictEqual(yield* sql`SELECT kind FROM kin_turn_figures`, [{ kind: "chart" }]);
     assert.deepStrictEqual(
       yield* sql`SELECT name FROM sqlite_master WHERE name IN
         ('kin_bank_senders', 'kin_statement_passwords', 'kin_statement_password_budget')`,
