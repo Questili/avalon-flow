@@ -395,11 +395,21 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     own !== undefined && says(own)
       ? own
       : (cells.findLast((one) => one.column.type._tag === "money" && says(one)) ?? own);
+  // "7.5 hrs" beside "40 hrs" has to say which is which.
+  const isTwin = ({ name, column: { type } }: KinCellLook) =>
+    type._tag === "number" &&
+    type.unit !== undefined &&
+    plan.block.columns.some(
+      (other) =>
+        other.name !== name && other.type._tag === "number" && other.type.unit === type.unit,
+    );
+  const named = (one: KinCellLook) =>
+    isTwin(one) && one.text !== null ? `${one.label} ${one.text}` : labelled(one);
   // Beside another amount, or in place of the list's own, an amount has to say which it is.
   const isOneOfSome =
     last?.name !== plan.trailing?.name ||
     cells.filter((one) => one.column.type._tag === "money" && says(one)).length > 1;
-  const trailing = last && isOneOfSome ? { ...last, text: labelled(last) } : last;
+  const trailing = last && (isOneOfSome || isTwin(last)) ? { ...last, text: named(last) } : last;
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
@@ -448,13 +458,13 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
             ? one.label
             : isLooseDay(one)
               ? `${one.label} ${one.text}`
-              : labelled(one),
+              : named(one),
     }));
   const spoken = [
     leadSpoken(lead, context),
     title,
     ...second.filter((one) => one.name !== level).map((one) => one.text),
-    last === undefined || last.name === level ? null : labelled(last),
+    last === undefined || last.name === level ? null : named(last),
     // Three facts may leave no room for the word itself.
     late !== null && second.some((one) => one.text === late) ? null : late,
   ].filter((one) => one !== null);

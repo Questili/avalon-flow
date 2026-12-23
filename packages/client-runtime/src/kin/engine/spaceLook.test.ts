@@ -304,6 +304,28 @@ describe("spaceLook", () => {
     expect(titles(columns.slice(1))).toEqual(rows.map((one) => one.title));
   });
 
+  it("says which is which when a row holds two numbers counted in the same unit", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const { done: _, late: __, ...row } = list!.rows[0]!;
+    const hours = (name: string, label: string) => ({
+      name,
+      label,
+      worked: false,
+      editable: false,
+      type: { _tag: "number" as const, places: 1, unit: "hrs" },
+    });
+    const said = (columns: ReadonlyArray<ReturnType<typeof hours>>) => {
+      const rows = [{ ...row, title: "Site", cells: { used: 7.5, budget: 40 } }];
+      const [one] = kinListLook({ ...list!, columns, rows, count: 1, facts: {} }, context).rows;
+      return [...one!.second.map(({ text }) => text), one!.trailing?.text];
+    };
+    expect(said([hours("used", "Used"), hours("budget", "Budget")])).toEqual([
+      "Used 7.5 hrs",
+      "Budget 40 hrs",
+    ]);
+    expect(said([hours("budget", "Budget")])).toEqual(["40 hrs"]);
+  });
+
   it("heads a late record with what is late, never with Yes", () => {
     const page = KIN_ENGINE_SAMPLES.invoiceRecord;
     const head = (value: string) =>
