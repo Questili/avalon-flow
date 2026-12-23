@@ -781,7 +781,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       if ((prefix !== "" && prefix !== rule.prefix) || yearly === (year === "running")) {
         leave("number_style", {
           id: `${kind}|${series}`,
-          name: `${list?.name ?? kind}: ${prefix === "" ? rule.prefix : prefix}, up to ${seq}`,
+          name: `${list?.name ?? kind}: ${prefix === "" ? rule.prefix : prefix}, last number ${seq}`,
         });
         return;
       }
@@ -789,13 +789,21 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       serialCounters[name] = Math.max(serialCounters[name] ?? 0, seq);
     };
     for (const one of numberSeries) if (one.registerId === kind) given(one.series, one.lastSeq);
+    const numbered = new Map<string, number>();
     for (const row of kept) {
       if (row.registerId !== kind) continue;
       const number = fieldText(fieldsOf(row), "number") ?? issuedNumbers.get(row.recordId)?.number;
       if (number == null) continue;
+      numbered.set(number, (numbered.get(number) ?? 0) + 1);
       const at = seriesOf(rule, number, startMonth);
       given(at.series, at.seq);
     }
+    for (const [number, times] of numbered)
+      if (times > 1)
+        leave("same_number", {
+          id: `${kind}|${number}`,
+          name: `${list?.name ?? kind}: ${number}, ${times} times`,
+        });
   }
   // A list renamed or given fields of its own keeps its name and those fields, used or not.
   for (const [register, kind] of Object.entries(KIND)) {

@@ -1925,7 +1925,7 @@ describe("Space movein one-time transfer", () => {
           "Things that said which chat or message they came from, and who asked",
           "Invoices and quotes with an amount and no word about the tax in it",
           "Budgets for every month",
-          "Kinds of old change whose wording the history can't show",
+          "Old changes the history can't put into words",
           "What someone can change after the move and can't today",
         ],
       );

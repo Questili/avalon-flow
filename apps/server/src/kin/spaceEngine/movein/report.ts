@@ -18,7 +18,7 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   accounts: "Bank accounts",
   statements: "Bank statements",
   bank_lines: "Bank lines",
-  explanations: "What bank lines were",
+  explanations: "What a bank line was for",
 };
 const labelOf = (kind: string) => {
   const words = KIND_LABELS[kind] ?? kind.replaceAll("_", " ");
