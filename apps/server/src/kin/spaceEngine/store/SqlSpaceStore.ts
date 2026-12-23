@@ -801,11 +801,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             return yield* loadedState(org, live.c, loader);
           });
           const state = yield* stateFor(who, units.flat());
-          const sifted = siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, who, unit));
+          const sifted = yield* inTurns(
+            siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, who, unit)),
+          );
           if (reader === undefined || reader.owner) return { ...sifted.outcome, unseen: 0 };
           const going = sifted.outcome.goes.flatMap((at) => units[at]!);
           const theirs = yield* stateFor(reader, going);
-          return { ...sifted.outcome, unseen: sifted.unseenBy(theirs, reader) };
+          return { ...sifted.outcome, unseen: yield* inTurns(sifted.unseenBy(theirs, reader)) };
         }),
       ),
     );

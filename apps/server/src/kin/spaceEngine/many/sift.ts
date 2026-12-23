@@ -1,9 +1,10 @@
 // sift(): which of many changes the engine takes together, and why each of the others stays out.
 // Beside decide(), pure and in memory, and like it knows no business.
-import { decide, find } from "../engine.ts";
+import { decide, decideInTurns, find } from "../engine.ts";
 import type { C } from "../lang.ts";
 import type { Rec, State } from "../reader.ts";
 import { eyes } from "../sight.ts";
+import type { Turns } from "../turns.ts";
 import type { Cmd, Refusal, SiftedOutcome, Who } from "../types.ts";
 
 /** What is asked of one record. Its commands go in together or not at all. */
@@ -20,6 +21,8 @@ export type Sifted = {
 
 /** Units left out by another one are asked again, this many times. */
 const ROUNDS = 20;
+/** Units decided one by one before other work gets a turn. */
+const TURN = 50;
 const APART = 8;
 
 const holds = (rec: Rec | undefined) =>
@@ -42,27 +45,28 @@ const isThere = (c: C, state: State, [cmd]: Unit) => {
  * All of them first, since some are only right together. Then each on top of those before it, so one
  * record's rule never holds up the rest, and at the end those that fit once more as one request.
  */
-function sift(
+function* sift(
   c: C,
   state: State,
   who: Who,
   units: ReadonlyArray<Unit>,
   turned: (unit: Unit) => Refusal | undefined,
-): Sifted {
+): Turns<Sifted> {
   const refused = units.map(turned);
-  const settled = (
+  const settled = function* (
     goes: ReadonlyArray<number>,
     same: ReadonlyArray<number>,
     stays: Sifted["stays"],
-  ): Sifted | { readonly at: number; readonly no: Refusal } => {
+  ): Turns<Sifted | { readonly at: number; readonly no: Refusal }> {
     if (goes.length === 0) return { goes, same, stays, state, wrote: [] };
     const steps = goes.flatMap((at) => units[at]!.map(() => at));
-    const answer = decide(
+    const answer = yield* decideInTurns(
       c,
       state,
       who,
       goes.flatMap((at) => units[at]!),
     );
+    yield;
     if ("ok" in answer) {
       const still = new Set(
         goes.filter(
@@ -84,7 +88,7 @@ function sift(
   };
 
   if (refused.every((no) => no === undefined)) {
-    const together = settled(
+    const together = yield* settled(
       units.map((_, at) => at),
       [],
       [],
@@ -109,7 +113,8 @@ function sift(
   let after = state;
   for (let round = 0; waiting.length > 0; round += 1) {
     const left: Array<{ readonly at: number; readonly no: Refusal }> = [];
-    for (const at of waiting) {
+    for (const [turn, at] of waiting.entries()) {
+      if (turn % TURN === TURN - 1) yield;
       const unit = withoutRev(units[at]!);
       const answer = decide(c, after, who, unit);
       if (!("ok" in answer)) {
@@ -130,7 +135,7 @@ function sift(
     waiting = left.map((one) => one.at);
   }
   for (let tries = 0; ; tries += 1) {
-    const answer = settled(goes, same, stays);
+    const answer = yield* settled(goes, same, stays);
     if ("goes" in answer) return answer;
     if (tries < APART) {
       stays.push(answer);
@@ -144,14 +149,17 @@ function sift(
 const ALIKE: Refusal = { no: "A similar record already exists.", rule: "same", step: 0 };
 
 /** `sift` as a store answers it, and how many of those that go a reader couldn't open then. */
-export function siftFor(
+export function* siftFor(
   c: C,
   state: State,
   who: Who,
   units: ReadonlyArray<Unit>,
   turned: (unit: Unit) => Refusal | undefined = () => undefined,
-) {
-  const { goes, same, stays, state: after, wrote } = sift(c, state, who, units, turned);
+): Turns<{
+  readonly outcome: Omit<SiftedOutcome, "unseen">;
+  readonly unseenBy: (theirs: State, reader: Who) => Turns<number>;
+}> {
+  const { goes, same, stays, state: after, wrote } = yield* sift(c, state, who, units, turned);
   const outcome: Omit<SiftedOutcome, "unseen"> = {
     goes,
     same,
@@ -159,9 +167,9 @@ export function siftFor(
     wrote: wrote.map(({ id, kind }) => ({ id, kind, made: find(state, id) === undefined })),
   };
   /** `theirs` holds what deciding what `reader` opens takes, which `state` may not. */
-  const unseenBy = (theirs: State, reader: Who) => {
+  const unseenBy = function* (theirs: State, reader: Who): Turns<number> {
     if (reader.owner || goes.length === 0) return 0;
-    const answer = decide(
+    const answer = yield* decideInTurns(
       c,
       theirs,
       who,

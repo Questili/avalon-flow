@@ -31,6 +31,7 @@ import { keepPrint } from "../keepPrint.ts";
 import { putBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import { takeBack } from "../takeBack.ts";
+import { atOnce } from "../turns.ts";
 import { digitsOf, phoneTyped } from "../search/phones.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
@@ -541,10 +542,10 @@ export const makeMemoryStore = (options: {
     sift: (org, who, { units, reader }) =>
       Effect.sync(() => {
         const room = roomOf(org);
-        const sifted = siftFor(room.company.c, room.state, who, units);
+        const sifted = atOnce(siftFor(room.company.c, room.state, who, units));
         return {
           ...sifted.outcome,
-          unseen: reader === undefined ? 0 : sifted.unseenBy(room.state, reader),
+          unseen: reader === undefined ? 0 : atOnce(sifted.unseenBy(room.state, reader)),
         };
       }),
     takeBack: (org, who, ask) => returning(takeBack, org, who, ask),
