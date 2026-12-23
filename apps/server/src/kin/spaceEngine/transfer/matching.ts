@@ -66,13 +66,28 @@ export const sameFigures = <T extends { readonly name: string }>(
 
 /**
  * Finds a typed name among many. A name written just as stored is found at once; anything else is
- * compared with every name, until `effort` runs out. After that only the same words match.
+ * compared with every name, until `effort` runs out. After that only the same words match, as the
+ * whole name or one whole part of it.
  */
 export const nameFinder = <T extends Named>(given: ReadonlyArray<T>, effort: Effort) => {
   const names = given.map((one) => ({ ...one, folded: fold(one.name) }));
   const byId = new Map(names.map((one) => [one.id, one]));
   const exact = Map.groupBy(names, (one) => one.name.trim());
   const same = Map.groupBy(names, (one) => one.folded);
+  /** Records whose name is several things, "23-4277 · Hotel boiler", under each one that is theirs. */
+  let parts: Map<string, Array<T>> | undefined;
+  const byPart = (text: string) => {
+    if (parts === undefined) {
+      parts = new Map();
+      for (const one of names) {
+        const own = one.name.split(" · ");
+        if (own.length === 1) continue;
+        for (const part of new Set(own.map(fold)))
+          parts.set(part, [...(parts.get(part) ?? []), one]);
+      }
+    }
+    return text === "" ? undefined : parts.get(text);
+  };
   const known = new Map<string, NameMatch<T>>();
   const look = (typed: string): NameMatch<T> => {
     const at = byId.get(typed);
@@ -83,7 +98,7 @@ export const nameFinder = <T extends Named>(given: ReadonlyArray<T>, effort: Eff
       effort.left -= names.length;
       return sameFigures(typed, matchName(typed, names));
     }
-    const alike = same.get(fold(typed)) ?? [];
+    const alike = same.get(fold(typed)) ?? byPart(fold(typed)) ?? [];
     if (alike.length === 1) return { _tag: "found", item: alike[0]! };
     if (alike.length > 1) return { _tag: "ambiguous", items: alike };
     effort.missed ||= !isTooLong(typed);
