@@ -23,7 +23,7 @@ kv as zoya web wait "$TWO" >/dev/null || fail "Zoya's open Tasks never showed he
 kv as zoya web click --name "Mark done: $ONE" >/dev/null || fail "Zoya can't tick her own task"
 finished() { record zoya tasks "$first" | jq -e '.about.row.stage == "done"'; }
 eventually finished || fail "ticked, $first isn't done"
-kv as zoya web wait "$ONE" --gone >/dev/null || fail "her finished task stayed in her list"
+eventually off_page zoya "Mark done: $ONE" || fail "her finished task stayed in her list"
 kv as arjun web open engine/tasks >/dev/null
 kv as arjun web wait "SMS reminder integration" >/dev/null || fail "Arjun's Tasks never loaded"
 for id in $ids; do cant_open arjun tasks "$id"; done

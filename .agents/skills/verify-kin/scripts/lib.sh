@@ -150,3 +150,10 @@ refused() {
   jq -e '._tag == "refused"' >/dev/null 2>&1 <<<"$said" || [[ "$said" == *"kin-verify:"* ]] || fail "$4: $said"
   expect_in "$said" "$3" "$4, or not in these words: $said"
 }
+# Whether a person's open page has this, names of buttons and fields included, which `web wait` can't see.
+on_page() { contains "$(kv as "$1" web snapshot --full)" "$2"; }
+off_page() {
+  local page
+  page="$(kv as "$1" web snapshot --full)"
+  [[ -n "$page" ]] && ! contains "$page" "$2"
+}

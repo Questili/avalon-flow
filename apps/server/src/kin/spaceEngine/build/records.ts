@@ -425,7 +425,7 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
             `${at}${name} takes its currency from a record you can't open, so its amount can't be read.`,
           );
         const read = parseAmount(String(value), unit, field.d.signed === true);
-        if ("error" in read) return yield* read.error;
+        if ("error" in read) return yield* invalid(`${at}${read.error.message}`);
         if (read.money.currency !== unit) {
           const major = (read.money.minor / 10 ** (DECIMALS[read.money.currency] ?? 2)).toString();
           const curHint =
