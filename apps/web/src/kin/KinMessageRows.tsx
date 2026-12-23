@@ -401,6 +401,7 @@ export function KinMessageRow(props: {
           >
             <KinMessageAttachments
               environmentId={props.environmentId}
+              orgId={props.orgId}
               attachments={attachments}
               previewKey={props.previewKey}
               clientMessageId={message.clientMessageId}
@@ -890,6 +891,7 @@ export function KinRelayRow(props: {
       <div className="max-w-full">
         <KinMessageAttachments
           environmentId={props.environmentId}
+          orgId={props.orgId}
           attachments={attachments}
           previewKey={props.previewKey}
           own={false}
@@ -1082,6 +1084,7 @@ export function KinPendingRow(props: {
         >
           <KinMessageAttachments
             environmentId={props.environmentId}
+            orgId={props.orgId}
             attachments={attachments}
             previewKey={props.previewKey}
             clientMessageId={entry.clientMessageId}

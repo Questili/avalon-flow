@@ -37,6 +37,7 @@ import { useKinSignedOutHost } from "./kinSignedOutHostState";
 import { KinUpdatedLine } from "./KinUpdatedLine";
 import { KinWaitingBody } from "./KinWaitingPage";
 import { kinWaitingWatcher } from "./kinWaitingWatcher";
+import { closeKinImportFile, kinImportFileAtom } from "./engine/importFile";
 import { kinEngineQuickAddAtom } from "./engine/useEngineSearch";
 import { KIN_SETTINGS_TITLE, KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 import { useKinHost } from "./useKinHost";
@@ -57,6 +58,9 @@ const EngineQuickAddHost = kinLazy(() =>
 );
 const KinPeoplePickerLazy = kinLazy(() =>
   import("./KinPeopleChat").then((module) => ({ default: module.KinPeoplePickerHost })),
+);
+const EngineImportFileHost = kinLazy(() =>
+  import("./engine/EngineImportFile").then((module) => ({ default: module.EngineImportFileHost })),
 );
 const KinConnectServer = kinLazy(() =>
   import("./KinConnectServer").then((module) => ({ default: module.KinConnectServer })),
@@ -88,6 +92,7 @@ export function KinDialogsWhenOpen() {
   const lead = useAtomValue(kinLeadFormAtom);
   const group = useAtomValue(kinGroupFormAtom);
   const engineQuickAdd = useAtomValue(kinEngineQuickAddAtom);
+  const importing = useAtomValue(kinImportFileAtom);
   return (
     <>
       <KinLazy
@@ -119,6 +124,9 @@ export function KinDialogsWhenOpen() {
         onDismiss={() => appAtomRegistry.set(kinEngineQuickAddAtom, null)}
       >
         {engineQuickAdd === null ? null : <EngineQuickAddHost />}
+      </KinLazy>
+      <KinLazy line fallback={<KinLoadingLine />} onDismiss={closeKinImportFile}>
+        {importing === null ? null : <EngineImportFileHost />}
       </KinLazy>
     </>
   );

@@ -222,6 +222,7 @@ describe("drawing on a picture before it goes", () => {
       <AppAtomRegistryProvider>
         <KinMessageAttachments
           environmentId={environmentId}
+          orgId="kin-default"
           attachments={[
             {
               type: "image",

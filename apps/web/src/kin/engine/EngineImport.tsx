@@ -1,3 +1,7 @@
+import {
+  KIN_IMPORT_FILE,
+  type KinImportGiven,
+} from "@t3tools/client-runtime/kin/engine/importFile";
 import { useKinImport, type KinImportCalls } from "@t3tools/client-runtime/kin/engine/importing";
 import { kinImportBase64, kinImportTooBig } from "@t3tools/client-runtime/kin/kinImport";
 import {
@@ -5,7 +9,7 @@ import {
   type KinEngineCard,
   type KinEngineTransferSource,
 } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, ClipboardPasteIcon, RotateCcwIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -40,17 +44,21 @@ export function EngineImportPanel(props: {
   readonly space: KinEngineCard;
   /** The one kind to bring in, when a list already says which. */
   readonly kind?: string | undefined;
+  /** A file already in hand, checked as soon as this opens. */
+  readonly given?: KinImportGiven | undefined;
   readonly online: boolean;
   readonly zone?: string | undefined;
   readonly calls?: KinImportCalls | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { online, space, target } = props;
   const calls = props.calls ?? importCalls(target.environmentId);
   const importing = useKinImport({
     orgId: target.orgId,
     space,
     kind: props.kind,
+    given: props.given,
     online,
     calls,
     newId: kinHookApp.newId,
@@ -136,6 +144,19 @@ export function EngineImportPanel(props: {
                 </SelectPopup>
               </Select>
             </div>
+          )}
+          {importing.given === null || locked !== null ? null : (
+            <Button
+              className="self-start"
+              disabled={blocked}
+              aria-busy={busy === "checking"}
+              onClick={() => void importing.given?.take()}
+            >
+              {busy === "checking" ? <Spinner /> : null}
+              <span className="min-w-0 truncate">
+                {m(KIN_IMPORT_FILE.use(importing.given.name))}
+              </span>
+            </Button>
           )}
           {locked === null ? (
             <Choose

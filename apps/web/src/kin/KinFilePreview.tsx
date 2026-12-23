@@ -1,10 +1,12 @@
+import { KIN_IMPORT_FILE } from "@t3tools/client-runtime/kin/engine/importFile";
 import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import type { EnvironmentId, KinDocFile, KinOrgId, KinRecordKey } from "@t3tools/contracts";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { AtomRegistry } from "effect/reactivity";
-import { getMessages, useGT } from "gt-react";
+import { getMessages, useGT, useMessages } from "gt-react";
+import { UploadIcon } from "lucide-react";
 import { createContext, use, useSyncExternalStore } from "react";
 
 import { Button } from "../components/ui/button";
@@ -18,12 +20,15 @@ import {
 } from "../components/ui/dialog";
 import { Spinner } from "../components/ui/spinner";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { kinImportFromChat } from "./engine/importFile";
 import { kinClient } from "./kinClient";
 import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
 
 /** A file the host keeps as an attachment: a chat upload, or the PDF a doc was made into. */
 export interface KinPreviewFile {
   readonly environmentId: EnvironmentId;
+  /** The company whose chat it is in, so its rows can go to a Space there. */
+  readonly orgId?: KinOrgId | string;
   readonly attachmentId: string;
   readonly name: string;
   readonly mimeType: string;
@@ -166,7 +171,9 @@ export const useKinOpenHere = () => use(KinOpenHereContext);
 export function KinFilePreviewHost() {
   const now = useSyncExternalStore(subscribe, () => shown);
   const gt = useGT();
+  const m = useMessages();
   if (now === null) return null;
+  const importRows = now._tag === "file" ? kinImportFromChat(now.file) : undefined;
   return (
     <Dialog
       open
@@ -188,6 +195,21 @@ export function KinFilePreviewHost() {
             asset={{ environmentId: now.file.environmentId, attachmentId: now.file.attachmentId }}
             onClose={close}
           />
+          {importRows === undefined ? null : (
+            <div className="flex shrink-0 justify-end border-t border-border px-4 py-3">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  close();
+                  importRows();
+                }}
+              >
+                <UploadIcon />
+                {m(KIN_IMPORT_FILE.action)}
+              </Button>
+            </div>
+          )}
         </DialogPopup>
       ) : (
         <DialogPopup className="max-w-sm" showCloseButton={false}>

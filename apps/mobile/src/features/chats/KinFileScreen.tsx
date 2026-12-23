@@ -7,6 +7,7 @@ import {
   kinFileVersions,
   type KinFileVersionView,
 } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_IMPORT_FILE, kinImportFileName } from "@t3tools/client-runtime/kin/engine/importFile";
 import { kinFileSendable, KIN_FILE_SEND } from "@t3tools/client-runtime/kin/kinFileSend";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, KinFileId, KinOrgId, type KinFilesGetResult } from "@t3tools/contracts";
@@ -34,6 +35,7 @@ import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useEngineMayImport } from "./engine/KinEngineImportScreen";
 import { KinFileText } from "./components/KinFileText";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
@@ -147,6 +149,7 @@ function KinFileView(
   const [busy, setBusy] = useState<"share" | "view" | null>(null);
   const [sending, setSending] = useState(false);
   const { canPost } = useKinFilesChanges(props, m);
+  const canImport = useEngineMayImport(environmentId);
   const [viewing, setViewing] = useState<{
     readonly source: FilePreviewSource;
     readonly dispose: () => void;
@@ -202,6 +205,7 @@ function KinFileView(
   }
 
   const { item, open } = held;
+  const rows = open === undefined || item.trashed !== undefined ? null : kinImportFileName(open);
   const row = kinFileRow(item, names, now, m);
   const pictureKey = `${item.id}:${item.changedAt}`;
   const subtitle = [row.kind, row.size].filter((one) => one !== "").join(" · ");
@@ -343,6 +347,21 @@ function KinFileView(
             disabled={waiting}
             onPress={() => void share()}
           />
+          {rows === null || !canImport ? null : (
+            <ListRow
+              icon="tray.and.arrow.down"
+              label={m(KIN_IMPORT_FILE.action)}
+              disabled={waiting}
+              onPress={() =>
+                navigation.navigate("KinEngineImportTo", {
+                  environmentId: String(environmentId),
+                  orgId: String(orgId),
+                  name: rows,
+                  file: { from: "files", id: String(fileId) },
+                })
+              }
+            />
+          )}
           {!canPost || !kinFileSendable(item) ? null : (
             <ListRow
               icon="bubble.left"
