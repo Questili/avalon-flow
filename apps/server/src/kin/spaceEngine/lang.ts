@@ -8,6 +8,7 @@ import {
   type CompanyDetailName,
 } from "./companyDetails.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
+import { checkPrints, printsOf, type PrintDef } from "./prints/words.ts";
 import { shapeProblems } from "./shape.ts";
 import { takesProblems } from "./takes.ts";
 
@@ -171,7 +172,8 @@ export type KindDef = {
   done?: string;
   waits?: WaitDef | Record<string, WaitDef>;
   repeats?: RepeatDef;
-  prints?: string[];
+  /** Its printed pages by name: just names, or what each one holds. */
+  prints?: string[] | Record<string, PrintDef | null>;
   takes?: Record<string, Record<string, string>>;
 };
 export type Grant = {
@@ -1723,7 +1725,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         const { print } = f.d;
         if (print === undefined) return;
         const p = `${at}.fields.${f.name}.print`;
-        const prints = d.prints ?? [k];
+        const prints = [...printsOf(d, k).keys()];
         if (f.ty.t !== "file") throw new Problem(p, "Only a field for one file can keep a print.");
         if (d.posted)
           throw new Problem(p, "A posted record never changes, so it can't keep its print.");
@@ -1733,6 +1735,14 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         printed.add(print);
       });
   }
+  for (const ck of Object.values(kinds))
+    checkPrints(ck, {
+      kindOf,
+      declared: (k, place) => declared(ck.space, k, place),
+      names,
+      checkWords,
+      guard,
+    });
   const figures: C["figures"] = named();
   for (const [f, src] of Object.entries(def.figures ?? {}))
     guard(() => {
@@ -1845,7 +1855,9 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     if ((x.lead?.length ?? 0) > MOST_LEAD)
       throw new Problem(`${p}.lead`, `A page leads with up to ${MOST_LEAD} things.`);
     const moves = of ? ["edit", "reverse", ...Object.keys(def.kinds[of]!.moves ?? {})] : [];
-    const prints = Object.values(def.kinds).flatMap((k) => k.prints ?? []);
+    const prints = Object.entries(def.kinds).flatMap(([k, d]) =>
+      d.prints === undefined ? [] : [...printsOf(d, k).keys()],
+    );
     for (const button of x.buttons ?? []) {
       const [verb, what = "", more] = button.split(" ");
       if ((verb === "add" || verb === "read") && what && !more) {

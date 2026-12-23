@@ -101,6 +101,34 @@ const WORKED: Shape = {
   ],
   say: "a formula, or `is` with `unit` or `late`",
 };
+const lineKeys = { show: "text", words: WORDS, called: "text" } as const;
+const lines = (more: Record<string, Shape> = {}): Shape => ({
+  list: {
+    either: ["text", { keys: { ...lineKeys, ...more }, need: ["show"] }],
+    say: "a name, or `show` with what is said beside it",
+  },
+});
+const PRINT: Shape = {
+  keys: {
+    words: WORDS,
+    heading: "text",
+    stamps: { map: WORDS },
+    to: { keys: { words: WORDS, name: "text", show: lines() }, need: ["name"] },
+    dates: lines(),
+    facts: lines(),
+    lists: {
+      map: {
+        keys: { list: "text", words: WORDS, show: lines(), sort: "text", none: { map: "text" } },
+        need: ["list", "show"],
+      },
+    },
+    totals: lines({ at: "text", less: "flag", big: "flag" }),
+    in_words: "names",
+    notes: lines(),
+    company: "names",
+    foot: WORDS,
+  },
+};
 const KIND: { keys: Record<string, Shape> } = {
   keys: {
     title: "text",
@@ -149,7 +177,10 @@ const KIND: { keys: Record<string, Shape> } = {
       ],
       say: "a date field, or `on`, `every`, and optional `when`",
     },
-    prints: "names",
+    prints: {
+      either: ["names", { map: PRINT }],
+      say: "a list of names, or each with what it holds",
+    },
     takes: { map: { map: "text" } },
   },
 };

@@ -486,6 +486,7 @@ examples:
       - { add: explanations, with: { line: in_line, money_in: paid, sort: payment received } }
       - { add: explanations, with: { line: out_line, money_out: rent_paid, sort: expense } }
       - { expect: { in_line.answer: explained, out_line.answer: explained } }
+      - { expect: { in_line.loose_answers: 0, out_line.loose_answers: 0 } }
   - say: One transfer of ₹900 paid two invoices, so the line is matched to both payments. It can't be called charges as well.
     today: 2026-12-22
     me: rhea

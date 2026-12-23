@@ -1,6 +1,7 @@
 // roleProof.ts: shows from the formulas alone that what a role can't open or isn't shown changes nothing it sees or is told.
 import {
   inside,
+  ANY,
   type C,
   type CGrant,
   type CKind,
@@ -404,6 +405,20 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
   return fills;
 }
 
+/** Kinds whose records can stand in the way of removing one of these: they link to it, or to a part of it. */
+const linkedFrom = (c: C, k: CKind): ReadonlyArray<string> =>
+  Object.values(c.kinds).flatMap((other) => [
+    ...(other.part?.to === k.name ? linkedFrom(c, other) : []),
+    ...(Object.values(other.fields).some(
+      ({ name, ty }) =>
+        (ty.t === "link" || ty.t === "links") &&
+        (ty.to === k.name || ty.to === ANY) &&
+        other.part?.field !== name,
+    )
+      ? [other.name]
+      : []),
+  ]);
+
 export function proveRole(c: C, role: string, when: Watched): RoleProof {
   const holes = new Map<string, Hole>();
   const copies = new Map<string, string>();
@@ -567,6 +582,13 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
         if (fills.some((f) => f.kind === kind && f.by === move)) rests.add(`${kind}.needs`);
     }
     if (k.unique?.takesOver && !alone.isOpen(k.name)) rests.add(`${k.name}.unique`);
+    // Taking their own record away again is refused while something links to it, seen or not.
+    if (
+      !k.d.posted &&
+      may(k.part ? "edit" : "add") &&
+      linkedFrom(c, k).some((of) => !alone.isOpen(of))
+    )
+      rests.add(`${k.name}.linked`);
     if (mayRepeat(k, may)) {
       const { on, every, when } = k.repeat!;
       const own = alone.given(k.name);

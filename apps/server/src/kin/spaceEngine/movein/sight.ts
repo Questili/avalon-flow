@@ -32,7 +32,12 @@ const NEVER_TEAM: ReadonlySet<string> = new Set(KIN_LISTS_NEVER_TEAM);
 /** What only the owners read of an entry a teammate may open, by its list. */
 const OWNERS: Readonly<Record<string, ReadonlySet<string>>> = {
   work: new Set(["fields.from", "fields.milestone", "fields.fromDoc", "fields.fromSection"]),
-  clients: new Set(["fields.accountsForTax"]),
+  clients: new Set([
+    "fields.accountsForTax",
+    "fields.terms",
+    "fields.gstin",
+    "fields.placeOfSupply",
+  ]),
   projects: new Set([
     "fields.hourlyRate",
     "fields.hourlyCap",
@@ -48,7 +53,7 @@ const MONEY: Readonly<Record<string, ReadonlySet<string>>> = {
 /** The fields of a list of the app's own that a teammate reads; any other is the owners'. */
 const KNOWN: Readonly<Record<string, ReadonlySet<string>>> = {
   work: new Set("size reason where attendees alsoOn promisedTo mistaken".split(" ")),
-  clients: new Set("terms address gstin placeOfSupply source tags nickname".split(" ")),
+  clients: new Set("address source tags nickname".split(" ")),
   contacts: new Set("role email phone emails phones tags billing".split(" ")),
   projects: new Set("repos billing value startsOn renewsOn noticeDays members audience".split(" ")),
   milestones: new Set(),

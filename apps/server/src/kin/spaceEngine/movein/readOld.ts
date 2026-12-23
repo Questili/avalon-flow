@@ -5,8 +5,9 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { parse } from "yaml";
 
+import { homeStateOf } from "../../gendocs/compute.ts";
 import { entryInputs } from "../../gendocs/entryInputs.ts";
-import { homeCurrency } from "../../work/companyProfile.ts";
+import { homeCurrency, readProfile } from "../../work/companyProfile.ts";
 import { waitingSince } from "../../work/crm.ts";
 import { parseAmount } from "../../work/money.ts";
 import { playbookClientValues } from "../../work/playbooks.ts";
@@ -237,6 +238,11 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     sql.unsafe<Row>(`SELECT * FROM ${table} WHERE org_id = ? ORDER BY ${order}`, [orgId]);
   const zone = yield* ownerZone(orgId);
   const home = yield* homeCurrency(orgId);
+  const seller = yield* readProfile(orgId);
+  const sellsFrom =
+    seller.country === "IN"
+      ? (homeStateOf(seller.gstin, seller.placeOfSupply)?.name ?? null)
+      : null;
   const now = yield* Clock.currentTimeMillis;
   const moment = (ms: number) =>
     DateTime.formatIsoZoned(DateTime.makeZonedUnsafe(ms, { timeZone: zone })).slice(0, 16);
@@ -344,6 +350,10 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       ] as const;
     }),
   );
+  /** Where a client is, by its state's name where its tax number or its own words tell that. */
+  const placeIn = (own: Readonly<Record<string, unknown>> | undefined) =>
+    (sellsFrom === null ? undefined : homeStateOf(s(own?.gstin), s(own?.placeOfSupply))?.name) ??
+    s(own?.placeOfSupply);
   const at = new Map(rows.map((row) => [String(row.record_id), row]));
   const byKey = new Map(rows.map((row) => [String(row.key), row]));
   const fieldOf = (row: Row | undefined, key: string) =>
@@ -1023,7 +1033,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         one.is("address", one.text("address"), "fields.address");
         one.is("gstin", one.text("gstin"), "fields.gstin");
         one.is("accounts_for_tax", yes(own.accountsForTax === "true"), "fields.accountsForTax");
-        one.is("place_of_supply", one.text("placeOfSupply"), "fields.placeOfSupply");
+        one.is("place_of_supply", placeIn(own), "fields.placeOfSupply");
         one.is("notes", notes(row), "notes");
         one.is("private", yes(row.sensitive === 1), "sensitive");
         one.is("check_in_days", checkIn.byClient[id] ?? null);
@@ -1572,7 +1582,14 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       });
       const net = priced.reduce((sum, line) => sum + Math.round(line.qty * line.rate), 0);
       const oneRate = raw.every((line) => line.taxRate == null || Number(line.taxRate) === rate);
-      const stands = oneRate && net + Math.round((net * rate) / 100) === row.amount_minor;
+      // Within a state the tax is two halves, each rounded by itself.
+      const halves =
+        sellsFrom !== null && placeIn(fieldsOf.get(String(row.party_id))) === sellsFrom;
+      const tax = halves ? 2 * Math.round((net * rate) / 200) : Math.round((net * rate) / 100);
+      if (kind === "invoices")
+        // Nobody reads this today, so nobody can lose it.
+        made_.cells.set("tax_parts", { value: halves ? 2 : 1, from: [] });
+      const stands = oneRate && net + tax === row.amount_minor;
       made_.cells.set("tax_percent", {
         value: raw.length > 0 && stands ? rate : 0,
         from: [{ row: id, at: "lines" }],

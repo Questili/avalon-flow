@@ -235,8 +235,8 @@ examples:
         things: { title: "name", fields: { name: { type: "text", need: true } } },
       },
     } as unknown as Def);
-    // Nothing, a thing, and a note about it.
-    expect(worlds.map((one) => one.states)).toContain(3);
+    // Nothing, a thing, a note about it, and the thing removed again.
+    expect(worlds.map((one) => one.states)).toContain(4);
   });
 
   it("says a value stands on every record when what it is worked out from does", () => {

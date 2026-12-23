@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { clientPlace, companyFacts } from "../service/companyFacts.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Crm from "../../work/crm.ts";
@@ -450,6 +451,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
     }
   }
   const rowOf = new Map(rows.map((row) => [row.recordId as string, row]));
+  const company = yield* companyFacts(orgId);
   for (const active of [true, false])
     for (const one of (yield* Crm.parties(orgId, now, { active, whole: true }, viewer)).rows) {
       const row = owner ? rowOf.get(one.recordId) : undefined;
@@ -475,7 +477,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
               terms: detail.terms,
               address: detail.address,
               gstin: detail.gstin,
-              place_of_supply: detail.placeOfSupply,
+              place_of_supply: clientPlace(company, detail.gstin, detail.placeOfSupply),
               accounts_for_tax: yes(detail.accountsForTax),
             }),
       });

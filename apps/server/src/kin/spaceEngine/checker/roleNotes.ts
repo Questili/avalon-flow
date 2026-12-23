@@ -17,7 +17,10 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
   const who: Who = { id: "ana", owner: false, roles: [role] };
   const own = Object.entries(c.roles[role]!);
   const unshown = [...proof.unshown].filter((at) => !live?.proof.unshown.has(at));
-  const rests = [...proof.rests].filter((at) => !live?.proof.rests.has(at));
+  // That something links to a record is all a refused removal can say, in any Space. It isn't news.
+  const rests = [...proof.rests].filter(
+    (at) => !live?.proof.rests.has(at) && !at.endsWith(".linked"),
+  );
   const isPart = (k: string) => !!c.kinds[k]!.part;
   for (const [k, g] of own)
     for (const f of g.full) {

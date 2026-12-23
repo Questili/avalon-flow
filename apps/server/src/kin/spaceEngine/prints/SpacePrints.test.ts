@@ -205,7 +205,11 @@ const seedCompany = Effect.fn("test.seedPrints")(function* () {
       do: "add",
       kind: "clients",
       as: "client",
-      with: { name: "Kaveri Foods", address: "22 MG Road, Bengaluru" },
+      with: {
+        name: "Kaveri Foods",
+        address: "22 MG Road, Bengaluru",
+        place_of_supply: "Karnataka",
+      },
     },
     {
       do: "add",
@@ -300,11 +304,11 @@ describe("SpacePrints", () => {
       assert.strictEqual(draftPdf.mimeType, "application/pdf");
       assert.strictEqual(draftPdf.pages, 1);
       assert.isDefined(lastSheet);
-      assert.strictEqual(lastSheet!.data.heading, "Invoice");
+      assert.strictEqual(lastSheet!.data.heading, "Tax invoice");
       assert.isTrue(lastSheet!.data.unnumbered);
       assert.strictEqual(lastSheet!.data.company.name, "Tidewater Freight Pvt Ltd");
       assert.strictEqual(lastSheet!.data.company.subtitle, "Tidewater");
-      assert.strictEqual(lastSheet!.data.company.address, "14 Dockyard Road, Kochi");
+      assert.strictEqual(lastSheet!.data.company.address.join(), "14 Dockyard Road, Kochi");
       assert.strictEqual(lastSheet!.data.company.primaryColor, "#1d4ed8");
       assert.strictEqual(lastSheet!.data.company.footer, "Thank you for your business.");
       assert.strictEqual(lastSheet!.data.party?.name, "Kaveri Foods");
@@ -312,9 +316,10 @@ describe("SpacePrints", () => {
       assert.strictEqual(lastSheet!.data.tables.length, 1);
       assert.strictEqual(lastSheet!.data.tables[0]!.rows.length, 1);
       assert.include(lastSheet!.data.tables[0]!.rows[0]!, "4");
-      assert.strictEqual(lastSheet!.data.tables[0]!.totalValue, "₹1,00,000.00");
-      assert.isTrue(lastSheet!.data.summary.some((s) => s.value === "₹1,18,000.00"));
-      assert.isTrue(lastSheet!.data.summary.some((s) => s.value === "₹18,000.00"));
+      assert.deepStrictEqual(
+        lastSheet!.data.totals.map((one) => `${one.label}: ${one.value}`),
+        ["Taxable value: ₹1,00,000.00", "IGST at 18%: ₹18,000.00", "Total: ₹1,18,000.00"],
+      );
       assert.strictEqual(draftPdf.mail?.to, "billing@kaveri.example");
       assert.isTrue(draftPdf.mail?.canSend);
 
@@ -525,9 +530,17 @@ describe("SpacePrints", () => {
       const role = (space: string, roles: ReadonlyArray<string>) =>
         store.setRoles(orgId, { space, person: zoya.personId, roles, by: rhea.personId });
 
-      // She may fill the field, but what she prints leaves out what she isn't shown.
+      // She may fill the field, but a page that says what it holds is never made with a part missing.
       yield* role("invoices", ["drafter"]);
-      assert.isUndefined((yield* prints.print([zoya], input)).saved);
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const page = yield* engine.page([zoya], {
+        orgId,
+        space: "invoices",
+        record: seeded.invoiceId,
+      });
+      assert.isUndefined(page.about?.prints);
+      const partly = yield* prints.print([zoya], input).pipe(Effect.flip);
+      assert.include(partly.message, "holds things you can't open");
       assert.isNull(yield* held);
 
       yield* role("invoices", ["biller"]);
@@ -552,6 +565,138 @@ describe("SpacePrints", () => {
       assert.strictEqual(yield* held, signed);
     }).pipe(Effect.provide(makeFullLayer())),
   );
+
+  it.effect("prints a part paid invoice a client can pay, and its credit note and receipt", () =>
+    Effect.gen(function* () {
+      const { invoiceId } = yield* seedCompany();
+      yield* setProfile(
+        orgId,
+        { _tag: "person", personId: rhea.personId },
+        {
+          legalName: "Tidewater Freight Pvt Ltd",
+          address: "14 Dockyard Road\nKochi",
+          gstin: "29AABCT1234F1Z5",
+          country: "IN",
+          bank: { accountNumber: "000111222333", ifsc: "SMPL0000001", upi: "tidewater@sample" },
+        },
+        undefined,
+      );
+      const prints = yield* SpacePrints.SpacePrints;
+      const made = Effect.fn("test.made")(function* (record: string) {
+        yield* prints.print([rhea], { orgId, space: "invoices", record });
+        return lastSheet!.data;
+      });
+      const said = (lines: ReadonlyArray<{ readonly label: string; readonly value: string }>) =>
+        lines.map((one) => `${one.label}: ${one.value}`);
+      const odd = { invoice: invoiceId, what: "Labels", qty: 12, rate: 85035 };
+      yield* act(rhea, [
+        { do: "add", kind: "lines", with: odd },
+        { do: "move", id: invoiceId, by: "issue", with: { issued: "2026-11-20" } },
+      ]);
+      const { wrote } = yield* act(rhea, [
+        {
+          do: "add",
+          kind: "payments",
+          as: "pay",
+          with: {
+            invoice: invoiceId,
+            how: "money received",
+            amount: 3004096,
+            paid_on: "2026-11-25",
+            mode: "UPI",
+          },
+        },
+        {
+          do: "add",
+          kind: "credit_notes",
+          as: "credit",
+          with: { invoice: invoiceId, amount: 1180000, reason: "One size dropped" },
+        },
+        { do: "add", kind: "receipts", as: "receipt", with: { payment: "$pay" } },
+      ]);
+      const id = (as: string) => wrote.find((one) => one.as === as)!.id;
+
+      const invoice = yield* made(invoiceId);
+      assert.deepStrictEqual(said(invoice.totals), [
+        "Taxable value: ₹1,10,204.20",
+        "CGST at 9%: ₹9,918.38",
+        "SGST at 9%: ₹9,918.38",
+        "Total: ₹1,30,040.96",
+        "Less received: −₹30,040.96",
+        "Balance due: ₹1,00,000.00",
+      ]);
+      assert.deepStrictEqual(said(invoice.dates), ["Date: 20 Nov 2026", "Due: 16 Dec 2026"]);
+      assert.include(invoice.pay.join("\n"), "000111222333");
+      assert.include(invoice.pay.join("\n"), "UPI tidewater@sample");
+      assert.isNull(invoice.stamp);
+      assert.notInclude(JSON.stringify(invoice), "Part paid");
+
+      const credit = yield* made(id("credit"));
+      assert.deepStrictEqual(said(credit.totals), [
+        "Taxable value: ₹10,000.00",
+        "CGST at 9%: ₹900.00",
+        "SGST at 9%: ₹900.00",
+        "Total credited: ₹11,800.00",
+      ]);
+      assert.deepStrictEqual(credit.pay, []);
+
+      const receipt = yield* made(id("receipt"));
+      assert.strictEqual(receipt.party?.name, "Kaveri Foods");
+      assert.deepStrictEqual(said(receipt.totals), ["Amount received: ₹30,040.96"]);
+      assert.include(said(receipt.facts), "Towards: INV/26-27/001");
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it("checks what a print says it holds", () => {
+    const say = (print: string) =>
+      compileSources([
+        {
+          space: "notices",
+          body: `space: notices
+name: Notices
+kinds:
+  notices:
+    title: name
+    fields:
+      name: {type: text}
+      day: {type: date}
+      fee: {type: money}
+      place: {type: text}
+    stages: {open: {}, shut: {}}
+    prints:
+      letter: ${print}
+  parts:
+    title: what
+    fields:
+      what: {type: text}
+      notice: {type: link, to: notices}
+  others:
+    title: what
+    fields: {what: {type: text}}
+`,
+        },
+      ]).problems.map((one) => one.message);
+    assert.deepStrictEqual(
+      say(
+        "{heading: place, to: {name: name}, dates: [day], totals: [{show: fee, called: company.tax_name, big: true}], in_words: [fee], stamps: {shut: Closed}, lists: {rows: {list: parts, show: [what], none: {what: name}}}, company: [address, bank]}",
+      ),
+      [],
+    );
+    const wrong = {
+      "{heading: plase}": 'notices has no "plase".',
+      "{dates: [name]}": `This needs a date, and "name" isn't.`,
+      "{totals: [name]}": `This needs a number or money, and "name" isn't.`,
+      "{totals: [{show: fee, called: company.tax_nam}]}":
+        'Company has no name in words called "tax_nam".',
+      "{stamps: {closed: Closed}}": 'There is no stage "closed".',
+      "{company: [bank_login]}": `A page can't carry the company's "bank_login".`,
+      "{lists: {rows: {list: others, show: [what]}}}":
+        "A page lists what belongs to its record, and others doesn't link to notices in one way.",
+      "{lists: {rows: {list: parts, show: [what], none: {who: name}}}}": `"who" isn't in this list's \`show\`.`,
+    };
+    for (const [print, message] of Object.entries(wrong))
+      assert.deepStrictEqual(say(print), [message], print);
+  });
 
   it("says which fields can keep a print", () => {
     const say = (kind: string) =>
