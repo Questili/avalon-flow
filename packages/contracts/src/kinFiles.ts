@@ -20,6 +20,7 @@ import {
   KinMessageFileChip,
   KinOrgId,
   KinPersonId,
+  KinRecordName,
 } from "./kinChat.ts";
 import { KinRecordKey } from "./kinWork.ts";
 
@@ -126,10 +127,10 @@ export const KinFilesListInput = Schema.Struct({
   /** Trash, or the most recently changed files, instead of a folder. */
   view: Schema.optional(Schema.Literals(["trash", "recent"])),
   /**
-   * Instead of `folderId`, the folder a client's or project's files are filed in, by its key:
+   * Instead of `folderId`, the folder a client's or project's files are filed in, by its id:
    * none (an empty list) until one is filed there, or when this reader can't open it.
    */
-  filedUnder: Schema.optional(KinRecordKey),
+  filedUnder: Schema.optional(KinRecordName),
 });
 export type KinFilesListInput = typeof KinFilesListInput.Type;
 const TrashRevision = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));

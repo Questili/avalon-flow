@@ -120,7 +120,7 @@ it.effect(
     const ownerPersonId = KinPersonId.make("person_rhea");
     const wakeupId = "wake_record_source";
     const agent = { _tag: "agent" as const, orgId, agentId, ownerPersonId, threadId };
-    const recordTool = <Name extends "record_create" | "record_update">(name: Name) =>
+    const recordTool = <Name extends "doc_create" | "doc_edit">(name: Name) =>
       Tool.make(name, {
         parameters: Schema.Struct({ sourceEventId: TurnEvent }),
         success: Schema.Struct({ sourceEventId: Schema.String }),
@@ -128,15 +128,15 @@ it.effect(
         failureMode: "return",
         dependencies: [SqlClient.SqlClient],
       }).annotateMerge(KinCompanyToolkit.tools.company_profile.annotations);
-    const Records = Toolkit.make(recordTool("record_create"), recordTool("record_update"));
+    const Records = Toolkit.make(recordTool("doc_create"), recordTool("doc_edit"));
     const filled = ({ sourceEventId }: { readonly sourceEventId: string }) =>
       sourceOf({ ...agent, wakeupId, startedAt: 0 }, sourceEventId).pipe(
         Effect.catchTags({ SqlError: Effect.die }),
         Effect.as({ sourceEventId }),
       );
     const handlers = McpToolAccess.toLayer(Records, {
-      record_create: McpToolAccess.reads(filled),
-      record_update: McpToolAccess.reads(filled),
+      doc_create: McpToolAccess.reads(filled),
+      doc_edit: McpToolAccess.reads(filled),
     });
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -171,7 +171,7 @@ it.effect(
           ${receivedAt}, ${receivedAt}, 'claimed', ${wakeupId})`;
       }
 
-      const call = (name: "record_create" | "record_update", args: { sourceEventId?: string }) =>
+      const call = (name: "doc_create" | "doc_edit", args: { sourceEventId?: string }) =>
         server.callTool({ name, arguments: args }).pipe(
           Effect.provideService(McpSchema.McpServerClient, client),
           Effect.provideService(McpInvocationContext, caller),
@@ -181,7 +181,7 @@ it.effect(
             taskCardUpdater: Layer.empty,
           }),
         );
-      for (const name of ["record_create", "record_update"] as const) {
+      for (const name of ["doc_create", "doc_edit"] as const) {
         for (const [args, sourceEventId] of [
           [{}, "event_latest_message"],
           [{ sourceEventId: "message_first" }, "event_first_message"],

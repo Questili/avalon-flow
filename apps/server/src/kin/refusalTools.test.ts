@@ -165,6 +165,8 @@ it("every tool or action named by a Kin refusal exists", () => {
       "**/*.testHelper.ts",
       "**/__fixtures__/**",
       "github/fakeGitHub.ts",
+      // The one-time move's frozen copy of the old lists; no agent reads its words.
+      "spaceEngine/movein/old/**",
     ],
   }).sort()) {
     const { source, all } = parseSource(file);

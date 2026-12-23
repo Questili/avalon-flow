@@ -157,7 +157,7 @@ kinds:
       buyer: { type: link, to: buyers }
       held_by: { words: Held by, type: person }
       amount: { words: Amount, type: money }
-      note: { words: Note, type: long }
+      note: { words: Note, type: text, long: true }
     stages:
       open: {}
       sent: {}
@@ -854,6 +854,7 @@ ${body}`;
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
           (${member}, ${from}, 'member', 'Zoya', ${at}, 'member')`;
+        yield* ensureNotesSchema();
         yield* publishJobs(into, ownerInto);
         yield* addJob(into, ownerInto, { what: CANARY, holder: ownerInto });
         const store = yield* SpaceRecords.SpaceRecords;

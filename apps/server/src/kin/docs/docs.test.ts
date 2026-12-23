@@ -10,7 +10,7 @@ import {
   KinChatError,
   KinChatId,
   KinDocsRpcs,
-  type KinDocDetail,
+  KinDocDetail,
   KinMemoryItemId,
   KinMessageId,
   KinOrgId,
@@ -27,6 +27,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
@@ -64,6 +65,7 @@ import { PLAYBOOK_SEEDS, seedPlaybooks } from "../work/playbookSeeds.ts";
 import { characters, parseCharacter, seedCharacters, setCharacter } from "../lead/characters.ts";
 import { indexDoc, searchDocs } from "./search.ts";
 import { addRecord, editRecord, keepRecord, openStudio } from "../access/studio.testkit.ts";
+import { recordNamed } from "./homes.ts";
 import { getDocByKey, updateDoc } from "./store.ts";
 import { heldFiles } from "../chat/keptFiles.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
@@ -76,6 +78,8 @@ const mateId = KinPersonId.make("mate");
 const lead = KinAgentId.make("lead");
 const other = KinAgentId.make("other");
 const at = "2026-11-12T00:00:00.000Z";
+const decodeLink = Schema.decodeEffect(LeadDocs.LinkInput);
+const encodeDoc = Schema.encodeEffect(KinDocDetail);
 const owner = { _tag: "person" as const, orgId, personId: ownerId };
 
 const scopeOf = (agent: string): McpInvocationScope => ({
@@ -2188,6 +2192,58 @@ it.effect("the Docs shelf lists a saved mail attachment, not a made file", () =>
       reasonOf(yield* Effect.flip(OwnerDocs.get(teammate, { orgId, key: mailKey }))),
       "not_found",
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a doc links to records of any Space, each shown only to those who may open it", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* openStudio(orgId, "team");
+    const sql = yield* SqlClient.SqlClient;
+    yield* turn();
+    const client = yield* addRecord(orgId, "clients", { name: "Invented Acme" });
+    const open = yield* addRecord(orgId, "tasks", { title: "Invented open task" });
+    const kept = yield* addRecord(orgId, "tasks", { title: "Invented kept task" });
+    yield* keepRecord(orgId, kept);
+    const doc = yield* newDoc(plan, { company: true });
+    const { key } = doc.row;
+    yield* sql`UPDATE kin_docs SET team_shared = 1 WHERE record_id = ${doc.row.recordId}`;
+    yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
+    const input = yield* decodeLink({
+      key,
+      sourceEventId: "ask-event",
+      to: [client, open, kept],
+    });
+    const { linked } = yield* LeadDocs.link(scopeOf(lead), input);
+    assert.deepStrictEqual(
+      linked.map((one) => one.title),
+      ["Invented Acme", "Invented open task", "Invented kept task"],
+    );
+    const named = (said: string) =>
+      recordNamed(orgId, KIN_OWNER_LEVEL, said).pipe(Effect.map((one) => one.recordId));
+    assert.strictEqual(yield* named("invented acme"), client);
+    const twin = yield* addRecord(orgId, "tasks", { title: "Invented open task" });
+    expect((yield* Effect.flip(named("Invented open task"))).message).toBe(
+      `2 records here are called Invented open task: ${open}, ${twin}. Name one by its id.`,
+    );
+    // As it reaches each person's app, so a key the app would refuse fails here.
+    const seen = (person: typeof owner) =>
+      OwnerDocs.get([person], { orgId, key }).pipe(
+        Effect.flatMap(encodeDoc),
+        Effect.map(({ links }) =>
+          links.flatMap(({ record }) => (record === undefined ? [] : [[record.key, record.title]])),
+        ),
+      );
+    assert.deepStrictEqual(yield* seen(owner), [
+      [client, "Invented Acme"],
+      [open, "Invented open task"],
+      [kept, "Invented kept task"],
+    ]);
+    assert.deepStrictEqual(yield* seen({ ...owner, personId: mateId }), [
+      [client, "Invented Acme"],
+      [open, "Invented open task"],
+    ]);
   }).pipe(Effect.provide(layer)),
 );
 

@@ -3,7 +3,7 @@ import { formatKinMoney, formatKinWhen } from "@t3tools/contracts";
 
 import type { CKind, T } from "../lang.ts";
 import { cellOf, stageLabels, typeIn, type Lookup } from "../service/shapes.ts";
-import { labelOf, optionLabel, readable } from "../service/words.ts";
+import { optionLabel, readable } from "../service/words.ts";
 import type { Raw } from "../types.ts";
 
 export const formatIsoDay = (day: string, locale: string): string => {
@@ -101,11 +101,3 @@ export const formatPrintValue = (
     }
   }
 };
-
-const wordsOf = (kind: CKind, name: string) => {
-  const from = kind.d.fields[name] ?? kind.d.values?.[name];
-  return typeof from === "object" ? (from as { words?: unknown }) : undefined;
-};
-
-/** What a field or value is called. */
-export const nameOf = (kind: CKind, name: string) => labelOf(name, wordsOf(kind, name));

@@ -38,6 +38,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
 import * as CompanyDetails from "../work/companyDetails.ts";
@@ -1030,7 +1031,7 @@ describe("files the agent makes", () => {
       const workspace = yield* Workspace.KinWorkspace;
       const started = yield* writeRecipe("quote");
       assert.isDefined(started.folder);
-      assert.match(started.next!, /recipes\/invoice\/ shows computed fields/);
+      assert.match(started.next!, /recipes\/report\/ shows a computed field/);
       // Asked again with nothing changed, it says so and keeps the same folder.
       const idle = yield* writeRecipe("quote");
       assert.deepStrictEqual(
@@ -1155,7 +1156,9 @@ describe("files the agent makes", () => {
       assert.isFalse(redone.removed);
       assert.match(redone.next, /^Undone: the letterhead recipe is back as it was/);
 
-      // A sample holding the company's real details is refused, however often it is asked.
+      // A sample naming a real client is refused, however often it is asked.
+      yield* openStudio(orgId);
+      yield* addRecord(orgId, "clients", { name: "Invented Acme" });
       const memo = (yield* writeRecipe("memo", { sourceEventId: asked })).folder!;
       yield* fs.makeDirectory(`${memo}/recipes/memo`, { recursive: true });
       yield* fs.writeFileString(
@@ -1171,11 +1174,11 @@ describe("files the agent makes", () => {
       );
       yield* fs.writeFileString(
         `${memo}/recipes/memo/sample.json`,
-        JSON.stringify({ title: "For Invented Co", body: "Invented words." }),
+        JSON.stringify({ title: "For Invented Acme", body: "Invented words." }),
       );
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const leaky = yield* writeRecipe("memo", { sourceEventId: asked }).pipe(Effect.flip);
-        assert.match(leaky.message, /sample\.json holds the company's real details/);
+        assert.match(leaky.message, /sample\.json holds the company's or a client's real details/);
       }
       assert.isUndefined((yield* workspace.recipes(orgId)).find((one) => one.name === "memo"));
     }).pipe(Effect.provide(layer)),

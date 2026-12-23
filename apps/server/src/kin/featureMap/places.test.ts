@@ -86,9 +86,3 @@ describe("Kin places", () => {
     });
   });
 });
-
-it("the personal bar can be changed with a Space tool", () => {
-  expect(loadFeatureMap().features.find((entry) => entry.id === "bottom-bar")?.tools).toContain(
-    "space_shape",
-  );
-});

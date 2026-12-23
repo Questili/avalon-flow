@@ -18,7 +18,7 @@ import { parse } from "yaml";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../../../config.ts";
-import { scopesNamed } from "../../access/KinScopes.testkit.ts";
+import { oldScopesNamed } from "./old/oldScopes.testkit.ts";
 import * as KinChatRepository from "../../chat/KinChatRepository.ts";
 import { KinIdentity, KinIdentityConfig } from "../../chat/KinIdentity.ts";
 import { withFixtureClock } from "../../fixtureClock.testkit.ts";
@@ -42,7 +42,7 @@ import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as KinChat from "../../chat/layer.ts";
 import { heldFiles } from "../../chat/keptFiles.ts";
 import * as KinPulse from "../../pulse/KinPulse.ts";
-import { liveHolds, setHold } from "../../pulse/holds.ts";
+import { liveHolds } from "../../pulse/holds.ts";
 import { untold } from "../../pulse/told.ts";
 import { sweepOrg } from "../waits/sweep.ts";
 import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
@@ -256,7 +256,7 @@ const seedCompany = Effect.gen(function* () {
     VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member'),
       ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member'),
       ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}, 'member')`;
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_clients = (person_id = 'zoya'),
       sees_money = (person_id IN ('dev', 'arjun')) WHERE access = 'member'`;
   yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
@@ -308,17 +308,10 @@ const seedCompany = Effect.gen(function* () {
   yield* records.update(orgId, writer, privTaskRow.key, { sensitive: true });
   yield* setAgainst(orgId, writer, advRow.key, invRow.key, false);
   const heldRow = yield* rowOf("Quiet retainer");
-  yield* setHold({
-    orgId,
-    at: NOW - 86_400_000,
-    recordKey: heldRow.key,
-    forPersonId: ownerId,
-    until: null,
-    by: { _tag: "person", personId: ownerId },
-    onWordOf: null,
-    note: null,
-    covered: () => [],
-  });
+  yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, set_by_kind, set_by_id,
+      for_person_id, set_at)
+    VALUES ('hold-old', ${orgId}, ${heldRow.recordId}, 'person', ${ownerId}, ${ownerId},
+      ${NOW - DAY})`;
 
   yield* logTouch(orgId, {
     partyId: clientRow.recordId,
@@ -403,7 +396,7 @@ const seedCompany = Effect.gen(function* () {
       ${JSON.stringify({ recordId: invRow.recordId, key: invRow.key, title: "Packaging design" })},
       '[]', ${NOW}
     )`;
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
   yield* seedWhatIsEasyToLose({ taskRow, invRow, projRow, privTaskRow, expRow });
   return { taskRow, invRow, clientRow, projRow, privTaskRow };
 });
@@ -801,7 +794,7 @@ const seedForMistakes = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
     VALUES (${orgId}, ${idOf("INV-70")}, 'record', 'rec_docpdf', 'relates', '', ${NOW}),
       (${orgId}, ${idOf("W-70")}, 'record', 'rec_docbrief', 'source', '', ${NOW})`;
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
 });
 
 type Loose<T> = { -readonly [K in keyof T]: T[K] };

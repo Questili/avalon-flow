@@ -85,7 +85,7 @@ export const KinDocsToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("doc_link", {
     ...shared,
-    description: `Link a doc to entries (W-12) or other docs (D-3), both ways, so each shows the other: a plan to the entries it became, notes to the client's work. ${writes}`,
+    description: `Link a doc to records (tasks:12) or other docs (D-3), both ways, so each shows the other: a plan to the tasks it became, notes to the client's work. ${writes}`,
     parameters: Docs.LinkInput,
     success: Docs.LinkResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

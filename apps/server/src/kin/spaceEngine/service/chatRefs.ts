@@ -12,9 +12,8 @@ import { hasKeysTable, normalizeKey } from "../search/keys.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import type { Company, ListAsk, Raw, RawRow, Who } from "../types.ts";
 import { rightsOf } from "./rights.ts";
-import { wordsFor } from "./shapes.ts";
 import { spaceStore } from "./SpaceRecords.ts";
-import { kindWords, labelOf } from "./words.ts";
+import { kindWords, partLabel } from "./words.ts";
 
 /** Any Space record, named by its Space, kind and id. */
 export type SpaceRecordRef = {
@@ -298,7 +297,7 @@ export const leadingAmount = (
   ]) {
     const minor = row.cells[name];
     if (fieldNode(c, cKind.name, name)?.ty.t === "money" && typeof minor === "number" && minor > 0)
-      return { label: labelOf(name, wordsFor(cKind, name)), minor: Math.round(minor), currency };
+      return { label: partLabel(cKind, name), minor: Math.round(minor), currency };
   }
   return undefined;
 };

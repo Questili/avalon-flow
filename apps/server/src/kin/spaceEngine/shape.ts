@@ -85,7 +85,7 @@ const MOVE: Shape = {
   },
   need: ["from", "to"],
 };
-/** A formula, or a formula with what it counts in and when its answer means late. */
+/** A formula, or a formula with its name, what it counts in and when its answer means late. */
 const WORKED: Shape = {
   either: [
     "formula",
@@ -93,12 +93,13 @@ const WORKED: Shape = {
       keys: {
         is: "formula",
         unit: "text",
+        words: WORDS,
         late: { either: ["flag", "names"], say: "true, or the choices that mean late" },
       },
       need: ["is"],
     },
   ],
-  say: "a formula, or `is` with `unit` or `late`",
+  say: "a formula, or `is` with `words`, `unit` or `late`",
 };
 const lineKeys = { show: "text", words: WORDS, called: "text" } as const;
 const lines = (more: Record<string, Shape> = {}): Shape => ({

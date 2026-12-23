@@ -86,7 +86,7 @@ Fields (under kinds.<k>.fields)
   tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes
 
 How it looks
-  values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", late: true}} # late: true shows it in red when it says yes, or when a number is above 0; late: [overdue] for some choices. Figures take the same.
+  values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", words: Overdue, late: true}} # words: names it when its key would not read well. late: true shows it in red when it says yes, or when a number is above 0; late: [overdue] for some choices. Figures take the same.
 
 Printed pages (kinds.<k>.prints): [] for none, a list of names to lay a page out from the record's screen, or a map when a page goes to someone outside
   prints:

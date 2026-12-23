@@ -121,7 +121,8 @@ export type KinPartyKind = typeof KinPartyKind.Type;
 /** Another entry, as it is now, to open it by key. */
 export const KinRecordRef = Schema.Struct({
   recordId: KinRecordId,
-  key: KinRecordKey,
+  /** A doc's key, or the id of a Space's record. */
+  key: KinRecordName,
   title: KinTrimmedText,
 });
 export type KinRecordRef = typeof KinRecordRef.Type;

@@ -20,6 +20,7 @@ kinds:
     words: { one: Client, many: Clients, add: New client }
     fields:
       name: { type: text, need: true }
+      email: { type: text, as: email }
       account: { type: person }
       kept: { type: choice, of: ["yes", "no"], start: "'no'" }
   projects:

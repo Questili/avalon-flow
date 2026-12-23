@@ -385,16 +385,3 @@ export function mintPairing(
     );
   return { token, url };
 }
-
-/** Runs a server CLI command (`kin import`, `kin pulse`) on this instance's home. */
-export function serverCli(instance: Instance, args: ReadonlyArray<string>) {
-  return NodeChildProcess.spawnSync(
-    process.execPath,
-    ["src/bin.ts", ...args, "--base-dir", instance.home],
-    {
-      cwd: NodePath.join(ROOT, "apps", "server"),
-      encoding: "utf8",
-      env: { ...process.env, KIN_ENABLED: "true" },
-    },
-  );
-}

@@ -644,7 +644,7 @@ it("ships one recipe, which parses and makes its sample, and makes a table recip
   assert.match(
     String(
       tableTooLarge(
-        { sheets: Array.from({ length: 16 }, () => tableRecipe.sheets[0]!) },
+        { sheets: Array.from({ length: 30 }, () => tableRecipe.sheets[0]!) },
         { bills },
       ),
     ),

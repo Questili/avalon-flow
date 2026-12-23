@@ -672,7 +672,7 @@ type DocLinkRow = {
   readonly label: string | null;
   readonly createdAt: number;
   readonly otherId: string | null;
-  readonly otherKey: KinRecordKey | null;
+  readonly otherKey: string | null;
   readonly otherTitle: string | null;
   readonly otherDeleted: number | null;
   readonly workerId: string | null;
@@ -718,7 +718,7 @@ export const docLinksOf = Effect.fn("KinDocsStore.linksOf")(function* (
           {
             ...row,
             otherId: row.target,
-            otherKey: KinRecordKey.make(row.target),
+            otherKey: row.target,
             otherTitle: title,
           },
         ];

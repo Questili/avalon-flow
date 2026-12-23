@@ -51,6 +51,9 @@ it("windows exactly the streams nothing paces by acks", () => {
   assert.deepEqual([...KIN_STREAM_METHODS].sort(), [
     "kin.chat.subscribe",
     "kin.chats.subscribe",
+    "kin.engine.build.watch",
+    "kin.engine.check",
+    "kin.engine.live",
     "kin.files.subscribe",
     "kin.money.subscribe",
     "kin.open.subscribe",
