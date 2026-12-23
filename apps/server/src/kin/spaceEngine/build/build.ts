@@ -64,6 +64,8 @@ export type Asker = {
   readonly orgId: string;
   readonly personId: string;
   readonly owner: boolean;
+  /** The agent's turn acting for them. */
+  readonly turn?: string;
   /** The currency the company keeps its books in. */
   readonly home?: string;
   /** Its own day; a tool's answers name none, so there it isn't said. */
@@ -109,6 +111,10 @@ export const noDraft = new KinChatError({
 });
 const MOVED =
   "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
+
+/** Saved by this person, and by this very turn when an agent acts for them. */
+const sameHand = (asker: Asker, was: SpaceDraft) =>
+  was.by === asker.personId && (asker.turn === undefined || was.turn === asker.turn);
 
 type DraftSave = {
   readonly space: string;
@@ -357,7 +363,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         return yield* invalid(
           `Someone changed this draft; it is at rev ${was?.rev ?? 0}. Read it again first.`,
         );
-      if (input.rev === undefined && was && !was.brought && was.by !== asker.personId)
+      if (input.rev === undefined && was && !was.brought && !sameHand(asker, was))
         return yield* invalid(
           `Someone else is working on this draft; it is at rev ${was.rev}. Read it first, then save with that rev.`,
         );
@@ -367,6 +373,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         body: input.body,
         rev: (was?.rev ?? 0) + 1,
         by: asker.personId,
+        ...(asker.turn === undefined ? {} : { turn: asker.turn }),
         at: yield* Clock.currentTimeMillis,
         keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
         ...(input.back === undefined ? {} : { back: input.back }),
@@ -390,7 +397,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       const company = yield* store.company(orgId);
       const was = yield* drafts.get(orgId, input.space);
       if (was === undefined || was.brought || isLive(company, was)) return yield* noDraft;
-      if (input.rev === undefined ? was.by !== personId : input.rev !== was.rev)
+      if (input.rev === undefined ? !sameHand(asker, was) : input.rev !== was.rev)
         return yield* invalid("Someone else changed this draft. Read it again first.");
       // A check or a card was written down meanwhile, or somebody's own words, which stay.
       if (!(yield* drafts.drop(was))) return yield* discard(asker, { ...input, rev: was.rev });
