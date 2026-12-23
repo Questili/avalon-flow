@@ -143,7 +143,7 @@ automations:
   late: { when: { late: tasks, wait: due }, tell: asked_by }
 roles:
   team:
-    also: [task_worker, adds_tasks, moves_tasks, hides_tasks]
+    also: [task_worker, adds_tasks, moves_tasks, hides_tasks, repeats_tasks]
     tasks: {
         see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.theirs = 'yes'))",
         # Every word but `promised_in`, which can quote a private talk with a client.
@@ -252,6 +252,7 @@ roles:
             repeat_every,
             stage,
           ],
+        fixed: [repeat_every],
         do: [edit, put_back, start, wait, finish, drop, reopen],
       }
   # Whoever works with clients says which one a task is for. In a project, the project does.
@@ -261,6 +262,7 @@ roles:
       {
         see: "blank(project) and (owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me)))",
         show: [client, due, repeat_every],
+        fixed: [due, repeat_every],
         do: [edit],
       }
   adds_for_clients:
@@ -277,6 +279,16 @@ roles:
       {
         see: "hidden = 'no' and project.theirs = 'yes'",
         show: [project, due, repeat_every],
+        fixed: [due, repeat_every],
+        do: [edit],
+      }
+  # Only whoever gave a task says how it repeats.
+  repeats_tasks:
+    tasks:
+      {
+        see: "hidden = 'no' and given_by = me",
+        show: [due, repeat_every],
+        fixed: [due],
         do: [edit],
       }
   hides_tasks:
@@ -284,6 +296,7 @@ roles:
       {
         see: "marked_by = me or (hidden = 'no' and project.theirs = 'yes')",
         show: [private, due, repeat_every],
+        fixed: [due, repeat_every],
         do: [edit],
       }
 screens:

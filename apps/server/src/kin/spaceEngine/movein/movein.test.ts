@@ -1411,7 +1411,10 @@ describe("Space movein one-time transfer", () => {
         assert.deepStrictEqual(said("bank_twice"), ["CHQ 000123 on 2026-12-10, in save-2.csv"]);
         assert.deepStrictEqual(said("sees_less"), []);
         assert.deepStrictEqual(said("changes_less"), []);
-        assert.include(said("changes_more"), 'Zoya: change "Client" in Projects (1)');
+        assert.deepStrictEqual(said("changes_more"), [
+          'Dev: leave "Project" empty in Work (1)',
+          'Zoya: leave "Project" empty in Work (1)',
+        ]);
 
         // Both readings of the old lists can't see a formula that is wrong, or a role that gives more.
         const quiet: Array<string> = [];

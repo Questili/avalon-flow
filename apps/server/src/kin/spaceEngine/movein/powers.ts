@@ -38,8 +38,6 @@ const CONTACT = words("name job emails phones tags notes");
 const DEAL = words("name client value expected keeper source campaign notes closed_on lost_reason");
 /** What a holder of Company fills in on a goal (`KinGoals.save`). */
 const GOAL = words("what target_number starts due unit so_far counts");
-/** A role shows a field to whoever may change it, so these come with the rest and are said. */
-const WIDER = new Set(["tasks repeat_every", "projects client"]);
 const NOBODY = words("shared suggested deal");
 
 const asTeam = (can: KinRecordCan, row: { closed: boolean; inTheirs: boolean }): Power => ({
@@ -255,10 +253,7 @@ export const comparePowers = (input: {
         checked += 1;
         const could = power?.sets(name) === true;
         const can = editing.some((grant) => maySet(c, grant, want.kind, name));
-        if (can && !could)
-          if (WIDER.has(`${want.kind} ${name}`))
-            count("changes_more", want.kind, `change "${said(want.kind, name)}"`, want.row);
-          else more.push(said(want.kind, name));
+        if (can && !could) more.push(said(want.kind, name));
         if (can && could && name === "project" && d.need !== true && power?.keepsProject === true)
           count("changes_more", want.kind, `leave "${said(want.kind, name)}" empty`, want.row);
         if (could && !can && known(want.kind, name))
