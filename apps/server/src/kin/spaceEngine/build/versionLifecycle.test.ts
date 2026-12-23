@@ -174,6 +174,31 @@ examples:
       - {edit: lumen, with: {status: closed}}
 `;
 
+/** Linked to nothing above, not even by the name of a role. */
+const VISITS = `space: visits
+name: Site visits
+kinds:
+  visits:
+    title: place
+    words: {one: Visit, many: Visits}
+    fields:
+      place: {type: text, need: true}
+      floor: {type: number}
+roles:
+  desk:
+    visits: {see: all, do: [add, edit]}
+screens:
+  home:
+    all: {list: visits, show: [place, floor]}
+examples:
+  - say: A visit is written down.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - {add: visits, as: mill, with: {place: Mill, floor: 2}}
+      - {expect: {mill.floor: 2}}
+`;
+
 const layer = SpaceEngine.layer.pipe(
   Layer.provideMerge(SpaceRecords.layer),
   Layer.provideMerge(KinPersistence.layer),
@@ -628,7 +653,7 @@ it.effect("two offline devices clash on stale rev and a stale publish tap change
     const stale = yield* Effect.flip(
       build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
     );
-    assert.include(stale.message, "out of date");
+    assert.include(stale.message, "being checked again");
     assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
   }).pipe(Effect.provide(layer)),
 );
@@ -722,14 +747,14 @@ it.effect("an open publish card closes by itself however its draft moves on or g
     const { build, sql, runCheck, seedLive } = yield* setup();
     const closed = yield* Queue.unbounded<readonly [string, string | undefined]>();
     yield* sql`PRAGMA foreign_keys = OFF`;
-    const post = Effect.fnUntraced(function* (id: string) {
-      yield* runCheck("orders");
-      const { card } = yield* build.askToPublish(rhea, "orders");
+    const post = Effect.fnUntraced(function* (id: string, space = "orders") {
+      yield* runCheck(space);
+      const { card } = yield* build.askToPublish(rhea, space);
       const chatId = KinChatId.make("chat");
       yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
           revision, state_json, awaiting_json, updated_at)
         VALUES (${id}, ${orgId}, ${chatId}, ${id}, 'native', 'choice', 1, '{}', '[]', ${at})`;
-      const plan = { kind: "space_publish" as const, draftId: "orders", checkId: card.checkId };
+      const plan = { kind: "space_publish" as const, draftId: space, checkId: card.checkId };
       yield* sealPlans({
         orgId,
         chatId,
@@ -755,14 +780,6 @@ it.effect("an open publish card closes by itself however its draft moves on or g
       "Its draft changed after this card. Open the draft under Spaces to check it again.",
     ]);
 
-    // Something else goes live, so what was checked is no longer what would be published.
-    yield* post("behind");
-    yield* seedLive([{ space: "clients", version: 1, body: CLIENTS }]);
-    assert.deepEqual(yield* Queue.take(closed), [
-      "behind",
-      "Another Space changed after this card. Open the draft under Spaces to check it again.",
-    ]);
-
     // Published from its own page, not from this card.
     const { checkId } = yield* post("live");
     yield* build.publish(rhea, { draftId: "orders", checkId });
@@ -772,7 +789,70 @@ it.effect("an open publish card closes by itself however its draft moves on or g
     yield* post("dropped");
     yield* build.discard(rhea, { space: "orders" });
     assert.deepEqual(yield* Queue.take(closed), ["dropped", "The draft was discarded."]);
+
+    // Something it works with goes live and leaves no room for it, so it can't be published.
+    yield* build.draftSave(rhea, { space: "visits", body: VISITS });
+    yield* post("behind", "visits");
+    const live = yield* build.store.company(orgId);
+    yield* seedLive([
+      ...live.sources,
+      {
+        space: "bookings",
+        version: 1,
+        body: VISITS.replace("space: visits", "space: bookings"),
+      },
+    ]);
+    assert.deepEqual(yield* Queue.take(closed), [
+      "behind",
+      "Another Space changed after this card. Open the draft under Spaces to check it again.",
+    ]);
     assert.strictEqual(yield* Queue.size(closed), 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a waiting card outlives another Space going live, checked again only when linked", () =>
+  Effect.gen(function* () {
+    const release = yield* Deferred.make<void>();
+    const again = yield* Deferred.make<void>();
+    let isSlow = false;
+    let asked = 0;
+    const { build, drafts, publishBody, runCheck } = yield* setup((ask, n) => {
+      asked = n;
+      return isSlow
+        ? Stream.unwrap(
+            Deferred.succeed(again, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as(passCheck(ask, n)),
+            ),
+          )
+        : passCheck(ask, n);
+    });
+    yield* publishBody("clients", CLIENTS);
+    yield* build.draftSave(rhea, { space: "orders", body: LINKED_ORDERS });
+    yield* runCheck("orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
+    const tap = build.publish(rhea, { draftId: "orders", checkId: card.checkId });
+
+    // Nothing in Visits reaches Orders or its clients, so the check still says what would go live.
+    yield* publishBody("visits", VISITS);
+    const before = asked;
+    assert.strictEqual((yield* build.draft(rhea, "orders")).card?.checkId, card.checkId);
+    assert.deepEqual(yield* build.waiting(orgId), []);
+
+    // A new version of Clients can change what an order may do.
+    yield* publishBody("clients", `${CLIENTS}# Again.\n`);
+    assert.strictEqual(asked, before + 1);
+    assert.strictEqual(yield* build.cardStands(orgId, "orders", card.checkId), "waiting");
+    isSlow = true;
+    const rechecked = yield* build.recheck(orgId, "orders").pipe(Effect.forkChild);
+    yield* Deferred.await(again);
+    assert.include((yield* Effect.flip(tap)).message, "being checked again");
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(rechecked);
+    // It says the same, so it is the card already in the chat that answers.
+    assert.strictEqual((yield* build.draft(rhea, "orders")).card?.checkId, card.checkId);
+    assert.isTrue((yield* drafts.get(orgId, "orders"))?.check?.checkId !== card.checkId);
+    assert.strictEqual((yield* tap).version, 1);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1033,15 +1113,14 @@ it.effect("asking for one Space gives that and what it can't do without; the res
     assert.isTrue(yield* Effect.isFailure(page));
 
     // Wanted, it asks like any other, and its links come with it.
-    const stale = yield* askFor("projects");
-    assert.strictEqual(stale.name, "Projects");
-    assert.isTrue(stale.isNew);
+    const asked = yield* askFor("projects");
+    assert.strictEqual(asked.name, "Projects");
+    assert.isTrue(asked.isNew);
     const { definition, sources, c } = yield* store.company(orgId);
     assert.notProperty({ ...c.kinds.invoices!.fields }, "project");
+    // Published again word for word, nothing it was checked for is different, so its card answers.
     yield* store.publish(orgId, { sources, over: definition, checkId: "else", by: "meera" });
-    assert.isTrue(yield* Effect.isFailure(tap("projects", stale.checkId)));
-    assert.deepEqual(yield* asleep, ["deals", "projects", "tasks"]);
-    yield* tap("projects", (yield* askFor("projects")).checkId);
+    yield* tap("projects", asked.checkId);
     assert.deepEqual(yield* asleep, ["deals", "tasks"]);
     const woken = yield* store.company(orgId);
     assert.property({ ...woken.c.kinds.invoices!.fields }, "project");

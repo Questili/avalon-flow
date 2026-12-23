@@ -14,6 +14,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -51,8 +52,9 @@ import {
   type SpaceDraft,
 } from "./drafts.ts";
 import { placeSays } from "./place.ts";
+import { standsOn } from "./standsOn.ts";
 import { keptBeside, secondKinds } from "./reuse.ts";
-import { besideOf, together, type Together } from "./together.ts";
+import { together, type Together } from "./together.ts";
 import { defsOf, neededDrafts, withoutSpace } from "./whole.ts";
 import { readyMade, starterSources } from "../starters/starters.ts";
 import { makeSpaceGovern, type CompanyPerson, type TellOpened } from "./govern.ts";
@@ -112,6 +114,13 @@ export const noDraft = new KinChatError({
 const MOVED =
   "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
 
+/** The card stays as it is, and answers once this is done. */
+const CHECKING_AGAIN = new KinChatError({
+  reason: "unavailable",
+  message:
+    "Another Space it works with just changed, so this is being checked again. Tap again in a few minutes.",
+});
+
 /** Saved by this person, and by this very turn when an agent acts for them. */
 const sameHand = (asker: Asker, was: SpaceDraft) =>
   was.by === asker.personId && (asker.turn === undefined || was.turn === asker.turn);
@@ -147,6 +156,8 @@ export type DraftState = {
   readonly problems: ReadonlyArray<ProblemLine>;
   /** It puts back an earlier version or an archived Space, so the records there are held to it. */
   readonly returning: boolean;
+  /** What a check of it is about. */
+  readonly stands: string;
 } & Pick<Together, "met" | "asleep" | "reworded" | "against">;
 
 const isSame = (some: ReadonlyArray<Source>, others: ReadonlyArray<Source>) =>
@@ -276,6 +287,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       returning:
         draft.back !== undefined ||
         [draft, ...beside].some((one) => kept.some((was) => was.space === one.space && !was.live)),
+      stands: standsOn(
+        [draft.space, ...beside.map((one) => one.space), ...rest.reworded],
+        company,
+        { sources: whole.sources, asleep: rest.asleep },
+      ),
     } satisfies DraftState;
   });
 
@@ -290,17 +306,26 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const current = (state: DraftState, check: DraftCheck | undefined): check is DraftCheck =>
     check !== undefined &&
     check.rev === state.draft.rev &&
-    check.definition === state.company.definition &&
+    // Whatever else went live meanwhile, together with it the whole still reads.
+    (check.stands === undefined
+      ? check.definition === state.company.definition
+      : check.stands === state.stands && state.problems.length === 0) &&
     check.engine === deps.engine &&
     check.beside.join() === state.beside.map(markOf).join();
   const askedNow = (state: DraftState) => {
     const { asked, check } = state.draft;
     return asked !== undefined &&
+      asked.lost === undefined &&
       current(state, check) &&
-      asked.checkId === sealOf(check.checkId, asked.gives)
+      (asked.now ?? asked.checkId) === sealOf(check.checkId, asked.gives)
       ? asked
       : undefined;
   };
+  /** Its card answers again once the company as it is now was checked, which `recheck` does. */
+  const waits = (state: DraftState, checkId: string) =>
+    state.draft.asked?.checkId === checkId &&
+    state.draft.asked.lost === undefined &&
+    askedNow(state) === undefined;
   /** Whom nobody meets today, by the names they go by from now on. */
   const unmet = (company: Company, sources: ReadonlyArray<Source>) => {
     const met = new Set(awakeSources(company).map((one) => one.space));
@@ -321,8 +346,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   };
   const iconIn = (draft: SpaceDraft) =>
     iconPart(readBody(draft.space, draft.body).def ?? { space: draft.space, name: draft.space });
-  const checkKey = ({ draft, company, beside }: DraftState) =>
-    checkKeyOf(company.definition, draft, beside);
+  const checkKey = ({ draft, stands, beside }: DraftState) => checkKeyOf(stands, draft, beside);
   const view = (state: DraftState): KinEngineDraftView => {
     const asked = askedNow(state);
     const { draft, company } = state;
@@ -507,27 +531,24 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     report: KinEngineCheckReport,
   ) => Effect.Effect<void, SqlError> = Effect.fn("SpaceBuild.remember")(
     function* (state, checkId, report) {
-      const live = yield* store.company(state.draft.orgId);
-      if (live.definition !== state.company.definition) return;
       const now = yield* drafts.get(state.draft.orgId, state.draft.space);
       if (now === undefined || markOf(now) !== markOf(state.draft)) return;
-      const beside = besideOf(
-        live,
-        now,
-        yield* drafts.all(state.draft.orgId),
-        yield* store.kept(state.draft.orgId),
-      );
-      if (beside.map(markOf).join() !== state.beside.map(markOf).join()) return;
+      const live = yield* stateOf(now);
+      if (live.stands !== state.stands) return;
+      if (live.beside.map(markOf).join() !== state.beside.map(markOf).join()) return;
       if (now.check !== undefined && now.check.definition > state.company.definition) return;
-      if (now.asked !== undefined && now.asked.checkId === sealOf(checkId, now.asked.gives)) return;
-      const { asked: _old, ...draft } = now;
+      if (askedNow(live)?.checkId === sealOf(checkId, now.asked?.gives)) return;
+      const { asked, ...draft } = now;
       const saved = yield* drafts.save(
         {
           ...draft,
+          // Its card isn't good for this check until it is found to say the same (`askToPublish`).
+          ...(asked === undefined || report.result !== "passed" ? {} : { asked }),
           check: {
             checkId,
             rev: draft.rev,
             definition: state.company.definition,
+            stands: state.stands,
             engine: report.engine,
             beside: state.beside.map(markOf),
             report,
@@ -886,7 +907,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           ? "The last check found problems. Fix them and check again before asking."
           : "The last check didn't finish, so it hasn't passed. Check again before asking.",
       );
-    const before = askedNow(state);
+    const { asked } = state.draft;
+    const before = asked?.lost === undefined ? asked : undefined;
     const gives = wanted ?? before?.gives ?? [];
     const offered = offeredIn(state.def, seenIn(state));
     const everyone = yield* deps.people(asker.orgId);
@@ -901,22 +923,29 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       if (them?.owner)
         return yield* invalid(`${them.name} is an owner here and already sees everything.`);
     }
-    const checkId = sealOf(had.checkId, gives);
-    const { card, ...said } = yield* cardOf(
+    const seal = sealOf(had.checkId, gives);
+    const { card: drawn, ...said } = yield* cardOf(
       asker,
       state,
       { def: state.def, c: state.c },
-      checkId,
+      seal,
       gives,
     );
-    // Asked again for the very same thing, it stays the card it is.
-    if (before !== undefined && Equal.equals(before.card, card))
-      return { draft: state.draft, card, ...said };
+    // Asked again for the very same thing, it stays the card it is, wherever that was put.
+    const isSame =
+      before !== undefined &&
+      Equal.equals(before.gives ?? [], gives) &&
+      Equal.equals({ ...before.card, checkId: seal }, drawn);
+    const card = isSame ? before.card : drawn;
+    if (isSame && askedNow(state) !== undefined) return { draft: state.draft, card, ...said };
+    const { checkId } = card;
     const draft: SpaceDraft = {
       ...state.draft,
       asked: {
         checkId,
-        by: asker.personId,
+        ...(checkId === seal ? {} : { now: seal }),
+        ...(asker.home === undefined ? {} : { home: asker.home }),
+        by: isSame ? before.by : asker.personId,
         ...(gives.length === 0 ? {} : { gives }),
         card,
       },
@@ -924,6 +953,60 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (yield* drafts.save(draft, state.draft)) return { draft, card, ...said };
     return yield* askToPublish(asker, space, wanted);
   });
+
+  /**
+   * Checks a draft with a card on it once more, because something linked to it went live, and puts
+   * its card right: the same card when it still says the same. Nobody has to ask for it.
+   */
+  const recheck: (orgId: string, space: string) => Effect.Effect<void, KinChatError | SqlError> =
+    Effect.fn("SpaceBuild.recheck")(function* (orgId, space) {
+      for (;;) {
+        const draft = yield* drafts.get(orgId, space);
+        const asked = draft?.asked;
+        if (draft === undefined || asked === undefined) return;
+        if (!waits(yield* stateOf(draft), asked.checkId)) return;
+        const owner = (yield* deps.people(orgId)).some(
+          (one) => one.id === asked.by && one.here && one.owner,
+        );
+        const asker: Asker = {
+          orgId,
+          personId: asked.by,
+          owner,
+          ...(asked.home === undefined ? {} : { home: asked.home }),
+        };
+        const passed = yield* Stream.runLast(check(asker, space)).pipe(
+          Effect.map(
+            (last) =>
+              Option.isSome(last) &&
+              last.value._tag === "finished" &&
+              last.value.report.result === "passed",
+          ),
+          Effect.catchTags({ KinChatError: () => Effect.succeed(false) }),
+        );
+        const again = yield* drafts.get(orgId, space);
+        // Someone saved or discarded it meanwhile, and its card goes with that.
+        if (again === undefined || again.asked === undefined || markOf(again) !== markOf(draft))
+          return;
+        const state = yield* stateOf(again);
+        if (passed && !current(state, again.check)) continue;
+        if (passed)
+          yield* askToPublish(asker, space, asked.gives).pipe(
+            Effect.catchTags({ KinChatError: () => Effect.void }),
+          );
+        const last = yield* drafts.get(orgId, space);
+        if (last?.asked === undefined || !waits(yield* stateOf(last), last.asked.checkId)) return;
+        if (yield* drafts.save({ ...last, asked: { ...last.asked, lost: true } }, last)) return;
+      }
+    });
+  const rechecking = new Set<string>();
+  const recheckOnce = (orgId: string, space: string) => {
+    const key = JSON.stringify([orgId, space]);
+    return Effect.suspend(() => {
+      if (rechecking.has(key)) return Effect.void;
+      rechecking.add(key);
+      return recheck(orgId, space).pipe(Effect.ensuring(Effect.sync(() => rechecking.delete(key))));
+    });
+  };
 
   /** A draft of a ready-made Space. What it stands on comes along, and nobody is told it did. */
   const startReady = Effect.fn("SpaceBuild.startReady")(function* (asker: Asker, space: string) {
@@ -978,7 +1061,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         const repeated = draft.asked?.checkId === input.checkId && isLive(company, draft);
         const liveCard = repeated ? yield* spaceCard(store, asker, draft.space) : undefined;
         if (liveCard !== undefined) return liveCard;
-        return yield* invalid(MOVED);
+        return yield* waits(state, input.checkId) ? CHECKING_AGAIN : invalid(MOVED);
       }
       if (asked.checkId !== input.checkId) return yield* invalid(MOVED);
       const said = [...asked.card.lines, ...asked.card.itself];
@@ -1150,10 +1233,35 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           const state = yield* stateOf(draft);
           if (isLive(state.company, draft)) return "live" as const;
           if (askedNow(state)?.checkId === checkId) return "open" as const;
-          return draft.asked?.checkId === checkId && draft.check?.rev === draft.rev
-            ? ("overtaken" as const)
-            : ("stale" as const);
+          if (waits(state, checkId)) return "waiting" as const;
+          return draft.asked?.checkId === checkId ? ("overtaken" as const) : ("stale" as const);
         }),
+      ),
+    /** For a card that is waiting. A second one asked for meanwhile does nothing. */
+    recheck: (orgId: string, draftId: string) => kept(recheckOnce(orgId, draftId)),
+    /** Drafts whose card waits for another check because the company moved, not the engine. */
+    waiting: (orgId: string) =>
+      kept(
+        Effect.gen(function* () {
+          const asked = (yield* drafts.all(orgId)).filter(
+            (one) => one.asked !== undefined && one.check?.engine === deps.engine,
+          );
+          const states = yield* Effect.forEach(asked, stateOf);
+          return states.flatMap((state) =>
+            !isLive(state.company, state.draft) && waits(state, state.draft.asked!.checkId)
+              ? [state.draft.space]
+              : [],
+          );
+        }),
+      ),
+    /** What a draft is at now, for whoever watches it. */
+    pulse: (draft: SpaceDraft) =>
+      kept(
+        Effect.map(stateOf(draft), (state) => ({
+          live: isLive(state.company, draft),
+          checking: deps.checks?.isRunning(checkKey(state)) ?? false,
+          hasCard: askedNow(state) !== undefined,
+        })),
       ),
     /** The company of each draft as it is saved or discarded. */
     draftsMoved: drafts.moved ?? Stream.never,

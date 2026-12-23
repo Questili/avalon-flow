@@ -599,10 +599,9 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const shared = yield* share("sales", "everyone");
     assert.match(shared.json.card[0], /^Everyone, now and later, will see .*visits/);
 
-    // Someone publishes something else first: the card no longer counts.
+    // Who was given a role elsewhere is nothing the check is about, so the card still counts.
     yield* store.setRoles(orgId, { space: "clients", person: zoya, roles: ["sales"], by: rhea });
-    const stale = yield* build.draft(owner, "visits");
-    assert.isNull(stale.card);
+    assert.isNotNull((yield* build.draft(owner, "visits")).card);
 
     // The agent can only put a card in front of an owner; the tap is what changes who opens a Space.
     const before = posted.length;
