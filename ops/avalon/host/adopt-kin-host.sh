@@ -226,8 +226,8 @@ finish_home() {
   rm -rf kin-builds .cache/kin-tmp
   rm -f .t3/kin-tools .config/systemd/user/avalon-server.service.d/kin.conf
   git -C "${repo:-$HOME/t3code}" worktree prune
+  # No restart, which would cut off running turns: the new build never read any of it.
   systemctl --user daemon-reload
-  systemctl --user restart avalon-server
 }
 
 # Runs one of this script's functions as an account, in its own session and environment.
@@ -292,7 +292,7 @@ put_work() {
 # build looks. A later run copies only what changed since. The argument says which build's agents go on
 # from here: theirs is the folder an agent finds, and what the other's wrote in it since is kept inside.
 copy_work() {
-  local old="$OLD_AGENT/work" new="$NEW_AGENT/work" marks="$OLD_AGENT/copied" folder name was free need
+  local old="$OLD_AGENT/work" new="$NEW_AGENT/work" marks="$OLD_AGENT/copied" folder name item was free need
   [ -n "$(ls -A "$old" 2>/dev/null)" ] || return 0
   [ -d "$new" ] || die "setup.sh made no $new, so the agents' files in $old can't be copied. They are still there."
   mkdir -p "$marks/from" "$marks/to"
@@ -300,6 +300,13 @@ copy_work() {
   as_agent 'clear .copying'
   while IFS= read -r -d '' folder; do
     name="${folder##*/}"
+    # No agent can leave a link or file here from inside its fence. If one is here, it is kept, out of the way.
+    for item in "$name" ".ready-$name" ".old-$name"; do
+      if [ -L "$new/$item" ] || [ -f "$new/$item" ]; then
+        # shellcheck disable=SC2016
+        as_agent 'mv -T --backup=numbered "$3" "not-a-folder-${3#.}"' "$item"
+      fi
+    done
     if [ -d "$new/.ready-$name" ] || [ -d "$new/.old-$name" ]; then
       # shellcheck disable=SC2016
       if [ -d "$new/$name" ]; then as_agent 'clear ".ready-$3"; clear ".old-$3"' "$name"; else put_work "$name" "$1"; fi

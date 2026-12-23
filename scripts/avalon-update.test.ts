@@ -245,7 +245,7 @@ tail -n1 calls`);
       "not updated yet",
       'AVALON_SET=new OTHER=1 AVALON_PUBLIC_URL=https://h01.example.org AVALON_BACKUP_DEST="~/drive" ',
       "old build gone",
-      "--user restart avalon-server",
+      "--user daemon-reload",
     ]);
   });
 
@@ -361,7 +361,9 @@ run --rehearse; run --agreed "$CODE"; plans
 # Each side goes on after the move is undone. A folder only the new agents wrote in stays as it is.
 wrote "$NEW" both 2new; wrote "$NEW" quiet 2new; wrote "$NEW" fresh 1new; undo
 wrote "$OLD" both 2old; wrote "$OLD" busy 2old; wrote "$OLD" late 1old
-run --agreed "$CODE"; plans
+# A link where a folder belongs is never written through.
+ln -s "$HOST/secret" "$NEW/late"; ln -s "$HOST/secret" "$NEW/.old-busy"; ln -s "$HOST/secret" "$NEW/.ready-both"
+run --agreed "$CODE"; plans; ls "$HOST/secret"; command rm "$NEW"/not-a-folder-*
 undo; wrote "$OLD" both 3old; run --agreed "$CODE"; plans
 undo; wrote "$NEW" both 4new; wrote "$OLD" both 4old
 # Cut off with the folder away and its copy not in place yet.
@@ -387,6 +389,7 @@ chmod -R u+w "$HOST"`);
         "links stay links",
         "--agreed 0a1b2c3d status 0",
         `both/cache/x:${both(undone, "2new")} both/plan.md:2old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old quiet/plan.md:2new`,
+        "key",
         "--agreed 0a1b2c3d status 0",
         `both/cache/x:${both(undone, "2new")} both/plan.md:3old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old quiet/plan.md:2new`,
         "--agreed 0a1b2c3d status 1",
