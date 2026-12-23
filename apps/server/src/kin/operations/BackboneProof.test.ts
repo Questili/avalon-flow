@@ -12,6 +12,7 @@ import {
   EnvironmentAuthorizationError,
   EnvironmentId,
   KinAgentId,
+  KinAskId,
   KinChatId,
   KinPersonId,
   KinWidgetId,
@@ -20,6 +21,7 @@ import {
   type KinDecisionRequest,
   type KinDecisionResponse,
   type KinDecisionVerdict,
+  KinWakeupId,
 } from "@t3tools/contracts";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -2512,14 +2514,14 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             shown.question,
             "Drafted after reading text from PostHog, so check it before you confirm.",
           );
-          // Zoya's chat says what was asked: a payment, not "an email".
+          // A call that might send money isn't called a payment: it can be a courier.
           const [line] = yield* h.sql<{ body: string; askRef: string }>`SELECT body,
               ask_ref_json AS "askRef" FROM kin_messages
             WHERE org_id = ${h.orgId} AND chat_id = 'mate-dm' AND message_id LIKE 'kin-ask-ref:%'`;
-          assert.strictEqual(line?.body, "Chief asked the owners to confirm a payment.");
+          assert.strictEqual(line?.body, "Chief asked the owners to confirm an action.");
           assert.deepInclude(JSON.parse(line!.askRef), {
             ownerLevel: true,
-            asked: { agent: "Chief", what: "payment" },
+            asked: { agent: "Chief", what: "action" },
           });
 
           assert.strictEqual(yield* h.ownerConfirms(asked.ask!.widgetId!), "sent");
@@ -2542,6 +2544,22 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             send: { outcome: { state: string } | null };
           };
           assert.strictEqual(after.send.outcome?.state, "sent");
+
+          // Asked wrongly: the agent takes its own waiting call back, and nobody can confirm it.
+          const wrong = yield* h.mateAsks("refund_payment", { amount: 52 });
+          const askId = KinAskId.make(/kin_ask close (\S+)\./.exec(wrong.called.note!)![1]!);
+          const asks = yield* KinAsks.KinAsks;
+          const wakeupId = KinWakeupId.make(wrong.wakeupId);
+          const lead = { orgId: h.orgId, agentId: h.agentId, wakeupId };
+          const from = (chat: string) =>
+            asks.findOwn({ ...lead, by: "id", value: askId, inChat: KinChatId.make(chat) });
+          assert.lengthOf(yield* from("another-chat"), 0);
+          assert.lengthOf(yield* from("mate-dm"), 1);
+          assert.strictEqual(yield* asks.withdraw({ ...lead, askId }), 1);
+          assert.isTrue(
+            Exit.isFailure(yield* Effect.exit(h.tapCard(h.ownerId, wrong.ask!.widgetId!, true))),
+          );
+          assert.lengthOf(h.vendorCalls("refund_payment"), 1);
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );

@@ -215,8 +215,6 @@ const sendAsked = (send: KinSendCard): KinAskRefAsked["what"] => {
   if (send.action === "email" || send.action === "reply") return "email";
   if (send.action === "event" || send.calendarDelete === true) return "calendar";
   switch (send.askedBy?.why) {
-    case "money":
-      return "payment";
     case "mail":
       return "email";
     case "delete":

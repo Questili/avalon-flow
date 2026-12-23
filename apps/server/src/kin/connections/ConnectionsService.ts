@@ -6804,6 +6804,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const replaced: Array<string> = [];
     let newer: KinWidgetId | undefined;
+    let heldAs: string | undefined;
     const savedOver: Array<{ readonly name: string; readonly quoted: string }> = [];
     // Every older card for the mail goes, so one card can send. A person's saved words stay on it,
     // and are read to this call only when this agent drew it in this chat.
@@ -7056,6 +7057,7 @@ const make = Effect.gen(function* () {
               card: { question: card.question, detail: card.detail, send },
             });
             newer = opened.widgetId;
+            heldAs = opened.askId;
             return opened.chatId === chat.chatId ? ("here" as const) : ("elsewhere" as const);
           }),
         );
@@ -7079,7 +7081,8 @@ const make = Effect.gen(function* () {
         const older = new Set(replaced).size;
         const where = posted === "elsewhere" ? ` ${CARD_IN_OWNER_CHAT}` : "";
         const note0 = `${asked} ${buttonsOn(sendOptions(card.send), card.send)}${where}`;
-        const note = [note0, older === 0 ? null : REPLACED(older), picked]
+        const back = heldAs === undefined ? null : `To take it back: kin_ask close ${heldAs}.`;
+        const note = [note0, older === 0 ? null : REPLACED(older), picked, back]
           .filter((part) => part !== null)
           .join(" ");
         const names = [...new Set(savedOver.map((one) => one.name))].join(" and ");

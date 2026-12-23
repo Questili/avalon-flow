@@ -393,9 +393,10 @@ const makerOf = (input: Open | ToolRequest) =>
 const agentsOwn = `json_extract(request_key, '$[0]') IN ('agent', 'host')`;
 /** Asks whose answer an agent may be woken with: its own, the host's for it, and Kin's that tell it. */
 const tellsAgent = `json_extract(request_key, '$[0]') <> 'kin'`;
-/** Asks an agent's tools may close: those its own tool made, and its own words waiting to go. */
+/** Asks an agent may take back: its own tool's, its words waiting to go, and its held service calls. */
 const madeByAgent = `(json_extract(request_key, '$[0]') = 'agent'
-  OR json_extract(request_key, '$[2]') GLOB '${RELAY_CARD}*')`;
+  OR json_extract(request_key, '$[2]') GLOB '${RELAY_CARD}*'
+  OR json_extract(request_key, '$[2]') GLOB 'kin-connection-ask:*')`;
 
 const personName = Effect.fn("KinAsks.personName")(function* (
   orgId: KinOrgId,
@@ -1917,7 +1918,7 @@ const make = Effect.gen(function* () {
     readonly wakeupId: KinWakeupId;
     readonly by: "id" | "about" | "text";
     readonly value: string;
-    /** A confined turn's: only asks whose card is in this chat exist for it. */
+    /** A confined turn's: only asks made from this chat, or whose card is in it, exist for it. */
     readonly inChat?: KinChatId | undefined;
   }) {
     const selector =
@@ -1929,7 +1930,7 @@ const make = Effect.gen(function* () {
     const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
         AND ${input.by === "id" ? sql`1 = 1` : sql`ending IS NULL`} AND ${selector}
-        ${input.inChat === undefined ? sql`` : sql`AND chat_id = ${input.inChat}`} ORDER BY serial`;
+        ${input.inChat === undefined ? sql`` : sql`AND ${input.inChat} IN (chat_id, asker_chat_id)`} ORDER BY serial`;
     return yield* Effect.filter(rows, (row) =>
       input.by === "text"
         ? mayReadChat(input, row.chatId)
@@ -1953,12 +1954,25 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
         AND ending IS NULL AND ${selector} ORDER BY serial`;
     const now = yield* Clock.currentTimeMillis;
-    for (const row of rows)
-      yield* end(row, "withdrawn", now, {
-        title: "Withdrawn",
-        text: `Withdrawn by ${row.agentName}.`,
-      });
-    return rows.length;
+    let ended = 0;
+    for (const row of rows) {
+      const text = `Withdrawn by ${row.agentName}.`;
+      const [call] = yield* sql`SELECT 1 FROM kin_connection_asks
+        WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId}`;
+      if (call !== undefined) {
+        const calls = yield* sql<{ id: string }>`UPDATE kin_connection_asks SET state = 'stale',
+          reason = ${text}, decided_at = ${now}
+          WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId} AND state = 'open'
+          RETURNING ask_id AS id`;
+        // Tapped a moment ago: the call is on its way, and its own result closes the card.
+        if (calls.length === 0) continue;
+        const ids = calls.map((one) => one.id);
+        yield* Operations.syncAskOperations(sql, row.orgId, ids, "refused", text, now);
+      }
+      yield* end(row, "withdrawn", now, { title: "Withdrawn", text });
+      ended += 1;
+    }
+    return ended;
   }, transaction);
 
   const due = Effect.fn("KinAsks.due")(function* (orgId: KinOrgId, now: number) {
