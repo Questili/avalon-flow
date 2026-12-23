@@ -15,7 +15,7 @@ import { decide, empty, eyes, find, kindOfId, run, type Rec, type State } from "
 import type { C, Node } from "../lang.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
+import { isPausedFor } from "../service/lists.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords, partLabel, readable } from "../service/words.ts";
 import { fieldFor, topKind, type Eyes } from "../sight.ts";

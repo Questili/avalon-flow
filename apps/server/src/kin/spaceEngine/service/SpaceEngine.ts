@@ -50,14 +50,8 @@ import type { Cmd } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
 import { makeSpaceHistory } from "../history/service.ts";
-import {
-  drawList,
-  drawPage,
-  drawRows,
-  drawSpaces,
-  isPausedFor,
-  type Drawing,
-} from "./pageBuilder.ts";
+import { isPausedFor, type Drawing } from "./lists.ts";
+import { drawList, drawPage, drawRows, drawSpaces } from "./pageBuilder.ts";
 import { fieldWord } from "../build/words.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
 import { unseenBy } from "./unseen.ts";

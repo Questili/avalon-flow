@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 
 import type { Company } from "../types.ts";
-import type { Drawing } from "./pageBuilder.ts";
+import type { Drawing } from "./lists.ts";
 import { rightsOf } from "./rights.ts";
 import { addDoable } from "./shapes.ts";
 import { kindWords } from "./words.ts";
