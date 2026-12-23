@@ -5,10 +5,12 @@ import { nameFinder, type Named } from "./matching.ts";
 
 const LOOKED_AT = 50;
 const FOUND = 0.8;
+/** Names compared letter by letter, for each link. After that only the very same ones count. */
+const EFFORT = 20_000;
 
 /**
  * A column nothing matched, whose cells are names of records a link leads to, is that link: "Party"
- * holding clients. Only the very same names count, and only where one link and one column fit.
+ * holding clients. Only where one link and one column fit.
  */
 export const guessLinks = Effect.fn("SpaceTransfer.guessLinks")(function* <E, R>(
   columns: ReadonlyArray<KinEngineTransferColumn>,
@@ -20,7 +22,9 @@ export const guessLinks = Effect.fn("SpaceTransfer.guessLinks")(function* <E, R>
     (field) => field.kind === "link" && !columns.some((one) => one.target === field.name),
   );
   const free = columns.flatMap((one) => {
-    const cells = rows.slice(0, LOOKED_AT).flatMap((row) => row.cells[one.index]?.trim() || []);
+    const cells = [
+      ...new Set(rows.slice(0, LOOKED_AT).flatMap((row) => row.cells[one.index]?.trim() || [])),
+    ];
     return one.target === "skip" && cells.some((cell) => /\p{L}{2}/u.test(cell))
       ? [{ index: one.index, cells }]
       : [];
@@ -29,7 +33,7 @@ export const guessLinks = Effect.fn("SpaceTransfer.guessLinks")(function* <E, R>
   const hits: Array<{ readonly field: string; readonly index: number }> = [];
   for (const { linkKind, name } of open) {
     if (linkKind === undefined) continue;
-    const finder = nameFinder(yield* namesOf(linkKind), { left: 0, missed: false });
+    const finder = nameFinder(yield* namesOf(linkKind), { left: EFFORT, missed: false });
     for (const { cells, index } of free)
       if (
         cells.filter((cell) => finder.match(cell)._tag === "found").length >=
