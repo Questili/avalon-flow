@@ -951,7 +951,7 @@ const make = Effect.gen(function* () {
           if (task === undefined || !(yield* AvalonSchedules.runnable(sql, schedule, task)))
             return true;
           // Feeds filled the numbers list that Spaces replaced, and nothing records there any more.
-          return schedule.sourceEvent.startsWith("avalon-numbers:");
+          return schedule.sourceEvent.startsWith(STORED_ID.numbers);
         }
         return yield* memory
           .readItemQuietly(orgId, subject.itemId, "triggers")

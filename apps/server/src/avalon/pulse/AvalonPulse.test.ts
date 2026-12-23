@@ -667,7 +667,7 @@ describe("AvalonPulse", () => {
       const transformer: Statement.Transformer = (statement) =>
         Effect.sync(() => {
           const text = statement.compile()[0].replace(/\s+/g, " ");
-          if (/\b(?:INSERT|UPDATE|DELETE)\b/i.test(text) && /\bkin_pulse_facts\b/i.test(text))
+          if (/\b(?:INSERT|UPDATE|DELETE)\b/i.test(text) && /\bavalon_pulse_facts\b/i.test(text))
             writes.push(text);
           return statement;
         });

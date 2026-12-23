@@ -14,6 +14,7 @@ import {
   AvalonPersonId,
   AVALON_TASK_STATE_WORDS,
   type AvalonWorkPrincipal,
+  STORED_ID,
 } from "@t3tools/contracts";
 import { CodingAgentCall } from "../../../work/keyCall.ts";
 import { shortHash } from "../../../shortHash.ts";
@@ -341,7 +342,7 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const ended = (text: string) => (/[.!?…]["”’)]?$/.test(text) ? text : `${text}.`);
 
 /** A held "gave you" line: the task, its rev and who gave it, so a retried call holds nothing more. */
-const GIVEN_HELD = "avalon-assign-given:";
+const GIVEN_HELD = STORED_ID.assignGiven;
 
 /** The day a task's holder is back and hears it is theirs, while that line waits on them away. */
 export const toldWhenBack = Effect.fn("AvalonAssignNotices.toldWhenBack")(function* (
@@ -409,7 +410,7 @@ const directChat = Effect.fn("AvalonAssignNotices.directChat")(function* (
  * A person's task or project news for one banner (`deliverHeld`, `taskNewsBanner`).
  * A nudge's row stays as that day's record of it.
  */
-export const TASK_NEWS = "avalon-task-news:";
+export const TASK_NEWS = STORED_ID.taskNews;
 
 /** One mover's taps on someone's tasks within this long are told as one banner. */
 const NEWS_BURST_MS = MINUTE_MS;
@@ -442,7 +443,7 @@ const taskMoveMessageId = (
   urgent: boolean,
 ) =>
   AvalonMessageId.make(
-    `avalon-task-move-${shortHash(JSON.stringify([orgId, personId, change, urgent]), 32)}`,
+    `${STORED_ID.taskMoveDash}${shortHash(JSON.stringify([orgId, personId, change, urgent]), 32)}`,
   );
 
 /** When `by`'s banner to `person` goes: with their news already waiting, else after a burst; after any hold. */

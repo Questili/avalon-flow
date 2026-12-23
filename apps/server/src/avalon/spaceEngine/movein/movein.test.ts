@@ -1463,7 +1463,7 @@ describe("Space movein one-time transfer", () => {
       .filter((file) => !/\/(movein|compare|migrations)\//.test(file))
       .flatMap((file) => {
         const words = new Set(
-          NodeFS.readFileSync(NodePath.join(server, file), "utf8").match(/\bkin_\w+/g),
+          NodeFS.readFileSync(NodePath.join(server, file), "utf8").match(/\bavalon_\w+/g),
         );
         const named = old.filter((table) => words.has(table)).toSorted();
         return named.length === 0 ? [] : [[file, named] as const];

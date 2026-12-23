@@ -507,7 +507,7 @@ withLayer(Layer.merge(layer, connections))("Avalon wire budget", (it) => {
                 key: "W-1",
                 fallback: {
                   chatId,
-                  messageId: AvalonMessageId.make(`avalon-task-move-${"0".repeat(32)}`),
+                  messageId: AvalonMessageId.make(`${STORED_ID.taskMoveDash}${"0".repeat(32)}`),
                 },
               },
             },

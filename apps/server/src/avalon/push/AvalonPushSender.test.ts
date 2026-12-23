@@ -736,7 +736,7 @@ describe("AvalonPushSender", () => {
       );
       // A reminder names her work; each name in it opens its record from there.
       yield* landing("system", {
-        messageId: "avalon-holder-1",
+        messageId: `${STORED_ID.holderDash}1`,
         kind: "system",
         mentions: ["m_priya"],
         body: "Due today: Logo files, Brand deck.",
@@ -1113,7 +1113,7 @@ describe("AvalonPushSender", () => {
         subject: { _tag: "message", messageId: brief },
       });
       // Avalon's word on her own work rings after it; an agent's other unprompted line doesn't.
-      yield* noteAbout(orgId, "avalon-holder-due", ["engine-wait:tasks:8:waits"]).pipe(
+      yield* noteAbout(orgId, `${STORED_ID.holderDash}due`, ["engine-wait:tasks:8:waits"]).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
       const due = yield* say("Due today: Sign the NDA.", {
@@ -4392,8 +4392,8 @@ describe("AvalonPushSender withdrawals", () => {
           VALUES ('org_01', ${id}, 'jobs', ${owner})`;
       const waits = ["engine-wait:jobs:1:waits", "engine-wait:jobs:2:waits"];
       for (const [id, body, about] of [
-        ["avalon-holder-two", "Due today: Logo files, Brand deck.", waits],
-        ["avalon-holder-fact", "An invented thing needs you.", [`fact:${fact}`]],
+        [`${STORED_ID.holderDash}two`, "Due today: Logo files, Brand deck.", waits],
+        [`${STORED_ID.holderDash}fact`, "An invented thing needs you.", [`fact:${fact}`]],
       ] as const) {
         yield* noteAbout(orgId, id, about).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         const messageId = yield* postMessage(sql, "system", "posted", {
@@ -4416,13 +4416,13 @@ describe("AvalonPushSender withdrawals", () => {
       assert.deepStrictEqual(yield* gone([waits[0]!]), []);
       yield* sql`UPDATE avalon_engine_wait_open SET done_seq = 9 WHERE record_id = 'jobs:2'`;
       assert.deepStrictEqual(yield* gone([waits[1]!]), [
-        [{ topic: "f:avalon-holder-two", version: 1 }],
+        [{ topic: `f:${STORED_ID.holderDash}two`, version: 1 }],
       ]);
       assert.deepStrictEqual(yield* gone([`fact:${fact}`]), []);
       yield* sql`UPDATE avalon_pulse_facts SET handled_by_kind = 'person', handled_by_id = ${member},
           handled_at = ${NOW}, handled_until = ${NOW + 3 * 24 * 60 * 60_000}`;
       assert.deepStrictEqual(yield* gone([`fact:${fact}`]), [
-        [{ topic: "f:avalon-holder-fact", version: 1 }],
+        [{ topic: `f:${STORED_ID.holderDash}fact`, version: 1 }],
       ]);
     }).pipe(Effect.provide(build(apns)));
   });

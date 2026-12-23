@@ -14,5 +14,5 @@ export default Effect.gen(function* () {
     WHERE name = 'avalon_doc_changes'`;
   // News of the old tasks, still held for a quiet hour, has nothing left to open.
   yield* sql`DELETE FROM avalon_held_posts
-    WHERE delivered_at IS NULL AND kind GLOB 'avalon-task-news:*'`;
+    WHERE delivered_at IS NULL AND kind GLOB 'kin-task-news:*'`;
 });

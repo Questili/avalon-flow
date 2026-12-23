@@ -1795,7 +1795,7 @@ const tellWithdrawn = Effect.fn("AvalonQuestions.tellWithdrawn")(function* (
   yield* askerSays(
     {
       ...input,
-      messageId: AvalonMessageId.make(`avalon-question-withdrawn:${input.questionId}`),
+      messageId: AvalonMessageId.make(`${STORED_ID.questionWithdrawn}${input.questionId}`),
       body,
     },
     chat,
