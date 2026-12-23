@@ -38,7 +38,7 @@ import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surface
 import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import { EngineField } from "./EngineForm";
 import type { EngineHost } from "./engineHost";
-import { useKinEngineUnseen } from "./kinEngineHooks";
+import { useKinEngineTold, useKinEngineUnseen } from "./kinEngineHooks";
 
 /** What an amount is counted in stands right after the first amount, not at the form's end. */
 const besideAmount = (fields: KinEngineDoable["asks"]): KinEngineDoable["asks"] => {
@@ -76,7 +76,8 @@ export function EngineFormDialog(props: {
   const m = useMessages();
   const start = kinFormStart(can, row);
   const [typed, setTyped] = useState<KinEngineDraft>({});
-  const draft = { ...start, ...typed };
+  const told = useKinEngineTold(host.target, can, { ...start, ...typed });
+  const draft = { ...start, ...told, ...typed };
   const parts = kinFormParts(can, start, props.about, draft);
   const isBlank = (field: KinEngineDoable["asks"][number]) => start[field.name] === "";
   // What still has to be said, else the first thing there is to type over.

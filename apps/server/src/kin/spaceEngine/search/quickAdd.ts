@@ -87,10 +87,12 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
   for (const outline of outlines) {
     if (company.paused.has(outline.space)) continue;
     for (const kindName of outline.kinds) {
+      if (input.kind !== undefined && kindName !== input.kind) continue;
       const kind = c.kinds[kindName];
       if (kind === undefined) continue;
-      // Part kinds belong inside their parent record; offer them only when on that parent.
-      if (kind.part !== undefined) {
+      // Part kinds belong inside their parent record; offer them only when on that parent. A form
+      // already open there asks for its own kind.
+      if (kind.part !== undefined && input.kind === undefined) {
         if (about?.kind !== kind.part.to || !rights.mayWith(about, "edit")) continue;
       }
       const base = addDoable(asking, kindName, about);

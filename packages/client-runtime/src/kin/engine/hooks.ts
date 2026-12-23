@@ -27,7 +27,7 @@ import { kinListSend } from "../kinLists.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
-import { kinFormGiven, type KinEngineDraft } from "./forms.ts";
+import { kinFormGiven, kinFormTells, kinFormTold, type KinEngineDraft } from "./forms.ts";
 import { makeKinEngineTaps, type KinEngineAnswer } from "./act.ts";
 import { makeKinEngineClient } from "./engineClient.ts";
 import { makeKinEngineLiveHooks } from "./live.ts";
@@ -337,6 +337,36 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     };
   }
 
+  /** What a form's fields start as from the records picked on it, such as the price of the item. */
+  function useKinEngineTold(
+    target: KinScreenTarget,
+    can: KinEngineDoable,
+    draft: KinEngineDraft,
+  ): KinEngineDraft {
+    const { environmentId, orgId } = target;
+    const { viewer } = useKinLiveScope(target);
+    const picked = JSON.stringify([...kinFormTells(can, draft)]);
+    const { kind } = can;
+    const atom = useMemo(
+      () =>
+        Atom.make((get) =>
+          (JSON.parse(picked) as ReadonlyArray<readonly [string, string | null]>).map(
+            ([link, record]) => {
+              if (viewer === null || record === null) return [link, undefined] as const;
+              const input = { orgId, viewer, kind, record };
+              const read = kinWorkReadState(get(client.engineFormOn({ environmentId, input })));
+              return [
+                link,
+                read._tag === "ready" ? read.value.options[0]?.doable : undefined,
+              ] as const;
+            },
+          ),
+        ),
+      [environmentId, orgId, viewer, kind, picked],
+    );
+    return kinFormTold(can, new Map(useAtomValue(atom)));
+  }
+
   /** Sends what a person does. `busy` while one is on its way; a second tap then does nothing new. */
   function useKinEngineAct(target: KinScreenTarget) {
     const { environmentId, orgId } = target;
@@ -428,6 +458,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     useKinEngineOptions,
     useKinEngineAct,
     useKinEngineUnseen,
+    useKinEngineTold,
     useKinEngineLook,
     useKinEngineSinceLooked,
     useKinEngineRecordSight,

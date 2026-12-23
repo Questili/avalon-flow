@@ -598,11 +598,14 @@ kinds:
     fields:
       case: { type: link, to: cases, need: true, part: true }
       what: { type: text, need: true }
+      crate: { type: link, to: crates }
+      weighs: { type: number, suggest: "crate.weighs" }
   crates:
     title: name
     fields:
       name: { type: text, need: true }
       ref: { type: serial, pattern: "CR-{0}" }
+      weighs: { type: number }
   visits:
     title: client
     fields:
@@ -801,6 +804,26 @@ screens:
       assert.lengthOf((yield* ask("one two three four five six seven eight nine")).hits, 1);
       assert.lengthOf((yield* ask("one two three four five six seven eight ten")).hits, 0);
     }).pipe(Effect.provide(kept)),
+  );
+
+  it.effect("says what a row starts as from the record picked on its open form", () =>
+    Effect.gen(function* () {
+      yield* deskSeed;
+      const made = yield* act("rhea", [
+        { do: "add", kind: "crates", as: "crate", with: { name: "Oak", weighs: 12 } },
+      ]);
+      const search = yield* SpaceSearch.SpaceSearch;
+      const picked = { orgId, record: idOf(made, "crate") };
+      const weighs = (name: string) =>
+        Effect.map(search.quickAdd(as(name), { ...picked, kind: "lines" }), ({ options }) =>
+          options.map((one) => one.doable.asks.find((field) => field.name === "weighs")),
+        );
+      const [asked, ...others] = yield* weighs("rhea");
+      assert.lengthOf(others, 0);
+      assert.strictEqual(asked?.from, "crate");
+      assert.strictEqual(asked?.start, 12);
+      assert.deepStrictEqual(yield* weighs("dev"), []);
+    }).pipe(Effect.provide(Layer.fresh(kept))),
   );
 
   it.effect("names a record by what its title points at, and offers a part only to an editor", () =>

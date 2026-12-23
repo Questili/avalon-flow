@@ -36,6 +36,7 @@ export const {
   useKinEngineOptions,
   useKinEnginePage,
   useKinEngineSpaces,
+  useKinEngineTold,
   useKinEngineUnseen,
 } = hooks;
 export const { useKinEngineViews } = makeKinEngineViewsHooks(kinHookApp);

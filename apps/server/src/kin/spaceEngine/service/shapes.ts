@@ -420,22 +420,31 @@ export const addDoable = (
     const value = x.op === "field" || x.op === "value" ? about?.cells?.[x.name] : undefined;
     return value === undefined || (node.ty.t === "money" && !(Number(value) > 0)) ? null : value;
   };
+  /** The link asked here whose record says what a field starts as. */
+  const toldBy = (node: Node | undefined) =>
+    node?.op === "via" && (node.x.op === "field" || node.x.op === "value")
+      ? fields.find((one) => one.name === node.link && one.ty.t === "link")?.name
+      : undefined;
   const asks = fields.map((field) => {
     const here = field === link;
+    const from = toldBy(begin(field));
     const begins = here
       ? field.ty.t === "links"
         ? [about!.id]
         : about!.id
       : (startsWith(begin(field), asking) ?? told(begin(field)));
-    const asked = formField(
-      asking,
-      kindName,
-      field.name,
-      // Left blank, it starts as the Space says once it is saved.
-      field.d.need === true && (field.start === undefined || begins !== null),
-      begins,
-      about?.currency ?? null,
-    );
+    const asked = {
+      ...formField(
+        asking,
+        kindName,
+        field.name,
+        // Left blank, it starts as the Space says once it is saved.
+        field.d.need === true && (field.start === undefined || begins !== null),
+        begins,
+        about?.currency ?? null,
+      ),
+      ...(from === undefined ? {} : { from }),
+    };
     // An amount in the company's own currency says the same again unless the record is in another.
     const isTwice =
       field.ty.t === "money" &&

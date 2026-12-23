@@ -131,6 +131,42 @@ const blank = (value: KinDraftValue | undefined) => {
   return typeof value === "string" ? value.trim() === "" : value.length === 0;
 };
 
+const pickedOn = (draft: KinEngineDraft, link: string) => {
+  const held = draft[link];
+  return typeof held === "object" ? (held[0]?.id ?? null) : null;
+};
+/** The records picked on a new one's form that others of its fields start from, by the link's name. */
+export const kinFormTells = (
+  doable: KinEngineDoable,
+  draft: KinEngineDraft,
+): ReadonlyMap<string, string | null> => {
+  const start = kinFormStart(doable);
+  return new Map(
+    doable.asks.flatMap(({ from }) => {
+      if (doable.id !== "add" || from === undefined) return [];
+      const id = pickedOn(draft, from);
+      return id === pickedOn(start, from) ? [] : [[from, id] as const];
+    }),
+  );
+};
+/** What those fields start as now. `forms` is this form as it opens on each record picked. */
+export const kinFormTold = (
+  doable: KinEngineDoable,
+  forms: ReadonlyMap<string, KinEngineDoable | undefined>,
+): KinEngineDraft =>
+  Object.fromEntries(
+    doable.asks.flatMap(({ name, from }) =>
+      from === undefined || !forms.has(from)
+        ? []
+        : [
+            [
+              name,
+              kinDraftValue(forms.get(from)?.asks.find((field) => field.name === name)?.start),
+            ],
+          ],
+    ),
+  );
+
 /** Needed fields still blank, in the form's order, so an app can go to the first. */
 export const kinFormMissing = (
   doable: KinEngineDoable,
