@@ -232,7 +232,9 @@ const bellOfAsker = Effect.fnUntraced(function* (lead: Lead, viewer: KinPulse.Vi
   if (asker === null) return [];
   if (viewer._tag === "people" && viewer.people.join() !== asker) return [];
   const { items } = yield* readBell(lead.orgId, KinPersonId.make(asker));
-  return items.slice(0, BELL_SHOWN).map((item) => ({
+  // A follow-up's words may come from outside; the agent holds what it follows up on itself.
+  const theirs = items.filter((item) => item.to?._tag !== "chat");
+  return theirs.slice(0, BELL_SHOWN).map((item) => ({
     at: item.at,
     told: `${item.title} · ${item.line}`,
     ...(item.to?._tag === "record" ? { record: item.to.key } : {}),

@@ -1267,7 +1267,6 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_number_values: "agent_id person_id",
   kin_picture_counts: "agent_id person_id",
   kin_picture_settings: "updated_by",
-  kin_ping_deliveries: "person",
   kin_ping_items: "person",
   kin_ping_ledger: "person",
   kin_pr_review_posts: "agent_id",

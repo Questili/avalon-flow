@@ -16,7 +16,6 @@ import { mSource, msg, type M } from "gt-i18n";
 import { KIN_ACCESS_LABELS, kinNamesakeHandle } from "./kinTeam.ts";
 import { KIN_RETIRED_LABEL } from "./kinAgentRetire.ts";
 import { kinAskRefAskedLine, kinAskRefStatus } from "./kinAskBlocks.ts";
-import { kinToolLapsedLine } from "./kinConnections.ts";
 import { kinAgentAvatar, type KinAvatarView } from "./kinScreenState.ts";
 import { kinFailureText } from "./kinAnswers.ts";
 
@@ -33,7 +32,7 @@ type GroupMember = KinChatMembersResult["members"][number];
 /** A system line as its reader reads it: Kin's "now manages this group" line in their language. */
 export function kinSystemLineText(
   row: {
-    readonly message: Pick<KinMessage, "groupManager" | "askRef" | "toolLapsed">;
+    readonly message: Pick<KinMessage, "groupManager" | "askRef">;
     readonly text: string;
   },
   resolve: M = mSource,
@@ -43,8 +42,6 @@ export function kinSystemLineText(
     const { name } = manager;
     return resolve(msg`${{ name }} now manages this group.`);
   }
-  if (row.message.toolLapsed !== undefined)
-    return kinToolLapsedLine(row.message.toolLapsed, resolve);
   const asked =
     row.message.askRef !== undefined && "asked" in row.message.askRef
       ? row.message.askRef.asked

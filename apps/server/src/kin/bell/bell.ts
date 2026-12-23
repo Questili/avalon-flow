@@ -104,6 +104,18 @@ export const tell = Effect.fn("KinBell.tell")(function* (input: {
   }
 });
 
+/** Takes what was told about one thing out of one person's bell, or everyone's: it is over. */
+export const untell = Effect.fn("KinBell.untell")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly about: string;
+  readonly personId?: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_bell SET replaced = 1 WHERE org_id = ${input.orgId}
+    AND about = ${input.about} AND replaced = 0
+    ${input.personId === undefined ? sql`` : sql`AND person_id = ${input.personId}`}`;
+});
+
 /** Tells the company's owner, or everyone at the owner level. */
 export const tellOwners = Effect.fn("KinBell.tellOwners")(function* (input: {
   readonly orgId: KinOrgId;
@@ -226,20 +238,20 @@ const PAGE = 50;
 const unreadRows = Effect.fn("KinBell.unreadRows")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
-  only: "all" | "unrung" | number,
+  only: "all" | number,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM kin_bell
     WHERE org_id = ${orgId} AND person_id = ${personId} AND replaced = 0 AND read_at IS NULL
-      ${only === "all" ? sql`` : only === "unrung" ? sql`AND ring IS NULL` : sql`AND ring = ${only}`}
+      ${only === "all" ? sql`` : sql`AND ring = ${only}`}
     ORDER BY seq DESC`;
 });
 
-/** Their unread rows that still stand, newest first: all, those no push told of, or one push's. */
+/** Their unread rows that still stand, newest first: all, or one push's. */
 export const unreadBell = Effect.fn("KinBell.unread")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
-  only: "all" | "unrung" | number = "all",
+  only: "all" | number = "all",
 ) {
   return yield* shown(orgId, personId, yield* unreadRows(orgId, personId, only));
 });

@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 
 /** What each prefix names: a line the app wrote to one person, which their bell holds now. */
 const MOVED = [
@@ -25,6 +26,7 @@ const MOVED = [
   "kin-watchdog:objective_at_risk:",
   "kin-private-destination:",
   "kin-reminder-changed:",
+  "kin-tool-lapsed:",
 ];
 
 /** The bell. The lines it takes over are dismissed where they stand in chats; nothing is deleted. */
@@ -68,11 +70,43 @@ export default Effect.gen(function* () {
   const moved = (column: string) =>
     sql.or(MOVED.map((prefix) => sql`substr(${sql(column)}, 1, ${prefix.length}) = ${prefix}`));
   // Screens and lists leave out a dismissed line only when it is one the app wrote as its own.
-  yield* sql`UPDATE kin_messages SET status = 'dismissed', kind = 'system'
-    WHERE author_kind = 'system' AND widget_id IS NULL AND status = 'posted'
-      AND COALESCE(form, '') <> 'brief'
-      AND (${moved("message_id")} OR message_id IN (
-        SELECT 'kin-held:' || hold_id FROM kin_held_posts WHERE ${moved("kind")}))`;
+  const dismiss = (which: Statement.Fragment) =>
+    sql<{ orgId: string; chatId: string }>`UPDATE kin_messages
+      SET status = 'dismissed', kind = 'system'
+      WHERE author_kind = 'system' AND widget_id IS NULL AND status = 'posted'
+        AND COALESCE(form, '') <> 'brief' AND ${which}
+      RETURNING org_id AS "orgId", chat_id AS "chatId"`;
+  const from = [
+    ...(yield* dismiss(moved("message_id"))),
+    ...(yield* dismiss(sql`message_id IN (
+      SELECT 'kin-held:' || hold_id FROM kin_held_posts WHERE ${moved("kind")})`)),
+  ];
   yield* sql`DELETE FROM kin_held_posts WHERE ${moved("kind")}`;
   yield* sql`DROP TABLE IF EXISTS kin_push_about`;
+
+  // A follow-up is told in the bell too. What someone writes in its chat after it was the only one
+  // they were told of still answers it.
+  const pings = yield* sql<{ name: string }>`PRAGMA table_info(kin_ping_items)`;
+  if (!pings.some(({ name }) => name === "alone_seq"))
+    yield* sql`ALTER TABLE kin_ping_items ADD COLUMN alone_seq INTEGER`;
+  const [told] = yield* sql`SELECT 1 FROM sqlite_master WHERE name = 'kin_ping_deliveries'`;
+  if (told !== undefined) {
+    from.push(...(yield* dismiss(sql`message_id IN (SELECT message_id FROM kin_ping_deliveries)`)));
+    yield* sql`UPDATE kin_ping_items SET alone_seq = (SELECT MIN(d.seq) FROM kin_ping_deliveries d
+      WHERE d.org_id = kin_ping_items.org_id AND d.person = kin_ping_items.person
+        AND d.item_id = kin_ping_items.item_id AND d.item_count = 1)`;
+    yield* sql`DROP TABLE kin_ping_deliveries`;
+  }
+  const messages = yield* sql<{ name: string }>`PRAGMA table_info(kin_messages)`;
+  if (messages.some(({ name }) => name === "tool_lapsed_json"))
+    yield* sql`ALTER TABLE kin_messages DROP COLUMN tool_lapsed_json`;
+
+  // A chat stands in lists where its last line still shown puts it.
+  for (const { orgId, chatId } of new Map(
+    from.map((one) => [`${one.orgId}\0${one.chatId}`, one]),
+  ).values())
+    yield* sql`UPDATE kin_chats SET last_message_at = (SELECT created_at FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND status = 'posted'
+        ORDER BY seq DESC LIMIT 1)
+      WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
 });

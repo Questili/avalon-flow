@@ -196,7 +196,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      kin_memory_reads kin_memory_shared_writes kin_memory_slot_versions kin_memory_slots
      kin_message_attachments kin_message_names kin_message_outside_media kin_offline_skips
      kin_operations kin_org_state kin_orgs kin_outside_reads kin_pending_actions kin_people
-     kin_people_invites kin_picture_counts kin_picture_settings kin_ping_deliveries
+     kin_people_invites kin_picture_counts kin_picture_settings
      kin_ping_escalations kin_ping_items kin_ping_ledger kin_pr_review_posts kin_private_events
      kin_private_turns kin_profile_changes kin_provider_plan_notices kin_pull_requests
      kin_push_devices kin_push_outcomes kin_push_rings kin_push_sent kin_quality_events

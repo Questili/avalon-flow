@@ -6,7 +6,6 @@ import {
   kinIsOwnerClientService,
   type KinOwnerClientService,
   type KinConnection,
-  type KinToolLapsed,
   type KinConnectionAcceptInput,
   type KinConnectionAddInput,
   type KinConnectionCall,
@@ -1128,43 +1127,6 @@ const KIN_MAIL_TOOL_COPY: Readonly<
 
 const kinMailToolGroup = (toolName: string): KinMailPermission | null =>
   MAIL_TOOL_GROUP[toolName] ?? null;
-
-/** The owner's notice that a tool choice was set back, in the reader's language. */
-export function kinToolLapsedLine(lapsed: KinToolLapsed, resolve: M = mSource): string {
-  const { tool, connection } = lapsed;
-  const setting = resolve(
-    lapsed.mail ? KIN_CONNECTIONS_COPY.modeAskFirst : KIN_CONNECTIONS_COPY.modeWaitsForTap,
-  );
-  const audience = resolve(KIN_CONNECTIONS_COPY.audienceOwnerOnly);
-  const what =
-    lapsed.mode && lapsed.ownerOnly
-      ? resolve(
-          msg`${{ tool }} on ${{ connection }} was set back to ${{ setting }} and ${{ audience }}.`,
-        )
-      : resolve(
-          msg`${{ tool }} on ${{ connection }} was set back to ${{ setting: lapsed.mode ? setting : audience }}.`,
-        );
-  const why =
-    lapsed.why === "replaced"
-      ? msg("The service replaced it with a different tool under the same name.")
-      : lapsed.why === "sendsMoney"
-        ? msg("Its updated description now says it sends money.")
-        : lapsed.why === "sendsMail"
-          ? msg("Its updated description now says it sends mail.")
-          : lapsed.why === "irreversibleDelete"
-            ? msg("Its updated description now says it deletes data permanently.")
-            : lapsed.why === "changesAccess"
-              ? msg("Its updated description now says it changes access.")
-              : lapsed.why === "sendsOut"
-                ? msg("It sends out of the company.")
-                : msg("Its description changed in a riskier way.");
-  // Non-breaking spaces keep the settings path on one line in every language.
-  const where = resolve(msg("You can review it in Settings › Connections.")).replaceAll(
-    " › ",
-    "\u00a0›\u00a0",
-  );
-  return `${what} ${resolve(why)} ${where}`;
-}
 
 /** A mail account: Google or Microsoft, signed in through Kin. */
 export const kinIsMailConnection = (connection: Pick<KinConnection, "kind" | "preset">) =>

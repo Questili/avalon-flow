@@ -689,7 +689,6 @@ describe("Kin migrations", () => {
       yield* sql`DROP INDEX kin_message_wakeup_cards`;
       yield* sql`DROP INDEX idx_kin_record_changes_wakeup`;
       yield* sql`DROP INDEX idx_kin_messages_posting_wakeup`;
-      yield* sql`ALTER TABLE kin_messages DROP COLUMN tool_lapsed_json`;
       yield* sql`ALTER TABLE kin_messages DROP COLUMN posting_wakeup_id`;
       yield* undoWhy;
       yield* sql`ALTER TABLE kin_messages DROP COLUMN group_manager_json`;
@@ -747,7 +746,6 @@ describe("Kin migrations", () => {
       yield* sql`DROP TABLE kin_floor_notices`;
       yield* sql`DROP TABLE kin_floor_grants`;
       yield* sql`DROP TABLE kin_floor_runs`;
-      yield* sql`DROP TABLE kin_ping_deliveries`;
       yield* sql`DROP TABLE kin_ping_escalations`;
       yield* sql`DROP TABLE kin_ping_items`;
       yield* sql`DROP INDEX kin_chat_members_one_owner`;
@@ -6156,7 +6154,6 @@ it.effect(
       yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN teammate_held`;
       yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN asked_by`;
       yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN shared_held`;
-      yield* sql`ALTER TABLE kin_messages DROP COLUMN tool_lapsed_json`;
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 282`;
       yield* sql`PRAGMA foreign_keys = OFF`;
       yield* sql`INSERT INTO kin_connections (org_id, connection_id, label, kind, url_host, auth,
@@ -6186,10 +6183,6 @@ it.effect(
       assert.include(
         (yield* columns("kin_connection_asks")).map(({ name }) => name),
         "asked_by",
-      );
-      assert.include(
-        (yield* columns("kin_messages")).map(({ name }) => name),
-        "tool_lapsed_json",
       );
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 282`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(282));
