@@ -58,7 +58,7 @@ import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
-import { needNotes, roleNotes } from "./checker/roleNotes.ts";
+import { addedNotes, needNotes, roleNotes } from "./checker/roleNotes.ts";
 import { takesNotes } from "./takes.ts";
 import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
@@ -1115,7 +1115,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   // 3. Parts nobody can use.
   out.exercised.dead += used.size;
   for (const { at, why } of unseen()) report("dead", at, why, () => []);
-  const notesOf = (one: C) => [...needNotes(one), ...takesNotes(one)];
+  const notesOf = (one: C) => [...needNotes(one), ...addedNotes(one), ...takesNotes(one)];
   const known = new Set(old ? notesOf(old) : []);
   out.notices = [...new Set([...out.notices, ...notesOf(c).filter((one) => !known.has(one))])];
   const roleWorlds = Object.values(c.roles).reduce(

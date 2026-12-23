@@ -399,6 +399,57 @@ examples:
       "hand will see rooms and not what each is called, so every one reads the same. Unless that is meant, add name to roles.hand.rooms.show",
     ]);
   });
+  it("says a field another Space adds is shown to nobody, and where its example belongs", () => {
+    const shop = (show: ReadonlyArray<string>) =>
+      ({
+        space: "shop",
+        name: "Shop",
+        kinds: {
+          visits: {
+            title: "why",
+            fields: { why: { type: "text", need: true } },
+            stages: { booked: {}, done: {} },
+            moves: { finish: { from: ["booked"], to: "done" } },
+          },
+        },
+        roles: { desk: { visits: { see: "all", show, do: ["add"] } } },
+        examples: [
+          { say: "One.", today: "2026-12-22", steps: [{ add: "visits", with: { why: "Cut" } }] },
+        ],
+      }) as unknown as Def;
+    const passes = {
+      space: "passes",
+      name: "Passes",
+      uses: { visits: { fields: { pass: { type: "link", to: "passes" } } } },
+      kinds: {
+        passes: {
+          title: "name",
+          fields: { name: { type: "text", need: true } },
+          values: { used: "count(visits where stage = 'done')" },
+          rules: { few: { say: "Used up.", is: "used <= 1" } },
+        },
+      },
+    } as unknown as Def;
+    const said = (show: ReadonlyArray<string>) =>
+      check([shop(show), passes], { limits: SMALL }).notices.filter((one) =>
+        one.startsWith("Only owners"),
+      );
+    expect(said(["why", "stage"])).toEqual([
+      "Only owners will see or fill in visits.pass, which passes adds: no role in shop shows it. Unless that is meant, draft shop again with pass in roles.desk.visits.show",
+    ]);
+    expect(said(["why", "stage", "pass"])).toEqual([]);
+    const report = fullCheck({
+      sources: [shop(["why", "stage", "pass"]), passes].map((def) => ({
+        space: def.space!,
+        version: 1,
+        body: JSON.stringify(def),
+      })),
+      before: [],
+      depth: "full",
+    });
+    const used = report.problems.find((one) => one.place === "passes: kinds.passes.values.used");
+    expect(used?.say).toContain("Paste under examples of passes (");
+  });
   it("says a role shows nothing by itself, with a fix that works as pasted", () => {
     const flats = {
       space: "flats",

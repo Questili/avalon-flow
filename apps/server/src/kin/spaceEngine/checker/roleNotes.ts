@@ -14,6 +14,7 @@ import {
   grantsBy,
   listOpen,
   maySet,
+  shows,
   standsOnFull,
   topKind,
 } from "../sight.ts";
@@ -156,6 +157,21 @@ export function needNotes(bare: C): string[] {
     });
   });
 }
+/** Fields a Space adds to another's kind that every role there leaves out, so only owners could use them. */
+export const addedNotes = (c: C): string[] =>
+  Object.values(c.kinds).flatMap((kind) => {
+    const roles = Object.keys(c.roles).filter((role) => grantsBy(c, role, kind.name).length > 0);
+    return Object.values(kind.fields).flatMap(({ name, from, d }) =>
+      from === undefined ||
+      d.auto ||
+      roles.length === 0 ||
+      roles.some((role) => grantsBy(c, role, kind.name).some((g) => shows(c, g, kind.name, name)))
+        ? []
+        : [
+            `Only owners will see or fill in ${kind.name}.${name}, which ${from} adds: no role in ${kind.space} shows it. Unless that is meant, draft ${kind.space} again with ${name} in ${roles.map((role) => `roles.${role.split("/").at(-1)}.${kind.name}.show`).join(" or ")}`,
+          ],
+    );
+  });
 /** The links a kind can still follow for these roles. */
 const stays = (c: C, held: ReadonlyArray<string>, kind: string) => {
   const { follows, fields } = c.kinds[kind]!;

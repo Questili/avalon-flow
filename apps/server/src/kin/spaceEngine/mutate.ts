@@ -284,6 +284,18 @@ export const formatExampleYaml = (ex: Example): string =>
     ...ex.steps.map((step) => `    - ${yamlFlow(step)}`),
   ].join("\n");
 
+/** A Space can't play a story that fills in a field another one adds to its kinds, so that one keeps it. */
+const examplesOf = (c: C, examples: ReadonlyArray<Example>) => {
+  const [adder] = examples.flatMap(({ steps }) =>
+    steps.flatMap((step) =>
+      Object.keys((step.add && step.with) || {}).flatMap(
+        (field) => c.kinds[step.add!]?.fields[field]?.from ?? [],
+      ),
+    ),
+  );
+  return adder === undefined ? "examples" : `examples of ${adder}`;
+};
+
 const asId = (id: string) => id.replace(":", "_");
 const pathSteps = (c: C, seen: Seen): Array<Record<string, unknown>> | undefined => {
   const path = seen.path();
@@ -390,7 +402,7 @@ function unshownStages(c: C, reached: ReadonlyArray<Seen>): Unnoticed[] {
               }
             }
             const snippet = ready
-              ? `\nPaste under examples (check the expected answer):\n${formatExampleYaml(ready)}`
+              ? `\nPaste under ${examplesOf(c, [ready])} (check the expected answer):\n${formatExampleYaml(ready)}`
               : `\nAdd an expect step once a record reaches "${stage}"${done === undefined ? ", saying whether its `done` is true or false." : `, such as this (check the answer):\n  - {expect: {${k.name}_1.done: ${done}}}`}`;
             return {
               at: `kinds.${k.name}.stages.${stage}`,
@@ -550,7 +562,7 @@ export function unnoticed(
             ? `No example would notice if ${says.join("; or if ")}.`
             : `No example would notice any of these ${says.length} slips:\n${says.map((one) => `  - if ${one}`).join("\n")}`;
       const tail = examples.length
-        ? `\nPaste under examples (check the expected answers):\n${examples.map(formatExampleYaml).join("\n")}`
+        ? `\nPaste under ${examplesOf(c, examples)} (check the expected answers):\n${examples.map(formatExampleYaml).join("\n")}`
         : ` ${fallback}`;
       return { at: place, say: `${lead}${tail}`, steps };
     }),
