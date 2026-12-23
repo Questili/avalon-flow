@@ -33,7 +33,9 @@ export function print(n: Node): string {
     case "in":
       return `${print(n.a)} ${n.not ? "not in" : "in"} (${quoted(n.of)})`;
     case "days":
-      return `days(${print(n.a)}, ${print(n.b)})`;
+    case "workdays":
+    case "add_workdays":
+      return `${n.op}(${print(n.a)}, ${print(n.b)})`;
     case "has":
       return `${print(n.a)} has ${print(n.b)}`;
     case "and":

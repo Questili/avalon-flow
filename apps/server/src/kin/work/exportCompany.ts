@@ -25,6 +25,8 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     financialYearStartMonth,
     tax,
     taxRegistered,
+    daysOff,
+    holidays = [],
     brand,
     rates,
     autoRates,
@@ -45,6 +47,8 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     financialYearStartMonth,
     tax,
     taxRegistered,
+    daysOff,
+    holidays,
     brand,
     rates,
     autoRates,
@@ -64,6 +68,7 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     lutNumber && `LUT: ${lutNumber} ${lutDate ?? ""}`,
     tax && `${tax.name}: ${tax.rate === null ? "not set" : tax.rate + "%"}`,
     taxRegistered === false && "Not registered for tax",
+    ...holidays.map(({ day, name: called }) => `Holiday: ${day} ${called}`),
     ...rates.map((rate) => `1 ${rate.currency} = ${rate.rate} ${homeCurrency}`),
   ]
     .filter(Boolean)

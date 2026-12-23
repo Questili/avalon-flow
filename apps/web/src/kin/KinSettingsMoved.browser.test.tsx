@@ -40,6 +40,7 @@ const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
   "kin-deals": "deals",
   "kin-sections": "sections",
   "company-details": "company",
+  "kin-working-days": "company",
   "kin-bank-senders": "connections",
   "kin-bill-senders": "connections",
   "kin-time-zone": "company",

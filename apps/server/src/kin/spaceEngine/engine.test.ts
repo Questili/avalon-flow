@@ -9,9 +9,11 @@ import { check, QUICK } from "./check.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
 import {
+  addDate,
   checksOf,
   decide,
   empty,
+  put,
   run,
   cx,
   view,
@@ -25,7 +27,7 @@ import { rightsOf } from "./service/rights.ts";
 import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
-import { parity } from "./parity.ts";
+import { parity, randomly } from "./parity.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
 import { holding, recIn, withRec } from "./recList.ts";
 import type { Cmd, Raw } from "./types.ts";
@@ -1473,5 +1475,153 @@ kinds:
     values: { s: "state_of(n)" }
 `),
     ).toMatch(/state_of|as "plaice"/);
+  });
+});
+
+describe("working days", () => {
+  const LEAVE = `space: leave
+name: Leave
+kinds:
+  requests:
+    title: why
+    fields:
+      why: { type: text }
+      first_day: { type: date, need: true }
+      last_day: { type: date, need: true }
+      days_off: { type: number, places: 1, unit: days, need: true, start: "workdays(first_day, last_day)" }
+      asked_at: { type: date, time: true }
+      within: { type: number, places: 0, signed: true }
+    stages: { asked: {}, approved: {}, cancelled: {} }
+    moves:
+      approve: { from: [asked], to: approved, only_if: { say: Too soon., is: "first_day > add_workdays(today, 1)" } }
+      cancel: { from: [asked, approved], to: cancelled }
+    values:
+      worked: "workdays(first_day, last_day)"
+      reply_by: "add_workdays(asked_at, within)"
+      due: "add_workdays(first_day, within)"
+    rules:
+      some_days: { say: Those are all days off already., is: "days_off > 0" }
+      fits: { say: That is more working days than there are., is: "days_off <= workdays(first_day, last_day)" }
+figures: { away: "sum(requests.days_off on first_day where workdays(first_day, last_day) > 1)" }
+`;
+  const c = company(LEAVE);
+  const at = (company: State["company"], today = "2026-12-10"): State => ({
+    ...empty(c, today),
+    ...(company ? { company } : {}),
+  });
+  const ask = (s: State, given: Record<string, unknown>) =>
+    decide(c, s, owner, [add("requests", given)]);
+  const read = (s: State, name: string) =>
+    run(cx(c, s, "rhea"), c.kinds.requests!.values[name]!.node, s.by.requests![0]!);
+
+  it("leaves out days off and holidays, both ends counted", () => {
+    const span = { first_day: "2026-12-18", last_day: "2026-12-21" };
+    expect(read(saved(ask(at(undefined), span)), "worked")).toBe(2);
+    const holiday = at({ holidays: ["2026-12-21"] });
+    expect(read(saved(ask(holiday, span)), "worked")).toBe(1);
+    expect(read(saved(ask(at({ days_off: ["fri", "sat"] }), span)), "worked")).toBe(2);
+    expect(read(saved(ask(at({ days_off: [] }), span)), "worked")).toBe(4);
+    // Half days still go in by hand, and a weekend alone is refused in the Space's own words.
+    expect("ok" in ask(at(undefined), { ...span, days_off: 1.5 })).toBe(true);
+    expect(ask(at(undefined), { ...span, days_off: 3 })).toMatchObject({ rule: "fits" });
+    expect(ask(at(undefined), { first_day: "2026-12-19", last_day: "2026-12-20" })).toMatchObject({
+      no: "Those are all days off already.",
+    });
+  });
+
+  it("finds the day some working days on, and back, and keeps the hour", () => {
+    const due = (first_day: string, within: number | null, company?: State["company"]) =>
+      read(
+        saved(ask(at(company), { first_day, last_day: "2027-01-20", days_off: 1, within })),
+        "due",
+      );
+    expect(due("2026-12-18", 1)).toBe("2026-12-21");
+    expect(due("2026-12-18", 2, { holidays: ["2026-12-21"] })).toBe("2026-12-23");
+    expect(due("2026-12-19", 1)).toBe("2026-12-21");
+    expect(due("2026-12-21", -1)).toBe("2026-12-18");
+    expect(due("2026-12-20", -1)).toBe("2026-12-18");
+    expect(due("2026-12-19", 0)).toBe("2026-12-19");
+    expect(due("2026-12-18", null)).toBe(null);
+    const s = saved(
+      ask(at(undefined), {
+        first_day: "2026-12-18",
+        last_day: "2026-12-18",
+        asked_at: "2026-12-18T16:30",
+        within: 2,
+      }),
+    );
+    expect(read(s, "reply_by")).toBe("2026-12-22T16:30");
+  });
+
+  it("keeps what is stored when a holiday is added later, and never holds it against the record", () => {
+    const before = saved(ask(at(undefined), { first_day: "2026-12-18", last_day: "2026-12-21" }));
+    const after = { ...before, company: { holidays: ["2026-12-21"] } };
+    expect(after.by.requests![0]!.f.days_off).toBe(2);
+    expect(read(after, "worked")).toBe(1);
+    const move = (by: string): Cmd => ({ do: "move", id: "requests:1", by });
+    const approved = saved(decide(c, after, owner, [move("approve")]));
+    expect("ok" in decide(c, approved, owner, [move("cancel")])).toBe(true);
+  });
+
+  it("agrees with counting day by day, in both readers, on spans made up at random", () => {
+    const week = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+    const { below, chance } = randomly(7);
+    const day = (n: number) => addDate("2025-06-01", n, "days")!;
+    for (let round = 0; round < 12; round++) {
+      const days_off = week.filter(() => chance(0.3)).slice(0, 6);
+      const holidays = Array.from({ length: round * 4 }, () => day(below(900)));
+      const isOff = (d: string) =>
+        holidays.includes(d) ||
+        (days_off as ReadonlyArray<string>).includes(week[(Date.parse(d) / 864e5 + 4) % 7]!);
+      let s = at({ days_off, holidays }, "2026-08-01");
+      for (let i = 0; i < 40; i++) {
+        const from = below(800);
+        const [first_day, last_day] = [day(from), day(from + below(60) - 5)];
+        const within = below(41) - 20;
+        const given = { first_day, last_day, days_off: 1, within, asked_at: `${last_day}T09:15` };
+        const r = {
+          ...saved(ask(at({ days_off: [] }), { first_day, last_day: first_day })).by.requests![0]!,
+        };
+        s = put(s, { ...r, id: `requests:${i + 1}`, f: { ...r.f, ...given } }, true);
+        const x = cx(c, s, "rhea");
+        const said = (name: string) =>
+          run(x, c.kinds.requests!.values[name]!.node, s.by.requests![i]!);
+        let worked = 0;
+        for (let d = first_day; d <= last_day; d = addDate(d, 1, "days")!) if (!isOff(d)) worked++;
+        const onward = (start: string) => {
+          let d = start;
+          for (let left = Math.abs(within); left > 0; left -= isOff(d) ? 0 : 1)
+            d = addDate(d, Math.sign(within), "days")!;
+          return d;
+        };
+        const told = `${first_day} ${last_day} ${within} ${days_off.join()} ${holidays.join()}`;
+        expect(said("worked"), told).toBe(worked);
+        expect(said("due"), told).toBe(onward(first_day));
+        expect(said("reply_by"), told).toBe(`${onward(last_day)}T09:15`);
+      }
+      expect(parity(c, [s]).differ).toBeUndefined();
+    }
+  });
+
+  it("refuses what it can't count, in words that say what to write", () => {
+    const value = (is: string) =>
+      said(LEAVE.replace('worked: "workdays(first_day, last_day)"', `worked: "${is}"`));
+    expect(value("add_workdays(first_day, days_off)")).toMatch(/whole days.*places: 0/);
+    expect(value("workdays(first_day)")).toContain("workdays takes 2 parts, not 1.");
+    expect(value("workdays(first_day, 3)")).toContain("The second part of workdays");
+    const story = (details: string) =>
+      playExamples(
+        company(`${LEAVE}examples:
+  - say: One
+    today: 2026-12-10
+    company: ${details}
+    steps:
+      - { add: requests, as: a, with: { first_day: 2026-12-18, last_day: 2026-12-21 } }
+      - { expect: { a.days_off: 1 } }
+`),
+      ).join("\n");
+    expect(story("{ holidays: [2026-12-21] }")).toBe("");
+    expect(story("{ days_off: [sunday], holidays: [2026-12-21] }")).toContain('"sunday"');
+    expect(story("{ holidays: [Christmas] }")).toContain('"Christmas"');
   });
 });

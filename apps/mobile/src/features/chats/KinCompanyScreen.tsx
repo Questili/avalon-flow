@@ -42,6 +42,7 @@ import { KinBankSendersSection } from "./KinBankSenders";
 import { KinBillSendersSection } from "./KinBillSenders";
 import { KinCompanyExportSection } from "./KinCompanyExport";
 import { KinRulesSettingsRow } from "./KinRulesScreen";
+import { KinWorkdaysSection } from "./KinWorkdays";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import { useKinCompanyProfile, useKinCountryNeeded } from "./state/useKinMoney";
@@ -240,6 +241,12 @@ function Profile(
           );
         })
       )}
+      <KinWorkdaysSection
+        environmentId={environmentId}
+        orgId={orgId}
+        profile={profile}
+        canEdit={canEdit}
+      />
       {canSetShell ? <KinSetUpRow environmentId={environmentId} orgId={orgId} /> : null}
       {canSetRules ? (
         <ListSection>

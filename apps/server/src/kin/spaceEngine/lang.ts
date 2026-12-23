@@ -55,7 +55,7 @@ export type Node = { ty: T } & (
   | { op: "round"; a: Node }
   | { op: "blank"; a: Node }
   | { op: "state_of"; a: Node }
-  | { op: "days"; a: Node; b: Node }
+  | { op: "days" | "workdays" | "add_workdays"; a: Node; b: Node }
   | {
       op: "agg";
       fn: "sum" | "count" | "earliest" | "latest" | "first" | "last";
@@ -427,6 +427,16 @@ const MOST_STEPS = 20_000;
 const MOST_DEEP = 200;
 /** What `to` says when a link may point at anything. */
 export const ANY = "any record";
+/** How many parts each function takes. */
+const CALLS = {
+  if: 3,
+  round: 1,
+  blank: 1,
+  days: 2,
+  workdays: 2,
+  add_workdays: 2,
+  state_of: 1,
+} as const;
 export const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
 /** The largest whole number kept at a count of places: past it two decimals can share one double. */
 export const largest = (places: number) => (places ? 2 ** 52 : Number.MAX_SAFE_INTEGER);
@@ -1060,13 +1070,15 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         };
       }
       case "call": {
-        const n = { if: 3, round: 1, blank: 1, days: 2, state_of: 1 }[r.fn as "if"];
+        const n = Object.hasOwn(CALLS, r.fn) ? CALLS[r.fn as keyof typeof CALLS] : undefined;
         if (!n)
           throw new Problem(s.place, `There is no function "${r.fn}".${blankHint(r.fn)}`, [
             "if",
             "round",
             "blank",
             "days",
+            "workdays",
+            "add_workdays",
             "state_of",
             "sum",
             "count",
@@ -1095,13 +1107,26 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           };
         }
         const a = r.args.map((x) => type(x, s)) as [Node, Node, Node];
-        if (r.fn === "days")
+        if (r.fn === "days" || r.fn === "workdays")
           return {
-            op: "days",
-            a: want(a[0], "date", s, "The first part of days"),
-            b: want(a[1], "date", s, "The second part of days"),
+            op: r.fn,
+            a: want(a[0], "date", s, `The first part of ${r.fn}`),
+            b: want(a[1], "date", s, `The second part of ${r.fn}`),
             ty: { t: "num", unit: "days" },
           };
+        if (r.fn === "add_workdays") {
+          const from = want(a[0], "date", s, "The first part of add_workdays");
+          const steps = want(a[1], "num", s, "The second part of add_workdays");
+          if (steps.ty.t === "num" && !["days", undefined].includes(steps.ty.unit))
+            throw new Problem(s.place, `Can't add ${show(steps.ty)} as working days.`, ["days"]);
+          if (placesOf(steps.ty) > 0)
+            throw new Problem(
+              s.place,
+              "add_workdays counts whole days. Give its number field `places: 0`, or round it.",
+              ["places: 0", "add_workdays(asked_on, round(wait))"],
+            );
+          return { op: "add_workdays", a: from, b: steps, ty: from.ty };
+        }
         if (r.fn === "blank") return { op: "blank", a: a[0], ty: { t: "bool" } };
         if (r.fn === "state_of")
           return {
@@ -2171,6 +2196,8 @@ export const inside = (n: Node): Node[] => {
     case "and":
     case "or":
     case "days":
+    case "workdays":
+    case "add_workdays":
       return [n.a, n.b];
     case "in":
     case "not":

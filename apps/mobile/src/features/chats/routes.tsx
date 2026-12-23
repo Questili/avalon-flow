@@ -24,6 +24,7 @@ import { KinClientScreen } from "./KinClientScreen";
 import { KinBankSenderAddScreen } from "./KinBankSenders";
 import { KinBillSenderAddScreen } from "./KinBillSenders";
 import { KinCompanyScreen } from "./KinCompanyScreen";
+import { KinWorkdaysFormScreen } from "./KinWorkdays";
 import { KinHostScreen } from "./KinHostScreen";
 import { KinDealEditScreen } from "./KinDealEditScreen";
 import { KinDealNewScreen } from "./KinDealNewScreen";
@@ -345,6 +346,10 @@ export const KIN_SCREENS = {
     screen: KinCompanyScreen,
     linking: "kin/:environmentId/:orgId/company",
     options: pageRoute({ title: "Company details" }),
+  }),
+  KinWorkdaysForm: createNativeStackScreen({
+    screen: KinWorkdaysFormScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinBankSenderAdd: createNativeStackScreen({
     screen: KinBankSenderAddScreen,
