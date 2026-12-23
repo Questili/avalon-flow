@@ -113,7 +113,10 @@ export function EngineColumn(props: {
         ? host.currency
         : undefined;
   return (
-    <section className="flex min-w-0 flex-col gap-3" data-engine-column={column.name}>
+    <section
+      className="flex w-full max-w-2xl min-w-0 flex-col gap-3"
+      data-engine-column={column.name}
+    >
       {/* The way to save stays in reach however far down the list the typing is. */}
       <div className="sticky top-0 z-10 -my-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 bg-background py-2">
         <SpaceHeading title={unit === undefined ? column.label : `${column.label} (${unit})`} />

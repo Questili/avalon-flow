@@ -174,7 +174,8 @@ function stageLead(
 
 const doablesOf = (row: KinEngineRow, can: ReadonlyArray<KinEngineDoable>) =>
   can.filter((one) => one.kind === row.kind && one.id !== "add" && row.can.includes(one.id));
-const oneTap = (doable: KinEngineDoable) => !doable.confirm && doable.asks.length === 0;
+const oneTap = (doable: KinEngineDoable) =>
+  !doable.confirm && doable.asks.length === 0 && doable.adds === undefined;
 
 function tickLead(
   row: KinEngineRow,

@@ -3,6 +3,7 @@ import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
 import { kinPickedPart, kinUploadPart } from "@t3tools/client-runtime/kin/engine/files";
 import { makeKinEngineViewsHooks } from "@t3tools/client-runtime/kin/engine/views";
 import { kinMadeBy } from "@t3tools/client-runtime/kin/engine/forms";
+import { makeKinEngineMany, makeKinStepSend } from "@t3tools/client-runtime/kin/engine/many";
 import { kinPicked, kinPickRead } from "@t3tools/client-runtime/kin/engine/picks";
 import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
@@ -10,7 +11,7 @@ import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import type { KinAttachment, KinEngineCommand, KinFileItem } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { kinHookApp } from "../state/kinHookApp";
 import {
@@ -38,6 +39,7 @@ export const {
   useKinEngineSpaces,
   useKinEngineUnseen,
 } = hooks;
+const { manyCalls } = makeKinEngineMany(kinHookApp);
 export const { useKinEngineViews } = makeKinEngineViewsHooks(kinHookApp);
 export const kinBarOrderAtom = makeKinBarOrder(kinClient, kinEngineShownAtom);
 
@@ -234,5 +236,27 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
         goesBack ? () => void undo([{ do: "reverse", id: made.id }]) : null,
       );
   };
-  return { send, sayAdded };
+  const [takeStep] = useState(() =>
+    makeKinStepSend({
+      calls: manyCalls(environmentId),
+      orgId,
+      newId: kinHookApp.newId,
+    }),
+  );
+  /** Takes a step that adds one for each of a list, with one way back for all it added. */
+  const sendStep = async (command: Parameters<typeof takeStep>[0]) => {
+    const { answer, undo } = await takeStep(command);
+    if (answer._tag === "done")
+      sayKinEngineDone(
+        target,
+        gt`Added`,
+        undo &&
+          (() =>
+            void undo().then((why) =>
+              why === null ? dismissKinEngineDone() : sayKinEngineDone(target, why, null),
+            )),
+      );
+    return answer;
+  };
+  return { send, sendStep, sayAdded };
 }

@@ -292,8 +292,9 @@ export function makeKinEngineColumnHooks<R, ER>(app: KinHookApp<R, ER>) {
       setSpilled(lost);
       return rows[Math.min(start + lines.length, rows.length) - 1] ?? from;
     };
-    const save = async () => {
-      if (sending.current || !input.online || typed.size === 0) return;
+    /** Answers the records whose value stays in its box, with why. */
+    const save = async (): Promise<ReadonlyMap<string, string>> => {
+      if (sending.current || !input.online || typed.size === 0) return NOTHING;
       const wrong = new Map<string, string>();
       const same: Array<string> = [];
       const values: Array<{ readonly id: string; readonly value: typeof KinEngineSentField.Type }> =
@@ -315,7 +316,7 @@ export function makeKinEngineColumnHooks<R, ER>(app: KinHookApp<R, ER>) {
       if (same.length > 0) type(without(latest.current, same));
       if (values.length === 0) {
         if (latest.current.size === 0) input.onDone();
-        return;
+        return wrong;
       }
       sending.current = true;
       setSaving(true);
@@ -325,11 +326,15 @@ export function makeKinEngineColumnHooks<R, ER>(app: KinHookApp<R, ER>) {
       );
       sending.current = false;
       setSaving(false);
-      if (!answer.ok) return setProblem(answer.problem);
+      if (!answer.ok) {
+        setProblem(answer.problem);
+        return wrong;
+      }
       const stays = new Map(
         answer.check.stays.flatMap((stay) => stay.records.map((one) => [one.id, stay.say])),
       );
-      setRefused(new Map([...wrong, ...stays]));
+      const left = new Map([...wrong, ...stays]);
+      setRefused(left);
       // What was typed again while it was being saved is still to save.
       const done = values.filter(
         (one) => !stays.has(one.id) && latest.current.get(one.id) === typed.get(one.id),
@@ -351,6 +356,7 @@ export function makeKinEngineColumnHooks<R, ER>(app: KinHookApp<R, ER>) {
       );
       if (answer.saved !== null) input.onSaved(answer.saved);
       if (latest.current.size === 0) input.onDone();
+      return left;
     };
     return {
       rows: read.rows,
