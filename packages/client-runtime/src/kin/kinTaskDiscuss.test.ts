@@ -66,6 +66,14 @@ describe("kinTaskPinView and kinTaskChatReadOnly", () => {
     ).toMatchObject({ state: "Done", holder: "Priya", next: null });
   });
 
+  it("says the step in its Space's words, and nothing for a record that has no steps", () => {
+    const step = (over: Partial<KinChatTaskRef>) =>
+      kinTaskPinWords(kinTaskPinView(ref(over), zones, now)).state;
+    expect(step({ state: "open", stage: "Part paid" })).toBe("Part paid");
+    expect(step({ state: "open", stage: null })).toBeNull();
+    expect(step({ state: "done", stage: null })).toBe("Done");
+  });
+
   it("reads only a dropped task's chat", () => {
     expect(kinTaskChatReadOnly(ref({ state: "dropped" }))).toBe(true);
     expect(kinTaskChatReadOnly(ref({ state: "done" }))).toBe(false);

@@ -4,7 +4,7 @@ import { formatKinMoney, type KinEngineTriggerPeriod } from "@t3tools/contracts"
 import { cutLine, oneLine } from "../../text.ts";
 import { addDate, nextMonth } from "../engine.ts";
 import type { C } from "../lang.ts";
-import { kindWords, labelOf, readable } from "../service/words.ts";
+import { kindWords, readable, stageLabel } from "../service/words.ts";
 import type { Raw } from "../types.ts";
 
 /** Date bounds matching SpaceEngine's page periods (`from` inclusive, `before` exclusive). */
@@ -67,11 +67,8 @@ export const formatFigureValue = (
   return String(value);
 };
 
-export const stageWord = (c: C, kindName: string, stage: string) => {
-  const held = c.kinds[kindName];
-  const def = held?.d.stages?.[stage] as { words?: unknown } | undefined;
-  return labelOf(stage, def);
-};
+export const stageWord = (c: C, kindName: string, stage: string) =>
+  stageLabel(c.kinds[kindName], stage);
 
 export const kindOneWord = (c: C, kindName: string) => {
   const held = c.kinds[kindName];

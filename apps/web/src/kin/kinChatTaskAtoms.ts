@@ -44,6 +44,7 @@ const sameTask = (a: KinChatTaskRef | undefined, b: KinChatTaskRef | undefined) 
     a.key === b.key &&
     a.title === b.title &&
     a.state === b.state &&
+    a.stage === b.stage &&
     a.dueAt === b.dueAt &&
     a.dueAllDay === b.dueAllDay &&
     a.late === b.late &&

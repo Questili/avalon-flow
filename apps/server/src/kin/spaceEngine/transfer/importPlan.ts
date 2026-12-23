@@ -819,17 +819,14 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     const value = (isOwn(field.name) ? headFor(at) : at).values[field.name];
     const one = (part: unknown) => {
       const id = String(part);
-      return field.kind === "date"
+      return field.kind === "date" || field.kind === "datetime"
         ? kinDayName(id)
         : (peopleNames.get(id) ??
             linked.get(id) ??
             field.choices?.find((choice) => choice.id === id)?.label ??
             id);
     };
-    return value === undefined ||
-      field.kind === "money" ||
-      field.kind === "datetime" ||
-      field.kind === "yesno"
+    return value === undefined || field.kind === "money" || field.kind === "yesno"
       ? textOf(at, field.name)
       : Array.isArray(value)
         ? value.map(one).join(", ")

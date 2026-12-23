@@ -102,10 +102,10 @@ function KinChatTaskLine(
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-xs text-muted-foreground tabular-nums">
             <span className="font-medium text-foreground">{state}</span>
-            {holder === null ? null : ` · ${holder}`}
+            {holder === null ? null : `${state === null ? "" : " · "}${holder}`}
             {due === null ? null : (
               <>
-                {" · "}
+                {state === null && holder === null ? null : " · "}
                 <span className={view.late ? "text-destructive-foreground" : undefined}>{due}</span>
               </>
             )}

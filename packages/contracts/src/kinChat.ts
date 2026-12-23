@@ -204,6 +204,8 @@ export const KinChatTaskRef = Schema.Struct({
   space: KinSpaceRefId,
   title: Schema.String,
   state: KinChatTaskState,
+  /** What its Space calls the step it is on; null where it has none. Absent from older hosts. */
+  stage: Schema.optionalKey(Schema.NullOr(Schema.String)),
   dueAt: Schema.NullOr(IsoDateTime),
   dueAllDay: Schema.Boolean,
   late: Schema.Boolean,
@@ -1718,6 +1720,7 @@ export const KinChatPin = Schema.Union([
     space: KinSpaceRefId,
     title: Schema.String,
     state: KinChatTaskState,
+    stage: Schema.optionalKey(Schema.NullOr(Schema.String)),
     dueAt: Schema.NullOr(IsoDateTime),
     dueAllDay: Schema.Boolean,
     late: Schema.Boolean,
