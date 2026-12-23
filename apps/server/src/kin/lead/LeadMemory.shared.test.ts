@@ -1,6 +1,7 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
+import { allTold } from "../bell/bell.testkit.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
@@ -880,8 +881,6 @@ it.effect(
           replaces: itemId,
         }).pipe(Effect.flatMap((input) => service.defer(scopeOf(leads.o), input)));
       // Kin's notices never ring a phone.
-      const told = sql<{ body: string }>`SELECT body FROM kin_messages
-      WHERE org_id = ${orgId} AND chat_id = 'fin-chat' AND silent = 1 ORDER BY seq`;
       const notMine =
         "Only the agent that set it up can cancel or replace it, from the chat it was set up in or the owner's direct chat.";
       const rewrite = (itemId: string, change: Partial<MemoryItemHead>, op = "update") => {
@@ -987,9 +986,9 @@ it.effect(
         "Only the owner's own message can set up a scheduled task",
       );
       assert.lengthOf(staged, 0);
-      assert.lengthOf(yield* told, 0);
+      assert.lengthOf(yield* allTold, 0);
 
-      // His own word, in his own chat: dropped and moved, and Finance is told each once. Allowed by
+      // His own word, in his own chat: dropped and moved, and his bell says each once. Allowed by
       // decision though this wake-up also holds a routine: his own message is the word.
       assert.include(
         (yield* sql<{ tag: string }>`SELECT tag FROM kin_events WHERE org_id = ${orgId}
@@ -1002,23 +1001,20 @@ it.effect(
       assert.deepStrictEqual(run, [{ state: "undone" }]);
       assert.isString((yield* move("def-move")).itemId);
       yield* cancel(leads.o, "def-drop");
-      // A replacement that is never stored tells Finance nothing.
+      // A replacement that is never stored tells nothing.
       state.stage = (_wakeup, content) =>
         content?.includes("check the payment on Monday") === true
           ? Effect.die("the writer refused it")
           : Effect.void;
       assert.isTrue(Exit.isFailure(yield* Effect.exit(move("def-fail"))));
       state.stage = (wakeupId) => Effect.sync(() => void staged.push(wakeupId));
-      // A routine in place of his reminder, on his word: Finance is told once.
+      // A routine in place of his reminder, on his word: told once.
       assert.isString((yield* routine("owner-said")).itemId);
-      assert.deepStrictEqual(
-        (yield* told).map((row) => row.body),
-        [
-          `${leads.o} cancelled the reminder "Invented def-drop" on Owner's word.`,
-          `${leads.o} replaced the reminder "Invented def-move" on Owner's word.`,
-          `${leads.o} replaced the reminder "${"Invented ".padEnd(119, "x")}👍🏽…" on Owner's word.`,
-        ],
-      );
+      assert.deepStrictEqual(yield* allTold, [
+        `${ownerId}: Invented def-drop · ${leads.o} cancelled this reminder`,
+        `${ownerId}: Invented def-move · ${leads.o} replaced this reminder`,
+        `${ownerId}: ${"Invented ".padEnd(119, "x")}👍🏽… · ${leads.o} replaced this reminder`,
+      ]);
       // memory_write still changes a lead's own reminder, and one with no maker, as before.
       yield* rewrite("def-mine", { status: "done" });
       yield* rewrite("def-orphan", { status: "done" });
