@@ -1150,6 +1150,14 @@ describe("SpaceTransfer", () => {
           ["Dune", "", "Goa"],
         ],
       );
+      // Sales opens these clients and isn't shown their numbers, so nothing tells it a state either.
+      const theirs = yield* transfer.exportCsv(as("dev"), {
+        orgId,
+        space: "clients",
+        kind: "clients",
+      });
+      assert.include(theirs.files[0]!.csv, "Kaveri Foods");
+      assert.notMatch(theirs.files[0]!.csv, /Karnataka|Kerala|29BBBBB/);
     }).pipe(Effect.provide(testLayer)),
   );
 });

@@ -357,6 +357,42 @@ describe("SpacePrints", () => {
     }).pipe(Effect.provide(makeFullLayer())),
   );
 
+  it.effect("prints one set of tax lines for each rate, and a state with its code", () =>
+    Effect.gen(function* () {
+      const { invoiceId: invoice } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const line = (what: string, rate: number, tax_percent: number) =>
+        ({ do: "add", kind: "lines", with: { invoice, what, rate, tax_percent } }) as const;
+      yield* act(rhea, [
+        { do: "edit", id: invoice, with: { bill_to_place: "Kerala" } },
+        line("Menus", 99999, 5),
+        line("Samples", 101, 5),
+        line("Old stock", 77777, 0),
+        { do: "move", id: invoice, by: "issue", with: { issued: "2026-11-27" } },
+      ]);
+      yield* prints.print([rhea], {
+        orgId,
+        space: "invoices",
+        record: invoice,
+        variant: "invoice",
+      });
+      const { totals, facts, company } = lastSheet!.data;
+      assert.deepStrictEqual(
+        totals.map((one) => `${one.label} ${one.value}`),
+        [
+          "Taxable value ₹1,01,778.77",
+          "CGST at 9% ₹9,000.00",
+          "SGST at 9% ₹9,000.00",
+          "CGST at 2.5% ₹25.03",
+          "SGST at 2.5% ₹25.03",
+          "Total ₹1,19,828.83",
+        ],
+      );
+      assert.strictEqual(facts[0]?.value, "Kerala (32)");
+      assert.include(company.lines, "State: Kerala (32)");
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
   it.effect("enforces viewer sight and never leaks hidden records or fields", () =>
     Effect.gen(function* () {
       const seeded = yield* seedCompany();
