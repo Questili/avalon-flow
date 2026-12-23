@@ -2276,11 +2276,11 @@ it.effect(
           })}, 0, 0, 'claimed', 'wake-owner', 'question-answered:q-zoya')`;
       assert.include(
         (yield* denial(child, "WebSearch", { query: "invented vendor" })) ?? "",
-        "question answer from outside",
+        "someone else's answer woke you",
       );
       assert.include(
         (yield* denial(child, "WebFetch", { url: "https://example.com/docs" })) ?? "",
-        "question answer from outside",
+        "someone else's answer woke you",
       );
       yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = 'wake-owner'`;
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
