@@ -725,7 +725,11 @@ const callTool = (
   as: McpInvocationScope = scope,
 ) =>
   Effect.gen(function* () {
-    return yield* (yield* KinConnections).call(as, { connection, tool, arguments: args });
+    const result = yield* (yield* KinConnections).call(as, { connection, tool, arguments: args });
+    // The ask's own number differs on every run; the take-back test reads it from the card.
+    return "note" in result && typeof result.note === "string"
+      ? { ...result, note: result.note.replace(/ To take it back: kin_ask close ASK-\w+\./, "") }
+      : result;
   });
 /**
  * A person's tap on a card, in the tap's transaction, then the send once it committed. `checked`:
@@ -13461,40 +13465,43 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
       ),
   );
 
-  it.effect(
-    "a replaced or withdrawn-by-no-one card: the older card's late tap sends nothing, and the agent's kin_ask can't close it",
-    () =>
-      withTaps((fake, { turn, latest, press, ended }) =>
-        Effect.gen(function* () {
-          const asks = yield* KinAsks;
-          const inbound = fake.deliver({
-            to: ACCOUNTS,
-            from: BRIGHTWELL,
-            subject: "Reefer slots",
-            body: "Can you hold two reefer slots?",
-            at: NOW - 60_000,
-          });
-          yield* turn;
-          const reply = (body: string) =>
-            callTool(ACCOUNTS, "mail_reply", { threadId: inbound.threadId, body });
-          yield* reply("Held.");
-          const first = yield* latest;
-          const firstAsk = decodeCard(first.state).askId!;
-          // The agent's own tools close only the asks they made: this card stays.
-          assert.strictEqual(yield* asks.withdraw({ orgId, agentId: lead, askId: firstAsk }), 0);
-          yield* reply("Held, both slots, for Thursday.");
-          const second = yield* latest;
-          assert.notStrictEqual(second.widgetId, first.widgetId);
-          assert.include(yield* Effect.flip(press(owner, first, "late-first")), {
-            reason: "widget_changed",
-          });
-          assert.lengthOf(fake.sent(), 0);
-          yield* press(owner, second, "second");
-          assert.strictEqual(yield* ended(second.widgetId), "sent");
-          assert.lengthOf(fake.sent(), 1);
-          assert.include(fake.sent()[0]!.body, "both slots");
-        }),
-      ),
+  it.effect("a replaced or taken-back card: its late tap sends nothing", () =>
+    withTaps((fake, { turn, latest, press, ended }) =>
+      Effect.gen(function* () {
+        const asks = yield* KinAsks;
+        const inbound = fake.deliver({
+          to: ACCOUNTS,
+          from: BRIGHTWELL,
+          subject: "Reefer slots",
+          body: "Can you hold two reefer slots?",
+          at: NOW - 60_000,
+        });
+        yield* turn;
+        const reply = (body: string) =>
+          callTool(ACCOUNTS, "mail_reply", { threadId: inbound.threadId, body });
+        yield* reply("Held.");
+        const first = yield* latest;
+        yield* reply("Held, both slots, for Thursday.");
+        const second = yield* latest;
+        assert.notStrictEqual(second.widgetId, first.widgetId);
+        assert.include(yield* Effect.flip(press(owner, first, "late-first")), {
+          reason: "widget_changed",
+        });
+        assert.lengthOf(fake.sent(), 0);
+        yield* press(owner, second, "second");
+        assert.strictEqual(yield* ended(second.widgetId), "sent");
+        assert.lengthOf(fake.sent(), 1);
+        assert.include(fake.sent()[0]!.body, "both slots");
+
+        yield* reply("Make that three slots.");
+        const third = yield* latest;
+        const askId = decodeCard(third.state).askId!;
+        assert.strictEqual(yield* asks.withdraw({ orgId, agentId: finance, askId }), 0);
+        assert.strictEqual(yield* asks.withdraw({ orgId, agentId: lead, askId }), 1);
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(press(owner, third, "late-third"))));
+        assert.lengthOf(fake.sent(), 1);
+      }),
+    ),
   );
 
   it.effect("a tap sends exactly once: two windows, two people, one mail", () =>

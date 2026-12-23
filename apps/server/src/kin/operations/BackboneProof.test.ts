@@ -2853,18 +2853,7 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             .pipe(Effect.exit);
           assert.isTrue(Exit.isFailure(direct));
 
-          // The agent can neither close nor answer a card the host drew, nor confirm as itself.
-          const asks = yield* KinAsks.KinAsks;
-          const [ownerAsk] = yield* h.sql<{ askId: string }>`SELECT ask_id AS "askId" FROM kin_asks
-            WHERE org_id = ${h.orgId} AND widget_id = ${widgetId}`;
-          assert.strictEqual(
-            yield* asks.withdraw({
-              orgId: h.orgId,
-              agentId: h.agentId,
-              askId: ownerAsk!.askId as never,
-            }),
-            0,
-          );
+          // The agent can't confirm as itself; it can only take its own request back, at the end.
           const asAgent = yield* h.connections
             .answerAsk({
               orgId: h.orgId,
@@ -2888,6 +2877,22 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           const [row] = yield* h.sql<{ state: string }>`SELECT state FROM kin_connection_asks
             WHERE org_id = ${h.orgId} AND ask_id = ${asked.ask!.askId}`;
           assert.strictEqual(row?.state, "open");
+
+          const asks = yield* KinAsks.KinAsks;
+          const [ownerAsk] = yield* h.sql<{ askId: string }>`SELECT ask_id AS "askId" FROM kin_asks
+            WHERE org_id = ${h.orgId} AND widget_id = ${widgetId}`;
+          assert.strictEqual(
+            yield* asks.withdraw({
+              orgId: h.orgId,
+              agentId: h.agentId,
+              askId: ownerAsk!.askId as never,
+            }),
+            1,
+          );
+          assert.isTrue(
+            Exit.isFailure(yield* h.tapCard(h.ownerId, widgetId, true).pipe(Effect.exit)),
+          );
+          assert.lengthOf(h.vendorCalls("refund_payment"), 0);
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );
