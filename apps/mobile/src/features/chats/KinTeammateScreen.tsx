@@ -72,7 +72,7 @@ import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { kinClient } from "./state/kinClient";
 import { KinPersonReachSections } from "./KinReachSections";
 import { refreshKinTeam, useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
-import { useKinOpenCounts, useKinProfiles } from "./state/useKinProfiles";
+import { useKinProfiles } from "./state/useKinProfiles";
 import { KinWorkToggleRow } from "./components/KinWorkPieces";
 
 export type KinTeammateParams = {
@@ -211,7 +211,6 @@ function KinTeammateDetails(props: {
   );
   const offered = kinTeammateActions(teammate, props.viewer, managesPeople);
   const profiles = useKinProfiles(props.target.environmentId, props.target.orgId).held;
-  useKinOpenCounts(props.target);
   const profile = profiles?.profiles.find((held) => held.personId === teammate.personId) ?? null;
   const openTasks = kinOwnerLevel(props.viewer) ? (profile?.load?.open ?? 0) : 0;
   const [busy, setBusy] = useState(false);

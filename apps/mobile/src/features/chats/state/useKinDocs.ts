@@ -7,7 +7,6 @@ import { useKinPagedList } from "./useKinWork";
 
 export const {
   useKinDocLabelAction,
-  useKinWhatWeSell,
   useKinWhatWeSellAnswer,
   useKinWhatWeSellStart,
   useKinDoc,
