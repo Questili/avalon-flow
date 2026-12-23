@@ -54,6 +54,7 @@ export BACKUP_DEVICE=/dev/backup
 for day in 2020-01-01 2020-01-02 2020-01-03; do
   mkdir -p "$HOME/backup/avalon-$day/userdata"
   sqlite3 "$HOME/backup/avalon-$day/userdata/statev2.sqlite" "PRAGMA journal_mode = WAL; CREATE TABLE avalon_sql_migrations (migration_id INTEGER); INSERT INTO avalon_sql_migrations VALUES (1); PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+  echo 11111111-1111-4111-8111-111111111111 > "$HOME/backup/avalon-$day/userdata/environment-id"
   # macOS keeps an empty log beside a closed database.
   rm -f "$HOME/backup/avalon-$day/userdata"/*-wal "$HOME/backup/avalon-$day/userdata"/*-shm
 done
@@ -75,6 +76,7 @@ ls -A "$HOME/backup"`);
       "avalon-2020-01-02",
       "",
       "<home>/backup/avalon-2020-01-02/userdata:",
+      "environment-id",
       "statev2.sqlite",
       "status 1",
       "avalon-2020-01-01",
@@ -95,6 +97,7 @@ sqlite3 "$DB" "CREATE TABLE avalon_sql_migrations (migration_id INTEGER); INSERT
 STATUS="$HOME/.t3/userdata/avalon-backup-status.json"
 export BACKUP_DEVICE=/dev/backup
 mkdir "$HOME/.t3/userdata/outside-media-cache" "$HOME/.t3/userdata/kin"
+echo 11111111-1111-4111-8111-111111111111 > "$HOME/.t3/userdata/environment-id"
 touch "$HOME/.t3/userdata/outside-media-cache/clip" "$DB.failed-abc" "$DB.failed-abc-wal" "$HOME/.t3/userdata/kin/kept"
 backup() { bash "$SCRIPT" --dest "$HOME/backup" --user "$(id -un)" --i-know-dest-is-encrypted >/dev/null; echo "status $?"; }
 for days in 3 20; do mkdir "$HOME/backup/avalon-$(date -d "-$days days" +%F)"; done
@@ -117,6 +120,7 @@ sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
       expect(out, said).toEqual([
         "status 0",
         "kept 3",
+        "environment-id",
         "kin",
         "statev2.sqlite",
         '{"ranAt":<ms>,"ok":true,"lastGoodAt":<ms>,"bytes":<n>,"error":""}',

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Backs up the Avalon server's state to an encrypted volume and keeps 14 days. Older copies go first,
-# so a full volume makes its own room; the newest good copy always stays.
+# so a full volume makes its own room; the newest copy that can be restored always stays.
 # Run as the avalon user (avalon-backup.timer does this nightly). Reads the avalon user's
 # ~/.t3, resolved from the password database, never the invoking user's.
 #
@@ -110,33 +110,65 @@ is_avalon() {
     sqlite3 -readonly "$1" 'SELECT 1 FROM kin_sql_migrations LIMIT 1;' 2>/dev/null)" = 1 ]
 }
 
-# good_copy <copy>: true when its database opens, is Avalon Flow's and is intact.
+# files_whole <userdata> <database>: true when every file and memory the database names is there and intact.
+files_whole() (
+  cd "$1" 2>/dev/null || exit 1
+  [ ! -L kin ] && [ ! -L kin/blobs ] || exit 1
+  tables="$(sqlite3 -readonly "$2" "SELECT name FROM sqlite_master WHERE type='table' AND name IN (
+    'avalon_blob_refs', 'avalon_memory_slots', 'avalon_memory_slot_versions',
+    'kin_blob_refs', 'kin_memory_slots', 'kin_memory_slot_versions');")" || exit 1
+  refs=""
+  for table in $tables; do
+    refs+="$(sqlite3 -readonly "$2" "SELECT DISTINCT sha256 FROM $table WHERE sha256 <> '';")"$'\n' || exit 1
+  done
+  refs="$(printf '%s' "$refs" | sed '/^$/d' | LC_ALL=C sort -u)"
+  [ -n "$refs" ] || exit 0
+  set -o pipefail
+  while IFS= read -r hash; do
+    [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || exit 1
+    dir="kin/blobs/${hash:0:2}"
+    [ ! -L "$dir" ] && [ ! -L "$dir/$hash" ] && [ -f "$dir/$hash" ] || exit 1
+    printf '%s  %s/%s\n' "$hash" "$dir" "$hash" || exit 1
+  done <<<"$refs" | sha256sum -c - >/dev/null 2>&1
+)
+
+# good_copy <copy>: true when restore.sh would accept it. Keep the two in step.
 good_copy() {
   # Immutable: a finished copy has no write-ahead log, and reading it must not add one.
   local db='file:statev2.sqlite?immutable=1'
   (
     cd "$1/userdata" 2>/dev/null && [ -s statev2.sqlite ] &&
       is_avalon "$db" &&
-      [ "$(sqlite3 -readonly "$db" 'PRAGMA quick_check;' 2>/dev/null)" = ok ]
+      grep -qxE '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}' environment-id 2>/dev/null &&
+      [ "$(sqlite3 -readonly "$db" 'PRAGMA integrity_check; PRAGMA foreign_key_check;' 2>/dev/null)" = ok ] &&
+      files_whole . "$db"
   )
 }
 
 # Removes copies past KEEP_DAYS by the date in the name (copied files keep their source mtimes),
-# but never the newest good one. With no copy it can read as good, it removes none.
+# but never the newest one that can be restored. With no such copy, it removes none.
 prune_expired() {
-  local cutoff item name newest="" copies=()
+  local cutoff item name newest="" copies=() expired=()
   # GNU date on the host; BSD date on macOS.
   cutoff="$(date -d "-$((KEEP_DAYS - 1)) days" +%F 2>/dev/null || date -v "-$((KEEP_DAYS - 1))d" +%F)"
   while IFS= read -r item; do
     [ -d "$item" ] || continue
     copies+=("$item")
-    if [ -z "$newest" ] && good_copy "$item"; then newest="$item"; fi
-  done < <(printf '%s\n' "$DEST"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]* | LC_ALL=C sort -r)
-  [ -n "$newest" ] || return 0
-  for item in "${copies[@]}"; do
     name="$(basename "$item")"
     name="${name#avalon-}"
-    if [ "$item" != "$newest" ] && [[ "${name:0:10}" < "$cutoff" ]]; then
+    if [[ "${name:0:10}" < "$cutoff" ]]; then expired+=("$item"); fi
+  done < <(printf '%s\n' "$DEST"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]* | LC_ALL=C sort -r)
+  # Checking a copy reads all of it, so look only when something could go.
+  [ "${#expired[@]}" -gt 0 ] || return 0
+  for item in "${copies[@]}"; do
+    if good_copy "$item"; then newest="$item"; break; fi
+  done
+  if [ -z "$newest" ]; then
+    echo "backup.sh: no copy in $DEST can be restored, so the expired ones stay." >&2
+    return 0
+  fi
+  for item in "${expired[@]}"; do
+    if [ "$item" != "$newest" ]; then
       rm -rf "$item" || echo "backup.sh: couldn't remove the expired copy $item." >&2
     fi
   done
@@ -158,8 +190,6 @@ mkdir "$STAGE/$NAME" "$STAGE/$NAME/userdata"
 snapshot="$STAGE/$NAME/userdata/statev2.sqlite"
 # Not .backup: it starts over whenever the server writes, so on a busy host it never finishes.
 sqlite3 -readonly "$DB" "VACUUM INTO '$snapshot'"
-# VACUUM INTO leaves its file in memory for the system to write; the old copy goes only after this.
-sync "$snapshot"
 is_avalon "$snapshot" ||
   die "backup does not contain an Avalon Flow database."
 [ "$(sqlite3 -readonly "$snapshot" 'PRAGMA quick_check;')" = ok ] ||
@@ -179,31 +209,27 @@ is_avalon "$snapshot" ||
 
 # Trash expiry or erasure can race the archive. Check the snapshot's content-addressed files
 # and memory against the staged bytes, not the live store, before replacing the last good run.
-refs="$(cd "$STAGE" && pwd)/refs"
-has_blobs=$(sqlite3 -readonly "$snapshot" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='avalon_blob_refs';")
-if [ "$has_blobs" = 1 ]; then
-  sqlite3 -readonly "$snapshot" 'SELECT sha256 FROM avalon_blob_refs UNION SELECT sha256 FROM avalon_memory_slots
-    UNION SELECT sha256 FROM avalon_memory_slot_versions;' > "$refs"
-  if [ -s "$refs" ]; then
-    (
-      cd "$STAGE/$NAME/userdata" || exit 1
-      [ ! -L kin ] && [ ! -L kin/blobs ] || exit 1
-      while IFS= read -r hash; do
-        [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || exit 1
-        dir="kin/blobs/${hash:0:2}"
-        [ ! -L "$dir" ] && [ ! -L "$dir/$hash" ] && [ -f "$dir/$hash" ] || exit 1
-        printf '%s  %s/%s\n' "$hash" "$dir" "$hash" || exit 1
-      done < "$refs" | sha256sum -c - >/dev/null
-    ) || die "A file or memory blob in the backup is missing or damaged. Check the live store and retry."
-  fi
-fi
+files_whole "$STAGE/$NAME/userdata" statev2.sqlite ||
+  die "A file or memory blob in the backup is missing or damaged. Check the live store and retry."
 if [ -f "$BASE/service.env" ]; then
   cp -p "$BASE/service.env" "$STAGE/$NAME/service.env"
 fi
 
 chmod -R go-rwx "$STAGE"
-rm -rf "${DEST:?}/$NAME"
-mv "$STAGE/$NAME" "$DEST/$NAME"
+# The copy may still be in memory only; the one it replaces goes after this.
+sync -f "$STAGE"
+# Today's earlier copy steps aside under a name prune_expired and people can see, so stopping at any
+# point here leaves a whole copy.
+PREVIOUS="$DEST/$NAME.previous"
+if [ -e "$DEST/$NAME" ]; then
+  rm -rf "$PREVIOUS"
+  mv "$DEST/$NAME" "$PREVIOUS"
+fi
+if ! mv "$STAGE/$NAME" "$DEST/$NAME"; then
+  [ ! -e "$PREVIOUS" ] || mv "$PREVIOUS" "$DEST/$NAME" || die "couldn't put the new copy in place. The earlier one is $PREVIOUS."
+  die "couldn't put the new copy in place."
+fi
+rm -rf "$PREVIOUS"
 BYTES="$(du -sb "$DEST/$NAME" | cut -f1)"
 
 prune_expired
