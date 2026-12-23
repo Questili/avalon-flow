@@ -281,6 +281,29 @@ describe("spaceLook", () => {
     expect([look.rows[0]?.late, look.rows[0]?.second]).toEqual(["Over estimate 2", []]);
   });
 
+  it("names a row known by a record and a day by the record, with the day beside it", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const { done: _, late: __, ...row } = list!.rows[0]!;
+    const plain = { worked: false, editable: false };
+    const columns = [
+      { ...plain, name: "item", label: "Item", type: { _tag: "text" as const } },
+      { ...plain, name: "day", label: "Day", type: { _tag: "date" as const, time: false } },
+    ];
+    const rows = [20, 21].map((day) => ({
+      ...row,
+      id: `runs:${day}`,
+      title: `Lamp · ${day} Nov 2026`,
+      cells: { item: "Lamp", day: `2026-11-${day}` },
+    }));
+    const titles = (shown: typeof columns) =>
+      kinListLook({ ...list!, columns: shown, rows, count: 2, facts: {} }, context).rows.map(
+        (one) => one.title,
+      );
+    expect(titles(columns)).toEqual(["Lamp", "Lamp"]);
+    // What no column shows stays in the name.
+    expect(titles(columns.slice(1))).toEqual(rows.map((one) => one.title));
+  });
+
   it("heads a late record with what is late, never with Yes", () => {
     const page = KIN_ENGINE_SAMPLES.invoiceRecord;
     const head = (value: string) =>

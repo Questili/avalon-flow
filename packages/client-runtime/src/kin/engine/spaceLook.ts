@@ -429,7 +429,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
       (one) =>
         !(saysNothing(one, row.cells[one.name]) && one.name !== level && !isNoneLeft(one)) &&
         // One with no number yet goes by such words of its own: "Orbit · Booking app".
-        !(one.text !== null && [title, ...title.split(" · ")].includes(one.text)) &&
+        !(one.text !== null && [title, ...title.split(PARTED)].includes(one.text)) &&
         one !== last &&
         one.name !== led &&
         one.name !== plan.group &&
@@ -479,6 +479,8 @@ const trailingOf = ({ columns, totals }: KinEngineListBlock) =>
   columns.findLast((one) => one.type._tag === "money") ??
   columns.findLast((one) => one.type._tag === "number" && one.type.unit !== undefined);
 
+/** What stands between the parts of a title. */
+const PARTED = " · ";
 /** The column a row's title is written from: the same text in every row that has it filled. */
 function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
   if (block.rows.length === 0) return block.columns.find((one) => one.type._tag === "text") ?? null;
@@ -486,15 +488,29 @@ function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
     const cell = row.cells[column.name];
     if (cell === null || cell === undefined) return null;
     if (column.type._tag === "date" && typeof cell === "string")
-      return row.title.endsWith(kinDayName(cell));
+      return !row.title.includes(PARTED) && row.title.endsWith(kinDayName(cell));
     return cell === row.title || kinCellText(column.type, cell, context) === row.title;
   };
-  return (
-    block.columns.find((column) => {
-      const answers = block.rows.map((row) => says(column, row));
-      return answers.includes(true) && !answers.includes(false);
-    }) ?? null
+  const whole = block.columns.find((column) => {
+    const answers = block.rows.map((row) => says(column, row));
+    return answers.includes(true) && !answers.includes(false);
+  });
+  if (whole !== undefined) return whole;
+  // Known by several things, each with a column of its own: the first names it, the rest are beside it.
+  const titles = block.rows.map((row) => row.title.split(PARTED));
+  const shown = titles[0]!.map((_, at) =>
+    block.columns.find((column) =>
+      block.rows.every((row, index) => {
+        const cell = row.cells[column.name] ?? null;
+        const part = titles[index]![at];
+        return column.type._tag === "date" && typeof cell === "string"
+          ? part === kinDayName(cell)
+          : part !== undefined && kinCellText(column.type, cell, context) === part;
+      }),
+    ),
   );
+  const isEach = titles.every((one) => one.length === shown.length);
+  return isEach && shown.every((one) => one !== undefined) ? (shown[0] ?? null) : null;
 }
 
 const linksTo = (row: KinEngineRow, name: string, id: string) => {
