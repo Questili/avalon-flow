@@ -206,10 +206,11 @@ const SHARED: Readonly<Record<string, ReadonlySet<string>>> = {
   ),
   GBP: words("EGP FKP GIP LBP SDG SHP SSP SYP"),
   JPY: words("CNY"),
+  CNY: words("TWD HKD MOP"),
   INR: words("LKR MUR NPR PKR SCR"),
 };
 /** Marks that name one currency and no other. */
-const PLAIN_MARK = /^(?:US\$|\p{L}+[$¥])$/u;
+const PLAIN_MARK = /^(?:US\$|円|\p{L}+[$¥])$/u;
 /** The currency a mark or word says, where the amount would else be in `fallback`. */
 export const kinMarkedCurrency = (code: string, said: string, fallback: string): string =>
   !PLAIN_MARK.test(said.trim()) && SHARED[code]?.has(fallback) === true ? fallback : code;
