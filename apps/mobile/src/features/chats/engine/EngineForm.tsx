@@ -3,6 +3,7 @@ import { kinAmountTexts } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import {
   kinFieldSent,
+  kinFormAmount,
   kinFormCommand,
   kinFormMark,
   kinFormParts,
@@ -25,7 +26,9 @@ import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
 import { EngineFormField, type EngineChoices } from "./EngineFormFields";
+import { useKinCountryFirst } from "../state/useKinMoney";
 import type { KinWorkTarget } from "../state/useKinWork";
+import { EngineCountryFirst } from "./EngineCountryFirst";
 import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineCurrencyOf } from "./enginePage";
@@ -94,6 +97,8 @@ export function EngineForm(props: EngineFormProps) {
     m,
   };
   const sent = kinFormCommand(doable, draft, row, typing);
+  const country = useKinCountryFirst(props.target);
+  const waits = country === null ? null : kinFormAmount(doable, draft);
   const unseen = useKinEngineUnseen(props.target, doable, draft, row?.id);
   const { answer } = acts;
   const refusal =
@@ -176,7 +181,7 @@ export function EngineForm(props: EngineFormProps) {
     setShow({ field: null });
   };
   const save = (more = false) => {
-    if (busy || uploading > 0) return;
+    if (busy || uploading > 0 || waits !== null) return;
     again.current = more;
     setChecked(true);
     if (!sent.ok) {
@@ -217,11 +222,15 @@ export function EngineForm(props: EngineFormProps) {
           else boxes.current.set(field.name, node);
         }}
         field={field}
+        {...(country !== null && waits === field.name
+          ? { ask: <EngineCountryFirst country={country} /> }
+          : {})}
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
         note={field.type._tag === "person" ? unseen(field.name, m) : null}
         mark={markOf(field)}
-        currency={currency}
+        // Until the country is chosen nobody knows what the amount is in.
+        currency={country === null ? currency : undefined}
         country={props.country}
         disabled={busy}
         // The first field to type in is the one people came for; picking fields wait for a tap.
@@ -266,7 +275,7 @@ export function EngineForm(props: EngineFormProps) {
                   label: saves,
                   onPress: () => save(),
                   loading: busy,
-                  disabled: busy || uploading > 0,
+                  disabled: busy || uploading > 0 || waits !== null,
                 },
               })}
         />
@@ -313,7 +322,7 @@ export function EngineForm(props: EngineFormProps) {
             tone="accent"
             label={m(KIN_ENGINE_COPY.addAnother)}
             icon="plus"
-            disabled={busy || uploading > 0}
+            disabled={busy || uploading > 0 || waits !== null}
             onPress={() => save(true)}
           />
         ) : null}

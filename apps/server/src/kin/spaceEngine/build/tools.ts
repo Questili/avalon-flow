@@ -41,6 +41,7 @@ import { kindOfId } from "../engine.ts";
 import type { C, Def, FieldDef } from "../lang.ts";
 import { awakeSources } from "../asleep.ts";
 import { near } from "../parse.ts";
+import { saysAmount } from "../service/companyFacts.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { givenTo } from "../service/unseen.ts";
@@ -79,7 +80,7 @@ import {
 } from "./records.ts";
 import { readyMade, starterWords } from "../starters/starters.ts";
 import { defsOf } from "./whole.ts";
-import { capital, listed as listedNames, manyOf, typeOf } from "./words.ts";
+import { capital, listed as listedNames, manyOf } from "./words.ts";
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -1184,15 +1185,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     input.commands as ReadonlyArray<Cmd>,
   );
   const { files } = given;
-  const isMoney = given.commands.some(
-    (one) =>
-      "with" in one &&
-      Object.keys(one.with ?? {}).some(
-        (name) => typeOf(c, one.do === "add" ? one.kind : kindOfId(one.id), name)?.t === "money",
-      ),
-  );
-  // An amount is in the company's currency, which nobody knows before its country.
-  if (isMoney && (yield* countryNeeded(orgId))) {
+  if (saysAmount(c, given.commands) && (yield* countryNeeded(orgId))) {
     const answeringChooser = call.lead !== null && (yield* askCountryHere(call.lead));
     return yield* yield* countryRefusal(orgId, { saved: true, answeringChooser });
   }

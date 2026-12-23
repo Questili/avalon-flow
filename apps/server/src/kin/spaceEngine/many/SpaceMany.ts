@@ -27,6 +27,7 @@ import { sha256Hex } from "../../shortHash.ts";
 import { kindOfId, knows } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { whoFor } from "../service/chatRefs.ts";
+import { countryBeforeAmounts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -313,6 +314,8 @@ const make = Effect.gen(function* () {
       if (planned.fingerprint !== input.fingerprint)
         return yield* invalid("Something here changed since you looked. Look again before saving.");
       if (planned.going.length === 0) return yield* invalid("None of these can change.");
+      const { c } = yield* asker.store.company(asker.org);
+      yield* countryBeforeAmounts(asker.orgId, c, planned.commands);
       const undo = yield* undoOf(asker, change, planned);
       const revs = new Map(planned.going.map((one) => [one.id, one.rev]));
       const ahead = yield* asker.store.ahead(asker.org, asker.who, planned.commands);

@@ -31,6 +31,7 @@ import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
 import { alikeText, compared, cx, empty, givers, NUMBER_USED, run, type Rec } from "../engine.ts";
 import { numberFields } from "../serials.ts";
+import { countryBeforeAmounts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -1240,6 +1241,8 @@ export const readyImport = Effect.fn("SpaceTransfer.ready")(function* (
   const plan = yield* planImport(asker, asked, true);
   if (plan.check.fingerprint !== fingerprint) return yield* invalid(IMPORT_CHANGED);
   if (!plan.check.ready) return yield* invalid(IMPORT_UNSETTLED);
+  const { c } = yield* asker.store.company(asker.org);
+  yield* countryBeforeAmounts(asker.orgId, c, plan.commands);
   const ahead = yield* asker.store.ahead(asker.org, asker.who, plan.commands, plan.numbers);
   return { batch, plan, ahead } satisfies Ready;
 });

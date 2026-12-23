@@ -4,10 +4,13 @@ import * as Schema from "effect/Schema";
 
 import { turnChat } from "../../lead/Audience.ts";
 import { cutText } from "../../text.ts";
+import { countryNeeded, countryRefusal } from "../../work/companyProfile.ts";
+import { askCountryHere } from "../../work/countryAsk.ts";
 import type { Lead } from "../../work/leadWork.ts";
 import type { C } from "../lang.ts";
 import { near } from "../parse.ts";
 import { isIdHere } from "./records.ts";
+import { saysAmount } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { askerIn } from "../service/SpaceEngine.ts";
@@ -239,6 +242,11 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
     };
 
   const { commands, numbers } = plan;
+  if (saysAmount(c, commands) && (yield* countryNeeded(orgId)))
+    return yield* yield* countryRefusal(orgId, {
+      saved: true,
+      answeringChooser: yield* askCountryHere(lead),
+    });
   const kinds = new Set(commands.flatMap((one) => (one.do === "add" ? [one.kind] : [])));
   const dry = yield* store.act(orgId, asker.who, {
     requestId: `dry:${check.fingerprint}`,
