@@ -16,7 +16,7 @@ paying() {
 }
 
 panel "$quote"
-kv as owner web click --name "More for" --within "Quote" >/dev/null
+kv as owner web click --name "More for Lumen Grove Clinics · $FOR" >/dev/null || fail "$quote has no menu"
 kv as owner web click --name "Make invoice" --role menuitem >/dev/null || fail "$quote offers no Make invoice"
 kv as owner web click --name "Make invoice" --role button >/dev/null
 made() { record owner invoices "$quote" | jq -er '.blocks[] | select(.id == "linked.invoices.quote") | .rows[0].id'; }

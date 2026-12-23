@@ -19,8 +19,10 @@ kv as arjun rpc kin.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"io
 [[ "$(held_by arjun "$ZOYA")" == "$arjun_sees" ]] || fail "Arjun's count of Zoya's work gives the private task away"
 check="$(kv as arjun rpc kin.engine.many.check "{\"pick\":{\"_tag\":\"person\",\"person\":\"$ZOYA\"},\"change\":{\"_tag\":\"give\",\"to\":\"$ARJUN\"}}")"
 [[ "$(jq -r .count <<<"$check")" == "$arjun_sees" ]] || fail "Arjun's hand-over would touch the private task: $check"
-expect_in "$(kv as arjun rpc kin.engine.many.check "{\"pick\":{\"_tag\":\"some\",\"ids\":[\"$secret\"]},\"change\":{\"_tag\":\"give\",\"to\":\"$ARJUN\"}}" 2>&1 || true)" \
-  '"changes":0' "Arjun could take the private task by its id"
+by_id() { kv as arjun rpc kin.engine.many.check "{\"pick\":{\"_tag\":\"some\",\"ids\":[\"$1\"]},\"change\":{\"_tag\":\"set\",\"with\":{\"owner\":\"$ARJUN\"}}}" 2>&1 || true; }
+taken="$(by_id "$secret")"
+expect_in "$taken" '"changes":0' "Arjun could take the private task by its id"
+[[ "${taken//$secret/}" == "$(by_id tasks:99999 | sed 's/tasks:99999//')" ]] || fail "asked by id, the private task answers unlike one that isn't there: $taken"
 
 kv as owner web open "/kin?settings=team" >/dev/null
 kv as owner web click --name "Zoya Sheikh" >/dev/null || fail "Settings has no Zoya Sheikh to open"

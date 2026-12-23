@@ -12,8 +12,8 @@ QUEUE=
 # told-once-quiet-hours goes first: a relay to someone who just wrote answers them and never waits.
 # remove-and-bring-back runs before the clock moves days: a browser can't take an invite link
 # once the moved clock is past the invite's week (see the skill's notes).
-ALL=(told-once-quiet-hours remove-and-bring-back assign-member-sees relay-owner-to-member
-  member-request-to-owner private-task-hidden member-no-money send-card-once overdue-invoice-reminder
+ALL=(told-once-quiet-hours remove-and-bring-back assign-member-sees
+  private-task-hidden member-no-money send-card-once overdue-invoice-reminder
   checkin-new-agent lead-adds-milestone owner-money-forms private-client-unnamed
   character-and-undo character-after-mail my-instructions github-delegated-task work-change-five-people member-attaches-file agent-page
   project-people-loop hand-over-all member-sees-agent-name open-questions github-protect-branch

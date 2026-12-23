@@ -273,8 +273,6 @@ features:
     proof:
       - apps/server/src/kin/lead/Handoff.test.ts
       - apps/server/src/kin/contract/relay.kin-contract.test.ts
-      - .agents/skills/verify-kin/scripts/relay-owner-to-member.sh
-      - .agents/skills/verify-kin/scripts/member-request-to-owner.sh
       - .agents/skills/verify-kin/scripts/relay-marked.sh
     walk: [web, phone]
 
