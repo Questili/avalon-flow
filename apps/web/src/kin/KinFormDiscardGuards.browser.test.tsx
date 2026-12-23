@@ -90,7 +90,9 @@ describe("Web dialog discard guards", () => {
 
     // Changing the away date triggers KIN_FORM_DISCARD on Cancel.
     await userEvent.click(page.getByRole("button", { name: /Away/ }));
-    const dateInput = page.getByLabelText("Back on");
+    // Back on the 10th: the 9th is the last day away.
+    const dateInput = page.getByLabelText("Last day");
+    await expect.element(dateInput).toHaveValue("2027-01-09");
     await userEvent.fill(dateInput, "2027-01-20");
     await userEvent.click(page.getByRole("button", { name: "Cancel" }));
     await expect.element(page.getByText(KIN_FORM_DISCARD.title)).toBeVisible();
@@ -101,5 +103,35 @@ describe("Web dialog discard guards", () => {
     await userEvent.click(page.getByRole("button", { name: "Cancel" }));
     await userEvent.click(page.getByRole("button", { name: KIN_FORM_DISCARD.discard }));
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    // Booked ahead: the last day follows the first, and the host gets both ends.
+    await userEvent.click(page.getByRole("button", { name: /Away/ }));
+    await userEvent.fill(page.getByLabelText("First day"), "2099-01-14");
+    await expect.element(page.getByLabelText("Last day")).toHaveValue("2099-01-14");
+    await userEvent.fill(page.getByLabelText("Last day"), "2099-01-15");
+    await userEvent.click(page.getByRole("button", { name: "Set away" }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(host.savedProfiles).toEqual([
+      { orgId, personId: profile.personId, awayFrom: "2099-01-14", awayUntil: "2099-01-16" },
+    ]);
+  });
+
+  it("removes a leave that hasn't started, where I'm back would be", async () => {
+    host.savedProfiles = [];
+    const profile = {
+      personId: KinPersonId.make("p-1"),
+      displayName: "Rhea",
+      timeZone: "UTC",
+      awayFrom: "2099-01-14",
+      awayUntil: "2099-01-16",
+    } as unknown as KinPersonProfile;
+    await using _screen = await render(
+      <KinAwayRow environmentId={environmentId} orgId={orgId} profile={profile} mine mayEdit />,
+    );
+    await userEvent.click(page.getByRole("button", { name: /Away: .*14–15/ }));
+    await userEvent.click(page.getByRole("button", { name: "Remove leave" }));
+    expect(host.savedProfiles).toEqual([
+      { orgId, personId: profile.personId, awayFrom: null, awayUntil: null },
+    ]);
   });
 });

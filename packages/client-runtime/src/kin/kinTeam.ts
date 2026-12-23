@@ -26,6 +26,7 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { KinAvatarView } from "./kinScreenState.ts";
+import { kinIsAway } from "./kinAway.ts";
 import { kinRoleLine } from "./kinProfiles.ts";
 import { kinFailureText } from "./kinAnswers.ts";
 
@@ -267,9 +268,7 @@ export function kinTeamView(
     (list.profiles ?? []).map((profile) => [profile.personId, kinRoleLine(profile.roleTags)]),
   );
   const away = new Set(
-    (list.profiles ?? []).flatMap((profile) =>
-      profile.awayUntil === undefined ? [] : [profile.personId],
-    ),
+    (list.profiles ?? []).flatMap((profile) => (kinIsAway(profile) ? [profile.personId] : [])),
   );
   const loads = new Map(
     (list.profiles ?? []).flatMap((profile) =>
