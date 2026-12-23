@@ -72,4 +72,8 @@ export const KIN_ENGINE_COPY = {
   addAnother: msg("Save and add another"),
   several: msg("Separate them with commas."),
   notNegative: msg("This can't be less than zero."),
+  nothingToAdd: msg("Nothing to add"),
+  adds: (what: string) => msg`Adds ${{ what }}.`,
+  addsNone: msg("Nothing to add."),
+  notNow: msg("This can't be done now."),
 };

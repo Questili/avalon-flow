@@ -26,13 +26,13 @@ import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { kindOfId } from "../engine.ts";
 import type { C } from "../lang.ts";
-import { kindCountLabel, whoFor } from "../service/chatRefs.ts";
+import { whoFor } from "../service/chatRefs.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import { recordDoables } from "../service/shapes.ts";
 import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
-import { kindWords } from "../service/words.ts";
+import { kindCountLabel, kindWords } from "../service/words.ts";
 import { settledAs } from "../settled.ts";
 import { openViewer } from "../store/viewer.ts";
 import type { Company, Refusal } from "../types.ts";
@@ -227,16 +227,16 @@ const make = Effect.gen(function* () {
   ) {
     const { c } = company;
     const kind = going[0]?.kind;
+    const rights = rightsOf(c, asker.who);
     if (kind === undefined || change._tag !== "move") {
-      const why = kind === undefined ? undefined : noUndo(c, kind, change, new Set(), () => true);
+      const why = kind && noUndo(c, kind, change, new Set(), rights.may);
       return why === undefined ? { can: true } : { can: false, why };
     }
-    const rights = rightsOf(c, asker.who);
     const rows = yield* (yield* openViewer(asker, company)).rows(kind, {
       ids: going.map((one) => one.id),
     });
     const stages = new Set(rows.flatMap(({ row }) => row.stage ?? []));
-    const why = noUndo(c, kind, change, stages, (move) => rights.may(kind, move));
+    const why = noUndo(c, kind, change, stages, rights.may);
     return why === undefined ? { can: true } : { can: false, why };
   });
 
@@ -246,7 +246,12 @@ const make = Effect.gen(function* () {
       const planned = yield* plan(asker, input);
       const { going, picked, sifted, to } = planned;
       const { c } = planned.company;
-      const stays = staysFor(c, planned.turned);
+      // Each value typed down a list stays in its own box, so each that can't be saved is named.
+      const stays = staysFor(
+        c,
+        planned.turned,
+        input.change._tag === "column" ? planned.turned.length : undefined,
+      );
       const titles = yield* asker.store.titles(
         asker.org,
         asker.who,

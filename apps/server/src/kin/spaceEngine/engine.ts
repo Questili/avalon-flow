@@ -814,17 +814,29 @@ function eachFor(c: C, s: State, who: Who, mk: Makes, now: Rec): { of: ReadonlyA
       ? holding(s.by[mk.kind]!, mk.link, now.id).flatMap((r) => (r.undone ? [] : [r.f[field]]))
       : [],
   );
-  const of = s.by[kind]!.filter(
-    (r) =>
-      !r.undone &&
-      !had.has(r.id) &&
-      (!e.see || e.see(r)) &&
-      (!where || run({ ...mine!, outer: now }, where, r) === true),
-  );
-  return of.length > MOST_MADE
-    ? { no: `This would add ${of.length}. Up to ${MOST_MADE} can be added at once.`, rule: "type" }
-    : { of };
+  return {
+    of: s.by[kind]!.filter(
+      (r) =>
+        !r.undone &&
+        !had.has(r.id) &&
+        (!e.see || e.see(r)) &&
+        (!where || run({ ...mine!, outer: now }, where, r) === true),
+    ),
+  };
 }
+/** The steps of a kind that make one for each of a list. */
+export const eachSteps = (k: CKind | undefined) =>
+  Object.entries(k?.makes ?? {}).flatMap(([move, mk]) => (mk.each ? [{ move, mk }] : []));
+/** How many each of those steps would add to this record now, were this person to take it. */
+export const addsNow = (c: C, s: State, who: Who, id: string): ReadonlyMap<string, number> => {
+  const now = find(s, id);
+  return new Map(
+    eachSteps(now && c.kinds[now.kind]).flatMap(({ move, mk }) => {
+      const rows = eachFor(c, s, who, mk, now!);
+      return "no" in rows ? [] : [[move, rows.of.length] as const];
+    }),
+  );
+};
 
 /** Asks for the next of one repeating record because of the day it is, and since when its Space has done that. */
 export type Round = { readonly id: string; readonly since: string };
@@ -1105,6 +1117,11 @@ export function decide(
       if (mk.each) {
         const rows = eachFor(c, s, who, mk, now);
         if ("no" in rows) return refusal(step, rows);
+        if (rows.of.length > MOST_MADE)
+          return refusal(step, {
+            no: `This would add ${rows.of.length}. Up to ${MOST_MADE} can be added at once.`,
+            rule: "type",
+          });
         for (const row of rows.of) {
           const cur = c.kinds[row.kind]!.cur === "@" ? row.cur : stepCur;
           const one = make(row, cur, { [mk.each.field]: row.id });

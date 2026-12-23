@@ -3,6 +3,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import {
+  addsNow,
   byField,
   byMonth,
   curAt,
@@ -524,6 +525,11 @@ export const makeMemoryStore = (options: {
           ...sifted.outcome,
           unseen: reader === undefined ? 0 : sifted.unseenBy(room.state, reader),
         };
+      }),
+    adds: (org, who, id) =>
+      Effect.sync(() => {
+        const { company, state } = roomOf(org);
+        return addsNow(company.c, state, who, id);
       }),
     takeBack: (org, who, ask) => returning(takeBack, org, who, ask),
     putBack: (org, who, ask) => returning(putBack, org, who, ask),

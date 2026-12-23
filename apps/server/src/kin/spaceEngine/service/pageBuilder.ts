@@ -32,7 +32,7 @@ import {
   valueType,
   type Lookup,
 } from "./shapes.ts";
-import { figureLabel, labelOf, optionLabel, partLabel, readable } from "./words.ts";
+import { figureLabel, kindCountLabel, labelOf, optionLabel, partLabel, readable } from "./words.ts";
 import { pickNone } from "./pickNone.ts";
 import {
   type Drawing,
@@ -243,11 +243,17 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
 });
 
 /** The record's own actions: what the author put on its page first, then the rest it has. */
-const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lookup: Lookup) => {
+const aboutView = (
+  room: Room,
+  about: RawRow,
+  buttons: ReadonlyArray<string>,
+  lookup: Lookup,
+  adds: ReadonlyMap<string, number>,
+) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
   const asking = { ...askingOf(room), lookup };
-  const adds = buttons
+  const begins = buttons
     .filter((button) => button.startsWith("add "))
     .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
   const own = recordDoables(asking, about.kind, {
@@ -255,6 +261,11 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
     first: buttons,
     edits: Object.keys(kind.fields).filter((name) => rights.reads(about.kind, name)),
     row: about,
+  }).map((one) => {
+    const count = adds.get(one.id);
+    return one.adds === undefined || count === undefined
+      ? one
+      : { ...one, adds: { count, what: kindCountLabel(c, kind.makes[one.id]!.kind, count) } };
   });
   const fits = fitting(c, rights, about, own, askerOf(room));
   const written = (one: KinEngineDoable) => (one.id === "add" ? `add ${one.kind}` : one.id);
@@ -264,7 +275,7 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
   };
   const can = paused(room, about.kind)
     ? []
-    : [...adds, ...own.filter((one) => fits.includes(one.id))].toSorted(
+    : [...begins, ...own.filter((one) => fits.includes(one.id))].toSorted(
         (a, b) => place(a) - place(b),
       );
   const facts = factsOf(
@@ -447,6 +458,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     ...specs.map((spec) => spec.kind),
     ...buttons.filter((button) => button.startsWith("add ")).map((button) => button.slice(4)),
   ];
+  const adds = about && (yield* room.store.adds(room.org, room.who, about.id));
   const spaceCard = cardOf(room, outline, outline.kinds.length === 0 ? shownKinds : [])!;
   const page: KinEnginePageView = {
     space: spaceCard,
@@ -458,7 +470,9 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
           : titleOf(room.c, about, lookup),
     },
     seq: room.company.seq ?? 0,
-    ...(about === undefined ? {} : { about: aboutView(room, about, buttons, lookup) }),
+    ...(about === undefined
+      ? {}
+      : { about: aboutView(room, about, buttons, lookup, adds ?? new Map()) }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),
     ...(about === undefined && !seen ? { unused: true } : {}),
   };

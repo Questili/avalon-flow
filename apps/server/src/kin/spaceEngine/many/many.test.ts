@@ -51,6 +51,11 @@ const YARD = {
             makes: { kind: "slips", link: "job", with: { name: "name" } },
           },
           shut: { from: ["open", "doing"], to: "shut", tap: true },
+          pass_all: {
+            from: ["open"],
+            to: "open",
+            makes: { kind: "passes", link: "job", once: true, each: { gate: "gates" } },
+          },
         },
         rules: {
           big_crane: { say: "A big job needs a crane.", is: "size = 'small' or crane = 'yes'" },
@@ -69,6 +74,16 @@ const YARD = {
         title: "name",
         words: { one: "Slip", many: "Slips", add: "Add slip" },
         fields: { name: { type: "text", need: true }, job: { type: "link", to: "jobs" } },
+      },
+      gates: { title: "name", fields: { name: { type: "text", need: true } } },
+      passes: {
+        title: "gate",
+        words: { one: "Pass", many: "Passes", add: "Add pass" },
+        fields: {
+          gate: { type: "link", to: "gates", need: true },
+          job: { type: "link", to: "jobs" },
+          note: { type: "text" },
+        },
       },
       marks: {
         posted: true,
@@ -432,6 +447,49 @@ describe("SpaceMany", () => {
       const shut = yield* check("rhea", list(), { _tag: "move", by: "shut" });
       assert.strictEqual(shut.changes, 2);
       assert.isFalse(shut.undo.can);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a step that adds one for each says how many first, and all of them go back", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const [a] = yield* act("rhea", [
+        job("a"),
+        ...["North", "South", "East"].map((name) => ({
+          do: "add" as const,
+          kind: "gates",
+          with: { name },
+        })),
+      ]);
+      const id = a!.id;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const step = Effect.map(
+        engine.page(as("rhea"), { orgId, space: "yard", record: id }),
+        (page) => page.about?.can.find((one) => one.id === "pass_all"),
+      );
+      const passes = Effect.map(rowsOf("passes"), (rows) => rows.length);
+      const move: KinEngineManyChange = { _tag: "move", by: "pass_all" };
+      assert.deepInclude(yield* step, { adds: { count: 3, what: "3 passes" }, confirm: false });
+
+      const { checked, applied } = yield* change("rhea", some([id]), move);
+      assert.deepInclude(checked, { changes: 1, same: 0, undo: { can: true } });
+      assert.strictEqual(yield* passes, 3);
+      assert.deepInclude(yield* step, { adds: { count: 0, what: "0 passes" } });
+      assert.strictEqual((yield* check("rhea", some([id]), move)).changes, 0);
+      assert.deepStrictEqual(yield* undo("rhea", applied.batch), { changes: 1, stays: [] });
+      assert.strictEqual(yield* passes, 0);
+      assert.deepInclude(yield* step, { adds: { count: 3, what: "3 passes" } });
+
+      // One of them is somebody's work by now, so none of them goes.
+      const again = yield* change("rhea", some([id]), move);
+      const [pass] = yield* rowsOf("passes");
+      yield* act("rhea", [{ do: "edit", id: pass!.id, with: { note: "Wet paint" } }]);
+      const kept = yield* undo("rhea", again.applied.batch);
+      assert.deepStrictEqual(
+        kept.stays.map((one) => one.say),
+        ["Someone changed it since."],
+      );
+      assert.strictEqual(yield* passes, 3);
     }).pipe(Effect.provide(testLayer)),
   );
 

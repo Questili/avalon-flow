@@ -4,6 +4,12 @@ import { KIN_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/kin/engine/search
 import type { KinLookContext, KinRowLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import { kinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import {
+  kinColumnFields,
+  kinColumnForget,
+  kinColumnKey,
+  kinColumnLeft,
+} from "@t3tools/client-runtime/kin/engine/column";
+import {
   KIN_MANY_COPY,
   KIN_MANY_NONE,
   kinManyHas,
@@ -35,6 +41,7 @@ import { ListTable } from "../space/ListTable";
 import { ViewSwitch } from "../space/ViewSwitch";
 import { Amount } from "../space/values";
 import { EngineMore } from "./EngineBlocks";
+import { EngineColumn } from "./EngineColumn";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
 import { EngineViewsMenu } from "./EngineViewsBar";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
@@ -86,6 +93,9 @@ export function EngineList(props: {
   const [changing, setChanging] = useState(false);
 
   const livePlace = state.still === true ? undefined : state.place;
+  const columnKey =
+    livePlace === undefined ? "" : kinColumnKey(host.target, livePlace, state.block.id);
+  const [filling, setFilling] = useState(() => kinColumnLeft(columnKey));
   const views = useKinEngineViews({
     target: host.target,
     viewer: host.me,
@@ -356,11 +366,31 @@ export function EngineList(props: {
           list={list}
           exportOnly={props.about !== undefined}
           onSelect={host.saved === undefined || empty ? undefined : () => choose(KIN_MANY_NONE)}
+          fields={host.saved === undefined || empty ? [] : kinColumnFields(block, look.titleColumn)}
+          onFill={setFilling}
         />
       )}
     </>
   );
 
+  const column = block.columns.find((one) => one.name === filling);
+  if (column !== undefined && livePlace !== undefined)
+    return (
+      <EngineColumn
+        key={column.name}
+        host={host}
+        place={livePlace}
+        block={block}
+        column={column}
+        query={ask}
+        seq={state.seq ?? 0}
+        context={props.context}
+        onClose={() => {
+          kinColumnForget(columnKey);
+          setFilling(undefined);
+        }}
+      />
+    );
   if (spare) return null;
   return (
     <section

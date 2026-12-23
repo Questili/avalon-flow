@@ -31,11 +31,26 @@ const withoutRev = (unit: Unit): Unit =>
     const { rev: _, ...rest } = cmd;
     return rest;
   });
-/** Already at the step this move leads to. */
+/** Already at the step this move leads to, and not one that starts there to add something. */
 const isThere = (c: C, state: State, [cmd]: Unit) => {
   if (cmd?.do !== "move") return false;
   const rec = find(state, cmd.id);
-  return rec !== undefined && c.kinds[rec.kind]!.d.moves?.[cmd.by]?.to === rec.stage;
+  const move = rec && c.kinds[rec.kind]!.d.moves?.[cmd.by];
+  return move !== undefined && move.to === rec!.stage && !move.from.includes(move.to);
+};
+/** Whether this step added something, though its own record may look as it did. */
+const added = (c: C, before: State, [cmd]: Unit, wrote: ReadonlyArray<Rec>) => {
+  const makes =
+    cmd?.do === "move" ? c.kinds[find(before, cmd.id)?.kind ?? ""]?.makes[cmd.by] : undefined;
+  return (
+    makes !== undefined &&
+    wrote.some(
+      (rec) =>
+        rec.kind === makes.kind &&
+        find(before, rec.id) === undefined &&
+        (makes.link === undefined || rec.f[makes.link] === idIn([cmd!])),
+    )
+  );
 };
 
 /**
@@ -67,7 +82,8 @@ function sift(
       const still = new Set(
         goes.filter(
           (at) =>
-            holds(find(state, idIn(units[at]!))) === holds(find(answer.state, idIn(units[at]!))),
+            holds(find(state, idIn(units[at]!))) === holds(find(answer.state, idIn(units[at]!))) &&
+            !added(c, state, units[at]!, answer.wrote),
         ),
       );
       const idle = new Set([...still].map((at) => idIn(units[at]!)));
@@ -116,7 +132,10 @@ function sift(
         left.push({ at, no: "no" in answer ? answer : ALIKE });
         continue;
       }
-      if (holds(find(after, idIn(unit))) === holds(find(answer.state, idIn(unit)))) {
+      if (
+        holds(find(after, idIn(unit))) === holds(find(answer.state, idIn(unit))) &&
+        !added(c, after, unit, answer.wrote)
+      ) {
         same.push(at);
         continue;
       }

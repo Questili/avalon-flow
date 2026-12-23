@@ -372,6 +372,8 @@ export interface SpaceStore {
   ) => Io<SiftedOutcome>;
   /** Brings back records just as they were removed, each one that can come, with its parts. */
   readonly putBack: SpaceStore["takeBack"];
+  /** For each step of this record that makes one for each of a list: how many it would add now. */
+  readonly adds: (org: string, who: Who, id: string) => Io<ReadonlyMap<string, number>>;
   /** Adds the next of each of these repeating records that this day brings, each by itself, and names those. */
   readonly rounds: (
     org: string,

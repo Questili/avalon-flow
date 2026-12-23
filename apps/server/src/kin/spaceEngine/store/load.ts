@@ -11,6 +11,7 @@ import {
   kindOfId,
   nextLike,
   whole,
+  eachSteps,
   type Rec,
 } from "../engine.ts";
 import {
@@ -433,6 +434,16 @@ export class Loader {
       yield* this.#outside(ids, kind, each.where);
     }
     return rows;
+  }
+  /** What says how many records each step of this one that makes many would add. */
+  *adds(id: string): Reads<void> {
+    const kind = kindOf(id);
+    const self = new Set([id]);
+    yield* this.ensure(self);
+    for (const { mk } of eachSteps(this.c.kinds[kind])) {
+      yield* this.#each(self, kind, mk.each!);
+      if (mk.link) yield* this.#childrenOf(mk.kind, mk.link, self);
+    }
   }
   /** A record the app adds by itself: the links it will hold, then every check that notices it. */
   *#added(id: string, kind: string, values: Values, judge: Judge): Reads<void> {
