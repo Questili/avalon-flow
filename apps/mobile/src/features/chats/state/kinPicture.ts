@@ -6,6 +6,7 @@ import { renderPhoto } from "../../../lib/composerImageFit";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
 import { beginForegroundHandoff } from "../../../lib/foreground-handoff";
 import { uuidv4 } from "../../../lib/uuid";
+import { kinSendPicked } from "./kinSendPicked";
 
 const PICTURE_EDGE = 512;
 
@@ -33,23 +34,24 @@ export async function pickKinPicture(environmentId: EnvironmentId): Promise<KinA
   const saved = await renderPhoto(asset.uri, "jpeg", { maxEdge: PICTURE_EDGE });
   const { File } = await import("expo-file-system");
   const sizeBytes = new File(saved.uri).size ?? 0;
-  const prepared = await Effect.runPromise(
-    prepareTurnAttachments({
-      environmentId,
-      supportsImageUploads: true,
-      uploadAttachment: (attachment) => uploadComposerAttachmentShared(environmentId, attachment),
-      attachments: [
-        {
-          id: uuidv4(),
-          type: "image",
-          name: "picture.jpg",
-          mimeType: "image/jpeg",
-          sizeBytes,
-          previewUri: saved.uri,
-          fileUri: saved.uri,
-        },
-      ],
-    }),
+  const picture = {
+    id: uuidv4(),
+    type: "image",
+    name: "picture.jpg",
+    mimeType: "image/jpeg",
+    sizeBytes,
+    previewUri: saved.uri,
+    fileUri: saved.uri,
+  } as const;
+  const prepared = await kinSendPicked(environmentId, [picture], () =>
+    Effect.runPromise(
+      prepareTurnAttachments({
+        environmentId,
+        supportsImageUploads: true,
+        uploadAttachment: (attachment) => uploadComposerAttachmentShared(environmentId, attachment),
+        attachments: [picture],
+      }),
+    ),
   );
   const uploaded = prepared.status === "ready" ? prepared.attachments[0] : undefined;
   if (uploaded === undefined || !("id" in uploaded) || uploaded.type !== "image")
