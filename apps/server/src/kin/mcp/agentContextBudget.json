@@ -1,11 +1,11 @@
 {
-  "mcpToolListJsonBytes": 73213,
-  "kinToolListJsonBytes": 3572,
+  "mcpToolListJsonBytes": 73227,
+  "kinToolListJsonBytes": 3586,
   "kinInstructionsBytes": {
     "owner": 11950,
     "confined": 11939
   },
-  "kinSharedInstructionsHash": "7a891d3ec98fd75db76ef50eb76f5767d7c5c1edcb4e7032929c1ebaebd34640",
+  "kinSharedInstructionsHash": "4d56c48b119c913ce3baa4649aa098039dab7e3a6f3070891d0624fccb878055",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -208,10 +208,6 @@
       "desc": 1611,
       "schema": 738
     },
-    "kin_issue": {
-      "desc": 1406,
-      "schema": 405
-    },
     "kin_journal": {
       "desc": 130,
       "schema": 208
@@ -227,10 +223,6 @@
     "kin_react": {
       "desc": 235,
       "schema": 221
-    },
-    "kin_receipt": {
-      "desc": 1099,
-      "schema": 817
     },
     "kin_recipe_undo": {
       "desc": 223,
@@ -355,14 +347,6 @@
     "space_publish_ask": {
       "desc": 125,
       "schema": 155
-    },
-    "statement_read": {
-      "desc": 1389,
-      "schema": 2068
-    },
-    "statement_rows": {
-      "desc": 667,
-      "schema": 502
     },
     "web_page": {
       "desc": 535,

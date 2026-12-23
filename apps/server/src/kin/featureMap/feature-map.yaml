@@ -859,7 +859,7 @@ features:
     depth_reason: >-
       An entry opens on the full record page (K125), and making its PDF is a step of that page
       with Back to the entry, as on web.
-    tools: [kin_document, kin_recipes, kin_issue, kin_recipe_undo]
+    tools: [kin_document, kin_recipes, kin_recipe_undo]
     proof:
       - .agents/skills/verify-kin/scripts/invoice-multiturn-pdf.sh
       - apps/server/src/kin/gendocs/render.test.ts

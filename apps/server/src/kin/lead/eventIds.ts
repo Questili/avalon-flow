@@ -45,8 +45,6 @@ export const TURN_EVENT_TOOLS: ReadonlySet<string> = new Set([
   "kin_github_link",
   "kin_github_review",
   "kin_hand_off",
-  "kin_issue",
-  "kin_receipt",
   "kin_recipe_undo",
   "kin_relay",
   "kin_schedule",
