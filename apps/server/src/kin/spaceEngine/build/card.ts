@@ -420,6 +420,9 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
 const workings = ({ def }: Side) =>
   doing({ ...def, screens: undefined, examples: undefined }, new Set([...WORDS_ONLY].slice(0, -1)));
 
+/** Whether anything but words, pages and examples is different. */
+export const worksAnew = (before: Side, after: Side) => workings(before) !== workings(after);
+
 function sendsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   const kinds: string[] = [];
   for (const kind of Object.keys(after.def.kinds)) {
@@ -610,7 +613,7 @@ export function cardLines(input: {
   if (!groups.length)
     return [
       [
-        input.before !== undefined && workings(input.before) !== workings(input.after)
+        input.before !== undefined && worksAnew(input.before, input.after)
           ? "Changes how this works in a way this card can't name. Look at it first."
           : "Changes only words or how pages are laid out.",
       ],
@@ -664,7 +667,9 @@ function askings(
     if (record === undefined) return as;
     const title = record.with[c.kinds[record.kind]?.d.title ?? ""];
     return typeof title === "string" && !made.has(title)
-      ? title
+      ? typeOf(c, record.kind, c.kinds[record.kind]!.d.title!)?.t === "person"
+        ? capital(title)
+        : title
       : `the ${oneOf(c.def, record.kind)}`;
   };
   for (const step of steps) {
@@ -681,6 +686,8 @@ function askings(
         const type = typeOf(c, kind, name)?.t;
         const word = fieldWord(c.def, kind, name);
         if (value === null) return [`${word} cleared`];
+        if (type === "person" && name !== c.kinds[kind]?.d.title)
+          return [`${word} ${capital(String(value))}`];
         if (typeof value !== "number")
           return type === "date"
             ? [`${word} ${dayText(String(value).slice(0, 10))}`]
