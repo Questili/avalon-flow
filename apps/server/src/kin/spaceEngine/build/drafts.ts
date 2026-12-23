@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- names what a card gives by its content.
+import * as NodeCrypto from "node:crypto";
+
 import type { KinEngineCheckReport, KinEnginePublishCard } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
@@ -19,6 +22,17 @@ export type DraftCheck = {
   readonly report: KinEngineCheckReport;
 };
 
+export type GivenRole = {
+  readonly role: string;
+  /** Null for everyone on the team. */
+  readonly person: string | null;
+};
+/** What a card's tap answers to: a card that gave other people other roles is another card. */
+export const sealOf = (checkId: string, gives: ReadonlyArray<GivenRole> = []) =>
+  gives.length === 0
+    ? checkId
+    : `${checkId}-${NodeCrypto.createHash("sha256").update(JSON.stringify(gives)).digest("hex").slice(0, 16)}`;
+
 /** One working draft for each Space, live or not. */
 export type SpaceDraft = {
   readonly orgId: string;
@@ -35,8 +49,11 @@ export type SpaceDraft = {
   readonly adjust?: AdjustPlan;
   readonly check?: DraftCheck;
   readonly asked?: {
+    /** The check and what it gives, as `sealOf` makes them one. */
     readonly checkId: string;
     readonly by: string;
+    /** Roles the same tap gives in this Space. */
+    readonly gives?: ReadonlyArray<GivenRole>;
     readonly card: KinEnginePublishCard;
   };
 };

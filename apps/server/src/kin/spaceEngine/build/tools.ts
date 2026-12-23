@@ -178,7 +178,20 @@ export const SpaceCheckResult = Schema.Struct({
   next: Schema.String,
 });
 
-export const SpacePublishAskInput = Schema.Struct({ space: SpaceId });
+export const SpacePublishAskInput = Schema.Struct({
+  space: SpaceId,
+  give: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        person: Schema.String.annotate({ description: "By name, or everyone." }),
+      }),
+    ),
+  ).annotate({
+    description:
+      "Who gets which role in the same tap, once an owner said who should have it. Everyone is the whole team, now and later. Without it only owners open a new Space.",
+  }),
+});
 export const SpacePublishAskResult = Schema.Struct({
   asked: Schema.Literal(true),
   /** What the card says, written by the app. */
@@ -759,6 +772,14 @@ export const checkSpace = Effect.fn("SpaceEngineTools.checkSpace")(function* (
   };
 });
 
+/** Someone here by name, or null for everyone on the team. */
+const whose = Effect.fnUntraced(function* (orgId: KinOrgId, person: string) {
+  const found = yield* personNamed(orgId, person);
+  if (found._tag === "found") return found.item.id;
+  if (person.trim().toLowerCase() === "everyone") return null;
+  return yield* invalid(personMiss(person, found));
+});
+
 const runPublishAsk = Effect.fnUntraced(function* (
   lead: Lead,
   input: typeof SpacePublishAskInput.Type,
@@ -792,7 +813,10 @@ const runPublishAsk = Effect.fnUntraced(function* (
       );
     }
   }
-  const { card, brief } = yield* build.askToPublish(asker, input.space);
+  const gives = yield* Effect.forEach(input.give ?? [], ({ role, person }) =>
+    Effect.map(whose(orgId, person), (id) => ({ role, person: id })),
+  );
+  const { card, brief } = yield* build.askToPublish(asker, input.space, gives);
   const detail = cardText(brief, card);
   yield* postCard(lead, orgId, card, detail);
   return {
@@ -822,11 +846,7 @@ const runManageAsk = Effect.fnUntraced(function* (
       return yield* invalid(
         `Say which role and whose: {"space": "${space}", "change": "${input.change}", "role": "sales", "person": "Zoya"}.`,
       );
-    const found = yield* personNamed(orgId, person);
-    if (found._tag !== "found" && person.trim().toLowerCase() === "everyone")
-      return { do: input.change, role, person: null } satisfies ManageChange;
-    if (found._tag !== "found") return yield* invalid(personMiss(person, found));
-    return { do: input.change, role, person: found.item.id } satisfies ManageChange;
+    return { do: input.change, role, person: yield* whose(orgId, person) } satisfies ManageChange;
   });
   const change: ManageChange = yield* changeOf();
   const shown = yield* build.propose(asker, space, change);

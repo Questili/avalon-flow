@@ -1,8 +1,8 @@
 import { testsIn, walk, type C, type Def, type Node } from "../lang.ts";
 import { asOffered, givesName, heldIn, isWhole, joined, widened } from "../roles.ts";
 import { maySet } from "../sight.ts";
-import { itselfSays } from "./can.ts";
-import { cantSee, hiddenOn, hiddenWords, moneyFirst } from "./roleWords.ts";
+import { itselfSays, named } from "./can.ts";
+import { cantSee, doesOn, hiddenOn, hiddenWords, moneyFirst } from "./roleWords.ts";
 import { whichOf } from "./ruleWords.ts";
 import {
   capital,
@@ -48,6 +48,11 @@ export const sideOf = (c: C, sources: ReadonlyArray<{ readonly space: string }>)
 type IsNew = (kind: string) => boolean;
 /** Whether anyone holds a role where a kind lives. What a role nobody has may do is news to nobody. */
 type Holds = (role: string, kind: string) => boolean;
+/** People as a line about them starts. */
+type Given = ReadonlyMap<
+  string,
+  ReadonlyArray<{ readonly name: string; readonly everyone: boolean }>
+>;
 /** How a line names what the definition leaves open: the company's currency and its agent. */
 export type Naming = { readonly home: string; readonly agent?: string | undefined };
 
@@ -110,7 +115,7 @@ const withheld = (side: Side, role: string, kind: string): ReadonlyArray<string>
 };
 
 /** Who sees or does more than today, one entry for each role. */
-function accessOf(before: Side, after: Side, holds: Holds): ReadonlyArray<Access> {
+function accessOf(before: Side, after: Side, holds: Holds, people?: string): ReadonlyArray<Access> {
   const out: Access[] = [];
   for (const [role, grants] of Object.entries(after.c.roles)) {
     const all: string[] = [];
@@ -132,6 +137,8 @@ function accessOf(before: Side, after: Side, holds: Holds): ReadonlyArray<Access
       if (was === undefined) {
         (every ? all : some).push(many);
         hidden.push(...withheld(after, role, kind));
+        if (grant.do.size)
+          acts.push(`${doesOn(after.c, kind, grant.do)} ${every ? "" : "some "}${many}`);
         continue;
       }
       if (opensMore(before, after, role, kind)) {
@@ -175,7 +182,7 @@ function accessOf(before: Side, after: Side, holds: Holds): ReadonlyArray<Access
       ...fields,
     ];
     if (!sees.length && !acts.length) continue;
-    const who = roleWord(role);
+    const who = people ?? roleWord(role);
     const kinds = [
       ...(all.length ? [`all ${listed(all)}`] : []),
       ...(some.length ? [`some ${listed(some)}`] : []),
@@ -601,6 +608,8 @@ export function cardLines(input: {
   readonly look: ReadonlyArray<NeedsLook>;
   /** The roles somebody has, as `heldIn` names them. */
   readonly held: ReadonlySet<string>;
+  /** Who the same tap gives a role in the Space it is about. */
+  readonly gives?: { readonly space: string; readonly to: Given };
   /** Who can open what is new here, or has a role again: said whatever else is left out. */
   readonly people?: ReadonlyArray<string>;
   /** Who its automations act as from now on. */
@@ -621,7 +630,24 @@ export function cardLines(input: {
     const home = (after.c.kinds[kind] ?? before.c.kinds[kind])?.space;
     return home !== undefined && !isNew(kind) && input.held.has(heldIn(home, role));
   };
-  const access = accessOf(before, after, holds);
+  const access = [
+    // To whoever is given a role now, all of it is new.
+    ...[...(input.gives?.to ?? [])].flatMap(([given, some]): ReadonlyArray<Access> => {
+      const who = some.some((one) => one.everyone)
+        ? "Everyone on the team, now or later,"
+        : named(some.map((one) => one.name));
+      const none = { ...before, c: { ...before.c, roles: {} } };
+      const opens = accessOf(
+        none,
+        after,
+        (role, kind) => role === given && after.c.kinds[kind]?.space === input.gives?.space,
+        who,
+      );
+      const has = `${who} will have ${roleWord(given)}.`;
+      return opens.length ? opens : [{ who, long: has, short: has, counts: false }];
+    }),
+    ...accessOf(before, after, holds),
+  ];
   const stops = stopsOf(before, after, isNew, holds);
   const works = worksOf(input.before, input.after);
   const totals = totalsOf(input.before, input.after);

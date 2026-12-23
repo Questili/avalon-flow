@@ -25,12 +25,27 @@ import { near } from "../parse.ts";
 import { heldIn, offeredIn } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
 import { drawSpaces } from "../service/pageBuilder.ts";
-import type { CheckAsk, Company, HeldRole, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
+import type {
+  CheckAsk,
+  Company,
+  HeldRole,
+  RolesGiven,
+  Source,
+  SpaceNote,
+  SpaceStore,
+  Who,
+} from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfSays, named, needsOf, whoOpens } from "./can.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
-import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
+import {
+  sealOf,
+  type DraftCheck,
+  type DraftStore,
+  type GivenRole,
+  type SpaceDraft,
+} from "./drafts.ts";
 import { placeSays } from "./place.ts";
 import { keptBeside, secondKinds } from "./reuse.ts";
 import { defsOf, neededDrafts, readWhole, withoutSpace } from "./whole.ts";
@@ -156,7 +171,7 @@ const spaceCard = Effect.fn("SpaceBuild.card")(function* (
 
 /** What was given to people still here, by the name a card gives them. Owners hold no role. */
 export const namedHolders = (
-  held: ReadonlyArray<HeldRole>,
+  held: ReadonlyArray<Pick<HeldRole, "space" | "role" | "person">>,
   everyone: ReadonlyArray<CompanyPerson>,
 ) =>
   held.flatMap(({ space, role, person }) => {
@@ -246,7 +261,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     check.beside.join() === revsOf(state.beside).join();
   const askedNow = (state: DraftState) => {
     const { asked, check } = state.draft;
-    return asked !== undefined && current(state, check) && asked.checkId === check.checkId
+    return asked !== undefined &&
+      current(state, check) &&
+      asked.checkId === sealOf(check.checkId, asked.gives)
       ? asked
       : undefined;
   };
@@ -408,7 +425,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       const beside = neededDrafts(live.sources, now, yield* drafts.all(state.draft.orgId));
       if (revsOf(beside).join() !== revsOf(state.beside).join()) return;
       if (now.check !== undefined && now.check.definition > state.company.definition) return;
-      if (now.asked !== undefined && now.asked.checkId === checkId) return;
+      if (now.asked !== undefined && now.asked.checkId === sealOf(checkId, now.asked.gives)) return;
       const { asked: _old, ...draft } = now;
       const saved = yield* drafts.save(
         {
@@ -634,6 +651,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     state: DraftState,
     sides: { readonly def: Def; readonly c: C },
     checkId: string,
+    gives: ReadonlyArray<GivenRole>,
   ) {
     const { draft, beside, company } = state;
     const defs = defsOf(state.sources);
@@ -645,24 +663,31 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       asker,
       needsOf(sides.c.automations.filter((one) => spaces.includes(one.space))),
     );
-    const holders = namedHolders(yield* store.held(asker.orgId), yield* deps.people(asker.orgId));
+    const everyone = yield* deps.people(asker.orgId);
+    const holders = namedHolders(yield* store.held(asker.orgId), everyone);
+    const given = namedHolders(
+      gives.map((one) => ({ ...one, space: draft.space })),
+      everyone,
+    );
+    const unshared = fresh.filter((space) => space !== draft.space || given.length === 0);
     const { lines, brief } = cardLines({
       // Compiled as the new side is, whose roles go by the names their author gave them.
       before: sideOf(compileSources(company.sources).c, company.sources),
       after: sideOf(sides.c, state.sources),
       look: yield* needsLook(state, sides.c, { id: asker.personId, owner: true, roles: [] }),
       held: new Set(holders.map((one) => heldIn(one.space, one.role))),
+      gives: { space: draft.space, to: Map.groupBy(given, (one) => one.role) },
       people: [
-        ...(fresh.length
+        ...(unshared.length
           ? [
               whoOpens(
-                fresh.flatMap((space) => defs.get(space) ?? []),
+                unshared.flatMap((space) => defs.get(space) ?? []),
                 holders.filter(
                   (one) =>
-                    fresh.includes(one.space) &&
+                    unshared.includes(one.space) &&
                     defs.get(one.space)?.roles?.[one.role] !== undefined,
                 ),
-                fresh.length === spaces.length,
+                unshared.length === spaces.length,
               ),
             ]
           : []),
@@ -701,6 +726,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const askToPublish: (
     asker: Asker,
     space: string,
+    /** Who the same tap gives a role in it. Left out, it stays as it was last asked. */
+    gives?: ReadonlyArray<GivenRole>,
   ) => Effect.Effect<
     {
       readonly draft: SpaceDraft;
@@ -709,7 +736,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       readonly brief: ReadonlyArray<string>;
     },
     KinChatError | SqlError
-  > = Effect.fn("SpaceBuild.ask")(function* (asker, space) {
+  > = Effect.fn("SpaceBuild.ask")(function* (asker, space, wanted) {
     const state = yield* loaded(asker, space);
     const had = state.draft.check;
     if (state.problems.length || state.def === undefined || state.c === undefined)
@@ -724,22 +751,43 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           ? "The last check found problems. Fix them and check again before asking."
           : "The last check didn't finish, so it hasn't passed. Check again before asking.",
       );
+    const before = askedNow(state);
+    const gives = wanted ?? before?.gives ?? [];
+    const offered = offeredIn(state.def);
+    const everyone = yield* deps.people(asker.orgId);
+    for (const { role, person } of gives) {
+      if (!offered.includes(role))
+        return yield* invalid(
+          `${state.def.name} has no role "${role}" to give. ${offered.length ? `Its roles: ${offered.join(", ")}.` : "It has none yet."}`,
+        );
+      const them = everyone.find((one) => one.id === person);
+      if (person !== null && !them?.here)
+        return yield* invalid("They aren't in this company any more.");
+      if (them?.owner)
+        return yield* invalid(`${them.name} is an owner here and already sees everything.`);
+    }
+    const checkId = sealOf(had.checkId, gives);
     const { card, brief } = yield* cardOf(
       asker,
       state,
       { def: state.def, c: state.c },
-      had.checkId,
+      checkId,
+      gives,
     );
     // Asked again for the very same thing, it stays the card it is.
-    const before = askedNow(state);
     if (before !== undefined && Equal.equals(before.card, card))
       return { draft: state.draft, card, brief };
     const draft: SpaceDraft = {
       ...state.draft,
-      asked: { checkId: had.checkId, by: asker.personId, card },
+      asked: {
+        checkId,
+        by: asker.personId,
+        ...(gives.length === 0 ? {} : { gives }),
+        card,
+      },
     };
     if (yield* drafts.save(draft, state.draft)) return { draft, card, brief };
-    return yield* askToPublish(asker, space);
+    return yield* askToPublish(asker, space, wanted);
   });
 
   /**
@@ -776,12 +824,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       const done = yield* store.publish(asker.orgId, {
         sources: state.sources,
         over: company.definition,
-        checkId: asked.checkId,
+        checkId: draft.check!.checkId,
         by: asker.personId,
         ...(input.why === undefined ? {} : { why: input.why }),
         notes,
         holds: state.returning || company.sources.length > 0,
         ...(planned === undefined ? {} : { moving: planned.moving }),
+        gives: [...Map.groupBy(asked.gives ?? [], (one) => one.person)].map(
+          ([person, some]): RolesGiven => ({
+            space: draft.space,
+            person,
+            roles: (had) => [...new Set([...had, ...some.map((one) => one.role)])],
+            by: asker.personId,
+          }),
+        ),
       });
       if (!done.ok) {
         // Another owner's tap on the same card came first, so this one got what it asked for.

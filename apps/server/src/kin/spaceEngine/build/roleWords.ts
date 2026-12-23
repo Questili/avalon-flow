@@ -151,6 +151,12 @@ const actsOf = (c: C, kind: string, acts: Iterable<string>, more: Array<string>)
   };
 };
 
+/** What these acts are on a kind, ending where its name follows. */
+export const doesOn = (c: C, kind: string, acts: Iterable<string>) => {
+  const does = actsOf(c, kind, acts, []);
+  return `${listed(wordsOf(does))}${does.steps.length ? " on" : ""}`;
+};
+
 const sayKind = (
   c: C,
   kind: string,

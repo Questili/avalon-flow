@@ -26,7 +26,7 @@ import type { Cmd, Company, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
 import { namedHolders, type Asker, type SpaceBuild } from "./build.ts";
 import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
-import type { DraftStore, SpaceDraft } from "./drafts.ts";
+import { sealOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { playInto, stepsIn } from "./played.ts";
@@ -655,7 +655,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       draft.check !== undefined &&
       draft.check.rev === draft.rev &&
       draft.check.definition === company.definition &&
-      asked.checkId === draft.check.checkId;
+      asked.checkId === sealOf(draft.check.checkId, asked.gives);
     const peopleMap = yield* companyPeopleMap(asker.orgId);
     const savedByName = draft.by ? (peopleMap.get(draft.by) ?? capital(draft.by)) : null;
     const pulse: KinEngineDraftPulse = {

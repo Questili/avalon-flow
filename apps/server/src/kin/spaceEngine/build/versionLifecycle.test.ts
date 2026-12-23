@@ -754,3 +754,75 @@ it.effect("an open publish card closes by itself however its draft moves on or g
     assert.strictEqual(yield* Queue.size(closed), 0);
   }).pipe(Effect.provide(layer)),
 );
+
+const HIRING = `space: hiring
+name: Hiring
+kinds:
+  roles:
+    fields: {name: {type: text, need: true}}
+  candidates:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      pay: {type: money, words: Pay offered}
+      notes: {type: text}
+    stages: {applied: {}, hired: {}}
+    moves:
+      hire: {from: [applied], to: hired}
+roles:
+  viewer:
+    roles: {see: all, do: []}
+    candidates: {see: all, show: [name, stage], do: []}
+  manager:
+    roles: {see: all, do: [add, edit]}
+    candidates: {see: all, do: [add, edit, hire]}
+`;
+
+it.effect("one owner's tap publishes a Space and gives its roles, together or not at all", () =>
+  Effect.gen(function* () {
+    const { sql, store, build, runCheck, race } = yield* setup(passCheck);
+    const opens = (person: string) =>
+      Effect.map(store.who(orgId, { id: person, owner: false }), ({ roles }) =>
+        roles.some((role) => role.startsWith("hiring/")),
+      );
+    yield* build.draftSave(rhea, { space: "hiring", body: HIRING });
+    yield* runCheck("hiring");
+    const { card: alone } = yield* build.askToPublish(rhea, "hiring");
+    assert.deepStrictEqual(alone.lines, ["Only owners can open it until you share it."]);
+    const gives = [
+      { role: "viewer", person: null },
+      { role: "manager", person: "dev" },
+    ];
+    const { card } = yield* build.askToPublish(rhea, "hiring", gives);
+    assert.deepStrictEqual(card.lines, [
+      "Everyone on the team, now or later, will see all roles and candidates. Can't see pay offered and notes on candidates.",
+      "Dev will see all roles and candidates and can add and edit roles and add, edit and use “hire” on candidates.",
+    ]);
+    // Asked again from the draft's page, it is the same card.
+    assert.strictEqual((yield* build.askToPublish(rhea, "hiring")).card.checkId, card.checkId);
+
+    // The card that gave nobody anything can't stand in for the one that does.
+    const tap = (who: typeof rhea, checkId = card.checkId) =>
+      build.publish(who, { draftId: "hiring", checkId });
+    yield* Effect.flip(tap(rhea, alone.checkId));
+    yield* Effect.flip(tap(by("dev", false)));
+    assert.lengthOf((yield* store.company(orgId)).sources, 0);
+
+    // Dev leaves just before the tap: nothing goes live and nobody was given anything.
+    const leaves = (removed: string | null) =>
+      sql`UPDATE kin_people SET removed_at = ${removed} WHERE person_id = 'dev'`;
+    race.publishing = leaves(at).pipe(Effect.asVoid, Effect.orDie);
+    const gone = yield* Effect.flip(tap(rhea));
+    assert.include(gone.message, "has left");
+    assert.lengthOf((yield* store.company(orgId)).sources, 0);
+    assert.lengthOf(yield* store.held(orgId), 0);
+    yield* leaves(null);
+
+    const live = yield* tap(rhea);
+    assert.isUndefined(live.asks, "who should have it was answered already");
+    assert.isTrue(yield* opens("dev"));
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+    assert.isTrue(yield* opens("zoya"), "whoever joins later has it too");
+  }).pipe(Effect.provide(layer)),
+);
