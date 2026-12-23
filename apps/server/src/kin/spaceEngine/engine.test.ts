@@ -749,6 +749,81 @@ describe("what a person is told", () => {
   });
 });
 
+describe("removing a record added by mistake", () => {
+  const c = company(`
+space: jobs
+name: Jobs
+kinds:
+  jobs: { fields: { name: { type: text } }, values: { cost: "sum(items.price)" }, stages: { open: {}, billed: { locks: true } }, moves: { bill: { from: [open], to: billed } } }
+  items: { fields: { job: { type: link, to: jobs, need: true, part: true }, price: { type: number } } }
+  notes: { fields: { job: { type: link, to: jobs }, item: { type: link, to: items }, secret: { type: choice, of: [yes, no], start: "'no'" } } }
+roles:
+  crew: { jobs: { see: all, do: [add, edit] }, notes: { see: "secret = 'no'", do: [add] } }
+`);
+  const crew = person("crew");
+  const remove = (id: string): Cmd => ({ do: "reverse", id });
+  const live = (s: State) =>
+    Object.values(s.by)
+      .flat()
+      .filter((r) => !r.undone)
+      .map((r) => r.id);
+
+  it("takes its parts along and leaves nothing else changed", () => {
+    const s = world(c, [
+      add("jobs", {}, "a"),
+      add("items", { job: "$a", price: 5 }),
+      add("jobs", {}, "b"),
+      add("items", { job: "$b", price: 7 }),
+    ]);
+    const after = saved(decide(c, s, owner, [remove("jobs:1")]));
+    expect(live(after)).toEqual(["jobs:2", "items:2"]);
+    expect(value(c, after, "jobs:2", "cost")).toBe(7);
+    expect(decide(c, after, owner, [remove("jobs:1")])).toMatchObject({ rule: "reversed" });
+  });
+  it("stays while anything links to it or to a part of it, and while it is locked", () => {
+    const s = world(c, [
+      add("jobs", {}, "a"),
+      add("items", { job: "$a" }, "i"),
+      add("notes", { item: "$i" }),
+      add("jobs", {}, "b"),
+      add("notes", { job: "$b" }),
+      add("jobs", {}, "d"),
+      { do: "move", id: "$d", by: "bill" },
+    ]);
+    expect(decide(c, s, owner, [remove("jobs:1")])).toMatchObject({
+      rule: "linked",
+      fix: ["notes:1"],
+    });
+    expect(decide(c, s, owner, [remove("jobs:2")])).toMatchObject({ fix: ["notes:2"] });
+    expect(decide(c, s, owner, [remove("jobs:3")])).toMatchObject({ rule: "locked" });
+    // Both at once is fine: the note goes first.
+    expect(decide(c, s, owner, [remove("notes:2"), remove("jobs:2")])).toMatchObject({ ok: true });
+  });
+  it("lets someone who isn't an owner remove only what they added, unchanged, and hides why not", () => {
+    const mine = saved(
+      decide(c, world(c, [add("jobs", {})]), crew, [
+        add("jobs", {}),
+        add("jobs", {}),
+        add("jobs", {}),
+      ]),
+    );
+    const s = saved(
+      decide(c, mine, owner, [
+        { do: "edit", id: "jobs:3", with: { name: "Renamed" } },
+        add("notes", { job: "jobs:4", secret: "yes" }),
+      ]),
+    );
+    expect(decide(c, s, crew, [remove("jobs:1")])).toMatchObject({ rule: "role" });
+    expect(decide(c, s, crew, [remove("jobs:2")])).toMatchObject({ ok: true });
+    expect(decide(c, s, crew, [remove("jobs:3")])).toMatchObject({ rule: "role" });
+    expect(decide(c, s, crew, [remove("jobs:4")])).toEqual({
+      no: "A rule in this Space doesn't allow this.",
+      rule: "hidden",
+      step: 0,
+    });
+  });
+});
+
 describe("a Space that adds to another's kind", () => {
   const extra = (more: string) => `
 space: billing

@@ -477,6 +477,8 @@ export const recordDoables = (
     readonly first?: ReadonlyArray<string>;
     readonly edits: ReadonlyArray<string>;
     readonly row?: RawRow;
+    /** For the record's own page: removing one is offered there, and in a list only for an entry in a ledger. */
+    readonly own?: boolean;
   },
 ): ReadonlyArray<KinEngineDoable> => {
   const { c, rights } = asking;
@@ -495,8 +497,6 @@ export const recordDoables = (
     ]),
   ];
   const can = moves.flatMap((move) => moveDoable(asking, kind, move) ?? []);
-  if (kind.d.posted && rights.may(kindName, "reverse"))
-    can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
   const { waits } = askedFirst(kind);
   const edits = options.edits.filter(
     (name) =>
@@ -523,6 +523,8 @@ export const recordDoables = (
       }),
       confirm: false,
     });
+  if ((kind.d.posted || options.own) && rights.may(kindName, "reverse"))
+    can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
   return can;
 };
 
@@ -538,8 +540,8 @@ export const fitting = (
   const kind = c.kinds[row.kind]!;
   return can.flatMap(({ id, kind: of }) => {
     if (of !== row.kind || id === "add" || !rights.mayWith(row, id)) return [];
-    if (id === "reverse") return [id];
-    if (id === "edit")
+    if (id === "reverse" && kind.d.posted) return [id];
+    if (id === "edit" || (id === "reverse" && !kind.d.posted))
       return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];
     return row.stage !== null &&
       kind.d.moves?.[id]?.from.includes(row.stage) &&
