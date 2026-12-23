@@ -1,7 +1,7 @@
 import type { AppBarMenuItem } from "../components/ui/AppBar";
 import type { AttachmentFileRouteParams } from "../features/files/AttachmentFileScreen";
 
-type UseViewerActions = (params: AttachmentFileRouteParams) => ReadonlyArray<AppBarMenuItem>;
+export type UseViewerActions = (params: AttachmentFileRouteParams) => ReadonlyArray<AppBarMenuItem>;
 
 let use: UseViewerActions = () => [];
 /** Set once, as the chats' screens load, so T3's viewer doesn't load all of them. */
