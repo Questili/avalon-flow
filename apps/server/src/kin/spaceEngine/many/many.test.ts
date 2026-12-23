@@ -91,7 +91,10 @@ const YARD = {
           do: ["edit", "start"],
         },
       },
-      porter: { jobs: { see: "secret = 'no'", show: ["name"], do: ["start"] } },
+      porter: {
+        jobs: { see: "secret = 'no'", show: ["name"], do: ["start"] },
+        slips: { see: "all", show: ["name", "job"], do: ["add"] },
+      },
     },
     screens: {
       home: {
@@ -456,6 +459,33 @@ describe("SpaceMany", () => {
       assert.strictEqual((yield* rowsOf("steps")).length, 1);
       const posted = yield* check("rhea", list({ block: "home.marks" }), { _tag: "remove" });
       assert.isFalse(posted.undo.can);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("says that what a removed record links to is gone only to who can open it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.setRoles(orgId, {
+        space: "yard",
+        person: "zoya",
+        roles: ["porter"],
+        by: "rhea",
+      });
+      const undone = Effect.fnUntraced(function* (secret: string) {
+        const [on] = yield* act("rhea", [job("on")]);
+        const [slip] = yield* act("zoya", [
+          { do: "add", kind: "slips", with: { name: "S", job: on!.id } },
+        ]);
+        const { applied } = yield* change("zoya", some([slip!.id]), { _tag: "remove" });
+        yield* act("rhea", [
+          { do: "edit", id: on!.id, with: { secret } },
+          { do: "reverse", id: on!.id },
+        ]);
+        return (yield* undo("zoya", applied.batch)).stays.map((one) => one.say);
+      });
+      assert.deepStrictEqual(yield* undone("no"), ["Something it links to is gone."]);
+      assert.deepStrictEqual(yield* undone("yes"), ["A rule in this Space keeps it as it is."]);
     }).pipe(Effect.provide(testLayer)),
   );
 

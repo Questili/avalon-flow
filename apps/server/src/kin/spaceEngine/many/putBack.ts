@@ -4,7 +4,7 @@ import { affected, find, lockedBy, sharesNumber } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { cx, momentOf, type Rec, type State } from "../reader.ts";
 import { numberFields } from "../serials.ts";
-import { eyes } from "../sight.ts";
+import { eyes, showsLink, showsStep } from "../sight.ts";
 import type { TakenBack } from "../takeBack.ts";
 import type { AddedRecord, Stayed, Who } from "../types.ts";
 
@@ -72,10 +72,16 @@ export function putBack(
           ? [now.f[field.name]].flat().filter((one) => typeof one === "string")
           : [],
       );
+      const gone = links.filter((to) => !isHere(to));
       const up = parentOf(now);
-      if (!links.every(isHere)) keep.set(id, "linked");
-      else if (up !== undefined && !back.has(up) && lockedBy(c, after, find(after, up)))
-        keep.set(id, "locked");
+      const lock =
+        up === undefined || back.has(up) ? undefined : lockedBy(c, after, find(after, up));
+      const isTold = (to: string) => {
+        const rec = find(state, to);
+        return rec !== undefined && sees(rec) && showsLink(e, now, to);
+      };
+      if (gone.length > 0) keep.set(id, gone.some(isTold) ? "linked" : "rule");
+      else if (lock) keep.set(id, showsStep(e, lock) ? "locked" : "rule");
     }
     const numbered = [...back.values()].map((rec) => {
       const kind = c.kinds[rec.kind]!;

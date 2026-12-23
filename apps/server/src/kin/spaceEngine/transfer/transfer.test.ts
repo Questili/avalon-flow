@@ -121,6 +121,9 @@ const SHELF = {
         bins: { see: "all", show: "all", do: ["add"] },
         depots: { see: "all", show: "all", do: ["add"] },
       },
+      stacker: {
+        boxes: { see: "blank(keeper) or keeper = me", show: ["code", "keeper"], do: ["add"] },
+      },
     },
   }),
 };
@@ -595,6 +598,32 @@ describe("SpaceTransfer", () => {
       // What an owner's undo kept is read back by the same rule.
       const again = yield* transfer.undo(as("rhea"), { orgId, batch: boxes.batch });
       assert.strictEqual(again.kept[0]?.id, boxes.ids[0]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("undo tells nothing of a step, a removal or a Space the importer can't see", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const roles = (some: ReadonlyArray<string>) =>
+        store.setRoles(orgId, { space: "shelf", person: "zoya", roles: some, by: "rhea" });
+      yield* roles(["stacker"]);
+      const { batch, ids } = yield* importPaste("zoya", "shelf", "boxes", "Code\nZ1\nZ2\nZ3");
+      const [edited, sealed, hidden] = ids as [string, string, string];
+      yield* act("rhea", [
+        { do: "edit", id: edited, with: { shut: "yes" } },
+        { do: "move", id: sealed, by: "seal" },
+        { do: "edit", id: hidden, with: { keeper: "rhea" } },
+      ]);
+      const undo = transfer.undo(as("zoya"), { orgId, batch });
+      const before = yield* undo;
+      assert.strictEqual(before.left, 3);
+      assert.strictEqual(before.kept[0]!.reason, before.kept[1]!.reason);
+      yield* act("rhea", [{ do: "reverse", id: hidden }]);
+      assert.deepStrictEqual(yield* undo, before);
+      yield* roles([]);
+      assert.propertyVal(yield* Effect.flip(undo), "reason", "not_found");
     }).pipe(Effect.provide(testLayer)),
   );
 

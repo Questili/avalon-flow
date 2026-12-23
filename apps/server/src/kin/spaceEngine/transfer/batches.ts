@@ -7,6 +7,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { knows } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -185,10 +186,11 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
   const batch = yield* readBatch(asker, input.batch);
   if (batch === undefined) return yield* notFound;
   const company = yield* asker.store.company(asker.org);
-  if (!asker.who.owner && batch.by !== asker.person.personId)
-    return yield* company.c.kinds[batch.kind] && rightsOf(company.c, asker.who).opens(batch.kind)
-      ? notAllowed("Only an owner or the person who imported this can undo it.")
-      : notFound;
+  if (!asker.who.owner) {
+    if (!knows(company.c, asker.who, batch.kind)) return yield* notFound;
+    if (batch.by !== asker.person.personId)
+      return yield* notAllowed("Only an owner or the person who imported this can undo it.");
+  }
   const kind = company.c.kinds[batch.kind];
   if (kind === undefined)
     return yield* invalid("This Space changed and no longer has what was imported.");
@@ -210,10 +212,12 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
         left,
       };
       const at = yield* Clock.currentTimeMillis;
+      // One that took nothing more leaves what an earlier undo wrote down as it was.
       if (took.gone.length > 0 || left > 0)
         yield* sql`INSERT INTO kin_engine_requests (org_id, request_id, asked, seq, wrote, at)
           VALUES (${asker.orgId}, ${UNDONE + input.batch}, ${json(undone)}, ${batch.seq}, '[]', ${at})
-          ON CONFLICT (org_id, request_id) DO UPDATE SET asked = excluded.asked, at = excluded.at`;
+          ON CONFLICT (org_id, request_id) DO UPDATE SET asked = excluded.asked, at = excluded.at
+            WHERE ${took.gone.length > 0 ? 1 : 0}`;
       return { ...took, left };
     }),
   );

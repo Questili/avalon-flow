@@ -44,6 +44,8 @@ import {
   knows,
   maySet,
   shows,
+  showsLink,
+  showsStep,
   topKind,
   type Eyes,
 } from "./sight.ts";
@@ -567,6 +569,7 @@ export function draft(
   const locked = (r: Rec | undefined): No | undefined => {
     const by = lockedBy(c, s, r);
     if (!by) return undefined;
+    if (!made.has(by.id) && !showsStep(e, by)) return no(PLAIN, "hidden");
     const answer = no("This is locked.", "locked");
     return by.id !== r!.id && may(by) ? { ...answer, fix: [by.id] } : answer;
   };
@@ -606,7 +609,7 @@ export function draft(
       const held = locked(was);
       if (held) return held;
       const from = linkedBy(c, s, was!);
-      const seen = from.filter(may);
+      const seen = from.filter((r) => made.has(r.id) || showsLink(e, r, was!.id));
       if (from.length)
         return seen.length
           ? {
@@ -900,7 +903,8 @@ export function decide(
       for (const part of left) {
         const held = linkedBy(c, s, part);
         if (held.length) {
-          const seen = held.filter((r) => !see || see(r));
+          const by = eyes(c, s, who);
+          const seen = held.filter((r) => showsLink(by, r, part.id));
           return refusal(
             step,
             seen.length
@@ -1144,6 +1148,7 @@ export function decide(
       if (!who.owner && e.see && !e.see(o))
         return refusal(step, { no: PLAIN, rule: "hidden", at: k.name });
       const by = lockedBy(c, s, o);
+      if (by && !showsStep(e, by)) return refusal(step, { no: PLAIN, rule: "hidden", at: k.name });
       if (by)
         return refusal(step, {
           no: "This is locked.",

@@ -261,6 +261,16 @@ export function fieldFor(e: Eyes, r: Rec, name: string): Cell | undefined {
   if (f) return run(e.open, f, r);
   return name === "stage" && k.stages.length ? r.stage : (r.f[name] ?? null);
 }
+/** Whether they are shown the step a record is at, so that it is locked may be told them. */
+export const showsStep = (e: Eyes, r: Rec): boolean => fieldFor(e, r, "stage") !== undefined;
+/** Whether they can see that this record links to that one. */
+export const showsLink = (e: Eyes, r: Rec, to: string): boolean =>
+  Object.values(e.c.kinds[r.kind]!.fields).some(
+    ({ name, ty }) =>
+      (ty.t === "link" || ty.t === "links") &&
+      [r.f[name]].flat().includes(to) &&
+      fieldFor(e, r, name) !== undefined,
+  );
 /** Could this person be given this field or value on some record? */
 export const canHave = (c: C, who: Asker, kind: string, name: string): boolean =>
   who.owner ||
