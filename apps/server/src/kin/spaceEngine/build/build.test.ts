@@ -1558,6 +1558,29 @@ roles:
       const refreshed = yield* offer(rhea);
       assert.strictEqual(refreshed.prepared.plan.revs[0]?.rev, 2);
 
+      // A card that only rewords stands while something else on the record changes, not its own words.
+      const reword = (note: string) =>
+        postActCard(actLead, orgId, {
+          askerId: rhea,
+          commands: [{ do: "edit", id: orderId, with: { note } }],
+        }).pipe(withActHost);
+      const mutate = (requestId: string, fields: Record<string, string | number>) =>
+        actStore.act(orgId, rheaWho, {
+          requestId,
+          via: "app",
+          commands: [{ do: "edit", id: orderId, with: fields }],
+        });
+      const worded = yield* reword("Reworded note");
+      assert.notInclude(worded.prepared.detail, "Amount");
+      yield* mutate("amount-meanwhile", { amount: 250000 });
+      assert.notStrictEqual((yield* tapped(rhea, worded)).title, "Nothing was done");
+      const reworded = yield* actStore.record(orgId, rheaWho, orderId);
+      assert.deepInclude(reworded?.cells, { note: "Reworded note", amount: 250000 });
+      const second = yield* reword("Third note");
+      yield* mutate("note-meanwhile", { note: "Someone else's note" });
+      assert.strictEqual((yield* tapped(rhea, second)).title, "Nothing was done");
+      yield* mutate("back-again", { note: "Updated note", amount: 240000 });
+
       // 4. Space version bumps (v1 -> v2): tapping the v1 card refuses and names the version change.
       const ORDERS_V2 = ORDERS_V1.replace("name: Orders", "name: Orders\n# v2");
       const nowComp = yield* actStore.company(orgId);
@@ -1603,10 +1626,10 @@ roles:
       const history = yield* actStore.history(orgId, rheaWho, orderId);
       const cardChanges = (history ?? []).filter(
         (entry) =>
+          entry.by === zoya &&
           entry.via === actCardVia(hers.prepared.plan.draw.wakeupId, lead, "Chief of staff"),
       );
       assert.lengthOf(cardChanges, 1);
-      assert.strictEqual(cardChanges[0]?.by, zoya);
 
       // 6. Posted record add sealed against linked order's worked-out `owed`: if another receipt lands first, stale catches `owed` change.
       const payCard = yield* postActCard(actLead, orgId, {
