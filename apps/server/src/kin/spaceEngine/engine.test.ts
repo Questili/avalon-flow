@@ -7,6 +7,7 @@ import { access } from "./access.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
 import { fullCheck } from "./checker/full.ts";
+import { roleGaps } from "./checker/roleGaps.ts";
 import { roleNotes } from "./checker/roleNotes.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
@@ -1814,12 +1815,15 @@ roles:
     const cmd: Cmd = { do: "move", id: "vans:1", by: "send", with: given };
     return decide(c, s, person("driver"), [cmd]);
   };
-  const notes = (c: C) => roleNotes(c, "driver", proveRole(c, "driver", checksOf(c).when)).join();
+  const never = (c: C) =>
+    roleGaps(c)
+      .problems.map(({ at, why }) => `${at}: ${why}`)
+      .join();
   const day = { left_on: TODAY };
   const filled = company(boxes("auto: true", "do: [add]"));
   expect(send(filled, day)).toMatchObject({ ok: true });
   expect(send(filled)).toMatchObject({ no: "Fill in left on first.", field: "left_on" });
-  expect(notes(filled)).not.toContain("always refuses");
+  expect(never(filled)).toBe("");
   const typed: Cmd = { do: "add", kind: "rows", with: { van: "vans:1", how_many: 1 } };
   expect(
     decide(
@@ -1831,10 +1835,73 @@ roles:
   ).toMatchObject({ no: "You can't change that here." });
   const looks = company(boxes("auto: true", "do: []"));
   expect(send(looks, day)).toMatchObject({ rule: "role" });
-  expect(notes(looks)).toContain("which they may not add");
+  expect(never(looks)).toContain("roles.driver.vans.do.send: driver is given vans.send");
+  expect(never(looks)).toContain("which they may not add");
+  // Said of the role people are given, with all it brings.
+  const both = company(
+    `${boxes("auto: true", "do: []")}  packer: { rows: { see: all, do: [add] } }\n  lead: { also: [driver, packer] }\n`,
+  );
+  expect(never(both)).toBe("");
   const fixed = company(boxes("need: false", "fixed: [how_many], do: [add]"));
   expect(send(fixed, day)).toMatchObject({ rule: "role" });
-  expect(notes(fixed)).toContain("rows.how_many, which they may not set");
+  expect(never(fixed)).toContain("rows.how_many, which they may not set");
+  // A step of a part is taken by whoever edits what it belongs to.
+  const crates = (rows: string) =>
+    company(`space: crates
+name: Crates
+kinds:
+  loads: { title: name, fields: { name: { type: text, need: true } } }
+  crates:
+    fields: { load: { type: link, to: loads, need: true, part: true } }
+    stages: { full: {}, lost: {} }
+    moves: { lose: { from: [full], to: lost, makes: { kind: claims, link: crate } } }
+  claims: { fields: { crate: { type: link, to: crates, auto: true } } }
+roles:
+  hand: { loads: { see: all, do: [edit] }, claims: { see: all, do: [${rows}] } }
+`);
+  expect(never(crates("add"))).toBe("");
+  expect(never(crates(""))).toMatch(/hand is given crates.lose.*Whoever may edit loads/);
+});
+it("says when a role never sees a list, and only loses the order when just that is hidden", () => {
+  const jobs = (show: string, more = "") =>
+    company(`space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: what
+    fields: { what: { type: text, need: true }, due: { type: date } }
+    stages: { open: {}, done: {} }
+    moves: { finish: { from: [open], to: done } }
+    done: "stage = 'done'"
+roles:
+  hand: { jobs: { see: all, show: [${show}], do: [add] } }
+screens:
+  home:
+    open: { list: jobs, where: "stage = 'open'", show: [what], sort: due }
+${more}`);
+  const all = "    all: { instead_of: open, list: jobs, show: [what], sort: -due }\n";
+  const [lost] = roleGaps(jobs("what, due")).problems;
+  expect(lost!.at).toBe("roles.hand.jobs.show");
+  expect(lost!.why).toContain("screens.home.open goes by jobs.stage");
+  expect(lost!.why).toContain("Add stage to `show` in roles.hand.jobs");
+  expect(roleGaps(jobs("what, due", all)).problems).toEqual([]);
+  expect(roleGaps(jobs("what, due", all)).notices.join()).toContain(
+    "isn't shown screens.home.open",
+  );
+  expect(roleGaps(jobs("what, due, stage"))).toEqual({ problems: [], notices: [] });
+  const c = jobs("what, stage");
+  expect(roleGaps(c).problems).toEqual([]);
+  expect(roleGaps(c).notices.join()).toContain(
+    "without its order, since they aren't shown jobs.due",
+  );
+  const s = world(c, [
+    add("jobs", { what: "Later", due: "2027-02-01" }),
+    add("jobs", { what: "Sooner", due: "2027-01-01" }),
+  ]);
+  const names = (who: Who) => view(c, s, who).lists["jobs__home.open"]!.rows.map((row) => row.what);
+  expect(names(owner)).toEqual(["Sooner", "Later"]);
+  expect(names(person("hand"))).toEqual(["Later", "Sooner"]);
+  expect(parity(c, [s]).differ).toBeUndefined();
 });
 
 it("keeps each of several things in one booking at a time", () => {
