@@ -579,7 +579,8 @@ examples:
           as: left,
           with: { what: Five, marked_by: rhea, owner: zoya, asked_by: zoya, project: hers },
         }
-      # Rhea gave it as she added it; this is one Zoya gave.
+      # Rhea gave them as she added them; these are two Zoya gave.
+      - { edit: ours, with: { given_by: zoya } }
       - { edit: left, with: { given_by: zoya } }
       - { add: tasks, as: other, with: { what: Six, marked_by: zoya } }
       - { add: tasks, as: work, with: { what: Seven, marked_by: rhea, deal: dark } }

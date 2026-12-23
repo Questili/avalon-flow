@@ -90,7 +90,7 @@ export type BuildDeps = {
     SqlError
   >;
   /** Runs in its own process. The last item is always the report. */
-  readonly check: (ask: CheckAsk) => Stream.Stream<KinEngineCheckProgress>;
+  readonly check: (ask: CheckAsk, orgId: string) => Stream.Stream<KinEngineCheckProgress>;
   /** Changes whenever the engine or the checker does. */
   readonly engine: string;
   readonly opened?: TellOpened;
@@ -587,17 +587,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               : onceMoved(company, state.draft.space, state.draft.adjust);
           if (before.problems.length) return Stream.make(failed(state, before.problems));
           const asking = deps
-            .check({
-              sources: state.sources,
-              // An earlier version is held to today's records directly, looked at above.
-              before:
-                state.draft.back !== undefined
-                  ? withoutSpace(company.sources, state.draft.space)
-                  : state.draft.adjust === undefined
-                    ? state.against
-                    : before.sources,
-              depth: "full",
-            })
+            .check(
+              {
+                sources: state.sources,
+                // An earlier version is held to today's records directly, looked at above.
+                before:
+                  state.draft.back !== undefined
+                    ? withoutSpace(company.sources, state.draft.space)
+                    : state.draft.adjust === undefined
+                      ? state.against
+                      : before.sources,
+                depth: "full",
+              },
+              asker.orgId,
+            )
             .pipe(
               Stream.map(inOwnWords),
               Stream.tap((step) =>
