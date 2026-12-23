@@ -151,7 +151,7 @@ const AREAS: Readonly<Record<string, Parameters<M>[0]>> = {
 };
 
 /** Translates a dotted definition path into plain words a company owner can read. */
-export function kinDraftPlace(m: M, place: string): string {
+function kinDraftPlace(m: M, place: string): string {
   const clean = place.trim();
   if (!clean || clean === "the text") return m(COPY.definition);
   // A check of several Spaces together says first which one it is in.

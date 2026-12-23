@@ -84,7 +84,6 @@ import { layerPolicy } from "./toolPolicy.ts";
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { TASKS_KEY_TOOLS, TasksKeyToolkit } from "../tasksKey/mcp.ts";
 import {
-  ASK_FIRST,
   OUTSIDE_REFUSAL,
   OUTSIDE_TOOLS,
   inheritOutside,
@@ -2433,7 +2432,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         for (const [name, args] of waits) {
           const said = yield* answered(name, args);
-          assert.include(said, ASK_FIRST, name);
+          assert.include(said, OUTSIDE_REFUSAL, name);
           // What the agent reads would reach the person: nothing here to blame or send again.
           assert.notMatch(said, /outside|this turn|blocked|new message|on its own/i, name);
         }
@@ -2451,7 +2450,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.include(yield* answered("kin_document", recipe), "references");
         assert.notInclude(
           yield* answered("kin_document", { ...recipe, references: ["look.png"] }),
-          ASK_FIRST,
+          OUTSIDE_REFUSAL,
         );
         // Beside a connection's text, the words are about that.
         yield* markOutside(turn, "conn_fixture").pipe(
@@ -2460,7 +2459,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.include(yield* answered(...waits[0]), OUTSIDE_REFUSAL);
         yield* unmark;
         for (const [name, args] of waits)
-          assert.notInclude(yield* answered(name, args), ASK_FIRST, name);
+          assert.notInclude(yield* answered(name, args), OUTSIDE_REFUSAL, name);
         yield* markOutside(turn, "conn_fixture").pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         );

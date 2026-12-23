@@ -9,7 +9,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import { createAttachmentId, resolveAttachmentPathById } from "../../attachmentStore.ts";
-import { ASK_OWNER, type FilesActor, OUTSIDE_FILES } from "./KinFiles.ts";
+import { OUTSIDE_REFUSAL } from "../lead/OutsideContent.ts";
+import { ASK_OWNER, type FilesActor } from "./KinFiles.ts";
 import { isBlobCopy } from "./stored.ts";
 import {
   orgId,
@@ -394,7 +395,7 @@ describe("KinFiles", () => {
       ];
       assert.deepStrictEqual(
         refusals.map((error) => error.message),
-        refusals.map(() => OUTSIDE_FILES),
+        refusals.map(() => OUTSIDE_REFUSAL),
       );
       // Another turn of the same agent is not held back.
       const later: FilesActor = { ...agent, wakeupId: "turn-9" } as FilesActor;

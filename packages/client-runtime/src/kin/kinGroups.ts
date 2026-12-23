@@ -88,7 +88,7 @@ export const kinGroupDeletes = (
  * The agents a group's form offers: the viewer's own, with their area, then every other agent
  * they may message (a teammate's whole list). The host checks each one again.
  */
-export function kinGroupAgentChoices(
+function kinGroupAgentChoices(
   leads: Pick<KinLeadsListResult, "leads" | "messageable" | "contacts">,
 ): ReadonlyArray<{
   readonly agentId: KinAgentId;

@@ -596,7 +596,7 @@ export const kinConnectionDraftTyped = (draft: KinConnectionDraft): boolean =>
   ].some((field) => field.trim() !== "");
 
 /** The service's line in the Add sheet's list: Google waits for its one-time setup. */
-export const kinServiceNote = (service: KinConnectionService) =>
+const kinServiceNote = (service: KinConnectionService) =>
   !service.available
     ? KIN_CONNECTIONS_COPY.soon
     : service.needsSetup
