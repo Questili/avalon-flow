@@ -207,7 +207,7 @@ describe("kinTeamView", () => {
     expect(kinTeammatePage(joined!, "owner")).toEqual({
       canSee: true,
       canDo: true,
-      folds: ["tasks", "projects", "reach", "profile", "devices"],
+      folds: ["reach", "profile", "devices"],
       link: "devices",
       remove: true,
     });
@@ -221,7 +221,7 @@ describe("kinTeamView", () => {
     });
     // Without a device, the link to let them back in stays open, and there are no devices to fold.
     expect(kinTeammatePage(noAccess!, "owner")).toMatchObject({
-      folds: ["tasks", "reach", "profile"],
+      folds: ["reach", "profile"],
       link: "open",
       remove: true,
     });
@@ -234,7 +234,7 @@ describe("kinTeamView", () => {
     expect(kinTeammatePage(coOwner, "co_owner")).toEqual({
       canSee: false,
       canDo: true,
-      folds: ["tasks", "reach", "profile", "devices"],
+      folds: ["reach", "profile", "devices"],
       link: "devices",
       remove: true,
     });
@@ -255,7 +255,7 @@ describe("kinTeamView", () => {
     expect(kinTeammatePage(joined!, "member", true)).toEqual({
       canSee: true,
       canDo: false,
-      folds: ["tasks", "projects", "reach", "profile", "devices"],
+      folds: ["reach", "profile", "devices"],
       link: "devices",
       remove: true,
     });

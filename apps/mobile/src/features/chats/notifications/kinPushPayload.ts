@@ -83,12 +83,6 @@ const decodeSegment = (segment: string): string | null => {
 
 const kinPath = (environmentId: string, orgId: string, ...rest: ReadonlyArray<string>) =>
   `/kin/${[environmentId, orgId, ...rest].map(encodeURIComponent).join("/")}`;
-type RecordKind = Extract<KinPushLanding, { readonly _tag: "record" }>["recordKind"];
-/** A doc opens its page; any other record its own screen, with its Space under it when it has one. */
-const recordPath = (environmentId: string, orgId: string, kind: RecordKind, key: string) =>
-  kind === "doc"
-    ? kinPath(environmentId, orgId, "docs", key)
-    : kinPath(environmentId, orgId, "records", kind, key);
 
 type LinkTarget = {
   readonly environmentId: string;
@@ -98,7 +92,7 @@ type LinkTarget = {
   | { readonly kind: "engine"; readonly space: string }
   | { readonly kind: "engineRecord"; readonly space: string; readonly record: string }
   | { readonly kind: "engineDraft"; readonly draft: string }
-  | { readonly kind: "waiting" | "work" | "project" | "devices" | "retired" }
+  | { readonly kind: "waiting" | "devices" }
 );
 
 /** The host and company always come from a checked, supported deep link. */
@@ -108,12 +102,8 @@ function linkTarget(data: KinPushData): LinkTarget | null {
   const [environmentId, orgId, kind, id] = parts.slice(2).map(decodeSegment);
   if (!environmentId || orgId !== data.orgId) return null;
   const path = (...rest: string[]) => kinPath(environmentId, orgId, ...rest);
-  if (parts.length === 5 && kind === "work")
-    return { environmentId, path: path("work"), kind: "work" };
   if (parts.length === 5 && kind === "waiting")
     return { environmentId, path: path("waiting"), kind: "waiting" };
-  if (parts.length === 5 && kind === "approvals")
-    return { environmentId, path: path("chats"), kind: "retired" };
   if (!id) return null;
   if (parts.length === 7 && kind === "people" && parts[6] === "devices")
     return { environmentId, path: path("people", id, "devices"), kind: "devices" };
@@ -139,14 +129,6 @@ function linkTarget(data: KinPushData): LinkTarget | null {
   if (kind === "chats") {
     if (data.chatId !== undefined && data.chatId !== id) return null;
     return { environmentId, path: path(kind, id), kind: "chat", chatId: id };
-  }
-  if (kind === "work" || kind === "projects")
-    return kind === "work"
-      ? { environmentId, path: recordPath(environmentId, orgId, "task", id), kind: "work" }
-      : { environmentId, path: recordPath(environmentId, orgId, "project", id), kind: "project" };
-  if (kind === "actions") {
-    if (data.pendingActionId !== undefined && data.pendingActionId !== id) return null;
-    return { environmentId, path: path("chats"), kind: "retired" };
   }
   return null;
 }
@@ -191,19 +173,16 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
   const { data, subject } = read;
   const { environmentId, path } = target;
   const route = (paths: string[], canAct = false) => ({ paths, canAct });
-  // A direct device link already fixes the person. Never redirect it or a retired approval.
-  if (target.kind === "devices" || target.kind === "retired") return route([path]);
+  // A direct device link already fixes the person. Never redirect it.
+  if (target.kind === "devices") return route([path]);
 
   const root = (...rest: string[]) => kinPath(environmentId, data.orgId, ...rest);
-  const work = root("work");
   const fallback =
     target.kind === "engineRecord"
       ? data.chatId !== undefined && validSegment(data.chatId)
         ? [root("chats", data.chatId), path]
         : [root("engine", target.space), path]
-      : target.kind === "work" && path !== work
-        ? [work, path]
-        : [path];
+      : [path];
   const chatId = target.kind === "chat" ? target.chatId : data.chatId;
   const overChat = (page: string) => route(target.kind === "chat" ? [path, page] : [page]);
   const anchor = (chat: string, message?: string | null) => {
@@ -246,25 +225,9 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
       return target.kind === "chat" && validSegment(to.personId)
         ? overChat(root("people", to.personId, "devices"))
         : route(fallback);
-    case "set":
-      // The phone has no set screen. Never pick one member from the older subject.
-      return overChat(work);
-    case "record": {
-      const page = recordPath(environmentId, data.orgId, to.recordKind, to.key);
-      if (to.fallback !== undefined) {
-        const source = anchor(to.fallback.chatId, to.fallback.messageId);
-        return route(source === null ? fallback : [source, page]);
-      }
-      if (target.kind === "work" && (to.recordKind === "task" || to.recordKind === "entry"))
-        return route([work, page]);
-      return overChat(page);
-    }
   }
 
-  if (legacy === null) return route(fallback);
-  if (legacy._tag === "record")
-    return overChat(recordPath(environmentId, data.orgId, legacy.kind, legacy.key));
-  if (legacy._tag === "tasks") return overChat(work);
+  if (legacy?._tag !== "chat") return route(fallback);
   const source = anchor(legacy.chatId, legacy.messageId);
   return route([source ?? path], source !== null && read.landing === undefined && card);
 }

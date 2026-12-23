@@ -1,4 +1,3 @@
-import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { useNavigation } from "@react-navigation/native";
 import {
   kinBodyMarkdown,
@@ -20,7 +19,6 @@ import {
   type EnvironmentId,
   type KinEmbed,
   type KinUiRef,
-  type KinUiSubscribeInput,
   type KinMessageLink,
   type KinMessageLinkTarget,
 } from "@t3tools/contracts";
@@ -79,15 +77,9 @@ export function useKinOpenTarget(environmentId: EnvironmentId, orgId: string) {
             space: to.space,
             record: to.key,
           });
-        return to.kind === "client"
-          ? navigation.navigate("KinClient", { ...where, party: to.key })
-          : to.kind === "project"
-            ? navigation.navigate("KinProject", { ...where, project: to.key })
-            : to.kind === "doc"
-              ? navigation.navigate("KinDoc", { ...where, doc: to.key })
-              : kinIsDealKey(to.key)
-                ? navigation.navigate("KinDeal", { ...where, deal: to.key })
-                : navigation.navigate("KinWorkItem", { ...where, task: to.key });
+        return to.kind === "doc"
+          ? navigation.navigate("KinDoc", { ...where, doc: to.key })
+          : navigation.navigate("KinRecordLanding", { ...where, key: to.key });
     }
   };
 }
@@ -143,8 +135,6 @@ type PageText = Omit<Parameters<typeof KinLinkedText>[0], "markdown"> & {
   readonly body: string;
   readonly embeds: ReadonlyArray<KinEmbed> | undefined;
   readonly ui?: readonly KinUiRef[] | undefined;
-  readonly uiTarget?: Pick<KinUiSubscribeInput, "chatId" | "messageId"> | undefined;
-  readonly onUiReply?: ((text: string) => void) | undefined;
   /** Where a figure's file is; null draws figures as their titles, as a draft does. */
   readonly where: { readonly environmentId: EnvironmentId; readonly orgId: string } | null;
 };
@@ -161,8 +151,6 @@ function KinPageText(props: PageText & { readonly markdown: string }) {
           environmentId={where.environmentId}
           orgId={KinOrgId.make(where.orgId)}
           embed={piece.embed}
-          uiTarget={props.uiTarget}
-          onUiReply={props.onUiReply}
         />
       )}
     </Fragment>

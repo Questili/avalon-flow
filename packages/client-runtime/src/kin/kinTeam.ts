@@ -822,18 +822,16 @@ export const kinTeammateAgentsLine = (teammate: KinTeammate): string | null =>
     ? `${teammate.name} can message every agent, each in their own chat.`
     : null;
 
-export type KinTeammateFold = "tasks" | "projects" | "reach" | "profile" | "devices";
+export type KinTeammateFold = "reach" | "profile" | "devices";
 
 /** The folded parts of a teammate's page, as headings. */
 export const KIN_TEAMMATE_FOLDS: Record<KinTeammateFold, string> = {
-  tasks: "Tasks",
-  projects: "Projects",
   reach: "Who can message",
   profile: "Profile",
   devices: "Devices",
 };
 
-/** "2 projects", "1 device": a fold's count; null while it isn't read. */
+/** "2 devices", "1 device": a fold's count; null while it isn't read. */
 export const kinFoldCount = (count: number | null, one: string, many: string): string | null =>
   count === null ? null : count === 1 ? `1 ${one}` : `${count} ${many}`;
 
@@ -852,13 +850,7 @@ export function kinTeammatePage(
   const folds: ReadonlyArray<KinTeammateFold> =
     teammate.personId === null
       ? []
-      : [
-          "tasks",
-          ...(teammate.places === null ? [] : (["projects"] as const)),
-          "reach",
-          "profile",
-          ...(devices ? (["devices"] as const) : []),
-        ];
+      : ["reach", "profile", ...(devices ? (["devices"] as const) : [])];
   return {
     canSee: teammate.personId !== null && teammate.places !== null,
     canDo: kinTeammateKindEditable(teammate, viewer),

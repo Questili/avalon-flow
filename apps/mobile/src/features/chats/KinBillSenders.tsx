@@ -46,7 +46,7 @@ import {
   KinWorkTextField,
   useKinAskBeforeDiscard,
 } from "./components/KinWorkPieces";
-import { NO_LINK, targetOf } from "./KinWorkFormScreens";
+import { NO_LINK, targetOf } from "./components/KinFormShell";
 import { kinClient, retryKinAccess } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import { useKinBillSenders } from "./state/useKinMoney";

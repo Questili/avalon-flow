@@ -87,7 +87,6 @@ vi.mock("./components/KinLoadFailed", () => ({ KinLoadFailed: () => null }));
 vi.mock("./components/KinAvatar", () => ({ KinAvatar: () => null }));
 vi.mock("./components/KinTab", () => ({ kinTabActions: {}, useKinTab: () => ({}) }));
 vi.mock("./components/KinTick", () => ({ KIN_TICK_COLUMN: 0, KinTick: () => null }));
-vi.mock("./components/KinUnreadPill", () => ({ KinUnreadButton: () => null }));
 vi.mock("./components/KinWorkStateSymbol", () => ({ KinWorkStateSymbol: () => null }));
 vi.mock("./components/kinTextGrows", () => ({
   kinLines: () => 1,

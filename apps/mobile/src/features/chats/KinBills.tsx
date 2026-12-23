@@ -10,7 +10,6 @@ import {
   KIN_BILLS,
   kinBillBatchItems,
   kinBillBatchSentence,
-  kinBillExpenseStart,
   kinBillFileRefusal,
   kinBillAsFile,
   kinBillFixStart,
@@ -26,20 +25,16 @@ import {
   type KinBillRowView,
   type KinBillTone,
 } from "@t3tools/client-runtime/kin/kinBills";
-import { kinCategoryLabel } from "@t3tools/client-runtime/kin/kinLists";
 import { kinWorkRefused } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/kin/kinPhotoFit";
 import {
   EnvironmentId,
   KIN_DEFAULT_HOME_CURRENCY,
-  KinOrgId,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type KinFileRef,
 } from "@t3tools/contracts";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { Image as ExpoImage } from "expo-image";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
@@ -64,11 +59,12 @@ import {
 import { useAssetUrl } from "../../state/assets";
 import { KinAddressSentence } from "./components/KinSenderAddress";
 import { kinWholeWords } from "./components/kinTextGrows";
+import { targetOf } from "./components/KinFormShell";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { forgetKinSharedFile, useKinSharedFileHold } from "./state/kinSharedFileCopy";
 import type { KinSharedFile } from "./state/kinSharedFile";
-import { kinBillFixParamsOf, kinExpenseParamsOfBill } from "./state/kinBillsPick";
-import { useKinHomeCurrency, useKinLists, kinListsOf } from "./state/useKinMoney";
+import { kinBillFixParamsOf } from "./state/kinBillsPick";
+import { useKinHomeCurrency } from "./state/useKinMoney";
 import {
   useKinBillActions,
   useKinBillBatch,
@@ -93,14 +89,6 @@ export type KinBillsParams = {
   readonly orgId: string;
   /** One batch's list; left out, every batch. */
   readonly batch?: string;
-};
-
-const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
-const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
-const targetOf = (params: KinBillsAddParams): KinWorkTarget | null => {
-  const environmentId = Option.getOrNull(decodeEnvironmentId(params.environmentId));
-  const orgId = Option.getOrNull(decodeOrgId(params.orgId));
-  return environmentId === null || orgId === null ? null : { environmentId, orgId };
 };
 
 /**
@@ -390,18 +378,13 @@ function Review(props: KinWorkTarget & { readonly batchId: string }) {
   const { environmentId, orgId } = props;
   const { state, rows, batch, refresh } = useKinBillBatch(props, props.batchId);
   const actions = useKinBillActions(props, props.batchId, refresh);
-  const lists = useKinLists(props, { enabled: true });
-  const expenses = kinListsOf(lists).find((one) => one.list === "expenses") ?? null;
   const home = useKinHomeCurrency(props) ?? KIN_DEFAULT_HOME_CURRENCY;
   const now = new Date(useNowMinuteMs());
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const skipped = actions.kept?.skipped;
-  const views = kinBillRowViews(rows, {
-    categoryLabel: (category) => kinCategoryLabel(category, expenses),
-    ...(skipped === undefined ? {} : { skipped }),
-  });
+  const views = kinBillRowViews(rows, skipped === undefined ? {} : { skipped });
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
-  const openKey = (task: string) => navigation.navigate("KinWorkItem", { ...base, task });
+  const openKey = (key: string) => navigation.navigate("KinRecordLanding", { ...base, key });
   const run = (view: KinBillRowView, action: KinBillAction) => {
     switch (action) {
       case "keep":
@@ -416,14 +399,6 @@ function Review(props: KinWorkTarget & { readonly batchId: string }) {
       case "openDuplicate":
         return view.duplicateOf === null ? undefined : openKey(view.duplicateOf);
       case "byHand":
-        return navigation.navigate(
-          "KinExpenseNew",
-          kinExpenseParamsOfBill(
-            base,
-            kinBillExpenseStart(view.row, home, expenses?.categories ?? []),
-            kinBillName(view.row),
-          ),
-        );
       case "fix":
         return navigation.navigate(
           "KinBillFix",
@@ -435,7 +410,11 @@ function Review(props: KinWorkTarget & { readonly batchId: string }) {
               file: view.file,
               picture: view.picture,
             },
-            kinBillFixStart(view.row, home, expenses?.categories ?? []),
+            kinBillFixStart(
+              view.row,
+              home,
+              view.row.read.category === undefined ? [] : [view.row.read.category],
+            ),
           ),
         );
     }

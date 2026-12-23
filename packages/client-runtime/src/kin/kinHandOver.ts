@@ -21,7 +21,7 @@ export const KIN_HAND_OVER = {
   undone: "Given back.",
   failed: "Couldn't give them.",
   removeOffer: (count: number, name: string) =>
-    `${name} still holds ${count === 1 ? "1 open task" : `${count} open tasks`}. Give them to someone first, or they stay in ${name}'s name under Needs attention.`,
+    `${count === 1 ? "1 thing in Spaces waits" : `${count} things in Spaces wait`} on ${name}. Give them to someone first, or they stay in ${name}'s name.`,
 } as const;
 
 /** Who may take them: anyone but whoever holds them now. */

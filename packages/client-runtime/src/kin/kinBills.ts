@@ -117,7 +117,7 @@ export const KIN_BILLS = {
   noBatch: "That batch isn't here.",
   gone: {
     title: "These bills aren't here any more",
-    detail: "Open Money to see the bills added since.",
+    detail: "A bill that was kept is in its Space.",
   },
   onlyOwner: {
     title: "Bills are for the owners",

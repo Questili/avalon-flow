@@ -37,7 +37,7 @@ import {
 } from "./components/KinWorkPieces";
 import { KinGuideLink } from "./components/KinGuideLink";
 import { refreshScheduledCheckIn, KinCheckInRows, KinClockRow, useCheckIns } from "./KinCheckIns";
-import { FormMessage, FormShell, NO_LINK, targetOf } from "./KinWorkFormScreens";
+import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/KinFormShell";
 import { kinClient, refreshKinBriefs } from "./state/kinClient";
 
 interface Target {
@@ -252,7 +252,7 @@ function BriefForm(
       submit={KIN_BRIEFS.save}
       saving={saving}
       canSave={invalid === null}
-      problem={problem === null ? null : { kind: "failed", text: problem }}
+      problem={problem}
       onSave={() => void send()}
     >
       <ListSection

@@ -38,7 +38,7 @@ import { useKinBottomInset } from "../components/KinScrollView";
 import { KinSkeletonStatus, KinWorkRowSkeletons } from "../components/KinSkeletons";
 import { useKinListPull } from "../components/useKinListPull";
 import { kinHaptics } from "../kinHaptics";
-import { targetOf } from "../KinWorkFormScreens";
+import { targetOf } from "../components/KinFormShell";
 import { kinHookApp } from "../state/kinHookApp";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";

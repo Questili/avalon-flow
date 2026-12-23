@@ -30,7 +30,7 @@ import { KinTasksUndoToast } from "../components/KinTasksUndoToast";
 import { KinWorkFrame, KinWorkStaleNotice } from "../components/KinWorkPieces";
 import { useKinBottomInset } from "../components/KinScrollView";
 import { useKinListPull } from "../components/useKinListPull";
-import { targetOf } from "../KinWorkFormScreens";
+import { targetOf } from "../components/KinFormShell";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineDraft } from "./EngineDraft";

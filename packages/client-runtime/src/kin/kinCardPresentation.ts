@@ -6,11 +6,8 @@ import {
   KIN_MAIL_RULE_CARD_TYPE,
   KinMailRuleCardState,
   KIN_MEMORY_CHANGES_CARD,
-  KIN_MONEY_IN_CHECK_CARD,
-  KIN_STATEMENT_PASSWORD_CARD,
   KIN_SECRET_REQUEST_CARD,
   KinSecretRequestCardState,
-  KIN_STATEMENT_REVIEW_CARD,
   KinOwnerCheckCard,
   KinReminderCard,
   KinRoutineCard,
@@ -43,7 +40,7 @@ import {
 } from "./kinHostCare.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinMailRuleCardView } from "./kinMailRules.ts";
-import { kinMoneyInCheckView, type KinMoneyInCheckView } from "./kinMoneyInCheck.ts";
+import { type KinMoneyInCheckView } from "./kinMoneyInCheck.ts";
 import { kinSentences } from "./kinScreenState.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { kinZoneLabel } from "./kinTimeZone.ts";
@@ -68,8 +65,6 @@ import {
   type KinDeferralCardView,
 } from "./kinDeferralPresentation.ts";
 import {
-  kinStatementPasswordView,
-  kinStatementReviewView,
   type KinStatementPasswordView,
   type KinStatementReviewView,
 } from "./kinStatementPresentation.ts";
@@ -152,7 +147,6 @@ const STATUS: Record<TaskStatus, { readonly label: string; readonly tone: KinTas
 
 const decodeTaskState = Schema.decodeUnknownOption(KinTaskCardState);
 const decodeRoutine = Schema.decodeUnknownOption(KinRoutineCard);
-const decodeUi = Schema.decodeUnknownOption(KinUiRef);
 const decodeVisual = Schema.decodeUnknownOption(KinVisualCardState);
 const decodeSecretRequest = Schema.decodeUnknownOption(KinSecretRequestCardState);
 const decodeReminder = Schema.decodeUnknownOption(KinReminderCard);
@@ -741,10 +735,6 @@ function kinLiveCardView(
       const chart = kinChartCardView(widget);
       return chart === null ? unknown(widget, resolve) : { kind: "chart", chart };
     }
-    case "ui": {
-      const ref = decodeUi(widget.state);
-      return Option.isSome(ref) ? { kind: "ui", ref: ref.value, widget } : unknown(widget, resolve);
-    }
     case "visual": {
       const visual = decodeVisual(widget.state);
       return Option.isSome(visual)
@@ -761,16 +751,6 @@ function kinLiveCardView(
       const doc = kinDocCardView(widget);
       return doc === null ? unknown(widget, resolve) : { kind: "doc", doc };
     }
-    case KIN_STATEMENT_REVIEW_CARD: {
-      const review = kinStatementReviewView(widget);
-      return review === null ? unknown(widget, resolve) : { kind: "statement_review", review };
-    }
-    case KIN_STATEMENT_PASSWORD_CARD: {
-      const password = kinStatementPasswordView(widget);
-      return password === null
-        ? unknown(widget, resolve)
-        : { kind: "statement_password", password };
-    }
     case KIN_SECRET_REQUEST_CARD: {
       const item = decodeSecretRequest(widget.state);
       return Option.isSome(item)
@@ -780,10 +760,6 @@ function kinLiveCardView(
     case KIN_BILL_BATCH_CARD: {
       const bills = kinBillBatchCardView(widget);
       return bills === null ? unknown(widget, resolve) : { kind: "bill_batch", bills };
-    }
-    case KIN_MONEY_IN_CHECK_CARD: {
-      const check = kinMoneyInCheckView(widget);
-      return check === null ? unknown(widget, resolve) : { kind: "money_in_check", check };
     }
     case KIN_MEMORY_CHANGES_CARD: {
       const changes = kinMemoryChangesView(widget);
