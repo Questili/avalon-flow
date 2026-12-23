@@ -41,10 +41,13 @@ const joined = (grants: ReadonlyArray<CGrant>): CGrant =>
   grants.reduce((a, b) => {
     const see: Node | undefined = a.see &&
       b.see && { op: "or", a: a.see, b: b.see, ty: { t: "bool" } };
+    const keeps = (g: CGrant, name: string) =>
+      g.fixed.has(name) || g.do.size === 0 || (g.show !== undefined && !g.show.has(name));
     return {
       see,
       show: a.show && b.show && new Set([...a.show, ...b.show]),
       full: new Set([...a.full, ...b.full]),
+      fixed: new Set([...a.fixed, ...b.fixed].filter((name) => keeps(a, name) && keeps(b, name))),
       do: new Set([...a.do, ...b.do]),
     };
   });

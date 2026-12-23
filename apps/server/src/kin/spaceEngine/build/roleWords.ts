@@ -3,8 +3,17 @@ import type { KinEngineRoleLine } from "@t3tools/contracts";
 import type { C, CGrant, Node } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { allReads } from "../sight.ts";
-import { covers, either, isYesNo, whichOf, type Which } from "./ruleWords.ts";
-import { capital, fieldWord, listed, manyOf, moveWord, typeOf, wordCount } from "./words.ts";
+import { covers, isYesNo, whichOf, type Which } from "./ruleWords.ts";
+import {
+  capital,
+  fieldWord,
+  listed,
+  manyOf,
+  moveWord,
+  typeOf,
+  wordCount,
+  either,
+} from "./words.ts";
 
 /** Hidden details a line can name before it counts the rest. */
 const NAMED = 4;
@@ -184,6 +193,12 @@ const sayKind = (
       !held.some((one) => shows(one.grant, name)) &&
       !(asked.has(name) && isYesNo(typeOf(c, kind, name))),
   );
+  const acting = held.filter((one) => one.grant.do.has("edit"));
+  const fixed = [...new Set(acting.flatMap((one) => [...one.grant.fixed]))].filter((name) =>
+    acting.every((one) => one.grant.fixed.has(name) || !shows(one.grant, name)),
+  );
+  if (fixed.length)
+    more.push(`Can't change ${listed(fixed.map((name) => fieldWord(def, kind, name)))}.`);
   const full = [...new Set(held.flatMap((one) => [...one.grant.full]))];
   return {
     sees: `${sees}.`,

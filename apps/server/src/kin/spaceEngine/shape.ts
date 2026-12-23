@@ -268,6 +268,7 @@ const DEF: Shape = {
             see: "formula",
             show: { either: ["text", "names"], say: "`all`, or a list of names" },
             in_full: "names",
+            fixed: "names",
             do: "names",
           },
           need: ["see"],

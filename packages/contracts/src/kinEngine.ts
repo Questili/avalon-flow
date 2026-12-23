@@ -512,7 +512,7 @@ const When = NonNegativeInt;
 export const KinEngineRoleNeed = Schema.Struct({
   /** What they follow, said in the middle of a sentence: "projects". */
   follow: Words,
-  /** What someone sees none of until they can open those: "visits and materials". */
+  /** What someone sees none of until they can open those: "visits or materials". */
   none: Schema.optional(Words),
   /** What they see only when it is linked to none of those. */
   some: Schema.optional(Words),

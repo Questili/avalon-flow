@@ -148,7 +148,7 @@ function PersonRole(props: {
             if (!on || short.length === 0) props.onChange(kinRoleChanges(role, person, on));
           }}
         />
-        <EngineRoleSays role={role} />
+        {needs.length === 0 ? <EngineRoleSays role={role} /> : null}
       </ListSection>
       <EngineRoleNeeds
         needs={needs}
@@ -174,6 +174,11 @@ function PersonRole(props: {
             props.onChange([...(has ? [] : kinRoleChanges(role, person, true)), ...fixes]);
           }}
         />
+      )}
+      {needs.length === 0 ? null : (
+        <ListSection title={role.name}>
+          <EngineRoleSays role={role} />
+        </ListSection>
       )}
     </View>
   );

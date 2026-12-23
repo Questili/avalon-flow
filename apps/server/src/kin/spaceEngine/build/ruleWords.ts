@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { print } from "../formula.ts";
 import type { C, Node, T } from "../lang.ts";
-import { fieldWord, manyOf, oneOf } from "./words.ts";
+import { either, fieldWord, manyOf, oneOf } from "./words.ts";
 
 // A role's test, said of the person who holds it. Only what the rule itself says is ever used.
 
@@ -12,8 +12,6 @@ const spaced = (text: string) => text.replaceAll("_", " ");
 const quoted = (word: string) => `“${word}”`;
 /** One plain word needs no marks where it can only be a name: "marked private", "as lead". */
 const named = (word: string) => (/^[a-z]+$/.test(word) ? word : quoted(word));
-export const either = (words: ReadonlyArray<string>) =>
-  words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
 /** Phrases with commas of their own, kept apart. */
 const orElse = (all: ReadonlyArray<string>) =>
   all.length < 2 ? (all[0] ?? "") : `${all.slice(0, -1).join(", ")}, or ${all.at(-1)}`;

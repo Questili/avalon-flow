@@ -751,6 +751,27 @@ describe("a role that brings another", () => {
     const alone = { ...team, roles: [heldIn("desk", "team")] };
     expect(decide(c, s, alone, [finish("jobs:1")])).toMatchObject({ rule: "role" });
   });
+  it("shows a detail it never sets, unless another of their roles does", () => {
+    const kept = company(
+      DESK.replace(
+        "show: [name, size, due], do: [edit",
+        "show: [name, size, due], fixed: [due], do: [edit",
+      ),
+    );
+    const held = withHeldRoles(kept);
+    const big = world(held, [add("jobs", { name: "Mine", holder: "zoya", size: "big" })]);
+    const edit = (roles: ReadonlyArray<string>, sent: Record<string, string>) =>
+      decide(held, big, { ...team, roles: roles.map((one) => heldIn("desk", one)) }, [
+        { do: "edit", id: "jobs:1", with: sent },
+      ]);
+    const own = ["team", "own_jobs"];
+    expect(edit(own, { size: "small" })).toHaveProperty("ok");
+    expect(edit(own, { due: "2026-12-30" })).toMatchObject({ rule: "role", field: "due" });
+    expect(edit([...own, "planner"], { due: TODAY })).toHaveProperty("ok");
+    expect(roleSays(held, "desk", "team")[0]!.more).toEqual(["Can't change due."]);
+    const wrong = DESK.replace("show: all, do: [edit]", "show: all, fixed: [duo], do: [edit]");
+    expect(said(wrong)).toContain('planner is shown no field "duo" of jobs to keep as it is.');
+  });
   it("is refused when it names nobody, itself, or one that brings more", () => {
     const also = (names: string) => said(DESK.replace("also: [own_jobs]", `also: [${names}]`));
     expect(also("own_job")).toContain('No role here is called "own_job".');

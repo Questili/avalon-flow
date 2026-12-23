@@ -690,8 +690,16 @@ screens:
       const rows = yield* Effect.forEach(made, (id) => store.record(orgId, who, id));
       return names.filter((_, at) => rows[at] !== undefined);
     });
-    const asks = (given: Record<string, string>, name = "rhea") =>
-      Effect.map(engine.unseen(as(name), { orgId, kind: "visits", given }), (one) => one.people);
+    // As the form sends it: every person and link picked is a list, one or many.
+    const asks = ({ flat: to, who }: Record<string, string>, name = "rhea") =>
+      Effect.map(
+        engine.unseen(as(name), {
+          orgId,
+          kind: "visits",
+          given: { flat: [to!], who: [who!] },
+        }),
+        (one) => one.people,
+      );
     const flatWord = "flat";
     assert.deepEqual(yield* asks(visit(flat!)), [{ person: "zoya", name: "Zoya", link: flatWord }]);
 
@@ -721,7 +729,11 @@ screens:
       card.detail,
       "Zoya can't open flats yet, so they would see no visits, and only the materials that aren't linked to one.",
     );
-    assert.include(card.detail, "Team in Flats opens that, and shows this:");
+    assert.include(
+      card.detail,
+      "aren't linked to one. With Team in Flats they see those of the flats it opens.\nVisits: sees",
+    );
+    assert.include(card.detail, "\nTeam in Flats gives this:\nFlats: sees all of them.");
     assert.strictEqual(card.beside!.yes, "Give both");
     assert.strictEqual(card.beside!.only, "Only Crew");
     assert.deepEqual(card.beside!.roles, [{ space: "flats", version: 1, role: "team" }]);
