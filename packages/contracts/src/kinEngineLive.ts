@@ -11,7 +11,6 @@ const Words = KinTrimmedText;
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const Cursor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(160));
 const PersonId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
-const When = NonNegativeInt;
 
 /**
  * Subscribe to live changes for an open Space page, record page, or the company's Spaces list.
@@ -45,56 +44,6 @@ export const KinEngineLiveEvent = Schema.Union([
   }),
 ]);
 export type KinEngineLiveEvent = typeof KinEngineLiveEvent.Type;
-
-/** Advances this person's "last looked" mark for a Space or one record inside it. */
-export const KinEngineLookInput = Schema.Struct({
-  orgId: KinOrgId,
-  space: Name,
-  record: Schema.optional(RecordId),
-});
-export type KinEngineLookInput = typeof KinEngineLookInput.Type;
-
-export const KinEngineLookResult = Schema.Struct({
-  lookedAt: When,
-});
-export type KinEngineLookResult = typeof KinEngineLookResult.Type;
-
-export const KinEngineSinceLookedInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** Omit to read counts across every Space this person can open. */
-  space: Schema.optional(Name),
-  record: Schema.optional(RecordId),
-});
-export type KinEngineSinceLookedInput = typeof KinEngineSinceLookedInput.Type;
-
-export const KinEngineSinceItem = Schema.Struct({
-  id: RecordId,
-  kind: Name,
-  title: Schema.String,
-  op: Schema.Literals(["add", "edit", "move", "reverse"]),
-  by: Schema.Struct({ id: PersonId, name: Words }),
-  via: Schema.optional(Words),
-  at: When,
-  summary: Words,
-});
-export type KinEngineSinceItem = typeof KinEngineSinceItem.Type;
-
-export const KinEngineSpaceSince = Schema.Struct({
-  space: Name,
-  /** Null on a person's first visit before any look was recorded. */
-  lookedAt: Schema.NullOr(When),
-  total: NonNegativeInt,
-  added: NonNegativeInt,
-  changed: NonNegativeInt,
-  capped: Schema.Boolean,
-  items: Schema.Array(KinEngineSinceItem),
-});
-export type KinEngineSpaceSince = typeof KinEngineSpaceSince.Type;
-
-export const KinEngineSinceLookedResult = Schema.Struct({
-  spaces: Schema.Array(KinEngineSpaceSince),
-});
-export type KinEngineSinceLookedResult = typeof KinEngineSinceLookedResult.Type;
 
 export const KinEngineSightInput = Schema.Struct({
   orgId: KinOrgId,
@@ -154,16 +103,7 @@ export const KinEngineLiveRpcs = [
     error,
     stream: true,
   }),
-  Rpc.make("kin.engine.look", {
-    payload: KinEngineLookInput,
-    success: KinEngineLookResult,
-    error,
-  }),
-  Rpc.make("kin.engine.sinceLooked", {
-    payload: KinEngineSinceLookedInput,
-    success: KinEngineSinceLookedResult,
-    error,
-  }),
+  // No screen asks these two yet: "Who can open this" on a record, and who loses it before a save.
   Rpc.make("kin.engine.sight", {
     payload: KinEngineSightInput,
     success: KinEngineSightResult,
@@ -178,24 +118,18 @@ export const KinEngineLiveRpcs = [
 
 export const KIN_ENGINE_LIVE_RPC_SCOPES = {
   "kin.engine.live": AuthKinChatScope,
-  "kin.engine.look": AuthKinChatScope,
-  "kin.engine.sinceLooked": AuthKinChatScope,
   "kin.engine.sight": AuthKinChatScope,
   "kin.engine.sightChange": AuthKinChatScope,
 } as const;
 
 export const KIN_ENGINE_LIVE_RPC_ACCESS = {
   "kin.engine.live": "person",
-  "kin.engine.look": "person",
-  "kin.engine.sinceLooked": "person",
   "kin.engine.sight": "person",
   "kin.engine.sightChange": "person",
 } as const;
 
 export const KIN_ENGINE_LIVE_RPC_AGGREGATES = {
   "kin.engine.live": "kin-spaces",
-  "kin.engine.look": "kin-spaces",
-  "kin.engine.sinceLooked": "kin-spaces",
   "kin.engine.sight": "kin-spaces",
   "kin.engine.sightChange": "kin-spaces",
 } as const;

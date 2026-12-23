@@ -369,10 +369,6 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceTriggers).list(people, input);
     }),
-    "kin.engine.triggerCreate": Effect.fn("SpaceEngine.rpc.triggerCreate")(function* (input) {
-      const { context, people } = yield* services;
-      return yield* Context.get(context, SpaceTriggers).create(people, input);
-    }),
     "kin.engine.triggerPause": Effect.fn("SpaceEngine.rpc.triggerPause")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceTriggers).pause(people, input);

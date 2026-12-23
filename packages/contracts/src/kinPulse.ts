@@ -529,6 +529,7 @@ export type KinBriefSaveInput = typeof KinBriefSaveInput.Type;
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 export const KinPulseRpcs = [
   Rpc.make("kin.pulse.read", { payload: KinPulseListInput, success: KinPulseScreenRead, error }),
+  // No screen asks the rest now. Phone apps from before Spaces still do (their Needs attention).
   Rpc.make("kin.pulse.subscribe", {
     payload: KinPulseSubscribeInput,
     success: KinPulseEvent,

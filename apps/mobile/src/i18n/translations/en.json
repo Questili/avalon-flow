@@ -12551,17 +12551,6 @@
   "877a9c1e1294b9ae": ["You and ", ["count"], " others"],
   "f3d4f0774d578ff2": [["first"], ", ", ["second"], " and ", ["count"], " others"],
   "be90ad31b3c15863": "this record",
-  "d0b741403524bebe": [["count"], " new ", ["when"]],
-  "280792eaa02ace63": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["label"], " update ", ["when"]],
-        "other": [["label"], " updates ", ["when"]]
-      }
-    ]
-  ],
   "9e9d9f036055710a": [["who"], " will no longer see ", ["subject"], "."],
   "c7b22bf59c42e7ef": [
     [

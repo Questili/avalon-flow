@@ -2,14 +2,10 @@ import {
   KinChatError,
   type KinEngineLiveEvent,
   type KinEngineLiveSubscribeInput,
-  type KinEngineLookInput,
-  type KinEngineLookResult,
   type KinEngineSightChangeInput,
   type KinEngineSightChangeResult,
   type KinEngineSightInput,
   type KinEngineSightResult,
-  type KinEngineSinceLookedInput,
-  type KinEngineSinceLookedResult,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -22,7 +18,6 @@ import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { readOnlyStream } from "../../readRpcs.ts";
 import { SpaceEngine } from "../service/SpaceEngine.ts";
 import { makeLiveCursorCodec } from "./cursor.ts";
-import { ensureLooksTable, markLooked, readSinceLooked } from "./looks.ts";
 import { previewSightChange, readRecordSight } from "./sight.ts";
 import { makeBurstCache, makeLiveStream } from "./stream.ts";
 import { NOT_LOADED, sayOf, settledAs } from "../settled.ts";
@@ -30,10 +25,7 @@ import { NOT_LOADED, sayOf, settledAs } from "../settled.ts";
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
 
-/**
- * Live page subscriptions (E4), per-person "new since you last looked" (E13),
- * and record sight / pre-change sight-loss checks (E14).
- */
+/** Live page subscriptions (E4), and record sight / pre-change sight-loss checks (E14). */
 export class SpaceLive extends Context.Service<
   SpaceLive,
   {
@@ -41,11 +33,6 @@ export class SpaceLive extends Context.Service<
       people: People,
       input: KinEngineLiveSubscribeInput,
     ) => Stream.Stream<KinEngineLiveEvent, KinChatError>;
-    readonly look: (people: People, input: KinEngineLookInput) => Answer<KinEngineLookResult>;
-    readonly sinceLooked: (
-      people: People,
-      input: KinEngineSinceLookedInput,
-    ) => Answer<KinEngineSinceLookedResult>;
     readonly sight: (people: People, input: KinEngineSightInput) => Answer<KinEngineSightResult>;
     readonly sightChange: (
       people: People,
@@ -63,9 +50,6 @@ const make = Effect.gen(function* () {
   const codec = makeLiveCursorCodec();
   const burstCache = makeBurstCache();
 
-  // Create `kin_engine_looks` once at service startup so read-only RPCs never write.
-  yield* ensureLooksTable().pipe(withSql);
-
   const live = (people: People, input: KinEngineLiveSubscribeInput) =>
     readOnlyStream(
       makeLiveStream({
@@ -76,25 +60,6 @@ const make = Effect.gen(function* () {
         onError: (error) => sayOf(error, NOT_LOADED),
       }).pipe(Stream.provideService(SqlClient.SqlClient, sql)),
     );
-
-  const look = Effect.fn("SpaceLive.look")(
-    function* (people: People, input: KinEngineLookInput) {
-      const asker = yield* engine.asker(people, input.orgId);
-      return yield* markLooked(asker, input);
-    },
-    settled,
-    withSql,
-  );
-
-  const sinceLooked = Effect.fn("SpaceLive.sinceLooked")(
-    function* (people: People, input: KinEngineSinceLookedInput) {
-      const asker = yield* engine.asker(people, input.orgId);
-      return yield* readSinceLooked(asker, input);
-    },
-    NodeSqliteClient.readOnly,
-    settled,
-    withSql,
-  );
 
   const sight = Effect.fn("SpaceLive.sight")(
     function* (people: People, input: KinEngineSightInput) {
@@ -116,7 +81,7 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  return SpaceLive.of({ live, look, sinceLooked, sight, sightChange });
+  return SpaceLive.of({ live, sight, sightChange });
 });
 
 export const layer = Layer.effect(SpaceLive, make);

@@ -1930,7 +1930,7 @@ describe("SpaceTriggers", () => {
       ]);
       const recId = added.wrote[0]!.id;
 
-      const created = yield* handlers["kin.engine.triggerCreate"]({
+      const created = yield* rpcTriggers.create(as(rhea), {
         orgId,
         space: "loans",
         when: { _tag: "figure", figure: "active_count", side: "below", threshold: 1 },

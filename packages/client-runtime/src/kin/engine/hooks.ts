@@ -86,13 +86,7 @@ const TYPING_MS = 250;
 /** The engine's Spaces on one app's client. Call once per app, as `makeKinSpaceHooks`. */
 export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
   const client = makeKinEngineClient(app.runtime);
-  const {
-    live,
-    useKinEngineLook,
-    useKinEngineRecordSight,
-    useKinEngineSightChange,
-    useKinEngineSinceLooked,
-  } = makeKinEngineLiveHooks(app);
+  const { live, useKinEngineRecordSight, useKinEngineSightChange } = makeKinEngineLiveHooks(app);
   const { useKinLiveScope } = makeKinLiveHooks(app);
 
   const nothing: KinEngineShown = { spaces: [], drafts: [], waiting: true };
@@ -512,8 +506,6 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     useKinEngineAct,
     useKinEngineUnseen,
     useKinEngineTold,
-    useKinEngineLook,
-    useKinEngineSinceLooked,
     useKinEngineRecordSight,
     useKinEngineSightChange,
   };

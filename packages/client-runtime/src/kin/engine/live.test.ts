@@ -6,7 +6,6 @@ import {
   type KinEnginePageView,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -29,9 +28,7 @@ import type * as RpcSession from "../../rpc/session.ts";
 import {
   kinEngineSightLossWarning,
   kinEngineSightSummary,
-  kinEngineSinceLabel,
   makeKinEngineLivePages,
-  pinSpaceSince,
 } from "./live.ts";
 import { KIN_ENGINE_SAMPLES } from "./samples.testkit.ts";
 
@@ -228,27 +225,7 @@ describe("Space live client (E4, E13, E14)", () => {
     ),
   );
 
-  it("formats plain-English since-looked, sight summary, and sight-loss warnings", () => {
-    const now = DateTime.toDateUtc(DateTime.makeUnsafe("2026-12-22T14:00:00.000Z"));
-    const yesterday = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-21T10:00:00.000Z"));
-    expect(
-      kinEngineSinceLabel({ lookedAt: null, total: 0, added: 0, changed: 0, capped: false }, now),
-    ).toBeNull();
-    expect(
-      kinEngineSinceLabel(
-        { lookedAt: yesterday, total: 3, added: 3, changed: 0, capped: false },
-        now,
-        { zone: "UTC" },
-      ),
-    ).toBe("3 new since yesterday");
-    expect(
-      kinEngineSinceLabel(
-        { lookedAt: yesterday, total: 100, added: 40, changed: 60, capped: true },
-        now,
-        { zone: "UTC" },
-      ),
-    ).toBe("100+ updates since yesterday");
-
+  it("formats plain-English sight summary and sight-loss warnings", () => {
     expect(
       kinEngineSightSummary([{ id: "rhea", name: "Rhea", self: true, owner: true, why: "Owner" }]),
     ).toBe("Only you");
@@ -283,19 +260,5 @@ describe("Space live client (E4, E13, E14)", () => {
         },
       ]),
     ).toBe("Dev and Nita will no longer see Build the API and 2 linked records.");
-
-    // Visit pinning keeps the banner steady after `look` clears the server counter.
-    const initial = {
-      space: "tasks",
-      lookedAt: yesterday,
-      total: 3,
-      added: 2,
-      changed: 1,
-      capped: false,
-      items: [],
-    };
-    const cleared = { ...initial, total: 0, added: 0, changed: 0 };
-    expect(pinSpaceSince(initial, cleared)).toBe(initial);
-    expect(pinSpaceSince(initial, { ...cleared, space: "projects" })?.space).toBe("projects");
   });
 });
