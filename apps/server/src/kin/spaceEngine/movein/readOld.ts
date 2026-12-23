@@ -17,6 +17,7 @@ import { teamLists } from "../../work/teamView.ts";
 import type { Topic } from "../compare/left.ts";
 import type { C, Def, Field } from "../lang.ts";
 import { starterSources } from "../starters/starters.ts";
+import { readText } from "../textShapes.ts";
 import type { Raw } from "../types.ts";
 
 /**
@@ -350,10 +351,9 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       ] as const;
     }),
   );
-  /** Where a client is, by its state's name where its tax number or its own words tell that. */
-  const placeIn = (own: Readonly<Record<string, unknown>> | undefined) =>
-    (sellsFrom === null ? undefined : homeStateOf(s(own?.gstin), s(own?.placeOfSupply))?.name) ??
-    s(own?.placeOfSupply);
+  /** The state a client is in, where its tax number or its own words tell that. */
+  const stateIn = (own: Readonly<Record<string, unknown>> | undefined) =>
+    sellsFrom === null ? undefined : homeStateOf(s(own?.gstin), s(own?.placeOfSupply))?.name;
   const at = new Map(rows.map((row) => [String(row.record_id), row]));
   const byKey = new Map(rows.map((row) => [String(row.key), row]));
   const fieldOf = (row: Row | undefined, key: string) =>
@@ -591,6 +591,14 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       else cells[field.name] = [cellFor(field, value, cur), from];
     };
     const text = (key: string) => s(own[key]);
+    /** Text its field reads: by its one name or without its spaces, else as it was. */
+    const written = (field: string, as: "place" | "tax_number", key: string) => {
+      const said = text(key);
+      const read = said === null ? null : readText(as, said, seller.country);
+      if (read !== null && "say" in read)
+        tell(as === "place" ? "place_unknown" : "tax_number_odd", id);
+      is(field, read !== null && "value" in read ? read.value : said, `fields.${key}`);
+    };
     /** A number kept as text; in words of its own when it isn't one. */
     const number = (field: string, words: string, key: string) => {
       const said = text(key);
@@ -803,6 +811,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       link,
       more,
       text,
+      written,
       number,
       list,
       money,
@@ -1009,10 +1018,10 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         ["bill_to_name", "billToName"],
         ["bill_to_address", "billToAddress"],
         ["bill_to_tax_number", "billToTaxNumber"],
-        ["bill_to_place", "billToPlace"],
         ["bill_to_email", "billToEmail"],
       ] as const)
         one.is(field, one.text(key), `fields.${key}`);
+      one.written("bill_to_place", "place", "billToPlace");
     };
     /** What it takes from the entry it belongs to is not said twice. */
     const follows = (above: Row | undefined) => {
@@ -1031,9 +1040,9 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         one.is("terms", one.text("terms"), "fields.terms");
         one.is("terms_days", termsDays(one.text("terms")) ?? null, "fields.terms");
         one.is("address", one.text("address"), "fields.address");
-        one.is("gstin", one.text("gstin"), "fields.gstin");
+        one.written("gstin", "tax_number", "gstin");
         one.is("accounts_for_tax", yes(own.accountsForTax === "true"), "fields.accountsForTax");
-        one.is("place_of_supply", placeIn(own), "fields.placeOfSupply");
+        one.written("place_of_supply", "place", "placeOfSupply");
         one.is("notes", notes(row), "notes");
         one.is("private", yes(row.sensitive === 1), "sensitive");
         one.is("check_in_days", checkIn.byClient[id] ?? null);
@@ -1584,7 +1593,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       const oneRate = raw.every((line) => line.taxRate == null || Number(line.taxRate) === rate);
       // Within a state the tax is two halves, each rounded by itself.
       const halves =
-        sellsFrom !== null && placeIn(fieldsOf.get(String(row.party_id))) === sellsFrom;
+        sellsFrom !== null && stateIn(fieldsOf.get(String(row.party_id))) === sellsFrom;
       const tax = halves ? 2 * Math.round((net * rate) / 200) : Math.round((net * rate) / 100);
       if (kind === "invoices")
         // Nobody reads this today, so nobody can lose it.

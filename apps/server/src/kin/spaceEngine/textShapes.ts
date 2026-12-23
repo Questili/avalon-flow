@@ -62,7 +62,28 @@ export const readText = (as: string | undefined, text: string, country: Country)
   const written = known && regionOf(country)?.written?.[known];
   if (!written) return { value: text };
   const tidy = text.replace(/\s+/g, "").toUpperCase();
-  return new RegExp(`^${written.like}$`).test(tidy) ? { value: tidy } : { say: written.say };
+  return new RegExp(`^${written.like}$`).test(tidy)
+    ? { value: tidy }
+    : { say: `${written.say.slice(0, -1)}, like ${written.such}.` };
+};
+
+/** The one country whose places and numbers are all known, so a definition that has any is tried out there. */
+export const SHAPES_KNOWN_IN = "IN";
+export const isByCountry = (as: string | undefined): boolean =>
+  as === "place" || BY_COUNTRY.some((one) => one === as);
+/** Made-up text of a shape that fits in this country, another for each `n`. Undefined where any text does. */
+export const madeText = (
+  as: string | undefined,
+  country: Country,
+  n: number,
+): string | undefined => {
+  if (as === "place") {
+    const places = kinPlaces(country);
+    return places[n % places.length]?.name;
+  }
+  const known = BY_COUNTRY.find((one) => one === as);
+  const such = known && regionOf(country)?.written?.[known]?.such;
+  return such?.replace(/(\d)\d{3}(?!\d)/, (_, first) => first + String(n % 1000).padStart(3, "0"));
 };
 
 /** How a state is looked up from a place's name or a tax number, for both readers of formulas. */

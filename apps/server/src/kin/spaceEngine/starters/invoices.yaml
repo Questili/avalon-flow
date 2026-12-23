@@ -145,11 +145,13 @@ kinds:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
       theirs: "project.theirs"
       net: "sum(lines.amount)"
-      total: "if(count(lines) = 0, if(blank(typed_total), 0, typed_total), if(prices_include_tax = 'yes', net, net + tax))"
-      # On top of the lines, each of the taxes it is split into is rounded by itself. A draft counts as one
-      # until Issue settles where it is supplied, so nobody can tell a client's place from an amount. Out of
-      # prices that have it in them, or out of a typed total, it is what the value before tax leaves over.
-      tax: "if(count(lines) > 0, if(prices_include_tax = 'yes', sum(lines.amount by taxed_at as amount - round(amount * 100 / (100 + taxed_at))), tax_parts * sum(lines.amount by part_rate as round(amount * part_rate / 100))), if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + tax_percent)))))"
+      total: "if(count(lines) = 0, if(blank(typed_total), 0, typed_total), net + tax_on_top)"
+      # Each of the taxes it is split into is rounded by itself. A draft counts as one until Issue settles
+      # where it is supplied, so nobody can tell a client's place from an amount.
+      tax_on_top: "tax_parts * sum(lines.amount where invoice.prices_include_tax = 'no' by part_rate as round(amount * part_rate / 100))"
+      # Out of prices that have it in them, or out of a typed total, it is what the value before tax leaves.
+      tax_inside: "sum(lines.amount where invoice.prices_include_tax = 'yes' by taxed_at as amount - round(amount * 100 / (100 + taxed_at)))"
+      tax: "if(count(lines) > 0, tax_on_top + tax_inside, if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + tax_percent)))))"
       taxable: "total - tax"
       # A sale inside the company's own state is taxed in two equal halves, any other by one tax.
       first_half: "tax - second_half - whole_tax"
@@ -668,8 +670,10 @@ kinds:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
       theirs: "project.theirs"
       net: "sum(quote_lines.amount)"
-      total: "if(count(quote_lines) = 0, if(blank(typed_total), 0, typed_total), if(prices_include_tax = 'yes', net, net + tax))"
-      tax: "if(count(quote_lines) > 0, if(prices_include_tax = 'yes', sum(quote_lines.amount by taxed_at as amount - round(amount * 100 / (100 + taxed_at))), if(rounds_in_halves = 'yes', 2 * sum(quote_lines.amount by taxed_at as round(amount * taxed_at / 200)), sum(quote_lines.amount by taxed_at as round(amount * taxed_at / 100)))), if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + tax_percent)))))"
+      total: "if(count(quote_lines) = 0, if(blank(typed_total), 0, typed_total), net + tax_on_top)"
+      tax_on_top: "if(rounds_in_halves = 'yes', 2 * sum(quote_lines.amount where quote.prices_include_tax = 'no' by taxed_at as round(amount * taxed_at / 200)), sum(quote_lines.amount where quote.prices_include_tax = 'no' by taxed_at as round(amount * taxed_at / 100)))"
+      tax_inside: "sum(quote_lines.amount where quote.prices_include_tax = 'yes' by taxed_at as amount - round(amount * 100 / (100 + taxed_at)))"
+      tax: "if(count(quote_lines) > 0, tax_on_top + tax_inside, if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + tax_percent)))))"
       taxable: "total - tax"
       # A sale inside the company's own state is taxed in two equal halves, any other by one tax.
       first_half: "tax - second_half - whole_tax"
@@ -2574,7 +2578,10 @@ examples:
         }
       - { expect: { q.billed_place: Karnataka, q.rounds_in_halves: "no" } }
       - { edit: q, with: { bill_to_place: Karnataka } }
-      - { expect: { q.rounds_in_halves: "yes", q.tax: 1836.76 } }
+      - {
+          expect:
+            { q.rounds_in_halves: "yes", q.tax: 1836.76, q.tax_on_top: 1836.76, q.tax_inside: 0 },
+        }
       - { expect: { art.rate_tax: 1836.76, art.rate_first: 918.38, art.rate_whole: 0 } }
       - { edit: q, with: { bill_to_place: Japan } }
       - { expect: { q.rounds_in_halves: "no", q.in_halves: "no", q.abroad: "yes" } }
@@ -2719,6 +2726,8 @@ examples:
               q.total: 110,
               q.tax: 17.15,
               q.taxable: 92.85,
+              q.tax_inside: 17.15,
+              q.tax_on_top: 0,
               rug.at_rate: 100,
               rug.rate_tax: 16.67,
               pie.at_rate: 10,
@@ -2730,7 +2739,7 @@ examples:
         }
       - { move: q, by: accept }
       - { move: q, by: make_invoice, as: inv }
-      - { expect: { inv.total: 110, inv.tax: 17.15, inv.taxable: 92.85 } }
+      - { expect: { inv.total: 110, inv.tax: 17.15, inv.taxable: 92.85, inv.tax_inside: 17.15 } }
       - { add: lines, as: jam, with: { invoice: inv, what: Jam, rate: 100 } }
       - {
           expect:
@@ -2747,7 +2756,16 @@ examples:
             },
         }
       - { edit: inv, with: { prices_include_tax: "no" } }
-      - { expect: { inv.total: 250.5, inv.tax: 40.5, jam.rate_tax: 40 } }
+      - {
+          expect:
+            {
+              inv.total: 250.5,
+              inv.tax: 40.5,
+              inv.tax_on_top: 40.5,
+              inv.tax_inside: 0,
+              jam.rate_tax: 40,
+            },
+        }
   - say: After an invoice is sent you can still put right its tax, its due day, its name and its project. What it comes to stays the same.
     today: 2026-12-22
     me: rhea

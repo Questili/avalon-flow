@@ -29,7 +29,12 @@ export interface CompanyRegion {
     Partial<
       Record<
         "tax_number" | "bank_code" | "postcode",
-        { readonly like: string; readonly say: string }
+        {
+          readonly like: string;
+          readonly say: string;
+          /** One that fits, with room in its last long run of digits to count up. */
+          readonly such: string;
+        }
       >
     >
   >;
@@ -67,15 +72,18 @@ const REGIONS: Readonly<Record<string, CompanyRegion>> = {
     written: {
       tax_number: {
         like: `${DIGIT.repeat(2)}${LETTER.repeat(5)}${DIGIT.repeat(4)}${LETTER}[1-9A-Z]Z${EITHER}`,
-        say: "That isn't a GSTIN. It has 15 letters and digits, like 29ABCDE1234F1Z5.",
+        say: "That isn't a GSTIN. It has 15 letters and digits.",
+        such: "29ABCDE1234F1Z5",
       },
       bank_code: {
         like: `${LETTER.repeat(4)}0${EITHER.repeat(6)}`,
-        say: "That isn't an IFSC. It has 11 letters and digits, like HDFC0001234.",
+        say: "That isn't an IFSC. It has 11 letters and digits.",
+        such: "HDFC0001234",
       },
       postcode: {
         like: `[1-9]${DIGIT.repeat(5)}`,
-        say: "That isn't a PIN code. It has 6 digits, like 560001.",
+        say: "That isn't a PIN code. It has 6 digits.",
+        such: "560001",
       },
     },
     // oxlint-disable-next-line t3code/kin-one-format -- the region table is where India's locale lives.

@@ -240,6 +240,7 @@ export const formatExampleYaml = (ex: Example): string =>
     `- say: ${yamlScalar(ex.say)}`,
     `  today: ${yamlScalar(ex.today)}`,
     ...(ex.me ? [`  me: ${yamlScalar(ex.me)}`] : []),
+    ...(ex.company ? [`  company: ${yamlFlow(ex.company)}`] : []),
     `  steps:`,
     ...ex.steps.map((step) => `    - ${yamlFlow(step)}`),
   ].join("\n");
@@ -387,7 +388,11 @@ function draftExample(
 ): Example | undefined {
   const steps = pathSteps(c, seen);
   if (!steps) return undefined;
-  const base = { say: `Settles ${b.at.replace(/^[a-z][a-z0-9_]*__/, "")}`, today: seen.s.today };
+  const base = {
+    say: `Settles ${b.at.replace(/^[a-z][a-z0-9_]*__/, "")}`,
+    today: seen.s.today,
+    ...(seen.s.company ? { company: { ...seen.s.company } } : {}),
+  };
   if (isRefused) {
     const { as: _name, ...last } = steps.at(-1)!;
     return { ...base, steps: [...steps.slice(0, -1), { refuse: last, because: b.place.rule }] };
