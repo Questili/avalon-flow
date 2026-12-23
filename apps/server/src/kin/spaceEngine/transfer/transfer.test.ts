@@ -703,6 +703,25 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a client list as people keep it finds its fields without being told", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const guessed = (sheet: string) =>
+        Effect.map(checkPaste("rhea", "clients", "clients", sheet), (one) => [
+          one.mapping.columns,
+          one.asks.fields,
+        ]);
+      const rows = "\nAster Foods\tClient\tZoya\tPays late\nBluebell School\tclient\tdev\t";
+      // "Owner" sounds like "Owners only", which holds a yes or a no.
+      for (const name of ["Company Name", "Client", "Client name", "Party"])
+        assert.deepStrictEqual(
+          yield* guessed(`${name}\tType\tOwner\tRemarks${rows}`),
+          [["name", "type", "looks_after", "notes"], undefined],
+          name,
+        );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a file or a list too large is said so or brought whole, never cut", () =>
     Effect.gen(function* () {
       yield* seed;

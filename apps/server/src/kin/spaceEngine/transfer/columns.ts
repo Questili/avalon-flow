@@ -25,6 +25,16 @@ const PLAIN_WORDS: Partial<Record<KinEngineTransferField["kind"], ReadonlyArray<
   number: ["number", "quantity", "qty", "count"],
 };
 const TITLE_WORDS = ["name", "title", "subject", "description", "what"];
+const LONG_WORDS = [
+  "notes",
+  "note",
+  "remarks",
+  "remark",
+  "comments",
+  "comment",
+  "description",
+  "details",
+];
 
 const fieldKindOf = (
   field: CKind["fields"][string],
@@ -197,6 +207,24 @@ export const guessColumns = (
       { mark: "", trimEnd: true },
     );
 
+  const heldIn = headers.map((_, index) =>
+    rows.slice(0, LOOKED_AT).flatMap((row) => row.cells[index]?.trim() || []),
+  );
+  const holds = (field: KinEngineTransferField, index: number) => {
+    const cells = heldIn[index]!;
+    return (
+      cells.length > 0 &&
+      cells.filter((cell) => fits(field, cell, headers[index]!)).length >=
+        cells.length * FITS_ENOUGH
+    );
+  };
+  /** A name alone is no match where nothing in the column could be that field's value. */
+  const couldHold = (field: KinEngineTransferField, index: number) => {
+    const cells = heldIn[index]!;
+    if (kind?.fields[field.name] === undefined) return true;
+    return cells.length === 0 || cells.some((cell) => fits(field, cell, headers[index]!));
+  };
+
   // Pass 1: exact alias match, then Pass 2: fuzzy name match on remaining columns.
   const targets: Array<string> = headers.map(() => "skip");
   const guessed: Array<boolean> = headers.map(() => false);
@@ -220,6 +248,7 @@ export const guessColumns = (
     if (folded === "") return;
     const remaining = fields
       .filter((field) => isMultiTarget(field) || !taken.has(field.name))
+      .filter((field) => couldHold(field, index))
       .map((field) => ({ field, name: field.label }));
     const matched = matchName(header, remaining);
     if (matched._tag === "found") {
@@ -243,37 +272,39 @@ export const guessColumns = (
     }
   });
 
+  const own = kindWords(kindName, (kind?.d ?? {}) as { words?: unknown });
+  const ownWords = new Set(["of", "the", ...fold(`${own.one} ${own.many}`).split(" ")]);
   // Last, a plain word such as "Amount", where only one field left could hold it.
   headers.forEach((header, index) => {
     if (targets[index] !== "skip") return;
     const folded = fold(header);
     const left = fields.filter((field) => !isMultiTarget(field) && !taken.has(field.name));
     const title = left.find((field) => field.name === kind?.d.title);
-    const alike = left.filter((field) => PLAIN_WORDS[field.kind]?.includes(folded) === true);
+    const alike = left.filter((field) =>
+      kind?.fields[field.name]?.d.long === true
+        ? LONG_WORDS.includes(folded)
+        : PLAIN_WORDS[field.kind]?.includes(folded) === true,
+    );
     const only =
-      title !== undefined && TITLE_WORDS.includes(folded)
+      alike.length > 1 ? alike.filter((field) => LONG_WORDS.includes(fold(field.label))) : alike;
+    // "Client name", and "Client" by itself, name a client.
+    const bare = folded
+      .split(" ")
+      .filter((word) => !ownWords.has(word))
+      .join(" ");
+    const hit =
+      title !== undefined && (TITLE_WORDS.includes(bare) || bare === "")
         ? title
-        : alike.length === 1
-          ? alike[0]
+        : only.length === 1
+          ? only[0]
           : undefined;
-    if (only === undefined) return;
-    targets[index] = only.name;
+    if (hit === undefined) return;
+    targets[index] = hit.name;
     guessed[index] = true;
-    taken.add(only.name);
+    taken.add(hit.name);
   });
 
   // What is in a column says what it is, where as many columns fit as fields are still needed.
-  const heldIn = headers.map((_, index) =>
-    rows.slice(0, LOOKED_AT).flatMap((row) => row.cells[index]?.trim() || []),
-  );
-  const holds = (field: KinEngineTransferField, index: number) => {
-    const cells = heldIn[index]!;
-    return (
-      cells.length > 0 &&
-      cells.filter((cell) => fits(field, cell, headers[index]!)).length >=
-        cells.length * FITS_ENOUGH
-    );
-  };
   const left = fields.filter((field) => !taken.has(field.name) && !targets.includes(field.name));
   /** Text written one way, such as an email address, tells itself apart too. */
   const familyIn = (field: KinEngineTransferField) => {
@@ -298,6 +329,28 @@ export const guessColumns = (
       targets[index] = want[at]!.name;
       guessed[index] = true;
       taken.add(want[at]!.name);
+    }
+  }
+
+  // A record that must have a name goes by the first column that gives every row its own words.
+  const title = fields.find((field) => field.name === kind?.d.title);
+  const waits = fields.some(
+    (field) => field.need && field.kind === "link" && !taken.has(field.name),
+  );
+  if (title?.need === true && title.kind === "text" && !taken.has(title.name) && !waits) {
+    const looked = Math.min(rows.length, LOOKED_AT);
+    const at = headers.findIndex((_, index) => {
+      const cells = heldIn[index]!;
+      return (
+        targets[index] === "skip" &&
+        cells.length === looked &&
+        new Set(cells).size >= looked * FITS_ENOUGH &&
+        cells.every((cell) => /\p{L}{2}/u.test(cell))
+      );
+    });
+    if (at >= 0) {
+      targets[at] = title.name;
+      guessed[at] = true;
     }
   }
 
