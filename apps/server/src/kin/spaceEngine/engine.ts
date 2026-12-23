@@ -63,12 +63,19 @@ export type { Cmd, Who } from "./types.ts";
 
 export const NONE = "Not found.";
 export const NUMBER_USED = "This number is already used.";
+const NUMBER_UNSEEN =
+  "A number here is already on a record you can't open, so nothing was saved. Ask an owner to do this.";
 const APP_GIVES = "The app gives this number.";
 /** `names` holds the ids of records a command named with `as`. */
+type Taken = { ok: true; state: State; wrote: Rec[]; names: Record<string, string> };
+/**
+ * `besides` comes with a number refused for a record they can't open: what would be saved but for
+ * that. A try goes by it and says nothing, or one file of guesses would tell every number there is.
+ */
 export type Answer =
-  | { ok: true; state: State; wrote: Rec[]; names: Record<string, string> }
+  | Taken
   | { ask: string[]; step: number }
-  | (Refusal & { at?: string });
+  | (Refusal & { at?: string; besides?: Taken });
 
 type Watch = { check: Check; steps: Step[]; from: string };
 const checks = new WeakMap<C, { all: Check[]; when: Map<string, Watch[]> }>();
@@ -1108,7 +1115,7 @@ export function decide(
     const field = Object.keys(had).find((name) => find(s, id)!.f[name] !== had[name]);
     if (field !== undefined) return refusal(step, { no: APP_GIVES, rule: "serial", field });
   }
-  const [shared] = sharesNumber(
+  const shares = sharesNumber(
     s,
     // Of two that came with the same one, the later is told.
     [...broughtBy].toReversed().map(([id, { kind, numbers: had }]) => ({
@@ -1117,17 +1124,17 @@ export function decide(
       fields: Object.keys(had),
     })),
   );
-  if (shared) {
-    const { rec, field, other } = shared;
-    const { step } = broughtBy.get(rec.id)!;
-    return made.has(other.id) || !e.see || e.see(other)
-      ? refusal(step, {
-          no: NUMBER_USED,
-          rule: "serial",
-          field,
-          ...(made.has(other.id) ? {} : { fix: [other.id] }),
-        })
-      : refusal(step, { no: PLAIN, rule: "hidden", field });
+  const told = shares.find(
+    ({ field, other }) => made.has(other.id) || fieldFor(e, other, field) !== undefined,
+  );
+  if (told) {
+    const { rec, field, other } = told;
+    return refusal(broughtBy.get(rec.id)!.step, {
+      no: NUMBER_USED,
+      rule: "serial",
+      field,
+      ...(made.has(other.id) ? {} : { fix: [other.id] }),
+    });
   }
   if (!who.owner)
     for (const id of made) {
@@ -1213,5 +1220,9 @@ export function decide(
       if (why.rule !== "hidden") return why;
       if (hidden === undefined || (hidden.no === PLAIN && check.tell)) hidden = why;
     }
-  return hidden ?? { ok: true, state: s, wrote: [...sent.values()].map((t) => t.rec), names };
+  if (hidden) return hidden;
+  const answer: Taken = { ok: true, state: s, wrote: [...sent.values()].map((t) => t.rec), names };
+  return shares.length > 0
+    ? { ...refusal(0, { no: NUMBER_UNSEEN, rule: "hidden" }), besides: answer }
+    : answer;
 }

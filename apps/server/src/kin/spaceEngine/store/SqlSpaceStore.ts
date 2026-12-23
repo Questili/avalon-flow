@@ -665,12 +665,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* Effect.gen(() => loader.load(commands, numbers));
     const state = yield* loadedState(org, c, loader);
 
-    const answer = decide(c, state, who, commands, numbers);
-    if ("ask" in answer) return answer satisfies Outcome;
-    if ("no" in answer) {
-      const { at: _, ...no } = answer;
-      return no satisfies Outcome;
+    const decided = decide(c, state, who, commands, numbers);
+    if ("ask" in decided) return decided satisfies Outcome;
+    let taken: Refusal | undefined;
+    if ("no" in decided) {
+      const { at: _, besides, ...no } = decided;
+      if (besides === undefined) return no satisfies Outcome;
+      taken = no;
     }
+    const answer = "no" in decided ? decided.besides! : decided;
     for (const now of answer.wrote)
       for (const column of catalog.get(now.kind)?.live.values() ?? [])
         if (tooLarge(now.f[column.name], column.places))
@@ -680,7 +683,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             step: 0,
             field: column.name,
           } satisfies Outcome;
-    return { loader, state, answer };
+    return { loader, state, answer, taken };
   });
   type Decided = Effect.Success<ReturnType<typeof deciding>>;
   /** What a decision rests on, in one word: every change ever made, the definition and what is around it. */
@@ -770,6 +773,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             const would = wouldSave(live.c, answer.state, who, answer.wrote);
             return { ok: true, seq: last!.seq, wrote, repeat: false, would } satisfies Outcome;
           }
+          if (decided.taken) return decided.taken;
 
           const numbered = new Set(
             Object.keys(ask.numbers ?? {}).flatMap((as) => answer.names[as] ?? []),

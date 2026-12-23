@@ -1771,10 +1771,11 @@ roles:
 `,
     });
     let n = 0;
-    const add = (codes: ReadonlyArray<string | null>, who = owner) =>
+    const add = (codes: ReadonlyArray<string | null>, who = owner, dry = false) =>
       store.act("org", who, {
         requestId: `r${(n += 1)}`,
         via: "app",
+        dry,
         commands: codes.map((_, at) => ({
           do: "add",
           kind: "slips",
@@ -1814,10 +1815,16 @@ roles:
     yield* published(store, "org", [slips(`${long}{0}`, 4)]);
     assert.deepStrictEqual(yield* given([`${long}40`, null]), [`${long}40`, `${long}41`]);
 
-    // Whoever can't open the one that has it learns only that a rule stands in the way.
+    // Whoever can't open the one that has it can't try for it: only a save is refused, as a whole.
     const clerk: Who = { id: "ana", owner: false, roles: ["slips/clerk"] };
-    const hidden = yield* add(["OLD 13"], clerk);
-    assert.deepInclude(hidden, { rule: "hidden", field: "code" });
+    assert.property(yield* add(["OLD 13"], clerk, true), "ok");
+    const refused = yield* add(["Free 1", "OLD 13", "Free 2"], clerk);
+    assert.deepStrictEqual(refused, {
+      step: 0,
+      rule: "hidden",
+      no: "A number here is already on a record you can't open, so nothing was saved. Ask an owner to do this.",
+    });
+    assert.strictEqual((yield* store.list("org", clerk, { kind: "slips" }))?.count, 0);
     assert.deepInclude(yield* add(["old 13"]), { rule: "serial", fix: ["slips:4"] });
 
     // A removed one gives its number up, so it can't come back beside whoever has it now.
