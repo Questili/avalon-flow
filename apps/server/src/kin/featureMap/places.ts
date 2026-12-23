@@ -847,7 +847,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner level, and anyone on a project for that project's docs, change a section by hand (kin.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (kin.docs.readers) and owners may widen it.",
+    "note": "The owner level, anyone on a project for that project's docs, and the person an unfiled doc was written for change a section by hand (kin.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (kin.docs.readers) and owners may widen it.",
     "form": false
   },
   {

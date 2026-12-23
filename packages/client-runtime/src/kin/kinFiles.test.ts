@@ -161,11 +161,11 @@ describe("kinFileVersions", () => {
 });
 
 describe("kinFileRow", () => {
-  it("marks a doc saved after an outside read as from outside, as main's Docs list did", () => {
+  it("marks a file from outside, and not a doc an agent wrote after reading one", () => {
     expect(kinFileRow(item({}), names, now).untrusted).toBe(false);
     expect(
       kinFileRow(item({ afterReading: "mail from Lena Rao: Launch terms" }), names, now).untrusted,
-    ).toBe(true);
+    ).toBe(false);
     expect(kinFileRow(item({ untrusted: true }), names, now).untrusted).toBe(true);
   });
   it("says what a row is, who changed it and when, in a person's words", () => {
