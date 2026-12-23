@@ -565,7 +565,7 @@ export const isNotChecked = (error: unknown) =>
   isChatError(error) && error.reason === "conflict" && error.message === NOT_CHECKED;
 // Every unknown-delivery reason says this, the deployed build's included: a row from before the
 // marker reads as may-have-gone by it.
-const UNKNOWN_DELIVERY = "This may or may not have gone.";
+const UNKNOWN_DELIVERY = "It may still have gone through.";
 /** A stored definition: Kin wrote it, so it parses; a bad row reads as empty. */
 const stored = (json: string): unknown => Option.getOrUndefined(fromJson(json));
 /** JSON with every object's keys in order: the same arguments, however the agent ordered them. */
@@ -8603,8 +8603,8 @@ const make = Effect.gen(function* () {
               : prepared._tag === "eventDecline"
                 ? `${where} gave no clear answer, so the event may or may not be declined. Check the calendar before asking to decline it again.`
                 : toolFailed !== undefined
-                  ? `${where} answered that ${row.toolName} failed. ${UNKNOWN_DELIVERY} Check before sending again.`
-                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check before sending again.`,
+                  ? `${where} couldn't do this. ${UNKNOWN_DELIVERY} Check before trying again.`
+                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check before trying again.`,
           toolFailed !== undefined && (row.teammateHeld === 1 || row.sharedHeld === 1)
             ? { ...MAY_HAVE_GONE, quoted: toolFailed }
             : MAY_HAVE_GONE,
@@ -8968,7 +8968,7 @@ const make = Effect.gen(function* () {
                   } ${
                     email
                       ? "Check the account's sent mail before you confirm the same mail below."
-                      : "Check before sending again."
+                      : "Check before trying again."
                   }`;
         const [moved] = yield* sql.withTransaction(
           sql`UPDATE kin_connection_asks

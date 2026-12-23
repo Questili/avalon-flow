@@ -180,7 +180,7 @@ export const KinLeadToolkit = turnEventToolkit(
     ...chat,
     dependencies: [...chat.dependencies, KinAsks, KinChatService, KinEventQueue],
     description:
-      "Ask one person on a card (to; omitted: who you're answering); reply after it, once. In a group, a member's work approval posts there (only they can tap); else in their chat with you. 2+ answers, as few as fit, or 1+ fill fields. draft: teammate draft (detail) up to owner (to). files: names of files they sent here, shown too. about: record keys; a new ask on one replaces yours. by: wake day; ends 7 days on. Answers wake you where the card lives. Name only the where, id, buttons it returns. close: id, about key or exact question; answer if replied in words (draft: Changes first). Record changes: space_do. Answers show on the card; a password, PIN, code or key: request_secret, delivery \"file\". Refusal asked nothing.",
+      "Ask one person on a card (to; omitted: who you're answering); reply after it, once. In a group, a member's work approval posts there (only they can tap); else in their chat with you. 2+ answers, as few as fit, or 1+ fill fields. draft: teammate draft (detail) up to owner (to). files: names of files they sent here, shown too. about: record keys; a new ask on one replaces yours. by: wake day; ends 7 days on. Answers wake you where the card lives. Name only the where, id, buttons it returns. close: id, about key or exact question; answer if replied in words (draft: Changes first). Record changes: space_do. Answers show on the card; a password, PIN, code or key: request_secret, delivery \"file\".",
     parameters: ChoiceCard.LeadAskInput,
     success: ChoiceCard.AskResult,
   })
