@@ -650,6 +650,20 @@ it.effect("an agent asked by someone who isn't an owner can't draft, check or as
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "an owner's file can be read for a Space they ask for: it is drafted, and waits for a tap",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* markOutside(turn, "file:sheet");
+      const body = VISITS.replace("space: visits", "space: register");
+      const drafted = yield* call("space_draft", { space: "register", body });
+      assert.strictEqual(drafted.json.rev, 1, drafted.text);
+      const { sources } = yield* store.company(orgId);
+      assert.isUndefined(sources.find((one) => one.space === "register"));
+    }).pipe(Effect.provide(layer)),
+);
+
 it("a card says what a removed step takes away, and that a list no longer follows another", () => {
   const side = (body: string) => {
     const { c, sources } = readWhole([{ space: "clients", version: 1, body: CLIENTS }], {
