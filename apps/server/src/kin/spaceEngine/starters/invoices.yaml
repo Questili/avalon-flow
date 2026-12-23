@@ -3236,6 +3236,12 @@ examples:
       - { add: quotes, as: ask, with: { what: Pens } }
       - { add: quote_lines, as: nib, with: { quote: ask, what: Pen, rate: 10, tax_percent: 5 } }
       - { expect: { pen.second_at: 9.975, nib.second_at: 9.975 } }
+      - { add: quotes, as: poster, with: { what: Poster } }
+      - {
+          add: quote_lines,
+          with: { quote: poster, what: Sheet, qty: 1, rate: 50, second_tax_percent: 0 },
+        }
+      - { expect: { poster.is_one_rate: "no", poster.one_second_rate: 0 } }
   - say: In Japan prices have the tax in them, there are no smaller coins than a yen, and tax is rounded once for each rate.
     today: 2026-12-22
     me: rhea
