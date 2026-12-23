@@ -244,12 +244,12 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
     }),
   );
   /** Takes a step that adds one for each of a list, with one way back for all it added. */
-  const sendStep = async (command: Parameters<typeof takeStep>[0]) => {
+  const sendStep = async (command: Parameters<typeof takeStep>[0], became?: string) => {
     const { answer, undo } = await takeStep(command);
     if (answer._tag === "done")
       sayKinEngineDone(
         target,
-        gt`Added`,
+        became ?? gt`Added`,
         undo &&
           (() =>
             void undo().then((why) =>

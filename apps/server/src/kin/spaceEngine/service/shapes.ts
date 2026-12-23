@@ -589,7 +589,12 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       : !removes ||
         (!stays &&
           (each
-            ? !move.from.every((stage) => stage === move.to || paths[stage]?.length === 1)
+            ? !move.from.every(
+                (stage) =>
+                  stage === move.to ||
+                  paths[stage]?.length === 1 ||
+                  backs.some(([, one]) => one.to === stage),
+              )
             : backs.length === 0 && multi.length === 0));
   return {
     id,
@@ -600,7 +605,7 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       const isNeeded = move.asks?.includes(name) === true;
       return formField(asking, kind.name, name, isNeeded, startsWith(begin(field), asking), null);
     }),
-    confirm: final || (adds === undefined && move.tap === true),
+    confirm: final || (move.tap === true && (adds === undefined || each)),
     ...(final ? { final } : {}),
     ...(move.to === "previous" ? {} : { to: move.to }),
     ...(adds === undefined || each || !asking.rights.opens(adds) ? {} : { makes: adds }),

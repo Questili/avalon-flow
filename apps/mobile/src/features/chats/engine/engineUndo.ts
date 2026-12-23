@@ -17,6 +17,14 @@ export interface EngineBefore {
   readonly stage: string | undefined;
   readonly typeOf: (name: string) => KinEngineValueType | undefined;
 }
+/** What a step leaves its record called and at, or undefined when it stays where it was. */
+export const kinStepBecame = (
+  step: { readonly to?: string | undefined },
+  before: EngineBefore | undefined,
+) =>
+  before === undefined || step.to === undefined || step.to === before.stage
+    ? undefined
+    : `${before.title}: ${before.label}`;
 type Done = Extract<KinEngineActResult, { readonly _tag: "done" }>;
 type Edit = Extract<KinEngineCommand, { readonly do: "edit" }>;
 

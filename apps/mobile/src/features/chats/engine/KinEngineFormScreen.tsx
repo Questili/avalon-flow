@@ -22,6 +22,7 @@ import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";
 import { EngineForm } from "./EngineForm";
 import { engineLocale } from "./enginePage";
+import { kinStepBecame } from "./engineUndo";
 import {
   kinEngineFileChoices,
   useKinEngineChoices,
@@ -100,7 +101,8 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       uploadFile={uploads.upload}
       send={async (commands, before, files) => {
         const [added, another] = commands;
-        if (params.doable.adds !== undefined && added?.do === "move") return sendStep(added);
+        if (params.doable.adds !== undefined && added?.do === "move")
+          return sendStep(added, kinStepBecame(params.doable, before));
         const said = await send(commands, before, files);
         const by = kinMadeBy(params.doable, said, params.stage);
         made.current = by?.alone === true ? by : undefined;

@@ -335,7 +335,10 @@ const sectionsOf = (c: C, doings: ReadonlyArray<Doing>): ReadonlyArray<Section> 
           label: title,
           value:
             lines
-              .filter((line) => line.value !== title && !(removes && line.label === "Status"))
+              .filter(
+                (line) =>
+                  !title.split(" · ").includes(line.value) && !(removes && line.label === "Status"),
+              )
               .map((line) => lineText(line).replace(": ", " "))
               .join(" · ") || capital(noun),
         })),
@@ -547,15 +550,18 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const { row, typed } = rows[at]!;
     const { before } = one;
     const cells = (one.reversed ? before : undefined)?.cells ?? row.cells;
+    const value = (name: string, of: Raw | undefined, blank?: string) =>
+      formatValue(lookup, row, name, of, blank);
     const title =
       before !== undefined
         ? (lookup.titles.get(before.id) ?? "")
         : // Known by its day alone, as a payment is, it has no name: the day is on a line below.
           held.title.every((name) => typeOf(c, one.kind, name)?.t === "date")
           ? ""
-          : ownTitle(held, cells);
-    const value = (name: string, of: Raw | undefined, blank?: string) =>
-      formatValue(lookup, row, name, of, blank);
+          : held.title
+              .map((name) => value(name, cells[name], ""))
+              .filter((said) => said.trim() !== "")
+              .join(" · ");
     const lines: Array<Line> = [];
     if (one.reversed)
       lines.push({

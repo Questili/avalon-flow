@@ -95,12 +95,19 @@ export function useEngineActs(input: {
     const [command, another] = commands;
     if (answer._tag !== "done") return;
     if (command === undefined || another !== undefined) return;
+    // A step that leaves it where it was has only been saved: naming the stage would say nothing.
+    const stageAt = (to: string | undefined) =>
+      row === undefined || to === undefined || to === stageOf(row)
+        ? undefined
+        : page.space.kinds.find((one) => one.kind === row.kind)?.stages.find((one) => one.id === to)
+            ?.label;
     if (ran?.adds !== undefined) {
       const undo = stepUndo.current;
+      const stage = stageAt(ran.to);
       return toastKinUndo({
-        title: gt`Added`,
+        title: stage === undefined ? gt`Added` : `${stage}: ${row?.title}`,
         timeout: UNDO_FOR,
-        undone: gt`Removed`,
+        undone: stage === undefined ? gt`Removed` : gt`Put back`,
         undo:
           undo &&
           (async () => {
@@ -162,13 +169,7 @@ export function useEngineActs(input: {
         form?.asks.map((one) => ({ ...one, start: one.start ?? null })) ??
         input.columns(row.kind).filter((one) => one.editable),
     });
-    // A step that leaves it where it was has only been saved: naming the stage would say nothing.
-    const stage =
-      move?.to === undefined || move.to === stood
-        ? undefined
-        : page.space.kinds
-            .find((one) => one.kind === row.kind)
-            ?.stages.find((one) => one.id === move.to)?.label;
+    const stage = stageAt(move?.to);
     // The page shows what it holds now, so with no way back there is nothing to say.
     if (undo === null && stage === undefined) return;
     toastKinUndo({

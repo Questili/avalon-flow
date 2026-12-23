@@ -33,6 +33,7 @@ import { useEngineMayImport } from "./importCalls";
 import { KinEnginePage } from "./KinEnginePage";
 import { EngineWaiting } from "./EngineWaiting";
 import { useEnginePlace } from "./useEnginePlace";
+import { kinStepBecame } from "./engineUndo";
 import type { EngineSend } from "./useEngineActs";
 import { useEngineOpenFile } from "./useEngineOpenFile";
 import {
@@ -171,7 +172,7 @@ function LivePage({ target, params }: PageProps) {
       ...(page.about?.can ?? []),
       ...page.blocks.flatMap((block) => (block._tag === "list" ? block.can : [])),
     ].find((one) => one.kind === before.row.kind && one.id === command.by);
-    if (ran?.adds !== undefined) return sendStep(command);
+    if (ran?.adds !== undefined) return sendStep(command, kinStepBecame(ran, before));
     const said = await send(commands, before, uploads);
     const made = kinMadeBy(ran, said, before.stage);
     if (made?.alone !== true) return said;
