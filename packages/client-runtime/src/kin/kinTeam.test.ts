@@ -37,6 +37,7 @@ import {
   kinTeammateActions,
   kinTeammateKind,
   kinTeammateNameMatch,
+  kinTeammateAt,
   kinTeammatePage,
   kinTeammateKindEditable,
   type KinTeamEdits,
@@ -111,6 +112,21 @@ describe("kinTeamView", () => {
     expect(
       kinTeamEntrySummary({ people: [person(owner, "Olu")], joined: [], invites: [] }, owner),
     ).toBe("Add the people you work with");
+  });
+
+  it("turns the page of someone still invited into their own once they have joined", () => {
+    const rows = kinTeamView(list, KIN_TEAM_NO_EDITS, owner);
+    const { key } = rows.find((row) => row.name === "Anouk")!;
+    expect(kinTeammateAt(rows, key)).toMatchObject({ state: "invited" });
+    const anouk = KinPersonId.make("anouk");
+    const joined = kinTeamView(
+      { people: [...list.people, person(anouk, "Anouk")], joined: [mira, anouk], invites: [] },
+      KIN_TEAM_NO_EDITS,
+      owner,
+    );
+    expect(kinTeammateAt(joined, key)).toMatchObject({ state: "joined", personId: anouk });
+    const cancelled = kinTeamView({ ...list, invites: [] }, KIN_TEAM_NO_EDITS, owner);
+    expect(kinTeammateAt(cancelled, key)).toBeNull();
   });
 
   it("finds people by every typed word in their name, roles or line", () => {
@@ -479,6 +495,18 @@ describe("kinInviteLiveState", () => {
       }),
     ).toBe("joined");
 
+    // The person is there before their sign-in is: they still joined.
+    expect(
+      kinInviteLiveState({
+        invite: newInvite,
+        list: { ...afterRedeem, joined: [] },
+        edits: KIN_TEAM_NO_EDITS,
+        targetWasJoined: false,
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("joined");
+
     // Fast redemption before the first invites refresh even observed the invite: still joined.
     expect(
       kinInviteLiveState({
@@ -503,7 +531,8 @@ describe("kinInviteLiveState", () => {
       }),
     ).toBe("expired");
 
-    // Remote cancellation (gone from list.invites, person never joined): expired.
+    // Gone from list.invites with nobody to show for it: used, or cancelled by another owner. The
+    // people are read apart from the invites, so it may be a join this list has yet to show.
     expect(
       kinInviteLiveState({
         invite: newInvite,
@@ -513,7 +542,7 @@ describe("kinInviteLiveState", () => {
         seen: true,
         nowMs: beforeExpiry,
       }),
-    ).toBe("expired");
+    ).toBe("used");
 
     // Past expiresAt: expired even if still in list.invites.
     expect(

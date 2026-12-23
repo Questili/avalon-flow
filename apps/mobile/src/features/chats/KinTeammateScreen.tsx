@@ -13,6 +13,7 @@ import {
   KIN_TEAMMATE_PAGE,
   kinFoldCount,
   kinTeamView,
+  kinTeammateAt,
   kinTeammateActions,
   kinTeammateAgentsLine,
   kinTeammateKind,
@@ -157,9 +158,7 @@ function KinTeammateBody(props: KinTeamTarget & { readonly rowKey: string }) {
   const teammate =
     team.list === null
       ? null
-      : (kinTeamView(team.list, team.edits, team.ownerPersonId, m).find(
-          (row) => row.key === props.rowKey,
-        ) ?? null);
+      : kinTeammateAt(kinTeamView(team.list, team.edits, team.ownerPersonId, m), props.rowKey);
   if (team.list === null || teammate === null) {
     return (
       <Frame title="Teammate" onBack={back}>
