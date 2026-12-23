@@ -98,6 +98,112 @@ const DESK: Source = {
     },
   }),
 };
+/** Shelves with a floor and a ceiling, reached only by what a move, its parts or a repeat adds. */
+const DEPOT: Source = {
+  space: "depot",
+  version: 1,
+  body: JSON.stringify({
+    space: "depot",
+    name: "Depot",
+    kinds: {
+      shelves: {
+        title: "name",
+        fields: { name: { type: "text", need: true } },
+        values: {
+          held: "sum(goods.qty)",
+          promised: "sum(order_lines.qty)",
+          due: "sum(chores.load)",
+        },
+        rules: {
+          floor: { say: "Not that many.", is: "held >= 0" },
+          ceiling: { say: "Too many.", is: "held <= 9" },
+          room: { say: "Too much promised.", is: "promised <= 5" },
+          day: { say: "Too much to do.", is: "due <= 6" },
+        },
+      },
+      goods: {
+        posted: true,
+        fields: {
+          shelf: { type: "link", to: "shelves", need: true },
+          qty: { type: "number", places: 0, signed: true, need: true },
+          trip: { type: "link", to: "trips", auto: true },
+        },
+      },
+      trips: {
+        fields: {
+          from: { type: "link", to: "shelves", need: true },
+          to: { type: "link", to: "shelves", need: true },
+          qty: { type: "number", places: 0, need: true },
+        },
+        stages: { asked: {}, out: {}, in: {} },
+        moves: {
+          send: {
+            from: ["asked"],
+            to: "out",
+            makes: { kind: "goods", link: "trip", with: { shelf: "from", qty: "0 - qty" } },
+          },
+          land: {
+            from: ["out"],
+            to: "in",
+            makes: { kind: "goods", link: "trip", with: { shelf: "to", qty: "qty" } },
+          },
+        },
+      },
+      quotes: {
+        fields: { name: { type: "text", need: true } },
+        stages: { open: {}, agreed: {} },
+        moves: {
+          agree: {
+            from: ["open"],
+            to: "agreed",
+            makes: {
+              kind: "orders",
+              link: "quote",
+              with: { name: "name" },
+              parts: {
+                from: "quote_lines",
+                to: "order_lines",
+                with: { shelf: "shelf", qty: "qty" },
+              },
+            },
+          },
+          reopen: { from: ["agreed"], to: "open" },
+        },
+      },
+      quote_lines: {
+        fields: {
+          quote: { type: "link", to: "quotes", part: true, need: true },
+          shelf: { type: "link", to: "shelves", need: true },
+          qty: { type: "number", places: 0, need: true },
+        },
+      },
+      orders: {
+        fields: {
+          name: { type: "text", need: true },
+          quote: { type: "link", to: "quotes", auto: true },
+        },
+      },
+      order_lines: {
+        fields: {
+          order: { type: "link", to: "orders", part: true, need: true },
+          shelf: { type: "link", to: "shelves", need: true },
+          qty: { type: "number", places: 0, need: true },
+        },
+      },
+      chores: {
+        fields: {
+          shelf: { type: "link", to: "shelves", need: true },
+          load: { type: "number", places: 0, need: true },
+          on: { type: "date", need: true },
+          every: { type: "choice", of: ["week", "month"] },
+        },
+        stages: { todo: {}, done: { locks: true } },
+        moves: { finish: { from: ["todo"], to: "done" } },
+        repeats: { every: "every", on: "on", when: "stage = 'done'" },
+      },
+    },
+  }),
+};
 const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   ...(process.env.STORE_ALL
     ? Object.fromEntries(
@@ -108,6 +214,7 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   shop: fixture("shop"),
   notes: [NOTES],
   desk: [DESK],
+  depot: [DEPOT],
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),
