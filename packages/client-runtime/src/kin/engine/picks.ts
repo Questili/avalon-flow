@@ -3,6 +3,7 @@ import type {
   KinEngineCommand,
   KinEngineDoable,
   KinEngineListBlock,
+  KinEngineRow,
 } from "@t3tools/contracts";
 import { mSource, type M } from "gt-i18n";
 
@@ -16,8 +17,15 @@ export interface KinPickAdd {
   readonly title: string | null;
 }
 
+export interface KinPickOption {
+  readonly id: string;
+  readonly name: string;
+  /** What it belongs to, which tells two of one name apart. */
+  readonly beside?: string;
+}
+
 export interface KinPicked {
-  readonly options: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly options: ReadonlyArray<KinPickOption>;
   readonly more: boolean;
   /** Null when this person may not add one here. */
   readonly add: KinPickAdd | null;
@@ -25,15 +33,30 @@ export interface KinPicked {
   readonly none: string;
 }
 
+const besideOf = (row: KinEngineRow, columns: KinEngineListBlock["columns"]) =>
+  columns
+    .flatMap(({ name, type }) => {
+      const cell = row.cells[name];
+      return type._tag === "link" && cell !== null && typeof cell === "object" && "to" in cell
+        ? cell.to.map((one) => one.title)
+        : [];
+    })
+    .filter((title) => title !== row.title)
+    .join(", ");
+
 /** The host's answer to `pick.<kind>`. A kind's title is the first column it sends. */
 export function kinPicked(block: KinEngineListBlock): KinPicked {
   const can = block.can.find((one) => one.id === "add");
+  const beside = (row: KinEngineRow) => {
+    const text = besideOf(row, block.columns);
+    return text === "" ? {} : { beside: text };
+  };
   const title = can?.asks.find(
     ({ name, type }) =>
       name === block.columns[0]?.name && type._tag === "text" && type.many !== true,
   );
   return {
-    options: block.rows.map((row) => ({ id: row.id, name: row.title })),
+    options: block.rows.map((row) => ({ id: row.id, name: row.title, ...beside(row) })),
     more: block.next !== undefined,
     add: can === undefined ? null : { can, title: title?.name ?? null },
     none: block.empty,

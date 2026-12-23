@@ -2,7 +2,11 @@ import { kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinPickAddLabel, type KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
+import {
+  kinPickAddLabel,
+  type KinPickAdd,
+  type KinPickOption,
+} from "@t3tools/client-runtime/kin/engine/picks";
 import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinPlaces, kinPlacesLike, type KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -29,7 +33,7 @@ import { FITS_BESIDE } from "./EngineBlocks";
 import { EngineFileField, type EngineFileChoices, type EngineFileUpload } from "./EngineFileField";
 
 export interface EngineFound {
-  readonly options: ReadonlyArray<KinCellPart>;
+  readonly options: ReadonlyArray<KinCellPart & Pick<KinPickOption, "beside">>;
   /** Set when one of these can be added from here. */
   readonly add?: KinPickAdd | null;
   /** What the host says when there is nothing to choose, with who can add one. */
@@ -164,6 +168,7 @@ function PickField(props: {
               <ListChoiceRow
                 key={option.id}
                 label={option.text}
+                {...(option.beside === undefined ? {} : { description: option.beside })}
                 selected={picked.has(option.id)}
                 disabled={props.disabled}
                 onPress={() => pick(option)}

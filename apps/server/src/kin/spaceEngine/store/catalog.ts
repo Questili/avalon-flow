@@ -297,7 +297,7 @@ const fileTriggers = (kind: number, column: Column) => {
 /** Fields whose equal values are looked up on every write, so each needs an index. */
 const comparedFields = (k: CKind) => [
   ...(k.unique ? [k.unique.fields] : []),
-  ...(k.apart ? [k.apart.by] : []),
+  ...(k.apart?.by ?? []),
   ...(k.same ? [k.same.fields] : []),
 ];
 

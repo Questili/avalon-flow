@@ -168,7 +168,8 @@ const NAMED: ReadonlyArray<readonly [RegExp, string]> = [
 ]
   .sort(([a], [b]) => b.length - a.length)
   .map(([symbol, code]) => [new RegExp(`(?<!\\p{L})${escape(symbol)}`, "gu"), code] as const);
-const SPOKEN: ReadonlyArray<readonly [RegExp, string]> = [
+/** Words people write for a currency beside its code and its symbol. */
+export const KIN_SPOKEN_CURRENCIES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\brs\.?(?=\s|\d|$)|\brupees?\b/giu, "INR"],
 ];
 const MULTIPLIERS: ReadonlyArray<readonly [RegExp, bigint]> = [
@@ -217,7 +218,7 @@ export const parseKinMoney = (
 ): { readonly money: KinMoney } | { readonly error: string } => {
   let rest = text.trim().replace(/\/-$/u, "").replace(ROUGHLY, "");
   const named = new Set<string>();
-  for (const [pattern, code] of [...NAMED, ...SPOKEN])
+  for (const [pattern, code] of [...NAMED, ...KIN_SPOKEN_CURRENCIES])
     rest = rest.replace(pattern, () => {
       named.add(code);
       return " ";

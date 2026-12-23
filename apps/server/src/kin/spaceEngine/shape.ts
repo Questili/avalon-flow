@@ -172,8 +172,15 @@ const KIND: { keys: Record<string, Shape> } = {
       say: "a list of fields, or `fields`, `where`, `say` and `takes_over`",
     },
     apart: {
-      keys: { by: "names", from: "formula", to: "formula", where: "formula", say: "text" },
-      need: ["by", "from", "to"],
+      keys: {
+        by: "names",
+        each: "names",
+        from: "formula",
+        to: "formula",
+        where: "formula",
+        say: "text",
+      },
+      need: ["from", "to"],
     },
     same: {
       either: [

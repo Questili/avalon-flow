@@ -33,6 +33,7 @@ import {
 import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { allReads, canHave, eyes, grantsOf, maySet, shows, topKind, type Eyes } from "./sight.ts";
+import { partLabel } from "./service/words.ts";
 import { readText } from "./textShapes.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
@@ -67,13 +68,19 @@ const ruleCheck = (r: Rule): Check => {
 function clashCheck(
   k: CKind,
   name: string,
-  given: { fields: string[]; where?: Node | undefined; say: string; reads: Read[] },
+  given: {
+    by: ReadonlyArray<string[]>;
+    where?: Node | undefined;
+    say: string;
+    reads: Read[];
+  },
   touching?: (x: Cx, r: Rec) => ((o: Rec) => boolean) | undefined,
 ): Check {
-  const { fields, where } = given;
+  const { by, where } = given;
   const counts = (x: Cx, r: Rec) => !where || run(x, where, r) === true;
   const clash = (x: Cx, r: Rec) => {
-    if (!counts(x, r) || fields.some((f) => r.f[f] == null)) return [];
+    const filled = by.filter((fields) => fields.every((f) => r.f[f] != null));
+    if (!filled.length || !counts(x, r)) return [];
     const meets = touching ? touching(x, r) : () => true;
     if (!meets) return [];
     return x.s.by[k.name]!.filter(
@@ -81,7 +88,7 @@ function clashCheck(
         o.id !== r.id &&
         !o.undone &&
         (!x.see || x.see(o)) &&
-        fields.every((f) => o.f[f] === r.f[f]) &&
+        filled.some((fields) => fields.every((f) => o.f[f] === r.f[f])) &&
         counts(x, o) &&
         meets(o),
     );
@@ -125,10 +132,12 @@ export function checksOf(c: C) {
   const all: Check[] = [];
   for (const k of Object.values(c.kinds)) {
     all.push(...k.rules.map(ruleCheck));
-    if (k.unique) all.push({ ...clashCheck(k, "unique", k.unique), fields: k.unique.fields });
+    if (k.unique) {
+      const { fields } = k.unique;
+      all.push({ ...clashCheck(k, "unique", { ...k.unique, by: [fields] }), fields });
+    }
     const a = k.apart;
     if (a) {
-      const given = { ...a, fields: a.by };
       const timed = [a.from, a.to].some((n) => n.ty.t === "date" && n.ty.time);
       const span = (x: Cx, r: Rec) => {
         const from = run(x, a.from, r) as string | null;
@@ -137,7 +146,7 @@ export function checksOf(c: C) {
           ? undefined
           : { from: timed ? midnight(from) : from, to: timed ? midnight(to) : to };
       };
-      const check = clashCheck(k, "apart", given, (x, r) => {
+      const check = clashCheck(k, "apart", a, (x, r) => {
         const own = span(x, r);
         if (!own) return undefined;
         return (o) => {
@@ -145,10 +154,11 @@ export function checksOf(c: C) {
           return its !== undefined && own.from < its.to && its.from < own.to;
         };
       });
+      const shared = a.by.flat();
       const own = a.reads.filter((r) => !r.steps.length && k.fields[r.name]).map((r) => r.name);
       all.push({
         ...check,
-        fields: [...new Set([...own.filter((f) => !a.by.includes(f)), ...own])],
+        fields: [...new Set([...own.filter((f) => !shared.includes(f)), ...own])],
       });
     }
   }
@@ -298,7 +308,10 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
       return ty.of.includes(v as string) ? undefined : `Choose one of ${ty.of.join(", ")}.`;
     case "date": {
       const ok = typeof v === "string" && (DAY.test(v) || (ty.time && MOMENT.test(v))) && real(v);
-      return ok ? undefined : "This needs a date.";
+      if (ok) return undefined;
+      return ty.time
+        ? "This needs a date and time, as in 2026-12-24T09:30."
+        : "This needs a date, as in 2026-12-24.";
     }
     case "link":
       return link(v);
@@ -315,7 +328,7 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   }
 };
 
-/** What was sent as it is kept: words that have one way of being written, written that way. */
+/** What was sent as it is kept: nothing but spaces is left empty, and words with one way of being written get it. */
 const tidied = (k: CKind, s: State, vals: Record<string, Cell>): Record<string, Cell> => {
   const one = (as: string | undefined, v: string) => {
     const read = v.length > LONGEST ? undefined : readText(as, v, s.company?.country);
@@ -323,7 +336,9 @@ const tidied = (k: CKind, s: State, vals: Record<string, Cell>): Record<string, 
   };
   return Object.fromEntries(
     Object.entries(vals).map(([name, v]) => {
-      const as = k.fields[name]?.d.as;
+      const field = k.fields[name];
+      if (field?.ty.t === "text" && typeof v === "string" && !v.trim()) return [name, null];
+      const as = field?.d.as;
       if (as === undefined) return [name, v];
       if (typeof v === "string") return [name, one(as, v)];
       return [name, Array.isArray(v) ? v.map((x) => (typeof x === "string" ? one(as, x) : x)) : v];
@@ -384,6 +399,8 @@ const partsOf = (c: C, s: State, r: Rec): Rec[] =>
       : [],
   );
 
+const fillIn = (k: CKind, field: string) => `Fill in ${partLabel(k, field).toLowerCase()} first.`;
+
 /** The refusal for the first field none of these grants may set. */
 const unset = (
   c: C,
@@ -396,7 +413,10 @@ const unset = (
     ? undefined
     : { no: "You can't change that here.", rule: "role", field };
 };
-/** Do their roles let this person do this to this record, some role for each field they sent? */
+/**
+ * Do their roles let this person do this to this record, some role for each field they sent? What the
+ * app fills in on a record a move makes was never theirs to send.
+ */
 function allowed(
   c: C,
   s: State,
@@ -405,6 +425,7 @@ function allowed(
   kind: string,
   was: Rec | undefined,
   made: ReadonlySet<string>,
+  byMove: boolean,
 ): No | undefined {
   if (e.who.owner) return undefined;
   const k = c.kinds[kind]!;
@@ -428,7 +449,9 @@ function allowed(
   if (!fit.length) return { no: "You can't do this here.", rule: "role" };
   if (k.part) return undefined;
   const asks = cmd.do === "move" ? takenBy(k, cmd.by) : [];
-  const names = Object.keys(sent).filter((f) => f !== "currency" && !asks.includes(f));
+  const names = Object.keys(sent).filter(
+    (f) => f !== "currency" && !asks.includes(f) && !(byMove && k.fields[f]?.d.auto),
+  );
   return unset(c, fit, kind, names);
 }
 /**
@@ -440,7 +463,7 @@ export const isKept = (k: CKind, f: Field): boolean =>
 
 /**
  * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
- * `kept` what a new one takes over from a saved record: it fitted there, so it isn't asked again.
+ * `kept` what a new one takes over from a saved record: it fitted there, so it isn't asked again. `byMove`: a move makes it.
  */
 export function draft(
   c: C,
@@ -449,6 +472,7 @@ export function draft(
   cmd: Cmd,
   made: ReadonlySet<string> = none,
   kept: Rec["f"] = {},
+  byMove = false,
 ): Drafted | No {
   const no = (text: string, rule: string, field?: string): No => ({
     no: text,
@@ -469,7 +493,7 @@ export function draft(
     fits(k, s, parent, (cmd.with?.[parent] ?? null) as Cell, may) === NONE
   )
     return no(NONE, "not found", parent);
-  const denied = allowed(c, s, e, cmd, kind, was, made);
+  const denied = allowed(c, s, e, cmd, kind, was, made, byMove);
   if (denied) return denied;
   const { currency, ...sent } = (cmd.do === "reverse" ? {} : (cmd.with ?? {})) as Record<
     string,
@@ -508,8 +532,7 @@ export function draft(
       since: stamp,
     };
     // Whether they may change the parent was asked of the one they named.
-    if (parent && !who.owner && vals[parent] == null)
-      return no(`Fill in ${parent} first.`, "needs", parent);
+    if (parent && !who.owner && vals[parent] == null) return no(fillIn(k, parent), "needs", parent);
     const x = cx(c, s, who.id);
     for (const f of Object.values(k.fields))
       if (f.start && !(f.name in now.f)) now.f[f.name] = run(x, f.start, now);
@@ -574,8 +597,7 @@ export function draft(
         !k.sets[cmd.by]?.some(({ name }) => name === f) &&
         !e.through(was!).some((g) => shows(c, g, kind, f));
       for (const f of m.asks ?? [])
-        if (now.f[f] == null || (!who.owner && isUnknown(f)))
-          return no(`Fill in ${f} first.`, "needs", f);
+        if (now.f[f] == null || (!who.owner && isUnknown(f))) return no(fillIn(k, f), "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by);
     }
     if (
@@ -603,7 +625,7 @@ export function draft(
   // One they can fill in comes first. One they aren't shown is never named.
   const empties = Object.values(k.fields).filter(isEmpty);
   const known = empties.find((f) => canHave(c, who, kind, f.name));
-  if (known) return no(`Fill in ${known.name} first.`, "needs", known.name);
+  if (known) return no(fillIn(k, known.name), "needs", known.name);
   if (empties.length) return no(PLAIN, "hidden");
   return { s1, was, now, see: e.see, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
 }
@@ -778,7 +800,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       }
       if (mk.link) targetWith[mk.link] = now.id;
       if (targetKind.cur === "@") targetWith.currency = k.cur === "@" ? now.cur : homeOf(s);
-      const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made);
+      const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made, {}, true);
       if ("no" in td) return refusal(step, td);
       s = put(td.s1, td.now, true);
       made.add(td.now.id);
@@ -801,7 +823,15 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
             const v = run(px, node, p);
             if (v !== null) partWith[name] = v;
           }
-          const pd = draft(c, s, who, { do: "add", kind: mk.parts.to, with: partWith }, made);
+          const pd = draft(
+            c,
+            s,
+            who,
+            { do: "add", kind: mk.parts.to, with: partWith },
+            made,
+            {},
+            true,
+          );
           if ("no" in pd) return refusal(step, pd);
           s = put(pd.s1, pd.now, true);
           made.add(pd.now.id);
@@ -948,7 +978,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
           (fd.need || fd.need_at?.includes(o.stage)) &&
           (v == null || (Array.isArray(v) && !v.length))
         )
-          return refusal(step, { no: `Fill in ${name} first.`, rule: "needs", field: name });
+          return refusal(step, { no: fillIn(k, name), rule: "needs", field: name });
       }
       const taken: Rec = { ...o, rev: o.rev + 1, changed: stamp, f: nf };
       s = put(s, taken, false);

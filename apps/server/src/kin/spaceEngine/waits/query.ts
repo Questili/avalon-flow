@@ -61,15 +61,13 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
   }
   const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
     WHERE org_id = ${orgId} ORDER BY code`;
-  const asksRoles = Object.values(company.c.kinds).some((kind) =>
-    kind.waits.some((wait) => wait.who === undefined),
+  const people = yield* sql<{ id: string; gone: number }>`SELECT person_id AS id,
+    removed_at IS NOT NULL AS gone FROM kin_people WHERE org_id = ${orgId}`;
+  const here = new Set(people.flatMap((one) => (one.gone ? [] : [one.id])));
+  const roles = new Map(
+    [...(yield* holding(orgId, company.c))].filter(([person]) => here.has(person)),
   );
-  const here = new Set(
-    !asksRoles
-      ? []
-      : (yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
-          WHERE org_id = ${orgId} AND removed_at IS NULL`).map((one) => one.id),
-  );
+  const owners = yield* ownerLevelPeople(KinOrgId.make(orgId));
   return {
     c: company.c,
     company,
@@ -77,10 +75,17 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
     names: namesOf(catalog),
     currencies: used.map((one) => one.code),
     facts: yield* companyFacts(orgId),
-    holding: asksRoles
-      ? [...(yield* holding(orgId, company.c))].filter(([person]) => here.has(person))
-      : [],
-    owners: asksRoles ? yield* ownerLevelPeople(KinOrgId.make(orgId)) : new Set<string>(),
+    holding: [...roles],
+    owners,
+    /** People no record of this kind can wait on: they left, or no role of theirs opens it. */
+    shutOut: (kind: string): ReadonlySet<string> =>
+      new Set(
+        people.flatMap(({ id }) =>
+          owners.has(id) || roles.get(id)?.some((role) => Sight.grantOf(company.c, role, kind))
+            ? []
+            : [id],
+        ),
+      ),
   };
 });
 type Room = Effect.Success<ReturnType<typeof roomFor>>;
@@ -323,19 +328,31 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   const src = waitingOver(room, who, moment, kind, wait, input.title, ids, isAsked);
   if (src === undefined) return none;
   const by = src.maybe(wait.until);
+  const shutOut = room.shutOut(kind.name);
+  const isOn = (person: string) => {
+    const itself = `${src.holder} = ${src.q.bind(person)}`;
+    return shutOut.size > 0 && room.owners.has(person)
+      ? `(${itself} OR ${src.holder} IN (SELECT value FROM json_each(${src.q.bind(encodeIds([...shutOut]))})))`
+      : itself;
+  };
   const rows = yield* run<Omit<WaitRow, "holders"> & { readonly holder: string | null }>(
     src.select(
       `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${by} AS due, ${src.words(input.title)} AS title`,
       [
         ...src.open,
-        on !== undefined && src.holder !== undefined && `${src.holder} = ${src.q.bind(on)}`,
+        on !== undefined && src.holder !== undefined && isOn(on),
         dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`,
       ],
     ),
   );
   return {
     rows: rows.map(({ holder, due, ...row }): WaitRow => {
-      const all = holder === null ? (asked?.get(row.id) ?? []) : [holder];
+      const all =
+        holder === null
+          ? (asked?.get(row.id) ?? [])
+          : shutOut.has(holder)
+            ? [...room.owners]
+            : [holder];
       return {
         ...row,
         due: due === "" ? null : due,
@@ -592,7 +609,9 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
           const rows = yield* run<{ holder: string }>(
             src.select(`DISTINCT ${src.holder} AS holder`, src.open),
           );
-          for (const { holder } of rows) add(holder);
+          const shutOut = room.shutOut(kind.name);
+          for (const { holder } of rows)
+            for (const one of shutOut.has(holder) ? room.owners : [holder]) add(one);
         }
       return holders;
     }),

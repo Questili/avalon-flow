@@ -6,7 +6,15 @@ import type { Who } from "../types.ts";
 import type { RoleProof } from "./roleProof.ts";
 import { needsOf, opens } from "../roleNeeds.ts";
 import { withAlso, withHeldRoles } from "../roles.ts";
-import { allReads, directReads, grantOf, listOpen, standsOnFull, topKind } from "../sight.ts";
+import {
+  allReads,
+  directReads,
+  grantOf,
+  listOpen,
+  maySet,
+  standsOnFull,
+  topKind,
+} from "../sight.ts";
 
 type Proved = { readonly c: C; readonly proof: RoleProof };
 
@@ -37,15 +45,41 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
       const h = named(c, role, some);
       if (h)
         notice(
-          `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
+          `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ. To show them the same figure as an owner, put ${f} in roles.${role}.${k}.in_full`,
         );
     }
+  for (const [k, g] of own) {
+    const { title } = c.kinds[k]!.d;
+    if (title && g.show && !g.show.has(title))
+      notice(
+        `${role} will see ${k} and not what each is called, so every one reads the same. Unless that is meant, add ${title} to roles.${role}.${k}.show`,
+      );
+  }
   for (const [k, from] of proof.access)
     if (!isPart(k))
       notice(
         `Which ${k} ${role} can open depends on ${from.join(", ")} they may not be able to open`,
       );
   for (const line of proof.copies) notice(line);
+  for (const [k, g] of own)
+    for (const [move, mk] of Object.entries(c.kinds[k]!.makes)) {
+      const into = c.kinds[mk.kind]!;
+      if (!g.do.has(move) || into.part) continue;
+      const given = grantOf(c, role, mk.kind);
+      const isFilled = (f: string) =>
+        !!into.fields[f]!.d.auto || (!!given && maySet(c, given, mk.kind, f));
+      const kept = [...mk.with.map(({ name }) => name), ...(mk.link ? [mk.link] : [])].filter(
+        (f) => !isFilled(f),
+      );
+      if (!given?.do.has("add"))
+        notice(
+          `${role} is given ${k}.${move} but it always refuses them: it makes ${mk.kind}, which they may not add. Put add in roles.${role}.${mk.kind}.do, or take ${move} away`,
+        );
+      else if (kept.length)
+        notice(
+          `${role} is given ${k}.${move} but it always refuses them: it fills in ${mk.kind}.${kept.join(", ")}, which they may not set. Show it to them, or make it \`auto: true\``,
+        );
+    }
   if (unshown.length)
     notice(
       `A refusal can tell ${role} one yes or no about fields they aren't shown: ${unshown.join(", ")}`,

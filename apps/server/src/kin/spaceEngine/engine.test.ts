@@ -7,6 +7,7 @@ import { access } from "./access.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
 import { fullCheck } from "./checker/full.ts";
+import { roleNotes } from "./checker/roleNotes.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
 import {
@@ -1521,6 +1522,105 @@ figures:
   expect(priced("round(paid / qty)", undefined, "sum(jobs.paid) / 3")).toBe(
     `figures.jobs__mean: ${told}`,
   );
+});
+
+it("takes words that are only spaces as nothing written", () => {
+  const { c } = compile({
+    space: "names",
+    name: "Names",
+    kinds: {
+      names: { fields: { name: { type: "text", need: true }, note: { type: "text" } } },
+    },
+    roles: {},
+  } as unknown as Def);
+  const s = empty(c, "2026-12-22");
+  const add = (name: string, note: string) =>
+    decide(c, s, { id: "rhea", owner: true, roles: [] }, [
+      { do: "add", kind: "names", with: { name, note } },
+    ]);
+  expect(add("", "Hi")).toMatchObject({ rule: "needs", field: "name" });
+  expect(add("  ", "Hi")).toMatchObject({ rule: "needs", field: "name" });
+  const kept = add("Ana", " ");
+  expect("ok" in kept && kept.state.by.names![0]!.f.note).toBe(null);
+});
+it("lets a role take a step that makes a record, and says when it never could", () => {
+  const boxes = (moved: string, rows: string) => `space: boxes
+name: Boxes
+kinds:
+  vans:
+    fields:
+      sent_by: { type: person, need: true }
+      how_many: { type: number, places: 0, need: true, words: Boxes }
+      left_on: { type: date }
+    stages: { ready: {}, gone: {} }
+    moves:
+      send: { from: [ready], to: gone, asks: [left_on], makes: { kind: rows, link: van, with: { how_many: how_many } } }
+  rows:
+    fields:
+      van: { type: link, to: vans, ${moved} }
+      how_many: { type: number, places: 0, need: true }
+roles:
+  driver:
+    vans: { see: "sent_by = me", do: [send] }
+    rows: { see: all, ${rows} }
+`;
+  const send = (c: C, given = {}) => {
+    const s = world(c, [add("vans", { sent_by: "zoya", how_many: 4 })]);
+    const cmd: Cmd = { do: "move", id: "vans:1", by: "send", with: given };
+    return decide(c, s, person("driver"), [cmd]);
+  };
+  const notes = (c: C) => roleNotes(c, "driver", proveRole(c, "driver", checksOf(c).when)).join();
+  const day = { left_on: TODAY };
+  const filled = company(boxes("auto: true", "do: [add]"));
+  expect(send(filled, day)).toMatchObject({ ok: true });
+  expect(send(filled)).toMatchObject({ no: "Fill in left on first.", field: "left_on" });
+  expect(notes(filled)).not.toContain("always refuses");
+  const typed: Cmd = { do: "add", kind: "rows", with: { van: "vans:1", how_many: 1 } };
+  expect(
+    decide(
+      filled,
+      world(filled, [add("vans", { sent_by: "zoya", how_many: 4 })]),
+      person("driver"),
+      [typed],
+    ),
+  ).toMatchObject({ no: "You can't change that here." });
+  const looks = company(boxes("auto: true", "do: []"));
+  expect(send(looks, day)).toMatchObject({ rule: "role" });
+  expect(notes(looks)).toContain("which they may not add");
+  const fixed = company(boxes("need: false", "fixed: [how_many], do: [add]"));
+  expect(send(fixed, day)).toMatchObject({ rule: "role" });
+  expect(notes(fixed)).toContain("rows.how_many, which they may not set");
+});
+
+it("keeps each of several things in one booking at a time", () => {
+  const visits = (rule: string) => `space: visits
+name: Visits
+kinds:
+  visits:
+    fields:
+      who: { type: person, need: true }
+      room: { type: text }
+      starts: { type: date, time: true, need: true, lasts: minutes }
+      minutes: { type: number, places: 0, unit: min, need: true, start: "45" }
+    stages: { booked: {}, cancelled: {} }
+    moves: { cancel: { from: [booked], to: cancelled } }
+    apart: { ${rule}, from: starts, to: starts + minutes, where: "stage != 'cancelled'", say: Taken. }
+`;
+  const c = company(visits("each: [who, room]"));
+  const visit = (who: string, room: string | null, at: string) =>
+    add("visits", { who, room, minutes: 45, starts: `2026-12-22T${at}` });
+  const s = world(c, [visit("dev", "Blue", "09:00")]);
+  const next = (who: string, room: string | null, at: string) =>
+    decide(c, s, owner, [visit(who, room, at)]);
+  const taken = { no: "Taken.", rule: "apart", field: "starts", fix: ["visits:1"] };
+  expect(next("dev", "Green", "09:30")).toMatchObject(taken);
+  expect(next("zoya", "Blue", "09:30")).toMatchObject(taken);
+  expect(next("dev", null, "09:30")).toMatchObject(taken);
+  expect(next("zoya", "Green", "09:30")).toMatchObject({ ok: true });
+  expect(next("zoya", null, "09:30")).toMatchObject({ ok: true });
+  expect(next("dev", "Blue", "09:45")).toMatchObject({ ok: true });
+  expect(said(visits("each: [who], by: [room]"))).toContain("either `by` or `each`");
+  expect(said(visits("by: [who]").replace("by: [who], ", ""))).toContain("either `by` or `each`");
 });
 
 it("counts a booking with no hour as the whole day when two may not overlap", () => {

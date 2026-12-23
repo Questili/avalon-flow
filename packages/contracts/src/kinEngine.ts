@@ -222,6 +222,8 @@ export const KinEngineListBlock = Schema.TaggedStruct("list", {
   rows: Schema.Array(KinEngineRow),
   count: NonNegativeInt,
   total: Schema.optional(KinEngineCell),
+  /** The column `total` adds up, which is what its rows end with. */
+  totals: Schema.optional(Name),
   groups: Schema.optional(
     Schema.Array(
       Schema.Struct({

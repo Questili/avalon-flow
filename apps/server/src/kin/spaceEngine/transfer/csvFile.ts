@@ -4,6 +4,7 @@ import {
   KIN_IMPORT_MAX_COLUMNS,
   KIN_IMPORT_MAX_FILE_BYTES,
   KIN_IMPORT_MAX_ROWS,
+  KIN_SPOKEN_CURRENCIES,
   KIN_TEXT_LOCALE,
   KinChatError,
   kinCurrency,
@@ -208,13 +209,19 @@ type ColumnMark = DecimalMark | "mixed";
 /** A bare $ or ¥ names no currency. The column or the person's choice supplies it. */
 const moneyReadings = (raw: string) => {
   // A spreadsheet's text marker ('12,500) is not part of the amount.
-  let text = raw.trim().replace(/^'\s*/, "");
-  if (text === "") return undefined;
+  // Nor is the "/-" that says there are no paise.
+  let text = raw.trim().replace(/^'\s*|\s*\/-$/g, "");
   let currency: string | undefined;
+  for (const [word, named] of KIN_SPOKEN_CURRENCIES) {
+    const without = text.replace(word, "").trim();
+    if (without !== text) currency = named;
+    text = without;
+  }
+  if (text === "") return undefined;
   const code = /^([A-Za-z]{3})\s*|\s*([A-Za-z]{3})$/.exec(text);
   if (code !== null) {
     const found = (code[1] ?? code[2] ?? "").toUpperCase();
-    if (!isCurrency(found)) return undefined;
+    if (!isCurrency(found) || (currency !== undefined && currency !== found)) return undefined;
     currency = found;
     text = text.replace(code[0], "");
   }

@@ -43,7 +43,7 @@ import { playInto } from "./played.ts";
 import { secondKinds } from "./reuse.ts";
 import { defsOf, neededDrafts, readWhole, withoutSpace } from "./whole.ts";
 import { makeSpaceGovern, type CompanyPerson } from "./govern.ts";
-import { capital, listed, roleWord } from "./words.ts";
+import { capital, fieldWord, listed, roleWord } from "./words.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
 
 /** The person a draft is made for or a tap comes from; an agent passes on whoever asked it. */
@@ -551,7 +551,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       );
       if (gone.length) {
         const held = yield* count(kind, [{ name: "stage", is: gone }]);
-        if (held) out.push({ kind, count: held, why: `${capital(gone.join(", "))} is going away` });
+        if (held)
+          out.push({
+            kind,
+            count: held,
+            why: `${capital(gone.map((stage) => stage.replaceAll("_", " ")).join(", "))} is going away`,
+          });
       }
       for (const [name, field] of Object.entries(now.fields)) {
         if (!field.d.need || was.fields[name]?.d.need) continue;
@@ -560,7 +565,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           was.fields[name] === undefined ? undefined : [{ name, is: [null] }],
         );
         if (empty)
-          out.push({ kind, count: empty, why: `${name.replace(/_/g, " ")} must be filled in` });
+          out.push({
+            kind,
+            count: empty,
+            why: `${fieldWord(after.def, kind, name)} must be filled in`,
+          });
       }
     }
     return out;
