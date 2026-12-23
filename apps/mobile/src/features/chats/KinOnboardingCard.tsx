@@ -27,13 +27,11 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
-import { appAtomRegistry } from "../../state/atom-registry";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { environmentSession } from "../../state/session";
 import { kinGuideTeamRoute } from "./kinGuideRoutes";
 import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
-import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { kinJoinedNameAtom } from "./state/kinJoin";
 import {
   dismissKinOnboardingAtom,
@@ -333,7 +331,7 @@ function KinTeammateWelcomeCard(props: {
       return;
     }
     if (id === "tasks") {
-      appAtomRegistry.set(kinHomeTabAtom, { tab: "tasks" });
+      navigation.navigate("KinAllSpaces", { environmentId, orgId });
       return;
     }
     if (chiefAgent === null) return;
@@ -388,7 +386,7 @@ function KinTeammateWelcomeCard(props: {
                 action.id === "chief"
                   ? "text.bubble"
                   : action.id === "tasks"
-                    ? "checkmark.circle"
+                    ? "square.grid.2x2"
                     : "bell.badge"
               }
               size={17}

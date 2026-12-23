@@ -72,7 +72,6 @@ import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { kinClient } from "./state/kinClient";
 import { KinPersonReachSections } from "./KinReachSections";
 import { refreshKinTeam, useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
-import { useKinSectionNamed, useKinShell } from "./state/useKinShell";
 import { useKinOpenCounts, useKinProfiles } from "./state/useKinProfiles";
 import { KinWorkToggleRow } from "./components/KinWorkPieces";
 
@@ -212,8 +211,6 @@ function KinTeammateDetails(props: {
   );
   const offered = kinTeammateActions(teammate, props.viewer, managesPeople);
   const profiles = useKinProfiles(props.target.environmentId, props.target.orgId).held;
-  const shell = useKinShell(props.target.environmentId);
-  const named = useKinSectionNamed(props.target.environmentId);
   useKinOpenCounts(props.target);
   const profile = profiles?.profiles.find((held) => held.personId === teammate.personId) ?? null;
   const openTasks = kinOwnerLevel(props.viewer) ? (profile?.load?.open ?? 0) : 0;
@@ -340,7 +337,7 @@ function KinTeammateDetails(props: {
       {page.canDo && currentRole ? (
         <ListSection
           title={teammate.backAs === null ? KIN_TEAM_COPY.canDo : KIN_TEAM_COPY.canDoBack}
-          footer={named(m(currentRole.detail))}
+          footer={m(currentRole.detail)}
         >
           <Menu
             title={teammate.backAs === null ? KIN_TEAM_COPY.canDo : KIN_TEAM_COPY.canDoBack}
@@ -356,7 +353,7 @@ function KinTeammateDetails(props: {
               if (choice === undefined || busy) return;
               askKind(
                 choice.access,
-                kinAccessChangeCopy(teammate.name, choice.access, teammate.backAs !== null, shell),
+                kinAccessChangeCopy(teammate.name, choice.access, teammate.backAs !== null),
               );
             }}
           >
@@ -494,7 +491,6 @@ function KinTeammatePlaces(props: {
   const m = useMessages();
   const { target, personId, places } = props;
   const { environmentId, orgId } = target;
-  const named = useKinSectionNamed(environmentId);
   const maySetPlaces = useAtomValue(kinClient.personSetPlaces.permissionAtom(environmentId));
   const team = Option.getOrNull(
     AsyncResult.value(useAtomValue(kinClient.people({ environmentId, input: { orgId } }))),
@@ -558,7 +554,7 @@ function KinTeammatePlaces(props: {
   const rows = [
     ...KIN_PLACE_SWITCHES.map((entry) => ({
       key: entry.place as string,
-      label: named(entry.label),
+      label: entry.label,
       on: places[entry.place],
       change: (on: boolean) => void place(entry.place, on),
     })),
@@ -585,7 +581,7 @@ function KinTeammatePlaces(props: {
             className={index === 0 ? undefined : "border-t border-border-subtle"}
           >
             <ListRowLayout
-              label={named(entry.label)}
+              label={entry.label}
               detail={places[entry.place] ? KIN_BRIEFS.on : KIN_BRIEFS.off}
             />
           </View>

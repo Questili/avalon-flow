@@ -14,7 +14,6 @@ import {
   KinScheduledTaskCard,
   KinTaskCardState,
   kinTaskCardActive,
-  KinUiRef,
   KinVisualCardState,
   type EnvironmentId,
   type KinMessage,
@@ -40,7 +39,6 @@ import {
 } from "./kinHostCare.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinMailRuleCardView } from "./kinMailRules.ts";
-import { type KinMoneyInCheckView } from "./kinMoneyInCheck.ts";
 import { kinSentences } from "./kinScreenState.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { kinZoneLabel } from "./kinTimeZone.ts";
@@ -64,10 +62,6 @@ import {
   kinTitleAfterKind,
   type KinDeferralCardView,
 } from "./kinDeferralPresentation.ts";
-import {
-  type KinStatementPasswordView,
-  type KinStatementReviewView,
-} from "./kinStatementPresentation.ts";
 import {
   kinMemoryChangesView,
   type KinMemoryChangesCardView,
@@ -115,17 +109,13 @@ export type KinCardView =
   | { readonly kind: "choice"; readonly choice: KinChoiceCardView }
   | { readonly kind: "country"; readonly country: KinCountryCardView }
   | { readonly kind: "chart"; readonly chart: KinChartView }
-  | { readonly kind: "ui"; readonly ref: KinUiRef; readonly widget: KinWidget }
   | { readonly kind: "visual"; readonly orgId: KinOrgId; readonly visual: KinVisualCardState }
   | { readonly kind: "digest"; readonly digest: KinDigestCardView }
   | { readonly kind: "memory_changes"; readonly changes: KinMemoryChangesCardView }
   | { readonly kind: "doc"; readonly doc: KinDocCardView }
-  | { readonly kind: "statement_review"; readonly review: KinStatementReviewView }
-  | { readonly kind: "statement_password"; readonly password: KinStatementPasswordView }
   /** T3's own secret request, drawn by T3's card: what it asks and where it stands, no value. */
   | { readonly kind: "secret_request"; readonly item: KinSecretRequestCardState }
   | { readonly kind: "bill_batch"; readonly bills: KinBillBatchCardView }
-  | { readonly kind: "money_in_check"; readonly check: KinMoneyInCheckView }
   /** Drawn with the reader's clock (`kinHostTroubleCardView`), so it carries the widget. */
   | { readonly kind: "host_trouble"; readonly widget: KinWidget }
   /** Drawn with the reader's clock and level (`kinMailRuleCardView`), so it carries the widget. */
@@ -958,16 +948,6 @@ export function kinBillBatchReceipt(
   return outstanding
     ? null
     : { tone: "done", status: resolve(KIN_CARD_RECEIPT_COPY.billsDone), summary: bills.text };
-}
-
-/** A money-in check a newer one replaced; the current check stays whole, gaps and all. */
-export function kinMoneyInReceipt(
-  check: KinMoneyInCheckView,
-  resolve: M = mSource,
-): KinCardReceipt | null {
-  return check.superseded
-    ? { tone: "muted", status: resolve(KIN_CARD_RECEIPT_COPY.newerCheck), summary: check.title }
-    : null;
 }
 
 // "<who> said not now…" in either of its forms, matched on the words around the name.

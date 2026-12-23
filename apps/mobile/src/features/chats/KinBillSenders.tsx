@@ -50,7 +50,6 @@ import { NO_LINK, targetOf } from "./components/KinFormShell";
 import { kinClient, retryKinAccess } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import { useKinBillSenders } from "./state/useKinMoney";
-import { useKinSectionOn } from "./state/useKinShell";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 export type KinBillSenderAddParams = {
@@ -96,7 +95,6 @@ export function KinBillSendersSection(props: KinWorkTarget) {
   const [now] = useState(() => kinNow().getTime());
   const [readFrom, setReadFrom] = useState<string | null>(null);
   const [readingOpen, setReadingOpen] = useState(false);
-  const moneyOn = useKinSectionOn(environmentId, "money");
   const [query, setQuery] = useState("");
   const [notReadingOpen, setNotReadingOpen] = useState(false);
   const searchRef = useRef<TextInputInstance | null>(null);
@@ -168,7 +166,6 @@ export function KinBillSendersSection(props: KinWorkTarget) {
       busy={busy !== null}
       onAct={(action) => ask(action, row.address)}
       onRead={() => setReadFrom(row.address)}
-      moneyOn={moneyOn}
     />
   );
 
@@ -184,18 +181,10 @@ export function KinBillSendersSection(props: KinWorkTarget) {
           approved={state.value.rows.some(
             (row) => row.address === readFrom && row.state === "approved",
           )}
-          moneyOn={moneyOn}
           onClose={() => setReadFrom(null)}
         />
       )}
       {said === null ? null : <Notice message={said} onDismiss={() => setSaid(null)} />}
-      {moneyOn ? null : (
-        <View className="px-4 py-3">
-          <Text textRole="footnote" className="text-foreground-muted">
-            {KIN_BILL_SENDERS.moneyOff}
-          </Text>
-        </View>
-      )}
       {total < LIST.searchFrom && !searching ? null : (
         <View className="px-4 pt-3">
           <SearchField
@@ -281,7 +270,6 @@ function BillSenderMobileRow(props: {
   readonly busy: boolean;
   readonly onAct: (action: KinBillSenderAction) => void;
   readonly onRead: () => void;
-  readonly moneyOn: boolean;
 }) {
   const { row } = props;
   // One line under the address: what it waits on, else when it was last seen.
@@ -317,8 +305,7 @@ function BillSenderMobileRow(props: {
             size="compact"
             label={KIN_BILL_SENDERS.readSince.open}
             accessibilityLabel={`${KIN_BILL_SENDERS.readSince.open} ${row.address}`}
-            {...(props.moneyOn ? {} : { accessibilityHint: KIN_BILL_SENDERS.moneyOff })}
-            disabled={!props.moneyOn || props.busy}
+            disabled={props.busy}
             onPress={props.onRead}
           />
         </View>
@@ -333,7 +320,6 @@ function ReadSince(props: {
   readonly target: KinWorkTarget;
   readonly address: string;
   readonly approved: boolean;
-  readonly moneyOn: boolean;
 }) {
   const gt = useGT();
   const { environmentId, orgId } = props.target;
@@ -344,7 +330,7 @@ function ReadSince(props: {
   const [result, setResult] = useState<{ line: string; problem: boolean } | null>(null);
 
   const read = async () => {
-    if (reading || !props.approved || !props.moneyOn) return;
+    if (reading || !props.approved) return;
     setReading(true);
     const outcome = await kinListSend({
       online: () => kinHostConnected(environmentId),
@@ -370,11 +356,9 @@ function ReadSince(props: {
         </Text>
         <ListSection
           footer={
-            !props.approved
-              ? gt`This sender is no longer approved.`
-              : props.moneyOn
-                ? KIN_BILL_SENDERS.readSince.detail
-                : KIN_BILL_SENDERS.moneyOff
+            props.approved
+              ? KIN_BILL_SENDERS.readSince.detail
+              : gt`This sender is no longer approved.`
           }
         >
           <KinDayField
@@ -392,7 +376,7 @@ function ReadSince(props: {
             tone="accent"
             label={reading ? KIN_BILL_SENDERS.readSince.working : KIN_BILL_SENDERS.readSince.submit}
             loading={reading}
-            disabled={reading || !props.moneyOn || !props.approved}
+            disabled={reading || !props.approved}
             onPress={() => void read()}
           />
         </ListSection>

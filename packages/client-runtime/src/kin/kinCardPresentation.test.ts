@@ -22,7 +22,6 @@ import {
   kinIsBookkeeping,
   kinMailRuleReceipt,
   kinMemoryChangesReceipt,
-  kinMoneyInReceipt,
   kinReminderCardView,
   kinReviewReceiptTone,
   kinScheduledTaskCardView,
@@ -237,14 +236,18 @@ describe("kinCardView", () => {
       title: "Capacity",
       fallback: "Estimate weekly reviews.",
     };
-    expect(kinCardView(widget({ type: "ui", state: ui }), HOST, known())).toMatchObject({
-      kind: "ui",
-      ref: ui,
-    });
-    expect(kinCardView(widget({ type: "ui", state: { ...ui, v: 2 } }), HOST, known())).toEqual({
+    // A card whose screens moved to Spaces keeps its words.
+    expect(kinCardView(widget({ type: "ui", state: ui }), HOST, known())).toEqual({
       kind: "unknown",
       text: ui.fallback,
     });
+    expect(
+      kinCardView(
+        widget({ type: "statement_review", state: { title: "October statement", hash: "h" } }),
+        HOST,
+        known(),
+      ),
+    ).toEqual({ kind: "unknown", text: "October statement" });
     // Beside the message's own text the card adds nothing; with no text it draws, words or not,
     // so a message is never an empty bubble.
     expect(kinCardDraws(poll, HOST, false)).toBe(true);
@@ -2699,18 +2702,6 @@ describe("a settled card's receipt line", () => {
     expect(kinBillBatchReceipt({ ...bills, needsMore: "And 2 more." })).toBeNull();
     // An older host draws no clean set, so it can't say nothing is left.
     expect(kinBillBatchReceipt({ ...bills, keepable: null })).toBeNull();
-  });
-
-  it("folds a money-in check only once a newer one replaced it", () => {
-    const check = {
-      title: "Money in, against the bank",
-      changes: null,
-      superseded: false,
-      rows: [{ key: "l-1", heading: null, text: "INV-4 paid twice" }],
-      accessibilityLabel: "",
-    };
-    expect(kinMoneyInReceipt(check)).toBeNull();
-    expect(kinMoneyInReceipt({ ...check, superseded: true })).toMatchObject({ tone: "muted" });
   });
 
   it("reads the country question's not now as declined and a choice as done", () => {

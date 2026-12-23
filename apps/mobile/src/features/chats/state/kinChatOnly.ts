@@ -1,18 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  kinAccessAtom,
-  kinAccessMeAtom,
-  kinTeamAccessAtom,
-} from "@t3tools/client-runtime/kin/kinAccess";
-import {
-  kinClientsStartFilter,
-  kinSeesClients,
-  type KinClientsFilter,
-} from "@t3tools/client-runtime/kin/kinWorkClients";
+import { kinAccessAtom, kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import { kinSeesClients } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { kinOwnerMayLink } from "@t3tools/client-runtime/kin/kinDevices";
-import { kinPlaceReach, type KinPlaceReach } from "@t3tools/client-runtime/kin/kinJoin";
-import { makeKinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
-import { kinViewerScope, type KinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
 import {
   kinAccessEnded,
   kinAppShell,
@@ -22,7 +11,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinJoin";
 import {
   EnvironmentId,
-  type KinOrgId,
   kinOwnerLevel,
   type KinPersonAccess,
   type SessionGrantInput,
@@ -40,7 +28,7 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { serverEnvironment } from "../../../state/server";
 import { environmentSession } from "../../../state/session";
 import { kinNewlyEnded } from "../kinHomeTabs";
-import { kinClient, refreshKinAccessMe } from "./kinClient";
+import { refreshKinAccessMe } from "./kinClient";
 
 const KIN_CHAT_ONLY_STORAGE_KEY = "kin.chatOnlyEnvironmentIds";
 const RememberedIds = Schema.fromJsonString(Schema.Array(EnvironmentId));
@@ -244,29 +232,6 @@ export const kinOwnerLevelAtom = Atom.family((environmentId: EnvironmentId) =>
   ),
 );
 
-/** The destinations this session has here: the dock's, with the owner level as `useKinOwnerLevel`. */
-export const kinPlacesAtom = makeKinPlaces({
-  kinClient,
-  runtime: connectionAtomRuntime,
-  ownerLevel: kinOwnerLevelAtom,
-});
-
-/** The places a member reaches (switched on, or a project they lead); null until the host says. */
-export function useKinPlaceReach(environmentId: EnvironmentId): KinPlaceReach | null {
-  return kinPlaceReach(useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId)));
-}
-
-/** What part of the company the viewer sees, for words that must not overclaim. */
-export function useKinViewerScope(environmentId: EnvironmentId): KinViewerScope {
-  return kinViewerScope(useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId)));
-}
-
-/** Whether a client's name opens its page for this viewer: owner level, Clients on, or a lead. */
-export function useKinOpensClients(environmentId: EnvironmentId): boolean {
-  const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
-  return kinOwnerLevel(me?.access) || kinPlaceReach(me)?.clients === true;
-}
-
 /** Whether the host says the viewer is the owner or a co-owner here; false until it has. */
 export function useKinIsOwnerLevel(environmentId: EnvironmentId): boolean {
   return kinOwnerLevel(useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId))?.access);
@@ -283,11 +248,6 @@ export function useKinSeesClients(environmentId: EnvironmentId | null): boolean 
   return me == null ? null : kinSeesClients(me);
 }
 
-/** Where the clients list starts: a teammate with Clients on, on their own. */
-export function useKinClientsStart(environmentId: EnvironmentId): KinClientsFilter {
-  return kinClientsStartFilter(useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId)));
-}
-
 /**
  * The host's public address, for a link shown to another device; undefined when it has none or
  * is older. Read again as the link shows: the address follows the host's tunnel.
@@ -297,12 +257,6 @@ export function useKinPublicUrl(environmentId: EnvironmentId): string | undefine
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- nothing announces a tunnel coming up or going down, so a shown link reads the host again.
   useEffect(() => refreshKinAccessMe(environmentId), [environmentId]);
   return publicUrl;
-}
-
-/** A pushed record can belong to a different team than the host's first one. */
-export function useKinListViewer(environmentId: EnvironmentId, orgId: KinOrgId) {
-  const result = useAtomValue(kinTeamAccessAtom(connectionAtomRuntime, environmentId, orgId));
-  return result._tag === "Success" ? result.value : null;
 }
 
 const noOwnerLinkAtom = Atom.make(null);

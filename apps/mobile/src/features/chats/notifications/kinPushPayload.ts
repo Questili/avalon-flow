@@ -92,18 +92,34 @@ type LinkTarget = {
   | { readonly kind: "engine"; readonly space: string }
   | { readonly kind: "engineRecord"; readonly space: string; readonly record: string }
   | { readonly kind: "engineDraft"; readonly draft: string }
-  | { readonly kind: "waiting" | "devices" }
+  | { readonly kind: "waiting" | "devices" | "spaces" }
 );
+
+/** The host a Kin link names, whatever page it is for; null when it isn't this push's company. */
+function linkHost(data: KinPushData): string | null {
+  const [root, app, environmentId, orgId, kind] = data.deepLink.split("/");
+  if (root !== "" || app !== "kin" || !kind) return null;
+  if (decodeSegment(orgId ?? "") !== data.orgId) return null;
+  return decodeSegment(environmentId ?? "");
+}
 
 /** The host and company always come from a checked, supported deep link. */
 function linkTarget(data: KinPushData): LinkTarget | null {
+  const environmentId = linkHost(data);
+  if (environmentId === null) return null;
+  const { orgId } = data;
   const parts = data.deepLink.split("/");
-  if (parts[0] !== "" || parts[1] !== "kin") return null;
-  const [environmentId, orgId, kind, id] = parts.slice(2).map(decodeSegment);
-  if (!environmentId || orgId !== data.orgId) return null;
+  const [kind, id] = parts.slice(4).map(decodeSegment);
   const path = (...rest: string[]) => kinPath(environmentId, orgId, ...rest);
   if (parts.length === 5 && kind === "waiting")
     return { environmentId, path: path("waiting"), kind: "waiting" };
+  // A push shown before its page moved to Spaces.
+  if (kind === "work" || kind === "projects") {
+    if (parts.length === 5) return { environmentId, path: path("spaces"), kind: "spaces" };
+    return parts.length === 6 && id
+      ? { environmentId, path: path("records", id), kind: "spaces" }
+      : null;
+  }
   if (!id) return null;
   if (parts.length === 7 && kind === "people" && parts[6] === "devices")
     return { environmentId, path: path("people", id, "devices"), kind: "devices" };
@@ -236,7 +252,7 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
 export function kinNotificationEnvironmentId(notification: unknown): string | undefined {
   const content = field(field(notification, "request"), "content");
   const data = pushData(field(content, "data"))?.data;
-  return data === undefined ? undefined : linkTarget(data)?.environmentId;
+  return data === undefined ? undefined : (linkHost(data) ?? undefined);
 }
 
 /** A button's widget action: a question's answer exactly as a tap on its card posts it. */
@@ -475,11 +491,11 @@ export function kinWithdrawal(payload: unknown): {
   if (data === undefined) return null;
   const withdraw = data.withdraw ?? [];
   if (withdraw.length === 0 && data.badge === undefined) return null;
-  const target = linkTarget(data);
-  return target === null
+  const environmentId = linkHost(data);
+  return environmentId === null
     ? null
     : {
-        environmentId: EnvironmentId.make(target.environmentId),
+        environmentId: EnvironmentId.make(environmentId),
         orgId: data.orgId,
         withdraw,
         badge: data.badge,

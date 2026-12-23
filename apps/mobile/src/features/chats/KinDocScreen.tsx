@@ -94,7 +94,6 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { usePreparedConnection } from "../../state/session";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useKinShell } from "./state/useKinShell";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { ThreadMarkdownImage } from "../threads/ThreadMarkdownImage";
@@ -451,8 +450,7 @@ function KinDocBody(
   // A generated file (an invoice PDF) has no words to compare or export as Markdown.
   const generated = kinDocIsGeneratedFile(doc);
   const previous = generated ? null : kinDocPrevious(doc.version);
-  const shell = useKinShell(environmentId);
-  const privacy = doc.readers === undefined ? kinDocPrivacy(doc, shell) : null;
+  const privacy = doc.readers === undefined ? kinDocPrivacy(doc) : null;
   const label = useKinDocLabel(target, doc);
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const kind = kinDocKindOf(doc);

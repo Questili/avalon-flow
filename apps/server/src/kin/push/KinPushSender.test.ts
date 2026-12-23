@@ -3770,7 +3770,7 @@ describe("KinPushSender withdrawals", () => {
   const payloadOf = (push: KinApnsPush) => push.payload as Silent;
   const titleOf = (push: KinApnsPush) =>
     (payloadOf(push).aps.alert as { title: string } | undefined)?.title;
-  const work = "/kin/env_kin/org_01/work";
+  const waiting = "/kin/env_kin/org_01/waiting";
 
   /** The seed, with the owner's phone on a build that matches notifications by topic. */
   const seedTopical = Effect.gen(function* () {
@@ -3834,7 +3834,7 @@ describe("KinPushSender withdrawals", () => {
       const clear = {
         kin: 1,
         orgId,
-        deepLink: work,
+        deepLink: waiting,
         withdraw: [{ topic: "c:chat_pair", version: 1 }],
       };
       assert.deepStrictEqual(
@@ -3993,7 +3993,7 @@ describe("KinPushSender withdrawals", () => {
               body: {
                 kin: 1,
                 orgId,
-                deepLink: work,
+                deepLink: waiting,
                 withdraw: [{ topic: "c:chat_pair", version: 2 }],
                 badge: 0,
               },
@@ -4318,7 +4318,7 @@ describe("KinPushSender withdrawals", () => {
             [
               memberAndroid,
               "NORMAL",
-              { kin: 1, orgId, deepLink: work, withdraw: [{ topic: `w:${both}`, version: 1 }] },
+              { kin: 1, orgId, deepLink: waiting, withdraw: [{ topic: `w:${both}`, version: 1 }] },
             ],
           ],
         );
