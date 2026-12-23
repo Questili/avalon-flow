@@ -103,7 +103,7 @@ export function kinSpaceWaitParts(
           : `Due ${formatDay(item.by, now)}`;
   return {
     due,
-    rest: [item.spaceName, item.say ?? ""].filter((part) => part !== "").join(" · "),
+    rest: [item.of ?? "", item.spaceName, item.say ?? ""].filter((part) => part !== "").join(" · "),
   };
 }
 

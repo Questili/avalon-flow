@@ -9,7 +9,6 @@ import { installKinAccessEnded, installKinChatOnlyMemory } from "./state/kinChat
 import { clearAppShortcuts } from "../shortcuts/appShortcutsRuntime";
 import { startKinSharedFileInbox } from "./kinSharedFileInbox";
 import * as kinHome from "./state/kinHome";
-import { kinIntroDismissedAtom } from "./state/kinIntroDismissed";
 import { appAtomRegistry } from "../../state/atom-registry";
 import "./state/kinDictation";
 import { startKinOutbox } from "./state/kinOutboxDelivery";
@@ -60,7 +59,6 @@ export function installKin(navigate: (href: string) => void, read: KinLinkReader
     }),
     installKinNotificationSync(),
     installKinChatOnlyMemory(),
-    appAtomRegistry.mount(kinIntroDismissedAtom),
     kinHome.installKinShellReset(resetToHome),
     installKinAccessEnded((ended) => {
       whenRootNavigationReady(() => {
