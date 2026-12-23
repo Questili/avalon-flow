@@ -171,10 +171,11 @@ export class Loader {
     yield* this.#fetch(kind, "1", []);
   }
 
-  *everything(): Reads<void> {
+  /** Every record of these kinds. */
+  *whole(kinds: ReadonlySet<string>): Reads<void> {
     // A kind that is only about to be published has no table yet.
-    for (const kind of Object.keys(this.c.kinds))
-      if (this.catalog.has(kind)) yield* this.#all(kind);
+    for (const kind of kinds)
+      if (this.c.kinds[kind] && this.catalog.has(kind)) yield* this.#all(kind);
   }
 
   /** What a field holds or is about to hold, as JSON, so blank and text stay apart. */

@@ -47,7 +47,16 @@ import type {
 } from "../types.ts";
 import { pageAndSums, tallied, toRow, type Row } from "./answers.ts";
 import { fitTables, namesOf, readCatalog, readThrough, tooLarge, type Catalog } from "./catalog.ts";
-import { brokenRules, lostPlaces, outgrown, strayPlaces, strayValues, type Unfit } from "./fits.ts";
+import {
+  brokenRules,
+  kindsAtRisk,
+  lostPlaces,
+  outgrown,
+  rulesToAsk,
+  strayPlaces,
+  strayValues,
+  type Unfit,
+} from "./fits.ts";
 import { EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
 import { saveRecords } from "./save.ts";
@@ -812,9 +821,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     c: C,
     catalog: Catalog,
     moved: { readonly wrote: ReadonlyArray<Rec>; readonly catalog: Catalog },
+    kinds: ReadonlySet<string>,
   ) {
     const loader = new Loader(sql, org, c, catalog, ANYONE);
-    yield* Effect.gen(() => loader.everything());
+    yield* Effect.gen(() => loader.whole(kinds));
     const moment = yield* options.moment(org);
     const company = options.company ? yield* options.company(org) : undefined;
     const state: State = {
@@ -825,7 +835,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     };
     const all = new Map([...loader.recs].map(([id, { rec }]) => [id, rec]));
     for (const rec of moved.wrote) {
-      if (c.kinds[rec.kind] === undefined) continue;
+      if (c.kinds[rec.kind] === undefined || !kinds.has(rec.kind)) continue;
       const own = catalog.get(rec.kind)?.live;
       const were = moved.catalog.get(rec.kind)?.live;
       const f = { ...all.get(rec.id)?.f };
@@ -857,9 +867,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     );
     const before = away.length ? compileSources([...live.sources, ...away]) : undefined;
     const wasC = before?.problems.length === 0 ? before.c : live.c;
-    const was = { c: wasC, state: yield* everything(org, wasC, live.catalog, moved) };
+    const asked = rulesToAsk(live.c, c);
+    const kinds = new Set([...kindsAtRisk(wasC, c), ...asked.kinds]);
+    if (kinds.size === 0) return [];
+    const was = { c: wasC, state: yield* everything(org, wasC, live.catalog, moved, kinds) };
     const liveBefore = away.length
-      ? { c: live.c, state: yield* everything(org, live.c, live.catalog, moved) }
+      ? { c: live.c, state: yield* everything(org, live.c, live.catalog, moved, kinds) }
       : was;
     const records = Object.values(was.state.by).flat();
     const lost = [
@@ -887,10 +900,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     });
     if (lost.length > 0) return yield* named(lost, records);
     const through = yield* provide(readThrough(c, live.catalog));
-    const now = { c, state: yield* everything(org, c, through, moved) };
+    const now = { c, state: yield* everything(org, c, through, moved, kinds) };
     const held = Object.values(now.state.by).flat();
     const strays = [...strayPlaces(was.c, c, held), ...strayValues(was.c, c, held)];
-    return yield* named(strays.length > 0 ? strays : brokenRules(liveBefore, now), held);
+    return yield* named(
+      strays.length > 0 ? strays : brokenRules(liveBefore, now, asked.rules),
+      held,
+    );
   });
   /** Why a record that has to change with a new version can't. */
   const stuck = Effect.fn("SpaceStore.stuck")(function* (
@@ -937,7 +953,30 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
-  const publish: SpaceStore["publish"] = (org, ask) =>
+  /** Whether every record fits, before the lock that keeps others from writing is taken for it. */
+  const fitsAhead = Effect.fn("SpaceStore.fitsAhead")(function* (
+    org: string,
+    sources: ReadonlyArray<Source>,
+    moving: Moving | undefined,
+  ) {
+    return yield* reading(
+      Effect.gen(function* () {
+        const on = yield* restsOn(org, yield* liveOf(org));
+        return { ...on, found: yield* misfits(org, sources, moving) };
+      }),
+    );
+  });
+  const publish: SpaceStore["publish"] = Effect.fn("SpaceStore.publish")(function* (org, ask) {
+    const compiles = compileSources(ask.sources).problems.length === 0;
+    const before =
+      ask.holds === true && compiles ? yield* fitsAhead(org, ask.sources, ask.moving) : undefined;
+    return yield* publishNow(org, ask, before);
+  });
+  const publishNow = (
+    org: string,
+    ask: Parameters<SpaceStore["publish"]>[1],
+    before: Effect.Success<ReturnType<typeof fitsAhead>> | undefined,
+  ) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
@@ -961,10 +1000,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             if (had && had.body !== source.body)
               return no(`Version ${source.version} of ${source.space} is already published.`);
           }
+          const on = before && (yield* restsOn(org, live));
+          const stands =
+            before !== undefined &&
+            before.seq === on?.seq &&
+            before.definition === on.definition &&
+            before.day === on.day;
           if (ask.moving?.commands.length) yield* settled(org, live, ask.moving);
           const definition = yield* bumped(org);
           if (ask.holds === true) {
-            const found = yield* unfit(org, live, ask.sources, c);
+            const found = stands ? before.found : yield* unfit(org, live, ask.sources, c);
             if (found.length > 0) return yield* new Undone({ misfits: found });
           }
           const moment = yield* options.moment(org);
