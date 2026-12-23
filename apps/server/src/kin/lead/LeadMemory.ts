@@ -266,9 +266,9 @@ export const ItemResult = Schema.Struct({
   itemId: KinMemoryItemId,
   note: Schema.optional(Schema.String),
 });
-/** What `kin_schedule` adds when its idea came from outside text: paused until its person's Resume. */
+/** What `kin_schedule` adds when its idea came from outside text: paused until its person's tap. */
 const SCHEDULE_WAITS =
-  "Saved paused: its wording came from outside text, not the person's own words, so it starts only when the person it is for taps Resume on its card. Say it waits for their tap, not that it is set.";
+  "Saved paused: its wording came from outside text, not the person's own words, so it starts only when the person it is for taps Start on its card. Say it waits for their tap, not that it is set.";
 /** Told to the agent when a note it offered as a person's words was kept as its own. */
 export const SAVED_AS_OWN =
   "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, save it again as a new item with their exact words as the quote; otherwise say it is your note.";

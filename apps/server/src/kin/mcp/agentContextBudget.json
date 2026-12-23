@@ -334,15 +334,15 @@
     },
     "space_map": {
       "desc": 148,
-      "schema": 141
+      "schema": 249
     },
     "space_import": {
       "desc": 200,
-      "schema": 1837
+      "schema": 2074
     },
     "space_manage_ask": {
       "desc": 180,
-      "schema": 535
+      "schema": 818
     },
     "space_publish_ask": {
       "desc": 111,

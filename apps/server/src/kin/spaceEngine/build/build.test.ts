@@ -2070,6 +2070,22 @@ it.effect("words from outside keep their mark in a Space until someone writes ov
       "Updated and sent job “Lobby”",
     );
     assert.strictEqual(yield* markIn("w9", { id: job }), "web:evil.example");
+
+    // A list someone tapped to bring in is the company's own, but for what is too long to have read.
+    const bringIn = Effect.fnUntraced(function* (name: string) {
+      const done = yield* kept.act(orgId, yield* kept.who(orgId, { id: rhea, owner: true }), {
+        requestId: `in-${name.length}`,
+        via: "import:batch",
+        commands: [{ do: "add", kind: "clients", with: { name } }],
+      });
+      assert.isTrue("ok" in done, JSON.stringify(done));
+      return "ok" in done ? done.wrote[0]!.id : "";
+    });
+    assert.isUndefined(yield* markIn("w10", { id: yield* bringIn("Blue Hour") }));
+    assert.strictEqual(
+      yield* markIn("w11", { id: yield* bringIn(`${planted}. `.repeat(6)) }),
+      "import",
+    );
   }).pipe(Effect.provide(layer)),
 );
 

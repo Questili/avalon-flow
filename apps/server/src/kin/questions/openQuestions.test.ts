@@ -2996,6 +2996,11 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = ${zoyaChat} AND type = 'doc'
           AND json_extract(state_json, '$.key') IN (${hers.key}, ${others.key})
         ORDER BY rowid`;
+      // A mail she had it answer is hers to send up: she read the card. The ask keeps the mark.
+      const [mailTurn] = yield* sql<{ id: string }>`SELECT m.client_message_id AS id
+        FROM kin_widgets w JOIN kin_messages m ON m.message_id = w.message_id
+        WHERE w.widget_id = ${mailCards[0]!.widgetId}`;
+      yield* markOutside({ orgId, wakeupId: mailTurn!.id.split(":")[2]! }, "web:example.org");
       assert.deepStrictEqual(yield* press("zoya", mailCards[0]!.widgetId), {
         to: "Rhea Rao",
         held: false,
@@ -3011,19 +3016,14 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         ).detail,
         "Our retainer is ₹2,50,000 a month.",
       );
+      assert.include(
+        yield* storedStamp(KinOrgId.make(orgId), retainer!.questionId),
+        "web:example.org",
+      );
       assert.strictEqual(
         (yield* Effect.flip(press("zoya", mailCards[1]!.widgetId))).message,
         "This draft couldn't go to Rhea Rao from here. Ask in this chat instead.",
       );
-      // A card whose turn read outside text sends nothing up from her press, as that turn could
-      // not; she is told as for any refusal here.
-      yield* markOutside({ orgId, wakeupId: turn }, "web:example.org");
-      const upBefore = yield* ups;
-      assert.deepInclude(yield* Effect.flip(press("zoya", cards[1]!.widgetId)), {
-        reason: "invalid_state",
-        message: "This draft couldn't go to Rhea Rao from here. Ask in this chat instead.",
-      });
-      assert.strictEqual(yield* ups, upBefore);
     }).pipe(Effect.provide(layer)),
   ),
 );

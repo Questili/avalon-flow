@@ -83,6 +83,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   files_list: "List or search Files, or the bin",
   files_make_folder: "Make a folder",
   files_move: "Move a file or folder",
+  files_read: "Read a file by id, path or name",
   files_rename: "Rename a file or folder",
   files_save: "Save .txt, .md or PDF in Files or on a record",
   files_trash: "Bin a file or folder for 30 days",

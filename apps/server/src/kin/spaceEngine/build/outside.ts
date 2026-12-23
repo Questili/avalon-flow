@@ -92,9 +92,8 @@ const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
 
 /** The stamp a write takes from the road it came by, as its `via` names it. */
 const roadStamp = Effect.fn("SpaceOutside.roadStamp")(function* (orgId: KinOrgId, via: string) {
-  const [, road, name] = /^(turn|card|key|import):([^:]+)/.exec(via) ?? [];
+  const [, road, name] = /^(turn|card|key):([^:]+)/.exec(via) ?? [];
   if (name === undefined) return undefined;
-  if (road === "import") return outsideSource("import", [{ k: "attachment" }]);
   if (road !== "key") return yield* outsideStamp({ orgId, wakeupId: name });
   const sql = yield* SqlClient.SqlClient;
   const [key] = yield* sql<{ label: string }>`SELECT label FROM kin_tasks_keys
@@ -105,6 +104,13 @@ const roadStamp = Effect.fn("SpaceOutside.roadStamp")(function* (orgId: KinOrgId
 const WORDS = new Set(["text", "texts", "file", "files"]);
 const wordsIn = (value: unknown) =>
   [value].flat().filter((one): one is string => typeof one === "string" && one !== "");
+
+/**
+ * Someone tapped to bring an import in, so its names, codes and sums are the company's own, as if
+ * typed. Only writing too long for them to have read on the card can still speak for an outsider.
+ */
+const IMPORT_STAMP = outsideSource("import", [{ k: "attachment" }]);
+const READ_ON_CARD = 200;
 
 /**
  * The one place words from outside get their mark, in the transaction that saves them. A write is
@@ -135,6 +141,16 @@ export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
       orgId,
       wrote.map(({ rec, seq }) => changeKey(rec.id, seq)),
       road,
+    );
+  else if (act.via.startsWith("import:"))
+    yield* stampEvents(
+      orgId,
+      wrote.flatMap(({ rec, seq, became }) =>
+        Object.entries(readValues(became))
+          .filter(([, value]) => wordsIn(value).some((one) => one.length > READ_ON_CARD))
+          .map(([field]) => changeKey(rec.id, seq, field)),
+      ),
+      IMPORT_STAMP,
     );
 
   if (wrote.length > 1) yield* Effect.yieldNow;
