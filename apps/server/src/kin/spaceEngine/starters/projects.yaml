@@ -177,7 +177,7 @@ roles:
     projects:
       {
         see: "hidden = 'no' and theirs = 'yes'",
-        show: [name, lead, people, target, notes, note_for_tasks, repos, stage],
+        show: [name, client, lead, people, target, notes, note_for_tasks, repos, stage],
         do: [edit, finish, drop, reopen],
       }
   on_projects:
@@ -220,7 +220,7 @@ roles:
     projects:
       {
         see: "hidden = 'no' and lead = me",
-        show: [name, people, target, note_for_tasks, repos],
+        show: [name, client, people, target, note_for_tasks, repos],
         do: [edit],
       }
     milestones:
@@ -234,7 +234,8 @@ roles:
       { see: "lead = me and hidden = 'no'", show: [name, client, target, repos, people], do: [add] }
   # What a project is worth, and its notes, which often say it.
   project_money:
-    projects: { see: "hidden = 'no' and theirs = 'yes'", show: [name, notes, billing, value] }
+    projects:
+      { see: "hidden = 'no' and theirs = 'yes'", show: [name, client, notes, billing, value] }
 screens:
   home:
     now: { figures: [open, late, at_risk] }
