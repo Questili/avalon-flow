@@ -37,6 +37,7 @@ import { formatDueDay } from "../waits/tell.ts";
 import { agentsAmong, askedIn, queueWake, writerAgent } from "./askAgent.ts";
 import {
   GIVEN,
+  LATE,
   figureNumber,
   formatFigureValue,
   kindManyWord,
@@ -48,6 +49,7 @@ import {
 } from "./evaluate.ts";
 import type { Fact, RecordFact } from "./facts.ts";
 import { readLate } from "./late.ts";
+import { agentsHere, isLateAgent } from "./lateAgent.ts";
 import { dateLabel } from "./say.ts";
 import { decodeChain, encodeChain, type DecodedTrigger, type StoredFireStatus } from "./schema.ts";
 import { whoIs } from "./them.ts";
@@ -206,7 +208,7 @@ const agentsUnderCap = Effect.fn("SpaceTriggers.agentsUnderCap")(function* (
   return n === 0 || n + more <= MAX_AGENT_TURNS_PER_HOUR;
 });
 
-const activePerson = Effect.fn("SpaceTriggers.activePerson")(function* (
+export const activePerson = Effect.fn("SpaceTriggers.activePerson")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
@@ -753,10 +755,16 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     giver?: string,
   ) => contextFor(orgId, company, spaceName, some, seen, moment, giver);
   if (action._tag !== "agent_turn") {
-    const them = yield* toldBy(deps.store, orgId, company, trigger, action, facts);
+    const late = isLateAgent(trigger);
+    const them = late
+      ? Map.groupBy(facts, ({ fact }) =>
+          KinPersonId.make((fact._tag === "record" && fact.holders?.[0]) || ""),
+        )
+      : yield* toldBy(deps.store, orgId, company, trigger, action, facts);
     if (typeof them === "string") return yield* skip(`Skipped because ${them}.`);
     const [{ fact: first }] = facts as [FireCandidate, ...ReadonlyArray<FireCandidate>];
-    const by = first._tag === "record" && first.given !== undefined ? first.by : undefined;
+    const by =
+      first._tag === "record" && (late || first.given !== undefined) ? first.by : undefined;
     const givers = facts.flatMap(({ fact }) => (fact._tag === "record" ? (fact.by ?? []) : []));
     const names = yield* peopleNames(orgId, [...new Set([...them.keys(), ...givers])]);
     const told: Array<{
@@ -764,6 +772,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       readonly name: string;
       readonly open: ReadonlyArray<FireCandidate>;
       readonly seen: Seen | undefined;
+      readonly why?: string;
     }> = [];
     const not: Array<string> = [];
     const asked: Array<{
@@ -776,43 +785,14 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     }> = [];
     const agents =
       by === undefined ? new Set<string>() : yield* agentsAmong(orgId, [...them.keys()]);
+    const here = late ? yield* agentsHere(orgId) : new Map<string, null>();
     let reminded = false;
-    for (const [personId, all] of them) {
-      if (by !== undefined && agents.has(personId)) {
-        const agentId = KinAgentId.make(personId);
-        const giver = { id: KinPersonId.make(by), name: names.get(by) ?? "Someone" };
-        const name = names.get(personId) ?? "The agent";
-        // What it took on in its own turn it is already doing.
-        const given: Array<FireCandidate> = [];
-        let looped = false;
-        for (const one of all) {
-          if ((yield* writerAgent(orgId, one.via)) === agentId) continue;
-          if (
-            one.chain.depth > MAX_CHAIN_DEPTH ||
-            one.chain.triggers.includes(wokenKey(triggerId, agentId))
-          )
-            looped = true;
-          else given.push(one);
-        }
-        if (looped)
-          not.push(`${name} was already woken by this work, which would go round in a loop`);
-        if (given.length === 0) continue;
-        const where = yield* askedIn(orgId, giver, agentId, now);
-        const alike = yield* readAlike(deps.store, orgId, company, [giver.id], given, moment);
-        if (where.chatId === undefined) not.push(`${name} ${where.why}`);
-        else if (typeof alike === "string")
-          not.push(`${giver.name} can't open what ${name} was given`);
-        else {
-          const { open, seen } = alike;
-          const says = yield* contextOfThese(open, seen, giver.name);
-          asked.push({ name, agentId, chatId: where.chatId, by: giver.id, open, says });
-        }
-        continue;
-      }
-      const theirs = all.filter((one) => !reminds(one, personId));
-      reminded ||= theirs.length < all.length;
-      if (theirs.length === 0 || !(yield* activePerson(orgId, personId))) continue;
-      const name = names.get(personId) ?? "Someone";
+    const hears = Effect.fnUntraced(function* (
+      personId: KinPersonId,
+      name: string,
+      theirs: ReadonlyArray<FireCandidate>,
+      why?: string,
+    ) {
       const open =
         theirs.length === 1 ? theirs : yield* openTo(deps.store, orgId, personId, theirs, moment);
       const seen =
@@ -822,7 +802,61 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
             ? yield* seenBy(deps.store, orgId, personId, company, open[0]!.fact, moment)
             : undefined;
       if (typeof seen === "string") not.push(`${name} ${seen}`);
-      else told.push({ personId, name, open, seen });
+      else told.push({ personId, name, open, seen, ...(why === undefined ? {} : { why }) });
+    });
+    for (const [personId, all] of them) {
+      if (by !== undefined && (late || agents.has(personId))) {
+        const agentId = KinAgentId.make(personId);
+        const giver = { id: KinPersonId.make(by), name: names.get(by) ?? "Someone" };
+        const name = names.get(personId) ?? "The agent";
+        /** What is late is never left with nobody: whoever gave it hears of it instead. */
+        const unasked = Effect.fnUntraced(function* (
+          some: ReadonlyArray<FireCandidate>,
+          why: string,
+          short = "couldn't take it up",
+        ) {
+          not.push(why);
+          if (late) yield* hears(giver.id, giver.name, some, `${name} ${short}`);
+        });
+        if (late && !agents.has(personId)) {
+          const state = `is ${here.get(personId) ?? "unavailable"}`;
+          yield* unasked(all, `${name} ${state}`, state);
+          continue;
+        }
+        // What it took on in its own turn it is already doing.
+        const given: Array<FireCandidate> = [];
+        const looped: Array<FireCandidate> = [];
+        for (const one of all) {
+          if ((yield* writerAgent(orgId, one.via)) === agentId) continue;
+          if (
+            one.chain.depth > MAX_CHAIN_DEPTH ||
+            one.chain.triggers.includes(wokenKey(triggerId, agentId))
+          )
+            looped.push(one);
+          else given.push(one);
+        }
+        if (looped.length > 0)
+          yield* unasked(
+            looped,
+            `${name} was already woken by this work, which would go round in a loop`,
+          );
+        if (given.length === 0) continue;
+        const where = yield* askedIn(orgId, giver, agentId, now);
+        const alike = yield* readAlike(deps.store, orgId, company, [giver.id], given, moment);
+        if (where.chatId === undefined) yield* unasked(given, `${name} ${where.why}`);
+        else if (typeof alike === "string")
+          not.push(`${giver.name} can't open what ${name} was given`);
+        else {
+          const { open, seen } = alike;
+          const says = yield* contextOfThese(open, seen, late ? undefined : giver.name);
+          asked.push({ name, agentId, chatId: where.chatId, by: giver.id, open, says });
+        }
+        continue;
+      }
+      const theirs = all.filter((one) => !reminds(one, personId));
+      reminded ||= theirs.length < all.length;
+      if (theirs.length === 0 || !(yield* activePerson(orgId, personId))) continue;
+      yield* hears(personId, names.get(personId) ?? "Someone", theirs);
     }
     const missed = not.length === 0 ? "" : ` Not told: ${not.join("; ")}.`;
     if (told.length === 0 && asked.length === 0)
@@ -842,13 +876,13 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       open.length === facts.length ? name : `${name} (${open.length} of them)`,
     );
     const say = action.say?.trim();
-    const lineOf = (what: string) => [...(say ? [say] : []), what].join(" · ");
     // Words of the owner's own are never lost to another trigger's row about the same thing.
     const about = (what: string) => (say ? `${what}:${triggerId}` : what);
     const giverOf = (fact: Fact) =>
       (fact._tag === "record" && fact.by !== undefined ? names.get(fact.by) : undefined) ??
       "Someone";
-    const newsFor = (personId: KinPersonId, open: ReadonlyArray<FireCandidate>): Array<News> => {
+    const newsFor = ({ personId, open, why }: (typeof told)[number]): Array<News> => {
+      const lineOf = (what: string) => [say, why, what].filter(Boolean).join(" · ");
       const id = `space-trig:${triggerId}:`;
       if (open.length > ONE_BY_ONE) {
         const { said, records } = manyContext(company, spaceName, open, moment);
@@ -896,8 +930,8 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          for (const { personId, open } of told)
-            yield* tell({ orgId, personId, news: newsFor(personId, open) });
+          for (const one of told)
+            yield* tell({ orgId, personId: one.personId, news: newsFor(one) });
           for (const { agentId, chatId, by: personId, open } of asked) {
             const key = `${fireKey}:${agentId}`;
             const eventId = yield* queueWake({
@@ -908,7 +942,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
               agentId,
               chatId,
               personId,
-              instruction: GIVEN,
+              instruction: late ? LATE : GIVEN,
               facts: open.map((one) => one.fact),
               at: now,
             });
