@@ -206,6 +206,21 @@ describe("rows", () => {
     before.forEach((row, index) => expect(after[index]).toBe(row));
   });
 
+  it("shows a withdrawn reply of several messages as its one line", () => {
+    const turn = { sourceWakeupId: "w-gone" as never, status: "deleted" as const, body: "" };
+    const why = { why: "The client paid", at: "2026-11-08T11:00:00.000Z" };
+    const rows = messageRows(
+      [
+        agentMessage(901, { ...turn, withdrawn: why }),
+        agentMessage(902, turn),
+        agentMessage(903, turn),
+        agentMessage(904, { ...turn, sourceWakeupId: "w-other" as never }),
+      ],
+      viewer,
+    );
+    expect(rows.map((row) => row.key)).toEqual(["m901", "m904"]);
+  });
+
   it("does not fold parallel named agent replies on the same group floor run", () => {
     const run = { floorRunId: "group-run-1" };
     const qa = {

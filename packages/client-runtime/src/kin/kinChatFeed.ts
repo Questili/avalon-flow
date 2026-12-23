@@ -732,10 +732,21 @@ export function buildKinFeedRows(
   clearUpdates = false,
 ): ReadonlyArray<KinFeedRow> {
   const replied = clearUpdates ? repliedTurns(messages) : null;
+  // A withdrawn reply is one line, however many messages it was.
+  const withdrawn = new Set(
+    messages.flatMap((one) => (one.withdrawn === undefined ? [] : [one.sourceWakeupId])),
+  );
   const visible = messages
     .filter(
       (message) =>
         message.status !== "dismissed" &&
+        !(
+          message.status === "deleted" &&
+          message.withdrawn === undefined &&
+          message.author._tag === "agent" &&
+          message.sourceWakeupId !== undefined &&
+          withdrawn.has(message.sourceWakeupId)
+        ) &&
         !(
           message.progress === true &&
           message.sourceWakeupId !== undefined &&
