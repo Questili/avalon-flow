@@ -20,6 +20,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as SqlClient from "effect/sql/SqlClient";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
+import type { StoredChat } from "../chat/recordChat.ts";
 import type { AgentIdentity } from "../chat/KinIdentity.ts";
 import { FLOOR_GRANT_TTL_MS, noticeIntentAllowed } from "./FloorManager.ts";
 
@@ -146,7 +147,7 @@ export class KinFloor extends Context.Service<
     }) => Effect.Effect<void, PersistenceSqlError>;
     readonly authorize: (
       identity: AgentIdentity,
-      chat: KinChat,
+      chat: StoredChat,
       intent: KinAgentIntent,
       token?: string,
       continuation?: boolean,
@@ -378,7 +379,7 @@ const make = Effect.gen(function* () {
   const authorize = Effect.fn("KinFloor.authorize")(
     function* (
       identity: AgentIdentity,
-      chat: KinChat,
+      chat: StoredChat,
       intent: KinAgentIntent,
       token?: string,
       continuation = false,
@@ -399,7 +400,7 @@ const make = Effect.gen(function* () {
       }
       // In a task's discussion chat, a company agent may post an explicit notice (evidence,
       // decision, question) via kin_chat_post(task) from any turn, subject to the notice cap.
-      if (chat.task !== undefined && noticeIntentAllowed(intent) && token === undefined) {
+      if (chat.taskRecordId !== null && noticeIntentAllowed(intent) && token === undefined) {
         yield* admitNotice(identity, { chatId: chat.chatId, intent, owed: continuation });
         return { runId: null };
       }

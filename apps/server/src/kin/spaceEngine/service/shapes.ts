@@ -839,7 +839,12 @@ export const answering = (c: C, row: RawRow, me: string, now: string) => {
   at.memo.set(record, worked);
   return (node: Node) => (knownFrom(c, row, node) ? run(at, node, record) : undefined);
 };
-export const standing = (c: C, row: RawRow, me: string, now: string) => {
+export const standing = (
+  c: C,
+  row: RawRow,
+  me: string,
+  now: string,
+): { readonly done?: boolean; readonly late?: boolean } => {
   const kind = c.kinds[row.kind]!;
   if (kind.done === undefined) return {};
   const answer = answering(c, row, me, now);
