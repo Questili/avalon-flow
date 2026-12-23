@@ -218,7 +218,7 @@ export const WriteInput = Schema.Struct({
   supersedes: Schema.optional(KinMemoryItemId),
 });
 const ALONE =
-  'true: fires in the asker\'s own chat with you ("remind me"), not in this shared one.';
+  '"Remind me" in a shared chat: true, so it comes to the asker alone. "Remind us": leave out.';
 export const DeferInput = Schema.Struct({
   itemId: Schema.optional(itemId),
   what: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
