@@ -1,5 +1,6 @@
 import {
   formatKinMoney,
+  kinDayName,
   type KinAskBlock,
   KinChatError,
   type KinChoiceOutcome,
@@ -167,6 +168,8 @@ export const formatValue = (
     case "file":
     case "files":
       return each((id) => files.get(id)?.name ?? UNNAMED_FILE);
+    case "date":
+      return kinDayName(String(value));
     default:
       return Array.isArray(value) ? value.join(", ") : String(value);
   }
@@ -282,6 +285,47 @@ const restOf = Effect.fn("SpaceActCard.rest")(function* (
 
 type Line = { readonly label: string; readonly value: string; readonly was?: string };
 type Section = { readonly heading: string; readonly lines: ReadonlyArray<Line> };
+/** What is done to one record, before many alike are put together. */
+type Doing = {
+  readonly verbs: string;
+  readonly kind: string;
+  readonly title: string;
+  readonly removes: boolean;
+  readonly lines: ReadonlyArray<Line>;
+};
+
+/** The same done to several records of a kind is one list with a line for each, and all it says. */
+const sectionsOf = (c: C, doings: ReadonlyArray<Doing>): ReadonlyArray<Section> => {
+  const alike = new Map<string, Array<Doing>>();
+  for (const one of doings) {
+    const key = `${one.verbs}\0${one.kind}`;
+    const same = alike.get(key);
+    if (same) same.push(one);
+    else alike.set(key, [one]);
+  }
+  return [...alike.values()].flatMap((some): ReadonlyArray<Section> => {
+    const [{ verbs, kind }] = some as [Doing];
+    const noun = oneOf(c.def, kind);
+    if (some.length === 1 || some.some((one) => one.title === ""))
+      return some.map(({ title, lines }) => ({
+        heading: title ? `${verbs} ${noun}: ${title}` : `${verbs} ${noun}`,
+        lines,
+      }));
+    return [
+      {
+        heading: `${verbs} ${some.length} ${manyOf(c.def, kind)}`,
+        lines: some.map(({ title, removes, lines }) => ({
+          label: title,
+          value:
+            lines
+              .filter((line) => line.value !== title && !(removes && line.label === "Status"))
+              .map((line) => lineText(line).replace(": ", " "))
+              .join(" · ") || capital(noun),
+        })),
+      },
+    ];
+  });
+};
 
 const lineText = (line: Line) =>
   line.was === undefined
@@ -477,7 +521,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     ]),
   };
 
-  const sections: Array<Section> = [];
+  const doings: Array<Doing> = [];
   const said: Array<{ readonly verbs: string; readonly noun: string; readonly title: string }> = [];
   for (const [at, one] of groups.entries()) {
     const held = c.kinds[one.kind]!;
@@ -517,20 +561,18 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
         else lines.push({ label, value: value(name, next) });
       } else if (!sameRaw(prior, next)) {
         if (field.d.type === "serial") lines.push({ label, value: "Numbered when you tap" });
-        else if (before !== undefined && !(name in before.cells))
-          lines.push({ label, value: value(name, next, "Cleared") });
+        else if (isBlank(prior)) lines.push({ label, value: value(name, next, "Cleared") });
         else lines.push({ label, was: value(name, prior), value: value(name, next, "Cleared") });
       }
     }
-    if (one.before === undefined && held.d.posted)
-      lines.push({ label: "Record", value: "Posted (cannot be edited later)" });
     if (lines.length === 0 && Object.keys(typed).length > 0)
       lines.push({ label: "Change", value: "Nothing. It already says this." });
     const verbs = capital(listed(one.verbs));
     const noun = oneOf(c.def, one.kind);
     said.push({ verbs, noun, title });
-    sections.push({ heading: title ? `${verbs} ${noun}: ${title}` : `${verbs} ${noun}`, lines });
+    doings.push({ verbs, kind: one.kind, title, removes: one.reversed, lines });
   }
+  const sections = sectionsOf(c, doings);
 
   // Everything the person looks at or agrees to by tapping: any of it changing calls the tap off.
   const whole = takenWhole(commands);
@@ -580,6 +622,10 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   const written = new Set(groups.map((one) => c.kinds[one.kind]!.space));
   const names = spaces.filter((one) => written.has(one.space)).map((one) => one.name);
   let question = `Make ${groups.length} changes in ${listed(names)}?`;
+  if (sections.length === 1 && doings.length > 1) {
+    button = cutText(sections[0]!.heading, 40);
+    question = `${sections[0]!.heading} in ${listed(names)}?`;
+  }
   if (first !== undefined && (others.length === 0 || addsParts)) {
     button = cutText(`${first.verbs} ${addsParts || !first.title ? first.noun : first.title}`, 40);
     const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
@@ -587,7 +633,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       ? `${summary[0]}?`
       : `${summary[0]} with ${parts.length} ${partKinds.size === 1 ? count : "parts"}?`;
   }
-  const lineOf = sections.length === 1 ? sections[0]!.lines.map(lineText).join(", ") : "";
+  const lineOf = doings.length === 1 ? sections[0]!.lines.map(lineText).join(", ") : "";
   const plan: SpaceActPlan = {
     kind: "space_act",
     commands,

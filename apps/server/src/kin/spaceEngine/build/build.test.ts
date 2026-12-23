@@ -1423,7 +1423,6 @@ roles:
           },
         ],
       }).pipe(withActHost);
-      assert.include(payCard.prepared.detail, "Posted");
       assert.strictEqual(payCard.prepared.plan.commands[0]?.do, "add");
       // Another receipt arrives before tap, reducing owed from 240,000 to 140,000.
       const earlier = yield* actStore.act(orgId, rheaWho, {
@@ -1683,13 +1682,14 @@ it.effect(
         })),
       );
       assert.isAtMost(lots.show.length, 12);
+      assert.include(lots.question, "Add 30 clients in ");
       for (let at = 0; at < 30; at += 1) assert.include(JSON.stringify(lots.show), `Client ${at}.`);
 
       // The move writes two fields of its own, and the card says so before the tap.
       const sending = yield* callOn(on, "space_do", send);
       assert.isTrue(sending.json.waiting, sending.text);
-      assert.include(sending.json.card, "Sent on: Blank → 2026-12-22");
-      assert.include(sending.json.card, "Sent by: Blank → Rhea");
+      assert.include(sending.json.card, "Sent on: 22 Dec 2026");
+      assert.include(sending.json.card, "Sent by: Rhea");
 
       // A yen job's fee is read and shown in yen though the call never names the client.
       const fee = yield* callOn(on, "space_do", {
