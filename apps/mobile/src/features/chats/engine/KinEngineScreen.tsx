@@ -35,6 +35,7 @@ import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
 import { useEngineManageMenuItems } from "./govern/useKinEngineGovern";
 import { KinEngineDraftPage } from "./KinEngineDraftPage";
+import { useEngineMayImport } from "./KinEngineImportScreen";
 import { KinEnginePage } from "./KinEnginePage";
 import { EngineWaiting } from "./EngineWaiting";
 import { useEnginePlace } from "./useEnginePlace";
@@ -133,6 +134,7 @@ function LivePage({ target, params }: PageProps) {
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const [exporting, setExporting] = useState<{ readonly list: KinExportList | null } | null>(null);
   const mayExport = useEngineMayExport(target.environmentId);
+  const mayImport = useEngineMayImport(target.environmentId);
   const manage = useEngineManageMenuItems(
     target,
     state._tag === "ready" && record === undefined ? state.value.space : null,
@@ -177,6 +179,11 @@ function LivePage({ target, params }: PageProps) {
         bar={bar}
         onPrint={setPrinting}
         onExport={mayExport ? (list) => setExporting({ list }) : undefined}
+        onImport={
+          mayImport
+            ? (kind) => navigation.navigate("KinEngineImport", { ...target, space, kind })
+            : undefined
+        }
         over={
           done === null ||
           !focused ||

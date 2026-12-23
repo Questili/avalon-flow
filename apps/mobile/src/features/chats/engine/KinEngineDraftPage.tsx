@@ -10,6 +10,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
+import { AppText as Text } from "../../../components/ui/AppText";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
 import { KinLoadFailed } from "../components/KinLoadFailed";
@@ -172,7 +173,12 @@ export function KinEngineDraftPage(props: {
           />
         )}
         {value.live === true || value.problems.length > 0 || studio === null ? null : (
-          <EngineTryAs roles={studio.roles} role={role} onRole={setRole} />
+          <>
+            <EngineTryAs roles={studio.roles} role={role} onRole={setRole} />
+            <Text textRole="footnote" className="px-2 text-foreground-muted">
+              {gt`The records below are made up. To try changing them, open this draft on a computer.`}
+            </Text>
+          </>
         )}
       </View>
     );

@@ -2,7 +2,11 @@ import { LegendList } from "@legendapp/list/react-native";
 import { kinActEnds, kinActLeads, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
-import { kinExportList, type KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
+import {
+  kinExportList,
+  kinImportKinds,
+  type KinExportList,
+} from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import type {
@@ -89,6 +93,8 @@ export interface KinEnginePageProps {
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
   /** Takes out a list as it is narrowed now, or everything here when it names none. */
   readonly onExport?: ((list: KinExportList | null) => void) | undefined;
+  /** Brings a spreadsheet's rows into this Space, starting on the kind its first list holds. */
+  readonly onImport?: ((kind: string | undefined) => void) | undefined;
   /** Opens what happened to the record this page is about. */
   readonly onHistory?: (() => void) | undefined;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
@@ -359,15 +365,31 @@ function Page(
               ]
             : []),
         ];
+  const { onImport } = props;
+  const imports = kinImportKinds(page.space).map((one) => one.kind);
+  // A row brought in on a record's page wouldn't belong to that record, so it is offered only here.
+  const importItems: ReadonlyArray<AppBarMenuItem> =
+    onImport === undefined || about !== null || fixed || imports.length === 0
+      ? []
+      : [
+          {
+            id: "import",
+            title: gt`Import`,
+            icon: "tray.and.arrow.down",
+            onPress: () =>
+              onImport(states.map(({ block }) => block.kind).find((one) => imports.includes(one))),
+          },
+        ];
   const grave = more.filter(ends);
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
     ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
+    ...importItems,
     ...(exportItems.length === 0
       ? []
       : [{ id: "export", title: gt`Export`, icon: "square.and.arrow.up", items: exportItems }]),
     ...(props.manage && props.manage.length > 0
-      ? more.length > 0 || exportItems.length > 0
+      ? more.length > 0 || importItems.length > 0 || exportItems.length > 0
         ? [{ id: "govern:group", inline: true, items: props.manage }]
         : props.manage
       : []),
