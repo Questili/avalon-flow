@@ -10,7 +10,6 @@ import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
-import { KinChatService } from "../chat/KinChatService.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as Chat from "../chat/layer.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
@@ -18,7 +17,6 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { addJob, editJob, finishJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
-import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { wordOf } from "./holds.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { senseAfresh } from "./lastTick.ts";
@@ -298,42 +296,6 @@ describe("KinPulse", () => {
         assert.lengthOf(again.woken, retries);
       }
     }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a held notice whose facts all settled overnight is never posted", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const chats = yield* KinChatService;
-      const at = B + 3 * DAY + 12 * HOUR;
-      const back = B + 5 * DAY + 12 * HOUR;
-      yield* TestClock.setTime(at);
-      const { chatId } = yield* chats.createDirect(
-        { _tag: "person", orgId, personId: mate },
-        { orgId, agentId: chief },
-      );
-      yield* sql`INSERT INTO kin_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
-        VALUES (${orgId}, ${chief}, ${mate}, ${owner}, 0)`;
-      const settled = yield* job("Send the deck", mate, "2026-11-02");
-      const standing = yield* job("Call the tile shop", mate, "2026-11-02");
-      for (const id of [settled, standing]) {
-        const { key } = yield* factOn(id, at);
-        yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-            audience, held_at, deliver_at)
-          VALUES (${`hold-${id}`}, ${orgId}, ${chatId}, ${mate}, ${`kin-holder-${id}`},
-            ${`${id} was due.`}, 'chat', ${at}, ${back})`;
-        yield* sql`INSERT INTO kin_push_about (org_id, ref, key, at)
-          VALUES (${orgId}, ${`kin-holder-${id}`}, ${`fact:${key}`}, ${at})`;
-      }
-      yield* KinPulse.tick(orgId, at);
-      yield* finishJob(orgId, owner, settled);
-      yield* KinPulse.tick(orgId, at + HOUR);
-      yield* TestClock.setTime(back);
-      yield* deliverHeld(orgId, chats);
-      const posted = yield* sql<{ body: string }>`SELECT body FROM kin_messages
-        WHERE chat_id = ${chatId} AND body LIKE '%was due.' ORDER BY seq`;
-      assert.deepStrictEqual(posted, [{ body: `${standing} was due.` }]);
-    }).pipe(Effect.provide(chatLayer)),
   );
 
   it.effect("a tick moves screens' pulse for a fact whose words changed, and not for nothing", () =>

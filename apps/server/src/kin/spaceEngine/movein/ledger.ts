@@ -143,11 +143,11 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   kin_pulse_seeds: { is: "stays", names: { seed: "inside" } },
   kin_pulse_snoozes: { is: "stays", names: { fact_key: "inside" } },
   kin_pulse_told: { is: "stays", names: { fact_key: "inside" } },
+  kin_bell: { is: "stays", names: { news_id: "inside", about: "inside", records_json: "inside" } },
   kin_held_posts: { is: "stays", names: { kind: "inside", body: "inside" } },
   kin_kept_file_readers: { is: "stays", names: { task_record_id: "id", team_id: "word:id" } },
   kin_messages: { is: "stays", names: { client_message_id: "inside", refs_json: "inside" } },
   kin_picture_images: { is: "stays", names: { record_id: "id" } },
-  kin_push_about: { is: "stays", names: { ref: "inside", key: "inside" } },
   // Its keys, which open what they name.
   kin_questions: { is: "stays", names: { about: "inside" } },
   kin_scopes: { is: "stays", names: { ref_id: "id" } },

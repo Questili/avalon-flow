@@ -45,6 +45,7 @@ import {
 } from "@t3tools/contracts";
 import { mailRuleContentHash } from "../arrivals/ruleContent.ts";
 import * as OwnerCheck from "../triggers/ownerCheck.ts";
+import { allTold } from "../bell/bell.testkit.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
 import * as People from "../people/KinPeople.ts";
@@ -757,20 +758,14 @@ describe("WakeupRunner", () => {
           [{ fired: 0 }],
         );
         assert.deepStrictEqual(
-          yield* sql`SELECT chat_id, body FROM kin_messages WHERE author_kind = 'system'`,
+          yield* allTold,
           scenario.changed
             ? [
-                {
-                  chat_id: chatId,
-                  body: "The mail rule on Accounts was changed outside Avalon Flow, so it won't run. Remove it in Settings → Connections, then ask here for it again.",
-                },
+                "meera: Mail rule on Accounts · Was changed outside Avalon Flow, so it won't run. Remove it, then ask for it again.",
               ]
             : extra === "retired"
               ? [
-                  {
-                    chat_id: chatId,
-                    body: "The mail rule on Accounts uses a condition that isn't supported anymore, so it won't run. Edit it in Settings → Connections to choose another filter, or remove it.",
-                  },
+                  "meera: Mail rule on Accounts · Uses a condition that isn't supported anymore, so it won't run. Edit or remove it.",
                 ]
               : [],
         );
@@ -2762,12 +2757,9 @@ describe("WakeupRunner", () => {
               [selection.model, "completed"],
             ],
           );
-          const notices = yield* sql<{
-            body: string;
-          }>`SELECT body FROM kin_messages WHERE org_id = ${orgId}
-          AND chat_id = 'owner-chat' AND message_id LIKE 'kin-refused-model:%'`;
-          assert.lengthOf(notices, 1);
-          assert.include(notices[0]!.body, removed.model);
+          const told = yield* allTold;
+          assert.lengthOf(told, 1);
+          assert.include(told[0]!, removed.model);
         }).pipe(Effect.provide(harnessWith({}, Layer.mergeAll(registry, refusals))));
       }).pipe(provideDeterministicTestRuntime),
   );

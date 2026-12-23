@@ -255,6 +255,7 @@ const samples = {
   KinPersonId: ["person-1"],
   KinAgentId: ["agent-1"],
   KinAskId: ["ASK-1"],
+  KinSpaceRefId: ["tasks"],
   KinAskRefEnded: [
     { ending: "answered", at: "2026-12-01T09:00:00.000Z" },
     { ending: "expired", at: "2026-12-09T00:00:00.000Z" },

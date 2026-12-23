@@ -1,16 +1,10 @@
 import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
-import {
-  KinAgentId,
-  KinChatId,
-  KinMemberId,
-  KinMessageId,
-  KinOrgId,
-  KinPersonId,
-} from "@t3tools/contracts";
+import { KinAgentId, KinChatId, KinMessageId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import { allTold, lastTold } from "../bell/bell.testkit.ts";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinChatHub from "../chat/KinChatHub.ts";
@@ -30,7 +24,6 @@ it.effect.each(["burst", "restart", "loss"] as const)(
   (scenario) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const repo = yield* KinChatRepository.KinChatRepository;
       const hooks = yield* Memory.MemoryRecoveryHooks;
       yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Org', ${at})`;
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
@@ -53,16 +46,7 @@ it.effect.each(["burst", "restart", "loss"] as const)(
         yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id, domain)
         VALUES (${agent}, ${orgId}, ${agent}, 0, '{}', '[]', ${`chat-${agent}`}, ${domain})`;
       }
-      const unread = (agent: string) =>
-        repo.unreadCount({
-          orgId,
-          chatId: KinChatId.make(`chat-${agent}`),
-          memberId: KinMemberId.make(`owner-${agent}`),
-        });
-      const rows = (agent: string) =>
-        sql<{
-          body: string;
-        }>`SELECT body FROM kin_messages WHERE chat_id = ${`chat-${agent}`} ORDER BY seq`;
+      const chatLines = sql`SELECT body FROM kin_messages`;
 
       if (scenario === "restart") {
         const restart = Effect.fnUntraced(function* (agent: string, name: string, waker: string) {
@@ -87,13 +71,13 @@ it.effect.each(["burst", "restart", "loss"] as const)(
         yield* restart("chief", "Requester A", "relay-a");
         yield* TestClock.adjust("1 hour");
         yield* restart("tech", "Requester B", "relay-b");
-        const lines = yield* rows("chief");
+        const lines = yield* lastTold;
         assert.lengthOf(lines, 1);
         const status = (yield* Status.list(orgId, 0, [])).find(
           (row) => row.area === "memory_writes",
         );
         for (const name of ["chief", "tech", "Requester A", "Requester B"]) {
-          assert.include(lines[0]?.body, name);
+          assert.include(lines[0], name);
           assert.include(status?.sentence, name);
         }
         yield* TestClock.adjust("2 days");
@@ -110,11 +94,11 @@ it.effect.each(["burst", "restart", "loss"] as const)(
           "Avalon Flow restarted before dispatch finished saving memory for Requester C.",
         );
         assert.strictEqual(recent?.action, "Tell dispatch again if what they noted still matters.");
-        const nextLines = yield* rows("chief");
+        const nextLines = yield* lastTold;
         assert.deepStrictEqual(nextLines, [
-          ...lines,
-          { body: `${recent?.sentence} ${recent?.action}` },
+          `owner: Memory · ${recent?.sentence} ${recent?.action}`,
         ]);
+        assert.deepStrictEqual(yield* chatLines, []);
         return;
       }
 
@@ -134,13 +118,13 @@ it.effect.each(["burst", "restart", "loss"] as const)(
         assert.notStrictEqual(status?.state, "ok");
         assert.include(status?.sentence, "The saved bench notes were lost.");
         assert.include(status?.sentence, "The packing list was lost.");
-        assert.deepStrictEqual(yield* rows("chief"), []);
+        assert.deepStrictEqual(yield* allTold, []);
         return;
       }
 
-      // QA Q1: operator reasons reached the owner's chat and its preview word for word.
+      // QA Q1: operator reasons reached the owner word for word.
       yield* hooks.notify({ orgId, branch: "main", reason: "Recovered from remote head" });
-      assert.deepStrictEqual(yield* rows("chief"), []);
+      assert.deepStrictEqual(yield* allTold, []);
 
       const action = {
         orgId,
@@ -152,8 +136,8 @@ it.effect.each(["burst", "restart", "loss"] as const)(
         rules: true as const,
       };
       for (let n = 0; n < 3; n++) yield* hooks.notify(action);
-      // Standing rules approval lives in host status only — never a chat line on restart or new commit.
-      assert.deepStrictEqual(yield* rows("chief"), []);
+      // Standing rules approval lives in host status only — never told on restart or new commit.
+      assert.deepStrictEqual(yield* allTold, []);
       assert.deepStrictEqual(
         yield* sql`SELECT state, action FROM kin_host_status WHERE org_id = ${orgId}
           AND area = 'memory_online' AND source = 'rules'`,
@@ -168,7 +152,7 @@ it.effect.each(["burst", "restart", "loss"] as const)(
           "Approve one change to the memory repo's rules on GitHub: https://github.com/acme/mem/pull/2.",
       };
       yield* hooks.notify(updated);
-      assert.deepStrictEqual(yield* rows("chief"), []);
+      assert.deepStrictEqual(yield* allTold, []);
       assert.deepStrictEqual(
         yield* sql`SELECT state, action FROM kin_host_status WHERE org_id = ${orgId}
           AND area = 'memory_online' AND source = 'rules'`,
@@ -183,15 +167,13 @@ it.effect.each(["burst", "restart", "loss"] as const)(
         owner: "The memory review was closed.",
         rules: true,
       });
-      assert.deepStrictEqual(yield* rows("chief"), []);
+      assert.deepStrictEqual(yield* allTold, []);
       assert.deepStrictEqual(
         yield* sql`SELECT sentence, action FROM kin_host_status WHERE org_id = ${orgId}
           AND area = 'memory_online' AND source = 'rules'`,
         [{ sentence: "The memory review was closed.", action: null }],
       );
-      assert.strictEqual(yield* unread("chief"), 0);
-      assert.deepStrictEqual(yield* rows("tech"), []);
-      assert.strictEqual(yield* unread("tech"), 0);
+      assert.deepStrictEqual(yield* chatLines, []);
     }).pipe(
       Effect.provide(
         OwnerNotices.layer.pipe(

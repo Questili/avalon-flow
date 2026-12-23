@@ -27,6 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { allTold } from "../bell/bell.testkit.ts";
 import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -765,14 +766,9 @@ it.effect(
           yield* holders(ctx),
           ctx.keys.map(() => arjunId),
         );
-        const told = yield* ctx.sql<{ body: string }>`SELECT m.body FROM kin_messages m
-          JOIN kin_chat_members cm ON cm.org_id = m.org_id AND cm.chat_id = m.chat_id
-            AND cm.person_id = ${arjunId}
-          WHERE m.org_id = ${ctx.orgId} AND m.message_id LIKE 'kin-holder-%' ORDER BY m.seq`;
-        assert.deepStrictEqual(
-          told.map((row) => row.body),
-          [`Meera gave you what Zoya looked after: ${HELD}. Each one's Activity says so.`],
-        );
+        assert.deepStrictEqual(yield* allTold, [
+          "arjun: From Zoya · Meera gave you 2 clients, 2 jobs and 1 quote",
+        ]);
         assert.strictEqual(yield* lastActor(ctx, ctx.deal), meeraId);
 
         // Zoya comes back with a new link: what was given stays with Arjun.
@@ -924,13 +920,8 @@ it.effect(
         const [routine] = yield* sql<{ pending: number | null }>`SELECT pending_enabled AS pending
           FROM kin_schedules WHERE task_id = 'task-room'`;
         assert.equal(routine?.pending, 0);
-        const told = yield* sql<{ chatId: string; body: string }>`SELECT chat_id AS "chatId", body
-          FROM kin_messages WHERE org_id = ${orgId} AND body LIKE 'Arjun left%' ORDER BY seq`;
-        assert.deepStrictEqual(told, [
-          {
-            chatId: ctx.ownerChat,
-            body: 'Arjun left, so 1 routine they set up is paused: "Invented: open tasks" in Plans. Resume or delete each from its card.',
-          },
+        assert.deepStrictEqual(yield* allTold, [
+          'kin-default-owner: Arjun left · 1 routine they set up is paused: "Invented: open tasks" in Plans',
         ]);
       }),
     ),
@@ -959,16 +950,9 @@ it.effect("a departing co-owner's mail rules pause and the owner hears once", ()
           { state: "paused", paused_why: "left" },
         ],
       );
-      assert.deepStrictEqual(
-        yield* sql`SELECT chat_id, body FROM kin_messages
-        WHERE org_id = ${orgId} AND body LIKE '%mail rules%'`,
-        [
-          {
-            chat_id: ctx.ownerChat,
-            body: "Meera left, so 2 mail rules Meera set up on Juniper bills are paused. Resume or remove each from its mailbox in Settings → Connections.",
-          },
-        ],
-      );
+      assert.deepStrictEqual(yield* allTold, [
+        "kin-default-owner: Meera left · 2 mail rules they set up on Juniper bills are paused",
+      ]);
     }),
   ),
 );
@@ -1193,6 +1177,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   // Removal moots personal asks; an owner-level ask still belongs to the current owner level.
   kin_asks: "agent_id person_id",
   kin_bank_statements: "agent_id applied_by",
+  // Shown to nobody else; checked again for them on a return.
+  kin_bell: "person_id",
   // Who asked for a mail's read stays its record; the drain adds as the first live owner-level person.
   kin_bill_mail: "asked_by_person_id",
   // Who added a bill stays its record; a retired reader's bills go to the next reader (`bills.ts`).

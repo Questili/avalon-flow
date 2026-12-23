@@ -22,6 +22,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { readBell } from "../../bell/bell.ts";
+import { allTold } from "../../bell/bell.testkit.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import { sessionUploadOwner } from "../../../assets/AttachmentUpload.ts";
@@ -71,7 +73,6 @@ const makeTestLayer = () => {
     release: () => Effect.void,
     discardPending: () => Effect.void,
   });
-  const told = new Map<string, string>();
   const chatService: SpaceNotes.SpaceNotesDeps["chatService"] = {
     createDirect: (
       _caller: Parameters<KinChatService["Service"]["createDirect"]>[0],
@@ -113,12 +114,10 @@ const makeTestLayer = () => {
         sql: yield* SqlClient.SqlClient,
         attachments,
         chatService,
-        tell: ({ personId, body, key }) =>
-          Effect.sync(() => void told.set(`${personId}:${key}`, body)),
       });
     }),
   ).pipe(Layer.provideMerge(engineLayer));
-  return { layer: notesLayer, sentMessages, told };
+  return { layer: notesLayer, sentMessages };
 };
 
 const as = (name: string, org = orgId) => [
@@ -180,7 +179,7 @@ const seed = Effect.gen(function* () {
 
 describe("SpaceNotes", () => {
   it.effect("comments, @mentions, files, access revocation, removal, pause and talk", () => {
-    const { layer, sentMessages, told } = makeTestLayer();
+    const { layer, sentMessages } = makeTestLayer();
     return Effect.gen(function* () {
       const { api, client } = yield* seed;
       const notes = yield* SpaceNotes.SpaceNotes;
@@ -252,9 +251,13 @@ describe("SpaceNotes", () => {
       );
       assert.strictEqual(retried.noteId, added.noteId);
       assert.strictEqual((yield* notes.list(as("rhea"), { orgId, recordId: api })).count, 1);
-      // Whoever is named hears it once, without the comment's own words: agents read that chat.
-      const line = "Dev named you in a comment on Build the API (Tasks).";
-      assert.deepEqual([...told], [[`rhea:${added.noteId}`, line]]);
+      // Whoever is named hears it once, and Nita, who can't open it, hears nothing.
+      const rung = (yield* readBell(orgId, KinPersonId.make("rhea"))).items;
+      assert.deepEqual(
+        rung.map((item) => `${item.title} · ${item.line}`),
+        ["Build the API · HIDDEN Lumen · Dev named you in a comment"],
+      );
+      assert.lengthOf(yield* allTold, 1);
 
       // Attachment access matches record sight: Rhea & Dev can read; Nita cannot.
       assert.isTrue(yield* notes.attachmentReadable(as("rhea"), claimedFileId));

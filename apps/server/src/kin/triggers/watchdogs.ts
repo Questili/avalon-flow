@@ -3,7 +3,6 @@ import {
   KinChatId,
   KinEvent,
   KinEventId,
-  KinMessageId,
   KinOrgId,
   KinPersonId,
   KinWatchdog,
@@ -20,12 +19,12 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { tellOwners } from "../bell/bell.ts";
 import { isSqlError } from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { shortHash } from "../shortHash.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
-import * as Chat from "../chat/KinChatServiceKey.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { indexIsStale } from "../memory/buildIndex.ts";
@@ -201,7 +200,6 @@ const make = Effect.gen(function* () {
   const triggers = yield* KinTriggerService.KinTriggerService;
   const queue = yield* KinEventQueue.KinEventQueue;
   const memory = yield* Memory.Memory;
-  const chat = yield* Chat.KinChatService;
   const pings = yield* Pings.KinPings;
   const cache = yield* MemoryCache.MemoryCache;
   const ticks = yield* Scheduler.Scheduler;
@@ -513,6 +511,10 @@ const make = Effect.gen(function* () {
       );
     });
     if (soon.length === 0) return;
+    const clock = {
+      zone: yield* cache.ownerTimeZone(orgId),
+      locale: yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    };
     const github = yield* readStates(
       orgId,
       reader,
@@ -523,23 +525,18 @@ const make = Effect.gen(function* () {
       if (links.some(github.failed)) continue;
       const open = links.flatMap((link) => {
         const state = github.state(link);
-        return state?.state === "open" ? [githubUrl(link.repo, state)] : [];
+        return state?.state === "open" ? [`${link.repo}#${link.number}`] : [];
       });
       if (open.length === 0) continue;
-      const messageId = KinMessageId.make(
-        `kin-watchdog:objective_at_risk:${orgId}:${item.id}:${memoryDateMillis(item.due)}`,
-      );
       // One flag per objective and due date, whatever its open work looks like on later runs.
-      const [posted] = yield* sql`SELECT message_id FROM kin_messages
-        WHERE org_id = ${orgId} AND message_id = ${messageId} ORDER BY message_id`;
-      if (posted !== undefined) continue;
-      yield* chat.notice({
+      yield* tellOwners({
         orgId,
-        chatId: lead.chatId,
-        messageId,
-        audience: "owner",
-        body: `An objective due ${item.due} still has open GitHub work: ${open.slice(0, 20).join(", ")}${open.length > 20 ? ` and ${open.length - 20} more` : ""}.\n${Pings.quoted(item.title)}`,
-      });
+        news: {
+          id: `kin-watchdog:objective_at_risk:${item.id}:${memoryDateMillis(item.due)}`,
+          title: item.title,
+          line: `Due ${dueWords(item.due!, clock)} · Still open: ${open.join(", ")}`,
+        },
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     }
   });
 

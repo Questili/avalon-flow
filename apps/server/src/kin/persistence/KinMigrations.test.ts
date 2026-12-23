@@ -451,6 +451,10 @@ describe("Kin migrations", () => {
         assert.deepStrictEqual(indexes, [
           { name: "idx_kin_agents_org_agent" },
           { name: "idx_kin_auth_session_keys_revoked" },
+          { name: "idx_kin_bell_about" },
+          { name: "idx_kin_bell_at" },
+          { name: "idx_kin_bell_shown" },
+          { name: "idx_kin_bell_waiting" },
           { name: "idx_kin_bill_reads_attachment" },
           { name: "idx_kin_bill_reads_batch" },
           { name: "idx_kin_bill_reads_event" },
@@ -527,8 +531,6 @@ describe("Kin migrations", () => {
           { name: "idx_kin_pr_review_posts_widget" },
           { name: "idx_kin_pull_requests_state" },
           { name: "idx_kin_pulse_facts_open" },
-          { name: "idx_kin_push_about_at" },
-          { name: "idx_kin_push_about_key" },
           { name: "idx_kin_push_devices_person" },
           { name: "idx_kin_push_outcomes_at" },
           { name: "idx_kin_push_outcomes_chat" },
@@ -1057,7 +1059,8 @@ describe("Kin migrations", () => {
         { message_id: "routine:morning", status: "posted" },
         { message_id: "kin-level-lowered:e-1", status: "dismissed" },
         { message_id: "kin-memory:dream", status: "dismissed" },
-        { message_id: "kin-memory:other", status: "posted" },
+        // K323: the bell holds what the app itself says of a memory.
+        { message_id: "kin-memory:other", status: "dismissed" },
       ]);
       assert.deepStrictEqual(yield* sql`SELECT widget_id FROM kin_widgets`, [
         { widget_id: "routine:morning" },
@@ -3054,7 +3057,6 @@ describe("Kin migrations", () => {
         yield* runKinMigrations();
         // A host on K212: no sent rows, its phones registered before topics.
         yield* sql`DROP TABLE kin_push_sent`;
-        yield* sql`DROP TABLE kin_push_about`;
         yield* sql`ALTER TABLE kin_push_devices DROP COLUMN withdraws`;
         yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 213`;
         yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('org', 'Kin', 1)`;

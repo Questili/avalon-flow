@@ -181,7 +181,7 @@ export const deliverPending = Effect.fn("KinOfflineCatchUp.deliverPending")(func
                     ...(yield* countSkipped(orgId, notice)),
                   }
                 : { ...notice, caughtUp: notice.caughtUp };
-            if (!(yield* care.postOfflineNotice(orgId, counted))) stillPending.push(counted);
+            yield* care.postOfflineNotice(orgId, counted);
           }
           const next = yield* encodeNotices(stillPending);
           if (next !== row.pending)

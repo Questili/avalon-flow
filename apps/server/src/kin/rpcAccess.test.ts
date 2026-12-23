@@ -80,6 +80,9 @@ const MEMBER = [
   "kin.app.requirement",
   "kin.asks.dismissAll",
   "kin.asks.get",
+  // Their own bell.
+  "kin.bell.list",
+  "kin.bell.read",
   // Their own briefs; the service shows and changes only the ones they receive.
   "kin.briefs.list",
   "kin.briefs.save",

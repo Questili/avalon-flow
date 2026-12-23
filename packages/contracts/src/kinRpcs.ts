@@ -63,6 +63,7 @@ import { KinMemoryRpcs, KIN_MEMORY_RPC_SCOPES } from "./kinMemory.ts";
 import { KinWorkRpcs, KIN_WORK_RPC_SCOPES } from "./kinWork.ts";
 import { KinDocsRpcs, KIN_DOCS_RPC_SCOPES } from "./kinDocs.ts";
 import { KinScheduledRpcs } from "./kinScheduled.ts";
+import { KIN_BELL_RPC_SCOPES, KinBellRpcs } from "./kinBell.ts";
 import { KinFilesRpcs, KIN_FILES_RPC_SCOPES } from "./kinFiles.ts";
 import { KinFinanceRpcs, KIN_FINANCE_RPC_SCOPES } from "./kinFinance.ts";
 import { KinRefreshRpcs, KIN_REFRESH_RPC_SCOPES } from "./kinRefresh.ts";
@@ -261,6 +262,7 @@ export const KinRpcs = [
   ...KinDocsRpcs,
   ...KinFilesRpcs,
   ...KinScheduledRpcs,
+  ...KinBellRpcs,
   ...KinFinanceRpcs,
   ...KinPushRpcs,
   ...KinPeopleRpcs,
@@ -318,6 +320,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_MAIL_RULE_RPC_SCOPES,
   ...KIN_OUTSIDE_MEDIA_RPC_SCOPES,
   ...KIN_REFRESH_RPC_SCOPES,
+  ...KIN_BELL_RPC_SCOPES,
   ...KIN_PULSE_RPC_SCOPES,
   ...KIN_OPEN_RPC_SCOPES,
   ...KIN_HOST_RPC_SCOPES,
@@ -421,6 +424,8 @@ const KIN_RPC_ACCESS = {
   "kin.groups.setLead": "person",
   "kin.groups.rename": "person",
   "kin.groups.delete": "person",
+  "kin.bell.list": "person",
+  "kin.bell.read": "person",
   "kin.scheduled.list": "person",
   "kin.scheduled.get": "person",
   "kin.scheduled.pause": "person",
@@ -786,6 +791,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.checkIns.act": "kin-pulse",
   "kin.briefs.list": "kin-pulse",
   "kin.briefs.save": "kin-pulse",
+  "kin.bell.list": "kin-bell",
+  "kin.bell.read": "kin-bell",
   "kin.scheduled.list": "kin-scheduled",
   "kin.scheduled.get": "kin-scheduled",
   "kin.scheduled.pause": "kin-scheduled",

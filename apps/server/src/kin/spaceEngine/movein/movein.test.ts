@@ -1,4 +1,5 @@
 // Loaded first: the chat and trigger modules import each other.
+import { allTold } from "../../bell/bell.testkit.ts";
 import "../../chat/KinChatService.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- isolated temp sqlite files for backup/crash tests.
 import * as NodeCrypto from "node:crypto";
@@ -1944,13 +1945,9 @@ describe("Space movein one-time transfer", () => {
         yield* KinPulse.tick(orgId, NOW);
         assert.deepStrictEqual(yield* sweepOrg(orgId, later), { reminded: 1, doneNotified: 0 });
         assert.deepStrictEqual(yield* sweepOrg(orgId, later + 60_000), quiet);
-        const sql = yield* SqlClient.SqlClient;
-        const said = yield* sql<{ body: string }>`SELECT body FROM kin_messages
-          WHERE org_id = ${orgId} AND author_kind = 'system'`;
-        assert.deepStrictEqual(
-          said.map((one) => one.body),
-          ["Private board note (Tasks) is due tomorrow. Finish task."],
-        );
+        assert.deepStrictEqual(yield* allTold, [
+          `${ownerId}: Private board note · Private board note (Tasks) is due tomorrow.`,
+        ]);
         // What someone put off stays put off, on the record it became.
         const [held] = yield* liveHolds(orgId, NOW);
         assert.include(held, { title: "INV/26-27/008", forPersonId: ownerId });

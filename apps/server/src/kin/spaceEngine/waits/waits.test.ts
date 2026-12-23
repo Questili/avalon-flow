@@ -26,10 +26,8 @@ import * as OpenPeople from "../../open/people.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPulse from "../../pulse/KinPulse.ts";
-import type { KinPushSettled } from "../../push/KinPushTopics.ts";
 import * as SpaceTriggers from "../triggers/SpaceTriggers.ts";
-import { stillWaits } from "./reminded.ts";
-import { KinPushSender } from "../../push/KinPushSenderService.ts";
+import { readBell } from "../../bell/bell.ts";
 import { personHoldNow } from "../../triggers/quietHold.ts";
 import { compile, type Def } from "../lang.ts";
 import { decide, empty, type Cmd, type Who } from "../engine.ts";
@@ -402,15 +400,24 @@ const actAs = Effect.fn("test.actAs")(function* (
   return out;
 });
 
-const noticesFor = Effect.fn("test.noticesFor")(function* (personId: KinPersonId) {
+/** What this person's bell says at `at`, newest first. */
+const bellOf = Effect.fn("test.bellOf")(function* (personId: KinPersonId, at?: number) {
+  if (at !== undefined) yield* TestClock.setTime(at);
+  const page = yield* readBell(orgId, personId);
+  assert.strictEqual(page.unread, page.items.length);
+  return page.items.map((item) => `${item.title} · ${item.line}`);
+});
+
+/** What the app itself wrote in chats this person is in. */
+const linesFor = Effect.fn("test.linesFor")(function* (personId: KinPersonId) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{ messageId: string; body: string }>`SELECT m.message_id AS "messageId",
-      m.body
+  const rows = yield* sql<{ body: string }>`SELECT m.body
     FROM kin_messages m
     JOIN kin_chat_members cm ON cm.org_id = m.org_id AND cm.chat_id = m.chat_id
     WHERE m.org_id = ${orgId} AND cm.principal_kind = 'person' AND cm.person_id = ${personId}
       AND m.author_kind = 'system' AND m.status = 'posted'
     ORDER BY m.rowid ASC`;
+  return rows.map((row) => row.body);
 });
 
 describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () => {
@@ -549,8 +556,8 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        assert.lengthOf(yield* noticesFor(dev), 0);
-        assert.lengthOf(yield* noticesFor(zoya), 0);
+        assert.deepStrictEqual(yield* bellOf(dev, dayMinus2), []);
+        assert.deepStrictEqual(yield* bellOf(zoya), []);
 
         // 1 day before (Dec 23): reminds Dev ONCE ("due tomorrow"). Zoya still gets nothing (slot hidden).
         const dayBefore = Date.UTC(2026, 11, 23, 10, 0);
@@ -563,20 +570,9 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        let devNotes = yield* noticesFor(dev);
-        assert.lengthOf(devNotes, 1);
-        assert.include(devNotes[0]!.body, "Asha (Clinic) is due tomorrow.");
-        assert.include(devNotes[0]!.body, "See patient.");
-        assert.lengthOf(yield* noticesFor(zoya), 0);
-
-        // Push-about key is recorded for withdrawal once the record is done.
+        assert.deepStrictEqual(yield* bellOf(dev, dayBefore), ["Asha · Clinic · Due tomorrow"]);
+        assert.deepStrictEqual(yield* bellOf(zoya), []);
         const sql = yield* SqlClient.SqlClient;
-        const about = yield* sql<{ key: string }>`SELECT key FROM kin_push_about
-          WHERE org_id = ${orgId} AND ref = ${devNotes[0]!.messageId}`;
-        assert.deepStrictEqual(
-          about.map((row) => row.key),
-          [`engine-wait:${bookingId}:waits`],
-        );
 
         // On the day (Dec 24): reminds Dev ONCE ("due today").
         const dayOn = Date.UTC(2026, 11, 24, 9, 0);
@@ -588,16 +584,15 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        devNotes = yield* noticesFor(dev);
-        assert.lengthOf(devNotes, 2);
-        assert.include(devNotes[1]!.body, "Asha (Clinic) is due today.");
+        // One row for one record: today takes the place of tomorrow.
+        assert.deepStrictEqual(yield* bellOf(dev, dayOn), ["Asha · Clinic · Due today"]);
 
         // Clock jumps BACKWARD to Dec 23 after "on" was already sent: must NOT re-send "before" or "on"!
         assert.deepStrictEqual(yield* sweepOrg(orgId, dayBefore), {
           reminded: 0,
           doneNotified: 0,
         });
-        assert.lengthOf(yield* noticesFor(dev), 2);
+        assert.lengthOf(yield* bellOf(dev, dayBefore), 1);
 
         // Late (Dec 25): reminds Dev ONCE ("past due").
         const dayLate = Date.UTC(2026, 11, 25, 9, 0);
@@ -614,9 +609,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        devNotes = yield* noticesFor(dev);
-        assert.lengthOf(devNotes, 3);
-        assert.include(devNotes[2]!.body, "Asha (Clinic) is past due");
+        assert.deepStrictEqual(yield* bellOf(dev, dayLate), ["Asha · Clinic · Was due 24 Dec"]);
 
         // Verify quiet hours policy integration: during Dev's quiet hours, personHoldNow reports "quiet".
         yield* sql`UPDATE kin_people SET quiet_hours_json = ${JSON.stringify({ from: "22:00", to: "07:00" })}
@@ -641,9 +634,10 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        const rheaNotes = yield* noticesFor(rhea);
-        assert.lengthOf(rheaNotes, 1);
-        assert.strictEqual(rheaNotes[0]!.body, "Dev finished Asha (Clinic).");
+        assert.deepStrictEqual(yield* bellOf(rhea, dayLate), ["Asha · Clinic · Dev finished it"]);
+        // And what asked Dev for it has left his bell by itself.
+        assert.deepStrictEqual(yield* bellOf(dev), []);
+        for (const person of [rhea, dev, zoya]) assert.deepStrictEqual(yield* linesFor(person), []);
 
         // Rescheduling due date on a new booking triggers reminders for the new due_key once each.
         const rescheduled = yield* actAs(rhea, [
@@ -689,7 +683,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        assert.lengthOf(yield* noticesFor(dev), 0);
+        assert.deepStrictEqual(yield* bellOf(dev), []);
 
         // 2. Zoya adds a task for Dev, Rhea marks it private (hiding it from Zoya), Dev finishes it -> Zoya gets NO notice!
         const priv = yield* actAs(zoya, [
@@ -703,7 +697,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        assert.lengthOf(yield* noticesFor(zoya), 0);
+        assert.deepStrictEqual(yield* bellOf(zoya), []);
 
         // 3. Fast add -> finish between sweeps (never seen open by sweep): still notifies asker Rhea once!
         const fast = yield* actAs(rhea, [
@@ -719,9 +713,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        const rheaNotes = yield* noticesFor(rhea);
-        assert.lengthOf(rheaNotes, 1);
-        assert.strictEqual(rheaNotes[0]!.body, "Dev finished Quick fix (Tasks).");
+        assert.deepStrictEqual(yield* bellOf(rhea), ["Quick fix · Tasks · Dev finished it"]);
 
         // 4. Child record completing a parent (payment settling an issued invoice) notifies asker once.
         const store = yield* SpaceRecords.SpaceRecords;
@@ -762,10 +754,9 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        const rheaAfterPay = yield* noticesFor(rhea);
-        assert.lengthOf(rheaAfterPay, 2);
-        assert.include(rheaAfterPay[1]!.body, "Dev finished INV/");
-        assert.include(rheaAfterPay[1]!.body, "(Invoices).");
+        const [paid, ...before] = yield* bellOf(rhea);
+        assert.match(paid!, /^INV\/.* · Invoices · Dev finished it$/);
+        assert.deepStrictEqual(before, ["Quick fix · Tasks · Dev finished it"]);
       }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -795,7 +786,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         // No quiet hours are set, and still nobody is written to at two in the morning.
         assert.strictEqual((yield* sweepOrg(orgId, night)).reminded, 0);
         yield* KinPulse.tick(orgId, night);
-        assert.deepStrictEqual(yield* noticesFor(dev), []);
+        assert.deepStrictEqual(yield* bellOf(dev, night), []);
 
         // In the day it is one message for both, and the pulse adds none of its own.
         const morning = Date.UTC(2026, 11, 22, 9, 1);
@@ -803,26 +794,30 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         assert.strictEqual((yield* sweepOrg(orgId, morning)).reminded, 2);
         yield* KinPulse.tick(orgId, morning);
         assert.strictEqual((yield* sweepOrg(orgId, morning + 60_000)).reminded, 0);
-        const [both, ...more] = yield* noticesFor(dev);
-        assert.lengthOf(more, 0);
-        assert.strictEqual(both!.body, "Due today: Send deck. Due tomorrow: Call Ira.");
+        assert.sameMembers(
+          [...(yield* bellOf(dev))],
+          ["Send deck · Tasks · Due today", "Call Ira · Tasks · Due tomorrow"],
+        );
         // Zoya's page waits for her quiet hours to end, then says both, and no reminder does.
-        assert.deepStrictEqual(yield* noticesFor(zoya), []);
+        assert.deepStrictEqual(yield* linesFor(zoya), []);
         const after = Date.UTC(2026, 11, 22, 9, 11);
         yield* TestClock.setTime(after);
         yield* sweepOrg(orgId, after);
         yield* KinPulse.tick(orgId, after);
         yield* sweepOrg(orgId, after + 60_000);
-        const zoyas = yield* noticesFor(zoya);
+        const zoyas = yield* linesFor(zoya);
         assert.lengthOf(zoyas, 1);
-        assert.include(zoyas[0]!.body, "Needs you:");
-        assert.include(zoyas[0]!.body, "Pay rent");
+        assert.include(zoyas[0]!, "Needs you:");
+        assert.include(zoyas[0]!, "Pay rent");
+        assert.deepStrictEqual(yield* bellOf(zoya), []);
 
         // Dev's own date for the trip is the 24th: he hears of it on the 23rd, as due tomorrow.
         yield* sweepOrg(orgId, morning + DAY_MS);
-        const bodies = (yield* noticesFor(dev)).map((note) => note.body).join("\n");
-        assert.match(bodies, /Due tomorrow: [^.]*Goa/);
-        assert.notMatch(bodies, /(Due today|Past due): [^.]*Goa/);
+        const rows = yield* bellOf(dev, morning + DAY_MS);
+        assert.include(rows, "Goa · Trips · Due tomorrow");
+        assert.include(rows, "Send deck · Tasks · Was due 22 Dec");
+        assert.lengthOf(rows, 3);
+        assert.deepStrictEqual(yield* linesFor(dev), []);
       }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -832,9 +827,13 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
       Effect.gen(function* () {
         yield* seedOrg(CLINIC_YAML);
         const told = Effect.fnUntraced(function* (at: number) {
-          const before = (yield* noticesFor(rhea)).length;
+          const sql = yield* SqlClient.SqlClient;
+          const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
+            FROM kin_bell WHERE org_id = ${orgId}`;
           yield* sweepOrg(orgId, at);
-          return (yield* noticesFor(rhea)).slice(before).map((note) => note.body);
+          return (yield* readBell(orgId, rhea)).items
+            .filter((item) => item.seq > last!.seq)
+            .map((item) => `${item.title} · ${item.line}`);
         });
         const old = yield* actAs(rhea, [
           { do: "add", kind: "tasks", as: "old", with: { what: "Old work", owner: dev } },
@@ -848,11 +847,15 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         yield* actAs(rhea, [{ do: "move", id: oldId, by: "reopen" }]);
         yield* sweepOrg(orgId, BASE_MS + 60_000);
         yield* actAs(dev, [{ do: "move", id: oldId, by: "finish" }]);
-        assert.deepStrictEqual(yield* told(BASE_MS + 120_000), ["Dev finished Old work (Tasks)."]);
+        assert.deepStrictEqual(yield* told(BASE_MS + 120_000), [
+          "Old work · Tasks · Dev finished it",
+        ]);
         yield* actAs(rhea, [{ do: "move", id: oldId, by: "reopen" }]);
         yield* sweepOrg(orgId, BASE_MS + 180_000);
         yield* actAs(dev, [{ do: "move", id: oldId, by: "finish" }]);
-        assert.deepStrictEqual(yield* told(BASE_MS + 240_000), ["Dev finished Old work (Tasks)."]);
+        assert.deepStrictEqual(yield* told(BASE_MS + 240_000), [
+          "Old work · Tasks · Dev finished it",
+        ]);
 
         // A bill sent and paid between two looks, while Rhea herself is busy elsewhere.
         yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
@@ -895,7 +898,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         assert.deepStrictEqual(yield* told(Date.UTC(2026, 11, 22, 23, 30)), []);
         const paid = yield* told(Date.UTC(2026, 11, 23, 9, 0));
         assert.lengthOf(paid, 1);
-        assert.match(paid[0]!, /^Dev finished INV\/.* \(Invoices\)\.$/);
+        assert.match(paid[0]!, /^INV\/.* · Invoices · Dev finished it$/);
       }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -950,39 +953,26 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
       ).pipe(Effect.provide(makeLayer())),
   );
 
-  it.effect(
-    "names five things in one reminder, counts the rest, and names those the next day",
-    () =>
-      Effect.gen(function* () {
-        yield* seedOrg();
-        const waits = yield* SpaceWaits.SpaceWaits;
-        const names = Array.from({ length: 11 }, (_, i) => `Job ${i + 10}`);
-        const ids: Array<string> = [];
-        for (const what of names) {
-          const out = yield* actAs(rhea, [
-            { do: "add", kind: "tasks", with: { what, owner: dev, due: "2026-12-21" } },
-          ]);
-          ids.push(out.wrote[0]!.id);
-        }
-        const namedIn = (body: string | undefined) => names.filter((name) => body?.includes(name));
-        yield* waits.sweep(orgId, BASE_MS);
-        yield* waits.sweep(orgId, BASE_MS + 3_600_000);
-        const [first, ...more] = yield* noticesFor(dev);
-        assert.lengthOf(more, 0);
-        assert.strictEqual(
-          first!.body,
-          "Past due: Job 10, Job 11, Job 12, Job 13, and Job 14. 6 more in Waiting on you.",
-        );
-        // One it only counted is done overnight: the next day names the other five, once.
-        yield* actAs(dev, [{ do: "move", id: ids[9]!, by: "finish" }]);
-        for (const at of [DAY_MS, DAY_MS + 3_600_000, 2 * DAY_MS])
-          yield* waits.sweep(orgId, BASE_MS + at);
-        const later = (yield* noticesFor(dev)).slice(1);
-        assert.deepStrictEqual(
-          later.map(({ body }) => namedIn(body)),
-          [["Job 15", "Job 16", "Job 17", "Job 18", "Job 20"]],
-        );
-      }).pipe(Effect.provide(makeLayer())),
+  it.effect("gives each of many late things its own row, once", () =>
+    Effect.gen(function* () {
+      yield* seedOrg();
+      const waits = yield* SpaceWaits.SpaceWaits;
+      const names = Array.from({ length: 11 }, (_, i) => `Job ${i + 10}`);
+      const made = yield* actAs(
+        rhea,
+        names.map((what) => ({
+          do: "add" as const,
+          kind: "tasks",
+          with: { what, owner: dev, due: "2026-12-21" },
+        })),
+      );
+      for (const at of [0, 3_600_000, DAY_MS]) yield* waits.sweep(orgId, BASE_MS + at);
+      const rows = (left: ReadonlyArray<string>) =>
+        left.map((name) => `${name} · Tasks · Was due 21 Dec`);
+      assert.sameMembers([...(yield* bellOf(dev))], rows(names));
+      yield* actAs(dev, [{ do: "move", id: made.wrote[0]!.id, by: "finish" }]);
+      assert.sameMembers([...(yield* bellOf(dev))], rows(names.slice(1)));
+    }).pipe(Effect.provide(makeLayer())),
   );
 
   it.effect("says what a waiting record is for, but not to someone who can't open that", () =>
@@ -1043,9 +1033,9 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
       assert.strictEqual(loads.get(dev), undefined);
       assert.deepStrictEqual(loads.get(rhea), { open: 2, late: 1, soon: 2 });
       yield* sweepOrg(orgId, BASE_MS);
-      assert.deepStrictEqual(
-        (yield* noticesFor(rhea)).map((note) => note.body),
-        ["Past due: Late. Due tomorrow: Soon."],
+      assert.sameMembers(
+        [...(yield* bellOf(rhea))],
+        ["Late · Tasks · Was due 20 Dec", "Soon · Tasks · Due tomorrow"],
       );
 
       yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
@@ -1233,50 +1223,26 @@ describe("SpaceWaits: a wait on a role", () => {
       }).pipe(Effect.provide(makeLayer())),
   );
 
-  it.effect(
-    "reminds each of them once, and the reminder leaves their phones once one answers",
-    () =>
-      Effect.gen(function* () {
-        yield* seedLeave();
-        const sql = yield* SqlClient.SqlClient;
-        const goa = yield* ask(zoya, "Goa", "2026-12-23");
-        assert.strictEqual((yield* sweepOrg(orgId, BASE_MS)).reminded, 2);
-        assert.strictEqual((yield* sweepOrg(orgId, BASE_MS + 60_000)).reminded, 0);
-        for (const person of [dev, nita])
-          assert.deepStrictEqual(
-            (yield* noticesFor(person)).map((note) => note.body),
-            ["Goa (Leave) is due tomorrow."],
-          );
-        assert.deepStrictEqual(yield* noticesFor(rhea), []);
-        // A check-in reads it once, and knows it is any of the two who can act.
-        const facts = yield* spaceWaitSenses({ orgId, at: BASE_MS + DAY_MS, zone: "UTC" });
-        assert.deepStrictEqual(
-          facts.map((fact) => fact.actor),
-          [{ _tag: "people", personIds: [dev, nita] }],
-        );
+  it.effect("reminds each of them once, and the reminder leaves their bells once one answers", () =>
+    Effect.gen(function* () {
+      yield* seedLeave();
+      const goa = yield* ask(zoya, "Goa", "2026-12-23");
+      assert.strictEqual((yield* sweepOrg(orgId, BASE_MS)).reminded, 2);
+      assert.strictEqual((yield* sweepOrg(orgId, BASE_MS + 60_000)).reminded, 0);
+      for (const person of [dev, nita])
+        assert.deepStrictEqual(yield* bellOf(person), ["Goa · Leave · Due tomorrow"]);
+      assert.deepStrictEqual(yield* bellOf(rhea), []);
+      // A check-in reads it once, and knows it is any of the two who can act.
+      const facts = yield* spaceWaitSenses({ orgId, at: BASE_MS + DAY_MS, zone: "UTC" });
+      assert.deepStrictEqual(
+        facts.map((fact) => fact.actor),
+        [{ _tag: "people", personIds: [dev, nita] }],
+      );
 
-        const settled: Array<ReadonlyArray<string>> = [];
-        const push = KinPushSender.of({
-          settle: (_: KinOrgId, { keys }: KinPushSettled) =>
-            Effect.sync(() => void settled.push(keys ?? [])),
-        } as unknown as KinPushSender["Service"]);
-        yield* sql`INSERT INTO kin_push_sent (org_id, person_id, topic, version, message_id, sent_at)
-        SELECT ${orgId}, cm.person_id, 'f:' || m.message_id, 1, m.message_id, ${BASE_MS}
-        FROM kin_messages m JOIN kin_chat_members cm ON cm.org_id = m.org_id
-          AND cm.chat_id = m.chat_id AND cm.person_id IS NOT NULL
-        WHERE m.org_id = ${orgId} AND m.author_kind = 'system'`;
-        yield* sweepOrg(orgId, BASE_MS + 90_000).pipe(Effect.provideService(KinPushSender, push));
-        assert.deepStrictEqual(settled, []);
-        // Approved but not over, so not done: the wait has ended all the same.
-        yield* actAs(nita, [{ do: "move", id: goa, by: "approve" }]);
-        yield* sweepOrg(orgId, BASE_MS + 120_000).pipe(Effect.provideService(KinPushSender, push));
-        assert.deepStrictEqual(settled, [[`engine-wait:${goa}:starts`]]);
-        for (const person of [dev, nita])
-          assert.isFalse(yield* stillWaits(orgId, person, [`engine-wait:${goa}:starts`]));
-        const [about] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_push_about
-        WHERE org_id = ${orgId} AND key = ${`engine-wait:${goa}:starts`}`;
-        assert.strictEqual(about!.n, 2);
-      }).pipe(Effect.provide(makeLayer())),
+      // Approved but not over, so not done: the wait has ended all the same.
+      yield* actAs(nita, [{ do: "move", id: goa, by: "approve" }]);
+      for (const person of [dev, nita]) assert.deepStrictEqual(yield* bellOf(person), []);
+    }).pipe(Effect.provide(makeLayer())),
   );
 
   it.effect("asks whoever holds it through another role, and everyone when everyone has it", () =>
@@ -1313,24 +1279,21 @@ describe("SpaceWaits: a wait on a role", () => {
           yield* triggers.tickOrg(orgId);
           yield* sweepOrg(orgId, BASE_MS);
           yield* triggers.tickOrg(orgId);
-          return (yield* noticesFor(person)).map((note) => note.body);
+          return yield* bellOf(person);
         });
         const goa = yield* ask(zoya, "Goa", "2027-03-01");
         const home = yield* ask(zoya, "Home", "2027-03-01");
         yield* ask(nita, "Own", "2027-03-01");
         assert.deepStrictEqual(yield* told(nita), [
-          "Leave: new request “Goa”.",
-          "Leave: new request “Home”.",
+          "Home · Leave · New request",
+          "Goa · Leave · New request",
         ]);
         assert.deepStrictEqual(yield* told(zoya), []);
         const refuse = (id: string) =>
           actAs(nita, [{ do: "move", id, by: "refuse", with: { answer: "Too busy" } }]);
         yield* actAs(nita, [{ do: "move", id: goa, by: "approve" }]);
         yield* refuse(home);
-        const heard = [
-          "Leave: request “Goa” reached Approved.",
-          "Leave: request “Home” reached Refused.",
-        ];
+        const heard = ["Home · Leave · Refused", "Goa · Leave · Approved"];
         assert.deepStrictEqual(yield* told(zoya), heard);
 
         // Switched off, the app still says that what they asked for is over.
@@ -1340,7 +1303,7 @@ describe("SpaceWaits: a wait on a role", () => {
         const sea = yield* ask(zoya, "Sea", "2027-03-01");
         yield* told(zoya);
         yield* refuse(sea);
-        assert.deepStrictEqual(yield* told(zoya), [...heard, "Nita finished Sea (Leave)."]);
+        assert.deepStrictEqual(yield* told(zoya), ["Sea · Leave · Nita finished it", ...heard]);
       }).pipe(Effect.provide(SpaceTriggers.layer.pipe(Layer.provideMerge(makeLayer())))),
   );
 

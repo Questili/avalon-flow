@@ -67,7 +67,7 @@ export const KinDocSectionId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a
 export type KinDocSectionId = typeof KinDocSectionId.Type;
 // Docs' and records' keys, such as `D-12` or `INV-16`; `KinRecordKey` lives in kinWork, which imports this file.
 const KinRefKey = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}$/));
-const KinSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+export const KinSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
 /** A doc's key, or the id of a record in a Space, such as `task:12`. */
 export const KinRecordName = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
 /** What a person points at from the composer: a doc section, a record, or a Space. */

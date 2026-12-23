@@ -1,6 +1,5 @@
 import {
   type KinOrgId,
-  KinMessageId,
   type ModelSelection,
   ProviderInstanceId,
   type ServerSettingsPatch,
@@ -13,17 +12,10 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { tellOwners } from "../bell/bell.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import * as Chat from "../chat/KinChatServiceKey.ts";
-import { holdIfQuiet } from "../triggers/quietHold.ts";
 import { findProviderModel, hasFinalModelList } from "./leadModels.ts";
-import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
-
-const refusedModelNotice = (provider: string, model: string) =>
-  `${provider} on this server doesn't offer ${model}, so Avalon Flow stopped offering it. If that changes, turn it back on in Settings › Providers.`;
-const offeredAgainNotice = (provider: string, model: string) =>
-  `${provider} offers ${model} again, so it's back on.`;
 
 /**
  * A model this server's provider refused: hidden in the owner's model list with when and why, so
@@ -60,35 +52,14 @@ const listRefusals = (preferences: Preferences | undefined) =>
 
 // Settings and providers are read where it runs: Kin's services are built before the server's.
 const make = Effect.gen(function* () {
-  const chat = yield* Chat.KinChatService;
   const sql = yield* SqlClient.SqlClient;
   // One read-then-write at a time, so failures at once record and tell once, and so does a return.
   const lock = yield* Semaphore.make(1);
 
-  const tell = Effect.fn("KinRefusedModels.tell")(function* (
-    orgId: KinOrgId,
-    messageId: string,
-    body: string,
-  ) {
-    const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-    if (lead === undefined) return;
-    const held = yield* holdIfQuiet({
-      orgId,
-      chatId: lead.ownerChatId,
-      personId: lead.ownerPersonId,
-      kind: "refused_model",
-      body,
-      audience: "owner",
-    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    if (held) return;
-    yield* chat.notice({
-      orgId,
-      chatId: lead.ownerChatId,
-      messageId: KinMessageId.make(messageId),
-      audience: "owner",
-      body,
-    });
-  });
+  const say = (orgId: KinOrgId, id: string, title: string, line: string) =>
+    tellOwners({ orgId, news: { id, title, line, to: { _tag: "settings" } } }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
 
   const refused = Effect.fn("KinRefusedModels.refused")(
     function* (input: {
@@ -128,10 +99,11 @@ const make = Effect.gen(function* () {
         }),
       );
       if (at === undefined) return false;
-      yield* tell(
+      yield* say(
         input.orgId,
         `kin-refused-model:${instanceId}:${model.slug}:${at}`,
-        refusedModelNotice(provider?.displayName ?? instanceId, model.name),
+        `${model.name} is off`,
+        `${provider?.displayName ?? instanceId} on this server doesn't offer it. If that changes, turn it back on in Settings › Providers.`,
       );
       return true;
     },
@@ -194,10 +166,11 @@ const make = Effect.gen(function* () {
           instanceId: one.instanceId,
           model: one.slug,
         });
-        yield* tell(
+        yield* say(
           input.orgId,
           `kin-relisted-model:${one.instanceId}:${one.slug}:${one.at}`,
-          offeredAgainNotice(one.provider, one.listed.name),
+          `${one.listed.name} is back on`,
+          `${one.provider} offers it again`,
         );
       }
       return back.length > 0;

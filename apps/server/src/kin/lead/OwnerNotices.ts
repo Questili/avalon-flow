@@ -5,6 +5,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { shortHash } from "../shortHash.ts";
+import { tellOwners } from "../bell/bell.ts";
 import { iso } from "../dayText.ts";
 import { DAY_MS } from "../durations.ts";
 import { episodeNotice } from "../hostBackup.ts";
@@ -19,12 +21,8 @@ import * as Chat from "../chat/KinChatServiceKey.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import { accessSql } from "../people/KinAccess.ts";
-import { HELD_ID } from "../triggers/heldDelivery.ts";
-import { replaceSystemNotice } from "../chat/systemNotice.ts";
 import { recordInterruptedWrites } from "./OwnerNotices.restart.ts";
 import * as Memory from "../memory/Memory.ts";
-import { holdIfQuiet } from "../triggers/quietHold.ts";
-import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
 
 /**
  * Memory's notices for the owner, in one chat: theirs with the Chief of staff, else the first
@@ -37,15 +35,6 @@ export const layer = Layer.effect(
     const chat = yield* KinChatRepository.KinChatRepository;
     const hub = yield* Effect.serviceOption(KinChatHub);
     const chatService = yield* Effect.serviceOption(Chat.KinChatService);
-    const recentNotice = (orgId: KinOrgId, prefix: string, since: number) =>
-      sql<{ messageId: KinMessageId; body: string }>`SELECT m.message_id AS "messageId", m.body
-        FROM kin_messages m WHERE m.org_id = ${orgId} AND m.author_kind = 'system'
-          AND m.kind = 'system' AND m.status = 'posted' AND m.created_at > ${iso(since)}
-          AND (substr(m.message_id, 1, ${prefix.length}) = ${prefix} OR EXISTS (
-            SELECT 1 FROM kin_held_posts h WHERE h.org_id = m.org_id AND h.kind = ${prefix}
-              AND m.message_id = ${HELD_ID} || h.hold_id))
-        ORDER BY m.created_at DESC, m.message_id LIMIT 1`;
-
     const loss = Effect.fn("KinMemoryRecovery.recordLoss")(function* (
       orgId: KinOrgId,
       body: string,
@@ -205,68 +194,19 @@ export const layer = Layer.effect(
               if (action === null || notice.rules === true) {
                 // Memory rules approvals stay one standing host-status item updated in place,
                 // never a chat line on restart or new commit.
-                if (notice.rules === true)
-                  yield* sql`DELETE FROM kin_held_posts
-                    WHERE org_id = ${orgId} AND kind = ${prefix} AND delivered_at IS NULL`;
                 return;
               }
-              const [previous] = yield* recentNotice(orgId, prefix, now - DAY_MS);
-              if (previous !== undefined) {
-                if (restarted && previous.body !== action) {
-                  const replace = replaceSystemNotice({
-                    orgId,
-                    messageId: previous.messageId,
-                    before: previous.body,
-                    body: action,
-                    at: iso(now),
-                  }).pipe(
-                    Effect.provideService(SqlClient.SqlClient, sql),
-                    Effect.provideService(KinChatRepository.KinChatRepository, chat),
-                  );
-                  yield* Option.isSome(hub)
-                    ? replace.pipe(Effect.provideService(KinChatHub, hub.value))
-                    : replace;
-                }
-                return;
-              }
-              const pending = yield* sql`UPDATE kin_held_posts SET body = ${action}
-                WHERE org_id = ${orgId} AND kind = ${prefix} AND delivered_at IS NULL
-                RETURNING hold_id`;
-              if (pending.length > 0) return;
-              const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-              if (lead === undefined) return;
-              const held = yield* holdIfQuiet({
+              // Said once a day, and again when it says something else.
+              yield* tellOwners({
                 orgId,
-                chatId: lead.ownerChatId,
-                personId: lead.ownerPersonId,
-                kind: prefix,
-                body: action,
-                audience: "owner",
+                news: {
+                  id: `${prefix}${Math.floor(now / DAY_MS)}:${shortHash(action, 16)}`,
+                  about: prefix,
+                  title: "Memory",
+                  line: action,
+                  to: { _tag: "settings" },
+                },
               }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-              if (held) return;
-              const message = yield* chat.insertMessage({
-                orgId,
-                chatId: lead.ownerChatId,
-                audience: "owner",
-                messageId: KinMessageId.make(`${prefix}${now}:${lead.ownerChatId}`),
-                author: { _tag: "system" },
-                kind: "system",
-                body: action,
-                intent: null,
-                mentions: [],
-                replyTo: null,
-                widgetId: null,
-                floorRunId: null,
-                status: "posted",
-                sentBy: null,
-                clientMessageId: null,
-                createdAt: iso(now),
-                editedAt: null,
-              });
-              if (Option.isSome(hub))
-                yield* sql.afterCommit(
-                  hub.value.publish({ type: "message.posted", orgId, message }),
-                );
             }),
           );
         },

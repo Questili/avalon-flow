@@ -25,8 +25,8 @@ export const startQuietly = Effect.fn("SpaceMovein.startQuietly")(function* (inp
   const { orgId, now: at, zone } = input;
   const people = yield* reachable(orgId, zone);
   const look = { orgId, at, companyMoment: input.moment, people };
-  // With nobody to say it, the first look only takes note of what is open.
-  yield* sweepDone({ ...look, by: undefined });
+  // The first look only takes note of what is open.
+  yield* sweepDone(look, false);
   const told = { orgId, eventId: BY_THE_MOVE, at };
   const locale = yield* textLocale(orgId);
   let late = 0;
