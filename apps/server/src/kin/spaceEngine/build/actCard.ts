@@ -656,7 +656,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     title: titles.get(row.id) || capital(oneOf(c.def, row.kind)),
     stage: row.stage,
     target: targets.has(row.id),
-    cells: { ...row.cells },
+    cells: agreedOf(c, row),
   }));
   const spaces = sealedSpacesFor(company, kindsOf({ commands, revs }));
 
@@ -709,6 +709,21 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     show: blocksOf(sections),
   } satisfies PreparedActCard;
 });
+
+/** What a tap agrees to: what is kept, and the amounts it leads with, or all of them. The rest follows from it. */
+const agreedOf = (c: C, row: RawRow) => {
+  const held = c.kinds[row.kind]!;
+  const own = leadAmounts(c, row.kind);
+  const leads =
+    own.length > 0
+      ? own
+      : Object.keys(held.values).filter((name) => typeOf(c, row.kind, name)?.t === "money");
+  return Object.fromEntries(
+    Object.entries(row.cells).filter(
+      ([name]) => !Object.hasOwn(held.values, name) || leads.includes(name),
+    ),
+  );
+};
 
 const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
   store: SpaceStore,
