@@ -446,6 +446,7 @@ const readList = Effect.fnUntraced(function* (
       rows: answer.rows.map((row) => rowView(room, row, cells, can, lookup, parentLocked)),
       count: answer.count,
       ...totalCell(answer.total),
+      ...(total === undefined || !show.includes(total) ? {} : { totals: total }),
       ...(answer.groups && group !== undefined
         ? {
             groups: groupsOf(room.c, spec.kind, group, answer.groups, lookup).map(

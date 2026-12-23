@@ -146,6 +146,8 @@ export interface KinListLook {
   readonly titleColumn: KinEngineColumn | null;
   /** The rest, matching each row's `cells`. */
   readonly columns: ReadonlyArray<KinEngineColumn>;
+  /** What its rows end with, though a row with nothing there ends with another amount it has. */
+  readonly ends: KinEngineColumn | null;
   /** Left out because every record has the same value; said once, above the list. */
   readonly same: ReadonlyArray<KinCellLook>;
   readonly rows: ReadonlyArray<KinRowLook>;

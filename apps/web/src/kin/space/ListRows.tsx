@@ -105,7 +105,7 @@ export function ListRows(props: Drawn) {
                             </span>
                           )}
                           {words.length === 0 ? null : (
-                            <span className="min-w-0 truncate">{words.join(" · ")}</span>
+                            <span className="line-clamp-2 min-w-0">{words.join(" · ")}</span>
                           )}
                         </span>
                       )}

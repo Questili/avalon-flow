@@ -376,10 +376,13 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   // A row whose own amount is blank, or works out to nothing, says another it does have.
   const says = (one: KinCellLook) => !saysNothing(one, row.cells[one.name]);
   const own = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
-  const trailing =
+  const last =
     own !== undefined && says(own)
       ? own
       : (cells.findLast((one) => one.column.type._tag === "money" && says(one)) ?? own);
+  // Beside another amount, an amount has to say which it is.
+  const isOneOfSome = cells.filter((one) => one.column.type._tag === "money").length > 1;
+  const trailing = last && isOneOfSome ? { ...last, text: labelled(last) } : last;
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
@@ -405,7 +408,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
       (one) =>
         !(saysNothing(one, row.cells[one.name]) && one.name !== level) &&
         one.text !== title &&
-        one !== trailing &&
+        one !== last &&
         one.name !== led &&
         one.name !== plan.group &&
         !isLateWord(one) &&
@@ -429,7 +432,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     leadSpoken(lead, context),
     title,
     ...second.filter((one) => one.name !== level).map((one) => one.text),
-    trailing === undefined || trailing.name === level ? null : labelled(trailing),
+    last === undefined || last.name === level ? null : labelled(last),
     word === undefined ? late : null,
   ].filter((one) => one !== null);
   return {
@@ -447,8 +450,9 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   };
 }
 
-/** What a row ends with: its last amount, else its last number that says what it counts. */
-const trailingOf = (columns: ReadonlyArray<KinEngineColumn>) =>
+/** What a row ends with: what its list adds up, else its last amount, or number that says what it counts. */
+const trailingOf = ({ columns, totals }: KinEngineListBlock) =>
+  columns.find((one) => one.name === totals && one.type._tag === "money") ??
   columns.findLast((one) => one.type._tag === "money") ??
   columns.findLast((one) => one.type._tag === "number" && one.type.unit !== undefined);
 
@@ -565,7 +569,7 @@ export function kinListLook(
       (written !== null &&
         written === leadColumn &&
         (lead === "entry" || lead === "time" || lead === "stage")));
-  const trailing = trailingOf(block.columns);
+  const trailing = trailingOf(block);
   const titleColumn = repeats
     ? (block.columns.find(
         (one) =>
@@ -631,6 +635,7 @@ export function kinListLook(
     table: columns.length + 1 >= TABLE_COLUMNS,
     titleColumn,
     columns,
+    ends: trailing ?? null,
     same: shared.flatMap((one) => (one.say === null ? [] : [one.say])),
     rows: rows.map((row) => rowLook(plan, row)),
     lanes: group === undefined ? [] : lanesOf(plan, block, group),
