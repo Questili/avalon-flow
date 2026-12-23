@@ -17,7 +17,7 @@ import { holdFor, holdLine } from "../triggers/quietHold.ts";
 const HOLDER_ID = "kin-holder-";
 
 /** Their direct chat with `agentId` (else the team agent), opened if needed. */
-const holderChat = Effect.fn("KinPulse.holderChat")(function* (
+export const holderChat = Effect.fn("KinPulse.holderChat")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   agentId: KinAgentId,

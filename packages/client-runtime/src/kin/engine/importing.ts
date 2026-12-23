@@ -8,6 +8,8 @@ import type {
   KinEngineTransferApplyInput,
   KinEngineTransferCheck,
   KinEngineTransferCheckInput,
+  KinEngineTransferFit,
+  KinEngineTransferFitInput,
   KinEngineTransferMapping,
   KinEngineTransferRowProblem,
   KinEngineTransferRun,
@@ -38,6 +40,7 @@ export type KinCall<Input, T> = (input: Input) => Promise<KinTransferAnswer<T>>;
 export interface KinImportCalls {
   readonly check: KinCall<KinEngineTransferCheckInput, KinEngineTransferCheck>;
   readonly apply: KinCall<KinEngineTransferApplyInput, KinEngineTransferApplied>;
+  readonly fit: KinCall<KinEngineTransferFitInput, KinEngineTransferFit>;
   readonly runs: KinCall<KinEngineTransferRunsInput, KinEngineTransferRunsPage>;
   readonly undo: KinCall<KinEngineTransferUndoInput, KinEngineTransferUndone>;
   readonly statement: KinCall<KinEngineStatementTableInput, KinEngineStatementTable>;
@@ -68,6 +71,7 @@ export function makeKinEngineImportCalls<R, ER>(app: KinHookApp<R, ER>) {
       return {
         check: call(client.check, "Couldn't check this file."),
         apply: call(client.apply, "Couldn't finish the import."),
+        fit: call(client.fit, "Couldn't look at this file."),
         runs: call(client.runs, "Couldn't load earlier imports."),
         undo: call(client.undo, "Couldn't undo this import."),
         statement: call(client.statement, "Couldn't read this file."),
@@ -85,8 +89,16 @@ export interface KinImportAnswers {
   readonly links: PerRow;
   readonly skipRows: ReadonlyArray<number>;
   readonly keepBoth: ReadonlyArray<number>;
+  /** Rows about the same record as one above, whatever they say differently. */
+  readonly joinRows: ReadonlyArray<number>;
 }
-const NO_ANSWERS: KinImportAnswers = { edits: {}, links: {}, skipRows: [], keepBoth: [] };
+const NO_ANSWERS: KinImportAnswers = {
+  edits: {},
+  links: {},
+  skipRows: [],
+  keepBoth: [],
+  joinRows: [],
+};
 
 /** One more row settled, or several at once. */
 export const kinImportWithRows = (had: ReadonlyArray<number>, more: ReadonlyArray<number>) => [
@@ -127,12 +139,13 @@ export const kinImportWithColumn = (
 };
 
 /** What is asked for along with a file: only what was settled. */
-const settledIn = ({ mapping, edits, links, skipRows, keepBoth }: KinImportAnswers) => ({
+const settledIn = ({ mapping, edits, links, skipRows, keepBoth, joinRows }: KinImportAnswers) => ({
   ...(mapping === undefined ? {} : { mapping }),
   ...(Object.keys(edits).length === 0 ? {} : { edits }),
   ...(Object.keys(links).length === 0 ? {} : { links }),
   ...(skipRows.length === 0 ? {} : { skipRows }),
   ...(keepBoth.length === 0 ? {} : { keepBoth }),
+  ...(joinRows.length === 0 ? {} : { joinRows }),
 });
 
 /** Files the host turns into rows first; everything else is read as rows of text. */
@@ -156,7 +169,8 @@ export interface KinImportReview {
  */
 export function useKinImport(input: {
   readonly orgId: KinOrgId;
-  readonly space: Pick<KinEngineCard, "space" | "kinds" | "paused">;
+  /** Where rows can go, at least one: `kinImportSpaces`. */
+  readonly spaces: ReadonlyArray<KinEngineCard>;
   /** The kind to start on, when a list already says which. */
   readonly kind?: string | undefined;
   /** A file already in hand: it is checked as soon as this opens. */
@@ -166,9 +180,11 @@ export function useKinImport(input: {
   readonly newId: () => string;
 }) {
   const { calls, given, online, orgId } = input;
-  const { space, paused } = input.space;
-  const kinds = kinImportKinds(input.space);
+  const kinds = input.spaces.flatMap(kinImportKinds);
   const [picked, setPicked] = useState(input.kind ?? kinds[0]?.kind ?? "");
+  const into =
+    input.spaces.find((one) => one.kinds.some((kind) => kind.kind === picked)) ?? input.spaces[0]!;
+  const { space, paused } = into;
   const [review, setReview] = useState<KinImportReview | null>(null);
   const [applied, setApplied] = useState<KinEngineTransferApplied | null>(null);
   const [undone, setUndone] = useState<KinEngineTransferUndone | null>(null);
@@ -237,6 +253,7 @@ export function useKinImport(input: {
       orgId,
       name: file.name,
       data: file.data,
+      into: { space, kind: picked },
       ...(how.password === undefined ? {} : { password: Redacted.make(how.password) }),
       ...(how.sheet === undefined ? {} : { sheet: how.sheet }),
     });
@@ -249,7 +266,8 @@ export function useKinImport(input: {
     const { said, sheet, sheets } = answer.value;
     setAdds(said ?? null);
     setBook(sheet === undefined || sheets === undefined ? null : { file, sheet, sheets });
-    return look({ _tag: "paste", text: answer.value.csv }, file.name, NO_ANSWERS);
+    const name = file.name.slice(-FILE_NAME_MAX);
+    return look({ _tag: "paste", text: answer.value.csv, name }, file.name, NO_ANSWERS);
   };
   const open = (source: KinEngineTransferSource, label: string) => {
     setAdds(null);
@@ -280,6 +298,8 @@ export function useKinImport(input: {
 
   return {
     kinds,
+    /** The Space the picked kind belongs to. */
+    into,
     picked,
     pickKind: setPicked,
     /** What is going on, one thing at a time. */
@@ -357,6 +377,38 @@ export function useKinImport(input: {
   };
 }
 export type KinImporting = ReturnType<typeof useKinImport>;
+
+/** Where a file's rows most likely go: null while the host looks, empty when nothing stands out. */
+export function useKinImportFit(input: {
+  readonly orgId: KinOrgId;
+  readonly given: KinImportGiven;
+  readonly online: boolean;
+  readonly calls: Pick<KinImportCalls, "fit">;
+}) {
+  const { online } = input;
+  const [best, setBest] = useState<KinEngineTransferFit["best"] | null>(null);
+  const look = useEffectEvent(async () => {
+    const { calls, given, orgId } = input;
+    const file = await given.read();
+    if (!file.ok) return [];
+    const name = given.name.slice(-FILE_NAME_MAX);
+    const answer = await calls.fit({ orgId, name, data: file.data });
+    // A suggestion only spares a look down the list, so without one the list is all there is.
+    return answer.ok ? answer.value.best : [];
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the file it was opened with from the host or this device, once it is online
+  useEffect(() => {
+    if (!online) return;
+    let active = true;
+    void look().then((found) => {
+      if (active) setBest(found);
+    });
+    return () => {
+      active = false;
+    };
+  }, [online]);
+  return online ? best : [];
+}
 
 interface HeldRuns {
   readonly key: string;

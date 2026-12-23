@@ -1,11 +1,13 @@
 import {
   kinCurrency,
   kinGroupDigits,
+  parseKinMoney,
   type KinEngineCell,
   type KinEngineValueType,
   type KinImportDateFormat,
 } from "@t3tools/contracts";
 
+import { shownNumber } from "../../work/statements/sheetCells.ts";
 import { parseDayCell, parseMoneyCell } from "./csvFile.ts";
 
 const BIGGEST = 10 ** 15;
@@ -67,6 +69,17 @@ export const decimalToMinor = (amountText: string, currency: string): number | u
   return neg ? -scaled : scaled;
 };
 
+/** An amount's size and whether it is below zero, as "-500", "₹ -500", "500-" and "(500)" all say. */
+const signOf = (raw: string) => {
+  const text = raw.trim().replace(/^'\s*/, "").replaceAll("\u2212", "-");
+  const inside = /^([^\d()-]*)\(([^()]*\d[^()]*)\)([^\d()]*)$/.exec(text);
+  if (inside) return { negative: true, size: `${inside[1]}${inside[2]}${inside[3]}`.trim() };
+  const lead = /^([^\d-]*)-(?!\s*$)([^-]*)$/.exec(text);
+  if (lead) return { negative: true, size: `${lead[1]}${lead[2]}`.trim() };
+  const trail = /^([^-/]*\d)\s*-$/.exec(text);
+  return trail ? { negative: true, size: trail[1]!.trim() } : { negative: false, size: text };
+};
+
 const groupedOk = (whole: string, separator: "." | ","): boolean => {
   const digits = whole.replaceAll(separator, "");
   if (!digits || digits.length > 15) return false;
@@ -78,6 +91,9 @@ const groupedOk = (whole: string, separator: "." | ","): boolean => {
   );
 };
 
+/** No amount, number or day is written this long, and the patterns below slow down with the square of it. */
+export const isTooLong = (raw: string): boolean => raw.length > 200;
+
 export const parseNumberCell = (
   raw: string,
   options: {
@@ -86,12 +102,12 @@ export const parseNumberCell = (
     readonly signed?: boolean | undefined;
   } = {},
 ): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly say: string } => {
-  const trimmed = raw.trim().replace(/^'\s*/, "").replace(/[\s']/g, "");
-  if (trimmed === "") return { ok: false, say: "Fill this in." };
-  const negative = trimmed.startsWith("-");
-  if (negative && !options.signed) return { ok: false, say: "This can't be below zero." };
-  const body = negative || trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
+  if (isTooLong(raw)) return { ok: false, say: "This needs a number." };
+  const { negative, size } = signOf(raw);
+  const body = size.replace(/[\s']/g, "").replace(/^\+/, "");
+  if (body === "") return { ok: false, say: "Fill this in." };
   if (!/^\d[\d.,]*$/.test(body)) return { ok: false, say: "This needs a number." };
+  if (negative && !options.signed) return { ok: false, say: "This can't be below zero." };
 
   const decMark = options.decimalMark ?? ".";
   const groupMark = decMark === "." ? "," : ".";
@@ -137,6 +153,18 @@ export const parseNumberCell = (
   return { ok: true, value: num };
 };
 
+const SIZES = "(?:crores?|cr\\.?|lakhs?|lacs?|l|k|thousand|m|mn|millions?)";
+/** "1.5L", "2 lakh", "10k": a figure with its size said beside it. */
+const IN_WORDS = new RegExp(`\\d\\s*${SIZES}(?:\\s*(?:[a-z]{3}|rupees|/-))?$`, "i");
+/** A mark many currencies share, with no letters before it to say whose. */
+const SHARED_MARK = /(?<!\p{L})[$¥]/gu;
+/** Whether an amount leaves its currency to be taken from elsewhere: "500", "$ 40", "1.5L". */
+export const namesNoCurrency = (raw: string) =>
+  !isTooLong(raw) &&
+  /^[\d\s.,'+()/\u2212-]*$/.test(
+    raw.replace(SHARED_MARK, "").replace(new RegExp(`(?<=\\d\\s*)${SIZES}\\s*$`, "i"), ""),
+  );
+
 export const parseMoneyValue = (
   raw: string,
   options: {
@@ -149,13 +177,25 @@ export const parseMoneyValue = (
 ):
   | { readonly ok: true; readonly minor: number; readonly currency: string }
   | { readonly ok: false; readonly say: string; readonly needsCurrency?: true } => {
-  const trimmed = raw.trim().replace(/^'\s*/, "");
-  if (trimmed === "") return { ok: false, say: "Fill this in." };
-  const negative = trimmed.startsWith("-");
-  if (negative && !options.signed) return { ok: false, say: "This can't be below zero." };
-  const unsigned = negative ? trimmed.slice(1).trim() : trimmed;
+  if (isTooLong(raw)) return { ok: false, say: "This doesn't read as an amount." };
+  const { negative, size } = signOf(raw);
+  if (size === "") return { ok: false, say: "Fill this in." };
+  if (negative && /\d/.test(size) && !options.signed)
+    return { ok: false, say: "This can't be below zero." };
   const effectiveCurrency = options.rowCurrency ?? options.currency ?? options.fallbackCurrency;
-  const parsed = parseMoneyCell(unsigned, {
+  if (IN_WORDS.test(size)) {
+    if (/\dcr$/i.test(size.replace(/[\s.]/g, "")))
+      return { ok: false, say: '"Cr" can mean crore or credit. Write the whole amount.' };
+    const spoken = parseKinMoney(size.replace(SHARED_MARK, ""), effectiveCurrency);
+    return "error" in spoken
+      ? { ok: false, say: "This doesn't read as an amount." }
+      : {
+          ok: true,
+          minor: negative ? -spoken.money.minor : spoken.money.minor,
+          currency: spoken.money.currency,
+        };
+  }
+  const parsed = parseMoneyCell(size, {
     ...(effectiveCurrency ? { currency: effectiveCurrency } : {}),
     ...(options.decimalMark ? { decimalMark: options.decimalMark } : {}),
   });
@@ -177,12 +217,63 @@ export const parseMoneyValue = (
   return { ok: true, minor, currency };
 };
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH =
+  "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const DAY_FIRST = new RegExp(
+  `^(\\d{1,2})(?:st|nd|rd|th)?[\\s.,/-]*${MONTH}[.,]?(?:[\\s.,/'-]*(\\d{4}|\\d{2}))?$`,
+  "i",
+);
+const MONTH_FIRST = new RegExp(
+  `^${MONTH}[\\s.,/-]*(\\d{1,2})(?:st|nd|rd|th)?[\\s.,/'-]+(\\d{4}|\\d{2})$`,
+  "i",
+);
+/**
+ * "12 Dec", "Dec 12, 2026" and "Sat 12-Dec-26" as numbers, with no year when none is written.
+ * "Dec-26" is how a sheet shows a month and its year, so it is no day.
+ */
+const namedDay = (raw: string) => {
+  if (isTooLong(raw)) return undefined;
+  const text = raw.trim().replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s,.]+/i, "");
+  const [, day, month, year] = DAY_FIRST.exec(text) ?? [];
+  const [, otherMonth, otherDay, otherYear] = MONTH_FIRST.exec(text) ?? [];
+  const [d, m, y] = [day ?? otherDay, month ?? otherMonth, day ? year : otherYear];
+  return d === undefined || m === undefined
+    ? undefined
+    : {
+        day: d,
+        month: MONTHS.indexOf(m.slice(0, 3).toLowerCase()) + 1,
+        year: y === undefined || y.length === 4 ? y : `20${y}`,
+      };
+};
+/** Whether this is a day that leaves its year unsaid. */
+export const lacksYear = (raw: string) => {
+  const named = namedDay(raw);
+  return named !== undefined && named.year === undefined;
+};
+
+/** A spreadsheet keeps a day as a count from the end of 1899. These run from 1982 to 2064. */
+const SERIAL = /^[3-5]\d{4}(?:\.\d+)?$/;
 export const parseDateTimeCell = (
   raw: string,
   format: KinImportDateFormat | undefined,
   allowTime: boolean,
+  /** `year` is the one meant when none is written; `serial` takes a spreadsheet's bare day count. */
+  how: { readonly year?: string | undefined; readonly serial?: boolean } = {},
 ): string | undefined => {
+  if (isTooLong(raw)) return undefined;
   const trimmed = raw.trim();
+  if (how.serial === true && SERIAL.test(trimmed)) {
+    const at = shownNumber(Number(trimmed), "d/m/y h:mm", false).replace(" ", "T");
+    return allowTime ? at : at.slice(0, 10);
+  }
+  const named = namedDay(trimmed);
+  if (named !== undefined) {
+    const year = named.year ?? how.year;
+    return year === undefined
+      ? undefined
+      : parseDayCell(`${year}-${named.month}-${named.day}`, undefined);
+  }
   const match = DATE_PREFIX.exec(trimmed);
   if (match === null) return undefined;
   const day = parseDayCell(trimmed, format);
@@ -204,20 +295,25 @@ export const detectDateFormats = (
   readonly examples: ReadonlyArray<string>;
 } => {
   const written = values.map((v) => v.trim()).filter((v) => DATE_PREFIX.test(v));
-  if (written.length === 0) return { formats: ["ymd"], examples: [] };
-  if (written.every((v) => /^\d{4}/.test(v))) return { formats: ["ymd"], examples: [] };
   const nonIso = written.filter((v) => !/^\d{4}/.test(v));
+  if (nonIso.length === 0) return { formats: ["ymd"], examples: [] };
   const formats = (["dmy", "mdy"] as const).filter((fmt) =>
     written.every((v) => parseDayCell(v, fmt) !== undefined),
   );
-  return { formats, examples: nonIso.slice(0, 3) };
+  // 12/12/26 is one day whichever comes first, so there is nothing to ask.
+  const twoWays = nonIso.filter((v) => parseDayCell(v, "dmy") !== parseDayCell(v, "mdy"));
+  if (twoWays.length === 0) return { formats: ["dmy"], examples: [] };
+  return { formats, examples: twoWays.slice(0, 3) };
 };
 
+const YES = ["yes", "y", "true", "1", "✓", "✔", "☑", "✅"];
+const NO = ["no", "n", "false", "0", "✗", "✘", "☐", "❌"];
 export const parseYesNoCell = (raw: string): boolean | undefined => {
-  const folded = raw.trim().toLowerCase();
-  if (["yes", "y", "true", "1"].includes(folded)) return true;
-  if (["no", "n", "false", "0"].includes(folded)) return false;
-  return undefined;
+  const said = raw
+    .trim()
+    .replace(/\uFE0F$/u, "")
+    .toLowerCase();
+  return YES.includes(said) ? true : NO.includes(said) ? false : undefined;
 };
 
 /** Formats a single cell for CSV export without ever exposing hidden link ids or titles. */

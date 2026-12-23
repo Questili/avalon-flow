@@ -1638,8 +1638,21 @@ describe("statement files", () => {
       sheet: "Sheet1",
       sheets,
       rows: [
+        // The title stays, for the import to say it was left out.
+        ["Leave balances", "", "", "", "", ""],
         ["Who", "From", "Rate", "Days", "Paid", "Seen"],
         ["Zoya", "2026-01-01", "18%", "1234.1", "Yes", "2026-01-01 12:00"],
+      ],
+      tabs: [
+        {
+          name: "Sheet1",
+          rows: [
+            ["Leave balances", "", "", "", "", ""],
+            ["Who", "From", "Rate", "Days", "Paid", "Seen"],
+            ["Zoya", "2026-01-01", "18%", "1234.1", "Yes", "2026-01-01 12:00"],
+          ],
+        },
+        { name: "Sheet2", rows: [["Name"], ["Tile Works"]] },
       ],
     });
     assert.deepStrictEqual(await readSheetFile(book, undefined, { sheet: "Sheet2" }), {
@@ -1647,6 +1660,7 @@ describe("statement files", () => {
       sheet: "Sheet2",
       sheets,
       rows: [["Name"], ["Tile Works"]],
+      tabs: [],
     });
     // A bank's own file still proves itself, and is read as a statement.
     assert.strictEqual((await readSheetFile(fixture("invented-account.xls")))._tag, "read");

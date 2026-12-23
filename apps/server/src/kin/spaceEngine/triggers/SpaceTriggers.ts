@@ -935,7 +935,7 @@ const make = Effect.gen(function* () {
       if (!there.has(one.fact.recordId)) continue;
       const chain = chains.get(via) ?? (yield* traceChain(orgId, via));
       chains.set(via, chain);
-      candidates.push({ ...one, chain });
+      candidates.push({ ...one, via, chain });
     }
     if (!(yield* fire(run, candidates))) return false;
     yield* sql`UPDATE kin_engine_triggers SET cursor_seq = ${seq}

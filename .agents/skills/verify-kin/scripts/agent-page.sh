@@ -21,7 +21,7 @@ expect_in "$(head -1 <<<"$opened")" "agent=$FIN" "Finance's page isn't at its ow
 kv as owner rpc kin.lead.update "{\"agentId\":\"$FIN\",\"model\":$(script_model script-b)}" >/dev/null ||
   fail "the owner couldn't change Finance's model"
 expect_in "$(page)" "\"runsOn\":{\"instanceId\":\"kinVerifyScript\",\"model\":\"script-b\"}" "the page doesn't show the new model"
-kv tool finance money_summary '{}' --say "where are we this month?" >/dev/null
+kv tool finance people_read '{}' --say "where are we this month?" >/dev/null
 [[ "$(last_model)" == "script-b" ]] || fail "the next turn ran on $(last_model), not script-b"
 
 # An unsupported provider is refused, and Finance keeps its model.
@@ -38,9 +38,9 @@ out="$(kv tool chief agent_update '{"agent":"Finance","model":"sonnet"}' --as-tu
 expect_not_in "$out" "agent_update: ok" "a member's turn changed Finance's model"
 
 # The character changes from the page, and its history restores the old one as a new version.
-KEY="$(q "select key from kin_records where register_id = 'docs' and origin_key = 'kin-character:$FIN'")"
-latest() { q "select max(v.version) from kin_doc_versions v join kin_records r on r.org_id = v.org_id and r.record_id = v.record_id where r.key = '$KEY'"; }
-body_at() { q "select v.body from kin_doc_versions v join kin_records r on r.org_id = v.org_id and r.record_id = v.record_id where r.key = '$KEY' and v.version = $1"; }
+KEY="$(q "select key from kin_docs where origin_key = 'kin-character:$FIN'")"
+latest() { q "select max(v.version) from kin_doc_versions v join kin_docs r on r.org_id = v.org_id and r.record_id = v.record_id where r.key = '$KEY'"; }
+body_at() { q "select v.body from kin_doc_versions v join kin_docs r on r.org_id = v.org_id and r.record_id = v.record_id where r.key = '$KEY' and v.version = $1"; }
 BEFORE="$(latest)"
 LINE="Lead with the bank balance ($RUN)."
 out="$(kv as owner rpc kin.lead.character.set "{\"agentId\":\"$FIN\",\"body\":\"# Finance\\n\\n$LINE\"}")"
@@ -58,7 +58,7 @@ expect_in "$(page)" "\"paused\":{\"at\":" "the page doesn't say Finance is pause
 [[ "$(q "select count(*) from kin_agents where agent_id = '$FIN' and paused_at is not null")" == 1 ]] || fail "pause wasn't stored"
 kv as owner rpc kin.lead.resume "{\"agentId\":\"$FIN\"}" >/dev/null || fail "resume refused"
 expect_not_in "$(page)" "\"paused\":{\"at\":" "the page still says paused"
-kv tool finance money_summary '{}' --say "and now?" >/dev/null || fail "Finance took no turn after resuming"
+kv tool finance people_read '{}' --say "and now?" >/dev/null || fail "Finance took no turn after resuming"
 
 # Retired and brought back.
 kv as owner rpc kin.lead.retire "{\"agentId\":\"$FIN\"}" >/dev/null || fail "retire refused"

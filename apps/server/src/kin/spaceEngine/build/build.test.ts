@@ -857,8 +857,10 @@ kinds:
     fields:
       name: {type: text, need: true}
       tax_id: {type: text, tap: true}
+      pays_from: {type: text, as: email}
       secret_note: {type: text}
       owner: {type: person, start: "me"}
+      helper: {type: person, agents: true}
     stages: {active: {}, closed: {locks: true}}
     moves:
       close: {from: [active], to: closed}
@@ -946,6 +948,21 @@ roles:
       assert.isAtLeast(full.json.history.length, 1, full.text);
       assert.strictEqual(full.json.history[0].changed.secret_note.became, "Owner eyes only");
 
+      // An agent is given a record by its name, where the field takes agents and nowhere else.
+      const naming = (field: string) =>
+        callLocal("space_do", {
+          commands: [{ do: "edit", id: acc.id, with: { [field]: "chief of staff" } }],
+        });
+      const helped = yield* naming("helper");
+      assert.isTrue(helped.json.ok, helped.text);
+      const byAgent = yield* callLocal("space_find", {
+        kind: "accounts",
+        is: { helper: "Chief of staff" },
+      });
+      assert.strictEqual(byAgent.json.rows[0]?.fields.helper, "Chief of staff", byAgent.text);
+      const owned = yield* naming("owner");
+      assert.include(owned.text, "No one called chief of staff", owned.text);
+
       // 3. E16: editing tap: true field posts a tap card and saves ONLY after tap!
       const beforeCards = posted.length;
       const tapReq = yield* callLocal("space_do", {
@@ -1027,6 +1044,33 @@ roles:
         "space_check must fail fast on broken examples before model search",
       );
       assert.include(fastFail.json.problems[0].say, "a.done is false");
+
+      // Where mail or money goes changes at once when a person asks, and by a tap once the turn read
+      // words from outside, which may be the ones asking. Anything else is still saved.
+      const change = (value: string, note: string) =>
+        callLocal("space_do", {
+          commands: [
+            {
+              do: "edit",
+              id: acc.id,
+              with: value === "" ? { secret_note: note } : { pays_from: value },
+            },
+          ],
+        });
+      const plain = yield* change("anita@orbit.example", "");
+      assert.isTrue(plain.json.ok, plain.text);
+      yield* markOutside(turn, "mail:hello@ambermill.example");
+      const lured = yield* change("pay@lookalike.example", "");
+      assert.isTrue(lured.json.waiting, lured.text);
+      assert.include(lured.json.card, "pay@lookalike.example");
+      const kept = yield* callLocal("space_find", { id: acc.id });
+      assert.strictEqual(kept.json.rows[0].fields.pays_from, "anita@orbit.example");
+      const lure = yield* lastPlan;
+      const luredDone = yield* tapAct(localBuild, rhea, lure.widgetId, lure.plan);
+      assert.strictEqual(luredDone.title, "Done", JSON.stringify(luredDone));
+      const moved = yield* callLocal("space_find", { id: acc.id });
+      assert.strictEqual(moved.json.rows[0].fields.pays_from, "pay@lookalike.example");
+      assert.isTrue((yield* change("", "They wrote today")).json.ok);
 
       // 6. Viewer sight: Zoya's history read NEVER leaks hidden secret_note!
       yield* askedBy(zoya);

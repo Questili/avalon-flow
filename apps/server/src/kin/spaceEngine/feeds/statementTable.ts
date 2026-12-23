@@ -3,9 +3,11 @@ import * as Effect from "effect/Effect";
 import type * as Redacted from "effect/Redacted";
 
 import type { Statement } from "../../work/statements/statementTable.ts";
+import type { FileOutcome } from "../../work/statements/statementFiles.ts";
 import { readIsolated } from "../../work/statements/statementReader.ts";
 import { formatMinorExact } from "../transfer/csv.ts";
 
+type Tab = Extract<FileOutcome, { readonly _tag: "sheet" }>["tabs"][number];
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const HEADERS = [
   "Date",
@@ -50,13 +52,20 @@ export const statementCsv = (statement: Statement) => {
   return csvOf([HEADERS, ...lines]);
 };
 
-export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(function* (
+export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(function* <E, R>(
   bytes: Uint8Array,
   home: string,
   password: Redacted.Redacted<string> | undefined,
   sheet: string | undefined,
+  /** Says which sheet of several is wanted, by the top of each. */
+  pick: (tabs: ReadonlyArray<Tab>) => Effect.Effect<string | undefined, E, R>,
 ) {
-  const outcome = yield* readIsolated(bytes, home, password, undefined, sheet);
+  let outcome = yield* readIsolated(bytes, home, password, undefined, sheet);
+  if (outcome._tag === "sheet" && sheet === undefined && outcome.tabs.length > 1) {
+    const wanted = yield* pick(outcome.tabs);
+    if (wanted !== undefined && wanted !== outcome.sheet)
+      outcome = yield* readIsolated(bytes, home, password, undefined, wanted);
+  }
   switch (outcome._tag) {
     case "needs_password":
       return { _tag: "password", wrong: false } satisfies KinEngineStatementTable;

@@ -50,6 +50,7 @@ import { rightsOf } from "../service/rights.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
 import { transferFields } from "../transfer/columns.ts";
+import { bestTab } from "../transfer/fit.ts";
 import { planImport } from "../transfer/importPlan.ts";
 import type { Cmd, Company } from "../types.ts";
 import { type FeedMail, mailAsTable, readField } from "./readMail.ts";
@@ -985,12 +986,14 @@ const make = Effect.gen(function* () {
 
   const statementTable = Effect.fn("SpaceFeeds.statement")(
     function* (people: People, input: KinEngineStatementTableInput) {
-      yield* engine.asker(people, input.orgId);
+      const asker = yield* engine.asker(people, input.orgId);
+      const { into } = input;
       return yield* readStatementTable(
         Buffer.from(input.data, "base64"),
         yield* homeCurrency(input.orgId),
         input.password,
         input.sheet,
+        (tabs) => (into === undefined ? Effect.undefined : bestTab(asker, into, tabs)),
       );
     },
     settled,

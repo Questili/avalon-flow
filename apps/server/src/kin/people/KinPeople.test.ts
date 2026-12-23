@@ -4073,7 +4073,7 @@ it.effect(
         assert.deepInclude(yield* service.createInvite(ownerSession, again).pipe(Effect.flip), {
           reason: "conflict",
           message:
-            "Bring back Arjun Rao (removed 18 Nov)? They were on the team before: make a new link for them from their row in Team, and they get back what they had.",
+            "Bring back Arjun Rao (removed 18 Nov)? They were on the team before: make a new link for them from their row in Team, and they get back their chats and what they looked after. Then give them their Spaces again.",
         });
       // Only the owner level is told who was removed.
       const outsider = {
