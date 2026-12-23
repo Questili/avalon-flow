@@ -105,6 +105,11 @@ export const tryNextSteps = (input: {
   const { c, ownerId, state, old, back } = input;
   const wants = new Map(old.wants.map((want) => [back.idOf(want), want] as const));
   const nameOf = (rec: Rec) => wants.get(rec.id)?.name ?? rec.id;
+  /** A payment's own name is an amount and a day, so it is said with the invoice it is on. */
+  const nameIn = (rec: Rec) => {
+    const on = wants.get(rec.id)?.parent;
+    return on == null ? nameOf(rec) : `${nameOf(rec)}, on ${on.name}`;
+  };
   const told = new Set(input.leftOut.flatMap((one) => (KNOWN.has(one.topic) ? one.ids : [])));
   /** Whether the owner reads about this entry, or one it is paid or credited on, in the list. */
   const isTold = (rec: Rec): boolean => {
@@ -167,7 +172,7 @@ export const tryNextSteps = (input: {
     const closed = bad.filter((rec) => !open.includes(rec) && !lacking.has(rec.id));
     if (closed.length > 0)
       stuck.push(
-        `${closed.length} ${many(check.kind)} can't be changed after the move and would break a rule already ("${check.say}"): ${named(closed.map(nameOf))}. Put them right in the version you use today, then rehearse again.`,
+        `${closed.length} ${many(check.kind)} can't be changed after the move and would break a rule already ("${check.say}"): ${named(closed.map(nameIn))}. Put them right in the version you use today, then rehearse again.`,
       );
   }
 

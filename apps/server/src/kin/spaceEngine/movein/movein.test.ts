@@ -14,15 +14,18 @@ import {
   KinOrgId,
   KinPersonId,
   KinRecordId,
+  KinRecordKey,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { parse } from "yaml";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import { oldScopesNamed } from "./old/oldScopes.testkit.ts";
@@ -60,6 +63,7 @@ import { sweepOrg } from "../waits/sweep.ts";
 import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
 import type { OldHistory } from "./history.ts";
 import { movedRecord } from "./keep.ts";
+import { teamCan } from "./old/teamView.ts";
 import { LEDGER, oldTables, unnamed } from "./ledger.ts";
 import { describeTransfer } from "./report.ts";
 import {
@@ -1725,6 +1729,51 @@ describe("Space movein one-time transfer", () => {
       assert.deepStrictEqual(passed.verification.mismatches, []);
       const said = passed.leftOut.find((one) => one.topic === "paid_short");
       assert.match(said?.names.join() ?? "", /^Quiet retainer \(INV-\d+\)$/);
+      // A yes to that one is no yes to another: each adds to what clients owe.
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE kin_records SET state = 'done' WHERE title = 'Packaging design'`,
+      ).pipe(at_(dbPath));
+      const more = moved(yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(at_(dbPath)));
+      assert.deepStrictEqual(more.verification.mismatches, []);
+      assert.notStrictEqual(more.code, passed.code);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("moves a payment from abroad that reached the bank with paise in it", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* seeded(yield* folder);
+      yield* seedForMistakes.pipe(at_(dbPath));
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE kin_record_payments SET received_minor = 3350055, rate = '83.751375'
+          WHERE payment_id = 'pay_usd'`,
+      ).pipe(at_(dbPath));
+      const passed = moved(
+        yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(at_(dbPath)),
+      );
+      assert.deepStrictEqual(passed.verification.mismatches, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("says what to put right first when tax was held on an invoice that is void", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* seeded(yield* folder);
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_records SET state = 'dropped' WHERE title = 'Quiet retainer'`;
+        yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor,
+            currency, paid_on, note, origin_key, created_at, created_by_kind, created_by_id, withheld)
+          SELECT org_id, 'pay_held', record_id, 5000, 'INR', '2026-12-10', '', 'hand:held',
+            ${NOW - DAY}, 'person', 'dev', 1 FROM kin_records WHERE title = 'Quiet retainer'`;
+      }).pipe(at_(dbPath));
+      const stuck = moved(
+        yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(at_(dbPath)),
+      );
+      const said = describeTransfer(stuck, dbPath);
+      assert.match(said, /on 2026-12-10, on Quiet retainer \(INV-2\)\. Put them right/);
+      // The tax figure differs for the same reason, so the owner isn't told it is hopeless.
+      assert.include(said, "Tax withheld");
+      assert.include(said, "Do that, then rehearse again");
+      assert.notInclude(said, "Nothing you change in the app puts this right");
     }).pipe(Effect.scoped),
   );
 
@@ -1850,6 +1899,10 @@ describe("Space movein one-time transfer", () => {
     Effect.gen(function* () {
       const dir = yield* folder;
       const { dbPath, rows } = yield* seeded(dir);
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE kin_records SET source_chat_id = 'chat-task-1',
+          source_message_id = 'msg-1' WHERE key = 'W-1'`,
+      ).pipe(at_(dbPath));
       // As the version before this one leaves it: the move brings it up to date by itself.
       const latest = SqlClient.SqlClient.use(
         (sql) => sql<{ n: number }>`SELECT MAX(migration_id) AS n FROM kin_sql_migrations`,
@@ -1996,6 +2049,22 @@ describe("Space movein one-time transfer", () => {
         at_(dbPath),
       );
       assert.include(refused, "These lists are Spaces now");
+      // The chat an old record came from can still be cleared.
+      yield* KinChatRepository.KinChatRepository.use((chats) =>
+        chats.clearChat({
+          orgId,
+          chatId: KinChatId.make("chat-task-1"),
+          clearedAt: at,
+          clearedAtMs: NOW,
+        }),
+      ).pipe(
+        Effect.provide(
+          KinChatRepository.layer.pipe(
+            Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      );
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const closed = yield* sql<{ name: string }>`SELECT name FROM sqlite_schema
@@ -2006,6 +2075,51 @@ describe("Space movein one-time transfer", () => {
       }).pipe(at_(dbPath));
       const third = yield* applyTransfer(move).pipe(at_(dbPath));
       assert.include(describeTransfer(third, dbPath), "Something wrote to the old tables");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("copies the database whole while a busy server goes on writing to it", () =>
+    Effect.gen(function* () {
+      const dir = yield* folder;
+      const { dbPath } = yield* seeded(dir);
+      const server = new NodeSqlite.DatabaseSync(dbPath);
+      server.exec(`PRAGMA journal_mode = WAL; CREATE TABLE busy (words);
+        INSERT INTO busy SELECT randomblob(1000000) FROM json_each('[${Array(40).fill(1)}]')`);
+      let writes = 0;
+      const write = Effect.sync(() => {
+        server.exec("INSERT INTO busy VALUES ('one more')");
+        writes += 1;
+      });
+      // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- the copy runs outside Effect, on the real clock.
+      const pause = TestClock.withLive(Effect.sleep("1 millis"));
+      // Enough to say the copy never ends, without writing for ever.
+      const writing = yield* Effect.forkChild(
+        write.pipe(Effect.andThen(pause), Effect.repeat({ times: 1_999 })),
+      );
+      yield* copyDatabase(dbPath, NodePath.join(dir, "copy.sqlite"));
+      yield* Fiber.interrupt(writing);
+      server.close();
+      assert.isBelow(writes, 2_000);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads what a teammate may do on more records than one statement takes ids", () =>
+    Effect.gen(function* () {
+      const { dbPath, rows } = yield* seeded(yield* folder);
+      const one = (recordId: string) => ({
+        recordId: KinRecordId.make(recordId),
+        key: KinRecordKey.make("W-1"),
+        state: "open" as const,
+        states: ["done" as const],
+        owner: person("zoya"),
+      });
+      const many = [
+        ...Array.from({ length: 33_000 }, (_, n) => one(`rec_nobody_${n}`)),
+        one(rows.taskRow.recordId),
+      ];
+      const cans = yield* teamCan(orgId, KinPersonId.make("zoya"), many, true).pipe(at_(dbPath));
+      assert.deepStrictEqual(cans.get(KinRecordId.make(rows.taskRow.recordId))?.states, ["done"]);
+      assert.deepStrictEqual(cans.get(KinRecordId.make("rec_nobody_7"))?.states, []);
     }).pipe(Effect.scoped),
   );
 
