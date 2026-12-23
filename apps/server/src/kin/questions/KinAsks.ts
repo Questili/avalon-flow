@@ -36,9 +36,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Pure content fingerprint.
 import * as NodeCrypto from "node:crypto";
 
+import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
@@ -1361,8 +1363,20 @@ const make = Effect.gen(function* () {
     copied.push(...files.map((file) => file.id));
 
     // In the asking turn's own chat the card is that turn's, so it draws below the turn's words.
-    const turn =
-      input.source === "agent" && targetChatId === askerChatId ? { wakeupId: input.wakeupId } : {};
+    // So is one Kin writes in its tool call, such as words to pass on that wait for a tap.
+    const caller = Option.getOrUndefined(yield* Effect.serviceOption(McpInvocationContext))?.thread;
+    const raisedIn =
+      targetChatId !== askerChatId
+        ? undefined
+        : input.source === "agent"
+          ? input.wakeupId
+          : caller === undefined || caller.subagent === true
+            ? undefined
+            : (yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
+                FROM kin_wakeups WHERE org_id = ${orgId} AND agent_id = ${agentId}
+                  AND thread_id = ${caller.threadId} AND status = 'running'
+                ORDER BY started_at DESC, wakeup_id LIMIT 1`)[0]?.wakeupId;
+    const turn = raisedIn === undefined ? {} : { wakeupId: raisedIn };
     const widget = yield* chat.postAsk(
       {
         ...agent,

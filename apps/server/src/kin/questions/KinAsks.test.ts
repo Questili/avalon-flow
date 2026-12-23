@@ -398,13 +398,14 @@ it.effect(
       );
       assert.lengthOf(rules, 12);
       assert.deepStrictEqual(
-        yield* sql`SELECT a.ask_id AS "askId", m.posting_wakeup_id AS "postedBy"
+        yield* sql`SELECT a.ask_id AS "askId", m.posting_wakeup_id AS "postedBy",
+            m.source_wakeup_id AS "drawnBelow"
           FROM kin_asks a JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
           JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
           WHERE a.org_id = ${orgId} AND a.ask_id IN (${send.askId}, ${kin.askId}) ORDER BY a.serial`,
         [
-          { askId: send.askId, postedBy: lead.wakeupId },
-          { askId: kin.askId, postedBy: null },
+          { askId: send.askId, postedBy: lead.wakeupId, drawnBelow: lead.wakeupId },
+          { askId: kin.askId, postedBy: null, drawnBelow: null },
         ],
       );
       assert.deepStrictEqual(
