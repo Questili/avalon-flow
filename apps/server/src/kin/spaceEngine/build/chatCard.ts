@@ -287,8 +287,9 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
         card.asks === undefined
           ? "It is under Spaces."
           : "Only owners can open it until you share it.",
-      // While its agent carries on here, whoever tapped stays to see it finish.
-      ...(plan.more === true
+      // A new Space opens, or one that asks who gets it. After an update, or while its agent
+      // carries on here, whoever tapped stays in the chat.
+      ...(plan.more === true || (card.version > 1 && card.asks === undefined)
         ? {}
         : {
             space: card.space,

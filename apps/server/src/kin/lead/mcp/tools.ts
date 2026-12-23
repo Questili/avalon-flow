@@ -323,7 +323,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_defer", {
     ...shared,
     description:
-      "Set a reminder or one-time follow-up: what, due (a time with offset, from the Owner time line), onDue and chatId. A bare number with sleep, wait or pause is seconds (\"sleep for 60\" is due 60 s after the message). For a corrected time, pass the old one as replaces; repeats are kin_schedule. Use space_do for a client step or an owner's dated to-do with no time, not a teammate's explicit personal reminder. Teammates: onDue remind only in their own direct chat with you.",
+      "Set a reminder or one-time follow-up: what (people read it: no tool names), due (a time with offset, from the Owner time line), onDue and chatId. A bare number with sleep, wait or pause is seconds (\"sleep for 60\": 60 s after the message). A corrected time: the old one as replaces; repeats are kin_schedule. Use space_do for an owner's dated to-do with no time, not a teammate's personal reminder. Teammates: onDue remind only in their own direct chat with you.",
     parameters: Lead.DeferInput,
     success: Lead.DeferResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
