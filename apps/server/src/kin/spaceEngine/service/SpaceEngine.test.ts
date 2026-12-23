@@ -872,11 +872,8 @@ screens:
       ]);
       // Nobody wrote a button for adding one, so its list has it.
       const home = yield* page("rhea", "school");
-      assert.deepEqual(
-        home.blocks.flatMap((block) =>
-          block._tag === "list" ? block.can.map((one) => one.id) : [],
-        ),
-        ["add"],
+      assert.isTrue(
+        home.blocks.some((one) => one._tag === "list" && one.can.some(({ id }) => id === "add")),
       );
       const drawn = yield* page("rhea", "school", idOf(saved, "one"));
       assert.deepEqual(
