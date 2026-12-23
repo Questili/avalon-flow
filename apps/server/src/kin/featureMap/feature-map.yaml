@@ -48,6 +48,25 @@ features:
       - apps/desktop/src/kin/kinDesktopLink.test.ts
     shared: [web]
 
+  - id: bell
+    name: Notifications, a list of what the app told you, each opening what it is about
+    synonyms: [Reminders, Alerts, What is due or late]
+    tab: chats
+    web: [home, button:Notifications]
+    phone: [tab:chats, KinBell]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    rpcs: [kin.bell.list, kin.bell.read]
+    note: >-
+      The one place for what the app tells one person: given, due or late records, automations,
+      follow-ups, devices and access. Each line is worked out for its reader when read, and leaves
+      when its record is done or no longer theirs to see. Pushes about it come from here.
+    proof:
+      - apps/server/src/kin/bell/KinBell.test.ts
+      - apps/server/src/kin/chat/systemLines.inventory.test.ts
+      - .agents/skills/verify-kin/scripts/late-task-told.sh
+      - .agents/skills/verify-kin/scripts/assign-member-sees.sh
+    walk: [web, phone]
+
   - id: chat-agent
     name: Talk to an agent
     tab: chats
@@ -1508,7 +1527,7 @@ features:
     synonyms: [New Space, Ready-made Space, Start a Space]
     tab: spaces
     web: [home, "section:Spaces", "dialog:New Space"]
-    phone: [tab:chats, KinAllSpaces, KinEngineNew, KinEngineStarter]
+    phone: [tab:chats, KinWaiting, KinAllSpaces, KinEngineNew, KinEngineStarter]
     depth_reason: >-
       The list of every Space is a sheet on the phone; New Space closes it and opens as a page.
     roles: { owner: both, co_owner: both, lead: none, member: none }
@@ -1558,7 +1577,7 @@ features:
     synonyms: [All Spaces]
     tab: spaces
     web: [home, "section:Spaces"]
-    phone: [tab:chats, KinAllSpaces]
+    phone: [tab:chats, KinWaiting, KinAllSpaces]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       Everything the company tracks is a Space, made by asking an agent. The list has the ones the
