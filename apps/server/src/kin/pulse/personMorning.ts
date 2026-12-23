@@ -26,7 +26,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { asideRecords, type Hold } from "./holds.ts";
 import { noticeHolder } from "./holderNotice.ts";
 import type { SenseContext } from "./senses/shared.ts";
-import { HOUR_MS } from "./thresholds.ts";
+import { HOUR_MS } from "../durations.ts";
 import { markCounted, markTold, toldKeys, untold } from "./told.ts";
 
 /**

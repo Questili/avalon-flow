@@ -43,6 +43,7 @@ import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { managedRoots, runClearAllChats } from "../cli/chatsCommand.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as Bills from "../bills/bills.ts";
+import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { chatColumns, knownChatColumn, runClearInTransaction } from "./clearAllChats.ts";
@@ -579,9 +580,11 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
   yield* record("task-2", "work", "Paint the gate");
   yield* record("project-1", "work", "Gate project");
   // Tara's own task: she sees it, and its chat, while it is hers.
-  yield* record("task-3", "work", "Fix the gate");
-  yield* sql`UPDATE kin_records SET owner_id = 'tara' WHERE record_id = 'task-3'`;
-  yield* sql`UPDATE kin_chats SET task_record_id = 'task-3' WHERE chat_id = ${taskChat.chatId}`;
+  const gateTask = yield* addTask(orgId, owner.personId, {
+    title: "Fix the gate",
+    ownerId: "tara",
+  });
+  yield* sql`UPDATE kin_chats SET task_record_id = ${gateTask} WHERE chat_id = ${taskChat.chatId}`;
   yield* sql`UPDATE kin_chats SET task_record_id = 'task-2' WHERE chat_id = ${releaseChat.chatId}`;
   yield* record("bill-1", "test-bills", "Power bill", {
     amount: 12_000,
@@ -988,6 +991,7 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     tara,
     uma,
     identity,
+    gateTask,
     chats: {
       anaChat,
       benChat,
@@ -1117,7 +1121,7 @@ describe("clearing every chat in a company", () => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const config = yield* ServerConfig.ServerConfig;
         const company = yield* seedCompany();
-        const { orgId, owner, tara, uma, chats, files } = company;
+        const { orgId, owner, tara, uma, chats, files, gateTask } = company;
         const people = [owner, tara, uma];
         const opens = Effect.fn("test.opens")(function* () {
           const all: Record<string, ReadonlyArray<boolean>> = {};
@@ -1410,17 +1414,21 @@ describe("clearing every chat in a company", () => {
         assert.deepStrictEqual(opensAfter[files.chatOnly], [false, false, false]);
         assert.deepStrictEqual(opensBefore[files.talkedOnly], [true, false, false]);
         assert.deepStrictEqual(opensAfter[files.talkedOnly], [false, false, false]);
+        // Tara opened the task chat's file through the task; once the task is out of her
+        // sight she can't, though its chat is gone. Owner level still sees every task.
+        assert.isTrue(yield* service.attachmentReadable(tara, files.taskFile));
+        yield* writeAs(orgId, owner.personId, [
+          { do: "edit", id: gateTask, with: { owner: owner.personId, private: "yes" } },
+        ]);
+        assert.isFalse(yield* service.attachmentReadable(tara, files.taskFile));
+        assert.isTrue(yield* service.attachmentReadable(owner, files.taskFile));
+        yield* writeAs(orgId, owner.personId, [
+          { do: "edit", id: gateTask, with: { owner: "tara", private: "no" } },
+        ]);
         // Removed from the team, Tara opens none of it, as she couldn't open the group then.
         yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = ${tara.personId}`;
         assert.isFalse(yield* service.attachmentReadable(tara, files.groupPhoto));
         yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${tara.personId}`;
-        // Tara opened the task chat's file through the task; once the task is out of her
-        // sight she can't, though its chat is gone. Owner level still sees every task.
-        assert.isTrue(yield* service.attachmentReadable(tara, files.taskFile));
-        yield* sql`UPDATE kin_records SET owner_id = ${owner.personId} WHERE record_id = 'task-3'`;
-        assert.isFalse(yield* service.attachmentReadable(tara, files.taskFile));
-        assert.isTrue(yield* service.attachmentReadable(owner, files.taskFile));
-        yield* sql`UPDATE kin_records SET owner_id = 'tara' WHERE record_id = 'task-3'`;
         // Leaving her chat and joining again, she reads from the new join on (`recordJoin`).
         assert.isTrue(yield* service.attachmentReadable(tara, files.taraKept));
         const [rejoined] = yield* sql<{ joinedSeq: number | null }>`SELECT joined_seq AS "joinedSeq"
@@ -1471,9 +1479,10 @@ describe("clearing every chat in a company", () => {
           assert.include(pointers.walked, `${one.table}.${one.column}`);
 
         // A second run finds nothing and changes nothing.
+        const settled = yield* everything();
         const again = yield* runClearInTransaction(orgId, () => Effect.void);
         assert.isTrue(again.empty);
-        assert.deepStrictEqual(yield* everything(), after);
+        assert.deepStrictEqual(yield* everything(), settled);
         assert.deepStrictEqual((yield* planSweep(config.attachmentsDir)).remove, []);
 
         // A deleted group's id left in a NOT NULL history column opens nothing: not its words,
@@ -1518,7 +1527,7 @@ describe("clearing every chat in a company", () => {
         yield* sql`UPDATE kin_bill_reads SET chat_id = ${chats.anaChat.chatId},
             card_chat_id = ${chats.anaChat.chatId}
           WHERE sha256 = 'sha-bill'`;
-        assert.deepStrictEqual(yield* everything(), after);
+        assert.deepStrictEqual(yield* everything(), settled);
 
         // Ana wakes in her owner chat on a new conversation, and the chat reads normally.
         const freshThread = ThreadId.make("kin:owner-chat:ana-2");
@@ -1561,7 +1570,7 @@ describe("clearing every chat in a company", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const service = yield* Service.KinChatService;
-        const { orgId, owner, tara, uma, chats } = yield* seedCompany();
+        const { orgId, owner, tara, uma, chats, gateTask } = yield* seedCompany();
         // A picture made in Tara's task chat, never shared with the team: its image is on the
         // reply there, its version's file stands apart from any message.
         const sketch = yield* service.send(owner, {
@@ -1625,9 +1634,13 @@ describe("clearing every chat in a company", () => {
         assert.deepStrictEqual(yield* opens(uma), [false, false]);
         assert.deepStrictEqual(yield* opens(owner), [true, true]);
         // The task out of her sight: its chat is out of her sight, and so is the picture.
-        yield* sql`UPDATE kin_records SET owner_id = ${owner.personId} WHERE record_id = 'task-3'`;
+        yield* writeAs(orgId, owner.personId, [
+          { do: "edit", id: gateTask, with: { owner: owner.personId, private: "yes" } },
+        ]);
         assert.deepStrictEqual(yield* opens(tara), [false, false]);
-        yield* sql`UPDATE kin_records SET owner_id = 'tara' WHERE record_id = 'task-3'`;
+        yield* writeAs(orgId, owner.personId, [
+          { do: "edit", id: gateTask, with: { owner: "tara", private: "no" } },
+        ]);
         assert.deepStrictEqual(yield* opens(tara), [true, true]);
         // Off the team: nothing.
         yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = ${tara.personId}`;

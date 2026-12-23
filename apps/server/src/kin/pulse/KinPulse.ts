@@ -66,7 +66,7 @@ import { fromConnections, noOutside, poll } from "./outside.ts";
 import { morningPages, pageMinuteSince } from "./personMorning.ts";
 import { iso, type SenseContext, type SensedFact } from "./senses/shared.ts";
 import { systemSenses } from "./senses/system.ts";
-import { DAY_MS } from "./thresholds.ts";
+import { DAY_MS } from "../durations.ts";
 import { agentParty, checkInHandling, markTold, untold } from "./told.ts";
 
 /** How long "I've got it" with no date holds a fact. */

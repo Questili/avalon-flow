@@ -40,6 +40,7 @@ import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { recordAudience, turnAudience } from "../../lead/Audience.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import { markOutside, outsideStamp, stampKey } from "../../lead/OutsideContent.ts";
+import { turnSensitive } from "../../work/sensitiveReads.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
 import * as KinToolGate from "../../mcp/KinToolGate.ts";
 import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
@@ -1673,6 +1674,36 @@ const nextTurn = Effect.fnUntraced(function* (wakeupId: string) {
   yield* sql`UPDATE kin_events SET wakeup_id = ${wakeupId} WHERE event_id = 'ask-event'`;
   return { ...turn, wakeupId };
 });
+
+it.effect("a turn that reads what only owners may open keeps what it writes from the team", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const kept = yield* spaceStore();
+    const body = `${JOBS}  keeper:\n    clients: {see: all, show: [name]}\n`;
+    yield* kept.publish(orgId, {
+      sources: [{ ...jobsSource, body }],
+      over: 0,
+      checkId: "check",
+      by: rhea,
+    });
+    const { on, client, job } = yield* jobsOn(kept);
+    const reads = Effect.fnUntraced(function* (wakeupId: string, args: Record<string, unknown>) {
+      yield* nextTurn(wakeupId);
+      const answer = yield* callOn(on, "space_find", args);
+      assert.isFalse(answer.failed, answer.text);
+      return yield* turnSensitive(orgId, wakeupId);
+    });
+    const zoyaGets = (roles: ReadonlyArray<string>) =>
+      kept.setRoles(orgId, { space: "jobs", person: zoya, roles, by: rhea });
+    assert.isTrue(yield* reads("p1", { id: client }));
+    yield* zoyaGets(["crew", "keeper"]);
+    assert.isFalse(yield* reads("p2", { id: client }));
+    assert.isFalse(yield* reads("p3", { id: job }));
+    // The job is hers to open, the client it names is not.
+    yield* zoyaGets(["crew"]);
+    assert.isTrue(yield* reads("p4", { id: job }));
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("words from outside keep their mark in a Space until someone writes over them", () =>
   Effect.gen(function* () {

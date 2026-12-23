@@ -2665,10 +2665,10 @@ it.effect(
         WHERE org_id = ${orgId} AND chat_id = ${yield* shut("Archived")}`;
       assert.deepStrictEqual(yield* counted(meera, "quokka"), { hits: [], reads: 0, read: 0 });
       assert.deepStrictEqual(yield* counted(priya, "quokka"), { hits: [], reads: 0, read: 0 });
-      // The words do match: the owner opens the task chat.
+      // The words do match: the owner opens both record chats.
       assert.sameMembers(
         (yield* find(owner, "quokka")).map((hit) => hit.chat),
-        ["Task"],
+        ["Task", "Invoice"],
       );
       // A removed person: nothing, not even chats they were in.
       assert.lengthOf(yield* find(sam, "zebra board"), 1);

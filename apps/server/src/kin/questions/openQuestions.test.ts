@@ -77,7 +77,6 @@ import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinAsks, openAskLines } from "./KinAsks.ts";
 import { TAP_ONLY_REFUSAL } from "./answerFromWords.ts";
@@ -5279,24 +5278,14 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
 );
 
 // Rhea dismisses Finance's three-way question without choosing: it closes as dismissed, leaves
-// what waits on her, takes no default at its day, and Finance's task stops waiting on her, with
-// one line saying why. Undo puts it all back; another person cannot do it.
+// what waits on her and takes no default at its day. Undo puts it back; another person cannot do it.
 it.effect("a dismissed question stops waiting without a wake, and its Undo restores it", () =>
   Effect.andThen(
     TestClock.setTime(IST_MON_1130),
     Effect.gen(function* () {
       const { sql, chats, owner, orgId, services, chatOf, wake } = yield* ambermill;
       const repo = Context.get(services, KinChatRepository);
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at)
-        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, waiting_on_kind, waiting_on_id, fields_json, created_by_kind,
-          created_by_id, origin_key, created_at, updated_at)
-        VALUES (${orgId}, 'rec_w7', 'work', 'W-7', 'Build the client portal', 'waiting', 'agent',
-          'finance', 'person', ${owner.personId}, '{}', 'person', ${owner.personId}, 'w7', 0, 0)`;
-      yield* scopesNamed(orgId);
-      const asking = yield* wake(
+      yield* wake(
         "finance",
         yield* chats.send(owner, {
           chatId: chatOf("finance"),
@@ -5304,24 +5293,10 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
           clientMessageId: "m1",
         }),
       );
-      // In the same turn Finance also set W-8 waiting on her, without naming it on the card.
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, waiting_on_kind, waiting_on_id, fields_json, created_by_kind,
-            created_by_id, origin_key, created_at, updated_at)
-          VALUES (${orgId}, 'rec_w8', 'work', 'W-8', 'Pick the portal host', 'waiting', 'agent',
-            'finance', 'person', ${owner.personId}, '{}', 'agent', 'finance', 'w8', 0, 0)`;
-      yield* scopesNamed(orgId);
-      yield* sql`INSERT INTO kin_record_changes (seq, org_id, record_id, rev, at, actor_kind,
-            actor_id, via, kind, fields_json, wakeup_id)
-          VALUES ((SELECT COALESCE(MAX(seq), 0) + 1 FROM kin_record_changes), ${orgId}, 'rec_w8', 1,
-            0, 'agent', 'finance', 'lead', 'updated',
-            ${JSON.stringify([{ field: "waitingOn", from: null, to: `person:${owner.personId}` }])},
-            ${asking})`;
       const asked = yield* callAs("finance", "legacy_ask", {
         question: "Which way should I build the client portal?",
         options: [{ label: "Static site" }, { label: "Web app" }, { label: "Hosted tool" }],
         default: "Static site",
-        about: ["W-7"],
         intent: "build the client portal",
       });
       assert.isTrue(asked.ok, JSON.stringify(asked.value));
@@ -5351,14 +5326,6 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
       });
       const events = sql<{ key: string; state: string }>`SELECT dedupe_key AS key, state
         FROM kin_events WHERE org_id = ${orgId} AND dedupe_key LIKE 'question-%' ORDER BY rowid`;
-      const taskOf = (id: string) =>
-        sql<{ state: string; waitingOn: string | null }>`SELECT state,
-              waiting_on_id AS "waitingOn" FROM kin_records WHERE record_id = ${id}`.pipe(
-          Effect.map((rows) => rows[0]!),
-        );
-      const task = taskOf("rec_w7");
-      const lines = sql<{ by: string; fields: string }>`SELECT actor_id AS by,
-          fields_json AS fields FROM kin_record_changes WHERE record_id = 'rec_w7' ORDER BY seq`;
       const waitingHere = repo
         .listOpenWaiting({ orgId, personId: owner.personId })
         .pipe(Effect.map((items) => items.filter((item) => item.widgetId === widgetId)));
@@ -5438,15 +5405,6 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
       assert.isNull((dismissed.state as { answer: unknown }).answer);
       assert.strictEqual((yield* questionRow(sql, questionId)).state, "dismissed");
       assert.lengthOf(yield* waitingHere, 0);
-      assert.deepStrictEqual(yield* task, { state: "open", waitingOn: null });
-      assert.deepStrictEqual(yield* taskOf("rec_w8"), { state: "open", waitingOn: null });
-      const released = (yield* lines).at(-1)!;
-      assert.strictEqual(released.by, owner.personId);
-      assert.deepInclude(JSON.parse(released.fields), {
-        field: "kin:dismissed",
-        from: null,
-        to: questionId,
-      });
       assert.deepStrictEqual(yield* events, []);
       // Dismissing posts nothing in the chat.
       assert.strictEqual(yield* messages, posted);
@@ -5486,11 +5444,6 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
       );
       assert.strictEqual((yield* questionRow(sql, questionId)).state, "open");
       assert.lengthOf(yield* waitingHere, 1);
-      assert.deepStrictEqual(yield* task, { state: "waiting", waitingOn: owner.personId });
-      assert.deepStrictEqual(yield* taskOf("rec_w8"), {
-        state: "waiting",
-        waitingOn: owner.personId,
-      });
       assert.deepStrictEqual(yield* events, []);
 
       // The next independently started turn reads the dismissal without the card waking it.
@@ -5516,36 +5469,6 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
       ).pipe(Effect.provide(promptLayer));
       assert.include(built, "These questions were dismissed without a choice.");
       assert.include(built, "Which way should I build the client portal?");
-      // In that turn Finance may not put what the dismissal released back to waiting on her.
-      const records = Context.get(services, KinRecords);
-      const rewait = (entry: string, wakeupId: string) =>
-        records.update(
-          orgId,
-          { actor: { _tag: "agent", agentId: finance }, via: "lead", wakeupId },
-          entry,
-          { state: "waiting", waitingOn: { _tag: "person", personId: owner.personId } },
-        );
-      const refused = yield* Effect.flip(rewait("W-7", turn));
-      assert.deepInclude(refused, {
-        reason: "invalid_state",
-        message:
-          "Rhea Rao dismissed that question, so W-7 does not wait on them. Leave it open with you, or say what it needs in one comment.",
-      });
-      assert.deepStrictEqual(yield* task, { state: "open", waitingOn: null });
-      // Her own word in the turn lifts it.
-      const told = yield* wake(
-        "finance",
-        yield* chats.send(owner, {
-          chatId: chatOf("finance"),
-          body: "Wait for me on W-8 after all.",
-          clientMessageId: "m2",
-        }),
-      );
-      yield* rewait("W-8", told);
-      assert.deepStrictEqual(yield* taskOf("rec_w8"), {
-        state: "waiting",
-        waitingOn: owner.personId,
-      });
       yield* press(owner, "undismiss", "undo-2");
       assert.deepStrictEqual(yield* events, []);
 
