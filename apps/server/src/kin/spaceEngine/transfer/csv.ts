@@ -91,6 +91,9 @@ const groupedOk = (whole: string, separator: "." | ","): boolean => {
   );
 };
 
+/** No amount, number or day is written this long, and the patterns below slow down with the square of it. */
+export const isTooLong = (raw: string): boolean => raw.length > 200;
+
 export const parseNumberCell = (
   raw: string,
   options: {
@@ -99,6 +102,7 @@ export const parseNumberCell = (
     readonly signed?: boolean | undefined;
   } = {},
 ): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly say: string } => {
+  if (isTooLong(raw)) return { ok: false, say: "This needs a number." };
   const { negative, size } = signOf(raw);
   const body = size.replace(/[\s']/g, "").replace(/^\+/, "");
   if (body === "") return { ok: false, say: "Fill this in." };
@@ -156,6 +160,7 @@ const IN_WORDS = new RegExp(`\\d\\s*${SIZES}(?:\\s*(?:[a-z]{3}|rupees|/-))?$`, "
 const SHARED_MARK = /(?<!\p{L})[$¥]/gu;
 /** Whether an amount leaves its currency to be taken from elsewhere: "500", "$ 40", "1.5L". */
 export const namesNoCurrency = (raw: string) =>
+  !isTooLong(raw) &&
   /^[\d\s.,'+()/\u2212-]*$/.test(
     raw.replace(SHARED_MARK, "").replace(new RegExp(`(?<=\\d\\s*)${SIZES}\\s*$`, "i"), ""),
   );
@@ -172,6 +177,7 @@ export const parseMoneyValue = (
 ):
   | { readonly ok: true; readonly minor: number; readonly currency: string }
   | { readonly ok: false; readonly say: string; readonly needsCurrency?: true } => {
+  if (isTooLong(raw)) return { ok: false, say: "This doesn't read as an amount." };
   const { negative, size } = signOf(raw);
   if (size === "") return { ok: false, say: "Fill this in." };
   if (negative && /\d/.test(size) && !options.signed)
@@ -227,6 +233,7 @@ const MONTH_FIRST = new RegExp(
  * "Dec-26" is how a sheet shows a month and its year, so it is no day.
  */
 const namedDay = (raw: string) => {
+  if (isTooLong(raw)) return undefined;
   const text = raw.trim().replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s,.]+/i, "");
   const [, day, month, year] = DAY_FIRST.exec(text) ?? [];
   const [, otherMonth, otherDay, otherYear] = MONTH_FIRST.exec(text) ?? [];
@@ -254,6 +261,7 @@ export const parseDateTimeCell = (
   /** `year` is the one meant when none is written; `serial` takes a spreadsheet's bare day count. */
   how: { readonly year?: string | undefined; readonly serial?: boolean } = {},
 ): string | undefined => {
+  if (isTooLong(raw)) return undefined;
   const trimmed = raw.trim();
   if (how.serial === true && SERIAL.test(trimmed)) {
     const at = shownNumber(Number(trimmed), "d/m/y h:mm", false).replace(" ", "T");

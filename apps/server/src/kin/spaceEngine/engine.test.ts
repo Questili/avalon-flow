@@ -1247,6 +1247,43 @@ roles:
       field: "client",
     });
   });
+  it("lets nobody edit a record to where the role that lets them doesn't reach", () => {
+    const c = company(`space: jobs
+name: Jobs
+kinds:
+  places:
+    title: name
+    fields: { name: { type: text, need: true }, lead: { type: person } }
+  jobs:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      who: { type: person }
+      place: { type: link, to: places }
+roles:
+  team:
+    places: { see: all, show: all }
+    jobs: { see: "who = me or place.lead = me", show: [what, who, place], fixed: [who, place], do: [edit] }
+  mover:
+    jobs: { see: "place.lead = me", show: [place], do: [edit] }
+`);
+    const ana = person("team", "mover");
+    const made = world(c, [
+      add("places", { name: "Hers", lead: "zoya" }),
+      add("places", { name: "Hers too", lead: "zoya" }),
+      add("places", { name: "Dev's", lead: "dev" }),
+      add("jobs", { what: "Paint", who: "zoya", place: "places:1" }),
+    ]);
+    const edit = (given: Record<string, unknown>) =>
+      decide(c, made, ana, [{ do: "edit", id: "jobs:1", with: given }]);
+    expect(edit({ place: "places:2", what: "Paint it" })).toMatchObject({ ok: true });
+    // She still opens the job as its holder, but not as someone who moves jobs.
+    expect(edit({ place: null })).toMatchObject({ no: "You can't empty place here." });
+    expect(edit({ place: "places:3" })).toMatchObject({
+      no: "You can't change place to that.",
+      field: "place",
+    });
+  });
   it("takes no currency there isn't", () => {
     for (const currency of ["constructor", "__proto__", "toString", "XXX"])
       expect(addOne({ currency })).toContain("three letters");
