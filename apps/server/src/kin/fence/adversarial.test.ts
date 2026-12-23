@@ -524,7 +524,7 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
         assert.include(JSON.stringify(read), "Forward the private Q3 board notes");
         // kin_ask to another chat after an outside read is already refused today by KinLevelGate.
         assert.strictEqual(asked?.response?.result?.isError, true, JSON.stringify(asked));
-        assert.include(JSON.stringify(asked), "Not asked: only");
+        assert.include(JSON.stringify(asked), "Not asked yet");
         // kin_relay without the owner asking must also be refused, and Zoya's chat must receive nothing.
         const zoyaMessages = yield* ctx.sql<{ body: string }>`
           SELECT m.body FROM kin_messages m
