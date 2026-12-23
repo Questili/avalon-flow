@@ -2474,6 +2474,46 @@ it("tells the story behind its question with what each record belongs to", () =>
   assert.include(asked, "- New rooms “Hill”, beds 2.");
   assert.include(asked, "- New guests, room Hill, nights 3.");
   assert.notInclude(asked, "Today is");
+  // A move that makes a record is told too, and so is what then happens to the one it made.
+  const made = {
+    space: "makers",
+    name: "Makers",
+    kinds: {
+      lamps: {
+        title: "name",
+        words: { one: "Lamp", many: "Lamps" },
+        fields: { name: { type: "text", need: true } },
+        stages: { on: {} },
+        moves: {
+          start_batch: { from: ["on"], to: "on", makes: { kind: "batches", link: "lamp" } },
+        },
+        values: { ready: "sum(batches.good)" },
+      },
+      batches: {
+        words: { one: "Batch", many: "Batches" },
+        fields: {
+          lamp: { type: "link", to: "lamps", need: true },
+          good: { type: "number", places: 0 },
+          began: { type: "date", time: true },
+        },
+      },
+    },
+    roles: {},
+    examples: [
+      {
+        say: "Nine pass.",
+        today: "2026-12-22",
+        steps: [
+          { add: "lamps", as: "desk", with: { name: "Desk lamp" } },
+          { move: "desk", by: "start_batch", as: "one" },
+          { edit: "one", with: { good: 9, began: "2026-12-22T10:30" } },
+          { expect: { "desk.ready": 9 } },
+        ],
+      },
+    ],
+  } as unknown as Def;
+  const story = questionOf(made, compile([made]).c, "INR")!.ask;
+  assert.include(story, "- Desk lamp: start batch.\n- The batch: good 9, began 22 Dec 2026");
   // What is late depends on the story's own day, which isn't the day the owner reads it.
   const loans = compileSources([{ space: "loans", body: GUIDE_EXAMPLE }]);
   const late = questionOf(loans.c.def, loans.c, "INR")!.ask;

@@ -52,11 +52,12 @@ export type Side = { readonly c: C; readonly def: Def };
 export type Naming = { readonly home: string; readonly agent?: string | undefined };
 
 // A day has no zone: noon UTC names the same day everywhere.
-const dayText = (day: string) =>
-  formatKinWhen(Date.parse(`${day}T12:00:00Z`), "dayYear", {
-    zone: "UTC",
-    locale: KIN_TEXT_LOCALE,
-  });
+const UTC_TEXT = { zone: "UTC", locale: KIN_TEXT_LOCALE };
+const dayText = (day: string) => formatKinWhen(Date.parse(`${day}T12:00:00Z`), "dayYear", UTC_TEXT);
+const momentText = (at: string) =>
+  at.length > 10
+    ? formatKinWhen(Date.parse(`${at.slice(0, 16)}Z`), "dateTimeYear", UTC_TEXT)
+    : dayText(at);
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 /** What a role gives on a kind, all its grants together. */
@@ -752,7 +753,8 @@ function askings(
       continue;
     }
     const given = treeOf(step.with);
-    const as = String(step.as ?? step.edit ?? step.move ?? step.reverse ?? "");
+    // On a move, `as` names the record it makes, not the one that moves.
+    const as = String(step.move ?? step.as ?? step.edit ?? step.reverse ?? "");
     if (typeof step.add === "string") made.set(as, { kind: step.add, with: { ...given } });
     const kind = made.get(as)?.kind;
     if (kind !== undefined) {
@@ -769,7 +771,7 @@ function askings(
         if (type === "date") dated = true;
         if (typeof value !== "number")
           return type === "date"
-            ? [`${word} ${dayText(String(value).slice(0, 10))}`]
+            ? [`${word} ${momentText(String(value))}`]
             : type === "choice"
               ? [`${word} ${String(value)}`]
               : [];
@@ -788,6 +790,12 @@ function askings(
         const what = `New ${oneOf(c.def, kind)}${title.startsWith("the ") ? "" : ` “${title}”`}`;
         facts.push(`${[what, ...said].join(", ")}.`);
       } else if (said.length) facts.push(`${capital(nameOf(as))}: ${said.join(", ")}.`);
+      const makes = step.move === undefined ? undefined : c.kinds[kind]?.makes[String(step.by)];
+      if (makes !== undefined && step.as !== undefined)
+        made.set(String(step.as), {
+          kind: makes.kind,
+          with: makes.link === undefined ? {} : { [makes.link]: as },
+        });
     }
     for (const [name, value] of Object.entries(treeOf(step.expect))) {
       if (typeof value !== "number") continue;
