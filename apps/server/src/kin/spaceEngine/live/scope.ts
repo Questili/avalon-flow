@@ -25,6 +25,8 @@ export interface PageScope {
     readonly id: string;
     readonly kind: string;
     readonly linkedFields: ReadonlyMap<string, ReadonlyArray<string>>;
+    /** Kinds that also matter through a part of theirs that links here: the page names what it is part of. */
+    readonly linkedParts: ReadonlyMap<string, ReadonlyArray<string>>;
   };
 }
 
@@ -185,14 +187,18 @@ export function pageScopeFor(
       );
     }
     const linkedFields = new Map<string, ReadonlyArray<string>>();
+    const linkedParts = new Map<string, ReadonlyArray<string>>();
+    const isLinkingPart = (part: string, of: string) =>
+      c.kinds[part]!.part?.to === of && candidateLinked.has(part);
     for (const [otherKind, fields] of candidateLinked) {
       if (
         otherKind !== aboutKind &&
         !aboutUpKinds.has(otherKind) &&
         !figureKinds.has(otherKind) &&
-        !sightParents.has(otherKind)
+        [...(sightParents.get(otherKind) ?? [])].every((child) => isLinkingPart(child, otherKind))
       ) {
         linkedFields.set(otherKind, fields);
+        linkedParts.set(otherKind, [...(sightParents.get(otherKind) ?? [])]);
       }
     }
     return {
@@ -200,7 +206,7 @@ export function pageScopeFor(
       kinds,
       fullKinds,
       sightParentKinds: sightParents,
-      record: { id: target.record, kind: aboutKind, linkedFields },
+      record: { id: target.record, kind: aboutKind, linkedFields, linkedParts },
     };
   }
   const screenName = pickScreen(askedOutline, target.screen, undefined);
