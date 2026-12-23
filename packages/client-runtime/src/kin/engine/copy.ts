@@ -27,6 +27,21 @@ export const KIN_ENGINE_COPY = {
       { one: part`${{ count }} minute`, other: part`${{ count }} minutes` },
     )}`,
   required: msg("Fill this in."),
+  cantOpen: (name: string) => msg`${{ name }} can't open this, so they won't see it.`,
+  cantOpenLinked: (name: string, link: string) =>
+    msg`${{ name }} can't open its ${{ link }}, so they won't see this.`,
+  needsNone: (name: string, follow: string, none: string) =>
+    msg`${{ name }} can't open ${{ follow }} yet, so they see no ${{ none }}.`,
+  needsSome: (name: string, follow: string, some: string) =>
+    msg`${{ name }} can't open ${{ follow }} yet, so they see only the ${{ some }} that aren't linked to one.`,
+  needsBoth: (name: string, follow: string, none: string, some: string) =>
+    msg`${{ name }} can't open ${{ follow }} yet, so they see no ${{ none }}, and only the ${{ some }} that aren't linked to one.`,
+  needsNoneAll: (follow: string, none: string) =>
+    msg`Not everyone can open ${{ follow }} yet, and whoever can't sees no ${{ none }}.`,
+  needsSomeAll: (follow: string, some: string) =>
+    msg`Not everyone can open ${{ follow }} yet, and whoever can't sees only the ${{ some }} that aren't linked to one.`,
+  needsBothAll: (follow: string, none: string, some: string) =>
+    msg`Not everyone can open ${{ follow }} yet, and whoever can't sees no ${{ none }}, and only the ${{ some }} that aren't linked to one.`,
   badNumber: msg("Enter a number."),
   badAmount: msg("Enter an amount."),
   badDate: msg("Pick a day."),

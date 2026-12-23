@@ -131,15 +131,25 @@ settings, what it does by itself, records from mail, versions, and pause or arch
 ## Who sees what
 
 - **Owners** see and do everything in every Space.
-- **Teammates** see nothing until an owner gives them a role (new Spaces start owners-only; someone
-  can hold more than one role).
+- **Teammates** see nothing until an owner gives them a role, or gives one to everyone. Someone can
+  hold more than one role.
 - **Links never grant access**, and counts and totals cover only what you can open unless an owner
   approved a specific value in full on the publish card.
 
-To give or take a role, open **⋯ → Who can open it**, read what Avalon Flow says the role allows,
-and choose **Give to someone** or **×** beside a name. Or ask your Chief of staff in your own chat
-("give Zoya the team role in Equipment loans") and tap the confirmation card. Taking a role away is immediate (existing records
-stay); removing someone under **Settings → Team** removes their Space roles too.
+When a new Space goes live, you are asked once who should have it: tap **Everyone** or some names
+under a role, or **Only owners for now**.
+
+To change it later, open **⋯ → Who can open it**, read what the role lets people see and do, and
+choose **Give to everyone**, **Give to someone** or **×** beside a name. **Everyone** is the whole
+team, and whoever joins later. Agents and guests are never part of it. In a Space that holds others,
+a role given there is given in each of them that has it.
+
+To see it person by person, open someone under **Settings → Team** and look at **Spaces**. Or ask
+your Chief of staff in your own chat ("give Zoya the team role in Equipment loans", "give everyone
+Tasks") and tap the confirmation card.
+
+Taking a role away works at once, and the records they added stay. Removing someone from the team
+takes their Space roles too.
 
 ## Change a Space or go back
 

@@ -360,13 +360,13 @@ const seedOrg = Effect.fn("test.seedOrg")(function* (extraYaml?: string, include
     yield* store.setRoles(orgId, {
       space: "tasks",
       person: dev,
-      roles: ["team", "task_worker"],
+      roles: ["team"],
       by: rhea,
     });
     yield* store.setRoles(orgId, {
       space: "tasks",
       person: zoya,
-      roles: ["team", "task_worker"],
+      roles: ["team"],
       by: rhea,
     });
   }
@@ -728,7 +728,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         yield* store.setRoles(orgId, {
           space: "invoices",
           person: dev,
-          roles: ["books"],
+          roles: ["bookkeeper"],
           by: rhea,
         });
         const invMade = yield* actAs(rhea, [
@@ -858,7 +858,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
           space: "invoices",
           person: dev,
-          roles: ["books"],
+          roles: ["bookkeeper"],
           by: rhea,
         });
         const made = yield* actAs(rhea, [
@@ -1204,6 +1204,29 @@ describe("SpaceWaits: a wait on a role", () => {
         WHERE org_id = ${orgId} AND key = ${`engine-wait:${goa}:starts`}`;
         assert.strictEqual(about!.n, 2);
       }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("asks whoever holds it through another role, and everyone when everyone has it", () =>
+    Effect.gen(function* () {
+      yield* seedLeave([]);
+      const store = yield* SpaceRecords.SpaceRecords;
+      const body = LEAVE.replace("automations:", "  manager: { also: [approver] }\nautomations:");
+      const published = yield* store.publish(orgId, {
+        sources: [{ space: "leave", version: 2, body }],
+        over: (yield* store.company(orgId)).definition,
+        checkId: "check-3",
+        by: rhea,
+      });
+      assert.isTrue(published.ok, JSON.stringify(published));
+      yield* ask(zoya, "Goa");
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, rhea: ["Goa"] });
+      yield* holds(dev, ["manager"]);
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, dev: ["Goa"] });
+      const all = { space: "leave", person: null, roles: ["approver"], by: rhea };
+      assert.isTrue(yield* store.setRoles(orgId, all));
+      // Zoya has it too now, and is still not asked about her own.
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, dev: ["Goa"], nita: ["Goa"] });
+    }).pipe(Effect.provide(makeLayer())),
   );
 
   it.effect(

@@ -26,6 +26,7 @@ import type {
   Cmd,
   Company,
   HeldRole,
+  RolesGiven,
   KeptSpace,
   ListAnswer,
   ListAsk,
@@ -53,7 +54,7 @@ import {
   type Catalog,
 } from "./catalog.ts";
 import { brokenRules, lostPlaces, outgrown, strayPlaces, strayValues } from "./fits.ts";
-import { filesNamed, rolesOf } from "./held.ts";
+import { EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
@@ -75,6 +76,7 @@ type Moved = {
 };
 
 /** Undoes a publish that some records don't fit. */
+class Stale extends Schema.TaggedError<Stale>()("SpaceStore.Stale", {}) {}
 class Undone extends Schema.TaggedError<Undone>()("SpaceStore.Undone", {
   misfits: Schema.Array(Schema.Struct({ place: Schema.String, say: Schema.String })),
 }) {}
@@ -976,42 +978,56 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
-  const setRoles: SpaceStore["setRoles"] = (org, { space, person, roles: wanted, by, version }) =>
-    sql.withTransaction(
-      Effect.gen(function* () {
-        const at = yield* Clock.currentTimeMillis;
-        const live = yield* liveOf(org);
-        if (
-          version !== undefined &&
-          !live.sources.some((one) => one.space === space && one.version === version)
-        )
-          return false;
-        yield* sql`INSERT INTO kin_engine_companies (org_id) VALUES (${org})
+  const setOne = Effect.fn("SpaceStore.setRoles")(function* (
+    org: string,
+    { space, person: to, roles: wanted, by, version }: RolesGiven,
+  ) {
+    const at = yield* Clock.currentTimeMillis;
+    const live = yield* liveOf(org);
+    const person = to ?? EVERYONE;
+    // An id that reads as everyone would open a Space to the whole team.
+    if (to === EVERYONE) return false;
+    if (
+      version !== undefined &&
+      !live.sources.some((one) => one.space === space && one.version === version)
+    )
+      return false;
+    yield* sql`INSERT INTO kin_engine_companies (org_id) VALUES (${org})
           ON CONFLICT (org_id) DO NOTHING`;
-        const held = yield* sql<{ role: string }>`SELECT role FROM kin_engine_roles
+    const held = yield* sql<{ role: string }>`SELECT role FROM kin_engine_roles
           WHERE org_id = ${org} AND person = ${person} AND space = ${space}`;
-        const had = new Set(held.map((one) => one.role));
-        const roles = typeof wanted === "function" ? wanted([...had]) : wanted;
-        const gave = [...new Set(roles)].filter((role) => !had.has(role));
-        const took = [...had].filter((role) => !roles.includes(role));
-        if (gave.length + took.length === 0) return true;
-        const left = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${org}
+    const had = new Set(held.map((one) => one.role));
+    const roles = typeof wanted === "function" ? wanted([...had]) : wanted;
+    const gave = [...new Set(roles)].filter((role) => !had.has(role));
+    const took = [...had].filter((role) => !roles.includes(role));
+    if (gave.length + took.length === 0) return true;
+    const left = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${org}
           AND person_id = ${person} AND removed_at IS NOT NULL`;
-        if (gave.length > 0 && left.length > 0) return false;
-        for (const role of took)
-          yield* sql`DELETE FROM kin_engine_roles WHERE org_id = ${org}
+    if (gave.length > 0 && left.length > 0) return false;
+    for (const role of took)
+      yield* sql`DELETE FROM kin_engine_roles WHERE org_id = ${org}
             AND person = ${person} AND space = ${space} AND role = ${role}`;
-        for (const role of gave)
-          yield* sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
+    for (const role of gave)
+      yield* sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
             VALUES (${org}, ${space}, ${person}, ${role}, ${by}, ${at})`;
-        yield* logged(org, "roles", by, live.definition, [
-          { did: "roles", space, person, gave, took },
-        ]);
-        return true;
-      }),
-    );
+    yield* logged(org, "roles", by, live.definition, [
+      { did: "roles", space, person: to, gave, took },
+    ]);
+    return true;
+  });
+  const setRoles: SpaceStore["setRoles"] = (org, input) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          for (const one of [input].flat() as ReadonlyArray<RolesGiven>)
+            if (!(yield* setOne(org, one))) return yield* new Stale();
+          return true;
+        }),
+      )
+      .pipe(Effect.catchTags({ "SpaceStore.Stale": () => Effect.succeed(false) }));
   const held: SpaceStore["held"] = (org) =>
-    NodeSqliteClient.readOnly(sql<HeldRole>`SELECT space, person, role, by_id AS "by", at
+    NodeSqliteClient.readOnly(sql<HeldRole>`SELECT space, NULLIF(person, ${EVERYONE}) AS person,
+        role, by_id AS "by", at
       FROM kin_engine_roles WHERE org_id = ${org} ORDER BY at, person, role`);
   const keptSpaces: SpaceStore["kept"] = (org) =>
     NodeSqliteClient.readOnly(newest(org)).pipe(
@@ -1080,9 +1096,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     company: (org) => reading(committed(org)),
     details: options.company,
     who: (org, person) =>
-      NodeSqliteClient.readOnly(provide(rolesOf(org, person.id))).pipe(
+      reading(Effect.flatMap(committed(org), ({ c }) => provide(rolesOf(org, person.id, c)))).pipe(
         Effect.map((roles) => ({ ...person, roles })),
       ),
+    holding: (org) => reading(Effect.flatMap(committed(org), ({ c }) => provide(holding(org, c)))),
     setRoles,
     record,
     list,

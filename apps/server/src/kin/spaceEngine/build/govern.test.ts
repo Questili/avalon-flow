@@ -121,6 +121,20 @@ const as = (name: string) => [{ _tag: "person" as const, orgId, personId: KinPer
 const by = (name: string, owner = true) => ({ orgId, personId: KinPersonId.make(name), owner });
 const rhea = by("rhea");
 
+/** One role given to one person, or null for everyone, or taken: read at this version. */
+const one = (
+  change: {
+    readonly space: string;
+    readonly version: number;
+    readonly role: string;
+    readonly person: string | null;
+  },
+  has: boolean,
+) => ({
+  read: [{ space: change.space, version: change.version }],
+  changes: [{ space: change.space, role: change.role, person: change.person, has }],
+});
+
 const started = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
@@ -149,6 +163,8 @@ const started = Effect.gen(function* () {
     if (last._tag === "None" || last.value._tag !== "finished") throw new Error("no report");
     return last.value.report;
   });
+  /** Whose people each publish asked the owner about. */
+  const asks: Array<ReadonlyArray<string> | undefined> = [];
   /** Checks the draft, asks, and taps every card as the owner would. */
   const putLive = Effect.fnUntraced(function* (space: string) {
     const report = yield* saidBy(space);
@@ -156,7 +172,8 @@ const started = Effect.gen(function* () {
     const { draft, cards } = yield* build.askToPublish(rhea, space);
     for (const card of cards) {
       const answer = card.question === undefined ? {} : { answer: draft.asked?.answer };
-      yield* build.publish(rhea, { draftId: space, checkId: card.checkId, ...answer });
+      const live = yield* build.publish(rhea, { draftId: space, checkId: card.checkId, ...answer });
+      asks.push(live.asks);
     }
     return cards.flatMap((card) => card.lines);
   });
@@ -179,12 +196,12 @@ const started = Effect.gen(function* () {
   });
   const opens = (name: string, space: string) =>
     Effect.map(Effect.exit(engine.page(as(name), { orgId, space })), (one) => one._tag);
-  return { sql, store, engine, build, saidBy, putLive, publishBody, act, done, opens };
+  return { sql, store, engine, build, asks, saidBy, putLive, publishBody, act, done, opens };
 });
 
 it.effect("a role opens one Space, on an open page, until it is taken or they leave", () =>
   Effect.gen(function* () {
-    const { sql, store, build, publishBody, done, act, opens } = yield* started;
+    const { sql, store, build, asks, publishBody, done, act, opens } = yield* started;
     yield* store.publish(orgId, {
       sources: [{ space: "clients", version: 1, body: CLIENTS }],
       over: 0,
@@ -192,6 +209,10 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
       by: "rhea",
     });
     yield* publishBody("orders", ORDERS);
+    // Asked once: a new Space nobody was given yet, and never again for its next version.
+    assert.deepEqual(asks, [["orders"]]);
+    yield* publishBody("orders", ORDERS.replace("name: Orders", "name: Order book"));
+    assert.deepEqual(asks, [["orders"], undefined]);
     const heard = yield* Queue.unbounded<boolean>();
     const live = yield* SpaceLive.SpaceLive;
     const listening = yield* live.live(as("dev"), { orgId }).pipe(
@@ -208,7 +229,7 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
       return yield* Queue.take(heard);
     });
 
-    const shown = yield* build.people(rhea, "orders");
+    const shown = yield* build.people(rhea, { space: "orders" });
     assert.deepEqual(
       shown.roles.map(({ role, people }) => [role, people.length]),
       [["sales", 0]],
@@ -219,9 +240,9 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
     // Two owners at once: neither undoes the other, and giving it twice is once.
     yield* Effect.all(
       [
-        build.setRole(rhea, { ...sales, has: true }),
-        build.setRole(by("meera"), { ...sales, has: true }),
-        build.setRole(by("meera"), { ...sales, person: "zoya", has: true }),
+        build.setRoles(rhea, one(sales, true)),
+        build.setRoles(by("meera"), one(sales, true)),
+        build.setRoles(by("meera"), one({ ...sales, person: "zoya" }, true)),
       ],
       { concurrency: "unbounded" },
     );
@@ -229,7 +250,7 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
     assert.strictEqual(yield* opens("dev", "orders"), "Success");
     assert.strictEqual(yield* opens("dev", "clients"), "Failure", "sales in Orders isn't Clients'");
     assert.sameMembers(
-      (yield* build.people(rhea, "orders")).roles[0]!.people.map((one) => one.name),
+      (yield* build.people(rhea, { space: "orders" })).roles[0]!.people.map((one) => one.name),
       ["Dev", "Zoya"],
     );
     const [order] = yield* done("dev", {
@@ -240,8 +261,9 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
 
     // Nobody but an owner, whichever way they come.
     for (const attempt of [
-      Effect.asVoid(build.setRole(by("dev", false), { ...sales, space: "clients", has: true })),
-      Effect.asVoid(build.people(by("dev", false), "orders")),
+      Effect.asVoid(build.setRoles(by("dev", false), one({ ...sales, space: "clients" }, true))),
+      Effect.asVoid(build.people(by("dev", false), { space: "orders" })),
+      Effect.asVoid(build.personSpaces(by("dev", false), "dev")),
       Effect.asVoid(build.versions(by("dev", false), "orders")),
       Effect.asVoid(build.goBack(by("dev", false), { space: "orders", version: 1 })),
       Effect.asVoid(build.notes(by("dev", false), { space: "orders" })),
@@ -253,7 +275,7 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
     ])
       assert.strictEqual((yield* Effect.exit(attempt))._tag, "Failure");
     const stale = yield* Effect.flip(
-      build.setRole(rhea, { ...sales, version: version + 1, has: true }),
+      build.setRoles(rhea, one({ ...sales, version: version + 1 }, true)),
     );
     assert.include(stale.message, "changed since");
     assert.isFalse(
@@ -268,7 +290,7 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
     );
 
     yield* Queue.clear(heard);
-    yield* build.setRole(rhea, { ...sales, has: false });
+    yield* build.setRoles(rhea, one(sales, false));
     assert.isTrue(yield* hears);
     assert.strictEqual(yield* opens("dev", "orders"), "Failure");
     const refused = yield* act("dev", { do: "edit", id: order!, with: { name: "Mine" } });
@@ -278,7 +300,7 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
     // Zoya leaves and is brought back: the role isn't.
     yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = 'zoya'`;
     assert.strictEqual(
-      (yield* Effect.exit(build.setRole(rhea, { ...sales, person: "zoya", has: true })))._tag,
+      (yield* Effect.exit(build.setRoles(rhea, one({ ...sales, person: "zoya" }, true))))._tag,
       "Failure",
     );
     yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = 'zoya'`;
@@ -291,6 +313,210 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
       1,
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("everyone on the team has a role, now and later, until it is taken back", () =>
+  Effect.gen(function* () {
+    const { sql, store, build, publishBody, opens } = yield* started;
+    const other = KinOrgId.make("org-elsewhere");
+    yield* sql`INSERT INTO kin_orgs VALUES (${other}, 'Invented Thornby', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('omar', ${other}, 'omar', 'Omar', ${at}, 'member')`;
+    yield* publishBody("orders", ORDERS);
+    const { version } = yield* build.people(rhea, { space: "orders" });
+    const all = { space: "orders", version, role: "sales", person: null };
+    const holders = Effect.map(store.holding(orgId), (held) => [...held.keys()].sort());
+    const holds = (org: string, id: string) =>
+      Effect.map(store.who(org, { id, owner: false }), (who) => who.roles.length > 0);
+    assert.strictEqual(yield* opens("dev", "orders"), "Failure", "nobody was given anything");
+    assert.deepEqual(yield* holders, []);
+
+    const heard = yield* Queue.unbounded<boolean>();
+    const live = yield* SpaceLive.SpaceLive;
+    const listening = yield* live.live(as("dev"), { orgId }).pipe(
+      Stream.runForEach((event) =>
+        Queue.offer(heard, event._tag === "changed" && event.definition),
+      ),
+      Effect.forkChild,
+    );
+    assert.isFalse(yield* Queue.take(heard));
+    const hears = Effect.gen(function* () {
+      for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+      yield* TestClock.adjust("200 millis");
+      return yield* Queue.take(heard);
+    });
+
+    const given = yield* build.setRoles(rhea, one(all, true));
+    assert.isTrue(yield* hears, "their open page follows");
+    assert.strictEqual(given.roles[0]!.everyone?.by.name, "Rhea");
+    assert.deepEqual(given.roles[0]!.people, []);
+    assert.strictEqual(yield* opens("dev", "orders"), "Success");
+    assert.strictEqual(yield* opens("zoya", "orders"), "Success");
+    // Owners need none, and neither an agent, a guest nor someone from another company is everyone.
+    assert.deepEqual(yield* holders, ["dev", "zoya"]);
+    for (const stranger of ["lead-agent", "guest-1", "omar", "*"])
+      assert.isFalse(yield* holds(orgId, stranger), stranger);
+    assert.isFalse(yield* holds(other, "omar"), "another company's own Spaces");
+    assert.isFalse(
+      yield* store.setRoles(orgId, { space: "orders", person: "*", roles: ["sales"], by: "rhea" }),
+      "nobody becomes everyone by their id",
+    );
+
+    // Whoever joins has it at once, and whoever leaves loses it at once.
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('ines', ${orgId}, 'ines', 'Ines', ${at}, 'member')`;
+    assert.strictEqual(yield* opens("ines", "orders"), "Success");
+    yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = 'ines'`;
+    assert.isFalse(yield* holds(orgId, "ines"));
+    assert.strictEqual(yield* opens("ines", "orders"), "Failure");
+    assert.deepEqual(yield* holders, ["dev", "zoya"]);
+
+    // It is kept with an archived Space, and said before it comes back.
+    yield* build.archive(rhea, "orders");
+    assert.deepEqual(yield* holders, []);
+    assert.deepEqual((yield* build.archived(rhea)).spaces[0]!.everyone, ["Sales"]);
+    const back = yield* build.propose(rhea, "orders", { do: "bring_back" });
+    assert.include(back.detail, "Everyone on the team gets Sales back.");
+    yield* build.bringBack(rhea, { space: "orders" });
+    assert.strictEqual(yield* opens("dev", "orders"), "Success");
+
+    // Taken back while a page is open: only whoever has it by name keeps it.
+    yield* build.setRoles(rhea, one({ ...all, person: "zoya" }, true));
+    for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+    yield* TestClock.adjust("1 second");
+    yield* Queue.clear(heard);
+    const asked = yield* build.propose(rhea, "orders", {
+      do: "take_role",
+      role: "sales",
+      person: null,
+    });
+    assert.include(asked.detail, "Zoya still has it by name.");
+    const after = yield* build.setRoles(rhea, one(all, false));
+    assert.isTrue(yield* hears);
+    assert.isUndefined(after.roles[0]!.everyone);
+    assert.strictEqual(yield* opens("dev", "orders"), "Failure");
+    assert.strictEqual(yield* opens("zoya", "orders"), "Success");
+    yield* Fiber.interrupt(listening);
+    const said = (yield* build.notes(rhea, { space: "orders" })).notes.map((note) => note.say);
+    assert.includeMembers(said, ["Gave everyone Sales.", "Took Sales from everyone."]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "one place gives a role across the Spaces it holds, all or none, with what it brings",
+  () =>
+    Effect.gen(function* () {
+      const { store, build, opens } = yield* started;
+      const kept = (space: string, roles: string) =>
+        `space: ${space}\nname: ${space === "bills" ? "Bills" : "Notes"}\nkinds:\n  ${space}:\n    title: name\n    fields:\n      name: {type: text, need: true}\n      cost: {type: money}\nroles:\n${roles}screens:\n  home:\n    all: {list: ${space}, show: [name]}\n`;
+      yield* store.publish(orgId, {
+        sources: [
+          {
+            space: "desk",
+            version: 1,
+            body: "space: desk\nname: Desk\nholds: [bills, memos]\nkinds: {}\n",
+          },
+          {
+            space: "bills",
+            version: 1,
+            body: kept(
+              "bills",
+              "  team: {also: [reader]}\n  boss:\n    bills: {see: all, do: [add]}\n  reader:\n    bills: {see: all, show: [name], do: []}\n",
+            ),
+          },
+          {
+            space: "memos",
+            version: 1,
+            body: kept("memos", "  team:\n    memos: {see: all, do: []}\n"),
+          },
+        ],
+        over: 0,
+        checkId: "check-0",
+        by: "rhea",
+      });
+      const read = [
+        { space: "bills", version: 1 },
+        { space: "memos", version: 1 },
+      ];
+      const seen = yield* build.people(rhea, { space: "desk" });
+      // What another role brings is said with it, and isn't offered.
+      assert.deepEqual(
+        seen.roles.map((role) => [role.role, role.in.map((part) => part.space)]),
+        [
+          ["team", ["bills", "memos"]],
+          ["boss", ["bills"]],
+        ],
+      );
+      assert.deepEqual(seen.roles[0]!.in[0]!.says, [
+        { of: "Bills", sees: "All of them.", hides: "Cost" },
+      ]);
+
+      const old = yield* Effect.flip(
+        build.setRoles(rhea, {
+          read: [read[0]!, { space: "memos", version: 9 }],
+          changes: read.map(({ space }) => ({ space, role: "team", person: "dev", has: true })),
+        }),
+      );
+      assert.include(old.message, "Notes changed since");
+      assert.strictEqual(yield* opens("dev", "bills"), "Failure", "all or none");
+      assert.isFalse(
+        yield* store.setRoles(orgId, [
+          { space: "bills", person: "dev", roles: ["team"], by: "rhea", version: 1 },
+          { space: "memos", person: "dev", roles: ["team"], by: "rhea", version: 9 },
+        ]),
+      );
+      assert.strictEqual(yield* opens("dev", "bills"), "Failure", "all or none in the store too");
+
+      yield* build.setRoles(rhea, {
+        read,
+        changes: [
+          { space: "bills", role: "team", person: null, has: true },
+          { space: "memos", role: "team", person: null, has: true },
+          { space: "bills", role: "boss", person: "zoya", has: true },
+        ],
+      });
+      assert.deepEqual((yield* store.who(orgId, { id: "dev", owner: false })).roles, [
+        "bills/team",
+        "memos/team",
+        "bills/reader",
+      ]);
+      assert.strictEqual(yield* opens("dev", "bills"), "Success");
+      assert.strictEqual(yield* opens("dev", "memos"), "Success");
+      const only = yield* build.setRoles(rhea, {
+        read: [],
+        changes: [{ space: "memos", role: "team", person: null, has: false }],
+      });
+      assert.isUndefined(only.roles[0]!.everyone);
+      assert.deepEqual((yield* build.people(rhea, { space: "desk" })).roles[0]!.everyone?.only, [
+        "bills",
+      ]);
+      assert.strictEqual(yield* opens("dev", "memos"), "Failure");
+
+      // One teammate's own page: what they hold, never who else does, and nothing for an owner.
+      const { spaces: zoyas } = yield* build.personSpaces(rhea, "zoya");
+      assert.deepEqual(
+        zoyas.map((one) => [
+          one.space,
+          one.roles.map((role) => [role.role, role.everyone?.only, role.people.length]),
+        ]),
+        [
+          [
+            "desk",
+            [
+              ["team", ["bills"], 0],
+              ["boss", undefined, 1],
+            ],
+          ],
+        ],
+      );
+      const { spaces: devs } = yield* build.personSpaces(rhea, "dev");
+      assert.deepEqual(
+        devs[0]!.roles.map((role) => role.people),
+        [[], []],
+      );
+      assert.notInclude(JSON.stringify(devs), "Zoya");
+      assert.deepEqual((yield* build.personSpaces(rhea, "meera")).spaces, []);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("goes back and forward without losing a payment, and archives and returns whole", () =>
@@ -321,7 +547,7 @@ it.effect("goes back and forward without losing a payment, and archives and retu
     assert.include(held.problems.map((one) => one.say).join(" "), "“Signs”");
     assert.include(held.problems.map((one) => one.say).join(" "), "packed");
     assert.strictEqual((yield* saidBy("orders")).result, "failed");
-    assert.strictEqual((yield* build.people(rhea, "orders")).version, 2);
+    assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 2);
 
     yield* done("rhea", { do: "move", id: signs!, by: "close" });
     assert.deepEqual((yield* goBack(1)).problems, []);
@@ -352,9 +578,9 @@ it.effect("goes back and forward without losing a payment, and archives and retu
     );
     assert.include(late.message, "“Menus”");
 
-    const { version } = yield* build.people(rhea, "orders");
-    const dev = { space: "orders", version, role: "sales", person: "dev", has: true };
-    yield* build.setRole(rhea, dev);
+    const { version } = yield* build.people(rhea, { space: "orders" });
+    const dev = { space: "orders", version, role: "sales", person: "dev" };
+    yield* build.setRoles(rhea, one(dev, true));
     yield* store.pause(orgId, "orders", true, "rhea");
     const away = yield* build.archive(rhea, "orders");
     assert.deepEqual(
@@ -384,6 +610,186 @@ it.effect("goes back and forward without losing a payment, and archives and retu
     assert.strictEqual(yield* opens("dev", "orders"), "Success");
     assert.deepEqual(yield* received(), before);
     assert.strictEqual((yield* cells(first!)).how, "Card");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a role that would show nothing says so, and is given with the one that opens it", () =>
+  Effect.gen(function* () {
+    const { store, engine, build, done } = yield* started;
+    const flats = `space: flats
+name: Flats
+kinds:
+  flats:
+    title: name
+    words: {one: Flat, many: Flats}
+    fields:
+      name: {type: text, need: true}
+      lead: {type: person}
+roles:
+  team:
+    flats: {see: all, show: [name], do: []}
+  lead:
+    flats: {see: "lead = me", do: [edit]}
+  guest: {}
+screens:
+  home:
+    all: {list: flats, show: [name]}
+`;
+    const site = `space: site
+name: Site
+uses: {flats: {}}
+kinds:
+  visits:
+    title: why
+    words: {one: Visit, many: Visits}
+    follows: flat
+    fields:
+      why: {type: text, need: true}
+      flat: {type: link, to: flats, need: true}
+      who: {type: person}
+  orders:
+    title: item
+    words: {one: Material, many: Materials}
+    follows: flat
+    fields:
+      item: {type: text, need: true}
+      flat: {type: link, to: flats}
+roles:
+  crew:
+    visits: {see: "who = me", do: [add, edit]}
+    orders: {see: all, do: []}
+screens:
+  home:
+    all: {list: visits, show: [why, flat, who]}
+`;
+    yield* store.publish(orgId, {
+      sources: [
+        { space: "flats", version: 1, body: flats },
+        { space: "site", version: 1, body: site },
+      ],
+      over: 0,
+      checkId: "check-0",
+      by: "rhea",
+    });
+    const [flat, other] = yield* done(
+      "rhea",
+      { do: "add", kind: "flats", with: { name: "Lake flat", lead: "zoya" } },
+      { do: "add", kind: "flats", with: { name: "Hill flat" } },
+    );
+    const visit = (to: string) => ({ why: "Measure", flat: to, who: "zoya" });
+    const made = yield* done(
+      "rhea",
+      { do: "add", kind: "visits", with: visit(flat!) },
+      { do: "add", kind: "visits", with: visit(other!) },
+      { do: "add", kind: "orders", with: { item: "Tiles", flat: other! } },
+      { do: "add", kind: "orders", with: { item: "Tape" } },
+    );
+    const names = ["lake", "hill", "tiles", "tape"];
+    const sees = Effect.fnUntraced(function* (name = "zoya") {
+      const who = yield* store.who(orgId, { id: name, owner: false });
+      const rows = yield* Effect.forEach(made, (id) => store.record(orgId, who, id));
+      return names.filter((_, at) => rows[at] !== undefined);
+    });
+    // As the form sends it: every person and link picked is a list, one or many.
+    const asks = ({ flat: to, who }: Record<string, string>, name = "rhea") =>
+      Effect.map(
+        engine.unseen(as(name), {
+          orgId,
+          kind: "visits",
+          given: { flat: [to!], who: [who!] },
+        }),
+        (one) => one.people,
+      );
+    const flatWord = "flat";
+    assert.deepEqual(yield* asks(visit(flat!)), [{ person: "zoya", name: "Zoya", link: flatWord }]);
+
+    const crew = Effect.map(build.people(rhea, { space: "site" }), (one) => one.roles[0]!.in[0]!);
+    const needs = (yield* crew).needs!;
+    assert.deepEqual(
+      needs.map((one) => ({ ...one, roles: one.roles.map(({ role }) => role) })),
+      [
+        {
+          follow: "flats",
+          none: "visits",
+          some: "materials",
+          space: "flats",
+          name: "Flats",
+          version: 1,
+          roles: ["team", "lead"],
+          people: ["dev", "zoya"],
+          everyone: true,
+        },
+      ],
+    );
+
+    // The card says it, and gives neither role before the owner's tap picks which.
+    const give = { do: "give_role", role: "crew", person: "zoya" } as const;
+    const card = yield* build.propose(rhea, "site", give);
+    assert.include(
+      card.detail,
+      "Zoya can't open flats yet, so they would see no visits, and only the materials that aren't linked to one.",
+    );
+    assert.include(
+      card.detail,
+      "aren't linked to one. With Team in Flats they see those of the flats it opens.\nVisits: sees",
+    );
+    assert.include(card.detail, "\nTeam in Flats gives this:\nFlats: sees all of them.");
+    assert.strictEqual(card.beside!.yes, "Give both");
+    assert.strictEqual(card.beside!.only, "Only Crew");
+    assert.deepEqual(card.beside!.roles, [{ space: "flats", version: 1, role: "team" }]);
+    yield* build.manage(rhea, "site", 1, give);
+    assert.deepEqual(yield* sees(), ["tape"], "alone it shows only what names no flat");
+    yield* build.setRoles(
+      rhea,
+      one({ space: "site", version: 1, role: "crew", person: "zoya" }, false),
+    );
+
+    const both = yield* build.manage(rhea, "site", 1, { ...give, beside: card.beside!.roles });
+    assert.strictEqual(both.text, "Zoya has Crew in Site and Team in Flats now.");
+    assert.deepEqual(yield* sees(), names);
+    assert.deepEqual(
+      (yield* crew).needs!.map((one) => one.people),
+      [["dev"]],
+    );
+    assert.deepEqual(yield* asks(visit(flat!)), []);
+
+    // One who opens only some of them: nothing is missing from the role, and each record tells.
+    const swap = (role: string, has: boolean) => ({ space: "flats", role, person: "zoya", has });
+    yield* build.setRoles(rhea, {
+      read: [{ space: "flats", version: 1 }],
+      changes: [swap("team", false), swap("lead", true)],
+    });
+    assert.deepEqual(yield* sees(), ["lake", "tape"]);
+    assert.deepEqual(
+      (yield* crew).needs!.map((one) => one.people),
+      [["dev"]],
+    );
+    assert.deepEqual(yield* asks(visit(flat!)), []);
+    assert.deepEqual(yield* asks(visit(other!)), [
+      { person: "zoya", name: "Zoya", link: flatWord },
+    ]);
+    // Someone who can't open that flat, or can't add here, isn't told who can.
+    assert.deepEqual(yield* asks({ ...visit(other!), who: "dev" }, "zoya"), [
+      { person: "dev", name: "Dev" },
+    ]);
+    assert.deepEqual(yield* asks(visit(other!), "dev"), []);
+
+    // The same for everyone, each of whom may still hold a role of their own.
+    const all = { ...give, person: null };
+    const everyone = yield* build.propose(rhea, "site", all);
+    assert.include(
+      everyone.detail,
+      "Not everyone can open flats yet, and whoever can't would see no visits,",
+    );
+    yield* build.manage(rhea, "site", 1, { ...all, beside: everyone.beside!.roles });
+    assert.deepEqual(
+      (yield* crew).needs!.map(({ people, everyone: still }) => [people, still]),
+      [[[], false]],
+    );
+    assert.deepEqual(yield* sees("dev"), ["tiles", "tape"]);
+    assert.isUndefined(
+      (yield* build.propose(rhea, "flats", { ...give, role: "lead", person: "dev" })).beside,
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -445,14 +851,11 @@ it.effect("one Space holds others: moved, undone, and back on their own when it 
     assert.strictEqual((yield* saidBy("desk")).result, "failed");
 
     // A role in one part shows that part, under the holder's name, and nothing of the rest.
-    const { version } = yield* build.people(rhea, "orders");
-    yield* build.setRole(rhea, {
-      space: "orders",
-      version,
-      role: "sales",
-      person: "dev",
-      has: true,
-    });
+    const { version } = yield* build.people(rhea, { space: "orders" });
+    yield* build.setRoles(
+      rhea,
+      one({ space: "orders", version, role: "sales", person: "dev" }, true),
+    );
     assert.deepEqual(yield* seen("dev"), ["work/orders"]);
     assert.deepEqual(yield* seen("zoya"), []);
     assert.strictEqual(yield* opens("dev", "clients"), "Failure");
@@ -486,6 +889,10 @@ it.effect("one Space holds others: moved, undone, and back on their own when it 
       (yield* build.notes(rhea, { space: "work" })).notes.map((one) => one.say).join(" "),
       "Published version",
     );
-    assert.strictEqual((yield* build.people(rhea, "orders")).version, version, "parts keep theirs");
+    assert.strictEqual(
+      (yield* build.people(rhea, { space: "orders" })).version,
+      version,
+      "parts keep theirs",
+    );
   }).pipe(Effect.provide(layer)),
 );

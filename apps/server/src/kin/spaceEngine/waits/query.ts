@@ -8,7 +8,7 @@ import { DAY_MS } from "../../durations.ts";
 import { holdsFor, type Hold } from "../../pulse/holds.ts";
 import { ownerLevelPeople } from "../../people/KinAccess.ts";
 import { ANY, asksWho, type C, type CKind, type Node, type Wait } from "../lang.ts";
-import { heldIn } from "../roles.ts";
+import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { PRIVATE } from "../service/shapes.ts";
@@ -17,6 +17,7 @@ import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
 import { Query, type Statement } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
+import { holding } from "../store/held.ts";
 import { peopleNames } from "../store/titles.ts";
 import type { Company, SpaceStore, Who } from "../types.ts";
 
@@ -63,11 +64,12 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
   const asksRoles = Object.values(company.c.kinds).some((kind) =>
     kind.waits.some((wait) => wait.who === undefined),
   );
-  const held = !asksRoles
-    ? []
-    : yield* sql<{ space: string; role: string; person: string }>`SELECT r.space, r.role, r.person
-        FROM kin_engine_roles r JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = r.person
-        WHERE r.org_id = ${orgId} AND p.removed_at IS NULL ORDER BY r.person`;
+  const here = new Set(
+    !asksRoles
+      ? []
+      : (yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
+          WHERE org_id = ${orgId} AND removed_at IS NULL`).map((one) => one.id),
+  );
   return {
     c: company.c,
     company,
@@ -75,7 +77,9 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
     names: namesOf(catalog),
     currencies: used.map((one) => one.code),
     facts: yield* companyFacts(orgId),
-    holding: Map.groupBy(held, (one) => heldIn(one.space, one.role)),
+    holding: asksRoles
+      ? [...(yield* holding(orgId, company.c))].filter(([person]) => here.has(person))
+      : [],
     owners: asksRoles ? yield* ownerLevelPeople(KinOrgId.make(orgId)) : new Set<string>(),
   };
 });
@@ -254,7 +258,8 @@ const askedOver = Effect.fn("SpaceWaits.asked")(function* (
   const { on, ids } = input;
   const asked = new Map<string, Array<string>>();
   const role = heldIn(kind.space, wait.on);
-  const holders = (room.holding.get(role) ?? []).map((one) => one.person);
+  const holders = room.holding.flatMap(([person, roles]) => (roles.includes(role) ? [person] : []));
+  const roles = withAlso(room.c, [role]);
   const openAs = Effect.fnUntraced(function* (who: Who) {
     const src = waitingOver(room, who, moment, kind, wait, undefined, ids);
     if (src === undefined) return [];
@@ -267,7 +272,7 @@ const askedOver = Effect.fn("SpaceWaits.asked")(function* (
   for (const person of holders) {
     if (!fallsTo && person !== on) continue;
     const owner = room.owners.has(person);
-    const seen = yield* openAs({ id: person, owner, roles: owner ? [] : [role] });
+    const seen = yield* openAs({ id: person, owner, roles: owner ? [] : roles });
     const so =
       owner || !input.truly || seen.length === 0
         ? undefined

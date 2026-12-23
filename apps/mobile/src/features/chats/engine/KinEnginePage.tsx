@@ -1,5 +1,5 @@
 import { LegendList } from "@legendapp/list/react-native";
-import { kinActEnds, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActEnds, kinActLeads, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinExportList, type KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
@@ -259,7 +259,18 @@ function Page(
   };
 
   const about = page.about ?? null;
-  const { main } = look.can;
+  const first = look.can.main;
+  const leads =
+    first !== null &&
+    (about === null ||
+      kinActLeads(
+        first,
+        (page.space.kinds.find((one) => one.kind === about.row.kind)?.stages ?? []).map(
+          (one) => one.id,
+        ),
+        about.stage,
+      ));
+  const main = leads ? first : null;
   const pageRow = (doable: KinEngineDoable) =>
     about !== null && doable.id !== "add" && doable.kind === about.row.kind ? about.row : null;
   const isAdd = (doable: KinEngineDoable) => doable.id === "add";
@@ -275,7 +286,10 @@ function Page(
   // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
   // next step under the title.
   const adds = about === null && !fixed ? engineActs(look.can).filter(isAdd) : [];
-  const beside = fixed || about === null ? [] : kinActsBeside(look.can.more);
+  const beside =
+    fixed || about === null
+      ? []
+      : [...(first === null || leads ? [] : [first]), ...kinActsBeside(look.can.more)];
   const more = fixed
     ? []
     : about === null

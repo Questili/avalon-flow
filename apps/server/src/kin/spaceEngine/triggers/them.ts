@@ -2,8 +2,9 @@ import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { heldIn } from "../roles.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
-import type { HeldRole, RawRow } from "../types.ts";
+import type { RawRow } from "../types.ts";
 import { EVERYTHING } from "../waits/query.ts";
 import { decodeAction, ensureTriggerTables } from "./schema.ts";
 
@@ -13,7 +14,7 @@ export const whoIs = (
   from: {
     readonly space: string;
     readonly madeBy: string;
-    readonly held: ReadonlyArray<HeldRole>;
+    readonly holding: ReadonlyMap<string, ReadonlyArray<string>>;
     readonly row: RawRow | undefined;
   },
 ): ReadonlyArray<string> => {
@@ -21,9 +22,8 @@ export const whoIs = (
   const value = from.row?.cells[name];
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) return value;
-  return from.held.flatMap((one) =>
-    one.space === from.space && one.role === name ? [one.person] : [],
-  );
+  const role = heldIn(from.space, name);
+  return [...from.holding].flatMap(([person, roles]) => (roles.includes(role) ? [person] : []));
 };
 
 /** Of these records and people, those whom the Space's own automation tells of the step it is on. */
@@ -56,7 +56,7 @@ export const heardStep = Effect.fn("SpaceTriggers.heardStep")(function* (
         AND json_extract(when_json, '$._tag') = 'stage'`,
     (one) => Effect.map(decodeAction(one.actionJson), (action) => ({ ...one, action })),
   );
-  const held = yield* store.held(orgId);
+  const holding = yield* store.holding(orgId);
   for (const { id, kind, person } of some) {
     const row = yield* store.record(orgId, EVERYTHING, id);
     for (const { action, space, madeBy, ...when } of triggers)
@@ -64,7 +64,7 @@ export const heardStep = Effect.fn("SpaceTriggers.heardStep")(function* (
         when.kind === kind &&
         when.stage === row?.stage &&
         action._tag === "tell_them" &&
-        action.who.some((name) => whoIs(name, { space, madeBy, held, row }).includes(person))
+        action.who.some((name) => whoIs(name, { space, madeBy, holding, row }).includes(person))
       )
         heard.add(id);
   }

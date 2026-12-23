@@ -1,5 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
+  KinEngineDoable,
+  KinEngineUnseen,
   KinAttachment,
   KinEngineCard,
   KinEngineCheckProgress,
@@ -14,6 +16,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import type { M } from "gt-i18n";
 import { useEffect, useMemo, useState } from "react";
 
 import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
@@ -24,6 +27,8 @@ import { kinFailure } from "../kinAnswers.ts";
 import { kinListSend } from "../kinLists.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
+import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
+import { kinFormGiven, type KinEngineDraft } from "./forms.ts";
 import { makeKinEngineTaps, type KinEngineAnswer } from "./act.ts";
 import { makeKinEngineClient } from "./engineClient.ts";
 import { makeKinEngineLiveHooks } from "./live.ts";
@@ -288,6 +293,39 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     );
   }
 
+  /**
+   * Beside a person picked in a form: that they can't open what they are being given. Nothing is
+   * said until the host is sure, and nothing is refused.
+   */
+  function useKinEngineUnseen(
+    target: KinScreenTarget,
+    can: KinEngineDoable,
+    draft: KinEngineDraft,
+    id?: string,
+  ) {
+    const { environmentId, orgId } = target;
+    const { viewer } = useKinLiveScope(target);
+    const given = kinFormGiven(can, draft);
+    const atom: Read<{ readonly people: ReadonlyArray<KinEngineUnseen> }> =
+      viewer === null || given === null
+        ? waitingAtom
+        : client.engineUnseen({
+            environmentId,
+            input: { orgId, viewer, kind: can.kind, given, ...(id === undefined ? {} : { id }) },
+          });
+    const read = kinWorkReadState(useAtomValue(atom));
+    return (field: string, m: M): string | null => {
+      const held = draft[field];
+      if (read._tag !== "ready" || given === null || typeof held !== "object") return null;
+      const lines = read.value.people.flatMap(({ person, name, link }) =>
+        !held.some((one) => one.id === person)
+          ? []
+          : [m(link === undefined ? COPY.cantOpen(name) : COPY.cantOpenLinked(name, link))],
+      );
+      return lines.length === 0 ? null : lines.join(" ");
+    };
+  }
+
   /** Sends what a person does. `busy` while one is on its way; a second tap then does nothing new. */
   function useKinEngineAct(target: KinScreenTarget) {
     const { environmentId, orgId } = target;
@@ -413,7 +451,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
         if (!result.ok) setProblem(result.problem);
         setAsked(null);
         refresh();
-        return result.ok;
+        return result.ok ? { asks: result.value.asks ?? [] } : null;
       },
     };
   }
@@ -428,6 +466,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     useKinEngineList,
     useKinEngineOptions,
     useKinEngineAct,
+    useKinEngineUnseen,
     useKinEngineLook,
     useKinEngineSinceLooked,
     useKinEngineRecordSight,

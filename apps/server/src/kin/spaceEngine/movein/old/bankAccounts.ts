@@ -132,6 +132,15 @@ type Moved = Pick<StatementRow, "direction" | "amountMinor" | "balanceMinor">;
 const signed = (kind: Statement["kind"], row: Moved) =>
   (row.direction === "credit") === (kind === "account") ? row.amountMinor : -row.amountMinor;
 
+/** The day a statement's account is read from and to: its printed period, else its rows' days. */
+export const periodOf = (statement: Pick<Statement, "from" | "to" | "rows">) => {
+  const days = statement.rows.map((row) => row.date).toSorted();
+  const ends = statement.to ?? days.at(-1) ?? null;
+  const starts = statement.from ?? days[0] ?? ends;
+  if (starts === null || ends === null) return undefined;
+  return starts < ends ? { from: starts, on: ends } : { from: ends, on: starts };
+};
+
 /**
  * A statement's opening balance: printed, else its first row's balance before that row moved it.
  * `first` is that row alone, for a caller that reads no other.

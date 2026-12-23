@@ -1,19 +1,22 @@
 // rules.ts: a wait has to reach someone who can open the record and answer it. What would not is refused here.
 import { asksWho, type C, type CKind, type OnlyIf, type Wait } from "../lang.ts";
 import { Problem } from "../parse.ts";
-import { directReads, grantOf, isLink, mayRead, shows, topKind } from "../sight.ts";
+import { withAlso } from "../roles.ts";
+import { directReads, grantsOf, isLink, mayRead, shows, topKind } from "../sight.ts";
 
 const roleProblems = (c: C, k: CKind, w: Wait, at: string): ReadonlyArray<Problem> => {
   const role = w.on;
-  const grant = grantOf(c, role, k.name);
-  if (grant === undefined)
+  const asker = { owner: false, roles: withAlso(c, [role]) };
+  const grants = grantsOf(c, asker, k.name);
+  if (grants.length === 0)
     return [
       new Problem(
         at,
         `${role} can't open ${k.name}, so they would never be asked. Let them see it under roles.`,
       ),
     ];
-  if (grant.do.size === 0)
+  const moves = new Set(grants.flatMap((grant) => [...grant.do]));
+  if (moves.size === 0)
     return [
       new Problem(
         at,
@@ -21,13 +24,13 @@ const roleProblems = (c: C, k: CKind, w: Wait, at: string): ReadonlyArray<Proble
         [`roles.${role}.${topKind(c, k.name)}.do`],
       ),
     ];
-  const asker = { owner: false, roles: [role] };
   const out: Problem[] = [];
   for (const node of [k.done, w.while])
     if (node && !mayRead(c, asker, node, k.name)) {
       const hidden = directReads(c, node, k.name).flatMap((read) => {
-        const by = read.kind ? grantOf(c, role, read.kind) : undefined;
-        const isShown = !read.kind || (by && (isLink(read) || shows(c, by, read.kind, read.name)));
+        const by = read.kind ? grantsOf(c, asker, read.kind) : [];
+        const isShown =
+          !read.kind || by.some((one) => isLink(read) || shows(c, one, read.kind, read.name));
         return isShown ? [] : [read.kind === k.name ? read.name : `${read.kind}.${read.name}`];
       });
       out.push(
@@ -38,7 +41,7 @@ const roleProblems = (c: C, k: CKind, w: Wait, at: string): ReadonlyArray<Proble
       );
     }
   if (k.part || (w.while && asksWho(c, w.while))) return out;
-  for (const move of grant.do) {
+  for (const move of moves) {
     if (!k.only[move]?.some((rule) => asksWho(c, rule.node))) continue;
     const written = k.d.moves![move]!.only_if!;
     const tests = typeof written.is === "string" ? [written as OnlyIf] : Object.values(written);

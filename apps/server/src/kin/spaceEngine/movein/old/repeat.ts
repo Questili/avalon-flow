@@ -1,3 +1,4 @@
+import { DAY_MS } from "../../../durations.ts";
 import * as DateTime from "effect/DateTime";
 import type { KinRepeatRule } from "@t3tools/contracts";
 import { dayIn } from "../../../work/money.ts";
@@ -116,4 +117,11 @@ export const nextDates = (
     dateAt: date.at,
     repeat: { ...repeat, dueClock: due.clock, dateClock: date.clock },
   };
+};
+
+/** How many whole repeats fit between two instants at the least, so a jump never overshoots. */
+export const repeatsBetween = (rule: KinRepeatRule, from: number, to: number) => {
+  const days = Math.floor((to - from) / DAY_MS);
+  const per = rule.every === "days" ? rule.days : MONTHS[rule.every] * 31;
+  return Math.max(Math.floor(days / per) - 1, 0);
 };

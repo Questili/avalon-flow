@@ -1,6 +1,7 @@
 // changes.ts: what a new version takes away or opens up, compared with the one that is live.
 import { show, type C, type CGrant } from "../lang.ts";
 import { print } from "../formula.ts";
+import { asOffered } from "../roles.ts";
 
 export type Changes = {
   readonly problems: ReadonlyArray<{ readonly at: string; readonly say: string }>;
@@ -110,7 +111,8 @@ export function changesBetween(was: C, now: C): Changes {
   }
   for (const figure of Object.keys(was.figures))
     if (!now.figures[figure]) notices.push(`The figure ${words([figure])} goes away.`);
-  for (const role of new Set([...Object.keys(was.roles), ...Object.keys(now.roles)]))
-    for (const kind of Object.keys(now.kinds)) notices.push(...access(was, now, role, kind));
+  const [had, has] = [asOffered(was), asOffered(now)];
+  for (const role of new Set([...Object.keys(had.roles), ...Object.keys(has.roles)]))
+    for (const kind of Object.keys(now.kinds)) notices.push(...access(had, has, role, kind));
   return { problems, notices };
 }

@@ -518,6 +518,14 @@ it.effect("works on the real shipped starter Spaces (deals, tasks, clients, spen
       ),
     );
 
+    // "That advance is already used" means one use, so the one is no setting.
+    const invoices = yield* build.adjustRead(OWNER, "invoices");
+    const offered = invoices.kinds.flatMap((one) => one.numbers.map(({ value }) => value));
+    assert.deepStrictEqual(
+      offered.filter((value) => value < 2),
+      [],
+    );
+
     // Seed a client + deal at Proposal and an expense with category hardware.
     const seeded = yield* store.act(ORG, OWNER_WHO, {
       requestId: "seed-starters",

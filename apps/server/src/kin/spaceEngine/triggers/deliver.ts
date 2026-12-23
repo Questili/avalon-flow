@@ -629,7 +629,7 @@ const theyAre = Effect.fn("SpaceTriggers.theyAre")(function* (
   names: ReadonlyArray<string>,
   some: ReadonlyArray<FireCandidate>,
 ) {
-  const held = yield* store.held(orgId);
+  const holding = yield* store.holding(orgId);
   const theirs = new Map<KinPersonId, Array<FireCandidate>>();
   for (const candidate of some) {
     const { fact } = candidate;
@@ -645,7 +645,7 @@ const theyAre = Effect.fn("SpaceTriggers.theyAre")(function* (
       const people =
         given !== undefined && when?._tag === "given" && when.field === name
           ? given.to
-          : whoIs(name, { space: trigger.space, madeBy: trigger.madeBy, held, row });
+          : whoIs(name, { space: trigger.space, madeBy: trigger.madeBy, holding, row });
       return people.filter((person) => person !== by);
     });
     for (const id of new Set(ids)) {

@@ -14,6 +14,8 @@ import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinRecords from "./old/KinRecords.ts";
 import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
 import type { LeftOut } from "../compare/left.ts";
+import { todaysFigures } from "../compare/figures.ts";
+import { EVERYONE } from "../store/held.ts";
 import { membersOf, openedBy, type RoleGiven } from "../compare/members.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { columnOf, fitTables, tableOf, toColumn, type Catalog } from "../store/catalog.ts";
@@ -44,7 +46,8 @@ import { oldTables, unnamed } from "./ledger.ts";
 import { carryMarks, outsideMarks } from "./marks.ts";
 import { carryDocLinks, carryNotes, leftBeside } from "./notes.ts";
 import { startQuietly } from "./quiet.ts";
-import { ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
+import { closeOldLists, ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
+import { comparePowers, todaysPowers } from "./powers.ts";
 import { readBack } from "./readBack.ts";
 import { readOld } from "./readOld.ts";
 import { readNames } from "./readRest.ts";
@@ -216,8 +219,11 @@ const giveRoles = Effect.fn("SpaceMovein.giveRoles")(function* (input: {
   const { orgId, by, now } = input;
   for (const { person, space, role } of input.roles)
     yield* sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
-      VALUES (${orgId}, ${space}, ${person}, ${role}, ${by}, ${now})`;
-  for (const held of Map.groupBy(input.roles, (one) => `${one.person} ${one.space}`).values()) {
+      VALUES (${orgId}, ${space}, ${person ?? EVERYONE}, ${role}, ${by}, ${now})`;
+  for (const held of Map.groupBy(
+    input.roles,
+    (one) => `${one.person ?? ""} ${one.space}`,
+  ).values()) {
     const { person, space } = held[0]!;
     yield* sql`INSERT INTO kin_engine_changes (org_id, at, by_id, via, op, definition, became)
       VALUES (${orgId}, ${now}, ${by}, 'movein', 'roles', ${input.definition},
@@ -301,7 +307,12 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   yield* ensureKeysTable();
 
   const { mistake } = input;
-  const brought = yield* bringOver(orgId);
+  const members = yield* membersOf(orgId);
+  const opened = yield* openedBy(orgId, members);
+  // Read before anything is written: these services read tables the move changes ids in.
+  const today = yield* todaysFigures(orgId, now);
+  const powers = yield* todaysPowers(orgId, members, opened);
+  const brought = yield* bringOver(orgId, opened);
   mistake?.brought?.(brought);
   const { sources } = brought;
   const { c, problems } = compiled(sources);
@@ -311,9 +322,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     });
 
   // Before anything is written: the move goes on to change ids in tables this reads.
-  const old = yield* readOld(orgId, c);
-  const members = yield* membersOf(orgId);
-  const opened = yield* openedBy(orgId, members);
+  const old = yield* readOld(orgId, c, opened);
 
   const [company] = yield* sql<{ definition: number }>`INSERT INTO kin_engine_companies
       (org_id, definition) VALUES (${orgId}, 1)
@@ -413,10 +422,10 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     ...history.lost,
     ...(yield* leftBeside(orgId, now)),
     ...sight.less,
+    ...comparePowers({ c, old, back, members, today: powers, now: sight.now }).told,
   ];
   mistake?.leftOut?.(leftOut);
   if (mistake?.written !== undefined) yield* mistake.written;
-  const code = codeOf(leftOut);
   const verification = yield* verifyTransfer({
     orgId,
     ownerId: input.by,
@@ -435,7 +444,11 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     names,
     members,
     opened,
+    today,
+    powers,
   });
+  leftOut.push(...verification.figures);
+  const code = codeOf(leftOut);
   const result: Transferred = {
     status: "transferred",
     orgId,
@@ -462,6 +475,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     });
   yield* sql`INSERT INTO kin_engine_movein (org_id, moved_at, moved_by, definition, counts_json)
     VALUES (${orgId}, ${now}, ${input.by}, ${definition}, ${encodeJson(counts)})`;
+  yield* closeOldLists();
   if (input.beforeCommit !== undefined) yield* input.beforeCommit;
   return result;
 });

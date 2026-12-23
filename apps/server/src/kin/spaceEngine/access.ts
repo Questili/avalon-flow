@@ -11,18 +11,23 @@ import {
   type Who,
   type State,
 } from "./engine.ts";
-const TEAM = ["team", "task_worker"];
-const SALES = [...TEAM, "sales", "client_keeper", "touch_logger", "contact_editor", "deal_keeper"];
+import { withAlso } from "./roles.ts";
 export function access(c: C) {
   const wrong: string[] = [];
   let n = 0,
     s: State = empty(c, "2026-12-22");
-  const P = (id: string, roles: string[]): Who => ({ id, owner: !roles.length, roles });
-  const rhea = P("rhea", []),
-    dev = P("dev", TEAM),
-    zoya = P("zoya", SALES),
-    arjun = P("arjun", TEAM),
-    nobody = P("nita", TEAM);
+  const P = (id: string, ...roles: string[]): Who => ({
+    id,
+    owner: !roles.length,
+    roles: withAlso(c, roles),
+  });
+  const rhea = P("rhea"),
+    dev = P("dev", "team"),
+    zoya = P("zoya", "team", "sales"),
+    arjun = P("arjun", "team"),
+    nobody = P("nita", "team"),
+    kabir = P("kabir", "team", "project_lead"),
+    boss = P("dev", "team", "project_lead");
   const add = (kind: string, w: Record<string, any>, who = rhea) => {
     const a = decide(c, s, who, [{ do: "add", kind, with: w }]);
     if (!("ok" in a)) throw new Error(`${kind}: ${JSON.stringify(a)}`);
@@ -72,6 +77,18 @@ export function access(c: C) {
   const call = add("touches", { client: lumen, how: "call", at: "2026-12-21T10:00", by: "zoya" }),
     mail = add("touches", { client: lumen, how: "email", at: "2026-12-21T11:00" });
   const step = add("steps", { task: sms, what: "One" });
+  const site = add("projects", { name: "Site", lead: "dev", people: ["arjun", "kabir"] }),
+    past = add("projects", { name: "Past", lead: "dev" }),
+    stone = add("milestones", { name: "Launch", project: site }),
+    open = add("milestones", { name: "Open day", project: app, shared: "yes" }),
+    goal = add("goals", {
+      what: "Ship 20",
+      counts: "tasks done",
+      target_number: 20,
+      due: "2027-03-01",
+    });
+  const shut = decide(c, s, rhea, [{ do: "move", id: past, by: "drop" }]);
+  if ("ok" in shut) s = shut.state;
   sees("Someone sees a task they hold", arjun, sms, true);
   sees("Someone on the project sees its tasks", zoya, sms, true);
   sees("Holding one task opens the project's other tasks", arjun, api, true); // today: yes (projectPerson)
@@ -144,7 +161,87 @@ export function access(c: C) {
   );
   can("You remove contact you logged", zoya, { do: "reverse", id: call }, true);
   can("...not someone else's", zoya, { do: "reverse", id: mail }, false);
-  can("A project's people edit it", dev, { do: "edit", id: app, with: { repos: ["go"] } }, true);
+  can(
+    "Whoever leads a project edits it",
+    dev,
+    { do: "edit", id: app, with: { repos: ["go"] } },
+    true,
+  );
+  can("...but doesn't hand it on", dev, { do: "edit", id: app, with: { lead: "zoya" } }, false);
+  can(
+    "...or move it to another client",
+    dev,
+    { do: "edit", id: app, with: { client: null } },
+    false,
+  );
+  can("...or mark it done", dev, { do: "move", id: site, by: "finish" }, false);
+  can("...or drop it", dev, { do: "move", id: site, by: "drop" }, false);
+  can("...or open it again", dev, { do: "move", id: past, by: "reopen" }, false);
+  sees("Someone on a project sees it", arjun, site, true);
+  can("...and doesn't rename it", arjun, { do: "edit", id: site, with: { name: "Mine" } }, false);
+  can(
+    "...or make themselves its lead",
+    arjun,
+    { do: "edit", id: site, with: { lead: "arjun" } },
+    false,
+  );
+  can("...even with Clients", zoya, { do: "edit", id: app, with: { lead: "zoya" } }, false);
+  can(
+    "...or put someone on it",
+    arjun,
+    { do: "edit", id: site, with: { people: ["nita"] } },
+    false,
+  );
+  can("...or mark it done", arjun, { do: "move", id: site, by: "finish" }, false);
+  can(
+    "The lead's role renames it",
+    kabir,
+    { do: "edit", id: site, with: { name: "Site 2" } },
+    true,
+  );
+  can("...hands it on", kabir, { do: "edit", id: site, with: { lead: "arjun" } }, true);
+  can("...and marks it done", kabir, { do: "move", id: site, by: "finish" }, true);
+  can("...but not one they aren't on", kabir, { do: "edit", id: app, with: { name: "X" } }, false);
+  can(
+    "Someone on a project moves its milestone",
+    arjun,
+    { do: "edit", id: stone, with: { due: "2027-02-01" } },
+    true,
+  );
+  can(
+    "...but doesn't share it with everyone",
+    arjun,
+    { do: "edit", id: stone, with: { shared: "yes" } },
+    false,
+  );
+  sees("A milestone shared with the team is everyone's to see", nobody, open, true);
+  can("...not to change", nobody, { do: "edit", id: open, with: { name: "Mine" } }, false);
+  can("...or finish", nobody, { do: "move", id: open, by: "finish" }, false);
+  sees("The team sees a goal that isn't money", nobody, goal, true);
+  can(
+    "...and doesn't change it",
+    nobody,
+    { do: "edit", id: goal, with: { target_number: 1 } },
+    false,
+  );
+  can("...or mark it reached", nobody, { do: "move", id: goal, by: "reach" }, false);
+  can(
+    "...or add one",
+    nobody,
+    {
+      do: "add",
+      kind: "goals",
+      with: { what: "Mine", counts: "tasks done", target_number: 1, due: "2027-01-01" },
+    },
+    false,
+  );
+  can("A member adds a task", nobody, { do: "add", kind: "tasks", with: { what: "Mine" } }, true);
+  can(
+    "...and doesn't share it with everyone",
+    nobody,
+    { do: "add", kind: "tasks", with: { what: "Mine", shared: "yes" } },
+    false,
+  );
   can("...not its notes", dev, { do: "edit", id: app, with: { notes: "Go" } }, false);
   can("...not its value", dev, { do: "edit", id: app, with: { value: 100 } }, false);
   can(
@@ -225,14 +322,14 @@ export function access(c: C) {
   );
   can(
     "Finishing a project over a task you can't open is refused",
-    dev,
+    boss,
     { do: "move", id: app, by: "finish" },
     false,
   );
   {
     n++;
     const say = "The refusal names only what they can open";
-    const a = decide(c, s, dev, [{ do: "move", id: app, by: "finish" }]);
+    const a = decide(c, s, boss, [{ do: "move", id: app, by: "finish" }]);
     const fix = "no" in a ? (a.fix ?? []) : [];
     if (!fix.includes(api) || fix.includes(vow)) wrong.push(`${say}: ${JSON.stringify(a)}`);
     n++;
@@ -240,7 +337,7 @@ export function access(c: C) {
     const after = decide(
       c,
       s,
-      dev,
+      boss,
       [api, sms, secret, app].map((id): Cmd => ({ do: "move", id, by: "finish" })),
     );
     if (!("no" in after) || after.rule !== "hidden" || after.fix || /task/i.test(after.no))

@@ -1,5 +1,5 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActLeads, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
   kinPageTabs,
@@ -518,14 +518,22 @@ function EngineRecordPage(props: {
   const prints = host.made === true || !host.online ? [] : (page.about?.prints ?? []);
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const run = (one: KinEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
-  const { main } = look.can;
+  const first = look.can.main;
+  const leads =
+    first !== null &&
+    kinActLeads(
+      first,
+      stages.map((one) => one.id),
+      page.about?.stage,
+    );
+  const main = leads ? first : null;
   const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
   const more = look.can.more.filter((one) => one.id !== "edit");
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
-  const beside = kinActsBeside(more);
+  const beside = [...(first === null || leads ? [] : [first]), ...kinActsBeside(more)];
   // With no move to make, the menu sits by the name.
-  const bare = host.made === true || (main === null && more.every((one) => one.id === "reverse"));
+  const bare = host.made === true || (first === null && more.every((one) => one.id === "reverse"));
   const menu = (
     <EngineMore
       title={title}

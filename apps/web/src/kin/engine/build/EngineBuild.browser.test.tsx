@@ -28,8 +28,12 @@ const BASE_STUDIO: KinEngineDraftStudio = {
   savedBy: { id: "meera", name: "Meera Iyer" },
   savedAt: Date.parse("2026-12-22T10:00:00Z"),
   roles: [
-    { id: OWNER_DRAFT_ROLE, name: "Owner", says: ["Sees and can do everything in this Space."] },
-    { id: "staff", name: "Staff", says: ["Sees only visits where staff is them."] },
+    { id: OWNER_DRAFT_ROLE, name: "Owner", says: [] },
+    {
+      id: "staff",
+      name: "Staff",
+      says: [{ of: "Visits", sees: "only those where staff is them" }],
+    },
   ],
   people: [],
   sinceLive: ["Added room to Visits."],

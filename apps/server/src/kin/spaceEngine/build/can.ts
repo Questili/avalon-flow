@@ -2,6 +2,7 @@ import type { KinEngineCan, KinEngineNeed } from "@t3tools/contracts";
 
 import type { Automation } from "../automations.ts";
 import type { C } from "../lang.ts";
+import { knownBy } from "../roles.ts";
 import { readable } from "../service/words.ts";
 import { automationSays } from "../triggers/say.ts";
 import { listed, manyOf, oneOf, roleWord } from "./words.ts";
@@ -62,9 +63,11 @@ export function canOf(input: {
     kinds.flatMap(({ name, done, waits }) =>
       done === undefined
         ? []
-        : [...new Set(waits.flatMap((wait) => (wait.who === undefined ? [wait.on] : [])))].map(
-            (role) => ({ role, many: manyOf(c.def, name) }),
-          ),
+        : [
+            ...new Set(
+              waits.flatMap((wait) => (wait.who === undefined ? knownBy(c.def, wait.on) : [])),
+            ),
+          ].map((role) => ({ role, many: manyOf(c.def, name) })),
     ),
     (one) => one.role,
   );
