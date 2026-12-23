@@ -16,6 +16,7 @@ import {
   kinPickAdded,
   kinPickAddForm,
   kinPickNear,
+  kinRowBeside,
   type KinPickAdd,
 } from "@t3tools/client-runtime/kin/engine/picks";
 import type {
@@ -341,7 +342,9 @@ function FixRows(props: {
           {props.rows.map((row) => (
             <li key={row.id}>
               {onOpen === undefined ? (
-                <p className="px-4 py-3 text-sm font-medium wrap-anywhere">{row.title}</p>
+                <p className="px-4 py-3 text-sm font-medium wrap-anywhere">
+                  <Named row={row} />
+                </p>
               ) : (
                 <button
                   type="button"
@@ -351,7 +354,9 @@ function FixRows(props: {
                   )}
                   onClick={() => onOpen(row)}
                 >
-                  <span className="line-clamp-2 min-w-0 flex-1">{row.title}</span>
+                  <span className="min-w-0 flex-1">
+                    <Named row={row} />
+                  </span>
                   <ChevronRightIcon
                     aria-hidden
                     className="size-4 shrink-0 text-muted-foreground/60 rtl:rotate-180"
@@ -363,5 +368,17 @@ function FixRows(props: {
         </ul>
       </SpaceSurface>
     </section>
+  );
+}
+
+function Named({ row }: { readonly row: KinEngineRow }) {
+  const beside = kinRowBeside(row);
+  return (
+    <>
+      <span className="line-clamp-2">{row.title}</span>
+      {beside === "" ? null : (
+        <span className="line-clamp-1 text-xs font-normal text-muted-foreground">{beside}</span>
+      )}
+    </>
   );
 }

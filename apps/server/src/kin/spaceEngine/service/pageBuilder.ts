@@ -284,8 +284,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const room = yield* begin(drawing);
   const opened = yield* openPage(room, input);
   if (opened === undefined) return;
-  const { outline, screen, about } = opened;
-  const held = blocksOf(room, outline, screen);
+  const { outline, screen, about, held } = opened;
   const written = held.flatMap((one) => specOf(room, outline, one, about) ?? []);
   const lead =
     written.find((spec) => mentionsMe(spec.list?.where)) ??

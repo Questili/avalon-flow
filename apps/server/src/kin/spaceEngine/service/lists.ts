@@ -248,7 +248,10 @@ export const specOf = (
   };
 };
 
-/** What a list shows when nobody wrote it: its title, then what matters on any kind. */
+/**
+ * What a list shows when nobody wrote it: its title, the records each can't be without (two may have
+ * one name, and differ in whose they are), then what matters on any kind.
+ */
 export const plainColumns = (room: Room, kind: string, without?: string) => {
   const held = room.c.kinds[kind]!;
   const names = Object.keys(held.fields).filter(
@@ -258,6 +261,10 @@ export const plainColumns = (room: Room, kind: string, without?: string) => {
     names.find((name) => types.includes(held.fields[name]!.ty.t));
   const chosen = [
     held.d.title,
+    ...names.filter((name) => {
+      const { d, ty } = held.fields[name]!;
+      return d.need === true && ty.t === "link";
+    }),
     held.stages.length > 0 ? "stage" : undefined,
     nameOf(held.waits[0]?.who) ?? first("person"),
     nameOf(held.waits[0]?.until) ?? first("date"),
@@ -283,6 +290,8 @@ export const linkedSpecs = (
       )
       .map((field) => {
         const { many } = kindWords(kind, room.c.kinds[kind]!.d as never);
+        const source = homeOf(room, kind);
+        const near = source !== undefined && source.space === homeOf(room, about.kind)?.space;
         return {
           id: `${LINKED}${kind}.${field.name}`,
           kind,
@@ -290,7 +299,7 @@ export const linkedSpecs = (
           show: plainColumns(room, kind, field.name),
           views: ["rows"],
           linked: { field: field.name, to: about.id },
-          from: homeOf(room, kind)?.name ?? many,
+          ...(near ? {} : { from: source?.name ?? many }),
           auto: true,
           size: SHORT_PAGE,
           withAdd: true,
@@ -377,7 +386,9 @@ export const openPage = Effect.fnUntraced(function* (room: Room, input: PageInpu
   if (asked === undefined || cardOf(room, asked) === undefined) return;
   if (input.record === undefined) {
     const screen = screenFor(room, asked, input);
-    return screen === undefined ? undefined : { outline: asked, screen, about: undefined };
+    return screen === undefined
+      ? undefined
+      : { outline: asked, screen, about: undefined, held: blocksOf(room, asked, screen) };
   }
   const about = yield* room.store.record(room.org, room.who, input.record);
   if (about === undefined) return;
@@ -385,19 +396,13 @@ export const openPage = Effect.fnUntraced(function* (room: Room, input: PageInpu
   const home = homeOf(room, about.kind) ?? asked;
   const outline = screenFor(room, asked, input, about) === undefined ? home : asked;
   if (cardOf(room, outline) === undefined) return;
-  return { outline, screen: screenFor(room, outline, input, about) ?? about.kind, about };
+  const own = screenFor(room, outline, input, about);
+  // Without a page of its own it is named by its kind, and a list may stand under that name.
+  const held = own === undefined ? [] : blocksOf(room, outline, own);
+  return { outline, screen: own ?? about.kind, about, held };
 });
 
 /** Every record of a kind this person can open. */
-/** With what each one can't be without: two may have one name, and differ in whose they are. */
-const pickColumns = (room: Room, kind: string) => {
-  const held = room.c.kinds[kind]!;
-  const [title, ...rest] = plainColumns(room, kind);
-  const of = Object.values(held.fields).flatMap((field) =>
-    field.d.need === true && field.ty.t === "link" ? [field.name] : [],
-  );
-  return [...new Set([...(title === undefined ? [] : [title]), ...of, ...rest])];
-};
 export const pickSpec = (room: Room, kind: string): ListSpec | undefined =>
   !Object.hasOwn(room.c.kinds, kind) || !room.rights.opens(kind)
     ? undefined
@@ -405,7 +410,7 @@ export const pickSpec = (room: Room, kind: string): ListSpec | undefined =>
         id: `${PICK}${kind}`,
         kind,
         label: kindWords(kind, room.c.kinds[kind]!.d as never).many,
-        show: pickColumns(room, kind),
+        show: plainColumns(room, kind),
         views: ["rows"],
         size: FIRST_PAGE,
         withAdd: true,
@@ -423,10 +428,8 @@ export const listSpec = Effect.fnUntraced(function* (
   }
   const opened = yield* openPage(room, input);
   if (opened === undefined) return;
-  const { outline, screen, about } = opened;
-  const specs = blocksOf(room, outline, screen).flatMap(
-    (one) => specOf(room, outline, one, about) ?? [],
-  );
+  const { outline, about, held } = opened;
+  const specs = held.flatMap((one) => specOf(room, outline, one, about) ?? []);
   const all = about === undefined ? specs : [...specs, ...linkedSpecs(room, about, specs)];
   const spec = all.find((one) => one.id === input.block);
   return spec && { spec, about };

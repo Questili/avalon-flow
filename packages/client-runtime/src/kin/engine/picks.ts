@@ -36,11 +36,12 @@ export interface KinPicked {
   readonly none: string;
 }
 
-const besideOf = (row: KinEngineRow, columns: KinEngineListBlock["columns"]) =>
-  columns
-    .flatMap(({ name, type }) => {
+/** What a record named on its own belongs to: two may have one name, and differ in whose they are. */
+export const kinRowBeside = (row: KinEngineRow, names = Object.keys(row.cells)) =>
+  names
+    .flatMap((name) => {
       const cell = row.cells[name];
-      return type._tag === "link" && cell !== null && typeof cell === "object" && "to" in cell
+      return cell !== null && typeof cell === "object" && "to" in cell
         ? cell.to.map((one) => one.title)
         : [];
     })
@@ -51,7 +52,10 @@ const besideOf = (row: KinEngineRow, columns: KinEngineListBlock["columns"]) =>
 export function kinPicked(block: KinEngineListBlock): KinPicked {
   const can = block.can.find((one) => one.id === "add");
   const beside = (row: KinEngineRow) => {
-    const text = besideOf(row, block.columns);
+    const text = kinRowBeside(
+      row,
+      block.columns.map((one) => one.name),
+    );
     return text === "" ? {} : { beside: text };
   };
   const title = can?.asks.find(

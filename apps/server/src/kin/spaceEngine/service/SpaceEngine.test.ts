@@ -845,6 +845,37 @@ kinds:
     assert.deepEqual(about?.facts?.level, { left: "still", of: "full" });
   }).pipe(Effect.provide(STORES.database)),
 );
+it.effect("a record's page never holds the list that shares its kind's name", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const body = `space: school
+name: School
+kinds:
+  pupils: { title: name, fields: { name: { type: text, need: true }, phone: { type: text } } }
+screens:
+  home: { all: { list: pupils } }
+  pupils: { all: { list: pupils } }
+`;
+    const published = yield* store.publish(orgId, {
+      sources: [...sources, { space: "school", version: 1, body }],
+      over: definition,
+      checkId: "school",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok);
+    const saved = yield* act("rhea", [
+      { do: "add", kind: "pupils", as: "one", with: { name: "Ana", phone: "12" } },
+    ]);
+    const drawn = yield* page("rhea", "school", idOf(saved, "one"));
+    assert.deepEqual(
+      drawn.blocks.map((block) => block._tag),
+      ["record"],
+    );
+  }).pipe(Effect.provide(STORES.database)),
+);
+
 it.effect("counts working days by the company's own days off and holidays, as they are now", () =>
   Effect.gen(function* () {
     yield* seed;
