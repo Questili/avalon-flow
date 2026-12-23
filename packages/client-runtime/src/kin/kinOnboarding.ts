@@ -111,7 +111,7 @@ export function kinHasActiveConnection(
 export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerSetupChecklist {
   const steps: KinSetupStep[] = [
     {
-      title: msg("90-second company walkthrough"),
+      title: msg("Message Chief of staff"),
       detail: msg("Tell me about your company like you'd tell a new hire"),
       done: signals.chiefChatted,
       action: "open:chief",
