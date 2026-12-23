@@ -1,7 +1,7 @@
 import type { KinEngineAdjustNumber } from "@t3tools/contracts";
 
 import { formulaOf, type CKind, type KindDef, type OnlyIf } from "../lang.ts";
-import { readable } from "../service/words.ts";
+import { labelOf } from "../service/words.ts";
 
 export type NumberToken = {
   readonly index: number;
@@ -201,7 +201,7 @@ export function numbersOfKind(def: KindDef, cKind: CKind): ReadonlyArray<KinEngi
         id: `value:${name}:${token.index}`,
         where: "value",
         name,
-        label: readable(name),
+        label: labelOf(name, typeof worked === "object" ? worked : undefined),
         value: token.value,
         ...(unit === undefined ? {} : { unit }),
         formula,

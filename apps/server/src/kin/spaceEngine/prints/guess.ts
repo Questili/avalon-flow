@@ -3,8 +3,8 @@ import { walk, type C, type CKind, type Node } from "../lang.ts";
 import type { SpaceOutline } from "../service/compose.ts";
 import type { Rights } from "../service/rights.ts";
 import { isLong, titleOf, typeIn } from "../service/shapes.ts";
-import { kindWords, labelOf } from "../service/words.ts";
-import { formatIsoDay, formatPrintValue, nameOf } from "./format.ts";
+import { kindWords, labelOf, partLabel } from "../service/words.ts";
+import { formatIsoDay, formatPrintValue } from "./format.ts";
 import type { PrintBody, Printing, PrintItem, PrintListSpec, PrintTotal } from "./layout.ts";
 
 type ScreenBlock = {
@@ -113,7 +113,7 @@ export const guessed = (page: Printing): PrintBody => {
     used.add(name);
     // Two names for one day, such as a day given and the same day worked out, are told once.
     if (dates.length < 3 && dates.every((one) => one.value !== value))
-      dates.push({ label: nameOf(kind, name), value });
+      dates.push({ label: partLabel(kind, name), value });
   }
 
   const own = Object.values(kind.fields).filter(
@@ -156,7 +156,7 @@ export const guessed = (page: Printing): PrintBody => {
       told.add(as);
     }
     party = {
-      label: nameOf(kind, link),
+      label: partLabel(kind, link),
       name: partyName,
       lines: lines.flatMap((text) => text.split(/\r?\n/)),
     };
@@ -171,7 +171,7 @@ export const guessed = (page: Printing): PrintBody => {
   const main = lead.find((name) => amounts.includes(name)) ?? amounts.at(-1);
   const totals = [...amounts.filter((name) => name !== main), ...(main ? [main] : [])].map(
     (name): PrintTotal => ({
-      label: nameOf(kind, name),
+      label: partLabel(kind, name),
       value: say(name)!,
       big: name === main,
     }),
@@ -183,7 +183,7 @@ export const guessed = (page: Printing): PrintBody => {
     if (used.has(name) || name === kind.d.title) continue;
     const value = isEmpty(name) ? null : say(name);
     if (value === null) continue;
-    (isLong(kind, name) ? notes : facts).push({ label: nameOf(kind, name), value });
+    (isLong(kind, name) ? notes : facts).push({ label: partLabel(kind, name), value });
     used.add(name);
   }
   const title = titleOf(c, row, lookup);

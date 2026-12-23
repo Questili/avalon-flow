@@ -39,7 +39,7 @@ const DEAL = words("name client value expected keeper source campaign notes clos
 /** What a holder of Company fills in on a goal (`KinGoals.save`). */
 const GOAL = words("what target_number starts due unit so_far counts");
 /** A role shows a field to whoever may change it, so these come with the rest and are said. */
-const WIDER = new Set(["tasks repeat_every"]);
+const WIDER = new Set(["tasks repeat_every", "projects client"]);
 const NOBODY = words("shared suggested deal");
 
 const asTeam = (can: KinRecordCan, row: { closed: boolean; inTheirs: boolean }): Power => ({

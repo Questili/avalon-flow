@@ -180,7 +180,9 @@ roles:
         show: [name, client, lead, people, target, notes, note_for_tasks, repos, stage],
         do: [edit, finish, drop, reopen],
       }
-  # Everyone on a project keeps its details, without handing it on or closing it.
+  # Everyone on a project keeps its details, without handing it on or closing it. They are shown its
+  # client, or a task they add would tell them of it; until a role can show without letting it be
+  # changed, they can also change it while the project has no tasks.
   project_editor: { also: [on_projects, works_on_projects, edits_projects] }
   project_money_editor:
     also: [on_projects, works_on_projects, edits_projects, project_money, edits_notes]
@@ -188,11 +190,11 @@ roles:
     projects:
       {
         see: "hidden = 'no' and theirs = 'yes'",
-        show: [name, target, starts, note_for_tasks, repos, audience, people],
+        show: [name, client, target, starts, note_for_tasks, repos, audience, people],
         do: [edit],
       }
   edits_notes:
-    projects: { see: "hidden = 'no' and theirs = 'yes'", show: [notes], do: [edit] }
+    projects: { see: "hidden = 'no' and theirs = 'yes'", show: [client, notes], do: [edit] }
   on_projects:
     projects:
       {

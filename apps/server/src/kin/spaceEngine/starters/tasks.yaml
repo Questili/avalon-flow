@@ -256,11 +256,19 @@ roles:
       }
   # Whoever works with clients says which one a task is for. In a project, the project does.
   sales:
+    also: [adds_for_clients]
     tasks:
       {
         see: "blank(project) and (owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me)))",
         show: [client, due, repeat_every],
-        do: [add, edit],
+        do: [edit],
+      }
+  adds_for_clients:
+    tasks:
+      {
+        see: "owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me))",
+        show: [client, project, due, repeat_every],
+        do: [add],
       }
   # Someone on the project can keep one of its tasks to themselves, and whoever did can undo it.
   # They also move a task on to another project they are on.
