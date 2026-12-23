@@ -30,7 +30,6 @@ import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { Notice } from "../../components/ui/Notice";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -78,7 +77,6 @@ import {
   type KinChatListRow,
   KIN_CHATS_AGENTS_TITLE,
   KIN_CHATS_EMPTY,
-  KIN_CHATS_INTRO,
 } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import {
@@ -93,11 +91,6 @@ import { msUntilRelativeTimeChange, relativeTime } from "../../lib/time";
 import { kinClient } from "./state/kinClient";
 import { kinWaiting } from "./state/kinWaiting";
 import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
-import {
-  dismissKinIntroAtom,
-  kinIntroDismissedAtom,
-  kinIntroPersonKey,
-} from "./state/kinIntroDismissed";
 import { kinChatsSettledOpenAtom, setKinChatsSettledOpenAtom } from "./state/kinChatsSettledOpen";
 import { kinJoinedNameAtom } from "./state/kinJoin";
 import {
@@ -249,11 +242,6 @@ function KinChatsForHost({
             if (problem !== null) Dialog.alert(problem);
           });
         }}
-        intro={
-          state._tag === "ready" && myPersonId !== null ? (
-            <KinWhatKinIs environmentId={state.environmentId} personId={myPersonId} />
-          ) : null
-        }
         memory={
           <>
             {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
@@ -368,32 +356,6 @@ function KinJoinedName(props: {
   );
 }
 
-/** One line saying what Kin is, on the first Chats screen, until this person dismisses it here. */
-function KinWhatKinIs(props: { readonly environmentId: EnvironmentId; readonly personId: string }) {
-  const person = kinIntroPersonKey(props.environmentId, props.personId);
-  const dismissed = useAtomValue(kinIntroDismissedAtom);
-  const dismiss = useAtomSet(dismissKinIntroAtom);
-  const [gone, setGone] = useState(false);
-  // Right after joining, the joined banner is the one banner; this line waits until it goes.
-  const joinedHere = useAtomValue(kinJoinedNameAtom) === props.environmentId;
-  // Hidden until the saved answer loads, so a dismissed line never flashes back.
-  if (joinedHere || gone || !AsyncResult.isSuccess(dismissed) || dismissed.value.has(person))
-    return null;
-  return (
-    <View className="px-4 pb-2 pt-2">
-      <Notice
-        icon="info.circle"
-        message={KIN_CHATS_INTRO.line}
-        dismissLabel={KIN_CHATS_INTRO.dismiss}
-        onDismiss={() => {
-          setGone(true);
-          dismiss(person);
-        }}
-      />
-    </View>
-  );
-}
-
 /** The list's bar with its "+": a chat with a teammate for everyone; a group or lead by grant. */
 function useKinChatsBar(
   target: KinWorkTarget | null,
@@ -464,7 +426,6 @@ export function KinChatsView(props: {
   readonly state: KinInboxScreenState;
   readonly directory: KinDirectory;
   readonly onRetry: () => void;
-  readonly intro?: ReactNode;
   readonly onNewChat?: () => void;
   /** The owner's way in to what the leads remember, above the chats. */
   readonly memory?: ReactNode;
@@ -567,7 +528,6 @@ export function KinChatsView(props: {
                   }
                 />
               )}
-              {props.intro == null ? null : <View className="-mx-4">{props.intro}</View>}
               {agents === null ? null : <View className="-mx-4">{agents}</View>}
             </>
           )}

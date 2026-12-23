@@ -985,6 +985,40 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
       }).pipe(Effect.provide(makeLayer())),
   );
 
+  it.effect("says what a waiting record is for, but not to someone who can't open that", () =>
+    Effect.gen(function* () {
+      yield* seedOrg();
+      yield* actAs(rhea, [
+        { do: "add", kind: "clients", as: "c", with: { name: "Invented Lumen" } },
+        { do: "add", kind: "projects", as: "p", with: { name: "Booking app", client: "$c" } },
+        {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Build it", owner: dev, project: "$p", due: "2026-12-20" },
+        },
+        {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Call them", owner: rhea, client: "$c", due: "2026-12-20" },
+        },
+      ]);
+      const waits = yield* SpaceWaits.SpaceWaits;
+      const forWhat = (person: KinPersonId) =>
+        Effect.map(waits.waits(as(person), orgId), ({ items }) =>
+          items.map((item) => [item.title, item.of]),
+        );
+      assert.deepStrictEqual(yield* forWhat(rhea), [["Call them", "Invented Lumen"]]);
+      assert.deepStrictEqual(yield* forWhat(dev), [["Build it", undefined]]);
+      yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
+        space: "projects",
+        person: dev,
+        roles: ["team"],
+        by: rhea,
+      });
+      assert.deepStrictEqual(yield* forWhat(dev), [["Build it", "Booking app"]]);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
   it.effect("falls to the owners when whoever holds it has left, or may no longer open it", () =>
     Effect.gen(function* () {
       yield* seedOrg();

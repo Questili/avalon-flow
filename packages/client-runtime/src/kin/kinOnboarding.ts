@@ -81,7 +81,9 @@ export const KIN_ONBOARDING_COPY = {
   reopenInGuides: msg("You can reopen this anytime in Guides."),
   openGuides: msg("Open Guides"),
   teammateTitle: msg("Welcome to Avalon Flow"),
-  teammateSubtitle: msg("Here are a few quick ways to get started with your team."),
+  teammateSubtitle: msg(
+    "Your company's assistant. Tell one of its agents what you need, and it gets started.",
+  ),
   teammateDismiss: msg("Got it"),
   stepDoneLabel: msg("Done"),
   resumeLabel: msg("Resume"),

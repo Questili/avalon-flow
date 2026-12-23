@@ -270,11 +270,17 @@ function Page(
           }),
     );
   };
-  const set = (row: KinEngineRow, label: string, name: string, value: string | boolean | null) =>
+  const set = (
+    row: KinEngineRow,
+    label: string,
+    name: string,
+    value: string | boolean | null,
+    said = gt`Changed`,
+  ) =>
     void acts.run(
       label,
       [{ do: "edit", id: row.id, rev: row.rev, with: { [name]: value } }],
-      before(row, gt`Changed`),
+      before(row, said),
     );
   const pick = (row: KinRowLook, move: EngineMove) => {
     if (move.doable !== null) return act(move.doable, row.row);
@@ -318,7 +324,11 @@ function Page(
     busy: acts.busy,
     onOpen: (row) => onOpen(row.row),
     onAct: (doable, row) => act(doable, row.row),
-    onToggle: fixed ? null : (row, column, value) => set(row.row, column.label, column.name, value),
+    onToggle: fixed
+      ? null
+      : (row, { label, name }, value) =>
+          // A tick is told by what it says: "Booking page: Done".
+          set(row.row, label, name, value, value === true || value === "yes" ? label : undefined),
     onHold: (list, row) => {
       if (fixed) return;
       kinHaptics.longPress();
