@@ -1,5 +1,5 @@
-import type { AppBarMenuItem } from "../components/ui/AppBar";
-import type { AttachmentFileRouteParams } from "../features/files/AttachmentFileScreen";
+import type { AppBarMenuItem } from "../../components/ui/AppBar";
+import type { AttachmentFileRouteParams } from "../files/AttachmentFileScreen";
 
 export type UseViewerActions = (params: AttachmentFileRouteParams) => ReadonlyArray<AppBarMenuItem>;
 

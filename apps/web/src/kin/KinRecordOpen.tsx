@@ -9,7 +9,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 
 import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
-import { kinEngineSearchClient } from "./engine/useEngineSearch";
+import { kinEngineSearchClient } from "./engine/engineSearchHooks";
 import { KIN_ENGINE_PATH } from "./kinPlaceSearch";
 import { SpaceRowSkeletons } from "./space/surfaces";
 

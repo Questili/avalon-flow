@@ -202,7 +202,10 @@ const keyboardFor = (as: string | undefined) =>
     : undefined;
 
 /** One thing a form asks for, in the app's own field for that kind of value. */
-export function EngineFormField(props: {
+export function EngineFormField({
+  boxRef,
+  ...props
+}: {
   /** Where the field is, for a form that has to scroll to it. */
   readonly boxRef?: Ref<ComponentRef<typeof View>>;
   readonly field: KinEngineFormField;
@@ -375,7 +378,7 @@ export function EngineFormField(props: {
     }
   };
   return (
-    <View ref={props.boxRef} collapsable={false}>
+    <View ref={boxRef} collapsable={false}>
       {body()}
       {props.problem === undefined ? null : (
         <Text

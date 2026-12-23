@@ -1,4 +1,4 @@
-import { KIN_ENGINE_SAMPLES } from "@t3tools/client-runtime/kin/engine/samples";
+import { KIN_ENGINE_SAMPLES } from "@t3tools/client-runtime/kin/engine/samples.testkit";
 import {
   KinOrgId,
   type EnvironmentId,

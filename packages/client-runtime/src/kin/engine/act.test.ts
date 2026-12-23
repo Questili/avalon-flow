@@ -32,7 +32,7 @@ import {
   kinPickNear,
   kinPickRead,
 } from "./picks.ts";
-import { KIN_ENGINE_SAMPLES } from "./samples.ts";
+import { KIN_ENGINE_SAMPLES } from "./samples.testkit.ts";
 
 const pay: ReadonlyArray<KinEngineCommand> = [
   { do: "add", kind: "payments", with: { invoice: "invoices:41", amount: 1_000_000 } },

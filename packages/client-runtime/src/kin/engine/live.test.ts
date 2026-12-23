@@ -33,7 +33,7 @@ import {
   makeKinEngineLivePages,
   pinSpaceSince,
 } from "./live.ts";
-import { KIN_ENGINE_SAMPLES } from "./samples.ts";
+import { KIN_ENGINE_SAMPLES } from "./samples.testkit.ts";
 
 const environmentId = EnvironmentId.make("live-host");
 const orgId = KinOrgId.make("org-ambermill");

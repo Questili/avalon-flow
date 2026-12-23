@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { KIN_ENGINE_SAMPLE_TODAY, KIN_ENGINE_SAMPLES } from "./samples.ts";
+import { KIN_ENGINE_SAMPLE_TODAY, KIN_ENGINE_SAMPLES } from "./samples.testkit.ts";
 import {
   kinFigureLook,
   kinUnused,
