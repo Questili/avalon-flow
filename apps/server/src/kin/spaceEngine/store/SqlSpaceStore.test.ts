@@ -1809,6 +1809,10 @@ roles:
       "2026/007",
       "2026/008",
     ]);
+    // A pattern may hold any sign at all, and be longer than a number people type.
+    const long = "\uE001 \uE002 ".padEnd(60, "Branch ");
+    yield* published(store, "org", [slips(`${long}{0}`, 4)]);
+    assert.deepStrictEqual(yield* given([`${long}40`, null]), [`${long}40`, `${long}41`]);
 
     // Whoever can't open the one that has it learns only that a rule stands in the way.
     const clerk: Who = { id: "ana", owner: false, roles: ["slips/clerk"] };
