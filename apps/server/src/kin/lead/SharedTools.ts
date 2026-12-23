@@ -31,6 +31,7 @@ import { scheduledRunValid } from "../scheduled/personalTools.ts";
 import {
   closedToTeammates,
   mailboxPerson,
+  readingPerson,
   ownMailboxesOutOfTurn,
   ownMailboxOutOfTurn,
   turnMailboxes,
@@ -181,7 +182,7 @@ const readsRuleMailbox: Condition = Effect.fnUntraced(function* (turn, args) {
 
 /** One person asked in this turn, or it is theirs alone, in their own direct chat. */
 const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
-  return (yield* chatAsker(turn)) !== null || (yield* mailboxPerson(turn)) !== null;
+  return (yield* chatAsker(turn)) !== null || (yield* readingPerson(turn)) !== null;
 });
 
 /** The turn answers in the company chat: what it makes is shared with the whole team. */
@@ -198,10 +199,6 @@ export const inCompanyChat = Effect.fn("KinSharedTools.inCompanyChat")(function*
 const t3ToolsRefused = Object.fromEntries(
   LEAD_T3_TOOLS.map((name) => [name, "refused" as const]),
 ) as Record<(typeof LEAD_T3_TOOLS)[number], "refused">;
-
-/** Goes with `work/statements/moneyInCheck.ts`, which no agent reaches any more. */
-export const MONEY_IN_CHECK_REFUSAL =
-  "Only an owner can check money received against the bank, in their own chat with you.";
 
 export const SPACE_ASKER_REFUSAL =
   "I read and change Spaces for one person at a time, for whoever asks. Ask me again in your own message.";
