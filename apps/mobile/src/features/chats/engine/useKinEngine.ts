@@ -7,6 +7,7 @@ import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import type { KinAttachment, KinEngineCommand, KinFileItem } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useEffect, useRef } from "react";
 
 import { kinHookApp } from "../state/kinHookApp";
@@ -169,6 +170,7 @@ export const dismissKinEngineDone = () => registry.set(kinEngineDoneAtom, null);
 
 /** Sends what a person does, and keeps the way back for the page to offer. */
 export function useKinEngineSend(target: KinWorkTarget, space: string) {
+  const gt = useGT();
   const { environmentId, orgId } = target;
   const { act } = hooks.useKinEngineAct(target);
   const backOf = async (
@@ -205,5 +207,15 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
     });
     return said;
   };
-  return { send };
+  /** Says a record was added, with the way back while it is still just as it was added. */
+  const sayAdded = (
+    command: Extract<KinEngineCommand, { readonly do: "add" }>,
+    said: Awaited<ReturnType<typeof act>>,
+  ) => {
+    const made =
+      said._tag === "done" ? said.wrote.find((one) => one.kind === command.kind) : undefined;
+    if (made !== undefined)
+      sayKinEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]));
+  };
+  return { send, sayAdded };
 }

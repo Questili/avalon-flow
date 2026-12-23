@@ -667,6 +667,16 @@ const levelOf = (kind: CKind) => {
   return undefined;
 };
 
+/** The day that makes something late, where what is marked late turns on one day of its own. */
+const lateBy = (kind: CKind, { late, node }: CKind["values"][string]): string | undefined => {
+  if (late === undefined) return undefined;
+  const days = new Set<string>();
+  walk(node, (one) => {
+    if (one.op === "field" && kind.fields[one.name]?.ty.t === "date") days.add(one.name);
+  });
+  return days.size === 1 ? [...days][0] : undefined;
+};
+
 /** What decides how a kind is drawn. A fact resting on something this person can't see is left out. */
 export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts => {
   const kind = c.kinds[kindName]!;
@@ -674,9 +684,10 @@ export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts 
   const { tick } = kind.d;
   const isMove = tick !== undefined && kind.d.moves?.[tick] !== undefined;
   const level = levelOf(kind);
-  const due = kind.waits
-    .map((wait) => nameOf(wait.until))
-    .find((name) => name !== undefined && reads(name));
+  const due = [
+    ...kind.waits.map((wait) => nameOf(wait.until)),
+    ...Object.values(kind.values).map((value) => lateBy(kind, value)),
+  ].find((name) => name !== undefined && reads(name));
   return {
     ...(kind.d.posted ? { posted: true } : {}),
     ...(tick !== undefined && isMove && reads("stage") ? { tick } : {}),
@@ -737,11 +748,14 @@ export const standing = (c: C, row: RawRow, me: string, now: string) => {
   const done = finished === true;
   const late =
     !done &&
-    kind.waits.some((wait) => {
-      if (wait.until === undefined) return false;
-      if (wait.while !== undefined && answer(wait.while) !== true) return false;
-      const due = answer(wait.until);
-      return typeof due === "string" && due < now.slice(0, due.length);
-    });
+    (Object.values(kind.values).some(
+      (value) => value.late !== undefined && saysLate(value.late, row.cells[value.name] ?? null),
+    ) ||
+      kind.waits.some((wait) => {
+        if (wait.until === undefined) return false;
+        if (wait.while !== undefined && answer(wait.while) !== true) return false;
+        const due = answer(wait.until);
+        return typeof due === "string" && due < now.slice(0, due.length);
+      }));
   return { done, ...(late ? { late } : {}) };
 };
