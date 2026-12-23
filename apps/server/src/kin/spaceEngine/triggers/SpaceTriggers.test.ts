@@ -114,6 +114,7 @@ roles:
 screens:
   home:
     all: { list: loans, show: [item, stage, due, deposit] }
+    still: { list: loans, where: "stage != 'returned'", show: [item] }
 `;
 
 const as = (personId: KinPersonId): ReadonlyArray<PersonIdentity> => [
@@ -261,6 +262,31 @@ const asItRuns = Effect.fnUntraced(function* (queued: { readonly json: string } 
 });
 
 describe("SpaceTriggers", () => {
+  it.effect("a count that crossed its line names what it is a count of", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      for (const personId of [rhea, zoya])
+        yield* triggers.create(as(rhea), {
+          orgId,
+          space: "loans",
+          when: { _tag: "figure", figure: "active_count", side: "above", threshold: 0 },
+          action: { _tag: "tell_person", personId },
+        });
+      yield* triggers.tickOrg(orgId);
+      const loan = (item: string, hidden: string) =>
+        ({ do: "add", kind: "loans", with: { item, due: "2026-12-30", private: hidden } }) as const;
+      yield* writeLoan(rhea, true, [loan("Boom mic", "no"), loan("Secret rig", "yes")]);
+      yield* triggers.tickOrg(orgId);
+      const [owners] = yield* bellOf(rhea);
+      assert.include(owners, "Boom mic");
+      assert.include(owners, "Secret rig");
+      assert.notInclude(owners, "above");
+      // One who can't open all it counts isn't told of it at all.
+      assert.deepStrictEqual(yield* bellOf(zoya), []);
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
   it.effect(
     "fires added, stage, late, and figure triggers once each across restarts with quiet run logs",
     () =>

@@ -69,6 +69,7 @@ import { postActCard, postCard, postManageCard } from "./chatCard.ts";
 import type { SpaceDraft } from "./drafts.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
+import { madeBefore } from "./madeBefore.ts";
 import { cardRef } from "./ownCards.ts";
 import { runImport, SpaceImportInput, SpaceImportResult } from "./importTool.ts";
 import { markShown } from "./outside.ts";
@@ -1349,6 +1350,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     );
   });
   const requestId = call.requestId(commands);
+  const made = yield* madeBefore(store, orgId, who, c, commands);
   const explainFailure = Effect.fnUntraced(function* (
     done: Exclude<Outcome, { readonly ok: true }>,
   ) {
@@ -1462,7 +1464,8 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
           ),
         );
   if ("ok" in done) {
-    const note = yield* unseenNote(store, orgId, who, commands, done.wrote);
+    const unseen = yield* unseenNote(store, orgId, who, commands, done.wrote);
+    const note = [unseen, made].filter(Boolean).join(" ") || undefined;
     return {
       ok: true as const,
       saved: yield* rows(done.wrote.map((one) => one.id)),
