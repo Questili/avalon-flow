@@ -37,8 +37,6 @@ import {
 } from "./components/KinWorkPieces";
 import { KinCountryPicker } from "./components/KinCountryPicker";
 import { KinLoadFailed, KinLoadFailedRow } from "./components/KinLoadFailed";
-import { KinSetUpRow } from "./components/KinSectionSwitch";
-import { KinBankSendersSection } from "./KinBankSenders";
 import { KinBillSendersSection } from "./KinBillSenders";
 import { KinCompanyExportSection } from "./KinCompanyExport";
 import { KinRulesSettingsRow } from "./KinRulesScreen";
@@ -46,13 +44,11 @@ import { KinWorkdaysSection } from "./KinWorkdays";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import { useKinCompanyProfile, useKinCountryNeeded } from "./state/useKinMoney";
-import { KIN_WORK_MILESTONE } from "@t3tools/client-runtime/kin/kinWork";
-import { useKinMilestoneSetting, type KinWorkTarget } from "./state/useKinWork";
+import { type KinWorkTarget } from "./state/useKinWork";
 
 export type KinCompanyParams = {
   readonly environmentId: string;
   readonly orgId: string;
-  readonly section?: "bankAlerts";
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -70,16 +66,10 @@ export function KinCompanyScreen({ route }: StaticScreenProps<KinCompanyParams>)
       </KinWorkFrame>
     );
   }
-  return (
-    <Permitted
-      environmentId={environmentId}
-      orgId={orgId}
-      bankFirst={route.params.section === "bankAlerts"}
-    />
-  );
+  return <Permitted environmentId={environmentId} orgId={orgId} />;
 }
 
-function Permitted(props: KinWorkTarget & { readonly bankFirst: boolean }) {
+function Permitted(props: KinWorkTarget) {
   const navigation = useNavigation();
   const gate = useKinGate(
     kinClient.companyRead.permissionStateAtom(props.environmentId),
@@ -119,7 +109,6 @@ function Permitted(props: KinWorkTarget & { readonly bankFirst: boolean }) {
 
 function Profile(
   props: KinWorkTarget & {
-    readonly bankFirst: boolean;
     readonly profile: KinCompanyProfile;
     readonly onRefresh: () => void;
   },
@@ -129,7 +118,6 @@ function Profile(
   const { environmentId, orgId, profile } = props;
   const canEdit = useAtomValue(kinClient.companyProfileSet.permissionAtom(environmentId));
   const canSetRules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
-  const canSetShell = useAtomValue(kinClient.shellSet.permissionAtom(environmentId));
   const m = useMessages();
   const waiting = useKinCountryNeeded(props);
   const set = useAtomCommand(kinClient.companyProfileSet, { reportFailure: false });
@@ -159,7 +147,6 @@ function Profile(
     canEdit && waiting
       ? kinCompanyCountrySuggestion(kinCompanyDraftOf(profile, region, true), region, true)
       : null;
-  const senders = <KinBankSendersSection environmentId={environmentId} orgId={orgId} />;
   return (
     <KinWorkFrame
       title={KIN_COMPANY.title}
@@ -170,7 +157,6 @@ function Profile(
         onPress: () => {
           props.onRefresh();
           appAtomRegistry.refresh(kinClient.workZone({ environmentId, input: { orgId } }));
-          appAtomRegistry.refresh(kinClient.bankSenders({ environmentId, input: { orgId } }));
           appAtomRegistry.refresh(kinClient.billSenders({ environmentId, input: { orgId } }));
         },
       }}
@@ -183,7 +169,6 @@ function Profile(
           {KIN_COMPANY.private}
         </Text>
       </View>
-      {props.bankFirst ? senders : null}
       {canEdit ? (
         <ListSection
           {...(waiting ? { title: KIN_MONEY.countryFirst.title } : {})}
@@ -247,15 +232,12 @@ function Profile(
         profile={profile}
         canEdit={canEdit}
       />
-      {canSetShell ? <KinSetUpRow environmentId={environmentId} orgId={orgId} /> : null}
       {canSetRules ? (
         <ListSection>
           <KinRulesSettingsRow environmentId={environmentId} orgId={orgId} />
         </ListSection>
       ) : null}
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
-      <MilestoneSetting environmentId={environmentId} orgId={orgId} />
-      {props.bankFirst ? null : senders}
       <KinBillSendersSection environmentId={environmentId} orgId={orgId} />
       <KinCompanyExportSection environmentId={environmentId} orgId={orgId} />
     </KinWorkFrame>
@@ -292,43 +274,6 @@ function CompanyTimeZone(props: KinWorkTarget) {
             : `${KIN_COMPANY.timeZoneUse} ${KIN_COMPANY.timeZoneFollows}`
         }
       />
-    </ListSection>
-  );
-}
-
-function MilestoneSetting(props: KinWorkTarget) {
-  const m = useMessages();
-  const setting = useKinMilestoneSetting(props);
-  return (
-    <ListSection title={m(KIN_WORK_MILESTONE.setting)} footer={m(KIN_WORK_MILESTONE.hint)}>
-      {setting.failed ? (
-        <KinLoadFailedRow
-          title={m(KIN_WORK_MILESTONE.loadFailed)}
-          cause={null}
-          onRetry={setting.refresh}
-        />
-      ) : (
-        KIN_WORK_MILESTONE.options.map((option) => (
-          <ListActionRow
-            key={option.value}
-            label={m(option.label)}
-            {...(option.value === setting.value ? { icon: "checkmark" as const } : {})}
-            disabled={setting.disabled}
-            onPress={() => {
-              if (option.value !== setting.value) void setting.change(option.value);
-            }}
-          />
-        ))
-      )}
-      {setting.problem === null ? null : (
-        <Text
-          textRole="footnote"
-          accessibilityLiveRegion="polite"
-          className="px-4 py-2 text-danger-foreground"
-        >
-          {setting.problem}
-        </Text>
-      )}
     </ListSection>
   );
 }

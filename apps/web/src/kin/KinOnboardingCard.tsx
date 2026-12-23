@@ -25,7 +25,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CircleIcon,
-  ListChecksIcon,
   MessageSquareIcon,
   XIcon,
 } from "lucide-react";
@@ -39,12 +38,11 @@ import { cn } from "../lib/utils";
 import { serverEnvironment } from "../state/server";
 import { isChatOnlySession } from "./kinChatOnlySession";
 import { kinClient } from "./kinClient";
-import { kinDestinationLink } from "./kinListSwitch";
 import { openKinLeadForm } from "./KinNewLeadButton";
 import { openKinSettings } from "./kinSettingsAddress";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./space/surfaces";
 import { useKinHost, useKinInbox } from "./useKinHost";
-import { useKinCompanyProfile } from "./useKinMoney";
+import { useKinCompanyProfile } from "./useKinCompany";
 import { useKinOpenAgentChat, useKinOpenChat } from "./useKinOpenChat";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
@@ -334,23 +332,14 @@ function KinTeammateWelcomeCard(props: {
   const { target } = props;
   const m = useMessages();
   const router = useRouter();
-  const navigate = useNavigate();
   const openChat = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
   const chiefAgent = useReachableChiefAgent(target);
-  const canReadWork = useAtomValue(kinClient.workRead.permissionAtom(target.environmentId));
-  const actions = kinTeammateWelcomeActions({
-    hasTasks: canReadWork,
-    hasChief: chiefAgent !== null,
-  });
+  const actions = kinTeammateWelcomeActions({ hasChief: chiefAgent !== null });
 
-  const runAction = (id: "chief" | "tasks" | "notifications") => {
+  const runAction = (id: "chief" | "notifications") => {
     if (id === "notifications") {
       openKinSettings(router.history, "notifications");
-      return;
-    }
-    if (id === "tasks") {
-      void navigate(kinDestinationLink("tasks", target));
       return;
     }
     if (chiefAgent === null) return;
@@ -413,12 +402,7 @@ function KinTeammateWelcomeCard(props: {
         )}
       >
         {actions.map((action) => {
-          const Icon =
-            action.id === "chief"
-              ? MessageSquareIcon
-              : action.id === "tasks"
-                ? ListChecksIcon
-                : BellIcon;
+          const Icon = action.id === "chief" ? MessageSquareIcon : BellIcon;
           return (
             <button
               key={action.id}

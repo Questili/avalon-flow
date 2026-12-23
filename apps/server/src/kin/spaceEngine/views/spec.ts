@@ -60,6 +60,9 @@ export interface ResolvedListSpec {
   readonly views: ReadonlyArray<KinEngineViewMode>;
   readonly boardBy?: string | undefined;
   readonly calendarOn?: string | undefined;
+  /** What the Space itself groups and places this list by. The two above are what a reader could pick. */
+  readonly by?: string | undefined;
+  readonly on?: string | undefined;
   readonly list?: CList | undefined;
   readonly linked?: { readonly field: string; readonly to: string } | undefined;
   readonly from?: string | undefined;
@@ -212,6 +215,8 @@ const enrichSpec = (
   const views = [...new Set([...declared, ...ALL_MODES.filter(allowed)])];
   return {
     ...raw,
+    by: raw.by === boardBy ? raw.by : undefined,
+    on: raw.on === calendarOn ? raw.on : undefined,
     show,
     views: views.length === 0 ? ["rows"] : views,
     ...(boardBy === undefined ? {} : { boardBy }),
@@ -476,8 +481,7 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
   const columns = [
     ...new Set([
       ...spec.show,
-      ...(spec.boardBy === undefined ? [] : [spec.boardBy]),
-      ...(spec.calendarOn === undefined ? [] : [spec.calendarOn]),
+      ...(spec.by === undefined ? [] : [spec.by]),
       ...(group === undefined ? [] : [group]),
     ]),
   ].map((name) => columnOf(c, rights, spec.kind, name));
@@ -520,8 +524,8 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
     kind: spec.kind,
     views: blockViews.length === 0 ? ["rows"] : blockViews,
     columns,
-    ...(spec.boardBy === undefined ? {} : { by: spec.boardBy }),
-    ...(spec.calendarOn === undefined ? {} : { on: spec.calendarOn }),
+    ...(spec.by === undefined ? {} : { by: spec.by }),
+    ...(spec.on === undefined ? {} : { on: spec.on }),
     ...(lasts === undefined ? {} : { lasts }),
     can,
     ...(Object.keys(facts).length === 0 ? {} : { facts }),

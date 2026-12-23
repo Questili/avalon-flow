@@ -1640,7 +1640,7 @@ const make = Effect.gen(function* () {
   ): KinPushData => ({
     kin: 1,
     orgId,
-    deepLink: `/kin/${host}/${segment(orgId)}/work`,
+    deepLink: `/kin/${host}/${segment(orgId)}/waiting`,
     ...(withdraw.length === 0 ? {} : { withdraw }),
   });
 

@@ -8,47 +8,13 @@ import {
   kinSpaceIsCommand,
   kinSpaceIsNativeSlot,
   formatKinWhen,
-  kinSpaceBlocks,
   kinSpaceIsBuiltin,
-  kinSpaceRegisterId,
-  kinSpaceFits,
-  kinSpaceLayoutsFor,
   type KinSpaceBlock,
-  type KinSpaceBody,
   type KinSpaceContainer,
-  type KinSpaceOp,
-  type KinSpaceField,
-  type KinSpaceInput,
-  type KinSpaceLayout,
   type KinSpaceList,
-  type KinSpaceListResult,
-  type KinRecordKey,
-  type KinSpaceValue,
   type KinSpaceView,
 } from "@t3tools/contracts";
-import * as Stream from "effect/Stream";
 import { mSource, msg, type M } from "gt-i18n";
-
-import { subscribe } from "../rpc/index.ts";
-import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "./kinStreams.ts";
-
-/**
- * A space on a client: the host sends the definition with, per list, the fields offered and the
- * rows the reader may read; blocks are drawn with the pure helpers in contracts, the same ones the
- * host's agent tools use. A screen changes the definition with the same small ops an agent sends.
- */
-
-export const KIN_SPACE_LABEL = "kin:space";
-
-/** The space as the host keeps it current for this viewer (`kin.spaces.subscribe`). */
-export const kinSpaceLiveStream = (input: KinSpaceInput) =>
-  Stream.suspend(() =>
-    resubscribeWhenKinReturns(
-      retryWhileKinUnavailable(subscribe("kin.spaces.subscribe", input)),
-      Stream.empty,
-      Stream.empty,
-    ),
-  );
 
 export const KIN_SPACE_COPY = {
   search: msg("Search"),
@@ -152,58 +118,9 @@ export const KIN_SPACE_COPY = {
   stepFailed: msg("These steps changed since you opened them. Reload the record to see them."),
 } as const;
 
-/**
- * What an empty list says in place of Nothing here: Prospects' pipeline, while nothing narrows
- * it, says what the space is for, so a new company knows what to add first.
- */
-export const kinSpaceEmptyLine = (space: string, block: string, narrowed: boolean) =>
-  space === "prospects" && block === "pipeline" && !narrowed
-    ? KIN_SPACE_COPY.prospectsStart
-    : KIN_SPACE_COPY.nothing;
-
-/**
- * Whether prospects have a home of their own for this viewer: their Prospects space is in their
- * dock. Without the host's list (still loading, or a host without spaces) they don't.
- */
-export const kinProspectsHome = (
-  spaces: ReadonlyArray<{ readonly id: string; readonly dock: boolean }> | null,
-) => spaces?.some((space) => space.id === "prospects" && space.dock) === true;
-
 /** The lists' fields and rows the host sent, by list. */
 export const kinSpaceListView = (view: KinSpaceView, list: KinSpaceList) =>
   view.lists.find((one) => one.list === list) ?? { list, fields: [], rows: [], more: 0 };
-
-/** Each space owns its own field names and writer, even on the same underlying record. */
-export function kinRecordFieldPages(
-  spaces: typeof KinSpaceListResult.Type.spaces,
-  list: KinSpaceList,
-) {
-  return spaces.flatMap((space) => {
-    const page = space.fieldPages?.find((one) => one.list === list);
-    return !space.archived && page ? [{ space: space.id, name: space.name, page: page.page }] : [];
-  });
-}
-
-/** The opened record can be outside the first page. Never substitute a row from another list. */
-export function kinRecordFields(
-  view: KinSpaceView,
-  list: KinSpaceList,
-  key: KinRecordKey,
-  mayChange: boolean,
-) {
-  if (view.team?.archived) return null;
-  const source = kinSpaceListView(view, list);
-  const row =
-    view.opened?.find((one) => one.list === list && one.row.key === key)?.row ??
-    source.rows.find((one) => one.key === key);
-  if (!row) return null;
-  const fields = source.fields.filter((field) => field.name.startsWith("xSpace"));
-  if (!fields.length) return null;
-  return {
-    fields,
-    row: mayChange ? row : { ...row, can: { ...row.can, edit: false } },
-  };
-}
 
 /** A company-zoned calendar day for a Space cell, omitting the current year. */
 export function kinSpaceDay(
@@ -233,86 +150,6 @@ export function kinSpaceAmount(amount: number, currency: string | null, locale: 
   return formatKinMoney(amount, currency, { cents: "some" });
 }
 
-/** A value as the reader reads it: a person or a choice by name, a day, an amount, a link's title. */
-export function kinSpaceValueText(
-  view: Pick<KinSpaceView, "people">,
-  field: KinSpaceField | undefined,
-  value: KinSpaceValue | undefined,
-  format: { readonly day: (iso: string) => string; readonly locale: string },
-): string | null {
-  if (value === null || value === undefined || value === "") return null;
-  if (typeof value === "number") return kinSpaceAmount(value, null, format.locale);
-  if (typeof value === "object")
-    return "title" in value
-      ? value.title
-      : kinSpaceAmount(value.minor, value.currency, format.locale);
-  if (field?.kind === "person") return view.people.find((one) => one.id === value)?.name ?? value;
-  if (field?.kind === "choice")
-    return field.options?.find((option) => option.id === value)?.name ?? value;
-  if (field?.kind === "date") return format.day(value);
-  return value;
-}
-
-/** The shapes a data block may turn into with the fields its list offers; it keeps its source. */
-export type KinSpaceMorph = KinSpaceLayout | "figure";
-export const kinSpaceMorphs = (
-  fields: ReadonlyArray<KinSpaceField>,
-): ReadonlyArray<KinSpaceMorph> => [...kinSpaceLayoutsFor(fields), "figure"];
-
-/**
- * The op that turns a data block into another shape, keeping its source, and its grouping and
- * total where the new shape takes them; null when it can't. A board takes the first field that
- * groups when it had none.
- */
-export function kinSpaceMorph(
-  body: KinSpaceBody,
-  id: string,
-  to: KinSpaceMorph,
-  fields: ReadonlyArray<KinSpaceField>,
-): KinSpaceOp | null {
-  const block = kinSpaceBlocks(body).find((one) => one.id === id);
-  if (block === undefined || (block.type !== "list" && block.type !== "figure")) return null;
-  const total =
-    block.type === "list" ? block.total : block.agg.op === "sum" ? block.agg.field : undefined;
-  const groupBy = block.groupBy ?? null;
-  if (to === "figure")
-    return {
-      op: "set",
-      part: id,
-      props: {
-        type: "figure",
-        agg: total === undefined ? { op: "count" } : { op: "sum", field: total },
-        groupBy,
-      },
-    };
-  const date =
-    fields.find((field) => field.name === "due" && kinSpaceFits.date(field)) ??
-    fields.find(kinSpaceFits.date);
-  if (to === "calendar" && !date) return null;
-  const group = to === "board" ? (groupBy ?? fields.find(kinSpaceFits.group)?.name) : groupBy;
-  if (group === undefined) return null;
-  return {
-    op: "set",
-    part: id,
-    props: {
-      type: "list",
-      layout: to,
-      ...(to === "calendar" && date
-        ? { dateField: date.name }
-        : block.type === "list" && block.layout === "calendar"
-          ? { dateField: null }
-          : {}),
-      groupBy: group,
-      ...(block.type === "list"
-        ? {}
-        : {
-            columns: [fields[0]?.name ?? "title", ...(total === undefined ? [] : [total])],
-            ...(total === undefined ? {} : { total }),
-          }),
-    },
-  };
-}
-
 /** Older saved layouts can omit a title. Never display the internal part key in its place. */
 export function kinSpaceBlockTitle(block: KinSpaceBlock | KinSpaceContainer, m: M = mSource) {
   if (block.type === "slot" && kinSpaceIsCommand(block.slot)) return KIN_SPACE_COMMANDS[block.slot];
@@ -339,17 +176,4 @@ export function kinSpaceBlockTitle(block: KinSpaceBlock | KinSpaceContainer, m: 
         invoices: m(msg("Invoices")),
       }[list]
     : m(msg("Entries"));
-}
-
-/** Full view keeps the selected key. A deal already opens on its complete page. */
-export function kinSpaceFullRecord(view: Pick<KinSpaceView, "opened">, key: KinRecordKey | null) {
-  if (!key) return null;
-  const record = view.opened?.find((one) => one.row.key === key);
-  if (!record || record.list === "deals") return null;
-  if (!kinSpaceIsBuiltin(record.list)) {
-    const list = kinSpaceRegisterId(record.list);
-    return list === null ? null : { kind: "register" as const, list, key };
-  }
-  const kind = { work: "task", projects: "project", invoices: "entry", clients: "client" } as const;
-  return { kind: kind[record.list], key };
 }

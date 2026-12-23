@@ -22,15 +22,12 @@ it("finds Kin's own Profile settings only where a host runs Kin", () => {
     isWslSettingsRowVisible: false,
     hasThreadAutoSettlement: false,
   };
-  const first = (query: string, hasKinHost: boolean, kinSectionsOff: ReadonlyArray<string> = []) =>
+  const first = (query: string, hasKinHost: boolean) =>
     searchSettings(
       query,
       filterAvailableSettingsSearchItems({
         ...availability,
-        isHidden: kinSettingsSearchHidden(
-          { host: hasKinHost, dealsOn: !kinSectionsOff.includes("deals") },
-          false,
-        ),
+        isHidden: kinSettingsSearchHidden({ host: hasKinHost }, false),
       }),
     )[0];
   expect(first("quiet", true)).toMatchObject({
@@ -42,11 +39,6 @@ it("finds Kin's own Profile settings only where a host runs Kin", () => {
   expect(first("quiet", false)?.id).not.toBe("kin-quiet-hours");
   expect(first("legal name", true)?.id).toBe("company-details");
   expect(first("legal name", false)?.id).not.toBe("company-details");
-  expect(first("bank alert address", true)).toMatchObject({
-    id: "kin-bank-senders",
-    to: "/settings/kin-connections",
-  });
-  expect(first("bank alert address", false)?.id).not.toBe("kin-bank-senders");
   // Mail rules and the sender lists live under What agents do with company mail on Connections.
   expect(first("mail rules", true)).toMatchObject({
     id: "kin-mail-rules",
@@ -58,18 +50,11 @@ it("finds Kin's own Profile settings only where a host runs Kin", () => {
     to: "/settings/kin-connections",
   });
   expect(first("billing sender", false)?.id).not.toBe("kin-bill-senders");
-  // Pipeline stages go with Prospects, and remain searchable by prospects, deals, or pipeline stages.
-  expect(first("pipeline stages", true)?.id).toBe("kin-deals");
-  expect(first("prospects", true)?.id).toBe("kin-deals");
-  expect(first("deals", true)?.id).toBe("kin-deals");
-  expect(first("deal stages", true)?.id).toBe("kin-deals");
-  expect(first("pipeline stages", true, ["deals"])?.id).not.toBe("kin-deals");
-  expect(first("deal stages", true, ["deals"])?.id).not.toBe("kin-deals");
   // The Kin web app hides General's thread notifications; the search finds Kin's own instead.
   const kinWeb = kinSettingsShown(
     filterAvailableSettingsSearchItems({
       ...availability,
-      isHidden: kinSettingsSearchHidden({ host: true, dealsOn: true }, false),
+      isHidden: kinSettingsSearchHidden({ host: true }, false),
     }),
     true,
   );

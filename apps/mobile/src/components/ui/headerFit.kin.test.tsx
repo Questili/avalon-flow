@@ -109,8 +109,7 @@ interface Bar {
   readonly mustShow: ReadonlyArray<string>;
 }
 
-// Each page's bar as its screen builds it (KinProjectScreen, KinDocScreen, KinClientScreen,
-// KinDealScreen, KinWorkItemScreen), for the owner and for a lead, who may edit and add.
+// Bars of the shapes pages build (KinDocScreen, KinEngineScreen), few buttons to many.
 const PAGES: Record<string, Bar> = {
   "project, owner": {
     back: true,
@@ -146,7 +145,7 @@ const PAGES: Record<string, Bar> = {
   "task, lead": { back: true, actions: [ask, refresh], menus: [more], mustShow: [] },
 };
 
-// Each Home tab's bar (KinTasksList, KinClientsList, KinDocsList, KinDealsList, KinListScreen).
+// Home tabs' bars (KinChatsScreen, KinFilesScreen, KinHomeSpaceTab), few buttons to many.
 const TABS: Record<string, Bar> = {
   // KinChatsScreen: New is the add menu.
   Chats: {

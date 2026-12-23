@@ -53,6 +53,7 @@ export const loadNames = Effect.fn("SpaceTransfer.names")(function* (
   });
 });
 
+const FEW = 5;
 /** How many names may be compared letter by letter in one check, across every column. */
 export type Effort = { left: number; missed: boolean };
 
@@ -81,6 +82,8 @@ export const nameFinder = <T extends Named>(names: ReadonlyArray<T>, effort: Eff
     return { _tag: "none", nearest: [] };
   };
   return {
+    /** All of them, where they are few enough to offer. */
+    few: names.length <= FEW ? names : [],
     id: (id: string) => byId.get(id),
     match: (typed: string) => {
       const text = typed.trim();

@@ -47,7 +47,7 @@ import {
 } from "./settings/KinSettingsLayout";
 import { KinGateFailed } from "./KinWorkParts";
 import { kinHostConnected, useKinGate, useKinHost } from "./useKinHost";
-import { useKinCompanyProfile, useKinCountryNeeded } from "./useKinMoney";
+import { useKinCompanyProfile, useKinCountryNeeded } from "./useKinCompany";
 import type { KinWorkTarget } from "./useKinWork";
 
 /**

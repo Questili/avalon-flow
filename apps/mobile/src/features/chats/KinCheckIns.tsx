@@ -40,7 +40,7 @@ import { Menu } from "../../components/ui/Menu";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { KinWorkLoading, KinWorkToggleRow } from "./components/KinWorkPieces";
-import { FormMessage, FormShell, NO_LINK, targetOf } from "./KinWorkFormScreens";
+import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/KinFormShell";
 import { kinClient, refreshKinBriefs } from "./state/kinClient";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -313,7 +313,7 @@ function CheckInForm(
       submit={KIN_CHECK_INS.save}
       saving={saving}
       canSave={invalid === null}
-      problem={problem === null ? null : { kind: "failed", text: problem }}
+      problem={problem}
       onSave={send}
     >
       <ListSection

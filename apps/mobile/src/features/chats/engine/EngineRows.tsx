@@ -78,6 +78,8 @@ export function EngineRow(props: {
     ...secondCells.filter((cell) => cell !== toned).map((cell) => cell.text),
   ]
     .filter(isText)
+    // "Late 1" never ends one line and begins the next.
+    .map((text) => text.replace(/ (?=\S{1,6}$)/, "\u00a0"))
     .join(" · ");
   const run = lead._tag === "tick" ? lead.run : null;
   const symbol = <KinWorkStateSymbol state={done ? "done" : "open"} late={row.tone === "late"} />;

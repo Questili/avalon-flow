@@ -1,10 +1,4 @@
 import { makeKinClient } from "@t3tools/client-runtime/kin/kinClient";
-import {
-  buildKinCachedDock,
-  KinCachedDockStoredSchema,
-  normalizeKinCachedDock,
-  type KinCachedDockSnapshot,
-} from "@t3tools/client-runtime/kin/kinDockCache";
 import { makeKinScreenReads } from "@t3tools/client-runtime/kin/kinScreenReads";
 import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
 import { watchKinChatForPush } from "@t3tools/client-runtime/kin-push";
@@ -46,48 +40,16 @@ export const kinCachedOrgsAtom = Atom.family((environmentId: EnvironmentId) =>
     .pipe(Atom.withLabel(`kin:orgs-cache:${environmentId}`)),
 );
 
-// Accepts both the legacy built-in array and the v2 snapshot with custom Space titles & icons.
-const dockCache = persistQuery(KinCachedDockStoredSchema);
-const DOCK_CACHE_KEY = "dock";
-
-/** The dock this device last drew from a live answer, for a cold start before the host answers. */
-export const kinCachedDockAtom = Atom.family((environmentId: EnvironmentId) =>
-  connectionAtomRuntime
-    .atom(
-      Effect.gen(function* () {
-        const cached = yield* withKinCache(dockCache.load(environmentId, DOCK_CACHE_KEY));
-        return Option.getOrNull(Option.map(cached, normalizeKinCachedDock));
-      }),
-    )
-    .pipe(Atom.withLabel(`kin:dock-cache:${environmentId}`)),
-);
-
-export const saveKinDockAtom = connectionAtomRuntime.fn(
-  (input: { readonly environmentId: EnvironmentId; readonly snapshot: KinCachedDockSnapshot }) =>
-    withKinCache(
-      dockCache.save(input.environmentId, DOCK_CACHE_KEY, buildKinCachedDock(input.snapshot)),
-    ).pipe(
-      Effect.andThen(
-        Effect.sync(() => appAtomRegistry.refresh(kinCachedDockAtom(input.environmentId))),
-      ),
-    ),
-);
-
 // One per environment: two companies dropped together each finish, neither interrupts the other.
 const forgetKinCacheAtom = Atom.family((environmentId: EnvironmentId) =>
   connectionAtomRuntime.fn((_: void) =>
     clearKinCache(environmentId).pipe(
-      Effect.andThen(
-        Effect.sync(() => {
-          appAtomRegistry.refresh(kinCachedOrgsAtom(environmentId));
-          appAtomRegistry.refresh(kinCachedDockAtom(environmentId));
-        }),
-      ),
+      Effect.andThen(Effect.sync(() => appAtomRegistry.refresh(kinCachedOrgsAtom(environmentId)))),
     ),
   ),
 );
 
-/** A removed host's directory and dock go from memory too, so the next person never reads them. */
+/** A removed host's directory goes from memory too, so the next person never reads them. */
 export const forgetKinCache = (environmentId: EnvironmentId): Promise<void> => {
   const forget = forgetKinCacheAtom(environmentId);
   // Mounted for the call: an unmounted family member would be dropped before its result came.
@@ -122,7 +84,6 @@ const kin = makeKinClient(connectionAtomRuntime, appAtomRegistry, {
 });
 
 export const markKinHostKnown = kin.markKinHostKnown;
-export const retryKinWorkLive = kin.retryKinWorkLive;
 export const retryKinAccess = kin.retryAccess;
 export const refreshKinAccessMe = kin.refreshAccessMe;
 export const refreshKinAgents = kin.refreshKinAgents;
@@ -155,4 +116,4 @@ export const kinClient = {
 };
 
 /** Which atom each data hook reads, and what a change reads again. */
-export const kinReads = makeKinScreenReads(kin.kinClient, appAtomRegistry);
+export const kinReads = makeKinScreenReads(kin.kinClient);

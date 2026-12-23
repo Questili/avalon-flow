@@ -5,20 +5,13 @@ import type {
   KinLeadsListResult,
   KinMessageRef,
 } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
 
-import { kinRecordRef, kinSpaceRef } from "./kinDocs.ts";
+import { kinRecordRef } from "./kinDocs.ts";
 import type { KinDocAsk, KinPendingRef } from "./kinPendingRef.ts";
 import { kinMessageableAgents } from "./kinPeopleChat.ts";
 import { kinSetUpChief } from "./kinSetUp.ts";
 
 export type KinAskRecordKind = "task" | "client" | "project" | "doc" | "entry";
-
-export const KIN_ASK_RECORD = {
-  askWho: "Ask an agent",
-  ask: (name: string) => `Ask ${name}`,
-  askSpace: msg("Ask about this Space"),
-} as const;
 
 /** An agent the viewer can message, and their chat with it when they have one already. */
 export interface KinAskAgent {
@@ -117,28 +110,7 @@ export function kinAskRecordRef(record: {
   });
 }
 
-/** Builds a structured viewport reference for a Space (or one of its pages). */
-export function kinAskSpaceRef(space: {
-  readonly space: string;
-  readonly page?: string | null;
-  readonly title: string;
-}): KinMessageRef {
-  return kinSpaceRef(space);
-}
-
 /** Wraps a doc, record, or Space reference as a pending composer attachment. */
 export function kinAskPendingRef(ref: KinMessageRef, intent: KinDocAsk = "ask"): KinPendingRef {
   return { ref, intent };
-}
-
-/**
- * Record context now travels as a structured `KinPendingRef` (`kinAskRecordRef`), never injected
- * into message body text so mail-derived titles are never laundered into plain user text.
- */
-export function kinAskRecordDraft(_record: {
-  readonly key: string;
-  readonly title: string;
-  readonly number?: unknown;
-}): string {
-  return "";
 }

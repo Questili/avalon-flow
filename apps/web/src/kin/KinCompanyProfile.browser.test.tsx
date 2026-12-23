@@ -18,7 +18,7 @@ vi.mock(import("./useKinHost"), async (importOriginal) => ({
   useKinGate: () => null,
   kinHostConnected: () => true,
 }));
-vi.mock(import("./useKinMoney"), async (importOriginal) => ({
+vi.mock(import("./useKinCompany"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinCompanyProfile: (() => ({
     state: { _tag: "ready", value: host.profile },

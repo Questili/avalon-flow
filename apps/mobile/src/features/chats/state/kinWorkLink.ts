@@ -1,24 +1,16 @@
 import { CommonActions, StackActions, useNavigation } from "@react-navigation/native";
 import { kinSearchHitRecord, type KinSearchHitView } from "@t3tools/client-runtime/kin/kinDocs";
-import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 
 import { kinLinkPlace } from "./kinLinkStack";
 import type { KinWorkTarget } from "./useKinWork";
 
 type Params = ReactNavigation.RootParamList;
-type RecordRoute =
-  | "KinWorkItem"
-  | "KinClient"
-  | "KinProject"
-  | "KinDoc"
-  | "KinDeal"
-  | "KinChat"
-  | "KinMemory";
+type RecordRoute = "KinRecordLanding" | "KinDoc" | "KinChat" | "KinMemory";
 
 /** Keep the originating page below a new record, including when it is a list of search results. */
 export function useKinWorkLink() {
   const navigation = useNavigation();
-  const go = <Name extends RecordRoute>(name: Name, params: Params[Name]) => {
+  return <Name extends RecordRoute>(name: Name, params: Params[Name]) => {
     const state = navigation.getState();
     const routes = state?.routes ?? [];
     const place = kinLinkPlace(routes, { name, params });
@@ -39,17 +31,9 @@ export function useKinWorkLink() {
       }),
     );
   };
-  // A deal's key opens the deal, wherever it was followed from.
-  return <Name extends RecordRoute>(name: Name, params: Params[Name]) => {
-    if (name === "KinWorkItem") {
-      const { task, ...rest } = params as Params["KinWorkItem"];
-      if (kinIsDealKey(task)) return go("KinDeal", { ...rest, deal: task });
-    }
-    go(name, params);
-  };
 }
 
-/** Opens what a search found, as a record link: a doc at the section the words are in, a money entry on its sheet. */
+/** Opens what a search found: a doc at the section the words are in, a record in its Space. */
 export function useKinOpenHit(target: KinWorkTarget) {
   const openRecord = useKinWorkLink();
   const base = { environmentId: String(target.environmentId), orgId: String(target.orgId) };
@@ -63,8 +47,6 @@ export function useKinOpenHit(target: KinWorkTarget) {
         doc: record.key,
         ...(record.section === null ? {} : { section: record.section }),
       });
-    else if (record.kind === "client") openRecord("KinClient", { ...base, party: record.key });
-    else if (record.kind === "project") openRecord("KinProject", { ...base, project: record.key });
-    else openRecord("KinWorkItem", { ...base, task: record.key });
+    else openRecord("KinRecordLanding", { ...base, key: record.key });
   };
 }

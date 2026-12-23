@@ -9,6 +9,7 @@ import type {
   KinEngineTransferCheck,
   KinEngineTransferCheckInput,
   KinEngineTransferMapping,
+  KinEngineTransferRowProblem,
   KinEngineTransferRun,
   KinEngineTransferRunsInput,
   KinEngineTransferRunsPage,
@@ -93,12 +94,25 @@ export const kinImportWithRows = (had: ReadonlyArray<number>, more: ReadonlyArra
 /** One field of one row, said again or pointed at a record. */
 export const kinImportWithCell = (
   had: PerRow,
-  row: number,
+  rows: ReadonlyArray<number>,
   field: string,
   value: string,
 ): PerRow => ({
   ...had,
-  [String(row)]: { ...had[String(row)], [field]: value },
+  ...Object.fromEntries(rows.map((row) => [row, { ...had[String(row)], [field]: value }])),
+});
+/** Whether a problem goes away by leaving the cell empty: then the Space begins it, or it says nothing. */
+export const kinImportCanBlank = (
+  check: KinEngineTransferCheck,
+  one: KinEngineTransferRowProblem,
+) =>
+  one.value !== "" &&
+  check.fields.some((field) => field.name === one.field && (!field.need || field.hasStart));
+const ROWS_NAMED = 4;
+/** "4", "4, 9, 12", or the first few and how many more. */
+export const kinImportRowsNamed = (rows: ReadonlyArray<number>) => ({
+  first: rows.slice(0, ROWS_NAMED).join(", "),
+  more: Math.max(0, rows.length - ROWS_NAMED),
 });
 /** Which field a column of the file goes to. */
 export const kinImportWithColumn = (

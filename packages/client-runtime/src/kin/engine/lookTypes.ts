@@ -166,6 +166,8 @@ export interface KinFigureLook {
   /** Each currency on its own, for a place too narrow for all of them. */
   readonly each: ReadonlyArray<string>;
   readonly period: string | null;
+  /** Says that it leaves out records whose value is hidden from this person. */
+  readonly partly: string | null;
   /** It counts something late, and there is some now. */
   readonly late: boolean;
   readonly from: string | null;

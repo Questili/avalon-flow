@@ -3,11 +3,6 @@ import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
-  KIN_PROJECT_PEOPLE,
-  KIN_TEAMMATE_PROJECTS,
-  kinTeammateProjects,
-} from "@t3tools/client-runtime/kin/kinWorkClients";
-import {
   KIN_TEAM_LIST,
   KIN_TEAM_SEARCH_FROM,
   kinTeamSearch,
@@ -52,17 +47,14 @@ import type {
   KinPersonId,
   KinPersonPlaceSwitches,
   KinPersonPlaces,
-  KinRecordKey,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { Switch } from "../components/ui/switch";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -71,14 +63,10 @@ import { KinAvatar } from "./KinAvatar";
 import { KinTeammateDevices } from "./KinDevices";
 import { KinGithubLoginRow, KinTeammateStatus } from "./KinGithubLogin";
 import { KinInviteDialog, type KinInviteDialogState } from "./KinInviteDialog";
-import { KinAwayRow, KinHandOverButton } from "./KinAway";
+import { KinAwayRow } from "./KinAway";
 import { KinConfirm } from "./KinConfirm";
-import { useNowMinuteMs } from "./useKinClock";
-import { KIN_PLACE_PATH } from "./kinPlaces";
 import { useKinProfiles } from "./kinPictures";
 import { KIN_BRIEFS } from "@t3tools/client-runtime/kin/kinCheckIns";
-import { KIN_HAND_OVER } from "@t3tools/client-runtime/kin/kinHandOver";
-import { KIN_PERSON_TASKS, kinTaskLine } from "@t3tools/client-runtime/kin/kinTasksList";
 import { kinClient } from "./kinClient";
 import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { openKinProfile } from "./kinProfileState";
@@ -87,11 +75,9 @@ import { KIN_REACH_COPY } from "@t3tools/client-runtime/kin/kinReach";
 import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useKinHostAt } from "./useKinHost";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
-import { useKinSectionNamed, useKinShell } from "./useKinShell";
-import { useKinOpenCounts, useKinWorkDirectory } from "./useKinWork";
 import { useKinGate } from "./useKinHost";
 import { KinGateView } from "./KinWorkParts";
-import { KinSettingsChoice, useKinSettingsSave } from "./settings/KinSettingsControls";
+import { KinSettingsChoice } from "./settings/KinSettingsControls";
 import { KinSettingsSubpage } from "./settings/KinSettingsSubpage";
 import {
   KinSettingsEmpty,
@@ -127,7 +113,6 @@ async function refreshKinTeam(target: KinTeamTarget) {
 /** The people and unopened links, once both have been read; what was last read stays up. */
 function useKinTeam(target: KinTeamTarget) {
   const { environmentId, orgId } = target;
-  useKinOpenCounts(target);
   const { peopleAtom, invitesAtom } = teamAtoms(target);
   const people = useAtomValue(peopleAtom);
   const invites = useAtomValue(invitesAtom);
@@ -404,7 +389,7 @@ function KinTeamBody(props: KinTeamTarget) {
 
 /**
  * One teammate's own page inside Team: their profile and away, what they can do and see, their
- * projects, who they can message, their link and devices, and Remove access last.
+ * Spaces, who they can message, their link and devices, and Remove access last.
  */
 function KinTeammatePage(props: {
   readonly teammate: KinTeammate;
@@ -423,14 +408,12 @@ function KinTeammatePage(props: {
   const offered = kinTeammateActions(teammate, props.viewer, mayManagePeople);
   const [kindAsked, setKindAsked] = useState<KinPeopleSetAccessInput["access"] | null>(null);
   const kind = kinTeammateKind(teammate);
-  const shell = useKinShell(props.environmentId);
-  const named = useKinSectionNamed(props.environmentId);
   const m = useMessages();
   const kindDetail = KIN_ACCESS_CHOICES.find((choice) => choice.access === kind)?.detail;
   const kindCopy =
     kindAsked === null
       ? null
-      : kinAccessChangeCopy(teammate.name, kindAsked, teammate.backAs !== null, shell);
+      : kinAccessChangeCopy(teammate.name, kindAsked, teammate.backAs !== null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -476,11 +459,10 @@ function KinTeammatePage(props: {
           ) : null}
         </KinSettingsSection>
       )}
-      {personId === null ? null : <KinTeammateTasks {...target} personId={personId} />}
       {kinTeammateKindEditable(teammate, props.viewer) ? (
         <KinSettingsSection
           title={teammate.backAs === null ? KIN_TEAM_COPY.canDo : KIN_TEAM_COPY.canDoBack}
-          description={kindDetail === undefined ? undefined : named(m(kindDetail))}
+          description={kindDetail === undefined ? undefined : m(kindDetail)}
           problem={props.problem}
         >
           <KinSettingsRow
@@ -505,9 +487,6 @@ function KinTeammatePage(props: {
       )}
       {teammate.places === null || personId === null || !ownerLevel ? null : (
         <EnginePersonSpaces target={target} person={personId} name={teammate.name} />
-      )}
-      {personId === null ? null : (
-        <KinTeammateProjects {...target} personId={personId} onOpen={props.onClose} />
       )}
       {personId === null ? (
         <KinSettingsSection title={KIN_REACH_COPY.agentsTitle}>
@@ -619,11 +598,7 @@ function KinTeammatePage(props: {
           if (teammate.personId !== null) void actions.removeAccess(teammate.personId);
         }}
         onClose={() => setConfirming(false)}
-      >
-        {personId === null ? null : (
-          <KinRemoveHandOver {...target} personId={personId} name={teammate.name} />
-        )}
-      </KinConfirm>
+      />
       {offered.cancel === null ? null : (
         <KinConfirm
           ask={
@@ -650,107 +625,11 @@ function KinTeammatePage(props: {
   );
 }
 
-/**
- * The projects a teammate is on or leads, each a way to its page; the owner puts them on one or
- * takes them off here as on the project's own page (`kin.work.projectPeople`).
- */
-function KinTeammateProjects(props: {
-  readonly personId: KinPersonId;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly onOpen: () => void;
-}) {
-  const { personId, environmentId, orgId } = props;
-  const navigate = useNavigate();
-  const result = useAtomValue(
-    kinClient.teammateProjects({ environmentId, input: { orgId, person: personId } }),
-  );
-  const people = useAtomCommand(kinClient.workProjectPeople, { reportFailure: false });
-  const save = useKinSettingsSave();
-  const read = Option.getOrNull(AsyncResult.value(result));
-  const view = read === null ? null : kinTeammateProjects(personId, read.theirs, read.open);
-  const change = async (key: KinRecordKey, on: boolean) => {
-    const who = { _tag: "person" as const, personId };
-    await save.run(key, KIN_PROJECT_PEOPLE.failed, () =>
-      people({
-        environmentId,
-        input: { orgId, key, ...(on ? { add: [who] } : { remove: [who] }) },
-      }),
-    );
-    appAtomRegistry.refresh(
-      kinClient.teammateProjects({ environmentId, input: { orgId, person: personId } }),
-    );
-  };
-  return (
-    <KinSettingsSection
-      title={KIN_TEAMMATE_PROJECTS.title}
-      description={KIN_TEAMMATE_PROJECTS.leadHint}
-      problem={save.problem}
-      action={
-        view === null || view.addable.length === 0 ? undefined : (
-          // Picking whom or what to add from a menu on the title line, as "Restrict messaging with…".
-          <Menu>
-            <MenuTrigger
-              render={<Button size="xs" variant="outline" disabled={save.busy !== null} />}
-            >
-              <PlusIcon />
-              {KIN_TEAMMATE_PROJECTS.add}
-            </MenuTrigger>
-            <MenuPopup align="end">
-              {view.addable.map((row) => (
-                <MenuItem key={row.key} onClick={() => void change(row.key, true)}>
-                  {row.title}
-                </MenuItem>
-              ))}
-            </MenuPopup>
-          </Menu>
-        )
-      }
-    >
-      {view === null ? (
-        <KinSettingsLoading rows={1} />
-      ) : view.rows.length === 0 ? (
-        <KinSettingsEmpty>{KIN_TEAMMATE_PROJECTS.none}</KinSettingsEmpty>
-      ) : (
-        view.rows.map((row) => (
-          <KinSettingsRow
-            key={row.key}
-            title={row.title}
-            detail={row.line}
-            onOpen={() => {
-              props.onOpen();
-              void navigate({
-                to: "/kin/$environmentId/$orgId/tasks",
-                params: { environmentId, orgId },
-                search: { project: row.key },
-              });
-            }}
-            control={
-              row.removable ? (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  disabled={save.busy !== null}
-                  aria-label={KIN_TEAMMATE_PROJECTS.remove(row.title)}
-                  title={KIN_TEAMMATE_PROJECTS.remove(row.title)}
-                  onClick={() => void change(row.key, false)}
-                >
-                  <XIcon />
-                </Button>
-              ) : undefined
-            }
-          />
-        ))
-      )}
-    </KinSettingsSection>
-  );
-}
-
 type KinHandoverSwitch = (typeof KIN_HANDOVER_SWITCHES)[number]["thing"];
 
 /**
- * What a teammate can see and do beyond Tasks: Money and Clients (`kin.people.setPlaces`), then each
- * other owner's thing handed to them (`kin.handovers.*`). A shared mailbox shows only once given.
+ * What a teammate can see and do beside their Spaces: money docs and files
+ * (`kin.people.setPlaces`), then each other owner's thing handed to them (`kin.handovers.*`). A shared mailbox shows only once given.
  */
 function KinTeammatePlaces(props: {
   readonly places: KinPersonPlaces;
@@ -760,7 +639,6 @@ function KinTeammatePlaces(props: {
 }) {
   const m = useMessages();
   const { places, personId, environmentId, orgId } = props;
-  const named = useKinSectionNamed(environmentId);
   const maySetPlaces = useAtomValue(kinClient.personSetPlaces.permissionAtom(environmentId));
   const setPlaces = useAtomCommand(kinClient.personSetPlaces, { reportFailure: false });
   const give = useAtomCommand(kinClient.handoverGive, { reportFailure: false });
@@ -833,8 +711,8 @@ function KinTeammatePlaces(props: {
           {KIN_PLACE_SWITCHES.map((entry) =>
             row(
               entry.place,
-              named(entry.label),
-              named(entry.detail),
+              m(entry.label),
+              m(entry.detail),
               places[entry.place],
               (on) => void place(entry.place, on),
             ),
@@ -862,9 +740,9 @@ function KinTeammatePlaces(props: {
         KIN_PLACE_SWITCHES.map((entry) => (
           <KinSettingsRow
             key={entry.place}
-            title={named(entry.label)}
+            title={m(entry.label)}
             wrap
-            detail={named(entry.detail)}
+            detail={m(entry.detail)}
             status={
               <KinSettingsStatus tone="quiet">
                 {places[entry.place] ? KIN_BRIEFS.on : KIN_BRIEFS.off}
@@ -918,113 +796,5 @@ function KinTeammateAway(props: {
       mine={false}
       mayEdit={profile.canEdit === true}
     />
-  );
-}
-
-/**
- * Their open tasks, the most urgent first, each opening in Tasks; an overflow row opens the rest,
- * and "Give all open tasks to…" sits on the title line.
- */
-function KinTeammateTasks(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly personId: KinPersonId;
-}) {
-  const { environmentId, orgId, personId } = props;
-  const navigate = useNavigate();
-  const profile = useKinProfile(environmentId, orgId, personId);
-  const tasksAtom = kinClient.personTasks({ environmentId, input: { orgId, person: personId } });
-  const result = useAtomValue(tasksAtom);
-  const { names } = useKinWorkDirectory(props, true);
-  const now = new Date(useNowMinuteMs());
-  const params = { environmentId, orgId };
-  const held = Option.getOrNull(AsyncResult.value(result));
-  return (
-    <KinSettingsSection
-      title={KIN_PERSON_TASKS.title}
-      description={held === null || held.total === 0 ? undefined : held.count}
-      action={
-        // Offered once their list has loaded, so the count it gives away is the one shown.
-        held === null ||
-        held.total === 0 ||
-        profile === null ||
-        (profile.load?.open ?? 0) === 0 ? undefined : (
-          <KinHandOverButton
-            environmentId={environmentId}
-            orgId={orgId}
-            from={{ _tag: "person", personId }}
-            fromName={profile.displayName}
-            size="xs"
-          />
-        )
-      }
-    >
-      {held === null ? (
-        AsyncResult.isFailure(result) ? (
-          <KinSettingsLoadFailed onRetry={() => appAtomRegistry.refresh(tasksAtom)}>
-            {KIN_PERSON_TASKS.failed}
-          </KinSettingsLoadFailed>
-        ) : (
-          <KinSettingsLoading rows={3} />
-        )
-      ) : held.total === 0 ? (
-        <KinSettingsEmpty>{KIN_PERSON_TASKS.none}</KinSettingsEmpty>
-      ) : (
-        <>
-          {held.records.map((record) => {
-            const line = kinTaskLine(record, names, now);
-            // Late is the one thing not fine, so it is the badge; the rest is the line.
-            const late = line.lead?.tone === "late" ? line.lead.text : null;
-            const lead = late === null ? (line.lead?.text ?? "") : "";
-            return (
-              <KinSettingsRow
-                key={record.key}
-                title={record.title}
-                detail={[lead, line.rest].filter((part) => part !== "").join(" · ")}
-                status={
-                  late === null ? null : (
-                    <KinSettingsStatus tone="attention">{late}</KinSettingsStatus>
-                  )
-                }
-                onOpen={() => {
-                  void navigate({ to: KIN_PLACE_PATH.tasks, params, search: { task: record.key } });
-                }}
-              />
-            );
-          })}
-          {held.total > held.records.length ? (
-            <KinSettingsRow
-              title={KIN_PERSON_TASKS.seeAll}
-              onOpen={() => {
-                void navigate({ to: KIN_PLACE_PATH.tasks, params, search: { person: personId } });
-              }}
-            />
-          ) : null}
-        </>
-      )}
-    </KinSettingsSection>
-  );
-}
-
-/** Before removing someone who still holds open tasks: give them to someone first. */
-function KinRemoveHandOver(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly personId: KinPersonId;
-  readonly name: string;
-}) {
-  const profile = useKinProfile(props.environmentId, props.orgId, props.personId);
-  const open = profile?.load?.open ?? 0;
-  if (open === 0) return null;
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm text-muted-foreground">{KIN_HAND_OVER.removeOffer(open, props.name)}</p>
-      <KinHandOverButton
-        environmentId={props.environmentId}
-        orgId={props.orgId}
-        from={{ _tag: "person", personId: props.personId }}
-        fromName={props.name}
-      />
-    </div>
   );
 }

@@ -39,14 +39,6 @@ vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinOwnerLevel: () => true,
 }));
-vi.mock(import("./useKinShell"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinShell: () => null,
-}));
-vi.mock(import("./KinWorkShareRow"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  KinWorkShareRow: () => null,
-}));
 vi.mock(import("./KinConfirm"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinDocLabel: () => ({
@@ -190,9 +182,7 @@ describe("KinDocPage since-looked line", () => {
           linkTo={() => ""}
           placeTitle="Docs"
           inPane={false}
-          onOpenKey={() => {}}
-          onOpenClient={() => {}}
-          onOpenProject={() => {}}
+          onOpenRecord={() => {}}
         />
       </AppAtomRegistryProvider>,
       { router: "/kin/env-1/tidewater/docs/D-3" },
@@ -320,9 +310,7 @@ describe("KinDocPage since-looked line", () => {
           linkTo={() => ""}
           placeTitle="Files"
           inPane={false}
-          onOpenKey={() => {}}
-          onOpenClient={() => {}}
-          onOpenProject={() => {}}
+          onOpenRecord={() => {}}
         />
       </AppAtomRegistryProvider>
     );

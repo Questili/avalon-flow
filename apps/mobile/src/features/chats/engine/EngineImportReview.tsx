@@ -1,4 +1,6 @@
 import {
+  kinImportCanBlank,
+  kinImportRowsNamed,
   kinImportWithCell,
   kinImportWithColumn,
   kinImportWithRows,
@@ -315,7 +317,7 @@ function Links({ answers, busy, check, onAnswer, onSkip }: SkipProps) {
             ask={ask}
             busy={busy}
             onPick={(id) =>
-              onAnswer({ links: kinImportWithCell(answers.links, ask.row, ask.field, id) })
+              onAnswer({ links: kinImportWithCell(answers.links, [ask.row], ask.field, id) })
             }
             onSkip={() => onSkip([ask.row])}
           />
@@ -451,10 +453,11 @@ function Problems({ answers, busy, check, onAnswer, onSkip }: SkipProps) {
             key={`${one.row}:${one.field ?? ""}:${one.value}:${one.say}`}
             one={one}
             busy={busy}
+            blank={kinImportCanBlank(check, one)}
             onFix={(field, value) =>
-              onAnswer({ edits: kinImportWithCell(answers.edits, one.row, field, value) })
+              onAnswer({ edits: kinImportWithCell(answers.edits, one.rows, field, value) })
             }
-            onSkip={() => onSkip([one.row])}
+            onSkip={() => onSkip(one.rows)}
           />
         )}
       </Some>
@@ -464,6 +467,7 @@ function Problems({ answers, busy, check, onAnswer, onSkip }: SkipProps) {
 
 function ProblemRow(props: {
   readonly one: KinEngineTransferRowProblem;
+  readonly blank: boolean;
   readonly busy: boolean;
   readonly onFix: (field: string, value: string) => void;
   readonly onSkip: () => void;
@@ -472,15 +476,15 @@ function ProblemRow(props: {
   const { busy, one } = props;
   const { field } = one;
   const [draft, setDraft] = useState(one.value);
+  const { first, more } = kinImportRowsNamed(one.rows);
+  const rows =
+    one.rows.length === 1
+      ? gt`Row ${{ row: one.row }}`
+      : more === 0
+        ? gt`Rows ${{ rows: first }}`
+        : gt`Rows ${{ rows: first }} and ${{ count: more }} more`;
   return (
-    <ListSection
-      title={
-        one.fieldLabel === undefined
-          ? gt`Row ${{ row: one.row }}`
-          : gt`Row ${{ row: one.row }}, ${{ field: one.fieldLabel }}`
-      }
-      footer={one.say}
-    >
+    <ListSection title={[rows, one.fieldLabel].filter(Boolean).join(", ")} footer={one.say}>
       {field === undefined ? null : (
         <>
           <KinWorkTextField
@@ -504,9 +508,24 @@ function ProblemRow(props: {
             disabled={busy || draft === one.value}
             onPress={() => props.onFix(field, draft)}
           />
+          {props.blank ? (
+            <ListActionRow
+              label={gt`Leave it empty`}
+              disabled={busy}
+              onPress={() => props.onFix(field, "")}
+            />
+          ) : null}
         </>
       )}
-      <ListActionRow label={gt`Skip this row`} disabled={busy} onPress={props.onSkip} />
+      <ListActionRow
+        label={
+          one.rows.length === 1
+            ? gt`Skip this row`
+            : gt`Skip these ${{ count: one.rows.length }} rows`
+        }
+        disabled={busy}
+        onPress={props.onSkip}
+      />
     </ListSection>
   );
 }

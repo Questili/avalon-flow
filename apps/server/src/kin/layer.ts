@@ -287,7 +287,7 @@ const enabled = Layer.effect(
       Layer.merge(fenceLayer),
       Layer.merge(ScopedMemoryStore.liveLayer),
       Layer.merge(Operations.layer),
-      // A person's sealed proposals (`kin.ui.propose`), run only on their own Confirm.
+      // A person's sealed proposals, run only on their own Confirm.
       Layer.merge(
         ActionGateway.layer.pipe(
           Layer.provide(Operations.layer),

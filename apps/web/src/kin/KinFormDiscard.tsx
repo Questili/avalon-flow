@@ -12,7 +12,6 @@ import {
 } from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
 import { useKinModalCloseGuard } from "./KinRouteModalGuard";
-import { kinSettingsOnlyMove } from "./kinSettingsAddress";
 
 /**
  * Closing a form that holds unsaved typing asks "Discard what you typed?" first; an untouched
@@ -62,28 +61,12 @@ export function useKinLeaveGuard(typed: boolean) {
   return guard.ask;
 }
 
-/**
- * A routed form can close itself or be taken off screen by Back. Both use the same question.
- * Settings opens over the form and closes back to it, so neither asks.
- */
-export function useKinRoutedFormDiscard(typed: boolean, onClose: () => void) {
-  const { ask, askBeforeClose, release } = useGuardedLeave(typed, kinSettingsOnlyMove);
-  const close = () => {
-    if (!typed) return onClose();
-    void askBeforeClose().then((leave) => {
-      if (leave) onClose();
-    });
-  };
-  return { ask, close, release };
-}
-
-function useGuardedLeave(typed: boolean, stays?: typeof kinSettingsOnlyMove) {
+function useGuardedLeave(typed: boolean) {
   // Set once the person chose Discard, so the route's blocker lets the same leave through.
   const released = useRef(false);
   const [closing, setClosing] = useState<((leave: boolean) => void) | null>(null);
   const blocker = useBlocker({
-    shouldBlockFn: ({ current, next }) =>
-      typed && !released.current && stays?.(current, next) !== true,
+    shouldBlockFn: () => typed && !released.current,
     enableBeforeUnload: () => typed && !released.current,
     withResolver: true,
   });
@@ -122,5 +105,5 @@ function useGuardedLeave(typed: boolean, stays?: typeof kinSettingsOnlyMove) {
       </AlertDialogPopup>
     </AlertDialog>
   );
-  return { ask, askBeforeClose, release };
+  return { ask, askBeforeClose };
 }

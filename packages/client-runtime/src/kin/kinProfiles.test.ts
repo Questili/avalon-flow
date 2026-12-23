@@ -10,7 +10,6 @@ import {
   kinProfileChanges,
   kinProfileDraft,
   kinProfileOffersMessage,
-  kinProfileShowsTasks,
   kinQuietLine,
   kinQuietSource,
   kinTimeZoneChoices,
@@ -113,12 +112,6 @@ describe("kinProfiles", () => {
         workHours: { days: [6], start: "09:00", end: "18:00" },
       },
     });
-  });
-
-  it("lists a person's tasks once: not on your own, not over a screen that lists them", () => {
-    expect(kinProfileShowsTasks({ mine: false, overTheirTasks: false })).toBe(true);
-    expect(kinProfileShowsTasks({ mine: true, overTheirTasks: false })).toBe(false);
-    expect(kinProfileShowsTasks({ mine: false, overTheirTasks: true })).toBe(false);
   });
 
   it("offers Message on a teammate's profile, never on your own or on someone removed", () => {

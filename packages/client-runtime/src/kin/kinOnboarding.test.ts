@@ -160,22 +160,11 @@ describe("kinOnboarding", () => {
     ).toBe(false);
   });
 
-  it("tailors teammate welcome actions to work access and hides Chief tile when unreachable", () => {
-    expect(kinTeammateWelcomeActions({ hasTasks: true }).map((a) => a.id)).toEqual([
-      "chief",
-      "tasks",
+  it("hides the Chief tile when a teammate can't reach it", () => {
+    expect(kinTeammateWelcomeActions({}).map((a) => a.id)).toEqual(["chief", "notifications"]);
+    expect(kinTeammateWelcomeActions({ hasChief: false }).map((a) => a.id)).toEqual([
       "notifications",
     ]);
-    expect(kinTeammateWelcomeActions({ hasTasks: false }).map((a) => a.id)).toEqual([
-      "chief",
-      "notifications",
-    ]);
-    expect(kinTeammateWelcomeActions({ hasTasks: true, hasChief: false }).map((a) => a.id)).toEqual(
-      ["tasks", "notifications"],
-    );
-    expect(
-      kinTeammateWelcomeActions({ hasTasks: false, hasChief: false }).map((a) => a.id),
-    ).toEqual(["notifications"]);
   });
 
   it("scopes dismissal key to environment, org, and person", () => {

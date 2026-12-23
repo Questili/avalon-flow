@@ -1,5 +1,5 @@
 // changes.ts: what a new version takes away or opens up, compared with the one that is live.
-import { show, type C, type CGrant } from "../lang.ts";
+import { show, type C, type CGrant, type CKind, type Field } from "../lang.ts";
 import { print } from "../formula.ts";
 import { asOffered } from "../roles.ts";
 
@@ -8,6 +8,13 @@ export type Changes = {
   readonly notices: ReadonlyArray<string>;
 };
 const words = (names: Iterable<string>) => [...names].map((n) => n.replaceAll("_", " ")).join(", ");
+/** What happens to records saved before a field was needed, as `draft` in the engine does it. */
+const later = (field: Field, kind: CKind) =>
+  `${
+    field.start?.op === "lit"
+      ? `take "${field.start.v}" at their next change`
+      : "will ask for it at their next change"
+  }${Object.values(kind.d.stages ?? {}).some((stage) => stage?.locks) ? ", and locked ones go on without it" : ""}`;
 const without = (a: Iterable<string>, b: ReadonlySet<string>) => [...a].filter((x) => !b.has(x));
 
 function access(was: C, now: C, role: string, kind: string): string[] {
@@ -100,13 +107,13 @@ export function changesBetween(was: C, now: C): Changes {
         });
       if (next.d.need && !field.d.need)
         notices.push(
-          `${words([name])} is now needed on ${words([kind])}. Those without it will ask for it at their next change.`,
+          `${words([name])} is now needed on ${words([kind])}. Those without it ${later(next, after)}.`,
         );
     }
     for (const [name, field] of Object.entries(after.fields))
       if (!before.fields[name] && field.d.need)
         notices.push(
-          `${words([kind])} now need ${words([name])}. The ones you have will ask for it at their next change.`,
+          `${words([kind])} now need ${words([name])}. The ones you have ${later(field, after)}.`,
         );
   }
   for (const figure of Object.keys(was.figures))

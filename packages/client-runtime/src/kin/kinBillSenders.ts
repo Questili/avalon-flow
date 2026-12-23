@@ -10,7 +10,7 @@ import type { Atom } from "effect/reactivity";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand, type KinPermission } from "./kinAccess.ts";
-import { kinBankSenderAddressSegments } from "./kinBankSenders.ts";
+import { kinSenderAddressSegments } from "./kinSenderAddress.ts";
 import { kinFold } from "./kinFold.ts";
 import type { kinGuardedRead } from "./kinClient.ts";
 import { createKinRefreshTriggers } from "./kinRefresh.ts";
@@ -229,7 +229,7 @@ function formatSenderDate(at: number, now: number, words: KinBillSenderWords): s
 
 export interface KinBillSenderRowView {
   readonly address: string;
-  readonly addressSegments: ReturnType<typeof kinBankSenderAddressSegments>;
+  readonly addressSegments: ReturnType<typeof kinSenderAddressSegments>;
   readonly state: KinBillSenderState;
   readonly seenLine: string | null;
   readonly askedLine: string | null;
@@ -268,7 +268,7 @@ export function kinBillSenderRowView(
   }
   return {
     address: row.address,
-    addressSegments: kinBankSenderAddressSegments(row.address),
+    addressSegments: kinSenderAddressSegments(row.address),
     state: row.state,
     seenLine:
       row.seenCount > 0

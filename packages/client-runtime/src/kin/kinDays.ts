@@ -1,8 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Pure calendar helpers for view text, outside an Effect runtime.
 import { kinWhenParts } from "@t3tools/contracts";
 
-import { kinCount } from "./kinCount.ts";
-
 export const KIN_DAY_MS = 86_400_000;
 
 /** A calendar day as UTC midnight, so day arithmetic never meets a clock change. */
@@ -28,7 +26,3 @@ export const kinCivilDaysBetween = (from: number, to: number) =>
 /** Calendar days from `from` to `to` in `zone`, else on this device: 11 pm to 8 am is one day. */
 export const kinDaysBetween = (from: Date, to: Date, zone: string | null = null) =>
   kinCivilDaysBetween(kinCivilDay(from, zone).getTime(), kinCivilDay(to, zone).getTime());
-
-/** "today", "yesterday", "3 days ago". */
-export const kinDaysAgo = (days: number) =>
-  days <= 0 ? "today" : days === 1 ? "yesterday" : `${kinCount(days, "day")} ago`;

@@ -40,7 +40,6 @@ import { discuss } from "./taskDiscuss.ts";
 import { workFailure } from "./recordRows.ts";
 import * as Company from "./companyDetails.ts";
 import * as Bills from "../bills/bills.ts";
-import { retiredRpcs } from "../retiredRpcs.ts";
 
 // The lead runtime can prepare a new agent's project. Until it attaches, keep the
 // socket's scheduler available for agents whose projects already exist.
@@ -106,7 +105,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
     );
   return {
     ...docs.of({
-      ...retiredRpcs,
       "kin.docs.get": Effect.fn("KinDocs.rpc.get")(function* (input) {
         return yield* call((people) => Docs.get(people, input));
       }),
@@ -170,7 +168,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       );
     }),
     ...company.of({
-      ...retiredRpcs,
       "kin.work.exportLink": Effect.fn("KinWork.rpc.exportLink")(function* (input) {
         if (Option.isNone(signer)) return yield* disabled;
         return yield* call((people) =>
@@ -221,7 +218,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.open.subscribe": (input) => stream((people) => Open.subscribe(people, input)),
     }),
     ...pulse.of({
-      ...retiredRpcs,
       "kin.pulse.read": Effect.fn("KinPulse.rpc.read")(function* (input) {
         return yield* call((people) => Pulse.read(people, input));
       }),

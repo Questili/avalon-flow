@@ -1,9 +1,7 @@
 import {
   KIN_PULSE_LATER_SENSES,
   KIN_CHAT_WS_METHODS,
-  KIN_CHAT_PROMISE_BATCH,
   KIN_PEOPLE_WS_METHODS,
-  KinChatError,
   type EnvironmentId,
   type KinBillsListInput,
   type KinChatHistoryInput,
@@ -14,14 +12,7 @@ import {
   type KinChatMembersInput,
   type KinChatPinsInput,
   type KinCompanyProfileInput,
-  type KinCompanySettingsGetInput,
-  type KinReceiptsInput,
-  type KinCashInput,
-  type KinOutlookInput,
-  type KinMoneyBudgetsInput,
   type KinRecipesInput,
-  type KinListsInput,
-  type KinMoneySummaryInput,
   type KinDocDiffInput,
   type KinDocGetInput,
   type KinBudgetGetInput,
@@ -31,18 +22,15 @@ import {
   type KinAppBuildsInput,
   type KinAppHelpInput,
   type KinOrgGetInput,
-  type KinGoalsInput,
   type KinBriefsInput,
   type KinCheckInsInput,
   type KinPulseListInput,
   type KinOpenSubscribeInput,
-  type KinPulseSubscribeInput,
   type KinMemoryListInput,
   type KinMemoryReadRulesInput,
   type KinPeopleListInput,
   type KinPeopleListDevicesInput,
   type KinRecoveryCodeInput,
-  type KinStatementPasswordsInput,
   type KinAgentDefaultsInput,
   type KinAgentPageInput,
   type KinReachListInput,
@@ -51,50 +39,25 @@ import {
   type KinOrgsListResult,
   type KinOwnerTimeZoneGetInput,
   type KinOrgId,
-  type KinSpaceListResult,
-  type KinPersonId,
-  type KinPartyPageInput,
   type KinVisualHostsInput,
   type KinConnectionCallsInput,
   type KinConnectionRef,
   type KinConnectionsInput,
   type KinTasksKeysListInput,
   type KinGitHubInput,
-  type KinProjectPageInput,
-  type KinDealsInput,
-  type KinDealPageInput,
-  type KinChatPromisesInput,
-  type KinMessageId,
-  type KinDealStagesInput,
-  type KinImportRunsInput,
-  type KinWorkGetInput,
-  type KinUiSubscribeInput,
-  type KinUiSnapshot,
-  type KinWorkSubscribeInput,
-  type KinWorkListInput,
 } from "@t3tools/contracts";
-import * as Arr from "effect/Array";
-import * as Exit from "effect/Exit";
-import * as Request from "effect/Request";
-import * as RequestResolver from "effect/RequestResolver";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as PubSub from "effect/PubSub";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
-import type { RpcSession } from "../rpc/session.ts";
-import { subscribe, subscribeDynamicWithSession } from "../rpc/index.ts";
+import { subscribe } from "../rpc/index.ts";
 import { followStreamInEnvironment } from "../state/environmentStreams.ts";
 import {
   createEnvironmentQueryAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
-  environmentConnectionAtom,
 } from "../state/runtime.ts";
 import {
   createKinQueryAtomFamily,
@@ -102,18 +65,12 @@ import {
   refreshKinAccessMe,
   retryKinAccess,
 } from "./kinAccess.ts";
-import { KIN_BUSY } from "./kinAnswers.ts";
 import { readKinAskInPlace } from "./kinAskRead.ts";
 import { previousKinDay } from "./kinCacheDaily.ts";
-import { KIN_LIST_ACCEPT } from "./kinListAccept.ts";
 import { kinReachPairKey } from "./kinReach.ts";
 import type { KinChatState } from "./kinInboxModel.ts";
-import { kinSessionEnds } from "./kinSessionEnd.ts";
-import { makeKinScreenLive, makeKinLiveViewer } from "./kinScreenLive.ts";
-import { KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream } from "./kinMoneyStream.ts";
+import { makeKinLiveViewer } from "./kinScreenLive.ts";
 import { KIN_OPEN_LIVE_LABEL, KIN_OPEN_SENSES, kinOpenLiveStream } from "./kinOpenStream.ts";
-import { KIN_SPACE_LABEL, kinSpaceLiveStream } from "./kinSpace.ts";
-import { KIN_PULSE_LIVE_LABEL, kinPulseLiveStream } from "./kinPulseStream.ts";
 import {
   createKinDirectoryTrigger,
   createKinRefreshTriggers,
@@ -130,27 +87,12 @@ import {
   type KinSynced,
 } from "./kinStreams.ts";
 import { createKinOwnerTimeZoneSync } from "./kinTimeZone.ts";
-import {
-  createKinWorkRefreshTriggers,
-  KIN_WORK_DEAL_LISTS,
-  KIN_WORK_LABEL,
-  KIN_WORK_NOT_TASKS,
-  kinWorkListLean,
-  kinWorkLiveStream,
-} from "./kinWorkStream.ts";
-import {
-  KIN_PERSON_TASKS_SHOWN,
-  kinPersonTasksCount,
-  kinTasksMostUrgent,
-} from "./kinOpenCounts.ts";
-import { makeKinBankSenders } from "./kinBankSenders.ts";
 import { makeKinMailRules } from "./kinMailRulesRpc.ts";
 import { makeKinBillSenders } from "./kinBillSenders.ts";
 import { makeKinOutsideMedia } from "./kinOutsideMedia.ts";
 
 /** A dropped connection can leave a read pending; "Load earlier" fails after this and offers Retry. */
 const KIN_HISTORY_PAGE_TIMEOUT = Duration.seconds(20);
-const isKinChatError = Schema.is(KinChatError);
 
 const currentEnvironmentId = EnvironmentSupervisor.EnvironmentSupervisor.pipe(
   Effect.map((supervisor) => supervisor.target.environmentId),
@@ -308,11 +250,6 @@ export function makeKinClient<R, ER>(
     tag: KIN_PEOPLE_WS_METHODS.peopleRecoveryCode,
   });
   const readRecoveryCode = kinGuardedRead(recoveryCodeRead);
-  const statementPasswordsList = createKinRpcCommand(runtime, {
-    label: "kin:statement:passwords:list",
-    tag: "kin.work.statementPasswords",
-  });
-  const readStatementPasswords = kinGuardedRead(statementPasswordsList);
   const profilesRead = createKinRpcCommand(runtime, {
     label: "kin:profiles:read",
     tag: KIN_PEOPLE_WS_METHODS.peopleProfiles,
@@ -344,11 +281,6 @@ export function makeKinClient<R, ER>(
     tag: "kin.budget.get",
   });
   const readBudget = kinGuardedRead(budgetRead);
-  const companySettingsRead = createKinRpcCommand(runtime, {
-    label: "kin:companySettings:read",
-    tag: "kin.companySettings.get",
-  });
-  const readCompanySettings = kinGuardedRead(companySettingsRead);
   const hostStatusRead = createKinRpcCommand(runtime, {
     label: "kin:host:status:read",
     tag: "kin.host.status",
@@ -384,11 +316,6 @@ export function makeKinClient<R, ER>(
     tag: "kin.pulse.read",
   });
   const readPulse = kinGuardedRead(pulseRead);
-  const goalsRead = createKinRpcCommand(runtime, {
-    label: "kin:goals:read",
-    tag: "kin.goals.list",
-  });
-  const readGoals = kinGuardedRead(goalsRead);
   const checkInsRead = createKinRpcCommand(runtime, {
     label: "kin:checkIns:read",
     tag: "kin.checkIns.list",
@@ -400,206 +327,27 @@ export function makeKinClient<R, ER>(
   });
   const readBriefs = kinGuardedRead(briefsRead);
 
-  const workSummaryRead = createKinRpcCommand(runtime, {
-    label: "kin:work:summary:read",
-    tag: "kin.work.summary",
-  });
-  const readWorkSummary = kinGuardedRead(workSummaryRead);
-  const workListRead = createKinRpcCommand(runtime, {
-    label: "kin:work:list:read",
-    tag: "kin.work.list",
-    execute: kinWorkListLean,
-  });
-  const readWorkList = kinGuardedRead(workListRead);
-  const chatPromises = createKinRpcCommand(runtime, {
-    label: "kin:work:chatPromises:read",
-    tag: "kin.work.chatPromises",
-  });
-  const readChatPromises = kinGuardedRead(chatPromises);
-  type Read = ReturnType<typeof readChatPromises>;
-  class InlinePromises extends Request.Class<
-    {
-      session: RpcSession;
-      environmentId: EnvironmentId;
-      orgId: KinOrgId;
-      messageId: KinMessageId;
-    },
-    Effect.Success<Read>,
-    Effect.Error<Read>
-  > {}
-  const inlinePromises = RequestResolver.makeWith<InlinePromises>({
-    batchKey: ({ request }) => request.session,
-    delay: Effect.yieldNow,
-    collectWhile: (entries) => entries.size < KIN_CHAT_PROMISE_BATCH,
-    runAll: Effect.fnUntraced(function* (entries) {
-      for (const group of Object.values(Arr.groupBy(entries, (entry) => entry.request.orgId))) {
-        const [first, ...rest] = group;
-        const { environmentId, orgId, messageId } = first.request;
-        const read = (id: KinMessageId, additional?: readonly KinMessageId[]) =>
-          Effect.exit(
-            chatPromises.run(registry, {
-              environmentId,
-              input: { orgId, messageId: id, result: "open", additional },
-            }),
-          );
-        const result = yield* read(
-          messageId,
-          rest.map((e) => e.request.messageId),
-        );
-        if (Exit.isFailure(result)) {
-          for (const entry of group) entry.completeUnsafe(result);
-          continue;
-        }
-        const { additional, ...page } = result.value;
-        first.completeUnsafe(Exit.succeed(page));
-        // Older hosts answer only the primary message.
-        for (const [i, entry] of rest.entries()) {
-          const extra = additional?.[i];
-          entry.completeUnsafe(extra ? Exit.succeed(extra) : yield* read(entry.request.messageId));
-        }
-      }
-    }),
-  });
-  const workItemRead = createKinRpcCommand(runtime, {
-    label: "kin:work:item:read",
-    tag: "kin.work.get",
-  });
-  const readWorkItem = kinGuardedRead(workItemRead);
   const workZoneRead = createKinRpcCommand(runtime, {
     label: "kin:work:zone:read",
     tag: "kin.triggers.getTimeZone",
   });
   const readWorkZone = kinGuardedRead(workZoneRead);
-  const workClientsRead = createKinRpcCommand(runtime, {
-    label: "kin:work:clients:read",
-    tag: "kin.work.parties",
-  });
-  const readWorkClients = kinGuardedRead(workClientsRead);
-  const workClientRead = createKinRpcCommand(runtime, {
-    label: "kin:work:client:read",
-    tag: "kin.work.party",
-  });
-  const readWorkClient = kinGuardedRead(workClientRead);
-  const workProjectsRead = createKinRpcCommand(runtime, {
-    label: "kin:work:projects:read",
-    tag: "kin.work.projects",
-  });
-  const readWorkProjects = kinGuardedRead(workProjectsRead);
-  const workProjectRead = createKinRpcCommand(runtime, {
-    label: "kin:work:project:read",
-    tag: "kin.work.project",
-  });
-  const readWorkProject = kinGuardedRead(workProjectRead);
-  const readWorkDeals = kinGuardedRead(
-    createKinRpcCommand(runtime, { label: "kin:work:deals:read", tag: "kin.work.deals" }),
-  );
-  const readWorkDeal = kinGuardedRead(
-    createKinRpcCommand(runtime, { label: "kin:work:deal:read", tag: "kin.work.deal" }),
-  );
-  const readSpaces = kinGuardedRead(
-    createKinRpcCommand(runtime, { label: "kin:spaces:list:read", tag: "kin.spaces.list" }),
-  );
-  const readWorkDealStages = kinGuardedRead(
-    createKinRpcCommand(runtime, {
-      label: "kin:work:deal-stages:read",
-      tag: "kin.work.dealStages",
-    }),
-  );
-  const readImportRuns = kinGuardedRead(
-    createKinRpcCommand(runtime, { label: "kin:import:runs:read", tag: "kin.import.runs" }),
-  );
-  const workHistoryRead = createKinRpcCommand(runtime, {
-    label: "kin:work:history:read",
-    tag: "kin.work.history",
-  });
-
-  const workListsRead = createKinRpcCommand(runtime, {
-    label: "kin:work:lists:read",
-    tag: "kin.work.lists",
-  });
-  const readWorkLists = kinGuardedRead(workListsRead);
-  const workMoneyRead = createKinRpcCommand(runtime, {
-    label: "kin:work:money:read",
-    tag: "kin.work.money",
-  });
-  const readWorkMoney = kinGuardedRead(workMoneyRead);
   const billsRead = createKinRpcCommand(runtime, {
     label: "kin:bills:read",
     tag: "kin.bills.list",
   });
   const readBills = kinGuardedRead(billsRead);
-  const workCashRead = createKinRpcCommand(runtime, {
-    label: "kin:work:cash:read",
-    tag: "kin.work.cash",
-  });
-  const readWorkCash = kinGuardedRead(workCashRead);
-  const workOutlookRead = createKinRpcCommand(runtime, {
-    label: "kin:work:outlook:read",
-    tag: "kin.work.outlook",
-  });
-  const readWorkOutlook = kinGuardedRead(workOutlookRead);
-  const workBudgetsRead = createKinRpcCommand(runtime, {
-    label: "kin:work:budgets:read",
-    tag: "kin.work.budgets",
-  });
-  const readWorkBudgets = kinGuardedRead(workBudgetsRead);
-  const workDatesRead = createKinRpcCommand(runtime, {
-    label: "kin:work:dates:read",
-    tag: "kin.work.dates",
-  });
   const companyProfileRead = createKinRpcCommand(runtime, {
     label: "kin:company:read",
     tag: "kin.work.companyProfile",
   });
   const readCompanyProfile = kinGuardedRead(companyProfileRead);
-  const receiptsRead = createKinRpcCommand(runtime, {
-    label: "kin:work:receipts:read",
-    tag: "kin.work.receipts",
-  });
-  const readReceipts = kinGuardedRead(receiptsRead);
   const recipesRead = createKinRpcCommand(runtime, {
     label: "kin:docs:recipes:read",
     tag: "kin.docs.recipes",
   });
   const readRecipes = kinGuardedRead(recipesRead);
 
-  // One per host and org, so a retry reaches the running counts stream without restarting it.
-  const workRetries = new Map<string, PubSub.PubSub<void>>();
-  const workRetriesOf = (environmentId: EnvironmentId, orgId: KinOrgId) => {
-    const key = JSON.stringify([environmentId, orgId]);
-    let retries = workRetries.get(key);
-    if (retries === undefined) {
-      // Taps while a read runs fold into one more read.
-      retries = Effect.runSync(PubSub.sliding<void>(1));
-      workRetries.set(key, retries);
-    }
-    return retries;
-  };
-
-  /** Reads Work's counts again inside the running stream, keeping what it holds meanwhile. */
-  const retryKinWorkLive = (environmentId: EnvironmentId, orgId: KinOrgId) =>
-    Effect.runSync(PubSub.publish(workRetriesOf(environmentId, orgId), undefined));
-
-  /** Work's change number and counts, kept current by the host's own announcements. */
-  const workLive = createEnvironmentSubscriptionAtomFamily(runtime, {
-    label: KIN_WORK_LABEL,
-    subscribe: (input: KinWorkSubscribeInput) =>
-      kinWorkLiveStream(
-        input,
-        (summaryInput) =>
-          readWorkSummary(summaryInput).pipe(
-            Effect.provideService(AtomRegistry.AtomRegistry, registry),
-          ),
-        Stream.unwrap(
-          currentEnvironmentId.pipe(
-            Effect.map((environmentId) =>
-              Stream.fromPubSub(workRetriesOf(environmentId, input.orgId)),
-            ),
-          ),
-        ),
-      ),
-  });
-  const kinWorkRefreshOn = createKinWorkRefreshTriggers(runtime, workLive);
   // Counts this app's adds of bills per company: a bill that came back leaves the batch an earlier
   // read listed it in, and no expense moves to say so.
   const billsAddedFamily = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
@@ -608,12 +356,14 @@ export function makeKinClient<R, ER>(
     readonly input: { readonly orgId: KinOrgId };
   }) => billsAddedFamily(`${target.environmentId}:${target.input.orgId}`);
 
-  // Expenses move as bills are read and kept; the screen follows the batch's card for the rest.
-  const billsMoved = kinWorkRefreshOn(["expenses"], (target) =>
+  // The host moves this topic as bills are read and kept.
+  const billsMoved = (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: { readonly orgId: KinOrgId };
+  }) =>
     Atom.make(
       (get) => `${get(billsAdded(target))}:${get(kinRefreshOn("moneyStatements")(target))}`,
-    ),
-  );
+    );
   const billsChangesFamily = Atom.family((key: string) => {
     const [environmentId, orgId] = JSON.parse(key) as [EnvironmentId, KinOrgId];
     const moved = billsMoved({ environmentId, input: { orgId } });
@@ -627,11 +377,6 @@ export function makeKinClient<R, ER>(
       }
       return count;
     });
-  });
-
-  const workFilesRead = createKinRpcCommand(runtime, {
-    label: "kin:work:files:read",
-    tag: "kin.work.files",
   });
   const docRead = createKinRpcCommand(runtime, {
     label: "kin:docs:doc:read",
@@ -755,87 +500,9 @@ export function makeKinClient<R, ER>(
   });
 
   const liveViewer = makeKinLiveViewer(runtime);
-  // Unlike chat history, a figure is never usable offline. A fresh stream belongs to exactly
-  // one viewer and socket; even a buffered item from an earlier socket must be discarded.
-  const uiViews = Atom.family((key: string) => {
-    const { environmentId, input } = JSON.parse(key) as {
-      environmentId: EnvironmentId;
-      input: KinUiSubscribeInput;
-    };
-    const access = Atom.map(
-      liveViewer({ environmentId, orgId: input.orgId }),
-      (scope) => scope.viewer,
-    );
-    const connection = environmentConnectionAtom(runtime, environmentId);
-    const socket = Atom.make((get) => {
-      const link = AsyncResult.getOrElse(get(connection), () => null);
-      return link?.[0].phase === "connected" ? Option.getOrNull(link[1]) : null;
-    }).pipe(Atom.setIdleTTL(0));
-    // A revoked chat must not resubscribe on the same socket while the old screen unmounts.
-    const grant = Atom.make((get) => {
-      const session = get(socket);
-      if (!session) return null;
-      const scope = kinSessionEnds.chatScope(environmentId, input.chatId);
-      get.addFinalizer(scope.onGone(() => get.setSelf(null)));
-      return session;
-    }).pipe(Atom.setIdleTTL(0));
-    const epoch = Atom.make((get) => {
-      const session = get(grant);
-      if (!session || get(access) === null) return null;
-      const stream = subscribeDynamicWithSession("kin.ui.subscribe", () =>
-        Effect.succeed(input),
-      ).pipe(
-        Stream.map(([source, value]): KinUiSnapshot | null => (source === session ? value : null)),
-      );
-      return runtime
-        .atom(followStreamInEnvironment(environmentId, stream, { onRemoved: Stream.make(null) }))
-        .pipe(Atom.setIdleTTL(0), Atom.withLabel("kin:ui:subscribe"));
-    }).pipe(Atom.setIdleTTL(0));
-    return Atom.make((get): KinUiSnapshot | null | undefined => {
-      const current = get(epoch);
-      if (current === null) return null;
-      const result = get(current);
-      if (AsyncResult.isInitial(result)) return undefined;
-      return AsyncResult.getOrElse(result, () => null);
-    }).pipe(Atom.setIdleTTL(0));
-  });
-  const spaces = createKinQueryAtomFamily(runtime, {
-    label: "kin:spaces:list",
-    execute: Effect.fn("KinClient.spacesList")(function* ({
-      orgId,
-    }: {
-      readonly orgId: KinOrgId;
-      readonly viewer: string;
-    }) {
-      return yield* readSpaces({ orgId });
-    }),
-    staleTimeMs: 60_000,
-    // A first prospect or deal brings Prospects in (`KinSpaces.list`), so those changes read it again.
-    refreshTrigger: kinWorkRefreshOn(["clients", "deals"], (target) => {
-      const shell = kinRefreshOn("shell")(target);
-      const lists = kinRefreshOn("workLists")(target);
-      const people = kinRefreshOn("people")(target);
-      const leads = kinRefreshOn("leads")(target);
-      return Atom.make((get) => `${get(shell)}|${get(lists)}|${get(people)}|${get(leads)}`);
-    }),
-  });
-  const directory = Atom.family((key: string) => {
-    const [environmentId, orgId] = JSON.parse(key) as [EnvironmentId, KinOrgId];
-    type Directory = Atom.Atom<AsyncResult.AsyncResult<typeof KinSpaceListResult.Type, unknown>>;
-    const current = Atom.map(liveViewer({ environmentId, orgId }), (scope): Directory =>
-      scope.viewer === null
-        ? scope.atom
-        : spaces({ environmentId, input: { orgId, viewer: scope.viewer } }),
-    );
-    return Atom.readable(
-      (get) => get(get(current)),
-      (refresh) => refresh(registry.get(current)),
-    ).pipe(Atom.setIdleTTL(0));
-  });
 
   /** Web's Kin reads and commands. Mobile's twin adds the device cache and push. */
   const kinClient = {
-    ...makeKinBankSenders(runtime, kinGuardedRead),
     ...makeKinMailRules(runtime, kinGuardedRead),
     ...makeKinBillSenders(runtime, kinGuardedRead),
     ...makeKinOutsideMedia(runtime, kinGuardedRead),
@@ -896,7 +563,7 @@ export function makeKinClient<R, ER>(
         return yield* readAgentPage(input);
       }),
       staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(["work"], kinRefreshOn("leads")),
+      refreshTrigger: kinRefreshOn("leads"),
     }),
     agentDefaults: createKinQueryAtomFamily(runtime, {
       label: "kin:agent-defaults",
@@ -1431,12 +1098,15 @@ export function makeKinClient<R, ER>(
         return yield* readPins(input);
       }),
       staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn("any", (target) => {
+      refreshTrigger: (target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: KinChatPinsInput;
+      }) => {
         const pins = kinRefreshOn("pins")(target);
         const people = kinRefreshOn("people")(target);
         const timeZone = kinRefreshOn("timeZone")(target);
         return Atom.make((get) => `${get(pins)}|${get(people)}|${get(timeZone)}`);
-      }),
+      },
     }),
     chatPin: createKinRpcCommand(runtime, {
       label: "kin:chat-pin",
@@ -1460,11 +1130,6 @@ export function makeKinClient<R, ER>(
       tag: KIN_CHAT_WS_METHODS.chatsClear,
       concurrency: { mode: "singleFlight", key: ({ input }) => `preview:${input.chatId}` },
     }),
-    uiSubscribe: (target: { environmentId: EnvironmentId; input: KinUiSubscribeInput }) =>
-      uiViews(JSON.stringify(target)),
-    uiPropose: createKinRpcCommand(runtime, { label: "kin:ui:propose", tag: "kin.ui.propose" }),
-    uiConfirm: createKinRpcCommand(runtime, { label: "kin:ui:confirm", tag: "kin.ui.confirm" }),
-    uiCancel: createKinRpcCommand(runtime, { label: "kin:ui:cancel", tag: "kin.ui.cancel" }),
     subscribeDesktopNotices: (
       environmentId: EnvironmentId,
       input: KinDesktopNoticesInput,
@@ -1515,6 +1180,11 @@ export function makeKinClient<R, ER>(
       tag: "kin.lead.interrupt",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.wakeupId },
     }),
+    /** The composer's Stop pressed again past its window: asks again even while an earlier ask is out. */
+    leadInterruptAgain: createKinRpcCommand(runtime, {
+      label: "kin:lead:interrupt",
+      tag: "kin.lead.interrupt",
+    }),
     /** Stops every agent answering in a chat, and those still waiting to; the host decides which. */
     chatStopAll: createKinRpcCommand(runtime, {
       label: "kin:chat:stop-all",
@@ -1526,16 +1196,10 @@ export function makeKinClient<R, ER>(
       label: "kin:chat:typing",
       tag: KIN_CHAT_WS_METHODS.chatTyping,
     }),
-    /** The composer's Stop pressed again past its window: asks again even while an earlier ask is out. */
-    leadInterruptAgain: createKinRpcCommand(runtime, {
-      label: "kin:lead:interrupt",
-      tag: "kin.lead.interrupt",
-    }),
     markRead: createKinRpcCommand(runtime, {
       label: "kin:mark-read",
       tag: KIN_CHAT_WS_METHODS.messagesMarkRead,
     }),
-    asksGet,
     /**
      * A private ask drawn in place of its group line, read by id for the asked person once per
      * mounted line; an ask the host won't give this reader is a line.
@@ -1577,65 +1241,6 @@ export function makeKinClient<R, ER>(
         mode: "singleFlight",
         key: ({ input }) => `${input.messageId}|${input.emoji}`,
       },
-    }),
-    /** A locked statement's password, once and redacted; never a message the lead reads. */
-    statementUnlock: createKinRpcCommand(runtime, {
-      label: "kin:statement:unlock",
-      tag: "kin.work.statementUnlock",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.statementId },
-    }),
-    statementForgetPassword: createKinRpcCommand(runtime, {
-      label: "kin:statement:forget-password",
-      tag: "kin.work.statementForgetPassword",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.statementId },
-    }),
-    /** One tap on a review card, in order: the server keeps the selection Confirm applies. */
-    statementSelect: createKinRpcCommand(runtime, {
-      label: "kin:statement:select",
-      tag: "kin.work.statementSelect",
-      concurrency: { mode: "serial", key: ({ input }) => input.statementId },
-    }),
-    /** More of a section's rows than the card carries. */
-    statementRows: createKinRpcCommand(runtime, {
-      label: "kin:statement:rows",
-      tag: "kin.work.statementRows",
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ input }) => `${input.statementId}:${input.section}:${input.offset}`,
-      },
-    }),
-    /** Applies the selection the server keeps for this review, at the revision the owner saw. */
-    statementApply: createKinRpcCommand(runtime, {
-      label: "kin:statement:apply",
-      tag: "kin.work.statementApply",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.statementId },
-    }),
-    statementUndo: createKinRpcCommand(runtime, {
-      label: "kin:statement:undo",
-      tag: "kin.work.statementUndo",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.statementId },
-    }),
-    statementReread: createKinRpcCommand(runtime, {
-      label: "kin:statement:reread",
-      tag: "kin.work.statementReread",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.statementId },
-    }),
-    /** The accounts whose statement password Kin keeps, never the password; the owner's alone. */
-    statementPasswordsList,
-    statementPasswords: createKinQueryAtomFamily(runtime, {
-      label: "kin:statement:passwords",
-      execute: Effect.fn("KinClient.statementPasswords")(function* (
-        input: KinStatementPasswordsInput,
-      ) {
-        return yield* readStatementPasswords(input);
-      }),
-      staleTimeMs: 30_000,
-    }),
-    /** Drops one account's kept password; its next statement asks again. */
-    statementForgetAccount: createKinRpcCommand(runtime, {
-      label: "kin:statement:forget-account",
-      tag: "kin.work.statementForgetAccount",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.account },
     }),
     memoryUndo: createKinRpcCommand(runtime, {
       label: "kin:memory:undo",
@@ -1704,77 +1309,7 @@ export function makeKinClient<R, ER>(
       staleTimeMs: 30_000,
       refreshTrigger: kinRefreshOn("pulse"),
     }),
-    /** `attention` as the host streams it, for a host that does (`attentionStreamed`). */
-    attentionLive: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: KIN_PULSE_LIVE_LABEL,
-      subscribe: (input: Omit<KinPulseSubscribeInput, "held">) =>
-        kinPulseLiveStream({ ...input, acceptSenses: KIN_PULSE_LATER_SENSES }),
-    }),
-    /** Whether the host streams Needs attention; null until its refreshes say. */
-    attentionStreamed: kinRefreshOn.serves("pulse"),
-    /** Money's parts as the host streams them to the owner level (`useKinMoneyLive`). */
-    moneyLive: makeKinScreenLive(runtime, KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream, {
-      idleTtlMs: 1_000,
-    }),
-    spacesSetBar: createKinRpcCommand(runtime, {
-      label: "kin:spaces:set-bar",
-      tag: "kin.spaces.setBar",
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ input }) => JSON.stringify([input.orgId, input.scope]),
-      },
-    }),
     liveViewer,
-    spacesList: ({
-      environmentId,
-      input,
-    }: {
-      readonly environmentId: EnvironmentId;
-      readonly input: { readonly orgId: KinOrgId };
-    }) => directory(JSON.stringify([environmentId, input.orgId])),
-    /** A space's definition and rows for this viewer, as the host keeps them current. */
-    spaceLive: makeKinScreenLive(runtime, KIN_SPACE_LABEL, kinSpaceLiveStream),
-    /** One page of matching rows for a data block in a space. */
-    spaceRows: createKinRpcCommand(runtime, {
-      label: "kin:spaces:rows",
-      tag: "kin.spaces.rows",
-    }),
-    /** One page of an opened record's child table, with what this reader may do to its rows. */
-    spaceChildRows: createKinRpcCommand(runtime, {
-      label: "kin:spaces:child-rows",
-      tag: "kin.spaces.childRows",
-    }),
-    /** A row added to, changed in or taken off an opened record's child table. */
-    spaceChildMutate: createKinRpcCommand(runtime, {
-      label: "kin:spaces:child-mutate",
-      tag: "kin.spaces.childMutate",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    spaceProposeAction: createKinRpcCommand(runtime, {
-      label: "kin:spaces:propose-action",
-      tag: "kin.spaces.proposeAction",
-    }),
-    spaceConfirmAction: createKinRpcCommand(runtime, {
-      label: "kin:spaces:confirm-action",
-      tag: "kin.spaces.confirmAction",
-    }),
-    spaceCancelAction: createKinRpcCommand(runtime, {
-      label: "kin:spaces:cancel-action",
-      tag: "kin.spaces.cancelAction",
-    }),
-    /** A row of a space added, changed, moved, removed or brought back. */
-    spaceChange: createKinRpcCommand(runtime, {
-      label: "kin:spaces:change",
-      tag: "kin.spaces.change",
-    }),
-    /** A copy of a space's definition: one's own for anyone, a shared one for the owner level. */
-    spaceShape: createKinRpcCommand(runtime, {
-      label: "kin:spaces:shape",
-      tag: "kin.spaces.shape",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.space}` },
-    }),
-    /** Whether the host streams Money; null until its refreshes say. */
-    moneyStreamed: kinRefreshOn.serves("money"),
     /** What is open for the viewer, one list every Needs you, Waiting on you and badge reads. */
     openLive: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: KIN_OPEN_LIVE_LABEL,
@@ -1783,31 +1318,6 @@ export function makeKinClient<R, ER>(
     }),
     /** Whether the host streams the open list; null until its refreshes say. */
     openStreamed: kinRefreshOn.serves("open"),
-    attentionHandle: createKinRpcCommand(runtime, {
-      label: "kin:pulse:handle",
-      tag: "kin.pulse.handle",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.factKey },
-    }),
-    /** A record set aside, or its hold lifted, as the person asking (`kin.pulse.aside`). */
-    attentionAside: createKinRpcCommand(runtime, {
-      label: "kin:pulse:aside",
-      tag: "kin.pulse.aside",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.record },
-    }),
-    /** The company's goals with progress; Work's changes re-read it too (`useKinGoals`). */
-    goals: createKinQueryAtomFamily(runtime, {
-      label: "kin:goals",
-      execute: Effect.fn("KinClient.goals")(function* (input: KinGoalsInput) {
-        return yield* readGoals(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn("any", kinRefreshOn("pulse")),
-    }),
-    goalSave: createKinRpcCommand(runtime, {
-      label: "kin:goals:save",
-      tag: "kin.goals.save",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.key ?? input.clientRequestId },
-    }),
     /** The company's check-ins in the owner's time, for Settings. */
     checkIns: createEnvironmentQueryAtomFamily(runtime, {
       label: "kin:checkIns",
@@ -1863,22 +1373,6 @@ export function makeKinClient<R, ER>(
     budgetSet: createKinRpcCommand(runtime, {
       label: "kin:budget:set",
       tag: "kin.budget.set",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
-    }),
-    companySettingsRead,
-    companySettings: createKinQueryAtomFamily(runtime, {
-      label: "kin:companySettings",
-      execute: Effect.fn("KinClient.companySettings")(function* (
-        input: KinCompanySettingsGetInput,
-      ) {
-        return yield* readCompanySettings(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinRefreshOn("company"),
-    }),
-    companySettingsSet: createKinRpcCommand(runtime, {
-      label: "kin:companySettings:set",
-      tag: "kin.companySettings.set",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     hostStatusRead,
@@ -1942,72 +1436,6 @@ export function makeKinClient<R, ER>(
       tag: "kin.org.resume",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
-    workLive,
-    /** Its `permissionAtom` says whether this session may read Work at all. */
-    workRead: workSummaryRead,
-    /** One page of a filter; the list's controller decides when. */
-    workList: workListRead,
-    chatPromises: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:chatPromises",
-      execute: Effect.fn("KinClient.chatPromises")(function* (input: KinChatPromisesInput) {
-        if (
-          input.messageId !== undefined &&
-          input.result === "open" &&
-          input.before === undefined &&
-          input.additional === undefined
-        ) {
-          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-          const session = yield* SubscriptionRef.get(supervisor.session);
-          if (session._tag === "Some")
-            return yield* Effect.request(
-              new InlinePromises({
-                session: session.value,
-                environmentId: supervisor.target.environmentId,
-                orgId: input.orgId,
-                messageId: input.messageId,
-              }),
-              inlinePromises,
-            );
-        }
-        return yield* readChatPromises(input);
-      }),
-      staleTimeMs: 0,
-      refreshTrigger: kinRefreshOn("people"),
-    }),
-    changeChatPromise: createKinRpcCommand(runtime, {
-      label: "kin:work:changeChatPromise",
-      tag: "kin.work.changeChatPromise",
-    }),
-    /** Tasks' counts by move, for the badge on a host whose Needs attention doesn't carry them. */
-    workMoveCounts: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:move-counts",
-      execute: Effect.fn("KinClient.workMoveCounts")(function* (input: {
-        readonly orgId: KinOrgId;
-      }) {
-        const page = yield* readWorkList({ ...input, open: true, byMove: true, limit: 1 });
-        return page.counts ?? null;
-      }),
-      refreshTrigger: kinWorkRefreshOn(["work"]),
-    }),
-    /** A project page's first few open tasks, soonest due, and how many are open in all. */
-    workProjectTasks: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:project-tasks",
-      execute: Effect.fn("KinClient.workProjectTasks")(function* (input: KinWorkListInput) {
-        const page = yield* readWorkList(input);
-        return { records: page.records, total: page.total };
-      }),
-      refreshTrigger: kinWorkRefreshOn(["work"]),
-    }),
-    /** One task with its links and history. */
-    workItem: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:item",
-      execute: Effect.fn("KinClient.workItem")(function* (input: KinWorkGetInput) {
-        return yield* readWorkItem(input);
-      }),
-      staleTimeMs: 30_000,
-      // Reads again when the host can't say what changed; the screen's watch follows named changes.
-      refreshTrigger: kinWorkRefreshOn([]),
-    }),
     /** Where the owner's days begin and end, so an all-day due date reads as the day it was set. */
     workZone: createKinQueryAtomFamily(runtime, {
       label: "kin:work:zone",
@@ -2022,265 +1450,6 @@ export function makeKinClient<R, ER>(
       label: "kin:time-zone:set",
       tag: "kin.triggers.setTimeZone",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
-    }),
-    /** One page of the clients list, or of the projects list; each list's controller decides when. */
-    workClients: workClientsRead,
-    workProjects: workProjectsRead,
-    /** A page of a client's or project's history. */
-    workHistory: workHistoryRead,
-    /** A client with what is owed each way, its contacts and its projects. */
-    workClient: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:client",
-      execute: Effect.fn("KinClient.workClient")(function* (input: KinPartyPageInput) {
-        return yield* readWorkClient(input);
-      }),
-      staleTimeMs: 30_000,
-      // Reads again when the host can't say what changed; the screen's watch follows named changes.
-      refreshTrigger: kinWorkRefreshOn([]),
-    }),
-    /** A project with its health, what is blocked and what changed this week. */
-    workProject: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:project",
-      execute: Effect.fn("KinClient.workProject")(function* (input: KinProjectPageInput) {
-        return yield* readWorkProject(input);
-      }),
-      staleTimeMs: 30_000,
-      // Reads again when the host can't say what changed; the screen's watch follows named changes.
-      refreshTrigger: kinWorkRefreshOn([]),
-    }),
-    /** Deals under the filters, with the stages and open totals; a client's when `party` is given. */
-    workDeals: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:deals",
-      execute: Effect.fn("KinClient.workDeals")(function* (input: KinDealsInput) {
-        return yield* readWorkDeals(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(KIN_WORK_DEAL_LISTS),
-    }),
-    /** One deal's page. */
-    workDeal: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:deal",
-      execute: Effect.fn("KinClient.workDeal")(function* (input: KinDealPageInput) {
-        return yield* readWorkDeal(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(KIN_WORK_DEAL_LISTS),
-    }),
-    /** The company's stages, for Settings → Deals. */
-    workDealStages: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:deal-stages",
-      execute: Effect.fn("KinClient.workDealStages")(function* (input: KinDealStagesInput) {
-        return yield* readWorkDealStages(input);
-      }),
-      staleTimeMs: 60_000,
-      refreshTrigger: kinWorkRefreshOn(["work", "deals"]),
-    }),
-    workDealCreate: createKinRpcCommand(runtime, {
-      label: "kin:work:deal:create",
-      tag: "kin.work.createDeal",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workPartyWithDealCreate: createKinRpcCommand(runtime, {
-      label: "kin:work:client-with-deal:create",
-      tag: "kin.work.createPartyWithDeal",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workDealUpdate: createKinRpcCommand(runtime, {
-      label: "kin:work:deal:update",
-      tag: "kin.work.updateDeal",
-    }),
-    workDealMove: createKinRpcCommand(runtime, {
-      label: "kin:work:deal:move",
-      tag: "kin.work.moveDeal",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    workDealStep: createKinRpcCommand(runtime, {
-      label: "kin:work:deal:step",
-      tag: "kin.work.dealStep",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    /** The owner and co-owners only. */
-    workDealStagesSet: createKinRpcCommand(runtime, {
-      label: "kin:work:deal-stages:set",
-      tag: "kin.work.setDealStages",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
-    }),
-    /** "A deal goes quiet after N days": the owner and co-owners only. */
-    workDealQuietDaysSet: createKinRpcCommand(runtime, {
-      label: "kin:work:deal-quiet-days:set",
-      tag: "kin.work.setDealQuietDays",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
-    }),
-    /** The owner level brings a file in: check it, import it, take a batch away, list them. */
-    importCheck: createKinRpcCommand(runtime, {
-      label: "kin:import:check",
-      tag: "kin.import.check",
-    }),
-    importApply: createKinRpcCommand(runtime, {
-      label: "kin:import:apply",
-      tag: "kin.import.apply",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.batch}` },
-    }),
-    importUndo: createKinRpcCommand(runtime, {
-      label: "kin:import:undo",
-      tag: "kin.import.undo",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.batch}` },
-    }),
-    importRuns: createKinQueryAtomFamily(runtime, {
-      label: "kin:import:runs",
-      execute: Effect.fn("KinClient.importRuns")(function* (input: KinImportRunsInput) {
-        return yield* readImportRuns(input);
-      }),
-      staleTimeMs: 60_000,
-      refreshTrigger: kinWorkRefreshOn(["work", "deals"], kinRefreshOn("imports")),
-    }),
-    /** How many clients and open projects there are: the lists' own totals, without their rows. */
-    workCounts: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:counts",
-      execute: Effect.fn("KinClient.workCounts")(function* (input: { readonly orgId: KinOrgId }) {
-        const [clients, projects] = yield* Effect.all(
-          [
-            readWorkClients({ orgId: input.orgId, limit: 1 }),
-            readWorkProjects({ orgId: input.orgId, limit: 1 }),
-          ],
-          { concurrency: 2 },
-        );
-        return { clients: clients.total, projects: projects.total };
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(["clients", "projects"], kinRefreshOn("workChoices")),
-    }),
-    /**
-     * The active clients and open projects a task or a project can be put under, by name, and the
-     * done projects a late task can still be filed under.
-     */
-    workChoices: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:choices",
-      execute: Effect.fn("KinClient.workChoices")(function* (input: {
-        readonly orgId: KinOrgId;
-        readonly forTask?: true;
-      }) {
-        const projectInput = { ...input, limit: 100 };
-        const clientsForWork = readWorkClients({ orgId: input.orgId, limit: 100 });
-        const [clients, projects, done] = yield* Effect.all(
-          [
-            input.forTask === true
-              ? clientsForWork.pipe(
-                  Effect.matchEffect({
-                    onSuccess: Effect.succeed,
-                    onFailure: (error) =>
-                      isKinChatError(error)
-                        ? error.reason === "not_allowed"
-                          ? Effect.succeed({ parties: [] })
-                          : Effect.fail(error)
-                        : Effect.fail(
-                            new KinChatError({ reason: "unavailable", message: KIN_BUSY }),
-                          ),
-                  }),
-                )
-              : clientsForWork,
-            readWorkProjects(projectInput),
-            readWorkProjects({ ...projectInput, state: "done" }),
-          ],
-          { concurrency: 3 },
-        );
-        return {
-          clients: clients.parties,
-          projects: projects.projects,
-          doneProjects: done.projects,
-        };
-      }),
-      staleTimeMs: 30_000,
-      // Pickers show only names, kinds and states from these rows, which only their own lists move.
-      refreshTrigger: kinWorkRefreshOn(
-        platform.choicesFollowTasks === true ? "any" : ["clients", "projects"],
-        kinRefreshOn("workChoices"),
-      ),
-    }),
-    /** One teammate's open projects, and the open projects they could be put on, by name. */
-    teammateProjects: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:teammate-projects",
-      execute: Effect.fn("KinClient.teammateProjects")(function* (input: {
-        readonly orgId: KinOrgId;
-        readonly person: KinPersonId;
-      }) {
-        const [theirs, open] = yield* Effect.all(
-          [
-            readWorkProjects({ orgId: input.orgId, person: input.person, limit: 100 }),
-            readWorkProjects({ orgId: input.orgId, limit: 100 }),
-          ],
-          { concurrency: 2 },
-        );
-        return { theirs: theirs.projects, open: open.projects };
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(["projects"], kinRefreshOn("workChoices")),
-    }),
-    /**
-     * A person's open tasks as the reader may see them, most urgent first, for their page. The
-     * host lists by soonest due, so the first page holds the most urgent ones.
-     */
-    personTasks: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:person-tasks",
-      execute: Effect.fn("KinClient.personTasks")(function* (input: {
-        readonly orgId: KinOrgId;
-        readonly person: KinPersonId;
-      }) {
-        const page = yield* readWorkList({
-          orgId: input.orgId,
-          owner: { _tag: "person", personId: input.person },
-          open: true,
-          limit: 20,
-        });
-        return {
-          total: page.total,
-          count: kinPersonTasksCount(page, input.person),
-          records: kinTasksMostUrgent(page.records, KIN_PERSON_TASKS_SHOWN),
-        };
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(["work"]),
-    }),
-    workClientCreate: createKinRpcCommand(runtime, {
-      label: "kin:work:client:create",
-      tag: "kin.work.createParty",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workClientUpdate: createKinRpcCommand(runtime, {
-      label: "kin:work:client:update",
-      tag: "kin.work.updateParty",
-    }),
-    workContactCreate: createKinRpcCommand(runtime, {
-      label: "kin:work:contact:create",
-      tag: "kin.work.createContact",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workContactUpdate: createKinRpcCommand(runtime, {
-      label: "kin:work:contact:update",
-      tag: "kin.work.updateContact",
-    }),
-    workTouchLog: createKinRpcCommand(runtime, {
-      label: "kin:work:touch:log",
-      tag: "kin.work.logTouch",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workTouchRemove: createKinRpcCommand(runtime, {
-      label: "kin:work:touch:remove",
-      tag: "kin.work.removeTouch",
-    }),
-    workProjectCreate: createKinRpcCommand(runtime, {
-      label: "kin:work:project:create",
-      tag: "kin.work.createProject",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workProjectUpdate: createKinRpcCommand(runtime, {
-      label: "kin:work:project:update",
-      tag: "kin.work.updateProject",
-    }),
-    /** Who is on a project; the owner, a co-owner or its lead (the page's `can.people`). */
-    workProjectPeople: createKinRpcCommand(runtime, {
-      label: "kin:work:project:people",
-      tag: "kin.work.projectPeople",
     }),
     /** A doc at one version, with its outline. */
     doc: createKinQueryAtomFamily(runtime, {
@@ -2333,20 +1502,6 @@ export function makeKinClient<R, ER>(
       label: "kin:search",
       tag: "kin.search",
     }),
-    workCreate: createKinRpcCommand(runtime, {
-      label: "kin:work:create",
-      tag: "kin.work.create",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workAssign: createKinRpcCommand(runtime, {
-      label: "kin:work:assign",
-      tag: "kin.work.assign",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    workUpdate: createKinRpcCommand(runtime, {
-      label: "kin:work:update",
-      tag: "kin.work.update",
-    }),
     /** Records that this person saw the current version of a task, doc or project. */
     workLooked: createKinRpcCommand(runtime, {
       label: "kin:work:looked",
@@ -2356,165 +1511,11 @@ export function makeKinClient<R, ER>(
         key: ({ input }) => `${input.orgId}:${input.recordId}:${input.upTo}`,
       },
     }),
-    /** Ticks one of a task's steps, by whoever may change the task. */
-    workTickStep: createKinRpcCommand(runtime, {
-      label: "kin:work:tickStep",
-      tag: "kin.work.tickStep",
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ input }) => `${input.orgId}:${input.key}:${input.index}`,
-      },
-    }),
-    /** The holder gives a task back to whoever gave it. */
-    workHandBack: createKinRpcCommand(runtime, {
-      label: "kin:work:handBack",
-      tag: "kin.work.handBack",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    /** Asks the person holding a task where it stands; once a day per task (`kin.work.nudge`). */
-    workNudge: createKinRpcCommand(runtime, {
-      label: "kin:work:nudge",
-      tag: "kin.work.nudge",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    /** A teammate pick must never reuse a simultaneous request for a different audience. */
-    workDiscuss: createKinRpcCommand(runtime, {
-      label: "kin:work:discuss",
-      tag: "kin.work.discuss",
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ input }) =>
-          JSON.stringify([
-            input.orgId,
-            input.key,
-            input.registerId,
-            input.invoice,
-            input.direct,
-            input.withPersonId,
-          ]),
-      },
-    }),
-    /** Direct read of one entry (also used to page older changes with `changesBeforeSeq`). */
-    workGet: workItemRead,
-    /** "Add a link" on an entry: a web page, by whoever may edit it. */
-    workLinkAdd: createKinRpcCommand(runtime, {
-      label: "kin:work:linkAdd",
-      tag: "kin.work.linkAdd",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.key}:${input.url}` },
-    }),
-    /** Takes a web page's link off an entry. */
-    workLinkRemove: createKinRpcCommand(runtime, {
-      label: "kin:work:linkRemove",
-      tag: "kin.work.linkRemove",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.key}:${input.url}` },
-    }),
-    /** Sets or clears a project's note for every task. */
-    workProjectNote: createKinRpcCommand(runtime, {
-      label: "kin:work:projectNote",
-      tag: "kin.work.projectNote",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    /** Every open task someone holds, to someone else; `dryRun` counts them first. */
-    workHandOver: createKinRpcCommand(runtime, {
-      label: "kin:work:handOver",
-      tag: "kin.work.handOver",
-    }),
     /** Puts back one change an agent made, from its page. */
     agentUndoChange: createKinRpcCommand(runtime, {
       label: "kin:agent:undoChange",
       tag: "kin.lead.undoChange",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.agentId}:${input.seq}` },
-    }),
-    /** The owner shares tasks with the team, or takes them back. */
-    workShare: createKinRpcCommand(runtime, {
-      label: "kin:work:share",
-      tag: "kin.work.share",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.keys.join(",") },
-    }),
-    workConfirm: createKinRpcCommand(runtime, {
-      label: "kin:work:confirm",
-      tag: "kin.work.confirm",
-    }),
-    workDecline: createKinRpcCommand(runtime, {
-      label: "kin:work:decline",
-      tag: "kin.work.decline",
-    }),
-    /** Every list an agent set up, as its definition: fields, statuses, categories. */
-    workLists: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:lists",
-      execute: Effect.fn("KinClient.workLists")(function* (input: KinListsInput) {
-        return yield* readWorkLists({ ...input, accept: KIN_LIST_ACCEPT });
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(KIN_WORK_NOT_TASKS, kinRefreshOn("workLists")),
-    }),
-    /** Money's own screen: its coming-up count includes tasks, so any change reads it again. */
-    workMoney: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:money",
-      execute: Effect.fn("KinClient.workMoney")(function* (input: KinMoneySummaryInput) {
-        return yield* readWorkMoney(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn("any"),
-    }),
-    /** The same read for a line of what is owed, which no task moves. */
-    workOwed: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:owed",
-      execute: Effect.fn("KinClient.workOwed")(function* (input: KinMoneySummaryInput) {
-        return yield* readWorkMoney(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(KIN_WORK_NOT_TASKS),
-    }),
-    /** Bank balances from confirmed statements; read again when a statement or Work changes. */
-    workCash: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:cash",
-      execute: Effect.fn("KinClient.workCash")(function* (input: KinCashInput) {
-        return yield* readWorkCash(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(KIN_WORK_NOT_TASKS, kinRefreshOn("moneyStatements")),
-    }),
-    /** What is expected in and out in the next 30 days, and runway. */
-    workOutlook: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:outlook",
-      execute: Effect.fn("KinClient.workOutlook")(function* (input: KinOutlookInput) {
-        return yield* readWorkOutlook(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(KIN_WORK_NOT_TASKS, kinRefreshOn("moneyStatements")),
-    }),
-    workBudgets: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:budgets",
-      execute: Effect.fn("KinClient.workBudgets")(function* (input: KinMoneyBudgetsInput) {
-        return yield* readWorkBudgets(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(KIN_WORK_NOT_TASKS, kinRefreshOn("moneyBudgets")),
-    }),
-    workSetBudget: createKinRpcCommand(runtime, {
-      label: "kin:work:budget:set",
-      tag: "kin.work.setBudget",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workEntryLines: createKinRpcCommand(runtime, {
-      label: "kin:work:entry-lines:read",
-      tag: "kin.work.entryLines",
-    }),
-    workInvoiceFromQuote: createKinRpcCommand(runtime, {
-      label: "kin:work:invoice-from-quote",
-      tag: "kin.work.invoiceFromQuote",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    workNewInvoice: createKinRpcCommand(runtime, {
-      label: "kin:work:new-invoice",
-      tag: "kin.work.newInvoice",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workNewExpense: createKinRpcCommand(runtime, {
-      label: "kin:work:new-expense",
-      tag: "kin.work.newExpense",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
     }),
     /** Its `permissionAtom` says whether this session may see bills added in bulk at all. */
     billsRead,
@@ -2565,56 +1566,6 @@ export function makeKinClient<R, ER>(
         key: ({ input }) => input.sha256 ?? input.batchId ?? "",
       },
     }),
-    /** In order per address: a second pick runs after the first and says if nothing is left. */
-    workMatchPartner: createKinRpcCommand(runtime, {
-      label: "kin:work:match-partner",
-      tag: "kin.work.matchPartner",
-      concurrency: { mode: "serial", key: ({ input }) => `${input.orgId}:${input.address}` },
-    }),
-    /** One page of everything dated in a window; the Dates view decides when. */
-    workDates: workDatesRead,
-    /** The viewer's calendar events in a window, beside Dates; read live, never kept. */
-    myCalendar: createKinRpcCommand(runtime, {
-      label: "kin:my-calendar:read",
-      tag: "kin.connections.mineCalendar",
-    }),
-    workListUpdate: createKinRpcCommand(runtime, {
-      label: "kin:work:list:update",
-      tag: "kin.work.updateList",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.list}` },
-    }),
-    workListDefine: createKinRpcCommand(runtime, {
-      label: "kin:work:list:define",
-      tag: "kin.work.defineList",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
-    }),
-    workPaymentRecord: createKinRpcCommand(runtime, {
-      label: "kin:work:payment:record",
-      tag: "kin.work.recordPayment",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
-    }),
-    workPaymentVoid: createKinRpcCommand(runtime, {
-      label: "kin:work:payment:void",
-      tag: "kin.work.voidPayment",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.paymentId },
-    }),
-    undoCreditPayment: createKinRpcCommand(runtime, {
-      label: "kin:work:credit-payment:undo",
-      tag: "kin.work.undoCreditPayment",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    unapplyCredit: createKinRpcCommand(runtime, {
-      label: "kin:work:credit:unapply",
-      tag: "kin.work.unapplyCredit",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    draftCreditNote: createKinRpcCommand(runtime, {
-      label: "kin:work:credit-note:draft",
-      tag: "kin.work.draftCreditNote",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.originKey },
-    }),
-    /** One page of the files in the owner's chats, for keeping one on an entry. */
-    workFiles: workFilesRead,
     /** Its `permissionAtom` says whether this session may read company details at all. */
     companyRead: companyProfileRead,
     companyProfile: createKinQueryAtomFamily(runtime, {
@@ -2629,12 +1580,6 @@ export function makeKinClient<R, ER>(
       label: "kin:export",
       tag: "kin.work.exportLink",
     }),
-    /** Switches the company's sections: the owner and co-owners only. */
-    shellSet: createKinRpcCommand(runtime, {
-      label: "kin:shell:set",
-      tag: "kin.shell.set",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
-    }),
     companyProfileSet: createKinRpcCommand(runtime, {
       label: "kin:company:set",
       tag: "kin.work.setCompanyProfile",
@@ -2644,42 +1589,6 @@ export function makeKinClient<R, ER>(
       label: "kin:company:country-card",
       tag: "kin.work.answerCountryCard",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.widgetId },
-    }),
-    workIssue: createKinRpcCommand(runtime, {
-      label: "kin:work:issue",
-      tag: "kin.work.issue",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    workVoid: createKinRpcCommand(runtime, {
-      label: "kin:work:void",
-      tag: "kin.work.void",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    workUnvoid: createKinRpcCommand(runtime, {
-      label: "kin:work:unvoid",
-      tag: "kin.work.unvoid",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    /** The number Issue would give now; read when its confirmation opens. */
-    workNextNumber: createKinRpcCommand(runtime, {
-      label: "kin:work:next-number",
-      tag: "kin.work.nextNumber",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    /** Money's receipts, newest first. Its `permissionAtom` gates the section. */
-    receiptsRead,
-    receipts: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:receipts",
-      execute: Effect.fn("KinClient.receipts")(function* (input: KinReceiptsInput) {
-        return yield* readReceipts(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn("any"),
-    }),
-    makeReceipt: createKinRpcCommand(runtime, {
-      label: "kin:work:receipt:make",
-      tag: "kin.work.makeReceipt",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
     }),
     /** The company's document templates. */
     recipes: createKinQueryAtomFamily(runtime, {
@@ -2704,11 +1613,6 @@ export function makeKinClient<R, ER>(
       label: "kin:docs:label-recipe",
       tag: "kin.docs.labelRecipe",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.recipe}` },
-    }),
-    setDefaultRecipe: createKinRpcCommand(runtime, {
-      label: "kin:docs:set-default-recipe",
-      tag: "kin.docs.setDefaultRecipe",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     docLabel: createKinRpcCommand(runtime, {
       label: "kin:docs:label",
@@ -2782,7 +1686,6 @@ export function makeKinClient<R, ER>(
     refreshKinHost,
     refreshKinCacheDays,
     markKinHostKnown,
-    retryKinWorkLive,
     retryAccess,
     refreshAccessMe,
   };

@@ -211,14 +211,6 @@ export function kinAccessAtom<R, ER>(
   return kinAccessAtoms(runtime).accessAtom(environmentId);
 }
 
-/** The viewer's kind once the host has answered (null when it refused), undefined until then. */
-export function kinAccessKnownAtom<R, ER>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  environmentId: EnvironmentId,
-) {
-  return kinAccessAtoms(runtime).knownAtom(environmentId);
-}
-
 /** A route can name another company than the directory's first. Use its own live access answer. */
 export function kinTeamAccessAtom<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,

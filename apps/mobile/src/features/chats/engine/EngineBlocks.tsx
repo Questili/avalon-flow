@@ -23,7 +23,7 @@ import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { KinListPickRow } from "../components/KinListPickRow";
 import { KinStatusChip } from "../components/KinStatusChip";
-import { KinFigureTile } from "../KinSpaceFigures";
+import { KinFigureTile } from "../components/KinFigureTile";
 import { KinChart } from "../widgets/KinChart";
 import type { KinWorkTarget } from "../state/useKinWork";
 import { EngineFileRow } from "./EngineFileField";
@@ -56,7 +56,8 @@ export function EngineFigures(props: { readonly figures: KinFiguresLook }) {
                   figure.period?.toLocaleLowerCase(),
                 ]
                   .filter(Boolean)
-                  .join(" ")}
+                  .join(" ")
+                  .concat(figure.partly === null ? "" : ` · ${figure.partly}`)}
                 value={figure.each.length > 1 ? figure.each.join("\n") : (figure.text ?? "–")}
                 spoken={figure.spoken}
                 late={figure.late}
