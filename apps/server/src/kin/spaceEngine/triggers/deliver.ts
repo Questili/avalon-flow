@@ -30,7 +30,7 @@ import { stampNotice } from "../../lead/OutsideContent.ts";
 import { holderChat } from "../../pulse/holderNotice.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
-import { cutLine, oneLine, quoteLine } from "../../text.ts";
+import { cutLine, quoteLine } from "../../text.ts";
 import { keepNoticeNames } from "../../chat/messageLinks.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { textLocale } from "../../work/companyProfile.ts";
@@ -44,12 +44,14 @@ import { EVERYTHING } from "../waits/query.ts";
 import { formatDueDay, SHOWN } from "../waits/tell.ts";
 import { agentsAmong, askedIn, queueWake, writerAgent } from "./askAgent.ts";
 import {
+  GIVEN,
   figureNumber,
   formatAgentPrompt,
   formatFigureValue,
   formatNoticeBody,
   kindManyWord,
   kindOneWord,
+  ownersInstruction,
   stageWord,
   TITLE_MAX,
   type FireContext,
@@ -67,10 +69,6 @@ export const MAX_CHAIN_DEPTH = 2;
 /** What one trigger may do in an hour. Past it, what comes waits and is told together. */
 export const MAX_AGENT_TURNS_PER_HOUR = 20;
 export const MAX_NOTICES_PER_HOUR = 60;
-
-/** What an agent does with something a person gave it. */
-const ASKED =
-  "Do what this asks of you, with your tools. If it needs nothing from you yet, send nothing.";
 
 const encodeKeys = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const isChatError = Schema.is(KinChatError);
@@ -900,7 +898,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
               agentId,
               chatId,
               personId,
-              what: formatAgentPrompt(ASKED, about),
+              what: formatAgentPrompt(GIVEN, about),
               about,
               spaceName,
               outside,
@@ -963,10 +961,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       agentId,
       chatId: to.chatId,
       personId: trigger.madeBy,
-      what: formatAgentPrompt(
-        `Instruction from the owner who set the automation "${oneLine(trigger.name)}": ${say}`,
-        ctx,
-      ),
+      what: formatAgentPrompt(ownersInstruction(trigger.name, say), ctx),
       about: ctx,
       spaceName,
       outside,

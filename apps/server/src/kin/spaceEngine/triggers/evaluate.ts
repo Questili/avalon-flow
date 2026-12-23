@@ -109,6 +109,12 @@ const PROMPT_MAX = 2000;
  * What to do first, then the record. Its values were typed by other people: each stays
  * on one line under a heading that says so, and what doesn't fit is counted.
  */
+/** What an automation asks its agent, in the words of the owner who made it. */
+export const ownersInstruction = (name: string, say: string) =>
+  `Instruction from the owner who set the automation "${oneLine(name)}": ${say}`;
+/** What an agent is asked when a person gives it a record. */
+export const GIVEN =
+  "Do what this asks of you, with your tools. If it needs nothing from you yet, send nothing.";
 export const formatAgentPrompt = (instruction: string, ctx: FireContext) => {
   const lines = [
     instruction,
