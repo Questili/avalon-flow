@@ -1819,6 +1819,30 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "space-fill-column",
+    "name": "Fill in one field down a list, a record at a time, and save it all at once",
+    "synonyms": [
+      "Fill in a column",
+      "Type down a list"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "KinEngine",
+      "KinEngineColumn"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Offers only the fields and records the person's role may change. Nothing is saved until Save.",
+    "form": false
+  },
+  {
     "id": "space-new",
     "name": "Start a new Space by describing it to an agent, or from a ready-made one",
     "synonyms": [
