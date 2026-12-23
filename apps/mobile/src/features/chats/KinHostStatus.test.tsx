@@ -137,7 +137,7 @@ describe("the phone's host Status", () => {
       state: "failing",
       sentence: "A connection stopped answering.",
     });
-    expect(buttons(draw(AsyncResult.success(rows)))).toEqual(["Open Connections", "Show more"]);
+    expect(buttons(draw(AsyncResult.success(rows)))).toEqual(["Open Connections"]);
     expect(buttons(draw(AsyncResult.success(rows), true, false, false))).toEqual([]);
   });
 

@@ -125,9 +125,9 @@ export function kinHostStatusView(
     .filter((row) => row.state !== "ok")
     .sort((a, b) => Number(b.state === "failing") - Number(a.state === "failing"));
   const checked = rows.reduce((last, row) => (row.checkedAt > last ? row.checkedAt : last), "");
-  const shown = wrong.filter((row) => !spaceShown || row.area !== "disk_space");
   return {
-    rows: shown.map((row) => {
+    rows: wrong.flatMap((row) => {
+      if (spaceShown && row.area === "disk_space") return [];
       const title = resolve(AREA_TITLES[row.area]);
       const stateLabel = resolve(STATE_LABELS[row.state]);
       return {
@@ -148,10 +148,10 @@ export function kinHostStatusView(
     fine:
       wrong.length === rows.length
         ? null
-        : wrong.length === 0
-          ? resolve(msg`Everything is working. Checked ${{ time: at(checked) }}.`)
-          : shown.length === 0
-            ? resolve(msg("Space needs attention. Everything else is working."))
+        : spaceShown
+          ? resolve(msg("Space needs attention. Everything else is working."))
+          : wrong.length === 0
+            ? resolve(msg`Everything is working. Checked ${{ time: at(checked) }}.`)
             : resolve(msg("Everything else is working.")),
   };
 }
