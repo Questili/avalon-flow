@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # A brand-new agent gets a check-in from Scheduled; the owner level finds it there under Everyone's, a
 # member has neither that list nor the button, and Run now wakes the agent once. The app's old Check-ins
-# address opens Settings over the chats.
+# address opens Settings on the reader's Profile, over the chats.
 source "$(dirname "$0")/lib.sh"
 AGENT="Ops $RUN"
 MODEL='{"instanceId":"kinVerifyScript","model":"script"}'
 created="$(kv as owner rpc kin.lead.create "{\"name\":\"$AGENT\",\"domain\":\"ops-$RUN\",\"charter\":\"Keeps vendors and the office running.\",\"model\":$MODEL}")"
 agent_id="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).agentId)' "$created")"
 kv as owner web open /settings/check-ins >/dev/null
-[[ "$(kv as owner web snapshot | head -1)" == "# /kin?settings=check-ins" ]] ||
-  fail "the old Check-ins address didn't open Settings as a modal over the chats"
+eventually on_page owner "Edit name" || fail "the old Check-ins address opened no Settings"
+[[ "$(kv as owner web snapshot | head -1)" == "# /kin?settings=profile" ]] ||
+  fail "the old Check-ins address didn't open Settings on the owner's Profile, over the chats"
 kv as owner web open scheduled >/dev/null
 kv as owner web click --name "Add check-in" >/dev/null || fail "Scheduled has no Add check-in"
 kv as owner web type --name Name "Round $RUN" >/dev/null
