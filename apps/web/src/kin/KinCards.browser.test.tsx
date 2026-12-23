@@ -1480,7 +1480,8 @@ describe("an ended ask card", () => {
       ),
     );
     const statusLine = page.getByRole("button", {
-      name: /Meera Shah chose “Record correction”.*Correct the Juniper Cold Chain payment\?/,
+      name: "Recorded ₹1,16,820 with the fee.",
+      exact: true,
     });
     await expect.element(statusLine).toHaveAttribute("aria-expanded", "false");
     await expect
@@ -1489,6 +1490,7 @@ describe("an ended ask card", () => {
     await expect.element(screen.getByText("₹1,18,000.00")).not.toBeInTheDocument();
     await userEvent.click(statusLine);
     await expect.element(statusLine).toHaveAttribute("aria-expanded", "true");
+    await expect.element(screen.getByText("Meera Shah chose “Record correction”.")).toBeVisible();
     await expect.element(screen.getByText("Dispatch is told Meera Shah answered.")).toBeVisible();
   });
 

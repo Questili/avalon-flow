@@ -1282,10 +1282,7 @@ function KinChoiceCard(props: {
                 : sentLabel !== null && props.viewerPersonId !== null
                   ? { label: sentLabel, personId: props.viewerPersonId }
                   : null,
-            outcome:
-              choice.outcome === null
-                ? null
-                : { text: choice.outcome.text, refused: choice.outcome.refused },
+            outcome: choice.outcome,
             closedLine: kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs)),
           },
           m,
@@ -1299,7 +1296,8 @@ function KinChoiceCard(props: {
         viewerPersonId={props.viewerPersonId}
         now={new Date(nowMs)}
         question={question}
-        outcome={undone ?? ended?.outcome ?? null}
+        ended={ended?.outcome ?? null}
+        undone={undone ?? null}
         undo={undoButton}
         notice={
           phase === "open" ? null : <CardNotice notice={undoOffer?.notice ?? status?.notice} />

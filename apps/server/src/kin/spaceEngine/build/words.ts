@@ -28,6 +28,59 @@ export const stageWord = (def: Def, kind: string, stage: string) =>
 export const figureWord = (c: C, figure: string) => lower(figureLabel(c, figure));
 export const roleWord = (role: string) => capital(spaced(role));
 
+const DID: Readonly<Record<string, string>> = {
+  accept: "accepted",
+  add: "added",
+  approve: "approved",
+  archive: "archived",
+  assign: "assigned",
+  book: "booked",
+  cancel: "cancelled",
+  close: "closed",
+  collect: "collected",
+  complete: "completed",
+  confirm: "confirmed",
+  decline: "declined",
+  drop: "dropped",
+  finish: "finished",
+  issue: "issued",
+  keep: "kept",
+  lose: "lost",
+  make: "made",
+  mark: "marked",
+  match: "matched",
+  move: "moved",
+  pause: "paused",
+  pay: "paid",
+  post: "posted",
+  publish: "published",
+  put: "put",
+  record: "recorded",
+  reject: "rejected",
+  remove: "removed",
+  renew: "renewed",
+  reopen: "reopened",
+  resume: "resumed",
+  return: "returned",
+  schedule: "scheduled",
+  send: "sent",
+  ship: "shipped",
+  sign: "signed",
+  start: "started",
+  stop: "stopped",
+  take: "took",
+  undo: "undid",
+  update: "updated",
+  void: "voided",
+  win: "won",
+};
+/** "mark paid" once done, "marked paid". Undefined for a company's own word that isn't a verb here. */
+export const didWord = (verb: string): string | undefined => {
+  const [first = "", ...rest] = verb.split(" ");
+  const did = DID[first.toLowerCase()];
+  return did === undefined ? undefined : [did, ...rest].join(" ");
+};
+
 export const listed = (words: ReadonlyArray<string>) =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 export const either = (words: ReadonlyArray<string>) =>

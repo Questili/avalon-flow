@@ -50,6 +50,8 @@ import {
   kinChoiceInlineDirty,
   kinChoiceInlineView,
   kinReviewStatusLine,
+  kinReviewStatusSaid,
+  type KinChoiceCardView,
   kinQuotedInZone,
   kinAddressPieces,
   kinSendEditFailure,
@@ -911,6 +913,21 @@ describe("choice cards", () => {
     expect(kinChoiceDecidedLine(answeredDifferentHeading, "rhea" as never)).toBe(
       "You chose “Ship it”.",
     );
+    // Folded, only what came of it is said, to whoever reads it.
+    const folded = (view: KinChoiceCardView, viewer: string) =>
+      kinReviewStatusSaid(view, kinReviewStatusLine(view, viewer as never)!, {
+        question: view.question,
+        ended: null,
+        undone: null,
+      });
+    expect(folded(answeredDifferentHeading, "rhea")).toEqual({
+      status: "Money recorded",
+      summary: null,
+    });
+    expect(folded(answeredWithHeading, "meera")).toEqual({
+      status: "I'll hold off until Friday.",
+      summary: null,
+    });
   });
 
   it("says what an answered card of Kin's own did, in a past-tense title, not the button", () => {
