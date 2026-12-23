@@ -762,7 +762,7 @@ function barsLook(
 /**
  * One button stands out. A change of fields never does, nor does an act that asks first and ends
  * the record, such as cancelling it. Once a record is done, adding to it, correcting it and ending
- * it don't either, nor does anything its own page doesn't put forward: a paid invoice asks for nothing.
+ * it don't either: a paid invoice asks for nothing. Making the next record from it still does.
  * A step on comes before a step back, and a way out that jumps past others is never urged.
  */
 function pageActions(page: KinEnginePageView): KinActionsLook {
@@ -780,7 +780,8 @@ function pageActions(page: KinEnginePageView): KinActionsLook {
   const settled = (one: KinEngineDoable) =>
     done &&
     (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about?.stage));
-  const open = (done ? buttons : all).filter(
+  const next = done ? distinct([...buttons, ...all.filter((one) => one.makes !== undefined)]) : all;
+  const open = next.filter(
     (one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one),
   );
   const put = open.filter((one) => buttons.includes(one));
