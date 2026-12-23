@@ -2353,6 +2353,35 @@ export const turnAllTypedByPerson = Effect.fn("KinOutsideContent.turnAllTypedByP
 });
 
 /**
+ * Whether this person asked in this turn, in their own words: they typed, and whatever else woke
+ * the agent with it is a tap or an answered card of theirs. Never a hand-off, rule or reminder.
+ */
+export const turnAskedBy = Effect.fn("KinOutsideContent.turnAskedBy")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  personId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* sql<{ typed: number; theirs: number }>`SELECT
+      e.tag = 'chat.message' AND m.kind = 'text' AS typed,
+      (e.tag IN ('chat.message', 'widget.action') AND m.message_id IS NOT NULL)
+        OR (e.tag = 'deferral.due' AND EXISTS (SELECT 1 FROM kin_asks a WHERE a.org_id = e.org_id
+          AND a.agent_id = e.agent_id AND a.ask_id = json_extract(e.json, '$.subject.askId')
+          AND a.ending = 'answered' AND json_extract(a.answer_json, '$.personId') = ${personId}))
+        AS theirs
+    FROM kin_events e
+    LEFT JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.author_person_id = ${personId} AND m.status = 'posted' AND m.relay_json IS NULL
+      AND (m.kind = 'widget_action') = (e.tag = 'widget.action') AND ${sql.literal(typedSql("m"))}
+    WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId}
+      AND json_extract(e.json, '$.origin') IS NULL
+    UNION ALL SELECT 0, 0 FROM kin_events e WHERE e.org_id = ${turn.orgId}
+      AND e.wakeup_id = ${turn.wakeupId} AND json_extract(e.json, '$.origin') IS NOT NULL`;
+  return events.some((one) => one.typed === 1) && events.every((one) => one.theirs === 1);
+});
+
+/**
  * The stamp a replacement of marked text is saved under (a schedule, a deferral, a numbers feed):
  * the turn's own, plus the replaced text's unless the person's own typed words replaced it and
  * none of the old wording survives (`stampedTextSurvives`). Text it can't read back keeps the mark.

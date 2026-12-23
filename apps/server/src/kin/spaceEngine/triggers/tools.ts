@@ -27,7 +27,7 @@ import { KinServer } from "../../KinServer.ts";
 import { chatAsker, turnChat } from "../../lead/Audience.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
-import { outsideStamp, turnAllTypedByPerson } from "../../lead/OutsideContent.ts";
+import { outsideStamp, turnAskedBy } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
@@ -210,7 +210,7 @@ const ownerDirectRequest = Effect.fn("SpaceTriggerTool.ownerDirectRequest")(func
         AND (e.agent_id IS NOT w.agent_id OR json_extract(e.json, '$.chatId') IS NOT c.chat_id))`;
   return (
     row !== undefined &&
-    (yield* turnAllTypedByPerson(lead)) &&
+    (yield* turnAskedBy(lead, personId)) &&
     (yield* chatAsker(lead)) === personId &&
     (yield* outsideStamp(lead)) === undefined
   );

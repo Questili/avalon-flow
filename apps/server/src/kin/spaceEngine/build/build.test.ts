@@ -635,6 +635,34 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "an owner who answers a card as they ask can have a Space built; another's answer stops it",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const event = {
+        chatId: "own-chat",
+        subject: { type: "ask", askId: "ASK-1", ending: "answered" },
+      };
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES ('answered', ${orgId}, ${lead}, 'deferral.due', 'P0', ${JSON.stringify(event)}, 0, 0,
+        'claimed', 'wake')`;
+      yield* sql`INSERT INTO kin_asks (org_id, ask_id, serial, agent_id, asker_chat_id, person_id,
+        recipient, chat_id, widget_id, request_key, about_json, question, due_at, expires_at, asked_at,
+        agent_name, person_name, chat_name, buttons_json, protected, ending, answer_json)
+      VALUES (${orgId}, 'ASK-1', 1, ${lead}, 'own-chat', ${rhea}, 'owner_level', 'own-chat', 'card',
+        'key', '[]', 'Send this?', 0, 0, 0, 'Chief', 'the owners', 'Chief', '[]', 1, 'answered',
+        ${JSON.stringify({ personId: rhea })})`;
+      const drafted = yield* call("space_draft", { space: "visits", body: VISITS });
+      assert.notInclude(drafted.text, Tools.ENGINE_BUILD_REFUSED);
+      yield* sql`UPDATE kin_asks SET answer_json = ${JSON.stringify({ personId: zoya })}`;
+      const refused = yield* call("space_draft", { space: "visits", body: VISITS });
+      assert.include(refused.text, Tools.ENGINE_BUILD_REFUSED);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("an agent asked by someone who isn't an owner can't draft, check or ask to publish", () =>
   Effect.gen(function* () {
     yield* seed;

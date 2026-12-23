@@ -38,7 +38,7 @@ import { directKey } from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { readablePrivately } from "../connections/privateCarry.ts";
 import { holdPrivateShare } from "../lead/privateShare.ts";
-import { chatMessagesShown, turnAllTypedByPerson } from "../lead/OutsideContent.ts";
+import { chatMessagesShown, turnAskedBy } from "../lead/OutsideContent.ts";
 import { endCarry } from "../lead/sessionCarry.ts";
 import { KinLevelGate, type ReadMessage } from "../lead/LevelGate.ts";
 import { planTaskChatForAgent } from "../work/taskDiscuss.ts";
@@ -249,9 +249,9 @@ const failure = (error: unknown) =>
     : new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." });
 
 /**
- * The one person this turn answers, only when all it answers is their own typed words in their
+ * The one person this turn answers, only when all it answers is their own words and taps in their
  * own one-to-one chat with this agent, with nobody else in that chat; else null. Never a reminder,
- * rule, hand-off or key message (`turnAllTypedByPerson`), and never anyone's chat but theirs.
+ * rule, hand-off or key message (`turnAskedBy`), and never anyone's chat but theirs.
  */
 const privateAsker = Effect.fn("KinChatToolkit.privateAsker")(function* (turn: {
   readonly orgId: KinOrgId;
@@ -259,7 +259,7 @@ const privateAsker = Effect.fn("KinChatToolkit.privateAsker")(function* (turn: {
   readonly wakeupId: string;
 }) {
   const person = yield* chatAsker(turn);
-  if (person === null || !(yield* turnAllTypedByPerson(turn))) return null;
+  if (person === null || !(yield* turnAskedBy(turn, person))) return null;
   const sql = yield* SqlClient.SqlClient;
   const [own] = yield* sql`SELECT 1 FROM kin_chats c
     JOIN kin_chat_members p ON p.org_id = c.org_id AND p.chat_id = c.chat_id
