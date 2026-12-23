@@ -24,6 +24,7 @@ import {
   moveWord,
   oneOf,
   roleWord,
+  stageWord,
   typeOf,
   wordCount,
 } from "./words.ts";
@@ -47,7 +48,17 @@ type Said = {
   readonly look: ReadonlyArray<Say>;
 };
 export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
-export type Side = { readonly c: C; readonly def: Def };
+export type Side = {
+  readonly c: C;
+  readonly def: Def;
+  /** Every Space there is on this side, whether or not it keeps records of its own. */
+  readonly spaces: ReadonlySet<string>;
+};
+export const sideOf = (c: C, sources: ReadonlyArray<{ readonly space: string }>): Side => ({
+  c,
+  def: c.def,
+  spaces: new Set(sources.map((one) => one.space)),
+});
 /** How a line names what the definition leaves open: the company's currency and its agent. */
 export type Naming = { readonly home: string; readonly agent?: string | undefined };
 
@@ -402,13 +413,15 @@ function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
 }
 
 const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks", "tick"]);
+/** What these hold goes by names its author chose, and a field may well be called "name". */
+const OF_NAMES = new Set(["kinds", "fields", "values", "stages", "moves", "rules", "sets", "with"]);
 /** A definition's part as what it does: without its labels, and with its keys in one order. */
 const doing = (value: unknown, own: ReadonlySet<string> = WORDS_ONLY): string =>
-  JSON.stringify(value ?? null, (_key, one: unknown) =>
+  JSON.stringify(value ?? null, (at, one: unknown) =>
     typeof one === "object" && one !== null && !Array.isArray(one)
       ? Object.fromEntries(
           Object.entries(one)
-            .filter(([key]) => !own.has(key))
+            .filter(([key]) => OF_NAMES.has(at) || !own.has(key))
             .sort(([a], [b]) => a.localeCompare(b)),
         )
       : one,
@@ -423,11 +436,34 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     const now = after.def.kinds[kind];
     if (now === undefined) continue;
     const many = manyOf(after.def, kind);
-    const untapped = Object.entries(was.moves ?? {})
-      .filter(([move, one]) => one.tap && now.moves?.[move] && !now.moves[move].tap)
-      .map(([move]) => moveWord(after.def, kind, move));
-    if (untapped.length) say(`An agent may now do this without a person: ${listed(untapped)}.`);
+    const unposted = was.posted === true && !now.posted;
+    const untapped = Object.entries(was.fields).flatMap(([name, field]) =>
+      field.tap && now.fields[name] && !now.fields[name].tap ? [name] : [],
+    );
+    const alone = [
+      ...Object.entries(was.moves ?? {})
+        .filter(([move, one]) => one.tap && now.moves?.[move] && !now.moves[move].tap)
+        .map(([move]) => moveWord(after.def, kind, move)),
+      ...(untapped.length
+        ? [`set ${listed(untapped.map((name) => fieldWord(after.def, kind, name)))} on ${many}`]
+        : []),
+      // Money that is posted waits for a person each time it is added.
+      ...(unposted && Object.values(before.c.kinds[kind]!.fields).some(({ ty }) => ty.t === "money")
+        ? [`add ${many}`]
+        : []),
+    ];
+    if (alone.length) say(`An agent may now do this without a person: ${listed(alone)}.`);
     const stays = (stage: string) => now.stages?.[stage] !== undefined;
+    const unlocked = Object.entries(was.stages ?? {}).flatMap(([stage, one]) =>
+      one?.locks && stays(stage) && !now.stages![stage]?.locks ? [stage] : [],
+    );
+    const loose = [
+      ...(unposted ? [many] : []),
+      ...(unlocked.length
+        ? [`${many} at ${listed(unlocked.map((stage) => stageWord(after.def, kind, stage)))}`]
+        : []),
+    ];
+    if (loose.length) say(`${capital(listed(loose))} can now be changed or removed.`);
     const steps = [...new Set([...Object.keys(was.moves ?? {}), ...Object.keys(now.moves ?? {})])]
       .filter((move) => {
         const [had, has] = [was.moves?.[move], now.moves?.[move]];
@@ -448,7 +484,11 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     if (steps.length)
       say(`Changes how ${many} move: ${listed(steps)}.`, `Changes how ${many} move.`);
     const fields = Object.entries(was.fields)
-      .filter(([name, field]) => now.fields[name] && doing(field) !== doing(now.fields[name]))
+      .filter(([name, field]) => {
+        const has = now.fields[name];
+        const { tap: _, ...rest } = field;
+        return has && doing(untapped.includes(name) ? rest : field) !== doing(has);
+      })
       .map(([name]) => fieldWord(after.def, kind, name));
     if (fields.length)
       say(
@@ -475,9 +515,18 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
       say(
         `Hides ${many} from anyone who can't open their ${listed(follows.map((link) => fieldWord(after.def, kind, link)))}.`,
       );
-    const both = Object.keys(was.stages ?? {}).filter(stays);
+    const both = Object.keys(was.stages ?? {}).filter(
+      (stage) => stays(stage) && !unlocked.includes(stage),
+    );
     const rest = ({ currency, posted, prints, repeats, same, stages }: typeof was) =>
-      doing({ currency, posted, prints, repeats, same, locks: both.map((one) => stages?.[one]) });
+      doing({
+        currency,
+        posted: unposted || posted,
+        prints,
+        repeats,
+        same,
+        locks: both.map((one) => stages?.[one]),
+      });
     if (rest(was) !== rest(now)) say(`Changes how ${many} are kept.`);
   }
   return out;
@@ -526,13 +575,12 @@ function itselfOf(before: Side | undefined, after: Side, naming: Naming): Readon
           },
         ];
   // A Space that is new says all it does by itself below these lines.
-  const old = new Set(Object.values(before.c.kinds).map((kind) => kind.space));
   return [
     ...group(
       "New by itself",
       "Adds",
       after,
-      [...has.values()].filter((one) => !had.has(key(one)) && old.has(one.space)),
+      [...has.values()].filter((one) => !had.has(key(one)) && before.spaces.has(one.space)),
     ),
     ...group(
       "Different by itself",
@@ -632,7 +680,7 @@ function fitted(groups: ReadonlyArray<ReadonlyArray<Say>>, words = WORDS): Reado
 const fits = (lines: ReadonlyArray<string>, words = WORDS) =>
   lines.length <= LINES && total(lines) <= words;
 
-/** Every role on its own line; past the limit, the rest are named and the draft shows the detail. */
+/** Every role on its own line; past the limit, all are named and the draft shows the detail. */
 function accessCard(
   access: ReadonlyArray<Access>,
   people: ReadonlyArray<Say>,
@@ -644,7 +692,7 @@ function accessCard(
   if (fits(lines, ACCESS_WORDS)) return lines;
   const who = access.map((say) => say.who ?? say.short);
   return [
-    `${who.length} roles will see or do more: ${listed(who.slice(0, 8))}.`,
+    `${who.length} roles will see or do more: ${listed(who)}.`,
     ...(people.length ? [oneLine(people, "short")] : []),
   ];
 }
