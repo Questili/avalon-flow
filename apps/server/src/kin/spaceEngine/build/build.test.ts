@@ -1029,13 +1029,6 @@ roles:
       );
       assert.include(fastFail.json.problems[0].say, "a.done is false");
 
-      // 6. Viewer sight: Zoya's history read NEVER leaks hidden secret_note!
-      yield* askedBy(zoya);
-      const zoyaView = yield* callLocal("space_find", { id: acc.id, history: true });
-      assert.isUndefined(zoyaView.json.rows[0].fields.secret_note, zoyaView.text);
-      for (const entry of zoyaView.json.history)
-        assert.isUndefined(entry.changed.secret_note, JSON.stringify(entry));
-
       // Where mail or money goes changes at once when a person asks, and by a tap once the turn read
       // words from outside, which may be the ones asking. Anything else is still saved.
       const change = (value: string, note: string) =>
@@ -1048,8 +1041,8 @@ roles:
             },
           ],
         });
-      yield* askedBy(rhea);
-      assert.isTrue((yield* change("anita@orbit.example", "")).json.ok);
+      const plain = yield* change("anita@orbit.example", "");
+      assert.isTrue(plain.json.ok, plain.text);
       yield* markOutside(turn, "mail:hello@ambermill.example");
       const lured = yield* change("pay@lookalike.example", "");
       assert.isTrue(lured.json.waiting, lured.text);
@@ -1062,6 +1055,13 @@ roles:
       const moved = yield* callLocal("space_find", { id: acc.id });
       assert.strictEqual(moved.json.rows[0].fields.pays_from, "pay@lookalike.example");
       assert.isTrue((yield* change("", "They wrote today")).json.ok);
+
+      // 6. Viewer sight: Zoya's history read NEVER leaks hidden secret_note!
+      yield* askedBy(zoya);
+      const zoyaView = yield* callLocal("space_find", { id: acc.id, history: true });
+      assert.isUndefined(zoyaView.json.rows[0].fields.secret_note, zoyaView.text);
+      for (const entry of zoyaView.json.history)
+        assert.isUndefined(entry.changed.secret_note, JSON.stringify(entry));
     }).pipe(Effect.provide(layer)),
 );
 
