@@ -141,7 +141,7 @@ const undoNow = Effect.fn("SpaceMany.undoNow")(
     if (before !== undefined) return undoneIn(before.asked);
     const { c, ...company } = yield* asker.store.company(asker.org);
     const paused = done.records
-      .map((one) => isPausedFor({ c, ...company }, kindOfId(one.id)))
+      .map((one) => isPausedFor({ c, ...company }, asker.who, kindOfId(one.id)))
       .find((name) => name !== undefined);
     if (paused !== undefined)
       return yield* invalid(`${paused} is paused, so this can't be undone right now.`);

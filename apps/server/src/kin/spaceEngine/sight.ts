@@ -33,6 +33,10 @@ export const givenBy = (c: C, role: string): ReadonlyArray<readonly [string, CGr
 export const grantsOf = (c: C, who: Asker, kind: string): CGrant[] =>
   who.roles.flatMap((role) => grantsBy(c, role, kind));
 
+/** Whether there is a kind like this, as far as they may know: one no role gives them is answered like one there never was. */
+export const knows = (c: C, who: Asker, kind: string): boolean =>
+  c.kinds[kind] !== undefined && (who.owner || grantsOf(c, who, kind).length > 0);
+
 const isPart = (c: C, kind: string) => !!c.kinds[kind]!.part;
 /** Whether a role's card shows this field or value. */
 export const shows = (c: C, g: CGrant, kind: string, name: string) =>

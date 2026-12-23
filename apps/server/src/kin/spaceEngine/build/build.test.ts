@@ -63,7 +63,7 @@ import type { Cmd, SpaceStore } from "../types.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
-import { cardLines, questionOf } from "./card.ts";
+import { cardLines, questionOf, sideOf } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
 import * as Tools from "./tools.ts";
@@ -647,11 +647,11 @@ it.effect("an agent asked by someone who isn't an owner can't draft, check or as
 
 it("a card says what a removed step takes away, and that a list no longer follows another", () => {
   const side = (body: string) => {
-    const { c } = readWhole([{ space: "clients", version: 1, body: CLIENTS }], {
+    const { c, sources } = readWhole([{ space: "clients", version: 1, body: CLIENTS }], {
       space: "visits",
       body,
     });
-    return { c: c!, def: c!.def };
+    return sideOf(c!, sources);
   };
   const live = VISITS.replace("to: client,", "to: clients,")
     .replace("visits.hour ", "visits.hours ")
@@ -695,8 +695,8 @@ roles:
     jobs: {see: all, show: [what, seats]}
 `;
   const side = (body: string) => {
-    const { c } = readWhole([], { space: "jobs", body });
-    return { c: c!, def: c!.def };
+    const { c, sources } = readWhole([], { space: "jobs", body });
+    return sideOf(c!, sources);
   };
   const said = (from: string, to: string) => {
     assert.include(live, from);
@@ -745,6 +745,74 @@ roles:
   assert.deepStrictEqual(said("name: Jobs", "name: Work"), [
     ["Changes only words or how pages are laid out."],
   ]);
+});
+
+it("a card names everything a change lets people, agents or the Space itself do", () => {
+  const live = `space: till
+name: Till
+kinds:
+  sales:
+    title: name
+    fields:
+      name: {type: text}
+      bank: {type: text, tap: true}
+    stages: {open: {}, shut: {locks: true}}
+    moves:
+      shut: {from: [open], to: shut, sets: {name: "'Shut'"}}
+    done: "stage = 'shut'"
+  payments:
+    posted: true
+    title: ref
+    fields:
+      ref: {type: text, need: true}
+      amount: {type: money, need: true}
+roles:
+${Array.from({ length: 10 }, (_, at) => `  desk_${at}: {sales: {see: all, show: [name, stage]}}`).join("\n")}
+`;
+  const board = `space: board
+name: Board
+uses: {payments: {}}
+kinds: {}
+figures:
+  taken: "sum(payments.amount)"
+`;
+  const side = (body: string, beside = board) => {
+    const { c, sources, problems } = readWhole([{ space: "board", version: 1, body: beside }], {
+      space: "till",
+      body,
+    });
+    assert.deepStrictEqual(problems, []);
+    return sideOf(c!, sources);
+  };
+  const said = (after: ReturnType<typeof side>) =>
+    cardLines({ before: side(live), after, look: [], naming: { home: "INR" } });
+  const changed = (from: string, to: string) => {
+    assert.include(live, from);
+    return said(side(live.replaceAll(from, to)));
+  };
+  assert.deepStrictEqual(changed(", tap: true", ""), [
+    ["An agent may now do this without a person: set bank on sales."],
+  ]);
+  assert.deepStrictEqual(changed("    posted: true\n", ""), [
+    [
+      "An agent may now do this without a person: add payments. Payments can now be changed or removed.",
+    ],
+  ]);
+  assert.deepStrictEqual(changed("{locks: true}", "{}"), [
+    ["Sales at shut can now be changed or removed."],
+  ]);
+  assert.deepStrictEqual(changed(`{name: "'Shut'"}`, `{name: "'Open to all'"}`), [
+    ["Changes how sales move: shut."],
+  ]);
+  const [[everyRole = ""] = []] = changed(
+    "{see: all, show: [name, stage]}",
+    "{see: all, do: [add, edit, shut]}",
+  );
+  for (let at = 0; at < 10; at += 1) assert.include(everyRole, `Desk ${at}`);
+  const told = said(
+    side(live, `${board}automations:\n  paid: {when: {figure: taken, above: 100}, tell: me}\n`),
+  );
+  assert.match(told.flat().join(" "), /^New by itself: /);
 });
 
 it("parse refusals include snippets and space_check lists every missed slip with pasteable examples", () => {

@@ -22,7 +22,6 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import {
   canPersonSeeRecord,
   resolveRecordForViewer,
-  systemWho,
   whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
@@ -113,10 +112,8 @@ const make = Effect.gen(function* () {
       recordId: string;
       pinnedAt: number;
       pinnedBy: string;
-      pinnedByPersonId: string;
     }>`
       SELECT p.pin_id AS "pinId", p.record_id AS "recordId", p.pinned_at AS "pinnedAt",
-        p.pinned_by_person_id AS "pinnedByPersonId",
         COALESCE(person.display_name, '') AS "pinnedBy"
       FROM kin_chat_pins p LEFT JOIN kin_people person
         ON person.org_id = p.org_id AND person.person_id = p.pinned_by_person_id
@@ -139,14 +136,11 @@ const make = Effect.gen(function* () {
           const pinId = KinChatPinId.make(pin.pinId);
           const meta = { pinId, pinnedAt: iso(pin.pinnedAt), pinnedBy: pin.pinnedBy };
           const record = yield* resolveRecordForViewer(orgId, who, pin.recordId, company);
-          if (record === undefined) {
-            const there = yield* resolveRecordForViewer(orgId, systemWho(), pin.recordId, company);
-            if (there !== undefined) return { _tag: "hidden", pinId } as const;
-            // A deleted source cannot prove that another reader used to be able to see it.
-            return isOwnerLevel || pin.pinnedByPersonId === personId
+          // An owner opens all there is. Anyone else isn't told whether it was removed or is hidden.
+          if (record === undefined)
+            return isOwnerLevel
               ? ({ _tag: "gone", ...meta } as const)
-              : ({ _tag: "gone", pinId } as const);
-          }
+              : ({ _tag: "hidden", pinId } as const);
           const { key, space, title, state, stage, dueAt, dueAllDay, late } = yield* chatRefOf(
             orgId,
             record,

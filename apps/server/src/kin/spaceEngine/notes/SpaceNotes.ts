@@ -35,7 +35,7 @@ import { kindWords } from "../service/words.ts";
 import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { openViewer } from "../store/viewer.ts";
-import type { Company } from "../types.ts";
+import type { Company, Who } from "../types.ts";
 import {
   decodeStoredFiles,
   decodeStoredMentionIds,
@@ -120,8 +120,8 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
     return { one, row, company };
   });
 
-  const requireNotPaused = (company: Company, kind: string) => {
-    const pausedName = isPausedFor(company, kind);
+  const requireNotPaused = (company: Company, who: Who, kind: string) => {
+    const pausedName = isPausedFor(company, who, kind);
     if (pausedName === undefined) return Effect.void;
     return Effect.fail(
       new KinChatError({
@@ -233,7 +233,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       const page = yield* listNoteRows(one.orgId, input.recordId, input.before, PAGE_SIZE);
       const notes = yield* presentNotes(one, page.rows);
       const mentionable = yield* mentionableOn(one, company, input.recordId);
-      const paused = isPausedFor(company, row.kind) !== undefined;
+      const paused = isPausedFor(company, one.who, row.kind) !== undefined;
       return {
         recordId: input.recordId,
         notes,
@@ -343,7 +343,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
   const add = Effect.fn("SpaceNotes.add")(
     function* (people: People, input: KinEngineNoteAddInput, uploadOwner?: PendingUploadOwner) {
       const { one, row, company } = yield* openRecord(people, input.orgId, input.recordId);
-      yield* requireNotPaused(company, row.kind);
+      yield* requireNotPaused(company, one.who, row.kind);
       if (input.body.trim() === "" && (input.files ?? []).length === 0) {
         return yield* new KinChatError({
           reason: "invalid_state",
@@ -369,7 +369,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
   const remove = Effect.fn("SpaceNotes.remove")(
     function* (people: People, input: KinEngineNoteRemoveInput) {
       const { one, row, company } = yield* openRecord(people, input.orgId, input.recordId);
-      yield* requireNotPaused(company, row.kind);
+      yield* requireNotPaused(company, one.who, row.kind);
       const existing = yield* findNoteById(one.orgId, input.noteId);
       if (existing === undefined || existing.recordId !== input.recordId) {
         return yield* notTheirs;

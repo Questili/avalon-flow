@@ -922,3 +922,51 @@ it.effect("one Space holds others: moved, undone, and back on their own when it 
     );
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("a card says who gets a role back in every Space it publishes", () =>
+  Effect.gen(function* () {
+    const { store, build, saidBy, publishBody } = yield* started;
+    const clients = `${CLIENTS}examples:
+  - say: A client is kept.
+    today: 2026-12-22
+    steps:
+      - {add: clients, as: one, with: {name: Lumen}}
+      - {expect: {one.name: Lumen}}
+`;
+    yield* publishBody("clients", clients);
+    yield* store.setRoles(orgId, {
+      space: "clients",
+      person: "zoya",
+      roles: ["sales"],
+      by: "rhea",
+    });
+    yield* build.archive(rhea, "clients");
+    yield* build.draftSave(rhea, { space: "clients", body: clients });
+    yield* build.draftSave(rhea, {
+      space: "calls",
+      body: `space: calls
+name: Calls
+uses: {clients: {}}
+kinds:
+  calls:
+    title: about
+    fields:
+      about: {type: text, need: true}
+      client: {type: link, to: clients}
+screens:
+  home:
+    all: {list: calls, show: [about, client]}
+examples:
+  - say: A call is kept.
+    today: 2026-12-22
+    steps:
+      - {add: calls, as: one, with: {about: Signs}}
+      - {expect: {one.about: Signs}}
+`,
+    });
+    const report = yield* saidBy("calls");
+    assert.strictEqual(report.result, "passed", JSON.stringify(report.problems));
+    const { cards } = yield* build.askToPublish(rhea, "calls");
+    assert.include(cards.flatMap((card) => card.lines).join(" "), "Zoya will have Sales again.");
+  }).pipe(Effect.provide(layer)),
+);

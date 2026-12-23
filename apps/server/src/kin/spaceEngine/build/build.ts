@@ -30,7 +30,7 @@ import type { CheckAsk, Company, HeldRole, Source, SpaceNote, SpaceStore, Who } 
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { canOf, needsOf } from "./can.ts";
-import { cardLines, questionOf, type NeedsLook, type Say, type Side, worksAnew } from "./card.ts";
+import { cardLines, questionOf, sideOf, type NeedsLook, type Say, worksAnew } from "./card.ts";
 import {
   appendCountInCards,
   COUNT_IN_YES,
@@ -576,26 +576,30 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   });
 
   /** Who this lets in by name: nobody for a new Space, or whoever still holds a role that returns. */
-  const peopleOf = Effect.fn("SpaceBuild.peopleOf")(function* (state: DraftState, def: Def) {
-    const { orgId, space } = state.draft;
+  const peopleOf = Effect.fn("SpaceBuild.peopleOf")(function* (state: DraftState) {
+    const { orgId } = state.draft;
+    const defs = defsOf(state.sources);
+    const spaces = [state.draft, ...state.beside].map((one) => one.space);
     const held = (yield* store.held(orgId)).filter(
-      (one) =>
-        one.space === space &&
-        def.roles?.[one.role] !== undefined &&
-        state.company.c.roles[heldIn(space, one.role)] === undefined,
+      ({ space, role }) =>
+        spaces.includes(space) &&
+        defs.get(space)?.roles?.[role] !== undefined &&
+        state.company.c.roles[heldIn(space, role)] === undefined,
     );
     const everyone = yield* deps.people(orgId);
     return [...Map.groupBy(namedHolders(held, everyone), (one) => one.role)].map(
-      ([role, who]): Say =>
-        who.some((one) => one.everyone)
+      ([role, some]): Say => {
+        const who = [...new Set(some.map((one) => one.name))];
+        return some.some((one) => one.everyone)
           ? {
               long: `Everyone on the team will have ${roleWord(role)} again.`,
               short: `Everyone gets ${roleWord(role)} back.`,
             }
           : {
-              long: `${listed(who.map((one) => one.name))} will have ${roleWord(role)} again.`,
+              long: `${listed(who)} will have ${roleWord(role)} again.`,
               short: `${who.length} ${who.length === 1 ? "person gets" : "people get"} ${roleWord(role)} back.`,
-            },
+            };
+      },
     );
   });
 
@@ -683,8 +687,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const isNew = !state.company.sources.some((one) => one.space === state.draft.space);
     // Compiled as the new side is, whose roles go by the names their author gave them.
     const { c: live } = compileSources(state.company.sources);
-    const before: Side = { c: live, def: live.def };
-    const after: Side = { c: sides.c, def: sides.c.def };
+    const before = sideOf(live, state.company.sources);
+    const after = sideOf(sides.c, state.sources);
     const groups = cardLines({
       before: isNew && !state.company.sources.length ? undefined : before,
       after,
@@ -743,7 +747,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const look = yield* needsLook(state, state.c, who);
     const sides = { def: state.def, c: state.c };
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const people = [...(yield* peopleOf(state, state.def)), ...(yield* actsAs(state, state.c))];
+    const people = [...(yield* peopleOf(state)), ...(yield* actsAs(state, state.c))];
     const { cards: baseCards, right } = cardsOf(
       state,
       sides,

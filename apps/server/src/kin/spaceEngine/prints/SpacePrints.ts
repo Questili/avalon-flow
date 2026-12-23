@@ -282,7 +282,8 @@ const make = Effect.gen(function* () {
     if (field === undefined || !rightsOf(company.c, asker.who).mayWith(row, "edit")) return;
     if (!asker.who.owner) {
       const whole = yield* documentFor(asker, { ...asker.who, owner: true }, input);
-      if (asJson(whole.built.data) !== asJson(built.data)) return;
+      // The same answer as for any other print that isn't kept, or this would tell there is more.
+      if (asJson(whole.built.data) !== asJson(built.data)) return false;
     }
     return yield* spaceFiles.keepPrint(asker, company, {
       id: row.id,

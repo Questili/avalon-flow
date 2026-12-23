@@ -25,7 +25,7 @@ import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starte
 import type { Cmd, Company, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
 import type { Asker, SpaceBuild } from "./build.ts";
-import { cardLines, type Naming, type Side } from "./card.ts";
+import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
 import type { DraftStore, SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
@@ -544,8 +544,8 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       const liveDef = liveSource ? readBody(draft.space, liveSource.body).def : undefined;
       const liveCompiled = liveSource !== undefined ? compileSources(company.sources).c : undefined;
       sinceLive = plainChanges(
-        liveCompiled !== undefined ? { c: liveCompiled, def: liveCompiled.def } : undefined,
-        { c: whole.c, def: whole.c.def },
+        liveCompiled !== undefined ? sideOf(liveCompiled, company.sources) : undefined,
+        sideOf(whole.c, whole.sources),
         liveDef,
         whole.def,
         naming,
@@ -554,8 +554,8 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       if (prevBody !== undefined && prevBody !== draft.body) {
         const prevWhole = readWhole(company.sources, { space: draft.space, body: prevBody });
         sinceLast = plainChanges(
-          prevWhole.c !== undefined ? { c: prevWhole.c, def: prevWhole.c.def } : undefined,
-          { c: whole.c, def: whole.c.def },
+          prevWhole.c !== undefined ? sideOf(prevWhole.c, prevWhole.sources) : undefined,
+          sideOf(whole.c, whole.sources),
           prevWhole.def,
           whole.def,
           naming,

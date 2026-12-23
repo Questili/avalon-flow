@@ -137,7 +137,9 @@ const MORE: Readonly<Record<string, string>> = {
     invoices: { see: all, show: all, do: [edit] }
     payments: { see: all, show: all, do: [] }
     credit_notes: { see: all, show: all, do: [] }`,
-  clients: "\n  all_read: { clients: { see: all, show: all, do: [] } }",
+  clients: `
+  all_read: { clients: { see: all, show: all, do: [] } }
+  other_read: { clients: { see: "name = 'Somebody else'", show: all, do: [] } }`,
   projects: "\n  all_read: { projects: { see: all, show: all, do: [] } }",
 };
 const withRoles = () =>
@@ -585,8 +587,12 @@ describe("SpacePrints", () => {
       assert.isNull(yield* held);
 
       yield* role("invoices", ["biller"]);
-      yield* role("clients", ["all_read"]);
       yield* role("projects", ["all_read"]);
+      // A record she can't open leaves a gap she isn't told of: only that it wasn't saved.
+      yield* role("clients", ["other_read"]);
+      assert.isFalse((yield* prints.print([zoya], input)).saved);
+      assert.isNull(yield* held);
+      yield* role("clients", ["all_read"]);
       assert.isTrue((yield* prints.print([zoya], input)).saved);
       const printed = String(yield* held);
 

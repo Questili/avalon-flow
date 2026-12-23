@@ -1638,6 +1638,7 @@ describe("SpaceTransfer", () => {
         row(`9-${"0".repeat(60)}`),
         row("10/A", "Draft"),
         row("", "Issued"),
+        row(`INV/26-27/${"0".repeat(60)}5`),
       ].join("\n");
       const checked = yield* checkPaste("rhea", "invoices", "invoices", sheet);
       assert.deepStrictEqual(
@@ -1649,6 +1650,7 @@ describe("SpaceTransfer", () => {
           [5, "number", "This is too long. A number has up to 40 characters."],
           [6, "stage", 'One with a number can\'t start in "Draft".'],
           [7, "stage", 'Only one with a number can start in "Issued".'],
+          [8, "number", "This is too long. A number has up to 40 characters."],
         ],
       );
       const edits = {
@@ -1658,9 +1660,10 @@ describe("SpaceTransfer", () => {
         "5": { number: "9-0" },
         "6": { stage: "" },
         "7": { stage: "Draft" },
+        "8": { number: "INV/26-27/005" },
       };
       const made = yield* importPaste("rhea", "invoices", "invoices", sheet, { edits });
-      assert.strictEqual(made.added, 7);
+      assert.strictEqual(made.added, 8);
     }).pipe(Effect.provide(testLayer)),
   );
 
