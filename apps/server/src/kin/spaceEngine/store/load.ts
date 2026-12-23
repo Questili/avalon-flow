@@ -684,7 +684,10 @@ export class Loader {
         as.set(`$${cmd.as}`, `${k.name}:rep ${idOf[at]}`);
     }
     yield* this.#comingAgain(
-      commands.flatMap((cmd, at) => (cmd.do === "reverse" || !kindAt(at) ? [] : [idOf[at]!])),
+      // A new one alone never brings its next: what is written beside it is looked at from there.
+      commands.flatMap((cmd, at) =>
+        (cmd.do === "edit" || cmd.do === "move") && kindAt(at) ? [idOf[at]!] : [],
+      ),
       new Set([...touched, ...this.#fresh.keys()]),
       judge,
     );
