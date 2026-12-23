@@ -48,6 +48,7 @@ kinds:
       shared: { words: Shared with the team, type: choice, of: ["yes", "no"], start: "'no'" }
       private: { words: Private, type: choice, of: ["yes", "no"], start: "'no'" }
       marked_by: { words: Marked private by, type: person, auto: true }
+      taken_out_by: { words: Taken out of its project by, type: person, auto: true }
       handed_back_by: { words: Handed back by, type: person, agents: true, auto: true }
       handed_back_on: { words: Handed back on, type: date, time: true, auto: true }
     stages:
@@ -73,6 +74,34 @@ kinds:
       wait: { words: Waiting, from: [open, doing], to: waiting }
       finish: { words: Mark done, from: [open, doing, waiting], to: done, on: merged }
       drop: { words: Drop, from: [open, doing, waiting], to: dropped }
+      # One for each step it can be at, so it stays there. Whoever did it can still open it and put it back.
+      take_out:
+        {
+          words: Take out of project,
+          from: [open],
+          to: open,
+          clears: [project, milestone],
+          sets: { taken_out_by: me },
+          only_if: { say: "This task isn't in a project.", is: "not blank(project)" },
+        }
+      take_out_doing:
+        {
+          words: Take out of project,
+          from: [doing],
+          to: doing,
+          clears: [project, milestone],
+          sets: { taken_out_by: me },
+          only_if: { say: "This task isn't in a project.", is: "not blank(project)" },
+        }
+      take_out_waiting:
+        {
+          words: Take out of project,
+          from: [waiting],
+          to: waiting,
+          clears: [project, milestone],
+          sets: { taken_out_by: me },
+          only_if: { say: "This task isn't in a project.", is: "not blank(project)" },
+        }
       made_by_mistake:
         {
           words: Recorded by mistake,
@@ -302,6 +331,15 @@ roles:
         fixed: [due, repeat_every],
         do: [edit],
       }
+  # Given to whoever the owner picks: nobody on the team has it unasked.
+  takes_tasks_out:
+    tasks:
+      {
+        see: "hidden = 'no' and (project.theirs = 'yes' or taken_out_by = me)",
+        show: [what, project, milestone, due, repeat_every, stage],
+        fixed: [what, milestone, due, repeat_every],
+        do: [edit, take_out, take_out_doing, take_out_waiting],
+      }
   # Only whoever gave a task says how it repeats.
   repeats_tasks:
     tasks:
@@ -515,6 +553,27 @@ examples:
           expect:
             { a.hidden: "yes", b.hidden: "yes", c.hidden: "no", d.hidden: "no", e.hidden: "no" },
         }
+  - say: Taking a task out of its project keeps the step it is at and takes it out of the milestone too. A task in no project has nothing to be taken out of.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: site, with: { name: Website } }
+      - { add: milestones, as: beta, with: { name: Beta, project: site, due: 2027-01-10 } }
+      - { add: tasks, as: t, with: { what: Pick fonts, project: site, milestone: beta } }
+      - { move: t, by: start }
+      - { refuse: { move: t, by: take_out }, because: from }
+      - { move: t, by: take_out_doing }
+      - { expect: { t.stage: doing, t.taken_out_by: rhea, beta.total: 0 } }
+      - { refuse: { move: t, by: take_out_doing }, because: only_if }
+      - { edit: t, with: { project: site } }
+      - { move: t, by: wait, with: {} }
+      - { move: t, by: take_out_waiting }
+      - { expect: { t.stage: waiting } }
+      - { refuse: { move: t, by: take_out_waiting }, because: only_if }
+      - { add: tasks, as: u, with: { what: Pick colours, project: site } }
+      - { move: u, by: take_out }
+      - { expect: { u.stage: open, u.taken_out_by: rhea } }
+      - { refuse: { move: u, by: take_out }, because: only_if }
   - say: A task can keep web links and related tasks, and refuses an address that isn't a web link.
     today: 2026-12-22
     me: rhea

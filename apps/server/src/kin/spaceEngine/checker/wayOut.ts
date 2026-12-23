@@ -452,11 +452,17 @@ export function waysOut(now: C, live?: C): WaysOut {
         }
         const move = kind.d.moves![act.by!]!;
         const set = new Map<string, Val>([["stage", word(move.to)], ...given]);
-        for (const name of move.clears ?? []) set.set(name, null);
         const facts = ["changed_at", "stage_since"];
-        push({ obj: id, kind: kind.name, set, touch: touched([...set.keys(), ...facts]) });
+        const clears = move.clears ?? [];
+        push({
+          obj: id,
+          kind: kind.name,
+          set,
+          touch: touched([...set.keys(), ...clears, ...facts]),
+        });
         const refused = onlyIf(kind, act.by!, id);
         if (refused) return refused;
+        fillIn(clears.map((name) => [name, null]));
         for (const { name, node } of kind.sets[act.by!] ?? [])
           fillIn([[name, worked(node, kind.fields[name]!, id)]]);
         for (const f of Object.values(kind.fields))

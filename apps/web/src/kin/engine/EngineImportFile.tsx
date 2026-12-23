@@ -1,4 +1,5 @@
 import { KIN_IMPORT_FILE, kinImportPlaces } from "@t3tools/client-runtime/kin/engine/importFile";
+import { useKinImportFit } from "@t3tools/client-runtime/kin/engine/importing";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinEngineCard } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
@@ -21,6 +22,7 @@ import { KinLoadFailed } from "../KinWorkParts";
 import { useKinHostAt } from "../useKinHost";
 import { useKinWorkZone } from "../useKinWork";
 import { EngineImportPanel } from "./EngineImport";
+import { importCalls } from "./engineTransferCalls";
 import { closeKinImportFile, kinImportFileAtom, type KinImportFileRequest } from "./importFile";
 import { kinEngineHooks } from "./kinEngineHooks";
 
@@ -43,6 +45,12 @@ function EngineImportFileSheet(props: { readonly request: KinImportFileRequest }
     readonly space: KinEngineCard;
     readonly kind: string;
   } | null>(null);
+  const best = useKinImportFit({
+    orgId: target.orgId,
+    given: file,
+    online,
+    calls: importCalls(target.environmentId),
+  });
   const places = spaces._tag === "ready" ? kinImportPlaces(spaces.value.spaces) : null;
   const chosen = into?.space.kinds.find((one) => one.kind === into.kind)?.many;
   const open = (space: string) => {
@@ -104,28 +112,97 @@ function EngineImportFileSheet(props: { readonly request: KinImportFileRequest }
           ) : places.length === 0 ? (
             <p className="text-sm text-muted-foreground">{m(KIN_IMPORT_FILE.none)}</p>
           ) : (
-            places.map(({ kinds, space }) => (
-              <section key={space.space} className="flex flex-col gap-1">
-                <h3 className="px-2.5 text-xs font-medium text-muted-foreground">{space.name}</h3>
-                <ul className="flex flex-col">
-                  {kinds.map((one) => (
-                    <li key={one.kind}>
-                      <button
-                        type="button"
-                        onClick={() => setInto({ space, kind: one.kind })}
-                        className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-start text-sm text-foreground outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset pointer-coarse:min-h-11"
-                      >
-                        <span className="min-w-0 flex-1 truncate">{one.many}</span>
-                        <ChevronRightIcon className="size-4 text-muted-foreground rtl:rotate-180" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))
+            <EngineImportPlaces
+              places={places}
+              best={best}
+              onPick={(space, kind) => setInto({ space, kind })}
+            />
           )}
         </div>
       </SheetPopup>
     </Sheet>
+  );
+}
+
+type Places = ReturnType<typeof kinImportPlaces>;
+
+/** Every kind a file's rows could go to, the likeliest first. */
+export function EngineImportPlaces(props: {
+  readonly places: Places;
+  /** Null while the host still looks at the file. */
+  readonly best: ReadonlyArray<{ readonly space: string; readonly kind: string }> | null;
+  readonly onPick: (space: KinEngineCard, kind: string) => void;
+}) {
+  const m = useMessages();
+  const { best, onPick, places } = props;
+  const likely = (best ?? []).flatMap((one) =>
+    places.flatMap(({ kinds, space }) =>
+      space.space === one.space
+        ? kinds.flatMap((kind) => (kind.kind === one.kind ? [{ space, kind }] : []))
+        : [],
+    ),
+  );
+  return (
+    <>
+      <section className="flex flex-col gap-1" data-engine-import-best>
+        <h3 className="px-2.5 text-xs font-medium text-muted-foreground">
+          {m(KIN_IMPORT_FILE.best)}
+        </h3>
+        {likely.length > 0 ? (
+          <ul className="flex flex-col">
+            {likely.map(({ kind, space }) => (
+              <Place
+                key={`${space.space}:${kind.kind}`}
+                label={kind.many}
+                detail={space.name}
+                onPick={() => onPick(space, kind.kind)}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p
+            className="flex min-h-9 items-center gap-2 px-2.5 text-sm text-muted-foreground pointer-coarse:min-h-11"
+            role="status"
+          >
+            {best === null ? <Spinner /> : null}
+            {m(best === null ? KIN_IMPORT_FILE.looking : KIN_IMPORT_FILE.unsure)}
+          </p>
+        )}
+      </section>
+      {places.map(({ kinds, space }) => (
+        <section key={space.space} className="flex flex-col gap-1">
+          <h3 className="px-2.5 text-xs font-medium text-muted-foreground">{space.name}</h3>
+          <ul className="flex flex-col">
+            {kinds.map((one) => (
+              <Place key={one.kind} label={one.many} onPick={() => onPick(space, one.kind)} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  );
+}
+
+function Place(props: {
+  readonly label: string;
+  readonly detail?: string;
+  readonly onPick: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={props.onPick}
+        className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-start text-sm text-foreground outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset pointer-coarse:min-h-11"
+      >
+        <span className="min-w-0 flex-1 truncate">
+          {props.label}
+          {props.detail === undefined || props.detail === props.label ? null : (
+            <span className="text-muted-foreground"> · {props.detail}</span>
+          )}
+        </span>
+        <ChevronRightIcon className="size-4 text-muted-foreground rtl:rotate-180" />
+      </button>
+    </li>
   );
 }

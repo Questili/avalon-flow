@@ -607,8 +607,7 @@ const refusedNow = (
       : name in row.cells &&
         name in kind.fields &&
         !asks.includes(name) &&
-        !clears.includes(name) &&
-        (!after || !sets.has(name)));
+        (!after || !(sets.has(name) || clears.includes(name))));
   const rec = {
     ...plainRecord(row.id, kind.name, to),
     cur: row.currency ?? "",

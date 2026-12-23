@@ -115,6 +115,7 @@ export const sampleCost = (
 
 /** Seconds per model call at about 30k input tokens with adaptive thinking: an assumption. */
 export const ASSUMED_CALL_SECONDS: Readonly<Record<string, number>> = {
+  "claude-opus-5-6": 25,
   "claude-opus-5-5": 25,
   "claude-sonnet-5-5": 15,
   "claude-haiku-5-5": 6,

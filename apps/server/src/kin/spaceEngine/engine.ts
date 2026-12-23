@@ -765,14 +765,16 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
         left.push(...partsOf(c, s, gone));
       }
     }
-    // What the move fills in by itself is still as it was when `only_if` is asked.
-    const filled = (was && k.sets[d.act]) ?? [];
+    // What the move fills in or empties by itself is still as it was when `only_if` is asked.
+    const filled = was
+      ? [...(k.sets[d.act] ?? []).map(({ name }) => name), ...(k.d.moves?.[d.act]?.clears ?? [])]
+      : [];
     const asIs = filled.length
       ? {
           ...now,
           f: {
             ...now.f,
-            ...Object.fromEntries(filled.map(({ name }) => [name, was!.f[name] ?? null])),
+            ...Object.fromEntries(filled.map((name) => [name, was!.f[name] ?? null])),
           },
         }
       : now;
