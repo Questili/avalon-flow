@@ -20,6 +20,7 @@ import * as LeadAccess from "../../lead/LeadAccess.ts";
 import { outsideSource, stampEvent, stampReads } from "../../lead/OutsideContent.ts";
 import * as Reach from "../../lead/Reach.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
+import { holderChat } from "../../pulse/holderNotice.ts";
 import { shortHash } from "../../shortHash.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import type { FireContext } from "./evaluate.ts";
@@ -56,8 +57,8 @@ export const writerAgent = Effect.fn("SpaceTriggers.writerAgent")(function* (
 });
 
 /**
- * Where a person's giving something to an agent asks it: their own chat with it, on the terms of a
- * message from them there. Else why it can't.
+ * Where a person's giving something to an agent asks it: their own chat with it, opened if needed,
+ * on the terms of a message from them there. Else why it can't.
  */
 export const askedIn = Effect.fn("SpaceTriggers.askedIn")(function* (
   orgId: KinOrgId,
@@ -67,7 +68,10 @@ export const askedIn = Effect.fn("SpaceTriggers.askedIn")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const reaches = yield* Reach.reaches(orgId, Reach.person(person.id), Reach.agent(agentId));
-  const chatId = reaches ? yield* directChatWith(sql, orgId, person.id, agentId) : undefined;
+  const chatId = reaches
+    ? ((yield* directChatWith(sql, orgId, person.id, agentId)) ??
+      (yield* holderChat(orgId, person.id, agentId)))
+    : undefined;
   if (chatId === undefined) return { why: `has no chat with ${person.name}` };
   if (!(yield* ownerLevel(orgId, person.id)) && (yield* teammatesLimited(orgId))) {
     const { turns } = yield* LeadAccess.recentTurns({ orgId, personId: person.id, now });
