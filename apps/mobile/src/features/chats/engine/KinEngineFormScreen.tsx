@@ -6,7 +6,7 @@ import {
   type KinPickAdd,
 } from "@t3tools/client-runtime/kin/engine/picks";
 import type { KinEngineDoable, KinEngineRow } from "@t3tools/contracts";
-import { useGT, useLocale, useMessages } from "gt-react-native";
+import { useLocale, useMessages } from "gt-react-native";
 import { useId, useRef, useState } from "react";
 
 import { useHardwareBack } from "../../../lib/backHandler";
@@ -21,7 +21,6 @@ import { EngineForm } from "./EngineForm";
 import { engineLocale } from "./enginePage";
 import {
   kinEngineFileChoices,
-  sayKinEngineDone,
   useKinEngineChoices,
   useKinEngineSend,
   useKinEngineSpaceOf,
@@ -54,7 +53,6 @@ export function KinEngineFormScreen({ route }: StaticScreenProps<Params>) {
 function Form(props: { readonly target: KinWorkTarget; readonly params: Params }) {
   const { target, params } = props;
   const navigation = useNavigation();
-  const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const now = useNowMinuteMs();
@@ -95,8 +93,6 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
         const [added, another] = commands;
         if (into === undefined && added?.do === "add" && another === undefined)
           sayAdded(added, said);
-        if (said._tag === "done" && params.doable.id === "reverse")
-          sayKinEngineDone(target, gt`Removed`, null);
         if (said._tag === "done" && into !== undefined)
           give(kinPickAdded(into.add, said, commands, m));
         return said;
@@ -130,9 +126,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
         uploads.saved();
         saved.current = true;
         leave();
-        // The page underneath was about the record that is gone now.
-        const isGone = params.doable.id === "reverse" && params.about?.id === params.row?.id;
-        navigation.dispatch(StackActions.pop(isGone ? 2 : 1));
+        navigation.goBack();
       }}
       onOpen={(row) =>
         navigation.dispatch(
