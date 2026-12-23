@@ -1284,7 +1284,7 @@ roles:
         askerId: rhea,
         commands: [{ do: "reverse", id: receiptId }],
       }).pipe(withActHost);
-      assert.include(revCard.prepared.detail, "Posted → Reversed");
+      assert.include(revCard.prepared.detail, "Posted → Removed");
       yield* actStore.pause(orgId, "orders", true, rhea);
       const pausedTap = yield* tapped(rhea, revCard);
       assert.strictEqual(pausedTap.title, "Nothing was done");

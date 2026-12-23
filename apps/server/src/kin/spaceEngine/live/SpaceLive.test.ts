@@ -680,6 +680,16 @@ describe("SpaceLive (E4, E13, E14)", () => {
         yield* act("rhea", [{ do: "edit", id: api, with: { project: app } }]);
         yield* flushBursts;
         assert.lengthOf(appEvents, 3);
+
+        // A task elsewhere counts here once one of its links names this project.
+        yield* act("rhea", [
+          { do: "add", kind: "task_links", with: { task: otherTask, record: app } },
+        ]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 4);
+        yield* act("rhea", [{ do: "edit", id: otherTask, with: { what: "Draw wireframes v3" } }]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 5);
         yield* Fiber.interrupt(appFiber);
 
         // 2) Indirect parent sight loss: Nita watches `tasks`; editing a secret parent (`otherApp`)
@@ -738,7 +748,7 @@ describe("SpaceLive (E4, E13, E14)", () => {
         assert.lengthOf(invEvents, 2);
         const sinceInv = yield* live.sinceLooked(as("rhea"), { orgId, space: "invoices" });
         assert.strictEqual(sinceInv.spaces[0]!.total, 1);
-        assert.include(sinceInv.spaces[0]!.items[0]!.summary, "reversed");
+        assert.include(sinceInv.spaces[0]!.items[0]!.summary, "removed");
         yield* Fiber.interrupt(invFiber);
 
         // 4) Removing a person terminates their open live stream on the next burst instead of leaking.

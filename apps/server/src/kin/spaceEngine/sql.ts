@@ -1508,6 +1508,9 @@ export class Query {
       `(SELECT id FROM kin_engine_ids WHERE rid = ${a}.rid) AS id`,
       `${a}.rev AS rev`,
       `${a}.cur AS cur`,
+      ...(this.who.owner
+        ? []
+        : [`(${a}.rev = 1 AND ${a}.added_by = ${this.bind(this.who.id)}) AS as_added`]),
       ...roles.map(
         (role, at) =>
           `${this.through([Sight.grantOf(this.c, role, kind)!], kind, a) ?? "1"} AS r${at}`,
