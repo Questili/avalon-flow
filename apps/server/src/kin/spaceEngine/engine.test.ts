@@ -14,6 +14,7 @@ import {
   addDate,
   checksOf,
   decide,
+  decideInTurns,
   empty,
   put,
   run,
@@ -82,6 +83,16 @@ const value = (c: C, s: State, id: string, name: string, me = "rhea") => {
 const starters = NodeFS.readdirSync(`${HERE}/starters`)
   .filter((f) => f.endsWith(".yaml"))
   .map((f) => f.slice(0, -".yaml".length));
+it("stops on the way through a long request, and decides the same", () => {
+  const { c } = compileSources(starters.map(starter));
+  const cmds = Array.from({ length: 300 }, (_, at) => add("clients", { name: `Client ${at}` }));
+  const deciding = decideInTurns(c, empty(c, TODAY), owner, cmds);
+  let stops = 0;
+  let step = deciding.next();
+  for (; !step.done; step = deciding.next()) stops += 1;
+  expect(stops).toBeGreaterThan(5);
+  expect(step.value).toEqual(decide(c, empty(c, TODAY), owner, cmds));
+});
 describe("the shipped Spaces as one company", () => {
   const { c, problems } = compileSources(starters.map(starter));
   it("includes the four that run the work and plans", () => {

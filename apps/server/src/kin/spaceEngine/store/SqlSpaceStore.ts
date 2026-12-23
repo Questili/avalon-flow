@@ -15,7 +15,7 @@ import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import {
   canHave,
-  decide,
+  decideInTurns,
   empty,
   kindOfId,
   knows,
@@ -35,6 +35,7 @@ import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
+import { inTurns } from "../turns.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
   Change,
@@ -653,11 +654,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           } satisfies Outcome;
     }
 
+    // Each part of a request of thousands takes its own turn, and the rest of the server goes between.
+    yield* Effect.yieldNow;
     const loader = new Loader(sql, org, c, catalog, who);
     yield* Effect.gen(() => loader.load(commands, numbers));
+    yield* Effect.yieldNow;
     const state = yield* loadedState(org, c, loader);
 
-    const answer = decide(c, state, who, commands, numbers);
+    const answer = yield* inTurns(decideInTurns(c, state, who, commands, numbers));
     if ("ask" in answer) return answer satisfies Outcome;
     if ("no" in answer) {
       const { at: _, ...no } = answer;

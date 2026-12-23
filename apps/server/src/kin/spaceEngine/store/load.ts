@@ -30,6 +30,8 @@ type Fresh = { readonly kind: string; readonly values: Values };
 type Judge = (check: number, ids: Ids) => void;
 
 const BLANK = JSON.stringify(null);
+/** Links followed before the server's other work gets a turn. */
+const TURN = 500;
 const isSaid = (value: unknown): value is { readonly minor: number; readonly currency: string } =>
   typeof value === "object" &&
   value !== null &&
@@ -72,6 +74,7 @@ export const fieldsOf = (table: KindTable, row: Readonly<Record<string, unknown>
  */
 export class Loader {
   readonly recs = new Map<string, Loaded>();
+  #followed = 0;
   readonly #missing = new Set<string>();
   readonly #children = new Set<string>();
   readonly #whole = new Set<string>();
@@ -245,6 +248,11 @@ export class Loader {
   *#forward(ids: Ids, steps: ReadonlyArray<Step>): Reads<Ids> {
     let now = ids;
     for (const step of steps) {
+      this.#followed += 1 + now.size;
+      if (this.#followed > TURN) {
+        this.#followed = 0;
+        yield* Effect.yieldNow;
+      }
       if (now.size === 0) return now;
       if ("up" in step) now = yield* this.#up(now, step.up);
       else if ("down" in step) {
@@ -662,7 +670,7 @@ export class Loader {
   }
 }
 type Reads<A> = Generator<
-  Effect.Effect<ReadonlyArray<Record<string, unknown>>, SqlError>,
+  Effect.Effect<ReadonlyArray<Record<string, unknown>> | void, SqlError>,
   A,
   never
 >;
