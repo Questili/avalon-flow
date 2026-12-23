@@ -28,6 +28,20 @@ export const kinActsBeside = (
   return moves.length <= 2 ? moves : [];
 };
 
+/**
+ * Whether a record's main move is what its page asks for. One that jumps past other steps to the
+ * last, such as cancelling what was approved, is there to be found and not urged.
+ */
+export const kinActLeads = (
+  act: KinEngineDoable,
+  stages: ReadonlyArray<string>,
+  stage: string | null | undefined,
+): boolean => {
+  const from = stages.indexOf(stage ?? "");
+  const to = stages.indexOf(act.to ?? "");
+  return from < 0 || to < stages.length - 1 || to - from <= 1;
+};
+
 export interface KinEngineTap {
   readonly requestId: string;
   readonly commands: ReadonlyArray<KinEngineCommand>;

@@ -4,7 +4,7 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
-import { makeKinEngineTaps } from "./act.ts";
+import { kinActLeads, makeKinEngineTaps } from "./act.ts";
 import {
   kinDraftValue,
   kinFieldSent,
@@ -25,6 +25,14 @@ const pay: ReadonlyArray<KinEngineCommand> = [
 type Sent = AtomCommandResult<KinEngineActResult, unknown>;
 const done: Sent = AsyncResult.success({ _tag: "done", seq: 419, wrote: [] });
 const lost: Sent = AsyncResult.failure(Cause.fail(new Error("The connection closed.")));
+
+it("leads with the next step, not with a way out that jumps past others", () => {
+  const move = (to: string) => ({ id: "m", kind: "k", label: "M", asks: [], confirm: false, to });
+  const stages = ["asked", "approved", "refused", "cancelled"];
+  expect(kinActLeads(move("approved"), stages, "asked")).toBe(true);
+  expect(kinActLeads(move("cancelled"), stages, "approved")).toBe(false);
+  expect(kinActLeads(move("done"), ["open", "doing", "done"], "doing")).toBe(true);
+});
 
 describe("a tap", () => {
   it("keeps its request id when no answer came, and takes a new one once the host has answered", async () => {
