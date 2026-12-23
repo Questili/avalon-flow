@@ -24,7 +24,6 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
   "kin/chat/messageSearch.ts": [4, 0, 0, SHOWN],
   "kin/chat/messageView.ts": [1, 0, 0, SHOWN],
-  "kin/chat/privateDocs.ts": [1, 0, 0, AUDIENCE],
   "kin/chat/systemNotice.ts": [1, 2, 0, SHOWN],
   "kin/connections/Sending.ts": [1, 0, 0, SHOWN],
   "kin/connections/privateTurn.ts": [0, 2, 0, OWN_WORD],
@@ -56,7 +55,6 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/lead/secretAddressee.ts": [0, 2, 0, OWN_WORD],
   "kin/lead/sessionAudience.ts": [2, 8, 0, AUDIENCE],
   "kin/lead/workFor.ts": [4, 0, 0, SHOWN],
-  "kin/people/KinAccess.ts": [0, 7, 0, OWN_WORD],
   // A key's task change or comment has no message row: its event says it.
   "kin/pulse/holds.ts": [0, 2, 1, OWN_WORD],
   "kin/pulse/weekMeasure.ts": [2, 0, 0, SHOWN],
@@ -69,6 +67,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/reply/replyLane.ts": [0, 2, 0, OWN_WORD],
   "kin/scheduled/rows.ts": [0, 2, 0, SHOWN],
   "kin/shell/setUp.ts": [2, 0, 0, SHOWN],
+  // The one-time move reads the old entries as the app did.
+  "kin/spaceEngine/movein/old/recordRows.ts": [0, 2, 0, OWN_WORD],
   "kin/tasksKey/chat.ts": [1, 0, 0, SHOWN],
   "kin/triggers/deferralOrigin.ts": [0, 3, 0, SHOWN],
   "kin/triggers/ownerCheck.ts": [1, 3, 0, TAP],
@@ -80,13 +80,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/docs/docFiles.ts": [0, 0, 2, OWN_WORD],
   // The transcript credits the message's author; it never treats the text as an instruction.
   "kin/work/exportBundle.ts": [1, 0, 0, SHOWN],
-  // `fileNamed` finds the owner's own file, a take-private copy's too; the password is the word.
-  // `hideTyped` hides a typed value wherever it stands; hiding more is the safe side.
-  "kin/work/leadStatements.ts": [2, 0, 2, OWN_WORD],
   // `askedBy` drops a key's events; the task history labels what a key sent.
-  "kin/work/leadWork.ts": [1, 2, 5, OWN_WORD],
-  "kin/work/recordRows.ts": [0, 2, 0, OWN_WORD],
-  "kin/work/registers.ts": [0, 2, 0, OWN_WORD],
+  "kin/work/leadWork.ts": [1, 2, 1, OWN_WORD],
   // Stamps carried-over coding-agent comments with KEY_SENT_STORED so typedSql keeps excluding them.
   "kin/work/taskCommentCarryOver.ts": [0, 0, 2, OWN_WORD],
 };
