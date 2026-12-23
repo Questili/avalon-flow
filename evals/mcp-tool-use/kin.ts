@@ -1556,7 +1556,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   relayWaiting: (input: { to: string; source: string }) => ({
     to: input.to,
     sent: false,
-    note: RELAY_WAITING(input.to, false),
+    note: RELAY_WAITING(input.to, false, `Send this to ${input.to}?`),
     source: input.source,
   }),
   // bills_add's and bill_read's answers, as Kin words them (`leadBills.ts`, `bills.ts`).

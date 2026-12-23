@@ -46,6 +46,18 @@ const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
   return rows.map((row) => row.id);
 });
 
+/** The checks whose publish cards were all answered or closed, so nobody can tap one now. */
+export const spentCards = Effect.fn("SpacePublishCard.spent")(function* (orgId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    checkId: string;
+  }>`SELECT json_extract(p.plan_json, '$.checkId') AS "checkId"
+    FROM kin_card_plans p JOIN kin_widgets w USING (org_id, chat_id, widget_id)
+    WHERE p.org_id = ${orgId} AND json_extract(p.plan_json, '$.kind') = 'space_publish'
+    GROUP BY 1 HAVING SUM(w.closed_at IS NULL) = 0`;
+  return new Set(rows.map((row) => row.checkId));
+});
+
 /** Puts the publish card in the chat that asked, its button sealed to this draft and this check. */
 export const postCard = Effect.fn("SpacePublishCard.post")(function* (
   lead: Lead,

@@ -65,7 +65,7 @@ import { type BodyPatch, definitionRead, patchBody, readBody, treeOf } from "./b
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { cardText } from "./can.ts";
 import { peopleIn } from "./layer.ts";
-import { postActCard, postCard, postManageCard } from "./chatCard.ts";
+import { postActCard, postCard, postManageCard, spentCards } from "./chatCard.ts";
 import { isAsked, type SpaceDraft } from "./drafts.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
@@ -146,8 +146,8 @@ export const SpaceMapResult = Schema.Struct({
         rev: Schema.Number,
         /** Lists it would add. */
         adds: Schema.optional(Schema.Array(Schema.String)),
-        /** Its publish card waits for an owner. */
-        waitsForTap: Schema.optional(Schema.Literal(true)),
+        /** Whether its publish card can be tapped now, whatever was posted before. */
+        card: Schema.String,
       }),
     ),
   ),
@@ -632,7 +632,11 @@ export const mapNext = (live: boolean, ready: boolean) =>
   ].join(" ");
 
 /** Drafts that say something not live yet, with the lists each would add and whether it waits for a tap. */
-const draftsListed = (company: Company, drafts: ReadonlyArray<SpaceDraft>) => {
+const draftsListed = (
+  company: Company,
+  drafts: ReadonlyArray<SpaceDraft>,
+  spent: ReadonlySet<string>,
+) => {
   const awake = awakeSources(company);
   return drafts
     .filter((one) => !awake.some((live) => live.body === one.body))
@@ -646,7 +650,10 @@ const draftsListed = (company: Company, drafts: ReadonlyArray<SpaceDraft>) => {
         space,
         rev,
         ...(adds.length === 0 ? {} : { adds }),
-        ...(isAsked(draft) ? { waitsForTap: true as const } : {}),
+        card:
+          isAsked(draft) && !spent.has(draft.asked!.checkId)
+            ? "waits for an owner's tap"
+            : "none to tap: space_publish_ask puts up a new one",
       };
     });
 };
@@ -673,7 +680,11 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
     // Known before anyone is asked to build what is already on its way.
     if (others.length > 0 || input.space !== undefined) return map;
     if (asker.owner) {
-      const waiting = draftsListed(company, yield* build.drafts(asker));
+      const waiting = draftsListed(
+        company,
+        yield* build.drafts(asker),
+        yield* spentCards(asker.orgId),
+      );
       return waiting.length === 0 ? map : { ...map, drafts: waiting };
     }
     const count = yield* build.draftsWaiting(asker.orgId);
@@ -694,6 +705,7 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
   const listed = draftsListed(
     company,
     drafts.filter((one) => !away.some((put) => put.space === one.space)),
+    yield* spentCards(asker.orgId),
   );
   const ready = readyOf(
     company,

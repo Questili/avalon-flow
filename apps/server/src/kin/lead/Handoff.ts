@@ -1200,7 +1200,7 @@ const make = Effect.gen(function* () {
       // After outside text the words wait on a card for the person the turn acts for,
       // whether sent immediately or left for the owner's next check-in.
       if (held) {
-        yield* holdRelay(ctx, {
+        const question = yield* holdRelay(ctx, {
           asker: privateFor ?? sender,
           to: { personId: to.personId, name: to.name },
           chatId: direct.chatId,
@@ -1213,11 +1213,11 @@ const make = Effect.gen(function* () {
           },
           ...(source.chatId === null ? {} : { sourceChatId: source.chatId }),
           ...checkInPlan,
-        }).pipe(Effect.provideService(KinChatService, chat));
+        }).pipe(Effect.provideService(KinChatService, chat), access);
         return {
           to: to.name,
           sent: false,
-          note: RELAY_WAITING(to.name, fileIds.length > 0),
+          note: RELAY_WAITING(to.name, fileIds.length > 0, question),
           ...named,
         };
       }
@@ -1437,7 +1437,7 @@ const make = Effect.gen(function* () {
           RETURNING message_id`;
         if (claimed.length === 0) return yield* refuse(askedAlready);
       }
-      yield* holdRelay(ctx, {
+      const question = yield* holdRelay(ctx, {
         asker: privateFor ?? asker,
         to: { personId: to.personId, name: to.name },
         chatId,
@@ -1453,11 +1453,11 @@ const make = Effect.gen(function* () {
         ...(next === undefined || privateFor !== null
           ? {}
           : { checkIn: { at: next.fallbackAt, when: `${next.title}, ${next.when}` } }),
-      }).pipe(Effect.provideService(KinChatService, chat));
+      }).pipe(Effect.provideService(KinChatService, chat), access);
       return {
         to: to.name,
         sent: false,
-        note: RELAY_WAITING(to.name, fileIds.length > 0),
+        note: RELAY_WAITING(to.name, fileIds.length > 0, question),
         ...named,
       };
     }
