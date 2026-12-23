@@ -1,5 +1,5 @@
 // always.ts: laws that a definition shows by itself, for any company there can be. Only what it can't show is searched.
-import type { C, CKind, Node, Wait } from "../lang.ts";
+import { asksWho, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { allReads } from "../sight.ts";
 import { Company, isKept, isNum, TOO_MUCH, type Given } from "./company.ts";
 import { times } from "./linear.ts";
@@ -122,10 +122,13 @@ export const withFilled = (c: C, trusting: boolean): C => {
   had.set(trusting, is);
   return is;
 };
-/** Whether each wait always waits on someone: "always", or "unless cleared" when only a person emptying the field ends that. */
+/**
+ * Whether each wait always waits on someone: "always", or "unless cleared" when only a person emptying the field ends
+ * that. A role falls to the owners when nobody who holds it is asked, "unless left out" by who they are.
+ */
 export function holdersOf(
   c: C,
-): (kind: string, wait: Wait) => "always" | "unless cleared" | "unsure" | "no" {
+): (kind: string, wait: Wait) => "always" | "unless cleared" | "unless left out" | "unsure" | "no" {
   const isHeld = (of: C, kind: string, w: Wait) =>
     always(
       of,
@@ -133,9 +136,10 @@ export function holdersOf(
       (p) =>
         (!!of.kinds[kind]!.done && p.isDone("r", 0)) ||
         (!!w.while && p.ev(w.while, "r", 0) !== true) ||
-        p.ev(w.who, "r", 0) !== null,
+        p.ev(w.who!, "r", 0) !== null,
     );
   return (kind, w) => {
+    if (!w.who) return w.while && asksWho(c, w.while) ? "unless left out" : "always";
     if (isHeld(withFilled(c, false), kind, w)) return "always";
     const is = isHeld(withFilled(c, true), kind, w);
     return is ? "unless cleared" : is === undefined ? "unsure" : "no";

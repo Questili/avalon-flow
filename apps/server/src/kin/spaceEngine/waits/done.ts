@@ -7,6 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { noticeHolder } from "../../pulse/holderNotice.ts";
 import { KinPushSender } from "../../push/KinPushSenderService.ts";
 import { shortHash } from "../../shortHash.ts";
+import { heardStep } from "../triggers/them.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import {
   EVERYTHING,
@@ -15,15 +16,9 @@ import {
   readOpenRecords,
   type OpenRecord,
 } from "./query.ts";
+import { overReminders } from "./reminded.ts";
 import { peopleNames } from "../store/titles.ts";
-import {
-  mayTellNow,
-  oneOrSeveral,
-  waitAboutKey,
-  type carrier,
-  type Reachable,
-  type Told,
-} from "./tell.ts";
+import { mayTellNow, oneOrSeveral, type carrier, type Reachable, type Told } from "./tell.ts";
 
 const encodeRows = Schema.encodeSync(
   Schema.fromJsonString(
@@ -65,7 +60,7 @@ const finisher = Effect.fn("SpaceWaits.finisher")(function* (
 
 /**
  * Tells whoever added a record that it is done, once each time it is finished: not when they did
- * it themselves, and not when they can no longer open it. What was finished before the first sweep
+ * it themselves, not when the Space tells them of that step, and not when they can no longer open it. What was finished before the first sweep
  * is never told, and neither is what an import brought in.
  */
 export const sweepDone = Effect.fn("SpaceWaits.sweepDone")(function* (input: {
@@ -139,9 +134,15 @@ export const sweepDone = Effect.fn("SpaceWaits.sweepDone")(function* (input: {
     if (who === undefined && !tracked.has(one.id)) continue;
     finished.push({ id: one.id, kind: one.kind, addedBy: one.addedBy, doneBy: who?.by ?? null });
   }
-  const news = finished.filter(
+  const others = finished.filter(
     (one) => one.doneBy !== one.addedBy && input.people.has(one.addedBy),
   );
+  // "Refused" says that it is done, and one line about one thing is enough.
+  const heard = yield* heardStep(
+    orgId,
+    others.map(({ id, kind, addedBy }) => ({ id, kind, person: addedBy })),
+  );
+  const news = others.filter((one) => !heard.has(one.id));
   const newsIds = new Set(news.map((one) => one.id));
   const dropped = [...gone, ...finished.filter((one) => !newsIds.has(one.id))];
 
@@ -169,12 +170,12 @@ export const sweepDone = Effect.fn("SpaceWaits.sweepDone")(function* (input: {
           ON CONFLICT (org_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq)`;
       }),
     );
-  // A reminder about something finished or gone leaves their phone.
+  // A reminder leaves their phone once it is answered, passed on, finished or gone.
   const push = yield* Effect.serviceOption(KinPushSender);
-  const about = settled.flatMap((one) =>
-    (looked.get(one.kind) ?? []).map((wait) => waitAboutKey(one.id, wait)),
-  );
-  if (Option.isSome(push) && about.length > 0) yield* push.value.settle(orgId, { keys: about });
+  if (Option.isSome(push)) {
+    const keys = yield* overReminders(orgId, moment);
+    if (keys.length > 0) yield* push.value.settle(orgId, { keys });
+  }
   if (input.by === undefined) return 0;
   return yield* tellAskers({ ...input, by: input.by, looked });
 });

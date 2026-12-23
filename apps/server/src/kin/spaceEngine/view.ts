@@ -83,7 +83,15 @@ export function byField(x: Cx, n: Node, field: string): Record<string, Cell> {
   out[""] = run({ ...x, split: { field, key: null } }, n);
   return out;
 }
-export type Waiting = { id: string; wait: string; who: Cell; by: Cell; say?: string };
+/** `role` waits on everyone who holds it, which only the store knows. Its `while` was asked of the viewer. */
+export type Waiting = {
+  id: string;
+  wait: string;
+  who: Cell;
+  role?: string;
+  by: Cell;
+  say?: string;
+};
 export type View = {
   figures: Record<string, Cell>;
   months: Record<string, Record<string, Cell>>;
@@ -196,13 +204,14 @@ export const visibleWaits = (e: Eyes, k: CKind, r: Rec): Waiting[] => {
       const active = readInSight(e, k.name, w.while, r);
       if (active !== true) continue;
     }
-    const who = readInSight(e, k.name, w.who, r);
+    const who = w.who ? readInSight(e, k.name, w.who, r) : null;
     if (who === undefined) continue;
     const by = w.until ? readInSight(e, k.name, w.until, r) : null;
     out.push({
       id: r.id,
       wait: w.name,
       who,
+      ...(w.who ? {} : { role: w.on }),
       by: by === undefined ? null : by,
       ...(w.say ? { say: w.say } : {}),
     });
@@ -220,7 +229,8 @@ export const waitsFor = (x: Cx, k: CKind, r: Rec): Waiting[] =>
         .map((w) => ({
           id: r.id,
           wait: w.name,
-          who: run(x, w.who, r),
+          who: w.who ? run(x, w.who, r) : null,
+          ...(w.who ? {} : { role: w.on }),
           by: w.until ? run(x, w.until, r) : null,
           ...(w.say ? { say: w.say } : {}),
         }));

@@ -162,7 +162,8 @@ export const verifyAndScore = (input: ScoreInput): KinEngineSearchHit | undefine
     readonly primary: boolean;
   }> = [];
 
-  const waitField = kind.waits[0]?.who.op === "field" ? kind.waits[0].who.name : undefined;
+  const { who: waitsOn } = kind.waits[0] ?? {};
+  const waitField = waitsOn?.op === "field" ? waitsOn.name : undefined;
 
   for (const [name, value] of Object.entries(row.cells)) {
     const ty = typeIn(kind, name);

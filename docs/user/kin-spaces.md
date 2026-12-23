@@ -95,10 +95,15 @@ Spaces of its own.
 
 ## What a Space does by itself
 
-A Space can watch its own records: when one is added, reaches a step, is due soon or is late, or
-when a figure passes a limit, it tells the people you name or asks your agent to do something. Say
-it when you ask for the Space ("tell me two weeks before a contract renews"), or later. The
-starting Spaces already watch late invoices, renewals and late tasks.
+A Space can watch its own records: when one is added, given to someone, reaches a step, is due soon
+or is late, or when a figure passes a limit, it tells the people you name or asks your agent to do
+something. Say it when you ask for the Space ("tell me two weeks before a contract renews"), or
+later. The starting Spaces already watch late invoices, renewals and late tasks, and tell people
+when a task or project is given to them.
+
+A record can also wait on a role, such as everyone who approves time off. Each of them finds it in
+**Waiting on you** until one answers. An approval can leave out whoever asked, and when nobody with the role
+can answer, the owners are asked.
 
 The publish card lists every one in words, and ends with who sees the Space, what it does by itself
 and what it connects to. If something it needs isn't connected, such as mail, **Connect** is right
