@@ -71,7 +71,8 @@ import {
   namedIn,
   shownRows,
 } from "./records.ts";
-import { defsOf } from "./whole.ts";
+import { readyMade, starterSources, starterWords } from "../starters/starters.ts";
+import { defsOf, neededDrafts } from "./whole.ts";
 import { capital, listed as listedNames, manyOf } from "./words.ts";
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -132,6 +133,8 @@ export const SpaceMapResult = Schema.Struct({
   /** "2 (live), 22 Dec 2026: New totals: hours spent." */
   versions: Schema.optional(Schema.Array(Schema.String)),
   archived: Schema.optional(Schema.Array(Schema.String)),
+  /** Ready-made ones not in use: "invoices: Quotes, invoices and payments, and what you are owed." */
+  ready: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.optional(Schema.String),
 });
 
@@ -141,6 +144,9 @@ export const SpaceDraftInput = Schema.Struct({
   space: SpaceId,
   body: Schema.optional(Schema.String.check(Schema.isMaxLength(200_000))).annotate({
     description: "The whole definition as YAML. For a new Space, or to replace the draft.",
+  }),
+  ready: Schema.optional(Schema.Literal(true)).annotate({
+    description: "Alone: start from the ready-made Space of this name, from space_map.",
   }),
   set: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
     description:
@@ -500,6 +506,24 @@ export const mapOf = (company: Company, rights: Rights, only?: string) => {
   return { spaces, links };
 };
 
+/** What space_map adds for someone who may build. Pure, so the evals answer with it too. */
+export const readyOf = (company: Company, away: ReadonlyArray<string> = []) => {
+  const found = readyMade(company.sources, away);
+  return found.length
+    ? { ready: found.map((one) => `${one.space}: ${starterWords(one.space)}`) }
+    : {};
+};
+export const mapNext = (live: boolean, ready: boolean) =>
+  [
+    live ? "Link to these kinds rather than making a second one." : "Nothing is built yet.",
+    ...(ready
+      ? [
+          'When one of `ready` fits, start from it, space_draft({"space": "<name>", "ready": true}), and change only what they asked.',
+        ]
+      : []),
+    "Otherwise read space_guide, then space_draft.",
+  ].join(" ");
+
 export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
   { build, orgId, asker, chief }: SpaceTurn,
   input: typeof SpaceMapInput.Type,
@@ -527,20 +551,26 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
     .filter((one) => !company.sources.some((live) => live.body === one.body))
     .filter((one) => !away.some((put) => put.space === one.space))
     .map(({ space, rev }) => ({ space, rev }));
+  const ready = readyOf(
+    company,
+    [...away, ...drafts].map((one) => one.space),
+  );
   if (input.space === undefined)
     return {
       ...map,
       ...(listed.length ? { drafts: listed } : {}),
       ...archived,
+      ...ready,
       next: map.spaces.length
-        ? "Link to these kinds rather than making a second one. Read space_guide before you draft."
+        ? mapNext(true, ready.ready !== undefined)
         : listed.length
           ? `No Space is live yet; drafts in progress: ${listed.map((one) => one.space).join(", ")}. Call space_map({"space": "${listed[0]!.space}"}) to read one or space_check({"space": "${listed[0]!.space}"}) to check it.`
-          : "Nothing is built yet. Read space_guide, then space_draft.",
+          : mapNext(false, ready.ready !== undefined),
     };
   const draft = drafts.find((one) => one.space === input.space);
   const live = company.sources.find((one) => one.space === input.space);
-  const definition = draft?.body ?? live?.body;
+  const starter = readyMade(company.sources).find((one) => one.space === input.space);
+  const definition = draft?.body ?? live?.body ?? starter?.body;
   if (definition === undefined) {
     const names = [...new Set([...company.sources, ...drafts].map((one) => one.space))];
     const pick = names[0];
@@ -594,6 +624,33 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
 ) {
   const { space, body, set, clear, rev } = input;
   const keepBoth = input.keep === undefined ? {} : { keepBoth: input.keep };
+  if (input.ready) {
+    if (
+      body !== undefined ||
+      set !== undefined ||
+      clear !== undefined ||
+      input.version !== undefined
+    )
+      return yield* invalid(
+        `Send ready alone: {"space": "${space}", "ready": true}. Change it with set and clear afterwards.`,
+      );
+    const live = (yield* build.store.company(asker.orgId)).sources;
+    const drafts = yield* build.drafts(asker);
+    const found = readyMade(live).find((one) => one.space === space);
+    if (found === undefined || drafts.some((one) => one.space === space))
+      return yield* invalid(
+        `"${space}" isn't a ready-made Space you can start from now. space_map({}) lists those under ready.`,
+      );
+    for (const one of neededDrafts(live, found, starterSources()))
+      if (!drafts.some((had) => had.space === one.space))
+        yield* build.save(asker, { space: one.space, body: one.body });
+    const state = yield* build.save(asker, { space, body: found.body });
+    const answer = drafted(space, state.draft.rev, state.problems);
+    return {
+      ...answer,
+      next: `space_map({"space": "${space}"}) shows all of it. Change only what they asked with set or clear. ${answer.next}`,
+    };
+  }
   const patching =
     set !== undefined || clear !== undefined || (input.keep !== undefined && body === undefined);
   if (input.version !== undefined) {

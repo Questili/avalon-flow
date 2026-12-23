@@ -55,11 +55,19 @@ import { leftNote } from "../../apps/server/src/kin/lead/Handoff.ts";
 import { dayIn } from "../../apps/server/src/kin/work/money.ts";
 import { formatWaitLine } from "../../apps/server/src/kin/spaceEngine/brief/brief.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "../../apps/server/src/kin/spaceEngine/build/guide.ts";
-import { drafted, mapOf } from "../../apps/server/src/kin/spaceEngine/build/tools.ts";
+import {
+  drafted,
+  mapNext,
+  mapOf,
+  readyOf,
+} from "../../apps/server/src/kin/spaceEngine/build/tools.ts";
 import { readWhole } from "../../apps/server/src/kin/spaceEngine/build/whole.ts";
 import { compileSources } from "../../apps/server/src/kin/spaceEngine/company.ts";
 import { rightsOf } from "../../apps/server/src/kin/spaceEngine/service/rights.ts";
-import { starterSources } from "../../apps/server/src/kin/spaceEngine/starters/starters.ts";
+import {
+  readyMade,
+  starterSources,
+} from "../../apps/server/src/kin/spaceEngine/starters/starters.ts";
 import {
   formatAgentPrompt,
   GIVEN,
@@ -1447,11 +1455,14 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
       ...mapOf(company, owner, input.space ?? undefined),
       ...(input.space == null
         ? {
-            next: company.sources.length
-              ? "Link to these kinds rather than making a second one. Read space_guide before you draft."
-              : "Nothing is built yet. Read space_guide, then space_draft.",
+            ...readyOf(company),
+            next: mapNext(company.sources.length > 0, readyOf(company).ready !== undefined),
           }
-        : {}),
+        : {
+            definition: [...company.sources, ...readyMade(company.sources)].find(
+              (one) => one.space === input.space,
+            )?.body,
+          }),
       ...(input.key ? { material: MATERIAL } : {}),
     };
   },

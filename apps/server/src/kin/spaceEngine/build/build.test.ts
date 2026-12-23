@@ -2626,3 +2626,33 @@ it("tells the story behind its question with what each record belongs to", () =>
   const late = questionOf(loans.c.def, loans.c, "INR")!.ask;
   assert.include(late, "Say this happens:\n- Today is Tue, 22 Dec 2026.\n");
 });
+
+it.effect("an agent starts from a ready-made Space, with what it stands on, when it fits", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    // This company keeps its own Clients, without the fields ours read: none of ours fits.
+    assert.notProperty((yield* call("space_map", {})).json, "ready");
+    const asker = { ...owner, home: "INR" };
+    const fresh = makeSpaceBuild({
+      store: makeMemoryStore({ sources: [], today: () => "2026-12-22" }),
+      drafts: memoryDrafts(),
+      people: () => Effect.succeed([]),
+      check: () => Stream.empty,
+      engine: ENGINE_ID,
+    });
+    const turn = { build: fresh, orgId, asker, chief: true, wakeupId: "w", woken: false };
+    const read = Effect.map(
+      Tools.mapSpaces(turn, {}),
+      (one): typeof Tools.SpaceMapResult.Type => one,
+    );
+    const map = yield* read;
+    assert.include(map.ready?.join("\n") ?? "", "deals: Work you might win");
+    const drafted = yield* Tools.draftSpace(turn, { space: "deals", ready: true });
+    assert.isTrue(drafted.ok, JSON.stringify(drafted.problems));
+    const seen = yield* read;
+    assert.includeMembers(seen.drafts?.map((one) => one.space) ?? [], ["clients", "deals"]);
+    assert.notInclude(seen.ready?.join("\n") ?? "", "deals:");
+    const twice = yield* Effect.flip(Tools.draftSpace(turn, { space: "deals", ready: true }));
+    assert.include(twice.message, "isn't a ready-made Space you can start from now");
+  }).pipe(Effect.provide(layer)),
+);

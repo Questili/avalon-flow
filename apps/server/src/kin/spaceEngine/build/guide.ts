@@ -63,7 +63,7 @@ examples:
 export const GUIDE = `A Space is one YAML definition. The app stores records, enforces rules and draws screens. Any unlisted key is refused.
 
 Flow
-1. Call space_map first. Link to existing kinds via \`uses\`; never duplicate one. Keep each Space focused (2–4 kinds) and link Spaces with \`uses:\` rather than cramming a whole company into one Space.
+1. Call space_map first. Start from a \`ready\` one when it fits. Link to existing kinds via \`uses\`; never duplicate one. Keep each Space focused (2–4 kinds) and link Spaces with \`uses:\` rather than cramming a whole company into one Space.
 2. Ask at most 3 questions that change rules or access, plus confirm 1 short numbered story (becomes an example).
 3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask. Only an owner's tap publishes. Never drop a live kind or stage.
 
