@@ -282,11 +282,16 @@ function kinPlainName(name: string): string {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
+// A moment a tool is given, written for machines: shown on the reader's own clock.
+const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/;
+
 const argText = (value: unknown): string =>
   value === null
     ? "None"
     : typeof value === "string"
-      ? value
+      ? INSTANT.test(value) && !Number.isNaN(Date.parse(value))
+        ? formatKinWhen(Date.parse(value), "dayTime")
+        : value
       : Array.isArray(value) && value.length === 0
         ? "None"
         : Array.isArray(value) && value.every((one) => typeof one !== "object" || one === null)
