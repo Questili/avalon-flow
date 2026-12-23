@@ -1,5 +1,5 @@
 {
-  "search": "d268887c8b9491eb",
+  "search": "0731cdb51fd2012d",
   "texts": [
     "A refusal can tell adds_contacts one yes or no about records they can't open: contacts.unique, touches.own_contact. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell adds_for_clients one yes or no about fields they aren't shown: tasks.stage, tasks.type, tasks.owner",
@@ -26,7 +26,7 @@
     "A refusal can tell names_clients one yes or no about fields they aren't shown: tasks.stage, tasks.type, tasks.owner",
     "A refusal can tell names_clients one yes or no about records they can't open: tasks.thirty_steps, clients.nothing_open, projects.same_client, projects.nothing_open, milestones.same_project. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell project_lead one yes or no about fields they aren't shown: projects.private, projects.notice_days, projects.renews",
-    "A refusal can tell project_lead one yes or no about records they can't open: invoices.not_overpaid, invoices.has_amount, invoices.void_keeps_cash, invoices.advances_stand, payments.after_issue, credit_notes.issued_invoice, payments.own_client, clients.nothing_open, projects.same_client, projects.nothing_open, projects.unique. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
+    "A refusal can tell project_lead one yes or no about records they can't open: invoices.not_overpaid, invoices.has_amount, invoices.void_keeps_cash, invoices.advances_stand, payments.after_issue, credit_notes.issued_invoice, payments.own_client, invoices.needs, quotes.needs, clients.nothing_open, projects.same_client, projects.nothing_open, projects.unique. For invoices.not_overpaid, invoices.has_amount, invoices.void_keeps_cash, invoices.advances_stand, payments.after_issue, credit_notes.issued_invoice, payments.own_client, clients.nothing_open, projects.same_client, projects.nothing_open, projects.unique it only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell repeats_tasks one yes or no about fields they aren't shown: tasks.stage, tasks.type",
     "A refusal can tell repeats_tasks one yes or no about records they can't open: tasks.thirty_steps, clients.nothing_open, projects.same_client, projects.nothing_open, milestones.same_project. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell sales one yes or no about records they can't open: clients.nothing_open, deals.client_open, deals.not_a_vendor, touches.own_contact. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
@@ -48,9 +48,11 @@
     "Nobody can be given keeps_drafts (comes with project_lead) alone, because `also` brings it. If someone should hold just that, take it out of `also`",
     "Nobody can be given on_projects (comes with team, sales, project_lead, project_editor, project_money_editor) or works_on_projects (comes with team, sales, project_lead, project_editor, project_money_editor) or starts_projects (comes with sales) or project_money (comes with project_lead, project_money_editor) or edits_projects (comes with project_editor, project_money_editor) or edits_notes (comes with project_money_editor) alone, because `also` brings it. If someone should hold just that, take it out of `also`",
     "Nobody can be given opens_tasks (comes with team, sales) or task_worker (comes with team, sales) or adds_tasks (comes with team, sales) or moves_tasks (comes with team, sales) or hides_tasks (comes with team, sales) or repeats_tasks (comes with team, sales) or names_clients (comes with sales) or adds_for_clients (comes with sales) alone, because `also` brings it. If someone should hold just that, take it out of `also`",
+    "Only owners will see or fill in clients.second_tax_percent, which invoices adds: no role in clients shows it. Unless that is meant, draft clients again with second_tax_percent in roles.sales.clients.show or roles.client_keeper.clients.show",
+    "Only owners will see or fill in clients.tax_percent, which invoices adds: no role in clients shows it. Unless that is meant, draft clients again with tax_percent in roles.sales.clients.show or roles.client_keeper.clients.show",
     "Only owners will see or fill in clients.terms_days, which invoices adds: no role in clients shows it. Unless that is meant, draft clients again with terms_days in roles.sales.clients.show or roles.client_keeper.clients.show",
     "Tried with up to 5 of a kind together, with the day moving on up to 4 times. For amounts, days and words, only the ones where an answer changes were tried: a rule for amounts over 500 is tried at 500 and just above it.",
-    "What people could do was tried with one setting of these company details: state_tax_name, state, tax_name, tax_number, tax_registered, tax_id_name, country, export_undertaking, tax_rate, prices_include_tax, tax_code.",
+    "What people could do was tried with one setting of these company details: state_tax_name, state, central_tax_name, tax_name, interstate_tax_name, second_tax_name, tax_number, tax_registered, tax_id_name, untaxed_invoice_name, invoice_name, taxes_by_state, taxed_export_note, customer_pays_note, not_registered_note, export_note, export_undertaking, tax_rate, second_tax_rate, prices_include_tax, tax_code.",
     "Which advances bookkeeper can open depends on projects, clients they may not be able to open",
     "Which advances project_lead can open depends on projects, clients, tasks they may not be able to open",
     "Which contacts adds_contacts can open depends on clients, deals they may not be able to open",
@@ -97,6 +99,10 @@
     "Which touches sales can open depends on clients they may not be able to open",
     "Which touches touch_logger can open depends on clients they may not be able to open",
     "adds_for_clients will see tasks and not what each is called, so every one reads the same. Unless that is meant, add what to roles.adds_for_clients.tasks.show",
+    "adds_tasks sees tasks__late counted over only the records they can open",
+    "bookkeeper sees invoices__owed, invoices__owed_count, invoices__overdue, invoices__overdue_count, invoices__billed, invoices__received, invoices__reached_bank, invoices__bank_amount_unknown, invoices__tax_withheld, invoices__quotes_waiting, invoices__quotes_waiting_worth, invoices__advances_left counted over only the records they can open",
+    "bookkeeper sees invoices__owed, invoices__owed_count, invoices__overdue, invoices__overdue_count, invoices__billed, invoices__received, invoices__reached_bank, invoices__bank_amount_unknown, invoices__tax_withheld, invoices__quotes_waiting, invoices__quotes_waiting_worth, invoices__advances_left, plans__kept, plans__kept_last_7_days, plans__coming_in, spending__spent, spending__left_bank, spending__counted_on_budgets, spending__to_pay, spending__bills_to_pay, spending__bills_late, spending__due_soon, spending__owed_to_partners counted over only the records they can open",
+    "bookkeeper sees invoices__owed, invoices__owed_count, invoices__overdue, invoices__overdue_count, invoices__billed, invoices__received, invoices__reached_bank, invoices__bank_amount_unknown, invoices__tax_withheld, invoices__quotes_waiting, invoices__quotes_waiting_worth, invoices__advances_left, spending__spent, spending__left_bank, spending__counted_on_budgets, spending__to_pay, spending__bills_to_pay, spending__bills_late, spending__due_soon, spending__owed_to_partners counted over only the records they can open",
     "bookkeeper will see advances.client_address, worked out from advances, clients they can't open",
     "bookkeeper will see advances.client_name, worked out from advances, clients they can't open",
     "bookkeeper will see advances.client_tax_label, worked out from advances, clients they can't open",
@@ -110,25 +116,33 @@
     "bookkeeper will see quotes.billed_name, worked out from quotes, clients they can't open",
     "bookkeeper will see quotes.billed_place, worked out from quotes, clients they can't open",
     "bookkeeper will see quotes.billed_tax_number, worked out from quotes, clients they can't open",
+    "deal_keeper sees deals__open_value, deals__open, deals__won, deals__won_value, deals__lost, deals__win_rate, deals__heard counted over only the records they can open",
     "deal_keeper will see deals.quiet counting only the deals they can open, so an owner's may differ. To show them the same figure as an owner, put quiet in roles.deal_keeper.deals.in_full",
     "deal_keeper will see deals.result counting only the deals they can open, so an owner's may differ. To show them the same figure as an owner, put result in roles.deal_keeper.deals.in_full",
     "edits_notes will see projects and not what each is called, so every one reads the same. Unless that is meant, add name to roles.edits_notes.projects.show",
+    "goals_keeper sees plans__goals_behind counted over only the records they can open",
     "goals_keeper will see goals.behind counting only the goals, payments, invoices, advances they can open, so an owner's may differ. To show them the same figure as an owner, put behind in roles.goals_keeper.goals.in_full",
     "goals_keeper will see goals.behind, worked out from goals, tasks, projects, clients, deals they can't open",
     "goals_keeper will see goals.counted, worked out from goals, tasks, projects, clients, deals they can't open",
     "hides_tasks will see tasks and not what each is called, so every one reads the same. Unless that is meant, add what to roles.hides_tasks.tasks.show",
     "moves_tasks will see tasks and not what each is called, so every one reads the same. Unless that is meant, add what to roles.moves_tasks.tasks.show",
     "names_clients will see tasks and not what each is called, so every one reads the same. Unless that is meant, add what to roles.names_clients.tasks.show",
+    "numbers_keeper sees the totals over every record of plans__stale_numbers",
+    "on_projects sees projects__open, projects__late, projects__at_risk counted over only the records they can open",
     "on_projects will see projects.done_tasks counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put done_tasks in roles.on_projects.projects.in_full",
     "on_projects will see projects.done_this_week counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put done_this_week in roles.on_projects.projects.in_full",
     "on_projects will see projects.health counting only the projects, tasks, invoices, lines, payments, credit_notes, clients, deals, touches they can open, so an owner's may differ. To show them the same figure as an owner, put health in roles.on_projects.projects.in_full",
     "on_projects will see projects.late_tasks counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put late_tasks in roles.on_projects.projects.in_full",
     "on_projects will see projects.open_tasks counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put open_tasks in roles.on_projects.projects.in_full",
     "on_projects will see projects.reason counting only the projects, tasks, invoices, lines, payments, credit_notes, clients, deals, touches they can open, so an owner's may differ. To show them the same figure as an owner, put reason in roles.on_projects.projects.in_full",
+    "opens_tasks sees tasks__open, tasks__late, tasks__to_confirm counted over only the records they can open",
     "opens_tasks will see tasks.finished counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put finished in roles.opens_tasks.tasks.in_full",
     "opens_tasks will see tasks.late counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put late in roles.opens_tasks.tasks.in_full",
     "opens_tasks will see tasks.steps_left counting only the steps they can open, so an owner's may differ. To show them the same figure as an owner, put steps_left in roles.opens_tasks.tasks.in_full",
     "opens_tasks will see tasks.steps_total counting only the steps they can open, so an owner's may differ. To show them the same figure as an owner, put steps_total in roles.opens_tasks.tasks.in_full",
+    "project_lead sees invoices__owed, invoices__owed_count, invoices__overdue, invoices__overdue_count, invoices__billed, invoices__received, invoices__reached_bank, invoices__bank_amount_unknown, invoices__tax_withheld, invoices__quotes_waiting, invoices__quotes_waiting_worth, invoices__advances_left, plans__kept, plans__kept_last_7_days, plans__coming_in, projects__open, spending__spent, spending__left_bank, spending__counted_on_budgets, spending__to_pay, spending__bills_to_pay, spending__bills_late, spending__due_soon, spending__owed_to_partners, spending__subscriptions_a_month, spending__subscriptions_a_year, spending__renewing counted over only the records they can open",
+    "project_lead sees invoices__owed, invoices__owed_count, invoices__overdue, invoices__overdue_count, invoices__billed, invoices__received, invoices__reached_bank, invoices__bank_amount_unknown, invoices__tax_withheld, invoices__quotes_waiting, invoices__quotes_waiting_worth, invoices__advances_left, projects__open counted over only the records they can open",
+    "project_lead sees invoices__owed, invoices__owed_count, invoices__overdue, invoices__overdue_count, invoices__billed, invoices__received, invoices__reached_bank, invoices__bank_amount_unknown, invoices__tax_withheld, invoices__quotes_waiting, invoices__quotes_waiting_worth, invoices__advances_left, projects__open, spending__spent, spending__left_bank, spending__counted_on_budgets, spending__to_pay, spending__bills_to_pay, spending__bills_late, spending__due_soon, spending__owed_to_partners, spending__subscriptions_a_month, spending__subscriptions_a_year, spending__renewing counted over only the records they can open",
     "project_lead will see expenses.late counting only the expenses, money_out they can open, so an owner's may differ. To show them the same figure as an owner, put late in roles.project_lead.expenses.in_full",
     "project_lead will see expenses.paid counting only the money_out they can open, so an owner's may differ. To show them the same figure as an owner, put paid in roles.project_lead.expenses.in_full",
     "project_lead will see expenses.pay_on counting only the expenses they can open, so an owner's may differ. To show them the same figure as an owner, put pay_on in roles.project_lead.expenses.in_full",
@@ -164,6 +178,7 @@
     "project_lead's list overview__next_30_days.coming_in is filtered by something worked out from invoices, lines, payments, credit_notes they can't open",
     "repeats_tasks will see tasks and not what each is called, so every one reads the same. Unless that is meant, add what to roles.repeats_tasks.tasks.show",
     "sales isn't shown screens.home.done: its `where` goes by tasks.stage_since, which they aren't shown. Add stage_since to `show` in roles.sales.tasks, if they should see it",
+    "sales sees clients__prospects, clients__active_clients, clients__quiet_clients, clients__contacts_made, deals__open, deals__won, deals__lost, deals__win_rate, deals__late_steps, deals__heard counted over only the records they can open",
     "sales will see clients.gone_cold counting only the clients, touches they can open, so an owner's may differ. To show them the same figure as an owner, put gone_cold in roles.sales.clients.in_full",
     "sales will see clients.gone_cold, worked out from clients, deals they can't open",
     "sales will see clients.gone_quiet counting only the clients, touches they can open, so an owner's may differ. To show them the same figure as an owner, put gone_quiet in roles.sales.clients.in_full",
@@ -185,6 +200,7 @@
     "sales will see deals.result counting only the deals they can open, so an owner's may differ. To show them the same figure as an owner, put result in roles.sales.deals.in_full",
     "sales's list clients__home.all is filtered by something worked out from clients, deals they can't open",
     "sales's list clients__home.prospects is filtered by something worked out from clients, deals they can't open",
+    "sales_lead sees deals__open_value, deals__open, deals__won, deals__won_value, deals__lost, deals__win_rate, deals__late_steps, deals__heard counted over only the records they can open",
     "sales_lead will see deals.date_passed counting only the deals they can open, so an owner's may differ. To show them the same figure as an owner, put date_passed in roles.sales_lead.deals.in_full",
     "sales_lead will see deals.late_steps counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put late_steps in roles.sales_lead.deals.in_full",
     "sales_lead will see deals.next_steps counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put next_steps in roles.sales_lead.deals.in_full",
@@ -192,16 +208,24 @@
     "sales_lead will see deals.quiet counting only the deals they can open, so an owner's may differ. To show them the same figure as an owner, put quiet in roles.sales_lead.deals.in_full",
     "sales_lead will see deals.result counting only the deals they can open, so an owner's may differ. To show them the same figure as an owner, put result in roles.sales_lead.deals.in_full",
     "someone who is both deal_keeper and sales and holds a third role will see clients.campaign where deals.campaign is filled in from it",
+    "someone who is both project_lead and sales will see clients.second_tax_percent, clients.tax_percent where invoices.second_tax_percent is filled in from it",
+    "someone who is both project_lead and sales will see clients.second_tax_percent, clients.tax_percent where quotes.second_tax_percent is filled in from it",
+    "someone who is both project_lead and sales will see clients.tax_percent where invoices.tax_percent is filled in from it",
+    "someone who is both project_lead and sales will see clients.tax_percent where quotes.tax_percent is filled in from it",
     "someone who is both project_lead and sales will see clients.terms_days where invoices.days_to_pay is filled in from it",
     "someone who is both sales and client_keeper will see clients.campaign where deals.campaign is filled in from it",
     "someone who is both sales_lead and client_keeper will see clients.campaign where deals.campaign is filled in from it",
     "spending__counted_on_budgets: \"void\" on one of the expenses also changes what an earlier month says. If a month must stay as it was, that is a mistake.",
     "spending__renewing: \"cancel\" on one of the subscriptions also changes what an earlier month says. If a month must stay as it was, that is a mistake.",
     "takes_tasks_out isn't shown screens.home.mine, screens.home.team, screens.home.waiting, screens.home.suggested, screens.home.done: its `where` goes by tasks.owner, tasks.suggested, tasks.stage_since, which they aren't shown. Add owner, suggested, stage_since to `show` in roles.takes_tasks_out.tasks, if they should see it",
+    "takes_tasks_out sees tasks__late counted over only the records they can open",
+    "task_worker sees tasks__open, tasks__late, tasks__to_confirm counted over only the records they can open",
     "task_worker will see tasks.finished counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put finished in roles.task_worker.tasks.in_full",
     "task_worker will see tasks.late counting only the tasks they can open, so an owner's may differ. To show them the same figure as an owner, put late in roles.task_worker.tasks.in_full",
     "team isn't shown screens.home.done: its `where` goes by tasks.stage_since, which they aren't shown. Add stage_since to `show` in roles.team.tasks, if they should see it",
     "team isn't shown screens.home.to_pay: its `where` goes by expenses.to_pay, which they aren't shown. Add to_pay to `show` in roles.team.expenses, if they should see it",
+    "team sees plans__dates_ahead, plans__goals_behind, spending__owed_to_partners counted over only the records they can open",
+    "team sees spending__owed_to_partners counted over only the records they can open",
     "team will see dates.late counting only the dates they can open, so an owner's may differ. To show them the same figure as an owner, put late in roles.team.dates.in_full",
     "team will see expenses.owed_back, worked out from expenses, money_out they can't open",
     "team will see expenses.status, worked out from expenses, money_out they can't open",
@@ -210,251 +234,161 @@
     "team will see goals.counted, worked out from goals, tasks, projects, clients, deals they can't open",
     "team's list overview__home.partners is filtered by something worked out from expenses, money_out they can't open",
     "team's list overview__next_30_days.partners is filtered by something worked out from expenses, money_out they can't open",
-    "team's list spending__home.partners is filtered by something worked out from expenses, money_out they can't open"
+    "team's list spending__home.partners is filtered by something worked out from expenses, money_out they can't open",
+    "touch_logger sees clients__contacts_made counted over only the records they can open"
   ],
   "passes": [
     {
-      "key": "00e75dfbc395efdf00b343fed0473ee3",
-      "of": "76b5034125b61df71107d19ad5116083",
+      "key": "05a8cc628e444a4abb961d20a97b6865",
+      "of": "b566d43cfdcf9da4c2876fcd5efe2577",
+      "whole": false,
+      "states": 13707,
+      "notices": [
+        215, 214, 222, 177, 234, 199, 115, 145, 143, 146, 144, 142, 62, 70, 85, 141, 61, 69, 4, 101,
+        226, 227, 63, 233, 224, 127, 134, 98, 218, 217
+      ],
+      "unchecked": [51, 50]
+    },
+    {
+      "key": "0b43f455cb1a683f1173f11f51468b11",
+      "of": "4b125e2a393f29de73fe2f78dcbd13c4",
       "whole": true,
-      "states": 29030,
+      "states": 29280,
       "notices": [
-        47, 162, 199, 200, 196, 42, 43, 44, 45, 46, 39, 41, 38, 40, 172, 174, 173, 168, 175, 171,
-        170, 169, 167, 166, 165, 164, 163, 181, 178, 179, 177, 176, 180, 54, 93, 57, 192, 28, 182,
-        183, 7, 8, 94, 35, 53, 9, 52, 0, 189, 186, 187, 185, 184, 188, 58, 193, 29, 110, 109, 56,
-        190, 10, 133, 150, 149, 139, 151, 153, 146, 152, 137, 148, 147, 143, 142, 145, 144, 136,
-        138, 141, 140, 135, 134, 154, 155, 131, 129, 132, 130, 128, 64, 70, 51, 82, 80, 74, 60, 68,
-        83, 191, 24, 25, 156, 157, 63, 79, 18, 19, 101, 100, 103, 102, 104, 106, 105, 108, 107, 97,
-        96, 99, 98, 62, 69, 55, 50, 81, 78, 59, 67, 5, 206, 202, 203, 205, 204, 201, 61, 209, 114,
-        113, 112, 15, 72, 13, 14, 111, 71, 11, 12, 120, 123, 122, 121, 118, 119, 73, 65, 77, 66, 36,
-        37, 76, 30, 31, 75, 124, 125, 126, 127, 89, 85, 3, 197, 198, 92, 34, 117, 88, 22, 23, 95,
-        84, 1, 2, 116, 87, 20, 21, 91, 32, 33, 161, 90, 26, 27, 115, 86, 16, 17
+        215, 214, 49, 48, 47, 176, 221, 222, 216, 42, 43, 44, 45, 46, 39, 41, 38, 40, 187, 189, 188,
+        183, 190, 186, 185, 184, 182, 181, 180, 179, 178, 196, 193, 194, 192, 191, 195, 56, 95, 59,
+        212, 28, 197, 198, 177, 7, 8, 96, 35, 234, 55, 9, 54, 0, 205, 202, 203, 201, 200, 204, 60,
+        213, 29, 199, 117, 116, 58, 206, 10, 115, 147, 164, 163, 153, 165, 167, 160, 166, 151, 162,
+        161, 157, 156, 159, 158, 150, 152, 155, 154, 149, 148, 168, 169, 145, 143, 146, 144, 142,
+        66, 72, 53, 84, 82, 76, 62, 70, 85, 211, 209, 207, 210, 208, 24, 25, 170, 171, 141, 65, 81,
+        18, 19, 107, 106, 109, 108, 110, 112, 111, 114, 113, 103, 102, 105, 104, 64, 71, 57, 52, 83,
+        80, 61, 69, 5, 101, 226, 227, 63, 233, 224, 74, 13, 14, 118, 73, 11, 12, 130, 133, 132, 131,
+        128, 129, 75, 67, 127, 79, 68, 36, 37, 78, 30, 31, 77, 135, 136, 137, 138, 91, 134, 87, 3,
+        98, 219, 220, 94, 34, 218, 125, 90, 22, 23, 97, 86, 1, 2, 124, 89, 20, 21, 93, 32, 33, 217,
+        175, 92, 26, 27, 123, 88, 16, 17
       ],
-      "unchecked": [49, 48]
+      "unchecked": [51, 50]
     },
     {
-      "key": "01ddc0e486f35d7a55d98a54dc24310e",
-      "of": "84b49133e71c22f8dff0db2af0d9263f",
+      "key": "2458de1c6144910fb32f420ff306ef4f",
+      "of": "4b125e2a393f29de73fe2f78dcbd13c4",
+      "whole": false,
+      "states": 17421,
+      "notices": [
+        215, 214, 222, 177, 234, 199, 115, 145, 143, 146, 144, 142, 62, 70, 85, 141, 61, 69, 4, 101,
+        226, 227, 63, 233, 224, 127, 134, 98, 218, 217
+      ],
+      "unchecked": [51, 50]
+    },
+    {
+      "key": "449156ad811c3f0124f766a31a95d8e2",
+      "of": "93951536cdde466e76b733180394c1a8",
       "whole": true,
-      "states": 29030,
+      "states": 28855,
       "notices": [
-        47, 162, 199, 200, 196, 42, 43, 44, 45, 46, 39, 41, 38, 40, 172, 174, 173, 168, 175, 171,
-        170, 169, 167, 166, 165, 164, 163, 181, 178, 179, 177, 176, 180, 54, 93, 57, 192, 28, 182,
-        183, 7, 8, 94, 35, 53, 9, 52, 0, 189, 186, 187, 185, 184, 188, 58, 193, 29, 110, 109, 56,
-        190, 10, 133, 150, 149, 139, 151, 153, 146, 152, 137, 148, 147, 143, 142, 145, 144, 136,
-        138, 141, 140, 135, 134, 154, 155, 131, 129, 132, 130, 128, 64, 70, 51, 82, 80, 74, 60, 68,
-        83, 191, 24, 25, 156, 157, 159, 158, 160, 63, 79, 18, 19, 101, 100, 103, 102, 104, 106, 105,
-        108, 107, 97, 96, 99, 98, 62, 69, 55, 50, 81, 78, 59, 67, 5, 206, 202, 203, 205, 204, 201,
-        61, 207, 208, 209, 114, 113, 112, 15, 72, 13, 14, 111, 71, 11, 12, 120, 123, 122, 121, 118,
-        119, 73, 65, 77, 66, 36, 37, 76, 30, 31, 75, 124, 125, 126, 127, 89, 85, 3, 197, 198, 92,
-        34, 117, 88, 22, 23, 95, 84, 1, 2, 116, 87, 20, 21, 91, 32, 33, 161, 90, 26, 27, 115, 86,
-        16, 17
+        215, 214, 49, 48, 47, 176, 221, 222, 216, 42, 43, 44, 45, 46, 39, 41, 38, 40, 187, 189, 188,
+        183, 190, 186, 185, 184, 182, 181, 180, 179, 178, 196, 193, 194, 192, 191, 195, 56, 95, 59,
+        212, 28, 197, 198, 177, 7, 8, 96, 35, 234, 55, 9, 54, 0, 205, 202, 203, 201, 200, 204, 60,
+        213, 29, 199, 117, 116, 58, 206, 10, 115, 147, 164, 163, 153, 165, 167, 160, 166, 151, 162,
+        161, 157, 156, 159, 158, 150, 152, 155, 154, 149, 148, 168, 169, 145, 143, 146, 144, 142,
+        66, 72, 53, 84, 82, 76, 62, 70, 85, 211, 209, 207, 210, 208, 24, 25, 170, 171, 139, 65, 81,
+        18, 19, 107, 106, 109, 108, 110, 112, 111, 114, 113, 103, 102, 105, 104, 64, 71, 57, 52, 83,
+        80, 61, 69, 5, 100, 230, 226, 227, 229, 228, 225, 63, 233, 223, 122, 121, 120, 15, 119, 126,
+        74, 13, 14, 118, 73, 11, 12, 130, 133, 132, 131, 128, 129, 75, 67, 127, 79, 68, 36, 37, 78,
+        30, 31, 77, 135, 136, 137, 138, 91, 134, 87, 3, 98, 219, 220, 94, 34, 218, 125, 90, 22, 23,
+        97, 86, 1, 2, 124, 89, 20, 21, 93, 32, 33, 217, 175, 92, 26, 27, 123, 88, 16, 17
       ],
-      "unchecked": [49, 48]
+      "unchecked": [51, 50]
     },
     {
-      "key": "0e218b53a40dee0a95048953077309d0",
-      "of": "b113a78507e93c0ce75db5de5a21a699",
-      "whole": false,
-      "states": 17443,
-      "notices": [195, 194, 200, 131, 129, 132, 130, 128, 60, 68, 83, 59, 67, 4, 202, 203, 61, 209],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "1d53e63896468d599e48b54512ff29df",
-      "of": "d3a3e9065610567a3867f343f960ec44",
-      "whole": false,
-      "states": 10873,
-      "notices": [195, 194, 159, 158, 160, 207, 208],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "1e3b97c0749f269143749e503ca5b069",
-      "of": "d3a3e9065610567a3867f343f960ec44",
+      "key": "770f6b6bfd7bbda3b34af6aa02a9ad9b",
+      "of": "d8e6d1e61e8c6a0ef60e89b2e07b249a",
       "whole": true,
-      "states": 28371,
+      "states": 29280,
       "notices": [
-        195, 194, 47, 162, 199, 200, 196, 42, 43, 44, 45, 46, 39, 41, 38, 40, 172, 174, 173, 168,
-        175, 171, 170, 169, 167, 166, 165, 164, 163, 181, 178, 179, 177, 176, 180, 54, 93, 57, 192,
-        28, 182, 183, 7, 8, 94, 35, 53, 9, 52, 0, 189, 186, 187, 185, 184, 188, 58, 193, 29, 110,
-        109, 56, 190, 10, 133, 150, 149, 139, 151, 153, 146, 152, 137, 148, 147, 143, 142, 145, 144,
-        136, 138, 141, 140, 135, 134, 154, 155, 131, 129, 132, 130, 128, 64, 70, 51, 82, 80, 74, 60,
-        68, 83, 191, 24, 25, 156, 157, 159, 158, 160, 63, 79, 18, 19, 101, 100, 103, 102, 104, 106,
-        105, 108, 107, 97, 96, 99, 98, 62, 69, 55, 50, 81, 78, 59, 67, 5, 202, 203, 61, 207, 208,
-        209, 72, 13, 14, 111, 71, 11, 12, 120, 123, 122, 121, 118, 119, 73, 65, 77, 66, 36, 37, 76,
-        30, 31, 75, 124, 125, 126, 127, 89, 85, 3, 197, 198, 92, 34, 117, 88, 22, 23, 95, 84, 1, 2,
-        116, 87, 20, 21, 91, 32, 33, 161, 90, 26, 27, 115, 86, 16, 17
+        215, 214, 49, 48, 47, 176, 221, 222, 216, 42, 43, 44, 45, 46, 39, 41, 38, 40, 187, 189, 188,
+        183, 190, 186, 185, 184, 182, 181, 180, 179, 178, 196, 193, 194, 192, 191, 195, 56, 95, 59,
+        212, 28, 197, 198, 177, 7, 8, 96, 35, 234, 55, 9, 54, 0, 205, 202, 203, 201, 200, 204, 60,
+        213, 29, 199, 117, 116, 58, 206, 10, 115, 147, 164, 163, 153, 165, 167, 160, 166, 151, 162,
+        161, 157, 156, 159, 158, 150, 152, 155, 154, 149, 148, 168, 169, 145, 143, 146, 144, 142,
+        66, 72, 53, 84, 82, 76, 62, 70, 85, 211, 209, 207, 210, 208, 24, 25, 170, 171, 173, 172,
+        174, 141, 65, 81, 18, 19, 107, 106, 109, 108, 110, 112, 111, 114, 113, 103, 102, 105, 104,
+        64, 71, 57, 52, 83, 80, 61, 69, 5, 101, 226, 227, 63, 231, 232, 233, 224, 74, 13, 14, 118,
+        73, 11, 12, 130, 133, 132, 131, 128, 129, 75, 67, 127, 79, 68, 36, 37, 78, 30, 31, 77, 135,
+        136, 137, 138, 91, 134, 87, 3, 98, 219, 220, 94, 34, 218, 125, 90, 22, 23, 97, 86, 1, 2,
+        124, 89, 20, 21, 93, 32, 33, 217, 175, 92, 26, 27, 123, 88, 16, 17
       ],
-      "unchecked": [49, 48]
+      "unchecked": [51, 50]
     },
     {
-      "key": "43b60c0870129e1ea078d579cda1b223",
-      "of": "f423d509ed38d0aabfeaa1ddff109793",
-      "whole": false,
-      "states": 21600,
-      "notices": [
-        195, 194, 200, 131, 129, 132, 130, 128, 60, 68, 83, 59, 67, 4, 206, 202, 203, 205, 204, 201,
-        61, 209, 114, 113, 112, 15
-      ],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "540ddae16c3f7ec4f9aa5f5780043a47",
-      "of": "f423d509ed38d0aabfeaa1ddff109793",
+      "key": "9a930e106dbad4c093688048183b6b25",
+      "of": "b566d43cfdcf9da4c2876fcd5efe2577",
       "whole": true,
-      "states": 26925,
+      "states": 29952,
       "notices": [
-        195, 194, 47, 162, 199, 200, 196, 42, 43, 44, 45, 46, 39, 41, 38, 40, 172, 174, 173, 168,
-        175, 171, 170, 169, 167, 166, 165, 164, 163, 181, 178, 179, 177, 176, 180, 54, 93, 57, 192,
-        28, 182, 183, 7, 8, 94, 35, 53, 9, 52, 0, 189, 186, 187, 185, 184, 188, 58, 193, 29, 110,
-        109, 56, 190, 10, 133, 150, 149, 139, 151, 153, 146, 152, 137, 148, 147, 143, 142, 145, 144,
-        136, 138, 141, 140, 135, 134, 154, 155, 131, 129, 132, 130, 128, 64, 70, 51, 82, 80, 74, 60,
-        68, 83, 191, 24, 25, 156, 157, 63, 79, 18, 19, 101, 100, 103, 102, 104, 106, 105, 108, 107,
-        97, 96, 99, 98, 62, 69, 55, 50, 81, 78, 59, 67, 5, 206, 202, 203, 205, 204, 201, 61, 209,
-        114, 113, 112, 15, 72, 13, 14, 111, 71, 11, 12, 120, 123, 122, 121, 118, 119, 73, 65, 77,
-        66, 36, 37, 76, 30, 31, 75, 124, 125, 126, 127, 89, 85, 3, 197, 198, 92, 34, 117, 88, 22,
-        23, 95, 84, 1, 2, 116, 87, 20, 21, 91, 32, 33, 161, 90, 26, 27, 115, 86, 16, 17
+        215, 214, 49, 48, 47, 176, 221, 222, 216, 42, 43, 44, 45, 46, 39, 41, 38, 40, 187, 189, 188,
+        183, 190, 186, 185, 184, 182, 181, 180, 179, 178, 196, 193, 194, 192, 191, 195, 56, 95, 59,
+        212, 28, 197, 198, 177, 7, 8, 96, 35, 234, 55, 9, 54, 0, 205, 202, 203, 201, 200, 204, 60,
+        213, 29, 199, 117, 116, 58, 206, 10, 115, 147, 164, 163, 153, 165, 167, 160, 166, 151, 162,
+        161, 157, 156, 159, 158, 150, 152, 155, 154, 149, 148, 168, 169, 145, 143, 146, 144, 142,
+        66, 72, 53, 84, 82, 76, 62, 70, 85, 211, 209, 207, 210, 208, 24, 25, 170, 171, 141, 65, 81,
+        18, 19, 107, 106, 109, 108, 110, 112, 111, 114, 113, 103, 102, 105, 104, 64, 71, 57, 52, 83,
+        80, 61, 69, 5, 101, 226, 227, 63, 233, 224, 74, 13, 14, 118, 73, 11, 12, 130, 133, 132, 131,
+        128, 129, 75, 67, 127, 79, 68, 36, 37, 78, 30, 31, 77, 135, 136, 137, 138, 91, 134, 87, 3,
+        98, 219, 220, 94, 34, 218, 125, 90, 22, 23, 97, 86, 1, 2, 124, 89, 20, 21, 93, 32, 33, 217,
+        175, 92, 26, 27, 123, 88, 16, 17
       ],
-      "unchecked": [49, 48]
+      "unchecked": [51, 50]
     },
     {
-      "key": "69290e8cf03102aa87bb715ebcf54559",
-      "of": "f423d509ed38d0aabfeaa1ddff109793",
+      "key": "b988fd69c219c483fa82cd2d61e84b7c",
+      "of": "4b125e2a393f29de73fe2f78dcbd13c4",
       "whole": false,
-      "states": 19802,
-      "notices": [195, 194, 206, 205, 204, 201, 114, 113, 112, 15],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "6a3636e08fa5c15030f5336689445c7c",
-      "of": "b113a78507e93c0ce75db5de5a21a699",
-      "whole": false,
-      "states": 10163,
+      "states": 10225,
       "notices": [],
-      "unchecked": [49, 48]
+      "unchecked": [51, 50]
     },
     {
-      "key": "6c4b7b485e8547a0a93543e2bb40004c",
-      "of": "76b5034125b61df71107d19ad5116083",
+      "key": "da2bb0edb4764332d4568f0d764e5f1a",
+      "of": "93951536cdde466e76b733180394c1a8",
       "whole": false,
-      "states": 19802,
-      "notices": [195, 194, 206, 205, 204, 201, 114, 113, 112, 15],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "772ca80f77659319195c73ed8038fc8d",
-      "of": "d3a3e9065610567a3867f343f960ec44",
-      "whole": false,
-      "states": 20614,
+      "states": 20165,
       "notices": [
-        195, 194, 200, 131, 129, 132, 130, 128, 60, 68, 83, 159, 158, 160, 59, 67, 4, 202, 203, 61,
-        207, 208, 209
+        215, 214, 222, 177, 234, 199, 115, 145, 143, 146, 144, 142, 62, 70, 85, 139, 61, 69, 4, 100,
+        230, 226, 227, 229, 228, 225, 63, 233, 223, 122, 121, 120, 15, 119, 126, 127, 134, 98, 218,
+        217
       ],
-      "unchecked": [49, 48]
+      "unchecked": [51, 50]
     },
     {
-      "key": "9ad74b5ae551633626e10eed4fdf9416",
-      "of": "d3a3e9065610567a3867f343f960ec44",
-      "whole": false,
-      "states": 15021,
-      "notices": [195, 194, 159, 158, 160, 207, 208],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "9d0cc9452a118568458cd441c83e4f6a",
-      "of": "84b49133e71c22f8dff0db2af0d9263f",
-      "whole": false,
-      "states": 15021,
-      "notices": [195, 194, 159, 158, 160, 207, 208],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "ac41db4a2bc940efe506f1f0f745051a",
-      "of": "84b49133e71c22f8dff0db2af0d9263f",
-      "whole": false,
-      "states": 19802,
-      "notices": [195, 194, 206, 205, 204, 201, 114, 113, 112, 15],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "b420e9ea6da51d3edb07e91c592d9e0b",
-      "of": "b113a78507e93c0ce75db5de5a21a699",
+      "key": "dad75b7278a3a9559cdd6a9b83a98323",
+      "of": "ff2638ea85bbebac1334a5db25dee241",
       "whole": true,
-      "states": 28371,
+      "states": 30719,
       "notices": [
-        195, 194, 47, 162, 199, 200, 196, 42, 43, 44, 45, 46, 39, 41, 38, 40, 172, 174, 173, 168,
-        175, 171, 170, 169, 167, 166, 165, 164, 163, 181, 178, 179, 177, 176, 180, 54, 93, 57, 192,
-        28, 182, 183, 7, 8, 94, 35, 53, 9, 52, 0, 189, 186, 187, 185, 184, 188, 58, 193, 29, 110,
-        109, 56, 190, 10, 133, 150, 149, 139, 151, 153, 146, 152, 137, 148, 147, 143, 142, 145, 144,
-        136, 138, 141, 140, 135, 134, 154, 155, 131, 129, 132, 130, 128, 64, 70, 51, 82, 80, 74, 60,
-        68, 83, 191, 24, 25, 156, 157, 63, 79, 18, 19, 101, 100, 103, 102, 104, 106, 105, 108, 107,
-        97, 96, 99, 98, 62, 69, 55, 50, 81, 78, 59, 67, 5, 202, 203, 61, 209, 72, 13, 14, 111, 71,
-        11, 12, 120, 123, 122, 121, 118, 119, 73, 65, 77, 66, 36, 37, 76, 30, 31, 75, 124, 125, 126,
-        127, 89, 85, 3, 197, 198, 92, 34, 117, 88, 22, 23, 95, 84, 1, 2, 116, 87, 20, 21, 91, 32,
-        33, 161, 90, 26, 27, 115, 86, 16, 17
+        49, 48, 47, 176, 221, 216, 42, 43, 44, 45, 46, 39, 41, 38, 40, 187, 189, 188, 183, 190, 186,
+        185, 184, 182, 181, 180, 179, 178, 196, 193, 194, 192, 191, 195, 56, 95, 59, 212, 28, 197,
+        198, 177, 7, 8, 96, 35, 234, 55, 9, 54, 0, 205, 202, 203, 201, 200, 204, 60, 213, 29, 199,
+        117, 116, 58, 206, 10, 115, 147, 164, 163, 153, 165, 167, 160, 166, 151, 162, 161, 157, 156,
+        159, 158, 150, 152, 155, 154, 149, 148, 168, 169, 66, 72, 53, 84, 82, 76, 211, 209, 207,
+        210, 208, 24, 25, 170, 171, 140, 65, 81, 18, 19, 107, 106, 109, 108, 110, 112, 111, 114,
+        113, 103, 102, 105, 104, 64, 71, 57, 52, 83, 80, 6, 99, 74, 13, 14, 118, 73, 11, 12, 130,
+        133, 132, 131, 128, 129, 75, 67, 127, 79, 68, 36, 37, 78, 30, 31, 77, 135, 136, 137, 138,
+        91, 134, 87, 3, 98, 219, 220, 94, 34, 218, 125, 90, 22, 23, 97, 86, 1, 2, 124, 89, 20, 21,
+        93, 32, 33, 217, 175, 92, 26, 27, 123, 88, 16, 17
       ],
-      "unchecked": [49, 48]
+      "unchecked": [51, 50]
     },
     {
-      "key": "b4ffec3a50a5d505452966dcc4ce81bd",
-      "of": "7fa0bc768a89f67101ebdf9f606598ca",
-      "whole": true,
-      "states": 30387,
+      "key": "eb19e0fac636bdf7a4000e70463f9374",
+      "of": "d8e6d1e61e8c6a0ef60e89b2e07b249a",
+      "whole": false,
+      "states": 20354,
       "notices": [
-        47, 162, 199, 196, 42, 43, 44, 45, 46, 39, 41, 38, 40, 172, 174, 173, 168, 175, 171, 170,
-        169, 167, 166, 165, 164, 163, 181, 178, 179, 177, 176, 180, 54, 93, 57, 192, 28, 182, 183,
-        7, 8, 94, 35, 53, 9, 52, 0, 189, 186, 187, 185, 184, 188, 58, 193, 29, 110, 109, 56, 190,
-        10, 133, 150, 149, 139, 151, 153, 146, 152, 137, 148, 147, 143, 142, 145, 144, 136, 138,
-        141, 140, 135, 134, 154, 155, 64, 70, 51, 82, 80, 74, 191, 24, 25, 156, 157, 63, 79, 18, 19,
-        101, 100, 103, 102, 104, 106, 105, 108, 107, 97, 96, 99, 98, 62, 69, 55, 50, 81, 78, 6, 72,
-        13, 14, 111, 71, 11, 12, 120, 123, 122, 121, 118, 119, 73, 65, 77, 66, 36, 37, 76, 30, 31,
-        75, 124, 125, 126, 127, 89, 85, 3, 197, 198, 92, 34, 117, 88, 22, 23, 95, 84, 1, 2, 116, 87,
-        20, 21, 91, 32, 33, 161, 90, 26, 27, 115, 86, 16, 17
+        215, 214, 222, 177, 234, 199, 115, 145, 143, 146, 144, 142, 62, 70, 85, 173, 172, 174, 141,
+        61, 69, 4, 101, 226, 227, 63, 231, 232, 233, 224, 127, 134, 98, 218, 217
       ],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "be7869281c79afe76993ef42494b7893",
-      "of": "76b5034125b61df71107d19ad5116083",
-      "whole": false,
-      "states": 10163,
-      "notices": [],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "c186abacca9131a162ea7c508b0c8195",
-      "of": "58f03f93388c088618a5c911ca08d832",
-      "whole": true,
-      "states": 29283,
-      "notices": [
-        195, 194, 47, 162, 199, 200, 196, 42, 43, 44, 45, 46, 39, 41, 38, 40, 172, 174, 173, 168,
-        175, 171, 170, 169, 167, 166, 165, 164, 163, 181, 178, 179, 177, 176, 180, 54, 93, 57, 192,
-        28, 182, 183, 7, 8, 94, 35, 53, 9, 52, 0, 189, 186, 187, 185, 184, 188, 58, 193, 29, 110,
-        109, 56, 190, 10, 133, 150, 149, 139, 151, 153, 146, 152, 137, 148, 147, 143, 142, 145, 144,
-        136, 138, 141, 140, 135, 134, 154, 155, 131, 129, 132, 130, 128, 64, 70, 51, 82, 80, 74, 60,
-        68, 83, 191, 24, 25, 156, 157, 63, 79, 18, 19, 101, 100, 103, 102, 104, 106, 105, 108, 107,
-        97, 96, 99, 98, 62, 69, 55, 50, 81, 78, 59, 67, 5, 202, 203, 61, 209, 72, 13, 14, 111, 71,
-        11, 12, 120, 123, 122, 121, 118, 119, 73, 65, 77, 66, 36, 37, 76, 30, 31, 75, 124, 125, 126,
-        127, 89, 85, 3, 197, 198, 92, 34, 117, 88, 22, 23, 95, 84, 1, 2, 116, 87, 20, 21, 91, 32,
-        33, 161, 90, 26, 27, 115, 86, 16, 17
-      ],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "e86448312c536504129ec86facb8b64e",
-      "of": "84b49133e71c22f8dff0db2af0d9263f",
-      "whole": false,
-      "states": 10873,
-      "notices": [195, 194, 159, 158, 160, 207, 208],
-      "unchecked": [49, 48]
-    },
-    {
-      "key": "f701feb111c7cc7499a553f7b23f2847",
-      "of": "58f03f93388c088618a5c911ca08d832",
-      "whole": false,
-      "states": 13704,
-      "notices": [195, 194, 200, 131, 129, 132, 130, 128, 60, 68, 83, 59, 67, 4, 202, 203, 61, 209],
-      "unchecked": [49, 48]
+      "unchecked": [51, 50]
     }
   ]
 }
