@@ -198,12 +198,6 @@ it.effect("matches a message's titles once for every open screen, each linked to
         mutedUntil: null,
       });
     }
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'w1', 'work', 'W-1', 'Print the menus', 'person', 'asha', 0, 'person', 'w1', 0, 0),
-        (${orgId}, 'w2', 'work', 'W-2', 'Call the florist', 'person', 'bela', 0, 'person', 'w2', 0, 0)`;
     const said: KinMessage = {
       orgId,
       chatId,
@@ -271,7 +265,7 @@ it.effect("matches a message's titles once for every open screen, each linked to
       Effect.withTracer(tracer),
     );
     assert.deepStrictEqual(plain, { type: "message.posted", orgId, message: said });
-    assert.isFalse(reads.some((text) => text.includes("kin_records")));
+    assert.isFalse(reads.some((text) => text.includes("kin_engine_")));
 
     assert.deepStrictEqual(yield* Stream.runCollect(removals.pipe(Stream.take(1))), [read(1)]);
   }).pipe(Effect.provide(layer)),

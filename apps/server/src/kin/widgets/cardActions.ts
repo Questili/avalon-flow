@@ -111,7 +111,6 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   if (plan.kind === "let_talk") return yield* runRoute(tap, plan);
   if (plan.kind === "filing") return yield* notAllowed("Answer on the Files card.");
   if (plan.kind === "agent_create") return yield* notAllowed("Answer on the new agent card.");
-  if (plan.kind === "space_archive") return yield* notAllowed("Answer on the archive card.");
   if (plan.kind === "space_publish") return yield* notAllowed("Answer on the publish card.");
   if (plan.kind === "space_manage") return yield* notAllowed("Answer on the Space's own card.");
   if (plan.kind === "mail_rule") return yield* notAllowed("Answer the mail rule on its own card.");

@@ -108,8 +108,6 @@ it.effect(
       yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
         VALUES (${agentId}, ${owner.orgId}, 'Tech lead', 0, '{}', '[]', ${direct.chatId})`;
 
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${owner.orgId}, 'work', 'Work', 'W', 1, 0)`;
       yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, created_at, task_record_id,last_seq)
         VALUES (${owner.orgId},'task-discussion','team_group',${at},'tasks:12',0)`;
       yield* sql`UPDATE kin_agent_threads SET chat_id = 'task-discussion'

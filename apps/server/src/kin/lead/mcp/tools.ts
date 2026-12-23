@@ -35,7 +35,6 @@ import * as GitHubLink from "../../github/githubLink.ts";
 import * as ReviewAsk from "../../github/reviewAsk.ts";
 import { CommentInput, CommentResult } from "../../github/boundIssue.ts";
 import * as RepoRead from "../../github/repoRead.ts";
-import { KinRecords } from "../../work/KinRecords.ts";
 import { MEMORY_RULE } from "../../memory/keeping.ts";
 import * as ChartCard from "../../widgets/chartCard.ts";
 import * as ChoiceCard from "../../widgets/choiceCard.ts";
@@ -92,13 +91,7 @@ const chat = {
 };
 const prCare = {
   ...shared,
-  dependencies: [
-    ...shared.dependencies,
-    KinIdentity,
-    KinLevelGate,
-    SqlClient.SqlClient,
-    KinRecords,
-  ],
+  dependencies: [...shared.dependencies, KinIdentity, KinLevelGate, SqlClient.SqlClient],
 };
 const agentChange = {
   ...chat,

@@ -94,7 +94,6 @@ import * as KinLead from "./layer.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as KinLeadRegistry from "./KinLeadRegistry.ts";
 import { ensureTriggerTables } from "../spaceEngine/triggers/schema.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import * as KinStop from "./KinStop.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX, abortChatTurns } from "./Audience.ts";
 import { fullSessionRefusal } from "./AgentSession.ts";
@@ -126,7 +125,6 @@ import { claude } from "./turn/providers/claude.ts";
 import { KinServer, type Services as KinServerServices } from "../KinServer.ts";
 import { KinAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
 import { KinWorkspace, type StoredRecipe } from "../gendocs/workspace.ts";
-import { PRESETS, encodeDefinition } from "../work/registers.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import * as RunningSpend from "../host/runningSpend.ts";
 import * as SessionCompaction from "../host/sessionCompaction.ts";
@@ -1591,7 +1589,6 @@ describe("WakeupRunner", () => {
   it.effect.each([
     ["deleted native task", "native", true],
     ["live native task", "native", false],
-    ["feed with no pending number", "feed", true],
     ["misdirected routine", "misdirected", true],
     ["native routine withheld in a shared chat", "withheld-native", true],
     ["memory schedule that vanished", "legacy", true],
@@ -1612,9 +1609,8 @@ describe("WakeupRunner", () => {
   ] as const)("handles %s at the final admission check", ([, kind, silent, guard]) => {
     let change = Effect.void;
     let memoryPresent = kind === "legacy" || kind === "withheld-legacy";
-    const native =
-      kind === "native" || kind === "misdirected" || kind === "withheld-native" || kind === "feed";
-    const itemId = kind === "feed" ? "feed-invented" : "item";
+    const native = kind === "native" || kind === "misdirected" || kind === "withheld-native";
+    const itemId = "item";
     const shared = kind.startsWith("withheld-");
     const hash = "a".repeat(64);
     return Effect.gen(function* () {
@@ -1637,7 +1633,7 @@ describe("WakeupRunner", () => {
             '2026-11-08T00:00:00.000Z', 'never', 0)`;
         yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
             source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
-          VALUES ('task', ${orgId}, ${itemId}, ${agentId}, 'owner-chat', ${kind === "feed" ? "kin-numbers:nw_feed" : "ask"},
+          VALUES ('task', ${orgId}, ${itemId}, ${agentId}, 'owner-chat', 'ask',
             'owner', 'owner_only', ${yield* KinSchedules.promptSha256("Invented")}, 'inbox', 0, 0)`;
         if (kind === "native" && silent)
           change = sql`DELETE FROM scheduled_tasks WHERE task_id = 'task'`.pipe(
@@ -1671,36 +1667,12 @@ describe("WakeupRunner", () => {
             Effect.asVoid,
           );
       }
-      if (kind === "feed") {
-        yield* sql`INSERT INTO kin_profile_changes (org_id, change_id, agent_id, wakeup_id, patch_json,
-            base_rev, widget_id, proposed_at, applied_at)
-          VALUES (${orgId}, 'nw_feed', ${agentId}, 'earlier',
-            '{"numbers":[],"feed":{"source":"Invented sheet","every":"day","at":"08:00"},"base":"invented"}',
-            0, NULL, 0, 0)`;
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'goals', 'Goals', 'G', 1, 0)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, key, title, register_id, owner_kind,
-            owner_id, created_by_kind, origin_key, fields_json, created_at, updated_at, confirmed)
-          VALUES (${orgId}, 'number', 'G-1', 'Invented number', 'goals', 'agent', ${agentId}, 'system', 'number',
-            '{"measure":"manual","source":"Invented sheet"}', 0, 0, 1)`;
-        change =
-          sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${orgId} AND record_id = 'number'`.pipe(
-            Effect.orDie,
-            Effect.asVoid,
-          );
-      }
-      const factKey = "task_late:W-1:due=0";
+      const factKey = "late:tasks:1:2026-11-07";
       if (kind === "draft") {
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'work', 'Invented list', 'W', 1, 0)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, key, state, title, register_id, owner_kind,
-            owner_id, created_by_kind, origin_key, fields_json, created_at, updated_at, confirmed, due_at)
-          VALUES (${orgId}, 'source', 'W-1', 'open', 'Invented work', 'work', 'person', 'owner', 'system',
-            'source', '{}', 0, 0, 1, 0)`;
         yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, subject_record_id, first_seen_at, last_seen_at)
-          VALUES (${orgId}, ${factKey}, 'task_late', 'source', 0, 0)`;
+          VALUES (${orgId}, ${factKey}, 'late', 'tasks:1', 0, 0)`;
         change =
-          sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'source'`.pipe(
+          sql`DELETE FROM kin_pulse_facts WHERE org_id = ${orgId} AND fact_key = ${factKey}`.pipe(
             Effect.orDie,
             Effect.asVoid,
           );
@@ -1851,7 +1823,6 @@ describe("WakeupRunner", () => {
           Layer.mergeAll(
             KinLeadPrompt.layer,
             Layer.mock(ChatService.KinChatService)({}),
-            Layer.mock(KinRecords.KinRecords)({}),
             guard === "owed" || guard === "reply"
               ? Layer.mock(KinReplyBridge)({
                   lane: () =>
@@ -3739,7 +3710,7 @@ describe("WakeupRunner", () => {
     },
   );
 
-  it.effect.each(["list", "budget", "recipe", "zone"] as const)(
+  it.effect.each(["recipe", "zone"] as const)(
     "a %s definition change continues the session with its line",
     (kind) => {
       let recipes: ReadonlyArray<StoredRecipe> = [];
@@ -3750,30 +3721,10 @@ describe("WakeupRunner", () => {
           : Effect.void;
       return Effect.gen(function* () {
         const sql = yield* seedCarry;
-        const list = { ...PRESETS.expenses, currency: "USD" };
-        const field = {
-          key: "costCentre",
-          label: "Cost centre",
-          type: "text",
-          sensitive: false,
-        } as const;
-        const before = yield* encodeDefinition({ ...list, fields: [] });
-        const after = yield* encodeDefinition({ ...list, fields: [field] });
-        if (kind === "list")
-          yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
-            VALUES (${orgId}, 'expenses', 'Expenses', 'EX', 0, ${before})`;
-        if (kind === "budget")
-          yield* sql`INSERT INTO kin_money_budgets (org_id, budget_id, category, currency, limit_minor, set_by_kind, set_by_id, set_at)
-            VALUES (${orgId}, 'bg-storage', 'Storage', 'USD', 1000, 'person', 'owner', 0)`;
         if (kind === "zone")
           yield* sql`INSERT INTO kin_trigger_settings VALUES
             (${orgId}, 'America/Chicago', '08:30', '18:30', '03:00', 0, 1, '09:00', '[]')`;
         yield* wake("tidewater-first");
-        if (kind === "list")
-          yield* sql`UPDATE kin_registers SET definition_json = ${after}, rev = rev + 1
-            WHERE register_id = 'expenses'`;
-        if (kind === "budget")
-          yield* sql`UPDATE kin_money_budgets SET limit_minor = 2000, set_at = ${yield* Clock.currentTimeMillis}`;
         if (kind === "zone") yield* sql`UPDATE kin_trigger_settings SET time_zone = 'Asia/Kolkata'`;
         if (kind === "recipe")
           recipes = [
@@ -3799,8 +3750,6 @@ describe("WakeupRunner", () => {
         assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
         assert.deepStrictEqual(yield* sessions(), [1, 1]);
         const expected = {
-          list: ['list "Expenses": changed', "fields: costCentre (text)", "fields: none"],
-          budget: ['budget "Storage": changed', "$20", "$10"],
           recipe: ['recipe "dispatch": added', "typst", "inputs: none"],
           zone: ["the owner's time zone: changed", "Asia/Kolkata", "America/Chicago"],
         }[kind];
@@ -4266,7 +4215,7 @@ describe("WakeupRunner", () => {
               WHERE org_id = ${orgId}`;
             break;
           case "source failure":
-            yield* sql`DROP TABLE kin_record_comments`;
+            yield* sql`DROP TABLE kin_doc_comments`;
             break;
           case "snapshot":
             yield* sql`UPDATE kin_session_seen SET snapshot_json = json_remove(snapshot_json, '$.seen')`;
@@ -8135,14 +8084,7 @@ describe("WakeupRunner", () => {
           (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
           VALUES ('other-member', ${orgId}, 'other-direct', 'person', ${person}, 'member', '2026-11-26')`;
         }
-        const privateList = yield* encodeDefinition({
-          ...PRESETS.expenses,
-          currency: "USD",
-          sensitive: true,
-        });
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
-          VALUES (${orgId}, 'dispatch', 'Private dispatch list', 'DIS', 0, ${privateList})`;
-        yield* sql`DROP TABLE kin_record_comments`;
+        yield* sql`DROP TABLE kin_doc_comments`;
         yield* wake("tidewater-second", seat === "codex" ? "direct" : "other-direct");
         const sent = carriedSend(yield* carryProjection);
         const [first, row] = yield* carryRows;
@@ -8153,7 +8095,6 @@ describe("WakeupRunner", () => {
         }
         assert.strictEqual(sent.text, "Wake up");
         assert.notInclude(context.at(-1), "Private dispatch rule");
-        assert.notInclude(context.at(-1), "Private dispatch list");
         assert.isNull(row?.delta);
         assert.strictEqual(row?.sent, "fresh");
         assert.strictEqual(
@@ -8169,12 +8110,12 @@ describe("WakeupRunner", () => {
           seat === "codex" || seat === "owner_first_elsewhere" ? "owner" : seat,
         );
         if (seat === "shared") {
-          yield* sql`UPDATE kin_registers SET name = 'Changed private dispatch list' WHERE register_id = 'dispatch'`;
+          rules = "Changed private dispatch rule";
           yield* wake("tidewater-third", "other-direct");
           assert.include((yield* carryRows).at(-1), { sent: "carried", delta: null });
           const carried = carriedSend(yield* carryProjection).text;
           assert.notInclude(carried, "Private dispatch rule");
-          assert.notInclude(carried, "Changed private dispatch list");
+          assert.notInclude(carried, "Changed private dispatch rule");
           assert.notInclude(carried, "# Standing rules changed since your previous turn");
         }
       }).pipe(
@@ -8509,7 +8450,7 @@ describe("WakeupRunner", () => {
       yield* seed;
       yield* seedDirectChats;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`DROP TABLE kin_record_changes`;
+      yield* sql`DROP TABLE kin_doc_changes`;
       yield* wake("tidewater-missing-cursor");
       const [stamp] = yield* sql<{
         cursor: string;
@@ -12568,7 +12509,6 @@ describe("WakeupRunner", () => {
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(ChatService.KinChatService)({}),
-            Layer.mock(KinRecords.KinRecords)({}),
             Layer.mock(ChatHub.KinChatHub)({}),
             Layer.mock(LevelGate.KinLevelGate)({}),
             Layer.mock(Presence.KinPresence)({

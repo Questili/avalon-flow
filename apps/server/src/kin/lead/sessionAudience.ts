@@ -7,7 +7,6 @@ import { takenPrivateSql } from "../chat/keySent.ts";
 import { linkAccessStamp } from "../chat/messageLinks.ts";
 import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
 import { accessSql } from "../people/KinAccess.ts";
-import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 
 const sessionDigest = (data: unknown) => sha256Hex(JSON.stringify(data));
 
@@ -33,12 +32,8 @@ export const sessionAudience = Effect.fn("KinSessionAudience.read")(
           person === null ? [] : [{ person, access }],
         );
         if (people.length === 0 || people.some(({ access }) => access === null)) return null;
-        const store = yield* spaceStore();
-        const policy = yield* Effect.forEach(people, ({ person, access }) =>
-          Effect.all([
-            linkAccessStamp(orgId, KinPersonId.make(person)),
-            store.who(orgId, { id: person, owner: access === "owner" || access === "co_owner" }),
-          ]),
+        const policy = yield* Effect.forEach(people, ({ person }) =>
+          linkAccessStamp(orgId, KinPersonId.make(person)),
         );
         return sessionDigest([chat, members, policy]);
       }),
