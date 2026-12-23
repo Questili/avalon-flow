@@ -505,7 +505,7 @@ async function mailSignIn(instance: Instance, address: string | undefined) {
 
 async function rpc(instance: Instance, person: string, args: Args) {
   const [method, json] = args.positional;
-  if (method === undefined) throw new VerifyError("rpc needs a method, such as kin.work.list");
+  if (method === undefined) throw new VerifyError("rpc needs a method, such as kin.engine.spaces");
   const payload = { orgId: ORG, ...(json === undefined ? {} : (JSON.parse(json) as object)) };
   const connection = await rpcAs(instance, person);
   try {
@@ -985,7 +985,7 @@ async function main() {
     case "db": {
       const sql = args.positional[0];
       if (sql === undefined)
-        throw new VerifyError('db needs SQL: db "select key, title from kin_records limit 5"');
+        throw new VerifyError('db needs SQL: db "select id, made_by from kin_engine_ids limit 5"');
       return console.log(query(instance, sql));
     }
     case "phone":
