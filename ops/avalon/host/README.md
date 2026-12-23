@@ -331,7 +331,7 @@ AVALON_BACKUP_DEST=/mnt/backup/avalon
 
 The destination must be a mounted volume of its own: `backup.sh` refuses one on the same filesystem as `~/.t3`, or on `/`, which is what an unmounted mountpoint looks like. The encryption override doesn't skip that check.
 
-Each run first removes copies older than 14 days, so a volume that filled up makes its own room, but always keeps the newest copy whose database it can read. The backup leaves out logs, caches and the `statev2.sqlite.failed-*` databases rolled-back updates left.
+Each run first removes copies older than 14 days, so a volume that filled up makes its own room, but always keeps the newest copy `restore.sh` would accept, with every file it names. If no copy passes, it removes none and says so in the journal. The backup leaves out logs, caches and the `statev2.sqlite.failed-*` databases rolled-back updates left.
 
 The unit skips the backup until `backup.env` exists. Until then `health.sh` fails with `nightly backups are OFF` and `fleet-health.sh` shows `backup=off`. To run it by hand, use `systemctl --user start avalon-backup`. **Back up now** in **Settings → Avalon Flow's computer** checks for the unit and starts the same service. The server waits in the background for up to two hours. If the service is still running then, it can finish later without another check by that request.
 
