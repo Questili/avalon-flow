@@ -26,7 +26,7 @@ import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { kindOfId } from "../engine.ts";
 import type { C } from "../lang.ts";
-import { everyRow, holderFields, isRowDone, kindCountLabel, whoFor } from "../service/chatRefs.ts";
+import { kindCountLabel, whoFor } from "../service/chatRefs.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -35,19 +35,12 @@ import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
 import { settledAs } from "../settled.ts";
 import { openViewer } from "../store/viewer.ts";
-import type { Company, Raw, Refusal } from "../types.ts";
+import type { Company, Refusal } from "../types.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 import type { Unit } from "./sift.ts";
+import { heldRecords } from "./held.ts";
 import { rememberMany, readMany, undoMany } from "./batches.ts";
-import {
-  commandsOf,
-  countedKinds,
-  heldIn,
-  noUndo,
-  staysFor,
-  unitFor,
-  type Picked,
-} from "./units.ts";
+import { commandsOf, countedKinds, noUndo, staysFor, unitFor, type Picked } from "./units.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -113,36 +106,8 @@ const make = Effect.gen(function* () {
     return [...found.values()].filter((one) => !left.has(one.id));
   });
 
-  /** Everything unfinished this person looks after that the asker can open. */
-  const heldBy = Effect.fn("SpaceMany.heldBy")(function* (
-    asker: SpaceAsker,
-    company: Company,
-    person: string,
-  ) {
-    const { c } = company;
-    const rights = rightsOf(c, asker.who);
-    const found = new Map<string, Picked & { readonly held: Readonly<Record<string, Raw>> }>();
-    for (const kind of Object.values(c.kinds)) {
-      if (kind.d.posted || !rights.opens(kind.name)) continue;
-      for (const field of holderFields(kind)) {
-        if (!rights.reads(kind.name, field.name)) continue;
-        const rows = yield* everyRow(asker.orgId, asker.who, {
-          kind: kind.name,
-          filters: [{ name: field.name, is: [person] }],
-        });
-        for (const row of rows)
-          if (!found.has(row.id) && !isRowDone(kind, row))
-            found.set(row.id, {
-              id: row.id,
-              kind: row.kind,
-              title: "",
-              rev: row.rev,
-              held: heldIn(c, row.kind, row.cells, person),
-            });
-      }
-    }
-    return [...found.values()];
-  });
+  const heldBy = (asker: SpaceAsker, company: Company, person: string) =>
+    heldRecords(asker.orgId, asker.who, company, person);
 
   const chosen = Effect.fn("SpaceMany.chosen")(function* (
     asker: SpaceAsker,
