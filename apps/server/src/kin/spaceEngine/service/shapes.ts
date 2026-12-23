@@ -363,7 +363,14 @@ export const addDoable = (
       begins,
       about?.currency ?? null,
     );
-    return !here && first.waits(field) ? { ...asked, more: true } : asked;
+    // An amount in the company's own currency says the same again unless the record is in another.
+    const isTwice =
+      field.ty.t === "money" &&
+      field.ty.cur === "home" &&
+      kind.cur !== "home" &&
+      field.d.need !== true &&
+      about?.currency === asking.lookup.home;
+    return !here && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
   });
   if (kind.cur === "@" && asks.some((field) => field.type._tag === "money"))
     asks.push({
