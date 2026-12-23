@@ -15,6 +15,7 @@ import {
   homeOf,
   isAsAdded,
   kindOfId,
+  knows,
   listOpen,
   usualSort,
   run,
@@ -486,8 +487,8 @@ export const makeMemoryStore = (options: {
         }
         for (const [step, cmd] of ask.commands.entries()) {
           const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
-          const k = room.company.c.kinds[kind];
-          if (k && room.paused.has(k.space)) {
+          const { c } = room.company;
+          if (knows(c, who, kind) && room.paused.has(c.kinds[kind]!.space)) {
             const paused: Outcome = {
               no: "This Space is paused.",
               rule: "paused",

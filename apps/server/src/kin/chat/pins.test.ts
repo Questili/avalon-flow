@@ -148,10 +148,9 @@ it.effect("a record is pinned only where everyone can open it, and shows as they
     // As an undone add leaves it: the pin's record is no longer there.
     yield* sql`UPDATE kin_chat_pins SET record_id = 'tasks:999' WHERE pin_id = ${pinned.pinId}`;
     const { pinnedAt, pinnedBy } = pinned;
-    assert.deepStrictEqual((yield* pins.list([zoya], input)).pins[1], {
-      _tag: "gone",
-      pinId: pinned.pinId,
-    });
+    // Whoever can't open all there is isn't told which it was, not even whoever pinned it.
+    for (const reader of [zoya, meera])
+      assert.deepStrictEqual((yield* pins.list([reader], input)).pins[1], hidden);
     assert.deepStrictEqual((yield* pins.list([rhea], input)).pins[1], {
       _tag: "gone",
       pinId: pinned.pinId,

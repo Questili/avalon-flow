@@ -192,7 +192,7 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
   const kind = company.c.kinds[batch.kind];
   if (kind === undefined)
     return yield* invalid("This Space changed and no longer has what was imported.");
-  const paused = isPausedFor(company, batch.kind);
+  const paused = isPausedFor(company, asker.who, batch.kind);
   if (paused !== undefined)
     return yield* invalid(`${paused} is paused, so this can't be undone right now.`);
 

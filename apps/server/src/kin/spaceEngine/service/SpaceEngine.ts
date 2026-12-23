@@ -343,7 +343,7 @@ const make = Effect.gen(function* () {
         command.do === "add"
           ? command.kind
           : (yield* store.record(one.org, one.who, command.id))?.kind;
-      const name = kind === undefined ? undefined : isPausedFor(company, kind);
+      const name = kind === undefined ? undefined : isPausedFor(company, one.who, kind);
       if (name !== undefined) return { name, step };
     }
     return;

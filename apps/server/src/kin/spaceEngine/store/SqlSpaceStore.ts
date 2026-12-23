@@ -13,7 +13,17 @@ import { sha256Hex } from "../../shortHash.ts";
 import { sealWords } from "../build/outside.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
-import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
+import {
+  canHave,
+  decide,
+  empty,
+  kindOfId,
+  knows,
+  topAggs,
+  topKind,
+  type Rec,
+  type State,
+} from "../engine.ts";
 import { filesIn, peopleIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
 import { countedPast, numberFields, patternOf } from "../serials.ts";
@@ -606,6 +616,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return { seq, at };
   });
 
+  /** The decimals a field keeps, or none when they may not know there is one. */
+  const placesKept = ({ c, catalog }: Live, who: Who, kind: string, name: string) =>
+    knows(c, who, kind) && canHave(c, who, kind, name)
+      ? (catalog.get(kind)?.live.get(name)?.places ?? 0)
+      : 0;
   /** What some commands come to, with every record they touch read first. Saves nothing. */
   const deciding = Effect.fn("SpaceStore.deciding")(function* (
     org: string,
@@ -624,11 +639,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             ? (asKind.get(cmd.id) ?? "")
             : kindOf(cmd.id);
       if (cmd.do === "add" && cmd.as !== undefined) asKind.set(`$${cmd.as}`, cmd.kind);
-      const k = c.kinds[kind];
-      if (k && paused.has(k.space))
+      // One they don't know of is left for `decide`, which answers as if it weren't there.
+      if (kind !== "" && !knows(c, who, kind)) continue;
+      if (paused.has(c.kinds[kind]?.space ?? ""))
         return { no: "This Space is paused.", rule: "paused", step } satisfies Outcome;
       for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {}))
-        if (tooLarge(value, catalog.get(kind)?.live.get(name)?.places ?? 0))
+        if (tooLarge(value, placesKept(live, who, kind, name)))
           return {
             no: "This is too large.",
             rule: "type",
@@ -761,11 +777,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ),
     );
 
-  const tooLargeIn = (live: Live, unit: ReadonlyArray<Cmd>): Refusal | undefined => {
+  const tooLargeIn = (live: Live, who: Who, unit: ReadonlyArray<Cmd>): Refusal | undefined => {
     for (const [step, cmd] of unit.entries())
       for (const [field, value] of Object.entries(("with" in cmd && cmd.with) || {})) {
         const kind = cmd.do === "add" ? cmd.kind : kindOf(cmd.id);
-        if (tooLarge(value, live.catalog.get(kind)?.live.get(field)?.places ?? 0))
+        if (tooLarge(value, placesKept(live, who, kind, field)))
           return { no: "This is too large.", rule: "type", step, field };
       }
     return undefined;
@@ -781,7 +797,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             return yield* loadedState(org, live.c, loader);
           });
           const state = yield* stateFor(who, units.flat());
-          const sifted = siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, unit));
+          const sifted = siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, who, unit));
           if (reader === undefined || reader.owner) return { ...sifted.outcome, unseen: 0 };
           const going = sifted.outcome.goes.flatMap((at) => units[at]!);
           const theirs = yield* stateFor(reader, going);
@@ -802,7 +818,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const live = yield* liveOf(org);
         const ids = ask.records.map((one) => one.id);
         for (const kind of new Set(ids.map(kindOfId)))
-          if (live.paused.has(live.c.kinds[kind]?.space ?? ""))
+          if (knows(live.c, who, kind) && live.paused.has(live.c.kinds[kind]!.space))
             return { no: "This Space is paused." };
         const loader = new Loader(sql, org, live.c, live.catalog, who);
         const linking = yield* provide(linkingTo(org, live.catalog, ids));

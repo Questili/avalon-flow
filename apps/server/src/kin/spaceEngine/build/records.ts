@@ -353,7 +353,7 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
       );
     }
     const moves = Object.keys(held.d.moves ?? {}).filter((move) => rights.may(kind, move));
-    const paused = isPausedFor(company, kind);
+    const paused = isPausedFor(company, who, kind);
     if (paused !== undefined)
       return yield* invalid(
         `${paused} is paused. Nothing in it changes until an owner resumes it with space_manage_ask({"space": "${held.space}", "change": "resume"}).`,

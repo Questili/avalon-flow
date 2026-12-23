@@ -416,7 +416,7 @@ export const previewSightChange = Effect.fn("SpaceLive.sightChange")(function* (
     return { loses: [], gains: [], refused: "This looks the same as one that is already there." };
   }
   for (const { kind } of answer.wrote) {
-    const paused = isPausedFor(company, kind);
+    const paused = isPausedFor(company, asker.who, kind);
     if (paused !== undefined)
       return {
         loses: [],

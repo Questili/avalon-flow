@@ -160,7 +160,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const { c } = company;
   const rights = rightsOf(c, asker.who);
   if (!rights.opens(input.kind)) return yield* notFound;
-  const paused = isPausedFor(company, input.kind);
+  const paused = isPausedFor(company, asker.who, input.kind);
   if (paused !== undefined)
     return yield* invalid(
       `${paused} is paused, so nothing can be imported until an owner turns it back on.`,
