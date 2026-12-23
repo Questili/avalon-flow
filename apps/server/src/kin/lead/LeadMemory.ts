@@ -871,12 +871,13 @@ const make = Effect.gen(function* () {
       )
     )
       return yield* invalid(SHARED_REFUSAL);
+    // A follow-up to ask someone else waits on its card (`defer`); a chase would reach them untapped.
     if (
-      !(yield* outsideToolAllowed(ctx, schedule ? "kin_schedule" : "kin_defer", input).pipe(
-        provideSql,
-      )) &&
-      // A follow-up to ask someone else waits on its card (`defer`); a chase would reach them untapped.
-      (schedule || (input.onDue !== "ask" && !(yield* typedReminder(ctx, input))))
+      !schedule &&
+      input.ask !== undefined &&
+      input.onDue !== "ask" &&
+      (yield* outsideStamp(ctx).pipe(provideSql)) !== undefined &&
+      !(yield* typedReminder(ctx, input))
     )
       return yield* invalid(OUTSIDE_REFUSAL);
     yield* checkSource(ctx, input.sourceEventId);

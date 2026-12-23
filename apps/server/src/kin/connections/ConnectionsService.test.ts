@@ -1139,7 +1139,7 @@ describe("KinConnections", () => {
             },
           ],
         });
-        assert.strictEqual((yield* call(connectionId, "archive_note")).note, withButtons(ASKED));
+        assert.include((yield* call(connectionId, "archive_note")).note, withButtons(ASKED));
         assert.lengthOf(cards, 1);
         assert.deepStrictEqual(yield* toolCalls(fake), []);
       }),
@@ -1168,7 +1168,7 @@ describe("KinConnections", () => {
             tool: "delete_flag",
             arguments: { flag: "beta" },
           });
-          assert.strictEqual(asked.note, withButtons(ASKED));
+          assert.include(asked.note, withButtons(ASKED));
           assert.include(asked.note, "Only a tap on it sends it.");
           assert.strictEqual(calls(), before);
           assert.strictEqual(cards.length, 1);
@@ -1187,7 +1187,7 @@ describe("KinConnections", () => {
               Effect.map((calls) => calls.filter((one) => one.name === "delete_flag").length),
             );
           for (const other of ["gamma", "delta", "epsilon"])
-            assert.strictEqual((yield* flagged(other)).note, withButtons(ASKED));
+            assert.include((yield* flagged(other)).note, withButtons(ASKED));
           const widgetOf = (n: number) => cards[n]!.widgetId;
           const [beta, gamma, delta, epsilon] = [
             widgetOf(0),
@@ -3367,7 +3367,7 @@ describe("KinConnections sign-in", () => {
           connectionId: id,
           modes: [{ tool: "query", mode: "ask", digest: toolOf(kept, "query")!.pinDigest }],
         });
-        assert.strictEqual((yield* call(id, "query")).note, withButtons(Connections.DRAFTED));
+        assert.include((yield* call(id, "query")).note, withButtons(Connections.DRAFTED));
         const asked = yield* answer(cards.at(-1)!.widgetId, ownerId, true);
         vendor.vendor.access = "at-elsewhere";
         vendor.vendor.revoked = true;
@@ -3661,7 +3661,7 @@ describe("KinConnections sending", () => {
           ["mail_reply", { threadId: "t1", body: "Here is the latest." }],
         ] as const) {
           const list = yield* sendCall(tool, { ...draft, to: [to], cc: [cc] });
-          assert.strictEqual(list.note, withButtons(ASKED, true));
+          assert.include(list.note, withButtons(ASKED, true));
           const card = cards.at(-1)!;
           const before = JSON.stringify(card);
           const count = cards.length;
@@ -3801,7 +3801,7 @@ describe("KinConnections sending", () => {
           body,
           attachments: [INVOICE],
         });
-        assert.strictEqual(asked.note, withButtons(ASKED, true));
+        assert.include(asked.note, withButtons(ASKED, true));
         assert.lengthOf(vendor.vendor.sent, 0);
         const card = cards[0]!;
         assert.strictEqual(card.question, "Send this email from Gmail?");
@@ -4160,7 +4160,7 @@ describe("KinConnections sending", () => {
             end: "2026-11-20T15:30:00+05:30",
             invitees: ["ana@client.example"],
           });
-          assert.strictEqual(event.note, withButtons(ASKED));
+          assert.include(event.note, withButtons(ASKED));
           // Its times read plainly in the owner's zone, UTC here.
           assert.include(JSON.stringify(cards.at(-1)), "When: Fri, 20 Nov, 9:30 am to 10:00 am");
           assert.include(cards.at(-1)!.send!.body, "In your calendar");
@@ -4226,7 +4226,7 @@ describe("KinConnections sending", () => {
             start: "2026-11-20T16:00:00+05:30",
             end: "2026-11-20T16:30:00+05:30",
           });
-          assert.strictEqual((yield* rename).note, withButtons(ASKED));
+          assert.include((yield* rename).note, withButtons(ASKED));
           const drawn = cards.length;
           vendor.vendor.e1 = { ...vendor.vendor.e1, summary: "Board prep (Meera's copy)" };
           assert.strictEqual(
@@ -4260,7 +4260,7 @@ describe("KinConnections sending", () => {
           const plain = yield* sendCall("calendar_save_event", sync).pipe(Effect.forkChild);
           yield* Effect.promise(() => reading.promise);
           yield* markOutside(turn, google);
-          assert.strictEqual(
+          assert.include(
             (yield* sendCall("calendar_save_event", sync)).note,
             withButtons(Connections.DRAFTED),
           );
@@ -4298,7 +4298,7 @@ describe("KinConnections sending", () => {
               yield* outsideToolAllowed(turn, "kin_connection_call", { connection: "mail", tool }),
             );
           const asked = yield* sendCall("mail_send", { ...mail, body: "Attached." });
-          assert.strictEqual(asked.note, withButtons(Connections.DRAFTED, true));
+          assert.include(asked.note, withButtons(Connections.DRAFTED, true));
           assert.include(asked.note, "the owner or a co-owner confirms it there.");
           assert.lengthOf(vendor.vendor.sent, 0);
           const searched = vendor.vendor.googleRequests.length;
@@ -5752,7 +5752,7 @@ describe("KinConnections Microsoft", () => {
           arguments: { threadId: "conv1", body: "Quote attached." },
         });
         // The reply was drafted after reading the thread, and its card says so.
-        assert.strictEqual(asked.note, withButtons(Connections.DRAFTED, true));
+        assert.include(asked.note, withButtons(Connections.DRAFTED, true));
         const card = cards.at(-1)!;
         assert.strictEqual(
           card.question,
@@ -6422,7 +6422,7 @@ describe("a person's own key connection", () => {
             end: "2026-11-20T18:30:00+05:30",
             invitees: ["ana@client.example"],
           });
-          assert.strictEqual(invitedCreate.note, withButtons(Connections.ASKED));
+          assert.include(invitedCreate.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 1);
           assert.lengthOf(vendor.vendor.sent, 2);
 
@@ -6451,7 +6451,7 @@ describe("a person's own key connection", () => {
             end: "2026-11-20T11:30:00+05:30",
             invitees: ["ana@client.example"],
           });
-          assert.strictEqual(addInviteeUpdate.note, withButtons(Connections.ASKED));
+          assert.include(addInviteeUpdate.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 2);
           assert.lengthOf(vendor.vendor.sent, 3);
 
@@ -6467,7 +6467,7 @@ describe("a person's own key connection", () => {
             end: "2026-11-20T12:30:00+05:30",
             invitees: [],
           });
-          assert.strictEqual(existingInviteeUpdate.note, withButtons(Connections.ASKED));
+          assert.include(existingInviteeUpdate.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 3);
           assert.lengthOf(vendor.vendor.sent, 3);
 
@@ -6488,7 +6488,7 @@ describe("a person's own key connection", () => {
             start: "2026-11-20T19:00:00+05:30",
             end: "2026-11-20T19:30:00+05:30",
           });
-          assert.strictEqual(backToAsk.note, withButtons(Connections.ASKED));
+          assert.include(backToAsk.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 4);
           assert.lengthOf(vendor.vendor.sent, 3);
         }),

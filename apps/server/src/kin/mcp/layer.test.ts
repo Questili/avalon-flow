@@ -3080,6 +3080,19 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             }),
           )
           .toContain(OUTSIDE_REFUSAL);
+        // One that only asks them reaches the service, which puts it on a card.
+        expect
+          .soft(
+            yield* call("kin_defer", {
+              sourceEventId,
+              chatId: chat.chatId,
+              what: "Ask a teammate about the orders.",
+              onDue: "ask",
+              ask: "Someone Else",
+              due: "2026-12-01T09:00:00Z",
+            }),
+          )
+          .not.toContain(OUTSIDE_REFUSAL);
         yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${wakeupId}`;
         const [schedule] = yield* sql<{ owner: string }>`SELECT said_by AS owner FROM kin_schedules
           WHERE org_id = ${person.orgId} AND source_event = ${sourceEventId} ORDER BY schedule_id`;

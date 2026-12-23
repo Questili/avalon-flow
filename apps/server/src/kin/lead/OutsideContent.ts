@@ -178,12 +178,6 @@ export const setUpHere = Effect.fn("KinOutsideContent.setUpHere")(function* (
   return setup !== undefined;
 });
 
-// Reminders, starts, asks and chases in this turn's own chat carry the read into their wake
-// (`snapshotSource` -> `inheritOutside`). Naming someone else in `ask` would reach another chat.
-// A chase pings whoever set it there, as a notice (`KinPings`), not a wake: its title masked
-// (`chaseTitle`), and a turn reading it or its escalation marked (`chatMessagesShown`).
-const defersHere: Condition = (_turn, args) => Effect.succeed(field(args, "ask") === undefined);
-
 export const OUTSIDE_TOOLS = {
   kin_chat_post: "allowed",
   kin_widget_upsert: "allowed",
@@ -217,7 +211,9 @@ export const OUTSIDE_TOOLS = {
   kin_take_private: "allowed",
   // Words to one person of the company: after outside text they wait on the asker's card.
   kin_relay: "allowed",
-  kin_defer: defersHere,
+  // Stamped as a schedule is. One that names someone else waits on its asker's card, or is refused
+  // when it would chase them (`LeadMemory.defer`).
+  kin_defer: "allowed",
   // Stored with `snapshotSource`; every wake it triggers starts marked (`inheritOutside`).
   kin_schedule: "allowed",
   // After outside text, waits on its asker's card (`handlers.ts`), as a new schedule does.
