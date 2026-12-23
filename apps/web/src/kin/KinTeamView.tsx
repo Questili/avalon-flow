@@ -160,7 +160,7 @@ export function KinTeamView(props: KinTeamTarget) {
   if (gate !== "loading")
     return <KinGateView gate={gate} refused={KIN_TEAM_ONLY_OWNER} label={KIN_TEAM_TITLE} />;
   return (
-    <KinSettingsPage purpose={KIN_TEAM_PAGE.purpose}>
+    <KinSettingsPage>
       <KinSettingsSection title={KIN_TEAM_PAGE.people}>
         <KinSettingsLoading rows={5} />
       </KinSettingsSection>
@@ -290,7 +290,7 @@ function KinTeamBody(props: KinTeamTarget) {
       </KinSettingsSubpage>
     );
   return (
-    <KinSettingsPage purpose={KIN_TEAM_PAGE.purpose}>
+    <KinSettingsPage>
       <KinSettingsSection
         title={rows === null ? KIN_TEAM_PAGE.people : KIN_TEAM_LIST.heading(grouped.people.length)}
         {...(alone || rows === null

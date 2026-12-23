@@ -64,8 +64,11 @@ export function KinGuidesPage(props: KinSettingsTarget) {
       case "settings:rules":
         openKinSettings(router.history, "rules");
         return;
-      case "settings:check-ins":
-        openKinSettings(router.history, "check-ins");
+      case "scheduled":
+        void navigate({
+          to: "/kin/$environmentId/$orgId/scheduled",
+          params: { environmentId: props.environmentId, orgId: props.orgId },
+        });
         return;
       case "settings:connections":
         openKinSettings(router.history, "connections");

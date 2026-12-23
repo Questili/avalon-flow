@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { KIN_WEEKDAYS, kinCheckInTime } from "@t3tools/client-runtime/kin/kinCheckIns";
+import {
+  KIN_CHECK_INS,
+  KIN_WEEKDAYS,
+  kinCheckInTime,
+} from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinHostLacksCall } from "@t3tools/client-runtime/kin/kinHost";
 import {
   KIN_SCHEDULED,
@@ -10,6 +14,7 @@ import {
   kinScheduledEditInput,
   kinScheduledEmpty,
   kinScheduledLine,
+  kinScheduledName,
   kinScheduledListZone,
   kinScheduledOffersEveryone,
   kinScheduledPauseNoteShown,
@@ -35,16 +40,15 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   formatKinWhen,
-  type KinCheckInsResult,
   type KinScheduledDetail,
   type KinScheduledId,
   type KinScheduledList,
   type KinScheduledRow,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, CalendarClockIcon } from "lucide-react";
+import { ArrowLeftIcon, CalendarClockIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -77,6 +81,7 @@ import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
+import { KinCheckInEditor, useKinCheckIns } from "./KinCheckIns";
 import { kinClient, refreshKinBriefs } from "./kinClient";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
@@ -89,8 +94,6 @@ import type { KinWorkTarget } from "./useKinWork";
 
 const ROW =
   "flex w-full min-w-0 items-start gap-3 rounded-md px-2 py-2.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
-
-const NO_CHECK_INS = Atom.make(AsyncResult.initial<KinCheckInsResult, unknown>());
 
 const STATUS_BADGE = { paused: "warning", waits: "info", failed: "error" } as const;
 
@@ -129,6 +132,8 @@ export function KinScheduledPage(
   const refresh = () => appAtomRegistry.refresh(listAtom);
   const offerEveryone = kinScheduledOffersEveryone(listed, scope);
   const { upcoming, finished } = kinScheduledSorted(listed?.items ?? []);
+  const checkIns = useKinCheckIns(props);
+  const [adding, setAdding] = useState(false);
 
   const header = (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>
@@ -240,11 +245,32 @@ export function KinScheduledPage(
                 </ToggleGroup>
               ) : null}
               {listed === null ? null : <Allowance allowance={listed.allowance} now={now} />}
+              {checkIns === null || checkIns.agents.length === 0 ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ms-auto"
+                  onClick={() => setAdding(true)}
+                >
+                  <PlusIcon />
+                  {KIN_CHECK_INS.add}
+                </Button>
+              )}
             </div>
           ) : null}
           {body}
         </div>
       </div>
+      {adding && checkIns !== null ? (
+        <KinCheckInEditor
+          environmentId={environmentId}
+          orgId={orgId}
+          checkIn={null}
+          result={checkIns}
+          onChanged={refresh}
+          onClose={() => setAdding(false)}
+        />
+      ) : null}
       {props.itemId === null ? null : (
         <ScheduledItem
           key={props.itemId}
@@ -289,7 +315,7 @@ function ScheduledRow(props: {
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="max-w-full truncate text-sm font-medium text-foreground">
-            {row.title}
+            {kinScheduledName(row)}
           </span>
           <StatusBadge status={status} />
         </span>
@@ -298,14 +324,13 @@ function ScheduledRow(props: {
         </span>
       </span>
       <span className="flex max-w-[48%] flex-col items-end gap-0.5 text-end text-xs">
-        <span className={status?.tone === "paused" ? "text-muted-foreground" : "text-foreground"}>
-          {when.text}
-        </span>
         {status?.tone === "paused" ? (
           <span className="text-muted-foreground">
             {kinScheduledRepeat(row, props.listZone, m)}
           </span>
-        ) : null}
+        ) : (
+          <span className="text-foreground">{when.text}</span>
+        )}
       </span>
     </>
   );
@@ -346,15 +371,9 @@ function ScheduledItem(
   // A check-in's switch is its own, as in Settings; whoever may use it gets Pause or Resume here.
   const checkInId = kinScheduledCheckInId(id);
   const canSwitchCheckIn = useAtomValue(kinClient.checkInAct.permissionAtom(environmentId));
-  const checkInsAtom: Atom.Atom<AsyncResult.AsyncResult<KinCheckInsResult, unknown>> =
-    checkInId === null || !canSwitchCheckIn
-      ? NO_CHECK_INS
-      : kinClient.checkIns({ environmentId, input: { orgId } });
-  const checkIns = useAtomValue(checkInsAtom);
+  const checkIns = useKinCheckIns(props);
   const checkIn =
-    Option.getOrNull(AsyncResult.value(checkIns))?.checkIns.find(
-      (one) => one.scheduleId === checkInId,
-    ) ?? null;
+    (canSwitchCheckIn && checkIns?.checkIns.find((one) => one.scheduleId === checkInId)) || null;
   const detail = read === null ? null : kinScheduledWithCheckIn(read, checkIn);
   const switchCheckIn = useAtomCommand(kinClient.checkInAct, { reportFailure: false });
   const run = {
@@ -404,18 +423,18 @@ function ScheduledItem(
     setSaid(null);
     return settle(await command({ environmentId, input: { orgId, id } }), done, gone, paused);
   };
-  const switchTo = async (on: boolean) => {
+  const actOnCheckIn = async (action: "turn_on" | "turn_off" | "run_now", done: string) => {
     if (checkIn === null) return;
-    setBusy("change");
+    setBusy(action === "run_now" ? "run" : "change");
     setProblem(null);
     setSaid(null);
     const answer = await switchCheckIn({
       environmentId,
-      input: { orgId, scheduleId: checkIn.scheduleId, action: on ? "turn_on" : "turn_off" },
+      input: { orgId, scheduleId: checkIn.scheduleId, action },
     });
-    // The switch tells the host's Scheduled nothing: Settings' check-ins read again too.
+    // The host tells Scheduled nothing of these: the check-ins read again too.
     refreshKinBriefs(environmentId, orgId);
-    await settle(answer, m(on ? KIN_SCHEDULED.resumed : KIN_SCHEDULED.paused), false, !on);
+    await settle(answer, done, false, action === "run_now" ? null : action === "turn_off");
   };
 
   let content: ReactNode;
@@ -441,20 +460,25 @@ function ScheduledItem(
         detail={detail}
         now={props.now}
         busy={busy !== null}
-        starting={busy === "run"}
+        starting={busy === "run" || checkIn?.runNowPending === true}
+        editable={checkIn !== null}
         problem={problem}
         said={detail.item.runState === undefined ? kinScheduledSaidShown(said, detail.item) : null}
         onPause={() =>
           void (checkIn === null
             ? act(run.pause, m(KIN_SCHEDULED.paused), false, true)
-            : switchTo(false))
+            : actOnCheckIn("turn_off", m(KIN_SCHEDULED.paused)))
         }
         onResume={() =>
           void (checkIn === null
             ? act(run.resume, m(KIN_SCHEDULED.resumed), false, false)
-            : switchTo(true))
+            : actOnCheckIn("turn_on", m(KIN_SCHEDULED.resumed)))
         }
-        onRunNow={() => void act(run.runNow, m(KIN_SCHEDULED.running))}
+        onRunNow={() =>
+          void (checkIn === null
+            ? act(run.runNow, m(KIN_SCHEDULED.running))
+            : actOnCheckIn("run_now", m(KIN_SCHEDULED.running)))
+        }
         onEdit={() => setAsking("edit")}
         onDelete={() => setAsking("delete")}
       />
@@ -463,7 +487,7 @@ function ScheduledItem(
 
   const item = detail?.item ?? null;
   const draft = detail === null ? null : kinScheduledDraft(detail.item, detail.words);
-  const title = item?.title ?? m(KIN_SCHEDULED.title);
+  const title = item === null ? m(KIN_SCHEDULED.title) : kinScheduledName(item);
   const description = item === null ? null : scheduledBehavior(item.agentRuns);
   return (
     <Sheet open={!props.fullPage} onOpenChange={(open) => (open ? undefined : props.onClose())}>
@@ -519,7 +543,20 @@ function ScheduledItem(
         onConfirm={() => void act(run.delete, m(KIN_SCHEDULED.deleted), true)}
         onClose={() => setAsking(null)}
       />
-      {asking === "edit" && draft !== null && item !== null ? (
+      {asking === "edit" && checkIn !== null && checkIns !== null ? (
+        <KinCheckInEditor
+          environmentId={environmentId}
+          orgId={orgId}
+          checkIn={checkIn}
+          result={checkIns}
+          onChanged={() => {
+            props.onChanged();
+            appAtomRegistry.refresh(itemAtom);
+          }}
+          onRemoved={props.onClose}
+          onClose={() => setAsking(null)}
+        />
+      ) : asking === "edit" && draft !== null && item !== null ? (
         <EditDialog
           draft={draft}
           zone={item.timeZone}
@@ -547,6 +584,8 @@ function ItemDetail(props: {
   readonly now: number;
   readonly busy: boolean;
   readonly starting: boolean;
+  /** An owner's check-in, edited in its own form. */
+  readonly editable: boolean;
   readonly problem: string | null;
   readonly said: string | null;
   readonly onPause: () => void;
@@ -563,7 +602,7 @@ function ItemDetail(props: {
   );
   const when = kinScheduledWhen(item, props.now, m);
   const { can } = item;
-  const canEdit = can.edit && kinScheduledDraft(item, words) !== null;
+  const canEdit = props.editable || (can.edit && kinScheduledDraft(item, words) !== null);
   const pauseNote = kinScheduledPauseNoteShown(item.pause);
   const facts: ReadonlyArray<readonly [string, ReactNode]> = [
     [m(KIN_SCHEDULED.when), kinScheduledRepeat(item, null, m)],
@@ -604,7 +643,7 @@ function ItemDetail(props: {
             <Button
               size="sm"
               variant="outline"
-              disabled={props.busy || item.runState !== undefined}
+              disabled={props.busy || props.starting || item.runState !== undefined}
               onClick={props.onRunNow}
             >
               {m(KIN_SCHEDULED.runNow)}

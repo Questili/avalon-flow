@@ -15,7 +15,7 @@ import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { kinFailure } from "./kinAnswers.ts";
-import { kinCheckInDays, kinCheckInTime } from "./kinCheckIns.ts";
+import { kinCheckInDays, kinCheckInName, kinCheckInTime } from "./kinCheckIns.ts";
 import { kinClockText, kinZoneLabel, kinZoneName } from "./kinTimeZone.ts";
 import {
   scheduledAllowance,
@@ -200,6 +200,10 @@ export function kinScheduledSorted(items: ReadonlyArray<KinScheduledRow>) {
   return { upcoming, finished };
 }
 
+/** The item's name, a seeded check-in's as Your check-ins says it. */
+export const kinScheduledName = (row: Pick<KinScheduledRow, "id" | "title">): string =>
+  kinCheckInName({ scheduleId: kinScheduledCheckInId(row.id) ?? "", title: row.title });
+
 /** "Weekdays at 09:30", "Every 2 h", "Once": how often, in the item's own clock. */
 export function kinScheduledRepeat(
   row: Pick<KinScheduledRow, "schedule" | "around" | "timeZone">,
@@ -362,6 +366,9 @@ export function kinScheduledWithCheckIn(
   if (checkIn === null || detail.item.completed) return detail;
   return {
     ...detail,
-    item: { ...detail.item, can: { ...detail.item.can, pause: checkIn.on, resume: !checkIn.on } },
+    item: {
+      ...detail.item,
+      can: { ...detail.item.can, pause: checkIn.on, resume: !checkIn.on, runNow: checkIn.on },
+    },
   };
 }

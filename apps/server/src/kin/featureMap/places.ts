@@ -36,6 +36,31 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "bell",
+    "name": "Notifications, a list of what the app told you, each opening what it is about",
+    "synonyms": [
+      "Reminders",
+      "Alerts",
+      "What is due or late"
+    ],
+    "web": [
+      "home",
+      "button:Notifications"
+    ],
+    "phone": [
+      "tab:chats",
+      "KinBell"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "The one place for what the app tells one person: given, due or late records, automations, follow-ups, devices and access. Each line is worked out for its reader when read, and leaves when its record is done or no longer theirs to see. Pushes about it come from here.",
+    "form": false
+  },
+  {
     "id": "chat-agent",
     "name": "Talk to an agent",
     "web": [
@@ -1192,8 +1217,7 @@ export const KIN_PLACES = [
       "Change a check-in's time"
     ],
     "web": [
-      "settings",
-      "section:Check-ins",
+      "scheduled",
       "sheet:Add check-in"
     ],
     "phone": [
@@ -1208,7 +1232,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet. On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now always runs the saved check-in. On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours someone set waits for their end.",
+    "note": "On the web Scheduled has Add check-in, and an open check-in has Pause or Resume, Run now and Edit, which also removes it. On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours someone set waits for their end.",
     "form": true
   },
   {
@@ -1235,7 +1259,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and web's Check-ins lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
+    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and Scheduled lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
     "form": true
   },
   {
@@ -1831,6 +1855,7 @@ export const KIN_PLACES = [
     ],
     "phone": [
       "tab:chats",
+      "KinWaiting",
       "KinAllSpaces",
       "KinEngineNew",
       "KinEngineStarter"
@@ -1932,6 +1957,7 @@ export const KIN_PLACES = [
     ],
     "phone": [
       "tab:chats",
+      "KinWaiting",
       "KinAllSpaces"
     ],
     "roles": {

@@ -215,7 +215,10 @@ const SEEDED_NAMES: Readonly<Record<string, readonly [stored: string, shown: str
 };
 
 /** A check-in's name in the company's list, the seeded ones as Your check-ins names them. */
-export function kinCheckInName(checkIn: Pick<KinCheckIn, "scheduleId" | "title">): string {
+export function kinCheckInName(checkIn: {
+  readonly scheduleId: string;
+  readonly title: string;
+}): string {
   const seeded = SEEDED_NAMES[checkIn.scheduleId];
   return seeded !== undefined && checkIn.title === seeded[0] ? seeded[1] : checkIn.title;
 }

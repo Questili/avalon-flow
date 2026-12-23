@@ -84,10 +84,10 @@ describe("kinMailRuleDraftCheck: the card's fields, as the host takes them", () 
       ok: false,
       problems: {
         connectionId: "Choose a mailbox.",
-        agentId: "Choose a lead.",
+        agentId: "Choose an agent.",
         from: "billing@juniper isn't an email address or a domain.",
         subjectHas: "Each subject phrase needs 2 to 60 characters.",
-        what: "Say what the lead should do.",
+        what: "Say what the agent should do.",
       },
     });
   });

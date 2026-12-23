@@ -53,8 +53,6 @@ const STATE_LABELS = {
 export const kinComputerNeedsAttention = (rows: ReadonlyArray<KinHostStatusRow>) =>
   rows.some((row) => row.state === "needs_attention" || row.state === "failing");
 
-const SEVERITY: Readonly<Record<State, number>> = { failing: 0, needs_attention: 1, ok: 2 };
-
 /** The page's control a row needing a person reuses; never a second copy of it. */
 export type KinHostStatusControl =
   | "free_space"
@@ -87,16 +85,13 @@ export interface KinHostStatusRowView {
 }
 
 export interface KinHostStatusView {
-  /** Attention first, then the fine ones; empty when every area is fine. */
+  /** Only what needs a person, the worst first. */
   readonly rows: ReadonlyArray<KinHostStatusRowView>;
-  /** The one quiet line when every area is fine; null otherwise. */
-  readonly allFine: string | null;
-  /** With `allFine`: when Avalon Flow last restarted and what it said about it. */
-  readonly lastRestart: string | null;
+  /** One line for everything that works; null when nothing does, or nothing was reported. */
+  readonly fine: string | null;
 }
 
 function controlFor(row: KinHostStatusRow, can: KinHostStatusAbilities | null) {
-  if (row.state === "ok") return null;
   switch (row.area) {
     case "disk_space":
       return can?.canFreeSpace ? "free_space" : null;
@@ -115,61 +110,49 @@ function controlFor(row: KinHostStatusRow, can: KinHostStatusAbilities | null) {
 
 /**
  * The Status part from `kin.host.statusList`. `can` is null until the page's own host read lands,
- * so no tap is offered that the page couldn't run.
+ * so no tap is offered that the page couldn't run. `spaceShown` is the page's own Space section
+ * already saying the disk is low or full.
  */
 export function kinHostStatusView(
   rows: ReadonlyArray<KinHostStatusRow>,
   now: number,
   can: KinHostStatusAbilities | null,
   resolve: M = mSource,
+  spaceShown = false,
 ): KinHostStatusView {
   const at = kinHostWhen(now);
-  const restart = rows.find((row) => row.area === "last_restart");
-  if (rows.length > 0 && rows.every((row) => row.state === "ok")) {
-    const checked = rows.reduce((last, row) => (row.checkedAt > last ? row.checkedAt : last), "");
-    return {
-      rows: [],
-      allFine: resolve(msg`Everything is working. Checked ${{ time: at(checked) }}.`),
-      lastRestart:
-        restart === undefined
-          ? null
-          : resolve(
-              msg`Last restart at ${{ time: at(restart.since) }}: ${{ sentence: restart.sentence }}`,
-            ),
-    };
-  }
-  const ordered = rows
-    .map((row, index) => ({ row, index }))
-    .sort((a, b) => SEVERITY[a.row.state] - SEVERITY[b.row.state] || a.index - b.index)
-    .map(({ row }) => row);
+  const wrong = rows
+    .filter((row) => row.state !== "ok")
+    .sort((a, b) => Number(b.state === "failing") - Number(a.state === "failing"));
+  const checked = rows.reduce((last, row) => (row.checkedAt > last ? row.checkedAt : last), "");
+  const shown = wrong.filter((row) => !spaceShown || row.area !== "disk_space");
   return {
-    rows: ordered.map((row) => {
+    rows: shown.map((row) => {
       const title = resolve(AREA_TITLES[row.area]);
       const stateLabel = resolve(STATE_LABELS[row.state]);
-      const when =
-        row.state === "ok"
-          ? resolve(msg`Checked ${{ time: at(row.checkedAt) }}`)
-          : resolve(msg`Since ${{ since: at(row.since) }}, checked ${{ time: at(row.checkedAt) }}`);
       return {
         area: row.area,
         title,
         state: row.state,
         stateLabel,
         sentence: row.sentence,
-        action: row.state === "ok" ? null : row.action,
-        when,
+        action: row.action,
+        when: resolve(
+          msg`Since ${{ since: at(row.since) }}, checked ${{ time: at(row.checkedAt) }}`,
+        ),
         control: controlFor(row, can),
         episode: row.episode ?? null,
-        accessibilityLabel: kinSentences([
-          title,
-          stateLabel,
-          row.sentence,
-          row.state === "ok" ? null : row.action,
-        ]),
+        accessibilityLabel: kinSentences([title, stateLabel, row.sentence, row.action]),
       };
     }),
-    allFine: null,
-    lastRestart: null,
+    fine:
+      wrong.length === rows.length
+        ? null
+        : wrong.length === 0
+          ? resolve(msg`Everything is working. Checked ${{ time: at(checked) }}.`)
+          : shown.length === 0
+            ? resolve(msg("Space needs attention. Everything else is working."))
+            : resolve(msg("Everything else is working.")),
   };
 }
 
@@ -215,7 +198,6 @@ export function kinComputerNotices(
     const active = current.rows.find(
       (item) =>
         item.area === area &&
-        item.state !== "ok" &&
         (item.control !== "mark_handled" || id === `kin-offline:${item.episode}`),
     );
     const title =

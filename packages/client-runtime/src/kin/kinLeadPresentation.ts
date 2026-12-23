@@ -361,12 +361,12 @@ export function kinLeadSaveProblem(error: unknown, creating: boolean): string {
   switch (reason) {
     case "not_allowed":
       return creating
-        ? "This device isn't allowed to add agents on this server."
+        ? "This device isn't allowed to add agents."
         : "Only the person who set up this agent can change it.";
     case "conflict":
       return "Another agent already has this name.";
     case "limit":
-      return "This server has as many agents as it allows.";
+      return "Avalon Flow has as many agents as it allows.";
     case "not_found":
       return "This agent is no longer here.";
     default:
@@ -460,7 +460,6 @@ export const kinAgentInHand = <T extends Pick<KinLeadTracking, "kind">>(
 
 /** Settings → Agents. */
 export const KIN_AGENTS_PAGE = {
-  purpose: "The agents that look after parts of your company.",
   add: "New agent",
   open: (name: string) => `Open ${name}`,
   working: "Working",

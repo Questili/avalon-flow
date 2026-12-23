@@ -102,7 +102,6 @@ describe("the phone's host Status", () => {
   it("says one quiet line when every area is fine", () => {
     const html = draw(AsyncResult.success(AREAS.map(fine)));
     expect(html).toMatch(/Everything is working\. Checked /);
-    expect(html).toMatch(/Last restart at .+: All good: last_restart\./);
     expect(labels(html)).toEqual([]);
   });
 
@@ -122,16 +121,13 @@ describe("the phone's host Status", () => {
     });
     const html = draw(AsyncResult.success(rows));
     expect(labels(html)).toEqual(["Space", "Last restart"]);
-    expect(buttons(html)).toEqual(["Free up space now", "Mark as handled", "Show more"]);
+    expect(buttons(html)).toEqual(["Free up space now", "Mark as handled"]);
     expect(html).toContain("Mark this once you&#x27;ve dealt with the skipped work.");
-    expect(buttons(draw(AsyncResult.success(rows), true, false))).toEqual([
-      "Mark as handled",
-      "Show more",
-    ]);
+    expect(buttons(draw(AsyncResult.success(rows), true, false))).toEqual(["Mark as handled"]);
     // A teammate handed the company reads the rows; the taps and Mark as handled stay with owners.
     const reader = draw(AsyncResult.success(rows), true, false, false);
     expect(labels(reader)).toEqual(["Space", "Last restart"]);
-    expect(buttons(reader)).toEqual(["Show more"]);
+    expect(buttons(reader)).toEqual([]);
     expect(reader).not.toContain("Mark this once you&#x27;ve dealt with the skipped work.");
   });
 
@@ -142,7 +138,7 @@ describe("the phone's host Status", () => {
       sentence: "A connection stopped answering.",
     });
     expect(buttons(draw(AsyncResult.success(rows)))).toEqual(["Open Connections", "Show more"]);
-    expect(buttons(draw(AsyncResult.success(rows), true, false, false))).toEqual(["Show more"]);
+    expect(buttons(draw(AsyncResult.success(rows), true, false, false))).toEqual([]);
   });
 
   it("says a refusal without a retry, and a failure with one", () => {

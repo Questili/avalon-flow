@@ -4,7 +4,7 @@ import { kinGuideTeamRoute } from "./kinGuideRoutes";
 
 describe("kinGuideTeamRoute", () => {
   it("opens the phone's own page for every company guide action, as the web does", () => {
-    expect(kinGuideTeamRoute("settings:check-ins", true)).toBe("KinScheduled");
+    expect(kinGuideTeamRoute("scheduled", true)).toBe("KinScheduled");
     expect(kinGuideTeamRoute("settings:team", true)).toBe("KinTeam");
     expect(kinGuideTeamRoute("settings:notifications", true)).toBeNull();
   });

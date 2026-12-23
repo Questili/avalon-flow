@@ -214,7 +214,7 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
           if (!current) return yield* invalid("That check-in is no longer available.");
           if (paused(current))
             return yield* invalid(
-              "This check-in is paused, so turn it on in Check-ins before running it.",
+              "This check-in is paused, so turn it on in Scheduled before running it.",
             );
           if (current.runState === "running")
             return yield* invalid("This check-in is already running.");

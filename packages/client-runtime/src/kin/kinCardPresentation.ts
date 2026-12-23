@@ -28,6 +28,7 @@ import * as Schema from "effect/Schema";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { kinHeldLine } from "./kinAgentRetire.ts";
+import { KIN_BRIEFS } from "./kinCheckIns.ts";
 import { kinBillBatchCardView, type KinBillBatchCardView } from "./kinBills.ts";
 import { kinChartCardView, type KinChartView } from "./kinChart.ts";
 import { kinDocCardView, type KinDocCardView } from "./kinDocs.ts";
@@ -359,7 +360,7 @@ const readableTimes = (text: string) =>
 
 function kinRoutineView(card: KinRoutineCard): KinDigestCardView {
   return digestView({
-    eyebrow: card.routine === "morning_brief" ? "Morning brief" : "Evening summary",
+    eyebrow: KIN_BRIEFS.titles[card.routine === "morning_brief" ? "morning" : "evening"],
     title: formatDay(card.day),
     rows: card.rows.map((row, index) => {
       const text = clamp(row.title, 280);

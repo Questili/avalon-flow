@@ -204,7 +204,7 @@ function GitHubSection(props: {
   return (
     <>
       {props.page === true ? (
-        <KinSettingsPage purpose={COPY.purpose}>
+        <KinSettingsPage>
           <KinSettingsSection title={COPY.accountTitle} problem={problem}>
             {accountRow}
           </KinSettingsSection>

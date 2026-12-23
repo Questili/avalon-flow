@@ -8,6 +8,7 @@ import {
   kinScheduledAllowance,
   kinScheduledEmpty,
   kinScheduledLine,
+  kinScheduledName,
   kinScheduledListZone,
   kinScheduledOffersEveryone,
   kinScheduledPauseNoteShown,
@@ -298,7 +299,7 @@ function KinScheduledRowView(props: {
   ) : undefined;
   return (
     <ListRow
-      label={row.title}
+      label={kinScheduledName(row)}
       description={kinScheduledLine(row, props.withOwner)}
       detail={paused ? status.text : when.text}
       meta={meta}
@@ -480,7 +481,7 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
                       environmentId,
                       orgId,
                       kind: brief.kind,
-                      scheduledTitle: detail.item.title,
+                      scheduledTitle: kinScheduledName(detail.item),
                     }),
                   )
               : checkIn && canEdit && (!seeded || briefs !== null)
@@ -567,7 +568,7 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
 
   return (
     <KinScheduledFrame
-      title={detail?.item.title ?? m(KIN_SCHEDULED.title)}
+      title={detail === null ? m(KIN_SCHEDULED.title) : kinScheduledName(detail.item)}
       onBack={() => navigation.goBack()}
       onRefresh={refresh}
       refreshing={result.waiting && detail !== null}

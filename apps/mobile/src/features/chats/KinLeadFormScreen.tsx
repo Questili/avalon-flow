@@ -339,8 +339,8 @@ function LeadForm(props: {
       {allowed ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {creating
-            ? "This phone isn't allowed to add agents on this server."
-            : "This phone isn't allowed to change agents on this server."}
+            ? "This phone isn't allowed to add agents."
+            : "This phone isn't allowed to change agents."}
         </Text>
       )}
       <View className="gap-1">
