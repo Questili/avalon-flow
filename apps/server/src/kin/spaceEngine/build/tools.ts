@@ -28,7 +28,8 @@ import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../work/chiefRequest.ts";
-import { homeCurrency } from "../../work/companyProfile.ts";
+import { countryNeeded, countryRefusal, homeCurrency } from "../../work/companyProfile.ts";
+import { askCountryHere } from "../../work/countryAsk.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { beaten } from "../history/beaten.ts";
@@ -74,7 +75,7 @@ import {
 } from "./records.ts";
 import { readyMade, starterWords } from "../starters/starters.ts";
 import { defsOf } from "./whole.ts";
-import { capital, listed as listedNames, manyOf } from "./words.ts";
+import { capital, listed as listedNames, manyOf, typeOf } from "./words.ts";
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -658,7 +659,7 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
     const answer = drafted(space, state.draft.rev, state.problems);
     return {
       ...answer,
-      next: `space_map({"space": "${space}"}) shows all of it. Change only what they asked with set or clear. ${answer.next}`,
+      next: `Change only what they asked, with set or clear; space_map({"space": "${space}"}) shows it all. Don't bring up other Spaces it names: they stay out of sight until wanted. ${answer.next}`,
     };
   }
   const patching =
@@ -872,13 +873,15 @@ const runPublishAsk = Effect.fnUntraced(function* (
   const gives = yield* Effect.forEach(input.give ?? [], ({ role, person }) =>
     Effect.map(whose(orgId, person), (id) => ({ role, person: id })),
   );
-  const { card, brief } = yield* build.askToPublish(asker, input.space, gives);
-  const detail = cardText(brief, card);
+  const { card, brief, itself, keepsMoney } = yield* build.askToPublish(asker, input.space, gives);
+  const detail = cardText(brief, itself, card);
   yield* postCard(lead, orgId, card, detail, input.more);
+  const asksCountry =
+    keepsMoney && (yield* countryNeeded(orgId)) ? yield* askCountryHere(lead) : false;
   return {
     asked: true as const,
     card: detail.split("\n"),
-    next: `The card is in this chat. Nothing is live until an owner taps it${input.more ? ", which wakes you to do the rest" : ""}. Don't repeat it.`,
+    next: `The card is in this chat. Nothing is live until an owner taps it${input.more ? ", which wakes you to do the rest" : ""}. Don't repeat it.${asksCountry ? " Another beside it asks for the company's country: don't ask for it yourself." : ""}`,
   };
 });
 
@@ -1157,6 +1160,18 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     input.commands as ReadonlyArray<Cmd>,
   );
   const { files } = given;
+  const isMoney = given.commands.some(
+    (one) =>
+      "with" in one &&
+      Object.keys(one.with ?? {}).some(
+        (name) => typeOf(c, one.do === "add" ? one.kind : kindOfId(one.id), name)?.t === "money",
+      ),
+  );
+  // An amount is in the company's currency, which nobody knows before its country.
+  if (isMoney && (yield* countryNeeded(orgId))) {
+    const answeringChooser = call.lead !== null && (yield* askCountryHere(call.lead));
+    return yield* yield* countryRefusal(orgId, { saved: true, answeringChooser });
+  }
   const { commands, tap } = yield* commandsOf(
     store,
     orgId,

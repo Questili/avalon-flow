@@ -54,7 +54,13 @@ export function renamed(
       const [part, key = ""] = [above[0], above.at(-1)];
       if (part === "space" || part === "holds") return swap(node, spaces);
       if (key === "words" || key === "say") return;
-      if (IS_KIND.has(key) || above.at(-2) === "each") return swap(node, kinds);
+      if (key === "figures") {
+        const [, space = "", rest = ""] = /^(\w+)(\..*)$/.exec(node.value) ?? [];
+        if (spaces.has(space)) node.value = `${spaces.get(space)!}${rest}`;
+        return;
+      }
+      if (kinds.has(node.value) && (IS_KIND.has(key) || above.at(-2) === "each"))
+        return swap(node, kinds);
       if (key === "buttons")
         node.value = node.value.replace(
           /^(add|read) (\w+)$/,

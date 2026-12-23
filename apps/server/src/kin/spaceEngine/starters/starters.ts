@@ -1,5 +1,4 @@
 import type { Company, Source } from "../types.ts";
-import { awakeSources } from "../asleep.ts";
 import { defsOf, neededDrafts } from "../build/whole.ts";
 import { compileSources } from "../company.ts";
 import { bodyOf } from "./bodies.ts";
@@ -65,18 +64,18 @@ export const readyMade = (
   away: ReadonlyArray<string> = [],
 ) => {
   const defs = defsOf(live);
-  const names = new Set(
-    awakeSources({ sources: live, asleep }).map((one) => defs.get(one.space)?.name),
-  );
-  // One that made room for the company's own of the same name is not offered beside it.
-  const sleeping = live.filter(
-    (one) =>
-      asleep.has(one.space) && !names.has(defs.get(one.space)?.name) && !away.includes(one.space),
-  );
   const kept = new Set([...defs.values()].flatMap((def) => Object.keys(def.kinds)));
   const taken = new Set([...live.map((one) => one.space), ...away]);
   const all = eachStarter();
   const sources = all.map((one) => one.source);
+  // One that stepped aside for the company's own goes by other names now, and isn't offered beside it.
+  const isOurs = ({ space }: Source) => {
+    const ours = all.find((one) => one.source.space === space)?.kinds;
+    return Object.keys(defs.get(space)?.kinds ?? {}).every((kind) => ours?.includes(kind));
+  };
+  const sleeping = live.filter(
+    (one) => asleep.has(one.space) && !away.includes(one.space) && isOurs(one),
+  );
   const free = all
     .filter((one) => !taken.has(one.source.space) && !one.kinds.some((kind) => kept.has(kind)))
     .map((one) => one.source);

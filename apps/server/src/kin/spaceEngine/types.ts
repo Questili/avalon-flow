@@ -230,6 +230,8 @@ export type SpaceNote =
   | {
       readonly did: "woken";
       readonly space: string;
+      /** The version whose card was tapped, when one was. */
+      readonly version?: number;
       /** What the card said, as the owner read it. */
       readonly said: ReadonlyArray<string>;
     }

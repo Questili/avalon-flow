@@ -26,6 +26,8 @@ import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { CheckAsk, Cmd } from "../types.ts";
 import { sealPlans } from "../../widgets/cardPlans.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
+import { starterSources } from "../starters/starters.ts";
+import * as Tools from "./tools.ts";
 import { followPublishCards } from "./chatCard.ts";
 import { sqlDrafts } from "./drafts.ts";
 import { makeJoinedChecks } from "./joinedChecks.ts";
@@ -261,6 +263,7 @@ const setup = (customCheck?: (ask: CheckAsk, n: number) => Stream.Stream<KinEngi
       assert.strictEqual(checked.report.result, "passed", JSON.stringify(checked.report.problems));
       const { card } = yield* build.askToPublish(who, space);
       yield* build.publish(who, { draftId: space, checkId: card.checkId });
+      return card;
     });
     const seedLive = Effect.fnUntraced(function* (
       sources: ReadonlyArray<{
@@ -824,5 +827,185 @@ it.effect("one owner's tap publishes a Space and gives its roles, together or no
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
     assert.isTrue(yield* opens("zoya"), "whoever joins later has it too");
+  }).pipe(Effect.provide(layer)),
+);
+
+/** Tasks a company wrote itself: nothing ours reads is in it. */
+const OWN_TASKS = `space: tasks
+name: Our jobs
+kinds:
+  tasks:
+    title: name
+    words: {one: Job, many: Jobs}
+    fields:
+      name: {type: text, need: true}
+    stages: {open: {}, done: {}}
+    moves:
+      finish: {from: [open], to: done}
+    done: "stage = 'done'"
+roles:
+  crew:
+    tasks: {see: all, do: [add, edit, finish]}
+screens:
+  home:
+    all: {list: tasks, show: [name]}
+`;
+
+/** Ours, changed: everything the others read of it is still there. */
+const OWN_DEALS = starterSources()
+  .find((one) => one.space === "deals")!
+  .body.replace("name: Deals\n", "name: Our bids\n");
+
+/** Invoices asked for alone, over a company with nothing in it. */
+const invoicesAlone = Effect.gen(function* () {
+  const all = yield* setup(passCheck);
+  const { build, runCheck, store } = all;
+  const turn = {
+    build,
+    orgId,
+    asker: { ...rhea, home: "INR" },
+    chief: true,
+    wakeupId: "w",
+    woken: false,
+  };
+  const askFor = Effect.fnUntraced(function* (space: string) {
+    const drafted = yield* Tools.draftSpace(turn, { space, ready: true });
+    assert.deepEqual(drafted.problems, []);
+    yield* runCheck(space);
+    return (yield* build.askToPublish(rhea, space)).card;
+  });
+  const tap = (space: string, checkId: string) => build.publish(rhea, { draftId: space, checkId });
+  const asleep = Effect.map(store.kept(orgId), (kept) =>
+    kept.flatMap((one) => (one.asleep ? [one.space] : [])).toSorted(),
+  );
+  const map = Effect.map(Tools.mapSpaces(turn, {}), (one): typeof Tools.SpaceMapResult.Type => one);
+  const card = yield* askFor("invoices");
+  yield* tap("invoices", card.checkId);
+  return { ...all, askFor, tap, asleep, map, card };
+});
+
+it.effect("asking for one Space gives that and what it can't do without; the rest sleeps", () =>
+  Effect.gen(function* () {
+    const { act, asleep, askFor, build, card, engine, map, store, tap } = yield* invoicesAlone;
+    assert.strictEqual(card.name, "Invoices and Clients");
+    assert.deepEqual(yield* asleep, ["deals", "projects", "tasks"]);
+
+    // Nobody is told of the rest: not by the app, an agent, a list's columns or a form.
+    const unmet = /project|deal|milestone|\btask/i;
+    const people = as("rhea");
+    const { spaces } = yield* engine.spaces(people, orgId);
+    assert.deepEqual(
+      spaces.map((one) => one.space),
+      ["clients", "invoices"],
+    );
+    assert.notMatch(JSON.stringify(spaces), unmet);
+    const seen = yield* map;
+    assert.notMatch(JSON.stringify([seen.spaces, seen.links]), unmet);
+    assert.include(seen.ready?.join("\n") ?? "", "projects:");
+    assert.isEmpty((yield* build.archived(rhea)).spaces);
+    const added = yield* act("rhea", [
+      { do: "add", kind: "clients", as: "lumen", with: { name: "Lumen" } },
+      { do: "add", kind: "invoices", as: "one", with: { what: "Signs", client: "$lumen" } },
+    ]);
+    assert.strictEqual(added._tag, "done");
+    for (const record of ["clients:1", "invoices:1"])
+      assert.notMatch(
+        JSON.stringify(yield* engine.page(people, { orgId, space: record.split(":")[0]!, record })),
+        unmet,
+      );
+    const home = yield* engine.page(people, { orgId, space: "invoices" });
+    assert.notMatch(JSON.stringify(home), unmet);
+
+    // Named all the same, it is as if there were none.
+    const refused = [
+      [{ do: "add", kind: "projects", with: { name: "Signs" } }],
+      [{ do: "edit", id: "invoices:1", with: { project: "projects:1" } }],
+      [{ do: "move", id: "invoices:1", by: "file_under", with: {} }],
+    ] as ReadonlyArray<ReadonlyArray<Cmd>>;
+    for (const commands of refused)
+      assert.strictEqual((yield* act("rhea", commands))._tag, "refused", JSON.stringify(commands));
+    const page = engine.page(people, { orgId, space: "projects" });
+    assert.isTrue(yield* Effect.isFailure(page));
+
+    // Wanted, it asks like any other, and its links come with it.
+    const stale = yield* askFor("projects");
+    assert.strictEqual(stale.name, "Projects");
+    assert.isTrue(stale.isNew);
+    const { definition, sources, c } = yield* store.company(orgId);
+    assert.notProperty({ ...c.kinds.invoices!.fields }, "project");
+    yield* store.publish(orgId, { sources, over: definition, checkId: "else", by: "meera" });
+    assert.isTrue(yield* Effect.isFailure(tap("projects", stale.checkId)));
+    assert.deepEqual(yield* asleep, ["deals", "projects", "tasks"]);
+    yield* tap("projects", (yield* askFor("projects")).checkId);
+    assert.deepEqual(yield* asleep, ["deals", "tasks"]);
+    const woken = yield* store.company(orgId);
+    assert.property({ ...woken.c.kinds.invoices!.fields }, "project");
+    assert.isTrue(woken.sources.every((one) => one.version === 1));
+    const [first] = (yield* build.versions(rhea, "projects")).versions;
+    assert.isNotEmpty(first!.says);
+
+    // Empty, it can go again. With a record in it, it stays.
+    yield* build.archive(rhea, "projects");
+    assert.deepEqual(yield* asleep, ["deals", "projects", "tasks"]);
+    assert.deepEqual(
+      (yield* build.archived(rhea)).spaces.map((one) => one.space),
+      ["projects"],
+    );
+    yield* build.bringBack(rhea, { space: "projects" });
+    assert.deepEqual(yield* asleep, ["deals", "tasks"]);
+    yield* act("rhea", [{ do: "add", kind: "projects", with: { name: "Signs" } }]);
+    assert.isTrue(yield* Effect.isFailure(build.archive(rhea, "projects")));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a company's own takes the place of a sleeping one, or has it step aside", () =>
+  Effect.gen(function* () {
+    const { act, asleep, build, engine, map, publishBody, store } = yield* invoicesAlone;
+    const names = Effect.map(engine.spaces(as("rhea"), orgId), ({ spaces }) =>
+      spaces.map((one) => one.name),
+    );
+    // Everything that reads a deal still fits this one, so it just takes that one's place.
+    yield* publishBody("deals", OWN_DEALS);
+    assert.sameMembers(yield* names, ["Clients", "Invoices", "Our bids"]);
+    assert.deepEqual(yield* asleep, ["projects", "tasks"]);
+
+    // Projects reads more of a task than this one has, so the sleeping one goes by another name.
+    const { lines } = yield* publishBody("tasks", OWN_TASKS);
+    assert.deepEqual(lines, ["Only owners can open it until you share it."]);
+    assert.sameMembers(yield* names, ["Clients", "Invoices", "Our bids", "Our jobs"]);
+    assert.deepEqual(yield* asleep, ["projects", "tasks_2"]);
+    const { c } = yield* store.company(orgId);
+    assert.strictEqual(c.kinds.tasks!.space, "tasks");
+    assert.isEmpty((yield* build.archived(rhea)).spaces);
+    // Two of one kind would only be a riddle, so that one isn't offered any more.
+    assert.notInclude((yield* map).ready?.join("\n") ?? "", "tasks");
+    const added = yield* act("rhea", [{ do: "add", kind: "tasks", with: { name: "Paint" } }]);
+    assert.strictEqual(added._tag, "done");
+    // Bids named the tasks that moved over: it says so in its history, and works as it did.
+    const [bids] = (yield* build.versions(rhea, "deals")).versions;
+    assert.include(bids!.says.join(), "made room");
+    assert.isTrue(bids!.live);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("what sleeps goes with what it stands on, and comes back asleep", () =>
+  Effect.gen(function* () {
+    const { asleep, build, engine, store } = yield* invoicesAlone;
+    const names = Effect.map(engine.spaces(as("rhea"), orgId), ({ spaces }) =>
+      spaces.map((one) => one.name),
+    );
+    const { sources } = yield* store.company(orgId);
+    // An invoice needs a client, so Clients can't go first. Clients only names invoices.
+    assert.isTrue(yield* Effect.isFailure(build.archive(rhea, "clients")));
+    yield* build.archive(rhea, "invoices");
+    assert.deepEqual(yield* names, ["Clients"]);
+    yield* build.archive(rhea, "clients");
+    assert.isEmpty((yield* store.company(orgId)).sources);
+    yield* build.bringBack(rhea, { space: "clients" });
+    assert.deepEqual(yield* names, ["Clients"]);
+    assert.deepEqual(yield* asleep, ["deals", "invoices", "projects", "tasks"]);
+    yield* build.bringBack(rhea, { space: "invoices" });
+    assert.deepEqual(yield* names, ["Clients", "Invoices"]);
+    assert.sameDeepMembers([...(yield* store.company(orgId)).sources], [...sources]);
   }).pipe(Effect.provide(layer)),
 );

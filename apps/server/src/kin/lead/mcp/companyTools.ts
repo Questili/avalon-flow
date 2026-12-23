@@ -15,7 +15,6 @@ import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagem
 import { ServerConfig } from "../../../config.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinDocRenderer } from "../../gendocs/render.ts";
-import { ownerLevelAsked } from "../../people/KinAccess.ts";
 import { handoverHandler, handoverTool } from "../../people/handoverTool.ts";
 import {
   spaceCheckTool,
@@ -29,11 +28,9 @@ import {
   spacePublishAskTool,
 } from "../../spaceEngine/build/tools.ts";
 import { spaceTriggerHandlers, spaceTriggerTool } from "../../spaceEngine/triggers/tools.ts";
-import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { isCountryFirst } from "../../work/companyProfile.ts";
-import { postCountryAskIn } from "../../work/countryAsk.ts";
+import { askCountryHere } from "../../work/countryAsk.ts";
 import * as Money from "../../work/leadMoney.ts";
-import { turnAsker, turnChat } from "../Audience.ts";
 import { turnEventToolkit } from "../eventIds.ts";
 import { resolveLead } from "../LeadMemory.ts";
 import { KinLevelGate } from "../LevelGate.ts";
@@ -84,19 +81,9 @@ export const KinCompanyToolkit = turnEventToolkit(
 
 const isKinChatError = Schema.is(KinChatError);
 /** A refusal that needs the company's country first puts that card to an owner who asked directly. */
-const askCountry = Effect.fn("KinCompanyToolkit.askCountry")(
-  function* () {
-    const lead = yield* resolveLead(yield* McpInvocationContext);
-    if (!(yield* ownerLevelAsked(lead.orgId, lead.agentId, lead.wakeupId))) return;
-    const chat = yield* turnChat(lead);
-    const asker = yield* turnAsker(lead);
-    if (chat?.asked !== true || asker === null) return;
-    const sql = yield* SqlClient.SqlClient;
-    const direct = yield* directChatWith(sql, lead.orgId, asker, lead.agentId);
-    if (direct === chat.chatId) yield* postCountryAskIn(lead.orgId, direct);
-  },
-  Effect.catchCause((cause) => Effect.logWarning("Kin could not post the country card", cause)),
-);
+const askCountry = Effect.flatMap(McpInvocationContext, (scope) =>
+  Effect.flatMap(resolveLead(scope), askCountryHere),
+).pipe(Effect.ignore);
 const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.catchCause((cause) => {
@@ -104,7 +91,7 @@ const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       const error = Option.getOrUndefined(Cause.findErrorOption(cause));
       if (!Cause.hasDies(cause) && !Cause.hasInterrupts(cause) && isKinChatError(error))
         return isCountryFirst(error)
-          ? askCountry().pipe(Effect.andThen(Effect.fail(error)))
+          ? askCountry.pipe(Effect.andThen(Effect.fail(error)))
           : Effect.fail(error);
       return Effect.logWarning("Kin company tool failed", cause).pipe(
         Effect.andThen(

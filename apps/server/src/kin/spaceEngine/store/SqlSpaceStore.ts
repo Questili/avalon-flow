@@ -1299,14 +1299,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       Omit<SpaceVersion, "said" | "backTo"> & { note: string | null }
     >`SELECT v.version, v.body, v.by_id AS "by", v.at, v.why, (SELECT became FROM kin_engine_changes
           WHERE org_id = v.org_id AND rid IS NULL AND op = 'publish'
-            AND json_extract(became, '$.did') = 'published'
+            AND json_extract(became, '$.did') IN ('published', 'woken')
             AND json_extract(became, '$.space') = v.space
-            AND json_extract(became, '$.version') = v.version LIMIT 1) AS note
+            AND json_extract(became, '$.version') = v.version ORDER BY seq DESC LIMIT 1) AS note
       FROM kin_engine_versions v WHERE v.org_id = ${org} AND v.space = ${space}
       ORDER BY v.version DESC`).pipe(
       Effect.map((rows) =>
         rows.map(({ note, ...row }): SpaceVersion => {
           const read = note === null ? undefined : (JSON.parse(note) as SpaceNote);
+          if (read?.did === "woken") return { ...row, said: read.said };
           if (read?.did !== "published") return { ...row, said: [] };
           const { said, backTo } = read;
           return { ...row, said, ...(backTo === undefined ? {} : { backTo }) };

@@ -38,7 +38,7 @@ import type {
 } from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
-import { itselfSays, named, needsOf, whoOpens } from "./can.ts";
+import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
 import {
   sealOf,
@@ -280,6 +280,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       asked.checkId === sealOf(check.checkId, asked.gives)
       ? asked
       : undefined;
+  };
+  /** Whom nobody meets today, by the names they go by from now on. */
+  const unmet = (company: Company, sources: ReadonlyArray<Source>) => {
+    const met = new Set(awakeSources(company).map((one) => one.space));
+    return new Set(sources.flatMap((one) => (met.has(one.space) ? [] : [one.space])));
   };
   const isNewIn = ({ met }: DraftState, space: string) => met.includes(space);
   const isLive = (company: Company, draft: SpaceDraft) =>
@@ -724,7 +729,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const { lines, brief } = cardLines({
       // Compiled as the new side is, whose roles go by the names their author gave them.
       before: sideOf(
-        withAsleep(compileSources(company.sources).c, company.asleep),
+        withAsleep(compileSources(state.against).c, unmet(company, state.against)),
         awakeSources(company),
       ),
       after: sideOf(c, awake),
@@ -766,6 +771,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ],
       naming: { home, agent },
     });
+    const does = { c, spaces: fresh, home, agent };
     const card: KinEnginePublishCard = {
       draftId: draft.space,
       checkId,
@@ -773,10 +779,14 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ...(draft.back === undefined ? {} : { backTo: draft.back }),
       isNew,
       lines,
-      itself: itselfSays({ c, spaces: fresh, home, agent }),
+      itself: itselfSays(does),
       connects: needs.filter((one) => !one.ready),
     };
-    return { card, brief };
+    const keepsMoney = Object.values(c.kinds).some(
+      ({ space, fields }) =>
+        spaces.includes(space) && Object.values(fields).some(({ ty }) => ty.t === "money"),
+    );
+    return { card, brief, itself: itselfBriefly(does), keepsMoney };
   });
 
   const askToPublish: (
@@ -790,6 +800,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       readonly card: KinEnginePublishCard;
       /** Its lines as far as a chat card holds them. */
       readonly brief: ReadonlyArray<string>;
+      /** What it does by itself, as short as a chat's card has room for. */
+      readonly itself: ReadonlyArray<string>;
+      /** Its amounts are in the company's currency, so that has to be known. */
+      readonly keepsMoney: boolean;
     },
     KinChatError | SqlError
   > = Effect.fn("SpaceBuild.ask")(function* (asker, space, wanted) {
@@ -823,7 +837,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         return yield* invalid(`${them.name} is an owner here and already sees everything.`);
     }
     const checkId = sealOf(had.checkId, gives);
-    const { card, brief } = yield* cardOf(
+    const { card, ...said } = yield* cardOf(
       asker,
       state,
       { def: state.def, c: state.c },
@@ -832,7 +846,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     );
     // Asked again for the very same thing, it stays the card it is.
     if (before !== undefined && Equal.equals(before.card, card))
-      return { draft: state.draft, card, brief };
+      return { draft: state.draft, card, ...said };
     const draft: SpaceDraft = {
       ...state.draft,
       asked: {
@@ -842,7 +856,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         card,
       },
     };
-    if (yield* drafts.save(draft, state.draft)) return { draft, card, brief };
+    if (yield* drafts.save(draft, state.draft)) return { draft, card, ...said };
     return yield* askToPublish(asker, space, wanted);
   });
 
@@ -887,7 +901,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           .map((space) => ({
             did: "woken" as const,
             space,
-            said: space === draft.space ? said : [],
+            ...(space === draft.space ? { version, said } : { said: [] }),
           })),
         ...[...state.asleep]
           .filter((space) => !slept.has(space))
