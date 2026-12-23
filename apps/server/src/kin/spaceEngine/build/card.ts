@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 
 import type { Automation } from "../automations.ts";
-import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
+import { testsIn, walk, type C, type Def, type Node } from "../lang.ts";
 import { asOffered } from "../roles.ts";
 import { maySet } from "../sight.ts";
 import { shortHash } from "../../shortHash.ts";
@@ -177,9 +177,9 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
   return out;
 }
 
-const isOnlyIf = (tests: OnlyIf | Record<string, OnlyIf>): tests is OnlyIf =>
-  typeof tests.is === "string";
-const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string]> => {
+/** What a rule tests, its words, and whether everyone it stops reads them. */
+type RuleLine = readonly [test: string, say: string, tell: boolean | undefined];
+const rulesOf = (def: Def, kind: string): ReadonlyArray<RuleLine> => {
   const held = def.kinds[kind];
   if (held === undefined) return [];
   const { unique, apart } = held;
@@ -189,11 +189,16 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string
   ];
   return [
     ...Object.entries(held.rules ?? {}).map(
-      ([name, rule]) => [`${name}:${rule.is}`, rule.say] as const,
+      ([name, rule]) => [`${name}:${rule.is}`, rule.say, rule.tell] as const,
+    ),
+    ...Object.entries(held.stages ?? {}).flatMap(([stage, one]) =>
+      testsIn(one?.always, "always").map(
+        ([name, test]) => [`always at ${stage} ${name}:${test.is}`, test.say, test.tell] as const,
+      ),
     ),
     ...asked.flatMap(([act, tests]) =>
-      (tests === undefined ? [] : isOnlyIf(tests) ? [tests] : Object.values(tests)).map(
-        (test) => [`only_if:${act}:${test.is}`, test.say] as const,
+      testsIn(tests, "only_if").map(
+        ([, test]) => [`only_if:${act}:${test.is}`, test.say, test.tell] as const,
       ),
     ),
     ...(apart === undefined
@@ -205,6 +210,7 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string
               `Two ${manyOf(def, kind)} with the same ${(apart.each ? either : listed)(
                 (apart.by ?? apart.each ?? []).map((name) => fieldWord(def, kind, name)),
               )} can't overlap.`,
+            apart.tell,
           ] as const,
         ]),
     ...(unique === undefined
@@ -214,6 +220,7 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string
             `unique:${JSON.stringify(unique)}`,
             (!Array.isArray(unique) && unique.say) ||
               `Two ${manyOf(def, kind)} can't have the same ${listed((Array.isArray(unique) ? unique : unique.fields).map((name) => fieldWord(def, kind, name)))}.`,
+            !Array.isArray(unique) && unique.tell,
           ] as const,
         ]),
   ];
@@ -262,6 +269,7 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     }
   const dropped: string[] = [];
   const reworked: string[] = [];
+  const told: string[] = [];
   for (const kind of new Set([
     ...Object.keys(after.def.kinds),
     ...Object.keys(before?.def.kinds ?? {}),
@@ -270,11 +278,13 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     const has = rulesOf(after.def, kind);
     const fresh = has.filter(([key]) => !had.some(([was]) => was === key));
     const gone = had.filter(([key]) => !has.some(([now]) => now === key));
-    const same = ([key]: readonly [string, string], [other]: readonly [string, string]) =>
+    const same = ([key]: RuleLine, [other]: RuleLine) =>
       key.slice(0, key.indexOf(":")) === other.slice(0, other.indexOf(":")) &&
       !key.startsWith("only_if:");
     for (const one of fresh)
       (gone.some((was) => was[1] === one[1] || same(was, one)) ? reworked : rules).push(one[1]);
+    for (const [key, say, tell] of has)
+      if (tell && !had.some(([was, , before]) => was === key && before)) told.push(say);
     for (const one of gone)
       if (!fresh.some((now) => now[1] === one[1] || same(now, one))) dropped.push(one[1]);
   }
@@ -310,6 +320,14 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
           {
             long: `${rules.length === 1 ? "New rule" : "New rules"}: ${quoted(rules)}`,
             short: `Adds ${plural(rules.length, "rule")}.`,
+          },
+        ]
+      : []),
+    ...(told.length
+      ? [
+          {
+            long: `Anyone stopped reads why, even about what they can't open: ${quoted(told)}`,
+            short: `Tells anyone stopped by ${plural(told.length, "rule")} why.`,
           },
         ]
       : []),

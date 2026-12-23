@@ -15,7 +15,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { compileSources } from "../company.ts";
-import type { C, Def } from "../lang.ts";
+import { testsIn, type C, type Def, type KindDef } from "../lang.ts";
 import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
@@ -134,6 +134,13 @@ const rolesForDef = (
   return [ownerRole, ...defined];
 };
 
+const rulesIn = ({ rules, stages }: KindDef): ReadonlyArray<string> => [
+  ...Object.keys(rules ?? {}),
+  ...Object.entries(stages ?? {}).flatMap(([stage, one]) =>
+    testsIn(one?.always, stage).map(([name]) => name),
+  ),
+];
+
 const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<string> => {
   const lines: string[] = [];
   if (before === undefined) {
@@ -180,8 +187,8 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
       lines.push(
         `Removed ${listed(removedStages.slice(0, 3).map((s) => s.replaceAll("_", " ")))} step from ${label}.`,
       );
-    const addedRules = Object.keys(now.rules ?? {}).filter((r) => !(r in (prev.rules ?? {})));
-    const removedRules = Object.keys(prev.rules ?? {}).filter((r) => !(r in (now.rules ?? {})));
+    const addedRules = rulesIn(now).filter((r) => !rulesIn(prev).includes(r));
+    const removedRules = rulesIn(prev).filter((r) => !rulesIn(now).includes(r));
     if (addedRules.length > 0)
       lines.push(
         `Added ${addedRules.length} ${addedRules.length === 1 ? "rule" : "rules"} on ${label}.`,

@@ -178,7 +178,7 @@ function broken(c: C, state: State, skip: (kind: string) => boolean) {
     if (check.compares && skip(check.kind)) continue;
     const recs = (state.by[check.kind] ?? []).filter((rec) => !rec.undone && check.bad(x, rec));
     if (recs.length === 0) continue;
-    const at = `kinds.${check.kind}.${check.compares ? "" : "rules."}${check.name}`;
+    const at = `kinds.${check.kind}.${check.place}`;
     out.set(at, { say: check.say, kind: check.kind, at, recs });
   }
   return out;

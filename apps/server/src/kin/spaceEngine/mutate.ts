@@ -123,14 +123,12 @@ function places(c: C): Place[] {
     const base = ["kinds", kind];
     for (const v of Object.keys(k.values))
       out.push({ at: `kinds.${kind}.values.${v}`, path: [...base, "values", v, "node"], kind });
-    k.rules.forEach((r, i) =>
-      out.push({
-        at: `kinds.${kind}.rules.${r.name}`,
-        path: [...base, "rules", String(i), "node"],
-        kind,
-        rule: r.name,
-      }),
-    );
+    k.rules.forEach((r, i) => {
+      const rule = [...base, "rules", String(i)];
+      // Which stage an `always` stands at was never a formula, so nobody could have slipped in it.
+      const path = [...rule, "node", ...(r.while ? ["b"] : [])];
+      out.push({ at: `kinds.${kind}.${r.at}`, path, kind, rule: r.name });
+    });
     for (const [step, rs] of Object.entries(k.only))
       rs.forEach((r, i) =>
         out.push({
@@ -195,8 +193,9 @@ const broken = (def: Def | ReadonlyArray<Def>, b: Break): C => {
   } else if (b.place.rule === "unique" || b.place.rule === "apart") {
     delete c.kinds[b.place.kind!]![b.place.rule];
   } else {
-    const rule = at(c, b.place.path.slice(0, -1));
-    rule.node = TRUE(rule.node);
+    const holder = at(c, b.place.path.slice(0, -1));
+    const name = b.place.path.at(-1)!;
+    holder[name] = TRUE(holder[name]);
   }
   return c;
 };

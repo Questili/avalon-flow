@@ -1,5 +1,6 @@
 import type { KinEngineManyChange, KinEngineManyStay } from "@t3tools/contracts";
 
+import { PLAIN } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { editablePersonFields, holderFields, kindCountLabel } from "../service/chatRefs.ts";
 import { partLabel } from "../service/words.ts";
@@ -101,7 +102,7 @@ const sayOf = (c: C, kind: string, no: Refusal): string => {
     case "linked":
       return "Something else links to it.";
     case "hidden":
-      return `${no.no} An owner can see why.`;
+      return no.no === PLAIN ? `${PLAIN} An owner can see why.` : no.no;
     case "not found":
       return label === undefined ? "You can't open this any more." : `${label}: ${no.no}`;
     default:

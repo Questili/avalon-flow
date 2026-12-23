@@ -84,6 +84,8 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
     notice(
       `A refusal can tell ${role} one yes or no about fields they aren't shown: ${unshown.join(", ")}`,
     );
+  for (const rule of toldBy(c, proof.rests))
+    notice(`${role} is told why by ${rule} even when it is about records they can't open`);
   if (rests.length)
     notice(
       `A refusal can tell ${role} one yes or no about records they can't open: ${rests.join(", ")}`,
@@ -154,6 +156,23 @@ const stays = (c: C, held: ReadonlyArray<string>, kind: string) => {
   return follows.filter((link) => opens(c, held, topKind(c, fields[link]!.d.to!)));
 };
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+/** The rules among these that `tell` everyone they stop, as `kind.rule`. */
+const toldBy = (c: C, rests: ReadonlySet<string>) => [
+  ...new Set(
+    Object.values(c.kinds).flatMap((k) =>
+      [
+        ...k.rules,
+        ...Object.values(k.only).flat(),
+        ...(k.unique ? [{ name: "unique", tell: k.unique.tell }] : []),
+        ...(k.apart ? [{ name: "apart", tell: k.apart.tell }] : []),
+      ].flatMap(({ name, tell }) => {
+        const at = `${k.name}.${name}`;
+        return tell && rests.has(at) ? [at] : [];
+      }),
+    ),
+  ),
+];
 
 /** What a formula reads: `whole` through a value this role is shown worked out over everything. */
 function readsOf(c: C, role: string, n: Node, k: string): { whole: Read[]; some: Read[] } {

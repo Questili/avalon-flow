@@ -10,8 +10,12 @@ const MOST = 5;
 export type Check = {
   kind: string;
   name: string;
+  /** Where its kind says it, as `rules.<name>`. */
+  place: string;
   reads: Read[];
   say: string;
+  /** Its words are for everyone it stops. */
+  tell?: boolean;
   compares: boolean;
   /** true when it holds; null when a blank means nobody can say. Only true passes. */
   holds: (x: Cx, r: Rec) => boolean | null;
@@ -112,7 +116,7 @@ export type Why = {
 /**
  * What to tell this person about a broken rule. The rule is worked out again over only what they can
  * see; if that alone breaks it, they get its words and its fix. Otherwise it rests on something hidden,
- * and they get one plain sentence that says no more.
+ * and they get one plain sentence that says no more, or only its words when its author chose to `tell`.
  */
 export function explain(
   c: C,
@@ -122,7 +126,7 @@ export function explain(
   rec: Rec,
   sent: ReadonlyMap<string, Sent>,
 ): Why {
-  const hidden: Why = { no: PLAIN, rule: "hidden" };
+  const hidden: Why = { no: check.tell ? check.say : PLAIN, rule: "hidden" };
   const e = eyes(c, s, who);
   const view = e.over(check.reads);
   if (!view || (e.see && !e.see(rec))) return hidden;

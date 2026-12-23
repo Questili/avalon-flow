@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { kindOfId } from "../engine.ts";
+import { kindOfId, PLAIN } from "../engine.ts";
 import type { CKind } from "../lang.ts";
 import { anyOf } from "../service/pickNone.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -100,7 +100,7 @@ export const whyNot = Effect.fn("SpaceHistory.whyNot")(function* (
       return `${capital(listed(all))} ${all.length === 1 ? "links" : "link"} to this. Change ${all.length === 1 ? "that" : "those"} first.`;
     }
     case "hidden":
-      return `${outcome.no} An owner can see why.`;
+      return outcome.no === PLAIN ? `${PLAIN} An owner can see why.` : outcome.no;
     case "role":
       return `You don't have permission to undo this. ${yield* whoMay(one, c, about.id, acts)} can.`;
     case "needs":

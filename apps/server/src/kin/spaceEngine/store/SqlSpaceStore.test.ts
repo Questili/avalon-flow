@@ -204,6 +204,62 @@ const DEPOT: Source = {
     },
   }),
 };
+/** Hires that stay paid, whole and few once they are settled, whoever changes what that stands on. */
+const HIRES: Source = {
+  space: "hires",
+  version: 1,
+  body: JSON.stringify({
+    space: "hires",
+    name: "Hires",
+    kinds: {
+      hires: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          lead: { type: "person", need: true, start: "me" },
+          fee: { type: "money", need: true },
+          until: { type: "date" },
+        },
+        stages: {
+          open: {},
+          settled: {
+            always: {
+              paid: { say: "It isn't paid.", is: "owed = 0", tell: true },
+              whole: { say: "Something has to go out.", is: "count(items) > 0" },
+              few: { say: "Too many yards.", is: "count(yards where this.fee >= 0) < 4" },
+            },
+          },
+        },
+        moves: {
+          settle: { from: ["open"], to: "settled" },
+          reopen: { from: ["settled"], to: "open" },
+        },
+        values: { owed: "fee - sum(money.amount)" },
+      },
+      items: {
+        fields: {
+          hire: { type: "link", to: "hires", part: true, need: true },
+          what: { type: "text", need: true },
+        },
+      },
+      money: {
+        posted: true,
+        fields: {
+          hire: { type: "link", to: "hires", need: true },
+          amount: { type: "money", need: true },
+        },
+      },
+      yards: { fields: { place: { type: "text" } } },
+    },
+    roles: {
+      desk: {
+        hires: { see: "all", do: ["add", "edit", "settle", "reopen"] },
+        yards: { see: "all", do: ["add"] },
+      },
+      till: { money: { see: "all", do: ["add", "reverse"] } },
+    },
+  }),
+};
 const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   ...(process.env.STORE_ALL
     ? Object.fromEntries(
@@ -215,6 +271,7 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   notes: [NOTES],
   desk: [DESK],
   depot: [DEPOT],
+  hires: [HIRES],
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),
@@ -622,6 +679,69 @@ it.effect("holds a link to any record to its own company, and lists what links t
       .unsafe(`UPDATE kin_k_${table!.kind} SET f_${table!.field} = ?`, [theirs!.rid])
       .pipe(Effect.flip);
     assert.strictEqual(crossed.reason._tag, "ConstraintError");
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("keeps a settled hire true whichever record changes what it stands on", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", [HIRES]);
+    const yard: Cmd = { do: "add", kind: "yards", with: { place: "North" } };
+    yield* act(store, "org", "r1", [
+      yard,
+      yard,
+      yard,
+      { do: "add", kind: "hires", as: "h", with: { name: "Marquee", fee: 900 } },
+      { do: "add", kind: "items", with: { hire: "$h", what: "Tent" } },
+      { do: "add", kind: "money", with: { hire: "$h", amount: 900 } },
+      { do: "move", id: "$h", by: "settle" },
+    ]);
+    const refused = Effect.fn(function* (requestId: string, cmd: Cmd, who = owner) {
+      const outcome = yield* store.act("org", who, { requestId, via: "app", commands: [cmd] });
+      return "no" in outcome ? [outcome.rule, outcome.no] : "saved";
+    });
+    // None of these names the hire, so the store has to find it by itself.
+    assert.deepStrictEqual(yield* refused("r2", yard), ["few", "Too many yards."]);
+    const back: Cmd = { do: "reverse", id: "money:1" };
+    assert.deepStrictEqual(yield* refused("r3", back), ["paid", "It isn't paid."]);
+    assert.deepStrictEqual(yield* refused("r4", { do: "reverse", id: "items:1" }), [
+      "whole",
+      "Something has to go out.",
+    ]);
+    // Told, in its words alone, to someone who can't open the hire it is about.
+    const till = { id: "ben", owner: false, roles: ["till"] };
+    assert.deepStrictEqual(yield* refused("r5", back, till), ["hidden", "It isn't paid."]);
+    // An Undo of the payment, and a yard that comes back once another took its place.
+    const app = { via: "app" };
+    const undone = yield* store.takeBack("org", owner, {
+      ...app,
+      records: [{ id: "money:1", rev: 1 }],
+    });
+    assert.deepStrictEqual(undone, {
+      gone: [],
+      stayed: [{ id: "money:1", why: "rule" }],
+      hidden: 0,
+    });
+    assert.strictEqual(yield* refused("r6", { do: "reverse", id: "yards:1" }), "saved");
+    assert.strictEqual(yield* refused("r7", yard), "saved");
+    const again = yield* store.putBack("org", owner, {
+      ...app,
+      records: [{ id: "yards:1", rev: 2 }],
+    });
+    assert.deepStrictEqual(again, {
+      gone: [],
+      stayed: [{ id: "yards:1", why: "rule" }],
+      hidden: 0,
+    });
+    // A new version that asks more of what is settled looks at what already is.
+    const more = { ...HIRES, version: 2, body: HIRES.body.replace("(items) > 0", "(items) > 1") };
+    const { definition } = yield* store.company("org");
+    const newer = { sources: [more], over: definition, checkId: "c", by: "rhea", holds: true };
+    const stopped = yield* store.publish("org", newer);
+    assert.include("say" in stopped ? stopped.say : "", "Something has to go out.");
+
+    yield* act(store, "org", "r8", [{ do: "move", id: "hires:1", by: "reopen" }]);
+    assert.strictEqual(yield* refused("r9", back, till), "saved");
   }).pipe(Effect.provide(memory)),
 );
 

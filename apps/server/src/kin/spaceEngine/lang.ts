@@ -78,7 +78,8 @@ export type Read = { steps: Step[]; kind: string; name: string };
 
 /** One label, or one for each language. */
 export type Words = string | Record<string, string>;
-export type OnlyIf = { say: string; is: string };
+/** A test and what is said when it fails. `tell` says it to everyone it stops, also over what they can't open. */
+export type OnlyIf = { say: string; is: string; tell?: boolean };
 export type WaitDef = { on: string; by?: string; while?: string; say?: string };
 export type FieldDef = {
   type: string;
@@ -145,7 +146,8 @@ export type KindDef = {
   posted?: boolean;
   currency?: string;
   fields: Record<string, FieldDef>;
-  stages?: Record<string, { locks?: boolean }>;
+  /** `always` is so for as long as a record is at the stage, whatever changes anywhere. */
+  stages?: Record<string, { locks?: boolean; always?: OnlyIf | Record<string, OnlyIf> }>;
   moves?: Record<
     string,
     {
@@ -171,10 +173,16 @@ export type KindDef = {
   /** The one tap a list offers beside each record: a move that finishes it, or a yes or no to tick. */
   tick?: string;
   values?: Record<string, Worked>;
-  rules?: Record<string, { say: string; is: string }>;
+  rules?: Record<string, OnlyIf>;
   unique?:
     | string[]
-    | { fields: string[]; where?: string; say?: string; takes_over?: Record<string, string> };
+    | {
+        fields: string[];
+        where?: string;
+        say?: string;
+        tell?: boolean;
+        takes_over?: Record<string, string>;
+      };
   same?: string[] | { fields: string[]; where?: string; say?: string };
   /** No two that share all of `by` overlap, or no two that share any one of `each`. */
   apart?: {
@@ -184,6 +192,7 @@ export type KindDef = {
     to: string;
     where?: string;
     say?: string;
+    tell?: boolean;
   };
   done?: string;
   waits?: WaitDef | Record<string, WaitDef>;
@@ -288,11 +297,24 @@ export type Wait = {
   say?: string;
 };
 export type Val = { name: string; node: Node; i: number; late?: Late };
-export type Rule = { name: string; say: string; kind: string; node: Node; reads: Read[] };
+export type Rule = {
+  name: string;
+  say: string;
+  /** Everyone it stops is told why. */
+  tell?: boolean;
+  kind: string;
+  /** Where its kind says it, as `rules.<name>`. */
+  at: string;
+  /** The stage it holds at, when the kind wrote it there; its formula is then "not at that stage, or" what was written. */
+  while?: string;
+  node: Node;
+  reads: Read[];
+};
 export type Uniq = {
   fields: string[];
   where?: Node | undefined;
   say: string;
+  tell?: boolean;
   reads: Read[];
   takesOver?: ReadonlyArray<{ readonly name: string; readonly node: Node }> | undefined;
 };
@@ -303,6 +325,7 @@ export type Apart = {
   to: Node;
   where?: Node | undefined;
   say: string;
+  tell?: boolean;
   reads: Read[];
 };
 export type RepeatDef = string | { on: string; every: string; when?: string };
@@ -1348,14 +1371,20 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     };
     const once = (from: KindDef["only_if"], step: string, place: string) => {
       if (!from) return;
-      const several = typeof (from as OnlyIf).is === "string" ? { only_if: from as OnlyIf } : from;
       ck.only[step] = [];
-      for (const [name, x] of Object.entries(several as Record<string, OnlyIf>))
+      for (const [name, { say, is, tell }] of testsIn(from, "only_if"))
         guard(() => {
-          if (typeof x?.say !== "string" || typeof x.is !== "string")
-            throw new Problem(place, "`only_if` needs `say`, the words, and `is`, the test.");
-          const node = want(formula(x.is, place, k), "bool", { place, stack: [] }, "`only_if`");
-          ck.only[step]!.push({ name, say: x.say, kind: k, node, reads: [] });
+          const node = want(formula(is, place, k), "bool", { place, stack: [] }, "`only_if`");
+          const written = place.slice(at.length + 1);
+          ck.only[step]!.push({
+            name,
+            say,
+            kind: k,
+            at: written,
+            node,
+            reads: [],
+            ...(tell ? { tell } : {}),
+          });
         });
     };
     once(d.only_if, "add", `${at}.only_if`);
@@ -1450,8 +1479,47 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       guard(() => {
         const p = `${at}.rules.${r}`,
           node = want(formula(x.is, p, k), "bool", { place: p, stack: [] }, "A rule");
-        ck.rules.push({ name: r, say: x.say, kind: k, node, reads: [] });
+        ck.rules.push({
+          name: r,
+          say: x.say,
+          kind: k,
+          at: `rules.${r}`,
+          node,
+          reads: [],
+          ...(x.tell ? { tell: true } : {}),
+        });
       });
+    for (const [stage, x] of Object.entries(d.stages ?? {}))
+      for (const [name, { say, is, tell }] of testsIn(x?.always, stage))
+        guard(() => {
+          const written = `stages.${stage}.always${name === stage ? "" : `.${name}`}`;
+          const p = `${at}.${written}`;
+          if (["unique", "apart"].includes(name) || ck.rules.some((r) => r.name === name))
+            throw new Problem(
+              p,
+              `Another rule of ${k} is called "${name}". Give each its own name.`,
+            );
+          const held = want(formula(is, p, k), "bool", { place: p, stack: [] }, "`always`");
+          const choices: T = { t: "choice", of: ck.stages };
+          const elsewhere: Node = {
+            op: "cmp",
+            o: "!=",
+            a: { op: "stage", kind: k, ty: choices },
+            b: { op: "lit", v: stage, ty: { t: "choice", of: [stage] } },
+            day: false,
+            ty: { t: "bool" },
+          };
+          ck.rules.push({
+            name,
+            say,
+            kind: k,
+            at: written,
+            while: stage,
+            node: { op: "or", a: elsewhere, b: held, ty: { t: "bool" } },
+            reads: [],
+            ...(tell ? { tell } : {}),
+          });
+        });
     if (d.unique) {
       const uniqDef = d.unique;
       guard(() => {
@@ -1484,6 +1552,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               ? want(formula(u.where, p, k), "bool", { place: p, stack: [] }, "`where`")
               : undefined,
           say: ("say" in u && u.say) || "This is already here.",
+          ...("tell" in u && u.tell ? { tell: true } : {}),
           reads: [],
           ...(takesOver ? { takesOver } : {}),
         };
@@ -1503,6 +1572,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           to: formula(`${span} + ${ck.fields[span]!.d.lasts}`, p, k),
           where: u.where,
           say: u.say,
+          ...(u.tell ? { tell: true } : {}),
           reads: [],
         };
         ck.unique = undefined;
@@ -1523,6 +1593,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           to: want(formula(u.to, p, k), "date", s, "`to`"),
           where: u.where ? want(formula(u.where, p, k), "bool", s, "`where`") : undefined,
           say: u.say ?? "These overlap.",
+          ...(u.tell ? { tell: true } : {}),
           reads: [],
         };
       });
@@ -2219,7 +2290,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               : []),
           ];
       const always = [
-        ...ck.rules.map((r) => [`rules.${r.name}`, r.reads] as const),
+        ...ck.rules.map((r) => [r.at, r.reads] as const),
         ["unique", ck.unique?.reads ?? []] as const,
         [ck.d.apart ? "apart" : "unique", ck.apart?.reads ?? []] as const,
         ["same", ck.same?.reads ?? []] as const,
@@ -2234,9 +2305,43 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               ["only_if"],
             ),
           );
+      for (const r of ck.rules) {
+        const outside = r.while && setOutside({ kinds }, r.node);
+        if (outside)
+          problems.push(
+            new Problem(
+              `kinds.${ck.name}.${r.at}`,
+              `This has to stay true whatever changes, but it goes by ${outside}, and nothing asks it again when that changes. Keep the answer on the record first, with \`start\` or a move's \`sets\`, and read that.`,
+            ),
+          );
+      }
     }
   if (!problems.length) problems.push(...takesProblems(c, defs));
   return { c, problems };
+}
+
+/** The tests written in one place: one that goes by `called`, or several by name. */
+export const testsIn = (
+  from: OnlyIf | Record<string, OnlyIf> | undefined,
+  called: string,
+): ReadonlyArray<readonly [string, OnlyIf]> => {
+  if (from === undefined) return [];
+  return typeof from.is === "string"
+    ? [[called, from as OnlyIf]]
+    : Object.entries(from as Record<string, OnlyIf>);
+};
+/** What a formula stands on that changes without any record changing, apart from the day. */
+function setOutside(c: Pick<C, "kinds">, n: Node): string | undefined {
+  if (n.op === "me") return "who is making a change (`me`)";
+  if (n.op === "company") return `\`company.${n.name}\``;
+  if (n.op === "workdays" || n.op === "add_workdays") return "the company's days off";
+  if (n.op === "state_of") return "the company's country";
+  if (n.op === "value") return setOutside(c, c.kinds[n.kind]!.values[n.name]!.node);
+  for (const m of inside(n)) {
+    const found = setOutside(c, m);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** Whether an answer depends on who is asking, itself or through a value it names. */

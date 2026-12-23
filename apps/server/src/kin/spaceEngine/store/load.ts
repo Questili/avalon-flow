@@ -492,7 +492,7 @@ export class Loader {
       for (const one of sets) yield* this.#formula(ids, one.node, k.name);
       const changed =
         cmd.do === "add" || cmd.do === "reverse"
-          ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
+          ? ["#", "stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
           : [
               ...(cmd.do === "move"
                 ? ["stage", "stage_since", ...(k.d.moves?.[cmd.by]?.clears ?? [])]

@@ -57,8 +57,10 @@ const ruleCheck = (r: Rule): Check => {
   return {
     kind: r.kind,
     name: r.name,
+    place: r.at,
     reads: r.reads,
     say: r.say,
+    ...(r.tell ? { tell: true } : {}),
     compares: false,
     holds,
     bad: (x, e) => holds(x, e) !== true,
@@ -72,6 +74,7 @@ function clashCheck(
     by: ReadonlyArray<string[]>;
     where?: Node | undefined;
     say: string;
+    tell?: boolean;
     reads: Read[];
   },
   touching?: (x: Cx, r: Rec) => ((o: Rec) => boolean) | undefined,
@@ -96,8 +99,10 @@ function clashCheck(
   return {
     kind: k.name,
     name,
+    place: name,
     reads: given.reads,
     say: given.say,
+    ...(given.tell ? { tell: true } : {}),
     compares: true,
     holds: (x, r) => clash(x, r).length === 0,
     bad: (x, r) => clash(x, r).length > 0,
@@ -209,7 +214,8 @@ export function affected(
   const wholly = !was || was.undone !== now.undone;
   const k = c.kinds[now.kind]!;
   if (!was) for (const check of all) if (check.kind === now.kind) add(check, now.id);
-  const changed: string[] = [];
+  // How many there are changes with one more or one less, whatever it holds.
+  const changed: string[] = wholly ? ["#"] : [];
   if (k.stages.length && (wholly || was!.stage !== now.stage)) changed.push("stage");
   for (const f of Object.keys(k.fields))
     if (wholly || differs(was!.f[f], now.f[f])) changed.push(f);
@@ -999,7 +1005,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       if (!check.bad(x, rec)) continue;
       const why = refusal(step, explain(c, s, who, check, rec, sent));
       if (why.rule !== "hidden") return why;
-      hidden ??= why;
+      if (hidden === undefined || (hidden.no === PLAIN && check.tell)) hidden = why;
     }
   return hidden ?? { ok: true, state: s, wrote: [...sent.values()].map((t) => t.rec), names };
 }

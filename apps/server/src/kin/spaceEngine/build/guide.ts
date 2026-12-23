@@ -124,6 +124,8 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   rules:                                                # ALWAYS true after every save; CANNOT read today or now
     ok: {say: "Overpaid.", is: "paid <= total"}
   only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE on add (not edit) or on a move, on the record as the move leaves it (already at its new stage); MAY read today/now
+  stages: {settled: {always: {say: "It isn't paid.", is: "owed = 0"}}} # true for as long as it is at that stage: any save that would break it is refused, on this record or another (a payment reversed). Move the record back first. Like rules, no today, me or company
+  # tell: true on a rule, only_if, always, unique or apart: everyone it stops reads its say, even when it rests on records they can't open. Only when say gives nothing away
   unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages
   # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save, instead of refusing.
   apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # A plain day at the end stays free for the next one, as at a hotel. When the last day is used up too (time off, a hire by the day): to: "last_day + 1"
@@ -192,7 +194,7 @@ Examples (space_check fails any rule/value/stage no example settles, and returns
   steps: {add: k, as: a, with: {...}}, {edit: a, with: {...}}, {move: a, by: m, with: {...}, as: b}, {reverse: a}, # as on a move names the record it makes. A time is "2026-12-24T09:30"
     {together: [{add: ...}, {add: ...}]}, {day: 2026-12-25},
     {expect: {a.val: 10, a.done: false, paid: 500, "paid in 2026-12": 500}},
-    {refuse: {add: k, with: {...}}, because: rule_name} # because: rule/only_if name, only_if, unique, apart, locked, needs, from, type.
+    {refuse: {add: k, with: {...}}, because: rule_name} # because: rule/only_if name, the stage of an unnamed always, only_if, unique, apart, locked, needs, from, type.
   Cover: every value & figure (for "on" money figures expect BOTH bare figure AND one "in YYYY-MM"; multi-currency as "47200 + 200 USD"),
     record.done at every stage, 1 refusal per rule/only_if/unique/apart, boundary just inside & outside each test.
 

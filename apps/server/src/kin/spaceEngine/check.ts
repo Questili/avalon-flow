@@ -1035,7 +1035,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
                 `Nothing with ${f.name} "${o}" was recorded in anything we tried. Add an example that does.`,
               );
       for (const [name, at] of [
-        ...k.rules.map((r) => [r.name, `.rules.${r.name}`] as const),
+        ...k.rules.map((r) => [r.name, `.${r.at}`] as const),
         ...(["unique", "apart"] as const).filter((x) => k[x]).map((x) => [x, `.${x}`] as const),
       ])
         if (!bit.has(`${k.name}.${name}`))

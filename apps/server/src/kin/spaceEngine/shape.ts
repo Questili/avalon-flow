@@ -22,7 +22,10 @@ const isMap = (x: unknown): x is Record<string, unknown> =>
 const isPlain = (x: unknown) => ["string", "number", "boolean"].includes(typeof x);
 
 const WORDS: Shape = { either: ["text", { map: "text" }], say: "a label, or one per language" };
-const TEST: Shape = { keys: { say: "text", is: "formula" }, need: ["say", "is"] };
+const TEST: Shape = {
+  keys: { say: "text", is: "formula", tell: "flag" },
+  need: ["say", "is"],
+};
 const ONLY_IF: Shape = { either: [TEST, { map: TEST }], say: "`say` and `is`, or named ones" };
 const WAIT: Shape = {
   keys: { on: "text", by: "text", while: "formula", say: "text" },
@@ -154,7 +157,7 @@ const KIND: { keys: Record<string, Shape> } = {
     currency: "text",
     follows: { either: ["text", "names"], say: "a link, or a list of them" },
     fields: { map: FIELD },
-    stages: { map: { keys: { locks: "flag", words: WORDS } } },
+    stages: { map: { keys: { locks: "flag", words: WORDS, always: ONLY_IF } } },
     moves: { map: MOVE },
     asks: "names",
     tick: "text",
@@ -165,7 +168,13 @@ const KIND: { keys: Record<string, Shape> } = {
       either: [
         "names",
         {
-          keys: { fields: "names", where: "formula", say: "text", takes_over: { map: "formula" } },
+          keys: {
+            fields: "names",
+            where: "formula",
+            say: "text",
+            tell: "flag",
+            takes_over: { map: "formula" },
+          },
           need: ["fields"],
         },
       ],
@@ -179,6 +188,7 @@ const KIND: { keys: Record<string, Shape> } = {
         to: "formula",
         where: "formula",
         say: "text",
+        tell: "flag",
       },
       need: ["from", "to"],
     },

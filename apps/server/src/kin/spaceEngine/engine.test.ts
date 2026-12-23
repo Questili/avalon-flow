@@ -968,6 +968,87 @@ describe("what a person is told", () => {
   });
 });
 
+describe("a rule that stays true at a stage", () => {
+  const hires = (always: string, more = "") => `
+space: hires
+name: Hires
+kinds:
+  hires:
+    title: name
+    fields: { name: { type: text }, fee: { type: money, need: true }, on: { type: date }, by: { type: person } }
+    stages: { open: {}, settled: { always: ${always} }, shut: {} }
+    moves:
+      settle: { from: [open], to: settled }
+      shut: { from: [open], to: shut }
+    values: { owed: "fee - sum(money.amount)", late: "on < today" }
+${more}
+  money: { posted: true, fields: { hire: { type: link, to: hires, need: true }, amount: { type: money, need: true } } }
+roles:
+  till: { money: { see: all, do: [add, reverse] } }
+`;
+  const paid = `{ say: "It isn't paid.", is: "owed = 0" }`;
+  const settled = (c: C) =>
+    world(c, [
+      add("hires", { name: "Marquee", fee: 900 }, "h"),
+      add("money", { hire: "$h", amount: 900 }),
+      { do: "move", id: "$h", by: "settle" },
+    ]);
+  const back: Cmd = { do: "reverse", id: "money:1" };
+
+  it("refuses any change that would break it, and asks nothing at another stage", () => {
+    const c = company(hires(paid));
+    const s = settled(c);
+    const no = { no: "It isn't paid.", rule: "settled" };
+    expect(decide(c, s, owner, [back])).toMatchObject(no);
+    expect(decide(c, s, owner, [{ do: "edit", id: "hires:1", with: { fee: 901 } }])).toMatchObject(
+      no,
+    );
+    expect(decide(c, s, owner, [add("money", { hire: "hires:1", amount: 5 })])).toMatchObject(no);
+    const two = [add("hires", { fee: 5 }, "h"), { do: "move", id: "$h", by: "settle" } as const];
+    expect(decide(c, s, owner, two)).toMatchObject(no);
+    // Only the end counts: the money may change hands inside one request.
+    const swap = [back, add("money", { hire: "hires:1", amount: 900 })];
+    expect(decide(c, s, owner, swap)).toMatchObject({ ok: true });
+    expect(
+      decide(c, s, owner, [add("hires", { fee: 5 }, "h"), { do: "move", id: "$h", by: "shut" }]),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("tells a person it is hidden from nothing, or only its words when it says tell", () => {
+    const till = person("till");
+    const quiet = company(hires(paid));
+    expect(decide(quiet, settled(quiet), till, [back])).toEqual({
+      no: "A rule in this Space doesn't allow this.",
+      rule: "hidden",
+      step: 0,
+    });
+    const told = company(hires(paid.replace("}", ", tell: true }")));
+    expect(decide(told, settled(told), till, [back])).toEqual({
+      no: "It isn't paid.",
+      rule: "hidden",
+      step: 0,
+    });
+    expect(roleNotes(told, "till", proveRole(told, "till", checksOf(told).when)).join()).toContain(
+      "told why",
+    );
+  });
+
+  it("goes by nothing that can change without a save", () => {
+    const always = (is: string) => said(hires(`{ say: "No.", is: "${is}" }`));
+    const outside = (what: string) =>
+      `kinds.hires.stages.settled.always: This has to stay true whatever changes, but it goes by ${what}, and nothing asks it again when that changes.`;
+    expect(always("on > today")).toContain("kinds.hires.stages.settled.always");
+    expect(always("late")).toContain("kinds.hires.stages.settled.always");
+    expect(always("by = me")).toContain(outside("who is making a change (`me`)"));
+    expect(always("blank(company.state)")).toContain(outside("`company.state`"));
+    expect(always("workdays(on, on) > 0")).toContain("whatever changes, but it goes by");
+    expect(always("owed")).toContain("kinds.hires.stages.settled.always");
+    expect(said(hires(paid, `    rules: { settled: { say: "x", is: "fee > 0" } }`))).toContain(
+      "Another rule of",
+    );
+  });
+});
+
 describe("removing a record added by mistake", () => {
   const c = company(`
 space: jobs
