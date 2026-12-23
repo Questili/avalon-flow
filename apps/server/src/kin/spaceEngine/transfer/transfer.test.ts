@@ -1097,11 +1097,9 @@ describe("SpaceTransfer", () => {
           fingerprint,
           requestId,
         });
-        const page = yield* Effect.forkChild(ask);
+        const page = yield* Effect.forkChild(ask, { startImmediately: true });
         const runs = (name: string) => transfer.runs(as(name), into);
-        const going = yield* runs("rhea").pipe(
-          Effect.repeat({ until: (one) => one.running !== undefined }),
-        );
+        const going = yield* runs("rhea");
         assert.deepStrictEqual(going.running, ["crates.csv"]);
         yield* Fiber.interrupt(page);
         // Asked for again from a new page, it is the same import.

@@ -20,6 +20,7 @@ import type {
   KinEngineTransferUndone,
   KinOrgId,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Redacted from "effect/Redacted";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -464,6 +465,8 @@ export function useKinImportFit(input: {
 }
 
 const STILL_ADDING_MS = 3_000;
+/** Ten minutes of asking: far past the longest import. */
+const STILL_ADDING_ASKS = 200;
 
 interface HeldRuns {
   readonly key: string;
@@ -534,11 +537,16 @@ export function useKinImportRuns(input: {
   useEffect(() => {
     if (!online || adding === 0) return;
     let active = true;
-    // oxlint-disable-next-line effecttsgo/global-timers -- a React effect's own timer, cleared with it
-    const timer = setInterval(() => first(() => active), STILL_ADDING_MS);
+    const stop = scheduleKinBounded(
+      { delayMs: STILL_ADDING_MS, maxRuns: STILL_ADDING_ASKS },
+      () => {
+        first(() => active);
+        return true;
+      },
+    );
     return () => {
       active = false;
-      clearInterval(timer);
+      stop();
     };
   }, [online, adding]);
 

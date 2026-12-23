@@ -119,7 +119,7 @@ export interface KinEnginePageProps {
   readonly onForm: (doable: KinEngineDoable, row: KinEngineRow | null, only?: string) => void;
   /** The tabs over the page, and the name of the Space that holds this one. */
   readonly bar: EnginePlaceBar | null;
-  /** Opens the A4 PDF print sheet for this record. */
+  /** Opens the PDF print sheet for this record. */
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
   /** Takes out a list as it is narrowed now, or everything here when it names none. */
   readonly onExport?: ((list: KinExportList | null) => void) | undefined;
