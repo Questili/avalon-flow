@@ -50,6 +50,10 @@ export const KIN_ENGINE_COPY = {
     msg`Not everyone can open ${{ follow }} yet, and whoever can't sees only the ${{ some }} that aren't linked to one.`,
   needsBothAll: (follow: string, none: string, some: string) =>
     msg`Not everyone can open ${{ follow }} yet, and whoever can't sees no ${{ none }}, and only the ${{ some }} that aren't linked to one.`,
+  needsAdd: (name: string, follow: string, add: string) =>
+    msg`${{ name }} can't open ${{ follow }} yet, so they can't add ${{ add }}.`,
+  needsAddAll: (follow: string, add: string) =>
+    msg`Not everyone can open ${{ follow }} yet, and whoever can't open them can't add ${{ add }}.`,
   badNumber: msg("Enter a number."),
   badAmount: msg("Enter an amount."),
   badDate: msg("Pick a day."),

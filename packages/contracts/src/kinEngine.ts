@@ -533,8 +533,8 @@ const Someone = Schema.Struct({ id: Schema.String, name: Words });
 /** When, in milliseconds. */
 const When = NonNegativeInt;
 /**
- * Records a role can't show by itself: they follow others, such as visits their project, and who
- * can't open those isn't shown these.
+ * What a role can't do by itself: records that follow others, such as visits their project, aren't
+ * shown to who can't open those, and one that must be linked to another can't be added by them.
  */
 export const KinEngineRoleNeed = Schema.Struct({
   /** What they follow, said in the middle of a sentence: "projects". */
@@ -543,6 +543,8 @@ export const KinEngineRoleNeed = Schema.Struct({
   none: Schema.optional(Words),
   /** What they see only when it is linked to none of those. */
   some: Schema.optional(Words),
+  /** What they may add, and can't: each has to be linked to one of those. */
+  add: Schema.optional(Words),
   /** The Space that keeps what they follow. */
   space: Name,
   name: Words,
