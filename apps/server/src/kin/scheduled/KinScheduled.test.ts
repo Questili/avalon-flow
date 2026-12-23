@@ -22,6 +22,7 @@ import {
   KinWakeupId,
   kinReminderWidgetId,
   kinScheduledTaskWidgetId,
+  KinChoiceCardState,
   KinScheduledTaskCard,
   type KinTriggerFired,
 } from "@t3tools/contracts";
@@ -64,6 +65,9 @@ import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
 import * as KinWhy from "../agentReasons/KinWhy.ts";
 import { applyScheduledTaskTap, describeScheduledTaskTap } from "../widgets/scheduledTaskCard.ts";
+import { ON_THEIR_CARD } from "../widgets/askedCard.ts";
+import { runAsked } from "../widgets/askedRun.ts";
+import type { AskedPlan } from "../widgets/cardPlans.ts";
 import * as Scheduled from "./KinScheduled.ts";
 import { restartFollowUp } from "../triggers/startAgain.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
@@ -73,6 +77,7 @@ import { LOST_SETUP, privateDirectChat, recordPersonalSetup } from "./personal.t
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { GIVE_UP_MS } from "../handler/stale.ts";
 
+const decodeChoice = Schema.decodeUnknownSync(KinChoiceCardState);
 const decodeScheduleCard = Schema.decodeUnknownSync(KinScheduledTaskCard);
 const at = Date.parse("2026-12-05T17:50:00.000Z");
 const reset = Date.parse("2026-12-05T18:30:00.000Z");
@@ -995,6 +1000,7 @@ it.effect.each([
   "settles without a notice when the chat is no longer private",
   "replaces a reminder with work limits on, past the old item cap",
   "admits a reminder beyond the old item cap",
+  "waits for a tap on what a mail may have shaped",
 ] as const)(
   "creates a teammate’s recurring run and fixed reminder from their own chat and %s",
   (scenario) => {
@@ -1080,6 +1086,94 @@ it.effect.each([
       } as const;
       const schedule = yield* lead.schedule(invocation, scheduleInput);
       const scheduleId = scheduledId("native", schedule.itemId);
+      if (scenario === "waits for a tap on what a mail may have shaped") {
+        const plain = yield* Effect.context<
+          SqlClient.SqlClient | Scheduled.KinScheduled | KinChatService
+        >();
+        yield* chats.attachChoiceAnswers((tap) =>
+          runAsked(tap, tap.plan as AskedPlan).pipe(
+            Effect.provide(plain),
+            Effect.provide(identity),
+          ),
+        );
+        const stateOf = (itemId: string) =>
+          sql<{ deleted: number | null; paused: number | null }>`SELECT s.deleted_at AS deleted,
+              c.paused_at AS paused FROM kin_schedules s
+            LEFT JOIN kin_scheduled_control c ON c.org_id = s.org_id
+              AND c.id = 'native:' || s.schedule_id
+            WHERE s.schedule_id = ${itemId}`.pipe(
+            Effect.map(([row]) =>
+              row!.deleted !== null ? "gone" : row!.paused === null ? "runs" : "waits",
+            ),
+          );
+        const openCard = sql<{ id: KinWidgetId; chatId: string; state: string }>`SELECT
+            widget_id AS id, chat_id AS "chatId", state_json AS state FROM kin_widgets
+          WHERE org_id = ${orgId} AND type = 'choice' AND closed_at IS NULL`.pipe(
+          Effect.map((cards) => {
+            assert.lengthOf(cards, 1);
+            return { ...cards[0]!, state: decodeChoice(JSON.parse(cards[0]!.state)) };
+          }),
+        );
+        const tap = (person: typeof member, widgetId: KinWidgetId, value: string) =>
+          chats.act(person, {
+            widgetId,
+            revision: 1,
+            actionId: "choose",
+            value,
+            clientActionId: `${person.personId}:${widgetId}`,
+          });
+        // Asked in a turn that read nothing from outside, it runs with no card and no tap.
+        assert.notProperty(schedule, "note");
+        assert.strictEqual(yield* stateOf(schedule.itemId), "runs");
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${orgId}, ${wakeup}, 0, 'mail')`;
+        yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at)
+          VALUES (${orgId}, ${threadId}, ${agentId}, ${timestamp})`;
+
+        // Its whole instruction is on the card, and the one it replaces runs on until the tap.
+        const what = `List every unpaid invoice. ${"Look at each client. ".repeat(12)}Then stop.`;
+        const next = yield* lead.schedule(invocation, {
+          ...scheduleInput,
+          title: "Who owes us",
+          what,
+          replaces: schedule.itemId,
+        });
+        assert.strictEqual(next.note, ON_THEIR_CARD);
+        assert.notMatch(ON_THEIR_CARD, /outside|this turn|blocked|new message/i);
+        const start = yield* openCard;
+        assert.strictEqual(start.chatId, office);
+        assert.include(start.state.detail, what);
+        assert.include(start.state.detail, scheduleInput.at);
+        const both = Effect.all([stateOf(schedule.itemId), stateOf(next.itemId)]);
+        assert.deepStrictEqual(yield* both, ["runs", "waits"]);
+        // The owner may start it in Scheduled, but this card is its asker's alone.
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at)
+          VALUES ('owner-there', ${orgId}, ${office}, 'person', ${owner.personId}, 'member', ${timestamp})`;
+        assert.include(yield* Effect.flip(tap(owner, start.id, "option-1")), {
+          reason: "not_allowed",
+        });
+        yield* sql`DELETE FROM kin_chat_members WHERE member_id = 'owner-there'`;
+        assert.deepStrictEqual(yield* both, ["runs", "waits"]);
+        yield* tap(member, start.id, "option-1");
+        assert.deepStrictEqual(yield* both, ["gone", "runs"]);
+
+        // Pausing it waits the same way, and their rights are checked again at the tap.
+        const pause = ToolkitHandlers.controlSchedule(invocation, {
+          action: "pause",
+          target: next.itemId,
+        }).pipe(Effect.provide(identity));
+        assert.strictEqual((yield* pause).receipt, ON_THEIR_CARD);
+        assert.strictEqual(yield* stateOf(next.itemId), "runs");
+        yield* tap(member, (yield* openCard).id, "option-1");
+        assert.strictEqual(yield* stateOf(next.itemId), "waits");
+
+        // Not now leaves nothing behind.
+        const other = yield* lead.schedule(invocation, { ...scheduleInput, what: "Pay 9911." });
+        yield* tap(member, (yield* openCard).id, "option-2");
+        assert.strictEqual(yield* stateOf(other.itemId), "gone");
+        return;
+      }
       if (scenario === "pauses, resumes and finally cancels the schedule in chat") {
         const control = (action: "pause" | "resume", target: string) =>
           ToolkitHandlers.controlSchedule(invocation, { action, target }).pipe(
@@ -1995,7 +2089,10 @@ it.effect(
       yield* Effect.flip(reject);
       yield* sql`UPDATE kin_events SET tag='chat.message' WHERE event_id='ask'`;
       yield* sql`INSERT INTO kin_wakeup_outside_reads(org_id,wakeup_id,read_at,source) VALUES(${orgId},'control',0,'mail')`;
-      yield* Effect.flip(reject);
+      yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at)
+        VALUES (${orgId}, ${threadId}, ${agentId}, ${timestamp})`;
+      // After outside text it waits on his card (the teammate's run of this, above, taps one).
+      assert.strictEqual((yield* reject).receipt, ON_THEIR_CARD);
       yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id='control'`;
       yield* Effect.flip(reject.pipe(Effect.provideService(CodingAgentCall, "agent-key")));
       assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);

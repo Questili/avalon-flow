@@ -1,3 +1,4 @@
+import { OUTSIDE_WORDS_REFUSAL } from "./answerFromWords.ts";
 import { readQuestion, recordTextQuestion } from "./openQuestions.ts";
 import { dismissAllQuestions } from "./dismissed.ts";
 import { dismissChoice } from "../work/cardAnswers.ts";
@@ -259,7 +260,7 @@ it.effect(
       yield* markPrivate(lead, rhea.personId);
       assert.strictEqual(
         (yield* call({ ...args, question: "Another question?" }).pipe(Effect.flip)).message,
-        "This turn read outside text, so it can only ask Rhea here. Tell them in one line to send you the request again on its own; don't call it refused.",
+        "Not asked yet. Send it with kin_relay instead: Rhea gets a card here with your words, and one tap sends them.",
       );
       const here = yield* call(sameQuestion);
       assert.lengthOf(here.buttons, 5);
@@ -288,10 +289,7 @@ it.effect(
       assert.strictEqual(noValues.message, "Fill in the fields, or reply in this chat.");
       const close = { close: fill.askId, answer: "Juniper morning" };
       // Her words answer it in a turn of hers, never in this one that read outside text.
-      assert.strictEqual(
-        (yield* call(close).pipe(Effect.flip)).message,
-        "Ask them to tap their answer on the card. Their reply in chat did not settle it.",
-      );
+      assert.strictEqual((yield* call(close).pipe(Effect.flip)).message, OUTSIDE_WORDS_REFUSAL);
       assert.isNull((yield* chat.readAsk([rhea], fill.askId)).widget.closedAt);
       yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
       const herTurn = yield* askTurn(close.answer, direct.chatId, rhea);
@@ -2549,14 +2547,14 @@ it.effect(
       assert.propertyVal(
         yield* Effect.flip(raised({ level: "owner" }, "refused-owners")),
         "message",
-        "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text.",
+        "No question was sent. Send the owner what is asked with kin_relay instead: it goes on the tap of whoever asked you.",
       );
       yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE chat_id = ${groupId}
         AND person_id = ${arjun.personId}`;
       assert.propertyVal(
         yield* Effect.flip(raised(arjun.personId, "refused-left")),
         "message",
-        "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
+        "No question was sent: they aren't in this chat. Send them what is asked with kin_relay instead: it goes on the tap of whoever asked you.",
       );
       // Kin's own card comes from no turn and no chat: a stamp on one is refused, not unchecked.
       assert.propertyVal(
@@ -2576,7 +2574,7 @@ it.effect(
           }),
         ),
         "message",
-        "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it.",
+        "No question was sent: no chat asked for this, so there is nobody to ask back. Don't retry it.",
       );
       assert.deepStrictEqual(yield* sql`SELECT ask_id AS "askId" FROM kin_asks ORDER BY serial`, [
         { askId: kept.askId },

@@ -15,7 +15,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { othersIn } from "../connections/privateReach.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { shortHash } from "../shortHash.ts";
-import { capText } from "../text.ts";
+import { capText, cutText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { sealPlans, type PrivateSharePlan } from "../widgets/cardPlans.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -31,7 +31,7 @@ import {
 } from "./Audience.ts";
 import { CANT_POST } from "./LevelGate.ts";
 import * as KinLevels from "./KinLevels.ts";
-import { outsideStamp, renderSource } from "./OutsideContent.ts";
+import { CHECK_IT, outsideStamp, renderSource } from "./OutsideContent.ts";
 import { turnThreadSql } from "./turnThread.ts";
 
 /*
@@ -43,13 +43,10 @@ import { turnThreadSql } from "./turnThread.ts";
 type Turn = Omit<AgentIdentity, "wakeupId"> & { readonly wakeupId: string };
 export type ShareTo = { readonly chatId: KinChatId };
 
-const privateShareShown = (plan: Pick<PrivateSharePlan, "kind" | "toName">) =>
-  plan.kind === "private_send"
-    ? {
-        label: capText(`Send to ${plan.toName}`, 80),
-        line: `These exact words go to ${plan.toName}`,
-      }
-    : { label: "Don't send", line: "Nothing goes; it stays here with you" };
+const privateShareShown = (plan: Pick<PrivateSharePlan, "kind">) => ({
+  label: plan.kind === "private_send" ? "Send" : "Don't send",
+  line: "",
+});
 
 /**
  * The Send card for words a private turn would pass on, or undefined when they reach nobody but
@@ -92,11 +89,7 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
     FROM kin_chats c WHERE c.org_id = ${ctx.orgId} AND c.chat_id = ${to.chatId}`;
   const toName = titled?.title ?? "that chat";
   const person = names?.person ?? "them";
-  const from =
-    mailbox === null
-      ? "It was written after reading outside text."
-      : "It comes from your own mailbox.";
-  const why = mailbox === null ? "read outside text" : `read ${person}'s own mailbox`;
+  const from = mailbox === null ? CHECK_IT : "It comes from your own mailbox.";
   const own = yield* chat.createDirect(
     { _tag: "person", orgId: ctx.orgId, personId: KinPersonId.make(personId) },
     { orgId: ctx.orgId, agentId: ctx.agentId },
@@ -118,7 +111,8 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
     {
       chatId: own.chatId,
       clientMessageId: `kin-private-share:${ctx.wakeupId}:${shortHash(`${toName}\n${text}`, 16)}`,
-      question: capText(`Send this to ${toName}? ${from}`, 200),
+      question: cutText(`Send this to ${toName}?`, 200),
+      whileOpen: cutText(from, 600),
       detail: text,
       options: actions.map(({ label }) => ({ label })),
       actions,
@@ -135,7 +129,7 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
   });
   return {
     card,
-    note: `Not sent yet: this turn ${why}, so these exact words wait on a Send card for ${person} in their chat with you, and go to ${toName} only when ${person} taps it. Tell ${person} so in one line; never say it was sent.`,
+    note: `Not sent yet: these exact words wait on a Send card for ${person} in their chat with you, and go to ${toName} only when ${person} taps it. Tell ${person} so in one line; never say it was sent.`,
   };
 });
 

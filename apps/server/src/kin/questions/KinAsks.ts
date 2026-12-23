@@ -153,6 +153,11 @@ type Open = {
        * endings wake carries it, so its continuation runs as confined as that turn was.
        */
       readonly outside?: string;
+      /**
+       * A send card for the exact call a person in the asking chat asked for: after outside text it
+       * still goes up to whoever confirms it, who sees what was read and that nothing ran.
+       */
+      readonly askedFor?: true;
       /** When it stops taking answers, if not due + 7 days. */
       readonly expiresAt?: number;
       /**
@@ -976,7 +981,7 @@ const make = Effect.gen(function* () {
             ? { does: { action: action[0] } }
             : {}),
           label: sealed.label,
-          line: capText(sealed.line, 200),
+          ...(sealed.line === "" ? {} : { line: capText(sealed.line, 200) }),
           ...(where.protectedAsk && !namedHolder ? { protected: true } : {}),
         };
       }),
@@ -1298,6 +1303,7 @@ const make = Effect.gen(function* () {
         // Kin's own card comes from no turn: a stamp on one has no chat it came from.
         (asked === undefined ||
           (home.chatId !== askerChatId &&
+            !(input.askedFor === true && card.extras?.send !== undefined) &&
             (owner ||
               Option.isNone(
                 yield* repo.activeMember({ orgId, chatId: askerChatId, principal: person }),
@@ -1306,10 +1312,10 @@ const make = Effect.gen(function* () {
         // Text read outside reaches no one new: only someone already in the chat it came from.
         return yield* invalid(
           asked === undefined
-            ? "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it."
+            ? "No question was sent: no chat asked for this, so there is nobody to ask back. Don't retry it."
             : owner
-              ? "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text."
-              : "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
+              ? "No question was sent. Send the owner what is asked with kin_relay instead: it goes on the tap of whoever asked you."
+              : "No question was sent: they aren't in this chat. Send them what is asked with kin_relay instead: it goes on the tap of whoever asked you.",
         );
     }
     // The asking turn's own thread, or the turn answering the card's chat: never another's.

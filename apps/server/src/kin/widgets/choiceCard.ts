@@ -130,7 +130,8 @@ export const readAs = (label: string) =>
 
 /**
  * An option that runs an action shows the server's button and line and has no yes/no kind, so no
- * reaction can pick it. The lines are in `detail` too, for clients that don't read `action`.
+ * reaction can pick it. The lines are in `detail` too, for clients that don't read `action`. An
+ * empty line is for a button the question already explains.
  */
 export const choiceCardState = (input: AskInput): KinChoiceCardState => {
   const options = input.options.map((option, index) => {
@@ -143,7 +144,7 @@ export const choiceCardState = (input: AskInput): KinChoiceCardState => {
       ...(option.kind === undefined || (action !== undefined && input.send === undefined)
         ? {}
         : { kind: option.kind }),
-      ...(action === undefined
+      ...(action === undefined || (action.line === "" && action.stopsAgent !== true)
         ? {}
         : {
             action: {

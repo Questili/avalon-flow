@@ -480,7 +480,7 @@ it.effect("only the person who answered can decline", () =>
       yield* toolAdmitted(declineTurn, "pulse_handle", { factKey, action: "set_aside" }),
     );
     const error = yield* Effect.flip(decline(factKey));
-    assert.include(error.message, "Only the person who answered the nudge can decline it.");
+    assert.include(error.message, "only their own answer to that nudge counts");
   }).pipe(Effect.provide(layer)),
 );
 

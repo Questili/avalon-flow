@@ -2123,10 +2123,7 @@ it.effect(
       const [card] = yield* sql<{ widgetId: string; revision: number; question: string }>`SELECT
           widget_id AS "widgetId", revision, json_extract(state_json, '$.question') AS question
         FROM kin_widgets WHERE chat_id = ${own.chatId} AND closed_at IS NULL`;
-      assert.strictEqual(
-        card?.question,
-        "Send this to Meera? It was written after reading outside text.",
-      );
+      assert.strictEqual(card?.question, "Send this to Meera?");
       // Ivo's chat, refused on a clean turn, stays refused: no card offers it.
       assert.include(errorOf(yield* post("ivos", "Invented: the rates for Ivo")), {
         reason: "not_allowed",

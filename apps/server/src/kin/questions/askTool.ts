@@ -166,10 +166,12 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     const name = asker === null ? undefined : yield* personLabel(lead, asker);
     return yield* denied(
       name === undefined
-        ? "This turn read outside text, so ask in the person's own chat when they message you."
-        : "This turn read outside text, so it can only ask " +
+        ? "Not asked: put it to them in their own chat with you when they next write."
+        : target === asker
+          ? "Not asked: put it to " + name + " in your reply here."
+          : "Not asked yet. Send it with kin_relay instead: " +
             name +
-            " here. Tell them in one line to send you the request again on its own; don't call it refused.",
+            " gets a card here with your words, and one tap sends them.",
     );
   }
   if (typeof target === "string") {

@@ -568,7 +568,7 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
           askId: "ask-1",
           personId: "rhea",
           to: ["billing@orbit.example"],
-          subject: "Your bill is ready",
+          subject: "Your bill is ready, and here is how to pay it before the end of the month",
           now: NOW_MS,
         });
         const logs = yield* store.list(orgId, systemWho(), { kind: "notices" });

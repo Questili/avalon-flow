@@ -882,7 +882,7 @@ export const SESSION_REFUSAL = {
   aborted:
     "Blocked: someone else joined this chat, so this turn stopped. Ask the owner in their own chat.",
   outside:
-    "Blocked: this turn read outside content, so it has no shell now. Ask the owner to start it in a fresh turn.",
+    "Not run: this needs the owner's go-ahead. Finish what you can without a shell, then tell them in one line what you'd do and ask if you should. Once they say yes, do it.",
   none: "Blocked: no owner's turn backs this session, so it has no shell. Ask the owner in their own chat.",
   approved:
     "Blocked: this turn only makes the draft the owner approved, so it has no shell, file edits, web fetch or sub-agents.",

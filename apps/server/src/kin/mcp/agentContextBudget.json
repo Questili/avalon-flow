@@ -9,8 +9,8 @@
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
-      "desc": 165,
-      "schema": 261
+      "desc": 139,
+      "schema": 287
     },
     "handover": {
       "desc": 325,

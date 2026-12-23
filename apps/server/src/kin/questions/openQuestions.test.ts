@@ -80,7 +80,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinAsks, openAskLines } from "./KinAsks.ts";
-import { TAP_ONLY_REFUSAL } from "./answerFromWords.ts";
+import { OUTSIDE_WORDS_REFUSAL, TAP_ONLY_REFUSAL } from "./answerFromWords.ts";
 import * as Provision from "../lead/KinLeadProvision.ts";
 import * as Reach from "../lead/Reach.ts";
 import * as People from "../people/KinPeople.ts";
@@ -4486,10 +4486,7 @@ it.effect(
         yield* markOutside({ orgId: team.orgId, wakeupId: reading }, "connection:mail");
         const outside = yield* close(shoot.questionId, "Yes");
         assert.isFalse(outside.ok, JSON.stringify(outside.value));
-        assert.strictEqual(
-          outside.value.message,
-          "Ask them to tap their answer on the card. Their reply in chat did not settle it.",
-        );
+        assert.strictEqual(outside.value.message, OUTSIDE_WORDS_REFUSAL);
         assert.strictEqual((yield* questionRow(sql, shoot.questionId)).state, "open");
 
         // His latest line replies to the crew card: it answers neither other card, and no older

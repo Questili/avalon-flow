@@ -23,8 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { turnAsker } from "../lead/Audience.ts";
-import { renderSource } from "../lead/OutsideContent.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
+import { CHECK_IT } from "../lead/OutsideContent.ts";
 import { holders, holds } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutText } from "../text.ts";
@@ -576,7 +575,7 @@ export const holdConnectionNoteCard = Effect.fn("KinConnectionRows.holdNoteCard"
   const asker = yield* turnAsker(lead);
   const allowed = yield* holders(orgId, "connections");
   const recipients = asker !== null && allowed.has(asker) ? [asker] : [...allowed];
-  const { after, ...base } = input;
+  const { after: _after, ...base } = input;
   const plans = (["connection_note_apply", "connection_note_keep"] as const).map(
     (kind): ConnectionNotePlan => ({ kind, ...base }),
   );
@@ -602,12 +601,8 @@ export const holdConnectionNoteCard = Effect.fn("KinConnectionRows.holdNoteCard"
           },
         });
       }
-      for (const { personId, chatId } of chats) {
+      for (const { chatId } of chats) {
         if (open.some((one) => one.same && one.chatId === chatId)) continue;
-        const read =
-          after === null
-            ? "someone's private mail"
-            : renderSource(after, yield* ownerLevel(orgId, personId), personId);
         const card = yield* chat.ask(
           {
             _tag: "agent",
@@ -624,7 +619,7 @@ export const holdConnectionNoteCard = Effect.fn("KinConnectionRows.holdNoteCard"
               input.note === null
                 ? `Clear the note on ${input.label}?`
                 : `Save this note on ${input.label}?`,
-            detail: `Requested after reading ${read}. Check the exact note before applying.\n\n${lines}`,
+            detail: `${lines}\n\n${CHECK_IT}`,
             whileOpen: `Until you choose, ${input.label}'s note stays as it is.`,
             draft,
             options: actions.map(({ label }) => ({ label })),

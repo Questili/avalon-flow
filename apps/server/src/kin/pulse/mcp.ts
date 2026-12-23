@@ -51,7 +51,10 @@ import { leadNamer } from "../work/toolNames.ts";
 import { markShown } from "../spaceEngine/build/outside.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { asideLine, subjectText, wordOf } from "./holds.ts";
+import { outsideStamp, plainWords } from "../lead/OutsideContent.ts";
+import { quoteLine } from "../text.ts";
+import { holdAsked, ON_THEIR_CARD } from "../widgets/askedCard.ts";
+import { asideLine, holdRecord, subjectText, titlesFor, wordOf } from "./holds.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { nudge } from "./nudge.ts";
 
@@ -298,6 +301,104 @@ const saidOf = (aside: KinPulseAside | null, recordKey: string, zone: string) =>
   return `Set aside: ${subjectText(aside)}, ${day === null ? "until someone lifts it" : `until ${day}`}${aside.mine ? ", for that person only" : ""}. Before then Avalon Flow tells nothing about it and no question card can be raised about it; ${day === null ? "once lifted" : `on ${day}`} it comes back once at the check-in.`;
 };
 
+const untilOf = Effect.fnUntraced(function* (orgId: Lead["orgId"], until: string | undefined) {
+  if (until === undefined) return undefined;
+  if (until.length === 10) return startOfDay(until, yield* ownerZone(orgId));
+  return Option.match(DateTime.make(until), {
+    onNone: () => undefined,
+    onSome: DateTime.toEpochMillis,
+  });
+});
+
+/** After outside text, a hold their own message asks for waits on their card; undefined otherwise. */
+export const holdOnCard = Effect.fnUntraced(function* (
+  lead: Lead,
+  input: typeof PulseHandleInput.Type,
+) {
+  const stamp = yield* outsideStamp(lead);
+  if (stamp === undefined || (input.action !== "set_aside" && input.action !== "undo"))
+    return undefined;
+  const word = yield* wordOf(lead, true);
+  if (word === null) return undefined;
+  const at = yield* Clock.currentTimeMillis;
+  const until = yield* untilOf(lead.orgId, input.until);
+  const { facts } =
+    input.factKey === undefined
+      ? { facts: [] }
+      : yield* KinPulse.read({
+          orgId: lead.orgId,
+          at,
+          ...(yield* viewerOf(lead)),
+          includeHandled: true,
+          factKeys: new Set([input.factKey]),
+        });
+  const fact = facts[0];
+  // What the agent itself marked as in hand is its own to take back.
+  if (input.action === "undo" && fact !== undefined && fact.aside === undefined) return undefined;
+  const subject =
+    input.factKey === undefined
+      ? input.record === undefined
+        ? undefined
+        : yield* shownRecord(lead.orgId, word, input.record)
+      : fact?.subject.kind === "record"
+        ? { recordKey: fact.subject.key, title: fact.subject.title }
+        : fact === undefined
+          ? undefined
+          : { factKey: fact.key, title: fact.subject.title };
+  if (subject === undefined)
+    return yield* new KinChatError({ reason: "not_found", message: "Nothing here matches that." });
+  const { title, ...key } = subject;
+  const set = input.action === "set_aside";
+  if (set && until !== undefined && until <= at)
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: "until must be in the future.",
+    });
+  if ("factKey" in key && set && until === undefined)
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: `${title} needs a day: give until, or mark it got_it.`,
+    });
+  const name = quoteLine(title, 120);
+  const day =
+    until === undefined
+      ? "until you lift it"
+      : `until ${dayIn(until, yield* ownerZone(lead.orgId))}`;
+  const note = input.note === undefined ? null : plainWords(input.note);
+  yield* holdAsked(lead, {
+    personId: word.personId,
+    subject: `hold:${"recordKey" in key ? key.recordKey : key.factKey}`,
+    question: set ? `Leave ${name} ${day}?` : `Bring ${name} back?`,
+    lines: [
+      set ? "You won't be reminded of it before then. Only you." : "You are reminded of it again.",
+      ...(note === null ? [] : [`Note: ${note}`]),
+    ],
+    yes: set
+      ? { label: "Leave it", line: `No reminders ${day}` }
+      : { label: "Bring it back", line: "Reminders start again" },
+    no: { label: "Not now", line: "Leave it as it is" },
+    does: { do: "hold", ...key, set, until: until ?? null, note },
+    done: set
+      ? { title: "Set aside", text: `${name} ${day}.` }
+      : { title: "Back", text: `You are reminded of ${name} again.` },
+    kept: { title: "Left as it is", text: "Nothing changed." },
+  });
+  return { setAside: null, said: ON_THEIR_CARD };
+});
+
+/** A record's name as that person may see it. */
+const shownRecord = Effect.fnUntraced(function* (
+  orgId: Lead["orgId"],
+  word: { readonly personId: KinPersonId; readonly ownerLevel: boolean },
+  key: string,
+) {
+  const record = yield* holdRecord(orgId, key);
+  const title = word.ownerLevel
+    ? record.title
+    : (yield* titlesFor(orgId, [word.personId], [record.recordId])).get(record.recordId);
+  return title === undefined ? undefined : { recordKey: record.key, title };
+});
+
 export const runHandle = Effect.fnUntraced(function* (
   lead: Pick<Lead, "orgId" | "agentId" | "wakeupId">,
   input: typeof PulseHandleInput.Type,
@@ -346,15 +447,7 @@ export const runHandle = Effect.fnUntraced(function* (
     undoFact = current.find((fact) => fact.key === input.factKey);
   }
   const by = { _tag: "agent" as const, agentId: lead.agentId };
-  const until =
-    input.until === undefined
-      ? undefined
-      : input.until.length === 10
-        ? startOfDay(input.until, yield* ownerZone(lead.orgId))
-        : Option.match(DateTime.make(input.until), {
-            onNone: () => undefined,
-            onSome: DateTime.toEpochMillis,
-          });
+  const until = yield* untilOf(lead.orgId, input.until);
   const holding = yield* holdingOf(lead);
   const zone = yield* ownerZone(lead.orgId);
   if (input.factKey === undefined) {
@@ -485,7 +578,12 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
 
 const read = leadTool("KinPulseTools.read", runRead);
 const nudgeTool = leadTool("KinPulseTools.nudge", runNudge);
-const handle = leadTool("KinPulseTools.handle", runHandle);
+const handle = leadTool(
+  "KinPulseTools.handle",
+  Effect.fnUntraced(function* (lead: Lead, input: typeof PulseHandleInput.Type) {
+    return (yield* holdOnCard(lead, input)) ?? (yield* runHandle(lead, input));
+  }),
+);
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
 const enabled = McpToolAccess.threadBoundGate(() => {

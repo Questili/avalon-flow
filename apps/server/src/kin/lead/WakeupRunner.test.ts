@@ -7010,14 +7010,10 @@ describe("WakeupRunner", () => {
       });
       const turn = { orgId, agentId, wakeupId: after.wakeupId };
       assert.isUndefined(yield* outsideStamp(turn));
-      // Changing a schedule, refused after outside text, stays free on the turn that read none.
-      assert.isTrue(yield* outsideToolAllowed(turn, "kin_schedule_control", {}));
+      // Cloning a repo, refused after outside text, stays free on the turn that read none.
+      assert.isTrue(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
       assert.isFalse(
-        yield* outsideToolAllowed(
-          { ...turn, wakeupId: read!.wakeupId },
-          "kin_schedule_control",
-          {},
-        ),
+        yield* outsideToolAllowed({ ...turn, wakeupId: read!.wakeupId }, "t3_project_clone", {}),
       );
     }).pipe(
       Effect.provide(
