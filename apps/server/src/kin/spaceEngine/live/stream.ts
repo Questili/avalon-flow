@@ -291,7 +291,8 @@ const filterLinkedToRecord = Effect.fn("SpaceLive.filterLinkedToRecord")(functio
   org: string,
   catalog: Catalog,
   targetId: string,
-  linkedFields: ReadonlyMap<string, ReadonlyArray<string>>,
+  { linkedFields, linkedParts }: NonNullable<PageScope["record"]>,
+  partFieldOf: (part: string) => string,
   rows: ReadonlyArray<
     LoggedChange & { readonly rid: number; readonly id: string; readonly kindName: string }
   >,
@@ -346,6 +347,23 @@ const filterLinkedToRecord = Effect.fn("SpaceLive.filterLinkedToRecord")(functio
             `EXISTS (SELECT 1 FROM kin_engine_links l WHERE l.from_rid = t.rid AND l.field = ? AND l.to_rid = ?)`,
           );
           values.push(col.field, targetRid);
+        }
+      }
+      for (const part of linkedParts.get(kindName) ?? []) {
+        const its = catalog.get(part);
+        const up = its?.live.get(partFieldOf(part));
+        if (!its || !up) continue;
+        for (const name of linkedFields.get(part) ?? []) {
+          const col = its.live.get(name);
+          if (col?.holds !== "link" && col?.holds !== "links") continue;
+          clauses.push(
+            `EXISTS (SELECT 1 FROM ${tableOf(its.kind)} p WHERE p.${columnOf(up.field)} = t.rid AND p.gone_at IS NULL AND ${
+              col.holds === "link"
+                ? `p.${columnOf(col.field)} = ?`
+                : `EXISTS (SELECT 1 FROM kin_engine_links l WHERE l.from_rid = p.rid AND l.field = ${col.field} AND l.to_rid = ?)`
+            })`,
+          );
+          values.push(targetRid);
         }
       }
       if (clauses.length > 0) {
@@ -437,7 +455,8 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
           asker.org,
           catalog,
           scope.record.id,
-          scope.record.linkedFields,
+          scope.record,
+          (part) => c.kinds[part]!.part!.field,
           sameKindFiltered,
         );
 

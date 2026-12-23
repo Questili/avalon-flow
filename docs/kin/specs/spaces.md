@@ -10,21 +10,22 @@ client or a task is. If one ever has to, the design has failed.
 
 ## Words
 
-| Word            | Means                                                                                                                                           |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Definition      | The YAML text that describes a Space. Every published version is kept for ever.                                                                 |
-| Kind            | A sort of record, such as an appointment. It has one home Space; other Spaces can link to it.                                                   |
-| Field, value    | What someone enters; what a formula works out. Values are never stored.                                                                         |
-| Stage, move     | Where a record can be, and the only ways between.                                                                                               |
-| `tick`          | The one tap a list offers at the start of a row: a move, or a yes or no. Only where the definition says so, since one tap can cancel something. |
-| `late`          | Which answers of a value or figure are shown as late. Beside such a mark the app adds no late of its own.                                       |
-| Posted          | Can be added and reversed, never edited. For things that happened: money, stock, attendance.                                                    |
-| Rule, `only_if` | A rule holds after every save on every record touched; `only_if` is asked once when adding or making a move.                                    |
-| `waits`         | Who a record waits on, until when, and while what holds. Ranked first on pages, reminded about, and checked so nothing waits on nobody.         |
-| Automation      | Something the Space does by itself: `when` a thing happens, `tell` people or ask the `agent`.                                                   |
-| Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                  |
-| `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                          |
-| Example         | A short story with the answers the owner expects.                                                                                               |
+| Word            | Means                                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Definition      | The YAML text that describes a Space. Every published version is kept for ever.                                                                                                            |
+| Kind            | A sort of record, such as an appointment. It has one home Space; other Spaces can link to it.                                                                                              |
+| Field, value    | What someone enters; what a formula works out. Values are never stored.                                                                                                                    |
+| Stage, move     | Where a record can be, and the only ways between.                                                                                                                                          |
+| `tick`          | The one tap a list offers at the start of a row: a move, or a yes or no. Only where the definition says so, since one tap can cancel something.                                            |
+| `late`          | Which answers of a value or figure are shown as late. Beside such a mark the app adds no late of its own.                                                                                  |
+| Posted          | Can be added and reversed, never edited. For things that happened: money, stock, attendance.                                                                                               |
+| Removed         | One added by mistake can go: by an owner, or by whoever added it while nobody has changed it. Refused while it is locked or anything links to it. Its parts go too, and its history stays. |
+| Rule, `only_if` | A rule holds after every save on every record touched; `only_if` is asked once when adding or making a move.                                                                               |
+| `waits`         | Who a record waits on, until when, and while what holds. Ranked first on pages, reminded about, and checked so nothing waits on nobody.                                                    |
+| Automation      | Something the Space does by itself: `when` a thing happens, `tell` people or ask the `agent`.                                                                                              |
+| Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                                                             |
+| `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                                                                     |
+| Example         | A short story with the answers the owner expects.                                                                                                                                          |
 
 ## Decisions, and why
 

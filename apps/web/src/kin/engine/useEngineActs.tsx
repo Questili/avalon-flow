@@ -65,9 +65,29 @@ export function useEngineActs(input: {
     ran?: KinEngineDoable,
   ) => {
     const [command, another] = commands;
-    if (answer._tag !== "done" || row === undefined) return;
+    if (answer._tag !== "done") return;
     if (command === undefined || another !== undefined) return;
-    if (command.do !== "move" && command.do !== "edit") return;
+    const back = async (undo: ReadonlyArray<KinEngineCommand>) => {
+      const said = await host.act(undo);
+      return said._tag === "refused" || said._tag === "unsent" ? said.say : null;
+    };
+    if (command.do === "add") {
+      const made = answer.wrote.find((one) => one.kind === command.kind);
+      if (made === undefined) return;
+      toastKinUndo({
+        title: gt`Added`,
+        timeout: UNDO_FOR,
+        undone: gt`Removed`,
+        undo: () => back([{ do: "reverse", id: made.id }]),
+      });
+      return;
+    }
+    if (row === undefined) return;
+    if (command.do === "reverse") {
+      if (page.about?.row.id === row.id) host.open(null);
+      toastKinDone(gt`Removed`, null);
+      return;
+    }
     const can = [
       ...(ran === undefined ? [] : [ran]),
       ...(page.about?.can ?? []),
@@ -97,13 +117,7 @@ export function useEngineActs(input: {
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
       timeout: UNDO_FOR,
       undone: gt`Put back`,
-      undo:
-        undo === null
-          ? null
-          : async () => {
-              const back = await host.act(undo);
-              return back._tag === "refused" || back._tag === "unsent" ? back.say : null;
-            },
+      undo: undo === null ? null : () => back(undo),
     });
   };
   const send = async (

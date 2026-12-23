@@ -410,7 +410,13 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     };
     touched.set(key, one);
     const verb =
-      cmd.do === "move" ? moveWord(c.def, kind, cmd.by) : cmd.do === "edit" ? "update" : cmd.do;
+      cmd.do === "move"
+        ? moveWord(c.def, kind, cmd.by)
+        : cmd.do === "edit"
+          ? "update"
+          : cmd.do === "reverse"
+            ? "remove"
+            : cmd.do;
     if (!one.verbs.includes(verb)) one.verbs.push(verb);
     if (cmd.do !== "reverse") Object.assign(one.typed, cmd.with);
   }
@@ -489,7 +495,12 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const value = (name: string, of: Raw | undefined, blank?: string) =>
       formatValue(lookup, row, name, of, blank);
     const lines: Array<Line> = [];
-    if (one.reversed) lines.push({ label: "Status", was: "Posted", value: "Reversed" });
+    if (one.reversed)
+      lines.push({
+        label: "Status",
+        was: held.d.posted ? "Posted" : value("stage", before?.cells.stage, "Kept"),
+        value: "Removed",
+      });
     if (typeof one.typed.currency === "string")
       lines.push({ label: "Currency", value: one.typed.currency });
     const wasStage = before === undefined ? held.stages[0] : before.cells.stage;

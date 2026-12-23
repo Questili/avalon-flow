@@ -7,13 +7,17 @@ export const rightsOf = (c: C, who: Who) => {
   const isPart = (kind: string) => c.kinds[kind]!.part !== undefined;
   // A part follows what it belongs to: whoever edits that adds and changes its parts.
   const gives = (grant: CGrant, kind: string, act: string) =>
-    grant.do.has(isPart(kind) ? "edit" : act);
+    grant.do.has(
+      isPart(kind) ? "edit" : act === "reverse" && !c.kinds[kind]!.d.posted ? "add" : act,
+    );
   /**
    * What counts for one record. A store that doesn't say which roles show it gets only what every
    * one of the person's roles for the kind allows.
    */
   const mayWith = (row: RawRow, act: string) => {
     if (who.owner) return true;
+    const { d, part } = c.kinds[row.kind]!;
+    if (act === "reverse" && !d.posted && !part && row.asAdded !== true) return false;
     const top = topKind(c, row.kind);
     const held = who.roles.flatMap((role) => {
       const grant = c.roles[role]?.[top];

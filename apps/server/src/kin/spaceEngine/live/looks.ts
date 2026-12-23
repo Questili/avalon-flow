@@ -138,7 +138,7 @@ const summarizeChange = (
   const subject =
     title !== "" ? title : k ? kindWords(row.kindName, k.d as never).one.toLowerCase() : "record";
   if (row.op === "add") return `${actor} added ${subject}`;
-  if (row.op === "reverse") return `${actor} reversed ${subject}`;
+  if (row.op === "reverse") return `${actor} removed ${subject}`;
   if (row.op === "move") {
     return stageLabel
       ? `${actor} moved ${subject} to ${stageLabel}`

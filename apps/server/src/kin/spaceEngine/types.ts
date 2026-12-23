@@ -101,6 +101,8 @@ export type RawRow = {
   readonly cells: Readonly<Record<string, Raw>>;
   /** The asker's roles that show them this record, so the page offers only what those roles may do. Absent for an owner. */
   readonly through?: ReadonlyArray<string>;
+  /** The asker added it and nobody has changed it, so they may still remove it. Absent for an owner. */
+  readonly asAdded?: boolean;
 };
 export type ListAsk = {
   readonly kind: string;

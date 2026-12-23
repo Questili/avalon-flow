@@ -289,8 +289,42 @@ export class Loader {
     else yield* this.#fetch(kind, conditions.join(" AND "), values);
   }
 
-  *load(commands: ReadonlyArray<Cmd>): Reads<void> {
+  /** Removing one takes its parts along, and is refused while anything else links to any of them. */
+  *#removed(commands: ReadonlyArray<Cmd>): Reads<ReadonlyArray<Cmd>> {
+    const ids = new Set<string>();
+    for (const cmd of commands)
+      if (cmd.do === "reverse" && !this.c.kinds[kindOf(cmd.id)]?.d.posted) ids.add(cmd.id);
+    if (ids.size === 0) return commands;
+    yield* this.ensure(ids);
+    const parts: Array<Cmd> = [];
+    const linked = new Set<string>();
+    let now = new Set([...ids].filter((id) => this.recs.has(id)));
+    while (now.size > 0) {
+      const next = new Set<string>();
+      for (const k of Object.values(this.c.kinds))
+        for (const field of Object.values(k.fields)) {
+          if (field.ty.t !== "link" && field.ty.t !== "links") continue;
+          const { to } = field.ty;
+          const some = new Set([...now].filter((id) => to === ANY || kindOf(id) === to));
+          if (some.size === 0) continue;
+          yield* this.#childrenOf(k.name, field.name, some);
+          for (const id of this.#linking(k.name, field.name, some))
+            if (k.part?.field === field.name && !ids.has(id)) next.add(id);
+            else linked.add(id);
+        }
+      for (const id of next) {
+        ids.add(id);
+        parts.push({ do: "reverse", id });
+      }
+      now = next;
+    }
+    yield* this.#sight(linked);
+    return [...commands, ...parts];
+  }
+
+  *load(asked: ReadonlyArray<Cmd>): Reads<void> {
     const { c } = this;
+    const commands = yield* this.#removed(asked);
     const as = new Map<string, string>();
     const idOf = commands.map((cmd, at) => {
       if (cmd.do !== "add") return cmd.id.startsWith("$") ? (as.get(cmd.id) ?? cmd.id) : cmd.id;

@@ -197,11 +197,13 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
       doable,
       { title: row?.title ?? doable.label, message: gt`You can't undo this yourself.` },
       () =>
-        void acts.run(
-          doable.label,
-          [command],
-          row === null ? undefined : before(row, became(doable)),
-        ),
+        void acts
+          .run(doable.label, [command], row === null ? undefined : before(row, became(doable)))
+          .then((done) => {
+            // Nothing is left on this page once the record it is about has gone.
+            if (done && command.do === "reverse" && row?.id === page.about?.row.id)
+              props.onBack?.();
+          }),
     );
   };
   const set = (row: KinEngineRow, label: string, name: string, value: string | boolean | null) =>
