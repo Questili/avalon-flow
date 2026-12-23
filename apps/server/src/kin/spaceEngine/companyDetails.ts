@@ -11,6 +11,8 @@ export type CompanyDetails = {
   readonly state?: string | null | undefined;
   readonly tax_registered?: "yes" | "no" | undefined;
   readonly tax_rate?: number | null | undefined;
+  /** Whether its prices have that tax in them already. */
+  readonly prices_include_tax?: "yes" | "no" | undefined;
   /** First month of the company's financial year (1..12). Defaults to 1 (January). */
   readonly year_start_month?: number | undefined;
   readonly year_start?: string | null | undefined;
@@ -38,6 +40,7 @@ export type CompanyDetailName =
   | "state"
   | "tax_registered"
   | "tax_rate"
+  | "prices_include_tax"
   | "year_start"
   | "year_end"
   | "three_months_ago"
@@ -56,6 +59,7 @@ export const COMPANY_DETAIL_TYPES: Readonly<Record<CompanyDetailName, T>> = {
   state: { t: "text" },
   tax_registered: { t: "choice", of: ["yes", "no"] },
   tax_rate: { t: "num", unit: "%", places: 2 },
+  prices_include_tax: { t: "choice", of: ["yes", "no"] },
   year_start: { t: "date", time: false },
   year_end: { t: "date", time: false },
   three_months_ago: { t: "date", time: false },
@@ -136,6 +140,8 @@ export const companyDetailValue = (
       return details?.tax_registered ?? "yes";
     case "tax_rate":
       return details?.tax_rate ?? null;
+    case "prices_include_tax":
+      return details?.prices_include_tax ?? "no";
     case "home_currency":
       return details?.home_currency ?? home;
     case "name":

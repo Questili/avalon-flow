@@ -203,6 +203,11 @@ const changeable = (kind: CKind, name: string) => {
   const field = kind.fields[name];
   return field !== undefined && !kind.d.posted && field.d.type !== "serial" && !field.d.part;
 };
+/** The day that ends what starts on this one, when its reader may know it. */
+export const untilOf = (kind: CKind, rights: Rights, kindName: string, name: string) => {
+  const until = kind.fields[name]?.until;
+  return until !== undefined && rights.reads(kindName, until) ? until : undefined;
+};
 export const columnOf = (c: C, rights: Rights, kindName: string, name: string): KinEngineColumn => {
   const kind = c.kinds[kindName]!;
   return {
@@ -215,6 +220,9 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
       rights.fills(kindName, "edit", name) &&
       answerable(rights, kind.fields[name]!),
     ...(kind.values[name]?.late === undefined ? {} : { late: kind.values[name].late }),
+    ...(untilOf(kind, rights, kindName, name) === undefined
+      ? {}
+      : { until: untilOf(kind, rights, kindName, name) }),
   };
 };
 /** Whether an answer marked late says so now. */

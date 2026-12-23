@@ -5,6 +5,7 @@ import {
   allReads,
   cx,
   draft,
+  empty,
   find,
   isDone,
   month,
@@ -16,8 +17,16 @@ import {
   type Rec,
   type State,
 } from "./engine.ts";
+import { isByCountry, madeText, SHAPES_KNOWN_IN } from "./textShapes.ts";
 export const TODAY = "2026-12-22",
   OWNER: Who = { id: "owner", owner: true, roles: [] };
+/** Before anything is added. Text that is written one way in each country is tried in one we know. */
+export const nothingYet = (c: C): State => ({
+  ...empty(c, TODAY),
+  ...(Object.values(c.kinds).some((k) => Object.values(k.fields).some((f) => isByCountry(f.d.as)))
+    ? { company: { country: SHAPES_KNOWN_IN } }
+    : {}),
+});
 export type Slice = {
   name: string;
   kinds: string[];
@@ -246,19 +255,16 @@ export function meeting(c: C): Set<string> {
   return out;
 }
 const EDGE = nextMonth(month(TODAY)) + "-01"; // the first day of a period: the day that is counted twice or never
-const plainText = (f: Field, kind: string, n: number): string => {
+const plainText = (f: Field, kind: string, n: number, s: State): string => {
+  const made = madeText(f.d.as, s.company?.country, n);
+  if (made !== undefined) return made;
   if (f.d.as === "email") return `${kind}.${n}@example.com`;
   if (f.d.as === "phone") return `55500${String(n).padStart(3, "0")}`;
   if (f.d.as === "web") return `https://example.com/${kind}/${n}`;
   return `${kind} ${f.name} ${n}`;
 };
-export const plainValue = (
-  f: Field,
-  kind: string,
-  n: number,
-  people: string[],
-  today: string,
-): any => {
+export const plainValue = (f: Field, kind: string, n: number, people: string[], s: State): any => {
+  const { today } = s;
   switch (f.ty.t) {
     case "num":
       return 1;
@@ -269,9 +275,9 @@ export const plainValue = (
     case "date":
       return f.ty.time ? today + "T00:00" : today;
     case "text":
-      return plainText(f, kind, n);
+      return plainText(f, kind, n, s);
     case "texts":
-      return [plainText(f, kind, n)];
+      return [plainText(f, kind, n, s)];
     case "file":
       return "file";
     case "files":
@@ -404,7 +410,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
             ? [...sl.people]
             : f.ty.t === "people"
               ? sl.people.map((p) => [p])
-              : [plainValue(f, kind, n, sl.people, s.today)];
+              : [plainValue(f, kind, n, sl.people, s)];
       return alsoBlank && !f.d.need ? [...v, null] : v;
     };
     // A rule about this very amount is only met when there is none of it.
@@ -414,10 +420,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
       );
     const three = (f: Field): any[] =>
       isNum(f) && f.d.need && on(f) && !k!.d.posted
-        ? [
-            plainValue(f, kind, n, sl.people, s.today),
-            3 * plainValue(f, kind, n, sl.people, s.today),
-          ]
+        ? [plainValue(f, kind, n, sl.people, s), 3 * plainValue(f, kind, n, sl.people, s)]
         : choices(f, true);
     if (
       recs!.filter((r) => !r.undone).length < sl.limit[kind]! + more &&
@@ -441,7 +444,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           if (on(f) && !(f.start && !["choice", "person"].includes(f.ty.t)))
             dims.push([f.name, three(f)]);
           else if (f.d.need && !f.start)
-            dims.push([f.name, [plainValue(f, kind, n, sl.people, s.today)]]);
+            dims.push([f.name, [plainValue(f, kind, n, sl.people, s)]]);
         }
       for (const combo of product(
         dims.map(([, v]) => v),
@@ -483,7 +486,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
             f.name,
             f.ty.t === "link"
               ? (s.by[linkedKind(c, f.ty.to).name]?.find((o) => !o.undone)?.id ?? null)
-              : plainValue(f, kind, n, sl.people, s.today),
+              : plainValue(f, kind, n, sl.people, s),
           ]),
         );
         const give = (more: object): Cmd => ({ do: "edit", id: r.id, with: { ...fill, ...more } });
@@ -504,7 +507,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
             vs = isNum(f)
               ? [
                   ...edges(c, s, sl, set, f),
-                  plainValue(f, kind, n, sl.people, s.today),
+                  plainValue(f, kind, n, sl.people, s),
                   ...(f.d.need ? [] : [null]),
                 ]
               : f.ty.t === "date"
@@ -560,9 +563,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
             w = Object.fromEntries(
               asks.map((f) => [
                 f.name,
-                on(f) || r.f[f.name] == null
-                  ? plainValue(f, kind, n, sl.people, s.today)
-                  : r.f[f.name],
+                on(f) || r.f[f.name] == null ? plainValue(f, kind, n, sl.people, s) : r.f[f.name],
               ]),
             );
           out.push({ do: "move", id: r.id, by: m, with: w });

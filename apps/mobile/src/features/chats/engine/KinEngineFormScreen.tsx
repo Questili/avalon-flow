@@ -14,7 +14,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { useKinAskBeforeDiscard } from "../components/KinWorkPieces";
 import { useKinPreventRemove } from "../kinFormNavigation";
 import { NO_LINK, targetOf } from "../KinWorkFormScreens";
-import { useKinHomeCurrency } from "../state/useKinMoney";
+import { useKinCompanyCountry, useKinHomeCurrency } from "../state/useKinMoney";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";
 import { EngineForm } from "./EngineForm";
@@ -66,6 +66,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   });
   useHardwareBack(busy, () => true);
   const home = useKinHomeCurrency(target);
+  const country = useKinCompanyCountry(target);
   const { zone } = useKinWorkZone(target);
   const { send, sayAdded } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
@@ -84,6 +85,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       stage={params.stage}
       became={params.became}
       currency={params.currency ?? home ?? null}
+      country={country}
       context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
       choices={choices}
       files={kinEngineFileChoices(target)}

@@ -1,6 +1,7 @@
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinFiguresLook, KinPageLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import { kinActEnds } from "@t3tools/client-runtime/kin/engine/act";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import {
   kinChartProblem,
@@ -200,9 +201,7 @@ export function EngineMore(props: {
   const m = useMessages();
   const prints = props.prints ?? [];
   if (props.can.length === 0 && prints.length === 0) return null;
-  // What takes the record away or ends it for good stands apart, last and in red.
-  const ends = (one: KinEngineDoable) =>
-    one.id === "reverse" || (one.confirm && one.to !== undefined && one.to === props.lastStage);
+  const ends = (one: KinEngineDoable) => kinActEnds(one, props.lastStage);
   const calm = props.can.filter((one) => !ends(one));
   const grave = props.can.filter(ends);
   return (

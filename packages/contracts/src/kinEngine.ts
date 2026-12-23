@@ -55,7 +55,19 @@ export const KinEngineValueType = Schema.Union([
   }),
   Schema.TaggedStruct("text", {
     long: Schema.optional(Schema.Boolean),
-    as: Schema.optional(Schema.Literals(["phone", "email", "address", "web"])),
+    as: Schema.optional(
+      Schema.Literals([
+        "phone",
+        "email",
+        "address",
+        "web",
+        // Checked, and a place picked, by what is known of the company's country.
+        "place",
+        "tax_number",
+        "bank_code",
+        "postcode",
+      ]),
+    ),
     many: Schema.optional(Schema.Boolean),
   }),
   Schema.TaggedStruct("person", { many: Schema.Boolean }),
@@ -98,6 +110,8 @@ export const KinEngineColumn = Schema.Struct({
   editable: Schema.Boolean,
   /** What says a record is late: these choices, or any "yes" and any amount above nothing. */
   late: Schema.optional(Schema.Union([Schema.Literal(true), Schema.Array(Schema.String)])),
+  /** The date that ends the stay this one starts. It is in each row's `cells` even with no column. */
+  until: Schema.optional(Name),
 });
 export type KinEngineColumn = typeof KinEngineColumn.Type;
 

@@ -48,6 +48,7 @@ export interface EngineHost {
   readonly zone: string | undefined;
   readonly now: number;
   readonly currency: string | undefined;
+  readonly country: string | null | undefined;
   readonly online: boolean;
   /** This person may change things from this device. */
   readonly may: boolean;

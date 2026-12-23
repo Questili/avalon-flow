@@ -11,6 +11,7 @@ import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { checkPrints, printsOf, type PrintDef } from "./prints/words.ts";
 import { shapeProblems } from "./shape.ts";
 import { takesProblems } from "./takes.ts";
+import { TEXT_SHAPES } from "./textShapes.ts";
 import { waitProblems } from "./waits/rules.ts";
 
 export { Problem } from "./parse.ts";
@@ -54,6 +55,7 @@ export type Node = { ty: T } & (
   | { op: "if"; c: Node; a: Node; b: Node }
   | { op: "round"; a: Node }
   | { op: "blank"; a: Node }
+  | { op: "state_of"; a: Node }
   | { op: "days"; a: Node; b: Node }
   | {
       op: "agg";
@@ -105,6 +107,8 @@ export type FieldDef = {
   unit?: string;
   signed?: boolean;
   lasts?: string;
+  /** The date that ends the stay this one starts, itself included. */
+  until?: string;
   currency?: string;
   pattern?: string;
   at?: string;
@@ -245,6 +249,8 @@ export type Field = {
   d: FieldDef;
   start?: Node;
   suggest?: Node;
+  /** The date field that ends the stay this one starts. */
+  until?: string;
   from?: string;
 };
 export type Wait = {
@@ -408,7 +414,6 @@ const MOST_STEPS = 20_000;
 const MOST_DEEP = 200;
 /** What `to` says when a link may point at anything. */
 export const ANY = "any record";
-const AS = ["phone", "email", "address", "web"];
 export const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
 /** The largest whole number kept at a count of places: past it two decimals can share one double. */
 export const largest = (places: number) => (places ? 2 ** 52 : Number.MAX_SAFE_INTEGER);
@@ -480,8 +485,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   const fieldType = (k: string, f: string, d: FieldDef, place: string): T => {
     switch (d.type) {
       case "text":
-        if (d.as !== undefined && !AS.includes(d.as))
-          throw new Problem(place, `Text can't be shown as "${d.as}".`, AS);
+        if (d.as !== undefined && !TEXT_SHAPES.includes(d.as))
+          throw new Problem(
+            place,
+            `Text can't be read as "${d.as}".`,
+            near(d.as, [...TEXT_SHAPES]),
+          );
         return { t: d.many ? "texts" : "text" };
       case "serial":
         return { t: "text" };
@@ -1039,13 +1048,14 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         };
       }
       case "call": {
-        const n = { if: 3, round: 1, blank: 1, days: 2 }[r.fn as "if"];
+        const n = { if: 3, round: 1, blank: 1, days: 2, state_of: 1 }[r.fn as "if"];
         if (!n)
           throw new Problem(s.place, `There is no function "${r.fn}".${blankHint(r.fn)}`, [
             "if",
             "round",
             "blank",
             "days",
+            "state_of",
             "sum",
             "count",
             "earliest",
@@ -1081,6 +1091,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             ty: { t: "num", unit: "days" },
           };
         if (r.fn === "blank") return { op: "blank", a: a[0], ty: { t: "bool" } };
+        if (r.fn === "state_of")
+          return {
+            op: "state_of",
+            a: want(a[0], "text", s, "What state_of reads"),
+            ty: { t: "text" },
+          };
         if (
           (a[0].ty.t !== "money" && a[0].ty.t !== "num") ||
           (a[0].ty.t === "money" && a[0].ty.cur === "each")
@@ -1452,6 +1468,29 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           reads: [],
         };
       });
+    const isDay = (name: string) => {
+      const ty = ck.fields[name]?.ty;
+      return ty?.t === "date" && !ty.time;
+    };
+    for (const f of Object.values(ck.fields)) {
+      const end = f.d.until;
+      if (end === undefined) continue;
+      guard(() => {
+        const p = `${at}.fields.${f.name}.until`;
+        if (!isDay(f.name) || !isDay(end) || end === f.name)
+          throw new Problem(
+            p,
+            "`until` names the last day of what starts on this one. Both are dates without a time.",
+            near(end, Object.keys(ck.fields).filter(isDay)),
+          );
+        f.until = end;
+      });
+    }
+    // Two stays that can't overlap already say where each begins and ends.
+    const [, begins] = /^\s*(\w+)\s*$/.exec(d.apart?.from ?? "") ?? [];
+    const [, last] = /^\s*(\w+)\s*(?:\+\s*1\s*)?$/.exec(d.apart?.to ?? "") ?? [];
+    if (begins !== undefined && last !== undefined && isDay(begins) && isDay(last))
+      ck.fields[begins]!.until ??= last;
     if (d.same) {
       const sameDef = d.same;
       guard(() => {
@@ -2109,6 +2148,7 @@ export const inside = (n: Node): Node[] => {
     case "not":
     case "round":
     case "blank":
+    case "state_of":
       return [n.a];
     default:
       return [];

@@ -1,4 +1,5 @@
-import { kinLaneDrop, kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinBoardDrop } from "@t3tools/client-runtime/kin/engine/lists";
 import type {
   KinActionsLook,
   KinListLook,
@@ -358,7 +359,7 @@ export function engineRowMoves(
   if (list.view !== "board") return moves;
   for (const lane of list.lanes) {
     if (lane.value === null) continue;
-    const drop = kinLaneDrop(list, row, lane);
+    const drop = kinBoardDrop(list.block, list.block.by, row, lane.value);
     // A lane that one of the moves above already leads to isn't said twice.
     if (drop._tag === "send" && drop.command.do === "edit")
       moves.push({

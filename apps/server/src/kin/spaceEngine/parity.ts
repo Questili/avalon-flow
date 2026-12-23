@@ -80,7 +80,7 @@ export function madeUp(c: C, seed: number, today: string): State {
     ...empty(c, today),
     now: `${today}T10:30`,
     home: huge ? "USD" : KIN_DEFAULT_HOME_CURRENCY,
-    ...(huge ? {} : { company: { state: "n", tax_rate: 18, year_start_month: 4 } }),
+    ...(huge ? {} : { company: { country: "IN", state: "n", tax_rate: 18, year_start_month: 4 } }),
   };
   const day = () => one(chance(0.05) ? FAR_DAYS : DAYS);
   const moment = () => `${day()}T${one(["00:00", "10:30", "23:59"])}`;
@@ -132,7 +132,7 @@ export function madeUp(c: C, seed: number, today: string): State {
       case "files":
         return [];
       default:
-        return one(["n", "a", "USD", "cash", "red"]);
+        return one(["n", "a", "USD", "cash", "red", "Karnataka", "29ABCDE1234F1Z5", "12-34"]);
     }
   };
   for (const r of Object.values(s.by).flat())

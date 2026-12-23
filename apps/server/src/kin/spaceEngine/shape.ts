@@ -49,6 +49,7 @@ const FIELD: Shape = {
     places: "number",
     as: "text",
     lasts: "formula",
+    until: "text",
     currency: "text",
     pattern: "text",
     at: "text",
@@ -101,13 +102,27 @@ const WORKED: Shape = {
   ],
   say: "a formula, or `is` with `words`, `unit` or `late`",
 };
-const lineKeys = { show: "text", words: WORDS, called: "text" } as const;
+const lineKeys = { show: "text", words: WORDS, called: "text", as: "text" } as const;
 const lines = (more: Record<string, Shape> = {}): Shape => ({
   list: {
     either: ["text", { keys: { ...lineKeys, ...more }, need: ["show"] }],
     say: "a name, or `show` with what is said beside it",
   },
 });
+const TOTAL = { at: "text", less: "flag", big: "flag" } as const;
+const TOTALS: Shape = {
+  list: {
+    either: [
+      "text",
+      { keys: { ...lineKeys, ...TOTAL }, need: ["show"] },
+      {
+        keys: { each: "text", by: "text", show: lines(TOTAL), none: lines(TOTAL) },
+        need: ["each", "by", "show"],
+      },
+    ],
+    say: "a name, `show` with what is said beside it, or `each` list with `by` and `show`",
+  },
+};
 const PRINT: Shape = {
   keys: {
     words: WORDS,
@@ -122,7 +137,7 @@ const PRINT: Shape = {
         need: ["list", "show"],
       },
     },
-    totals: lines({ at: "text", less: "flag", big: "flag" }),
+    totals: TOTALS,
     in_words: "names",
     notes: lines(),
     company: "names",
