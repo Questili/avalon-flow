@@ -436,6 +436,31 @@ examples:
     expect(said(site({}))).toEqual([]);
     expect(said(follows, follows)).toEqual([]);
   });
+  it("takes one answer each on a posted kind as meant, and still asks about a plain double", () => {
+    const poll = (unique: ReadonlyArray<string>) =>
+      ({
+        space: "polls",
+        name: "Polls",
+        kinds: {
+          questions: { title: "what", fields: { what: { type: "text", need: true } } },
+          answers: {
+            title: "who",
+            posted: true,
+            fields: {
+              question: { type: "link", to: "questions", need: true },
+              who: { type: "person", need: true, start: "me" },
+              said: { type: "choice", of: ["for", "against"], need: true },
+            },
+            unique: { fields: unique, say: "Already answered." },
+          },
+        },
+        roles: {},
+      }) as unknown as Def;
+    const alike = (unique: ReadonlyArray<string>) =>
+      check(poll(unique), { limits: SMALL }).found.filter((one) => one.law === "alike");
+    expect(alike(["question", "who"])).toEqual([]);
+    expect(alike(["question", "who", "said"])).toHaveLength(1);
+  });
   it("does not pass while a rule never refused anything", () => {
     const def = kennel();
     def.kinds.payments!.fields = {

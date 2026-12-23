@@ -375,12 +375,12 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     }
 
   /** `unique` over links alone says how many a thing may have. With an amount or a day in it, it says two real events can't be alike. */
+  /** One for each linked record, or for each person on it, such as one vote each. */
   const onePerThing = (kind: string) => {
     const unique = c.kinds[kind]!.unique;
+    const types = unique?.fields.map((f) => c.kinds[kind]!.fields[f]!.ty.t) ?? [];
     return (
-      !!unique &&
-      !unique.where &&
-      unique.fields.every((f) => c.kinds[kind]!.fields[f]!.ty.t === "link")
+      !unique?.where && types.includes("link") && types.every((t) => t === "link" || t === "person")
     );
   };
 
