@@ -10,7 +10,6 @@
   "apps/mobile/src/features/chats/components/KinScreenState.tsx": 10,
   "apps/mobile/src/features/chats/components/KinTimeZonePicker.tsx": 5,
   "apps/mobile/src/features/chats/components/KinWaitingAsk.tsx": 3,
-  "apps/mobile/src/features/chats/components/KinWaitingBanner.tsx": 1,
   "apps/mobile/src/features/chats/components/KinWorkPieces.tsx": 1,
   "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx": 1,
   "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx": 7,
