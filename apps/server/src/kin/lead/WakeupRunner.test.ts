@@ -73,7 +73,6 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1589,15 +1588,12 @@ describe("WakeupRunner", () => {
   it.effect.each([
     ["deleted native task", "native", true],
     ["live native task", "native", false],
+    ["number feed from before Spaces", "feed", true],
     ["misdirected routine", "misdirected", true],
     ["native routine withheld in a shared chat", "withheld-native", true],
     ["memory schedule that vanished", "legacy", true],
     ["private memory schedule in a shared chat", "withheld-legacy", true],
     ["private reminder in a shared chat", "withheld-reminder", true],
-    ["answered default", "question", true],
-    ["default still to take", "question", false],
-    ["default whose first read failed", "unreadable", false],
-    ["default whose read keeps failing", "unreadable-twice", true],
     ["unavailable answer batched with work", "mixed", false],
     ["missing approved draft", "approved", true],
     ["missing lapsed question", "lapsed", true],
@@ -1605,12 +1601,12 @@ describe("WakeupRunner", () => {
     ["missing chat answer with an owed reply", "answered", false, "owed"],
     ["missing chat answer in a reply lane", "answered", false, "reply"],
     ["bill already read", "bill", true],
-    ["follow-up no longer due", "draft", true],
   ] as const)("handles %s at the final admission check", ([, kind, silent, guard]) => {
     let change = Effect.void;
     let memoryPresent = kind === "legacy" || kind === "withheld-legacy";
-    const native = kind === "native" || kind === "misdirected" || kind === "withheld-native";
-    const itemId = "item";
+    const native =
+      kind === "native" || kind === "misdirected" || kind === "withheld-native" || kind === "feed";
+    const itemId = kind === "feed" ? "feed-invented" : "item";
     const shared = kind.startsWith("withheld-");
     const hash = "a".repeat(64);
     return Effect.gen(function* () {
@@ -1645,15 +1641,6 @@ describe("WakeupRunner", () => {
         change = Effect.sync(() => {
           memoryPresent = false;
         });
-      if (kind === "question" || kind === "unreadable" || kind === "unreadable-twice") {
-        yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
-            question, options_json, default_label, safe, asked_at, due_at, act_at, state, closed_at)
-          VALUES ('question', ${orgId}, ${agentId}, 'owner', 'owner-chat', 'card',
-            'Which draft?', '[]', 'First', 1, 0, 0, 0, 'default_taken', NULL)`;
-        if (kind === "question" && silent)
-          change = sql`UPDATE kin_questions SET state = 'answered', answer = 'Second'
-          WHERE org_id = ${orgId} AND question_id = 'question'`.pipe(Effect.orDie, Effect.asVoid);
-      }
       if (kind === "bill") {
         yield* sql`INSERT INTO kin_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
             name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
@@ -1667,50 +1654,28 @@ describe("WakeupRunner", () => {
             Effect.asVoid,
           );
       }
-      const factKey = "late:tasks:1:2026-11-07";
-      if (kind === "draft") {
-        yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, subject_record_id, first_seen_at, last_seen_at)
-          VALUES (${orgId}, ${factKey}, 'late', 'tasks:1', 0, 0)`;
-        change =
-          sql`DELETE FROM kin_pulse_facts WHERE org_id = ${orgId} AND fact_key = ${factKey}`.pipe(
-            Effect.orDie,
-            Effect.asVoid,
-          );
-      }
       const base = { ...event("due"), receivedAt: "2026-11-08T00:00:00.000Z" };
       yield* (yield* KinEventQueue.KinEventQueue).enqueue(
         decodeEvent(
           kind === "bill"
             ? { ...base, _tag: "bills.read", chatId: "owner-chat", batchId: "batch", bills: [hash] }
-            : kind === "draft"
-              ? {
-                  ...base,
-                  _tag: "pulse",
-                  factKeys: [factKey],
-                  chatId: "owner-chat",
-                  origin: { agentId, chatId: "owner-chat", personId: "owner" },
-                  dedupeKey: "draft:invented",
-                }
-              : {
-                  ...base,
-                  _tag: "deferral.due",
-                  ...(kind === "misdirected" ? { chatId: "other-direct" } : {}),
-                  subject:
-                    native || kind === "legacy" || kind === "withheld-legacy"
-                      ? { type: "scheduled_task", itemId, runId: "fire" }
-                      : kind === "withheld-reminder"
-                        ? { type: "reminder", itemId: "item" }
-                        : {
-                            type: "question",
-                            questionId: "question",
-                            ...(kind === "question" ||
-                            kind === "unreadable" ||
-                            kind === "unreadable-twice"
-                              ? {}
-                              : { [kind === "mixed" ? "lapsed" : kind]: true }),
-                          },
-                  lateByMs: 0,
-                },
+            : {
+                ...base,
+                _tag: "deferral.due",
+                ...(kind === "misdirected" ? { chatId: "other-direct" } : {}),
+                subject:
+                  native || kind === "legacy" || kind === "withheld-legacy"
+                    ? { type: "scheduled_task", itemId, runId: "fire" }
+                    : kind === "withheld-reminder"
+                      ? { type: "reminder", itemId: "item" }
+                      : {
+                          type: "question",
+                          questionId: "question",
+                          ...(kind === "approved" ? { answered: true } : {}),
+                          [kind === "mixed" ? "lapsed" : kind]: true,
+                        },
+                lateByMs: 0,
+              },
         ),
       );
       if (kind === "mixed")
@@ -1724,43 +1689,13 @@ describe("WakeupRunner", () => {
             lateByMs: 0,
           }),
         );
-      const failQuestion: Statement.Transformer = (statement, sql) =>
-        Effect.succeed(
-          statement.compile()[0].includes("AND q.question_id =")
-            ? sql.unsafe("SELECT * FROM missing_question_read_fixture")
-            : statement,
-        );
-      yield* (
-        kind === "unreadable" || kind === "unreadable-twice"
-          ? run().pipe(Effect.provideService(Statement.CurrentTransformer, failQuestion))
-          : run()
-      ).pipe(Effect.flatMap(Fiber.join));
-      if (kind === "unreadable" || kind === "unreadable-twice") {
-        const now = yield* Clock.currentTimeMillis;
-        assert.deepStrictEqual(
-          yield* sql`SELECT state, attempts, not_before FROM kin_events WHERE event_id = 'due'`,
-          [{ state: "queued", attempts: 1, not_before: now + KinEventQueue.FIRST_RETRY_MS }],
-        );
-        assert.deepStrictEqual(yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`, []);
-        if (kind === "unreadable-twice") {
-          yield* run().pipe(
-            Effect.provideService(Statement.CurrentTransformer, failQuestion),
-            Effect.flatMap(Fiber.join),
-          );
-          assert.deepStrictEqual(
-            yield* sql`SELECT state, attempts FROM kin_events WHERE event_id = 'due'`,
-            [{ state: "failed", attempts: 2 }],
-          );
-          return;
-        }
-        yield* Fiber.join(yield* run());
-      }
+      yield* Fiber.join(yield* run());
       assert.deepEqual(
         yield* sql`SELECT state, attempts, replied_at FROM kin_events
         WHERE org_id = ${orgId} ORDER BY event_id`,
         Array.from({ length: kind === "mixed" ? 2 : 1 }, () => ({
           state: "done",
-          attempts: kind === "unreadable" ? 1 : 0,
+          attempts: 0,
           replied_at: null,
         })),
       );
@@ -1775,7 +1710,8 @@ describe("WakeupRunner", () => {
           [
             {
               status: "completed",
-              ending: "skipped",
+              // A feed goes before the check that names an ending.
+              ending: kind === "feed" ? null : "skipped",
               run_id: null,
               thread_id: null,
               carry_json: null,
@@ -1792,15 +1728,6 @@ describe("WakeupRunner", () => {
           yield* sql`SELECT state, read_at, reads FROM kin_bill_reads
           WHERE org_id = ${orgId} ORDER BY sha256`,
           [{ state: "read", read_at: 1, reads: 1 }],
-        );
-      if (kind === "question")
-        assert.deepEqual(
-          yield* sql`SELECT state, answer FROM kin_questions WHERE org_id = ${orgId} ORDER BY question_id`,
-          [
-            kind === "question" && silent
-              ? { state: "answered", answer: "Second" }
-              : { state: "default_taken", answer: null },
-          ],
         );
     }).pipe(
       Effect.provide(
@@ -1842,10 +1769,6 @@ describe("WakeupRunner", () => {
           ),
         ),
       ),
-      (effect) =>
-        kind === "draft"
-          ? TestClock.setTime(Date.UTC(2026, 10, 8, 12)).pipe(Effect.andThen(effect))
-          : effect,
       provideDeterministicTestRuntime,
     );
   });

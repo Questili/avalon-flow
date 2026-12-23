@@ -1,4 +1,4 @@
-import { addClients, addTask } from "../spaceEngine/tasks.testkit.ts";
+import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { legacyAskCall } from "./legacyAsk.testkit.ts";
 import { ServerActivation } from "../../serverActivation.ts";
@@ -1147,8 +1147,8 @@ it.effect("a reply written before the asking turn ended counts as the answer", (
 
 /**
  * Ambermill's floor for questions asked of someone outside the chat: Zoya and Arjun are members
- * too, and Arjun leads the open Monsoon shoot. The Chief of staff is the team agent, so anyone may
- * message it; only Rhea and Meera may message Finance.
+ * too. The Chief of staff is the team agent, so anyone may message it; only Rhea and Meera may
+ * message Finance.
  */
 const askingTeam = Effect.gen(function* () {
   const studio = yield* ambermill;
@@ -1159,13 +1159,6 @@ const askingTeam = Effect.gen(function* () {
   ] as const)
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, 'member')`;
-  yield* scopesNamed(orgId);
-  yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-    VALUES (${orgId}, 'projects', 'Projects', 'P', 1, 0) ON CONFLICT DO NOTHING`;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-      owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
-    VALUES (${orgId}, 'rec_shoot', 'projects', 'P-4', 'Monsoon shoot', 'open', 'person', 'arjun',
-      'person', 'shoot', 0, 0)`;
   yield* scopesNamed(orgId);
   const person = (id: string) => ({
     _tag: "person" as const,
@@ -3235,9 +3228,6 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
       yield* sql`UPDATE kin_people SET sees_docs = 1, sees_clients = 1, sees_money = 1
         WHERE person_id = 'arjun'`;
       yield* scopesNamed(orgId);
-      yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation, created_at)
-        SELECT org_id, record_id, 'record', 'rec_shoot', 'relates', 0 FROM kin_docs
-        WHERE org_id = ${orgId} AND key = ${priced.key}`;
       const arjun = [person("arjun")];
       assert.strictEqual(
         (yield* Effect.flip(OwnerDocs.get(arjun, { orgId, key: KinRecordKey.make(priced.key) })))
@@ -3255,11 +3245,10 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
         priced.key,
       );
       assert.notInclude(yield* found("arjun"), priced.key);
-      // Without Docs or a project he leads, and in her chat, his read with her card's id takes the
+      // Without Docs, and in her chat, his read with her card's id takes the
       // card's own path, which reads as him: refused all the same.
       yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = 'arjun'`;
       yield* scopesNamed(orgId);
-      yield* sql`UPDATE kin_records SET owner_id = ${owner.personId} WHERE record_id = 'rec_shoot'`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
           person_id, role, joined_at)
         VALUES ('zoya-chat-arjun', ${orgId}, ${zoyaChat}, 'person', 'arjun', 'member', ${at})`;
@@ -3677,14 +3666,19 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
         ["zoya", "arjun"],
       );
       yield* scopesNamed(orgId);
-      // An invoice of ₹45,000 only Rhea sees.
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0) ON CONFLICT DO NOTHING`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at, amount_minor, currency)
-        VALUES (${orgId}, 'rec_inv', 'invoices', 'INV-4', 'Bramble shoot', 'person',
-          ${owner.personId}, 'person', 'rec_inv', 0, 0, 4500000, 'INR')`;
-      yield* scopesNamed(orgId);
+      // An expense of ₹45,000 only Rhea sees.
+      yield* writeAs(orgId, team.owner.personId, [
+        {
+          do: "add",
+          kind: "expenses",
+          with: {
+            what: "Bramble shoot",
+            currency: "INR",
+            amount: { minor: 4_500_000, currency: "INR" },
+            bought: "2026-11-01",
+          },
+        },
+      ]);
       yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 1 WHERE person_id IN ('zoya', 'arjun')`;
       yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
@@ -3703,7 +3697,7 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
           FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} ORDER BY rowid`;
         return { wakeupId, eventId: event!.eventId };
       });
-      // Rhea's redraft: a total the agent worked out, her price in lakh, and travel at INV-4's sum.
+      // Rhea's redraft: a total the agent worked out, her price in lakh, and travel at that expense's sum.
       const REDRAFT =
         "Harbourline proposal: four shoots, 3 lakh a month, ₹12,00,000 in all, travel 45000";
       const proposal = (
