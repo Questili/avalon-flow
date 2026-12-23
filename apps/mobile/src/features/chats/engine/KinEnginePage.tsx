@@ -17,6 +17,7 @@ import {
   kinImportKinds,
   type KinExportList,
 } from "@t3tools/client-runtime/kin/engine/transfer";
+import { KIN_OUTSIDE_COPY } from "@t3tools/client-runtime/kin/engine/outside";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
@@ -103,6 +104,8 @@ export interface KinEnginePageProps {
   readonly onForm: (doable: KinEngineDoable, row: KinEngineRow | null, only?: string) => void;
   /** The tabs over the page, and the name of the Space that holds this one. */
   readonly bar: EnginePlaceBar | null;
+  /** Opens the links there are for people outside. */
+  readonly onLinks?: (() => void) | undefined;
   /** Opens the A4 PDF print sheet for this record. */
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
   /** Takes out a list as it is narrowed now, or everything here when it names none. */
@@ -425,6 +428,18 @@ function Page(
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
     ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
+    ...(props.onLinks === undefined ||
+    draft !== undefined ||
+    (about === null ? page.space.links : about.links) !== true
+      ? []
+      : [
+          {
+            id: "links",
+            title: m(KIN_OUTSIDE_COPY.menu),
+            icon: "link" as const,
+            onPress: props.onLinks,
+          },
+        ]),
     ...(about === null || draft !== undefined
       ? []
       : [

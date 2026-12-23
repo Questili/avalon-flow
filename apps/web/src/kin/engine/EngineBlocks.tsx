@@ -3,6 +3,7 @@ import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinFiguresLook, KinPageLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import { kinActEnds } from "@t3tools/client-runtime/kin/engine/act";
+import { KIN_OUTSIDE_COPY } from "@t3tools/client-runtime/kin/engine/outside";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import {
   kinChartProblem,
@@ -13,7 +14,7 @@ import {
   type KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { EllipsisIcon, PinIcon, PrinterIcon } from "lucide-react";
+import { EllipsisIcon, LinkIcon, PinIcon, PrinterIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../../components/ui/button";
@@ -200,14 +201,16 @@ export function EngineMore(props: {
   /** The last step its kind has. */
   readonly lastStage?: string | undefined;
   readonly onPrint?: (option: KinEnginePrintOption) => void;
+  /** Opens the links there are for people outside. */
+  readonly onLinks?: (() => void) | undefined;
   /** Pins the record to one of the reader's chats, or takes it off. */
   readonly onPin?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { onPin } = props;
+  const { onLinks, onPin } = props;
   const prints = props.prints ?? [];
-  const reads = prints.length > 0 || onPin !== undefined;
+  const reads = prints.length > 0 || onLinks !== undefined || onPin !== undefined;
   if (props.can.length === 0 && !reads) return null;
   const ends = (one: KinEngineDoable) => kinActEnds(one, props.lastStage);
   const calm = props.can.filter((one) => !ends(one));
@@ -243,6 +246,12 @@ export function EngineMore(props: {
             {kinPrintLabel(option, prints.length === 1, props.kindLabel, m)}
           </MenuItem>
         ))}
+        {onLinks === undefined ? null : (
+          <MenuItem onClick={onLinks}>
+            <LinkIcon />
+            {m(KIN_OUTSIDE_COPY.menu)}
+          </MenuItem>
+        )}
         {onPin === undefined ? null : (
           <MenuItem onClick={onPin}>
             <PinIcon />

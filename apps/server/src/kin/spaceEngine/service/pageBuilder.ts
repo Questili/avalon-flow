@@ -12,6 +12,7 @@ import { walk, type Node } from "../lang.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
 import { type SpaceOutline } from "./compose.ts";
+import { mayMakeLink } from "../outside/may.ts";
 import { printOptionsOf } from "../prints/words.ts";
 import {
   answering,
@@ -280,6 +281,11 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
     can,
     ...(Object.keys(facts).length === 0 ? {} : { facts }),
     ...(prints.length === 0 ? {} : { prints }),
+    ...(Object.values(c.doors).some(
+      (door) => !door.adds && door.kind === about.kind && mayMakeLink(room.who, door),
+    )
+      ? { links: true }
+      : {}),
   };
 };
 

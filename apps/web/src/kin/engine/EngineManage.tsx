@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { KIN_OUTSIDE_COPY } from "@t3tools/client-runtime/kin/engine/outside";
+import { useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
   EllipsisIcon,
   HistoryIcon,
+  LinkIcon,
   MailIcon,
   PauseIcon,
   SlidersHorizontalIcon,
@@ -28,6 +30,7 @@ import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps } from "./engineHost";
 import { kinEngineShownAtom } from "./kinEngineHooks";
 import { EngineManageAutomations } from "./EngineManageAutomations";
+import { EngineLinksSheet } from "./EngineLinks";
 import { intoView } from "./engineManageParts";
 import { EngineManageMail } from "./EngineManageMail";
 import { EngineManagePeople } from "./EngineManagePeople";
@@ -55,6 +58,8 @@ export function EngineManageMenu(props: EngineManagePartProps) {
   const managed = inside.find((one) => one.space === inner) ?? space;
   const managing = { ...props, space: managed };
   const owner = useKinOwnerLevel(props.target.environmentId);
+  const m = useMessages();
+  const [linking, setLinking] = useState(false);
   const [moving, setMoving] = useState<EngineTransferSheet | null>(null);
   const { history } = useRouter();
   const [part, setPart] = useState<Part>(() =>
@@ -128,9 +133,26 @@ export function EngineManageMenu(props: EngineManagePartProps) {
               <MenuSeparator />
             </>
           ) : null}
+          {space.links === true ? (
+            <MenuItem onClick={() => setLinking(true)}>
+              <LinkIcon />
+              {m(KIN_OUTSIDE_COPY.menu)}
+            </MenuItem>
+          ) : null}
           <EngineTransferItems {...props} onOpen={setMoving} />
         </MenuPopup>
       </Menu>
+      {space.links === true ? (
+        <EngineLinksSheet
+          target={props.target}
+          space={space.space}
+          zone={props.zone}
+          online={props.online}
+          open={linking}
+          onClose={() => setLinking(false)}
+          trigger={trigger}
+        />
+      ) : null}
       <EngineTransferSheets
         {...props}
         open={moving}

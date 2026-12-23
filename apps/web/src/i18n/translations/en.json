@@ -25920,5 +25920,38 @@
   "e4dca5b9ccb53ffb": ["Leads ", ["projects"]],
   "bba7e095c8d9db46": "Reads and sends from this shared mailbox.",
   "1a2a74a70186c67c": "This rule's condition, mail from a sender whose bill was filed before, isn't supported anymore. Choose a sender, subject phrase, file or kind of mail to replace it.",
-  "b1104ba59db21fa5": "Choose a filter to replace the condition that isn't supported anymore."
+  "b1104ba59db21fa5": "Choose a filter to replace the condition that isn't supported anymore.",
+  "4e0954f1cd5f7cc4": "Out now",
+  "a7b6d2e139583c98": "No links are out.",
+  "b447e4f5012293b8": "Take back",
+  "c1f45d2eff8ad69c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Works for ", ["count"], " day."],
+        "other": ["Works for ", ["count"], " days."]
+      }
+    ]
+  ],
+  "ae690638422bc800": "Works until you take it back.",
+  "67e5a3665e8a1b10": ["By ", ["name"]],
+  "40e725e1215be625": ["until ", ["day"]],
+  "697266ad83848ec9": ["opened ", ["day"]],
+  "3e6243e7dc0a0b5d": "not opened yet",
+  "486b59e4c908a905": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sent"],
+        "other": [["count"], " sent"]
+      }
+    ]
+  ],
+  "f5ec2df2552da842": "Links for people outside",
+  "701ce455834f91c8": "Links for people outside",
+  "b15d8d3f06c225a9": "Nobody outside can reach this host, so a link wouldn't open for them. It needs an address on the internet first.",
+  "d891bdd6d6ad3fc1": "Make link",
+  "acf00f552a8275b6": "Copy it now. It isn't shown again."
 }

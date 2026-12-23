@@ -17187,5 +17187,38 @@
   "e4dca5b9ccb53ffb": ["Dirige ", ["projects"]],
   "bba7e095c8d9db46": "Lit et envoie depuis cette boîte partagée.",
   "1a2a74a70186c67c": "La condition de cette règle, un e-mail d’un expéditeur dont une facture a déjà été classée, n’est plus prise en charge. Choisissez un expéditeur, une expression dans l’objet, un fichier ou un type d’e-mail pour la remplacer.",
-  "b1104ba59db21fa5": "Choisissez un filtre pour remplacer la condition qui n’est plus prise en charge."
+  "b1104ba59db21fa5": "Choisissez un filtre pour remplacer la condition qui n’est plus prise en charge.",
+  "f5ec2df2552da842": "Liens pour des personnes extérieures",
+  "701ce455834f91c8": "Liens pour des personnes extérieures",
+  "b15d8d3f06c225a9": "Personne à l’extérieur ne peut joindre cet hôte, donc un lien ne s’ouvrirait pas. Il lui faut d’abord une adresse sur Internet.",
+  "d891bdd6d6ad3fc1": "Créer un lien",
+  "acf00f552a8275b6": "Copiez-le maintenant. Il ne sera plus affiché.",
+  "4e0954f1cd5f7cc4": "Actifs",
+  "a7b6d2e139583c98": "Aucun lien actif.",
+  "b447e4f5012293b8": "Retirer",
+  "c1f45d2eff8ad69c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Fonctionne ", ["count"], " jour."],
+        "other": ["Fonctionne ", ["count"], " jours."]
+      }
+    ]
+  ],
+  "ae690638422bc800": "Fonctionne jusqu’à ce que vous le retiriez.",
+  "67e5a3665e8a1b10": ["Par ", ["name"]],
+  "40e725e1215be625": ["jusqu’au ", ["day"]],
+  "697266ad83848ec9": ["ouvert le ", ["day"]],
+  "3e6243e7dc0a0b5d": "pas encore ouvert",
+  "486b59e4c908a905": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " envoi"],
+        "other": [["count"], " envois"]
+      }
+    ]
+  ]
 }

@@ -40,6 +40,7 @@ import { EngineList, type EngineTabs } from "./EngineList";
 import { EngineNotes } from "./EngineNotes";
 import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
 import { EnginePinDialog } from "./EnginePin";
+import { EngineLinksSheet } from "./EngineLinks";
 import { EnginePrintDialog } from "./EnginePrint";
 import { EngineRecordFields } from "./EngineRecord";
 import { useEngineActs } from "./useEngineActs";
@@ -531,6 +532,7 @@ function EngineRecordPage(props: {
   const prints = host.made === true || !host.online ? [] : (page.about?.prints ?? []);
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const [pinning, setPinning] = useState(false);
+  const [linking, setLinking] = useState(false);
   const run = (one: KinEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
   const { main } = look.can;
   const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
@@ -552,6 +554,9 @@ function EngineRecordPage(props: {
       lastStage={stages.at(-1)?.id}
       {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
       onPrint={setPrinting}
+      onLinks={
+        host.made === true || page.about?.links !== true ? undefined : () => setLinking(true)
+      }
       onPin={
         host.made === true || !host.online || row === undefined ? undefined : () => setPinning(true)
       }
@@ -654,6 +659,17 @@ function EngineRecordPage(props: {
           onClose={() => setPinning(false)}
         />
       ) : null}
+      {row === undefined || page.about?.links !== true ? null : (
+        <EngineLinksSheet
+          target={host.target}
+          space={page.space.space}
+          record={row.id}
+          zone={host.zone}
+          online={host.online}
+          open={linking}
+          onClose={() => setLinking(false)}
+        />
+      )}
       {row === undefined ? null : (
         <EnginePrintDialog
           target={host.target}

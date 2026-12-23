@@ -293,6 +293,8 @@ export const KinEngineCard = Schema.Struct({
   inside: Schema.optional(
     Schema.Struct({ space: Name, name: Words, icon: Schema.optional(KinEngineIcon) }),
   ),
+  /** This person may make links out of it for people with no account. */
+  links: Schema.optional(Schema.Boolean),
 });
 export type KinEngineCard = typeof KinEngineCard.Type;
 export const KinEnginePublished = Schema.Struct({
@@ -318,6 +320,8 @@ export const KinEnginePageView = Schema.Struct({
       can: Schema.Array(KinEngineDoable),
       facts: Schema.optional(KinEngineFacts),
       prints: Schema.optional(Schema.Array(KinEnginePrintOption)),
+      /** This person may make links to it for people outside. */
+      links: Schema.optional(Schema.Boolean),
     }),
   ),
   blocks: Schema.Array(KinEngineBlockView),

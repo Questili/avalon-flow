@@ -26297,5 +26297,38 @@
   "e4dca5b9ccb53ffb": ["Lidera ", ["projects"]],
   "bba7e095c8d9db46": "Lee y envía desde este buzón compartido.",
   "1a2a74a70186c67c": "La condición de esta regla, correo de un remitente cuya factura ya se archivó, ya no es compatible. Elige un remitente, una frase del asunto, un archivo o un tipo de correo para reemplazarla.",
-  "b1104ba59db21fa5": "Elige un filtro para reemplazar la condición que ya no es compatible."
+  "b1104ba59db21fa5": "Elige un filtro para reemplazar la condición que ya no es compatible.",
+  "4e0954f1cd5f7cc4": "Activos ahora",
+  "a7b6d2e139583c98": "No hay enlaces activos.",
+  "b447e4f5012293b8": "Retirar",
+  "c1f45d2eff8ad69c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Funciona ", ["count"], " día."],
+        "other": ["Funciona ", ["count"], " días."]
+      }
+    ]
+  ],
+  "ae690638422bc800": "Funciona hasta que lo retires.",
+  "67e5a3665e8a1b10": ["De ", ["name"]],
+  "40e725e1215be625": ["hasta el ", ["day"]],
+  "697266ad83848ec9": ["abierto el ", ["day"]],
+  "3e6243e7dc0a0b5d": "aún sin abrir",
+  "486b59e4c908a905": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " envío"],
+        "other": [["count"], " envíos"]
+      }
+    ]
+  ],
+  "f5ec2df2552da842": "Enlaces para personas de fuera",
+  "701ce455834f91c8": "Enlaces para personas de fuera",
+  "b15d8d3f06c225a9": "Nadie de fuera puede llegar a este host, así que un enlace no se abriría. Primero necesita una dirección en internet.",
+  "d891bdd6d6ad3fc1": "Crear enlace",
+  "acf00f552a8275b6": "Cópialo ahora. No se volverá a mostrar."
 }

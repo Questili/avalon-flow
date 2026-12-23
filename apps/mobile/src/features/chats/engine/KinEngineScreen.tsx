@@ -29,6 +29,7 @@ import { targetOf } from "../components/KinFormShell";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
+import { EngineLinksSheet } from "./EngineLinks";
 import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
@@ -133,6 +134,7 @@ function LivePage({ target, params }: PageProps) {
   const bottom = useKinBottomInset() + useContentBottomInset() + 12;
   const done = useAtomValue(kinEngineDoneAtom);
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
+  const [linking, setLinking] = useState(false);
   const [exporting, setExporting] = useState<{ readonly list: KinExportList | null } | null>(null);
   const mayExport = useEngineMayExport(target.environmentId);
   const mayImport = useEngineMayImport(target.environmentId);
@@ -194,6 +196,7 @@ function LivePage({ target, params }: PageProps) {
         manage={manage}
         bar={bar}
         onPrint={setPrinting}
+        onLinks={() => setLinking(true)}
         onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         onImport={
           mayImport
@@ -258,6 +261,16 @@ function LivePage({ target, params }: PageProps) {
           onClose={() => setPrinting(null)}
         />
       )}
+      {linking ? (
+        <EngineLinksSheet
+          target={target}
+          space={page.space.space}
+          record={record}
+          zone={zone}
+          online={link !== "offline"}
+          onClose={() => setLinking(false)}
+        />
+      ) : null}
       {exporting === null ? null : (
         <EngineExportSheet
           target={target}

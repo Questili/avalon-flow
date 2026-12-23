@@ -29,7 +29,6 @@ import * as Filing from "../files/SpaceFiles.ts";
 import { takenBy, type C, type CKind } from "../lang.ts";
 import { formatPrintValue } from "../prints/format.ts";
 import { PLAIN } from "../refuse.ts";
-import { heldIn } from "../roles.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { mentioned, typeIn, type Lookup } from "../service/shapes.ts";
@@ -54,6 +53,7 @@ import {
   noteSent,
   type LinkRow,
 } from "./links.ts";
+import { mayMakeLink } from "./may.ts";
 import { doorLabel, doorSays } from "./says.ts";
 import { fieldOf, OUTSIDE_FILES, typedValue, type OutsideField } from "./values.ts";
 
@@ -222,8 +222,6 @@ const make = Effect.gen(function* () {
     return true;
   });
 
-  const mayMake = (who: Who, door: Door) =>
-    who.owner || door.by.some((role) => who.roles.includes(heldIn(door.space, role)));
   const isPaused = (company: Company, door: Door) =>
     company.paused.has(door.space) ||
     [door.kind, ...door.lists.map((one) => one.kind)].some((kind) =>
@@ -249,7 +247,7 @@ const make = Effect.gen(function* () {
     if (door === undefined || isPaused(company, door)) return undefined;
     const owner = yield* ownerLevel(orgId, maker);
     const makerWho = yield* store.who(link.org, { id: maker, owner });
-    if (!mayMake(makerWho, door) || door.adds !== (link.record === null)) return undefined;
+    if (!mayMakeLink(makerWho, door) || door.adds !== (link.record === null)) return undefined;
     const who = holderOf(door, link.record);
     const found: Standing = { link, orgId, company, door, who, maker };
     if (link.record === null) return found;
@@ -532,7 +530,7 @@ const make = Effect.gen(function* () {
     const { record } = input;
     const near = Object.values(company.c.doors).filter(
       (door) =>
-        mayMake(one.who, door) &&
+        mayMakeLink(one.who, door) &&
         !isPaused(company, door) &&
         (record === undefined
           ? door.adds && door.space === input.space

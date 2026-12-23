@@ -11,6 +11,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { ANY, type CList, type T } from "../lang.ts";
 import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
+import { mayMakeLink } from "../outside/may.ts";
 import { rightsOf } from "./rights.ts";
 import {
   addDoable,
@@ -166,6 +167,11 @@ export const cardOf = (
       return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
     }),
     paused: room.company.paused.has(outline.space),
+    ...(Object.values(room.c.doors).some(
+      (door) => door.space === outline.space && mayMakeLink(room.who, door),
+    )
+      ? { links: true }
+      : {}),
     ...(holder === undefined
       ? {}
       : {

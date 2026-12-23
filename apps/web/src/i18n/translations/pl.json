@@ -28025,5 +28025,42 @@
   "e4dca5b9ccb53ffb": ["Prowadzi: ", ["projects"]],
   "bba7e095c8d9db46": "Czyta i wysyła z tej wspólnej skrzynki.",
   "1a2a74a70186c67c": "Warunek tej reguły, poczta od nadawcy, którego rachunek został już zapisany, nie jest już obsługiwany. Wybierz nadawcę, frazę z tematu, plik lub rodzaj poczty, aby go zastąpić.",
-  "b1104ba59db21fa5": "Wybierz filtr, który zastąpi nieobsługiwany już warunek."
+  "b1104ba59db21fa5": "Wybierz filtr, który zastąpi nieobsługiwany już warunek.",
+  "4e0954f1cd5f7cc4": "Aktywne teraz",
+  "a7b6d2e139583c98": "Brak aktywnych linków.",
+  "b447e4f5012293b8": "Wycofaj",
+  "c1f45d2eff8ad69c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Działa ", ["count"], " dzień."],
+        "few": ["Działa ", ["count"], " dni."],
+        "many": ["Działa ", ["count"], " dni."],
+        "other": ["Działa ", ["count"], " dnia."]
+      }
+    ]
+  ],
+  "ae690638422bc800": "Działa, dopóki go nie wycofasz.",
+  "67e5a3665e8a1b10": ["Autor: ", ["name"]],
+  "40e725e1215be625": ["do ", ["day"]],
+  "697266ad83848ec9": ["otwarty ", ["day"]],
+  "3e6243e7dc0a0b5d": "jeszcze nieotwarty",
+  "486b59e4c908a905": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wysłanie"],
+        "few": [["count"], " wysłania"],
+        "many": [["count"], " wysłań"],
+        "other": [["count"], " wysłania"]
+      }
+    ]
+  ],
+  "f5ec2df2552da842": "Linki dla osób z zewnątrz",
+  "701ce455834f91c8": "Linki dla osób z zewnątrz",
+  "b15d8d3f06c225a9": "Nikt z zewnątrz nie dotrze do tego hosta, więc link by się nie otworzył. Najpierw potrzebny jest adres w internecie.",
+  "d891bdd6d6ad3fc1": "Utwórz link",
+  "acf00f552a8275b6": "Skopiuj go teraz. Nie zostanie pokazany ponownie."
 }

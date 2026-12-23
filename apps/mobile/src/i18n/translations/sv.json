@@ -16938,5 +16938,38 @@
   "e4dca5b9ccb53ffb": ["Leder ", ["projects"]],
   "bba7e095c8d9db46": "Läser och skickar från den här delade brevlådan.",
   "1a2a74a70186c67c": "Regelns villkor, e-post från en avsändare vars faktura redan har arkiverats, stöds inte längre. Välj en avsändare, en ämnesfras, en fil eller en typ av e-post som ersättning.",
-  "b1104ba59db21fa5": "Välj ett filter som ersätter villkoret som inte längre stöds."
+  "b1104ba59db21fa5": "Välj ett filter som ersätter villkoret som inte längre stöds.",
+  "f5ec2df2552da842": "Länkar för personer utanför",
+  "701ce455834f91c8": "Länkar för personer utanför",
+  "b15d8d3f06c225a9": "Ingen utanför kan nå den här värden, så en länk skulle inte öppnas. Den behöver först en adress på internet.",
+  "d891bdd6d6ad3fc1": "Skapa länk",
+  "acf00f552a8275b6": "Kopiera den nu. Den visas inte igen.",
+  "4e0954f1cd5f7cc4": "Ute nu",
+  "a7b6d2e139583c98": "Inga länkar är ute.",
+  "b447e4f5012293b8": "Dra tillbaka",
+  "c1f45d2eff8ad69c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Fungerar i ", ["count"], " dag."],
+        "other": ["Fungerar i ", ["count"], " dagar."]
+      }
+    ]
+  ],
+  "ae690638422bc800": "Fungerar tills du drar tillbaka den.",
+  "67e5a3665e8a1b10": ["Av ", ["name"]],
+  "40e725e1215be625": ["till ", ["day"]],
+  "697266ad83848ec9": ["öppnad ", ["day"]],
+  "3e6243e7dc0a0b5d": "inte öppnad än",
+  "486b59e4c908a905": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skickad"],
+        "other": [["count"], " skickade"]
+      }
+    ]
+  ]
 }
