@@ -16,6 +16,7 @@ import {
   shows,
   standsOnFull,
   topKind,
+  totalsOf,
 } from "../sight.ts";
 
 type Proved = { readonly c: C; readonly proof: RoleProof };
@@ -103,6 +104,11 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
       );
 
   if (live) for (const say of roleNotes(live.c, role, live.proof)) out.delete(say);
+  // Said every time: an owner asks what a role can see long after it went live.
+  const { whole, partly } = totalsOf(c, [role]);
+  if (whole.length) notice(`${role} sees the totals over every record of ${whole.join(", ")}`);
+  if (partly.length)
+    notice(`${role} sees ${partly.join(", ")} counted over only the records they can open`);
   return [...out];
 }
 /**

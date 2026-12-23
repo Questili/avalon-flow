@@ -132,6 +132,29 @@ export const leavesOut = (c: C, who: Asker, node: Node): boolean =>
         !giving.some((one) => !one.see || (grant.see && Equal.equals(one.see, grant.see))),
     ),
   );
+/** Whether what this person gets for a formula covers every record, as an owner's does. */
+const countsAll = (c: C, who: Asker, node: Node, kind: string): boolean =>
+  directReads(c, node, kind).every((r) => {
+    if (!r.kind) return true;
+    const grants = grantsOf(c, who, r.kind);
+    if (c.kinds[topKind(c, r.kind)]!.follows.length || !grants.some((g) => !g.see)) return false;
+    const value = c.kinds[r.kind]!.values[r.name];
+    return (
+      !value || grants.some((g) => g.full.has(r.name)) || countsAll(c, who, value.node, r.kind)
+    );
+  });
+/** The figures these roles are shown: over every record, or only over what they can open. */
+export function totalsOf(c: C, roles: ReadonlyArray<string>, space?: string) {
+  const who: Asker = { owner: false, roles };
+  const own = Object.keys(c.figures).filter(
+    (key) =>
+      (space === undefined || !key.includes("__") || key.startsWith(`${space}__`)) &&
+      mayRead(c, who, c.figures[key]!.node, ""),
+  );
+  const isWhole = (key: string) =>
+    countsAll(c, who, c.figures[key]!.node, "") && !leavesOut(c, who, c.figures[key]!.node);
+  return { whole: own.filter(isWhole), partly: own.filter((key) => !isWhole(key)) };
+}
 /** Whether some role of theirs gives this formula a value worked out over everything. */
 export function standsOnFull(c: C, who: Asker, node: Node, kind: string): boolean {
   if (who.owner) return true;
