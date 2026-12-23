@@ -21,7 +21,7 @@ export interface AppBarAction {
   readonly primary?: boolean;
   /** iOS: false shares one glass capsule with neighbouring items. Defaults to true. */
   readonly separateBackground?: boolean;
-  /** iOS: drawn in the button's place, for one that carries a count. */
+  /** iOS: drawn in the button's place, for one that carries a dot. */
   readonly drawn?: ReactElement;
 }
 

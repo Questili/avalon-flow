@@ -27,20 +27,12 @@ import {
 } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
   KIN_THREAD_GROUP_COPY,
-  KIN_WAITS_FOR_STALLED_MS,
-  KIN_WAITING_TITLE,
   kinChatWaitingMessage,
   selectKinInboxView,
   type KinInboxView,
   type KinThreadStatus,
-  type KinWaitsForGroup,
 } from "@t3tools/client-runtime/kin/kinInboxModel";
-import {
-  kinDirectory,
-  kinWaitingBannerView,
-  kinWaitingRowView,
-  type KinDirectory,
-} from "@t3tools/client-runtime/kin/kinScreenState";
+import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
   KIN_RETIRED_LABEL,
   kinRetiredDirectAgentId,
@@ -56,8 +48,6 @@ import type {
   KinLeadsListResult,
   KinMessageId,
   KinOrgId,
-  KinPersonId,
-  KinWaitingItem,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -75,8 +65,7 @@ import {
   PinOffIcon,
 } from "lucide-react";
 import { msg, useMessages } from "gt-react";
-import { type MouseEvent as ReactMouseEvent, useEffect, useId, useState } from "react";
-import { flushSync } from "react-dom";
+import { type MouseEvent as ReactMouseEvent, useId, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
@@ -108,7 +97,6 @@ import { useNowMinuteMs } from "./useKinClock";
 import { kinWaiting } from "./kinWaiting";
 import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
-import { KinWaitsForFolds } from "./KinWaitsFor";
 import { KinStandInLine } from "./KinStandInLine";
 import { useKinSignedOutHost } from "./kinSignedOutHostState";
 import { kinDeadEndCopy } from "./kinTeammateMark";
@@ -130,17 +118,6 @@ const KinConnectServer = kinLazy(() =>
 );
 const KinSignedOutHost = kinLazy(() =>
   import("./KinConnectServer").then((module) => ({ default: module.KinSignedOutHost })),
-);
-
-const KinAskDialog = kinLazy(() =>
-  import("./KinWaitingAsk").then((module) => ({ default: module.KinAskDialog })),
-);
-// The row's card opens the ask dialog from the same file: ready by then, it draws at once.
-const KinWaitingAsk = kinLazy(() =>
-  import("./KinWaitingAsk").then((module) => {
-    void KinAskDialog.load();
-    return { default: module.KinWaitingAsk };
-  }),
 );
 
 /** Every Kin chat in one list. It is the sidebar in Kin, and the page itself on a narrow window. */
@@ -283,11 +260,6 @@ export function KinChatList() {
 }
 
 const SETTLED_OPEN_KEY = "kin:chats:settled-open";
-const WAITING_OPEN_KEY = "kin:chats:waiting-open";
-/** With this few waiting on you, they show without a click until the fold is closed by hand. */
-const WAITING_OPEN_UP_TO = 3;
-/** Null until the fold is opened or closed by hand. */
-const WaitingOpenKept = Schema.NullOr(Schema.Boolean);
 const NOBODY_KEPT: ReadonlySet<KinChatId> = new Set();
 type LeadsResult = AsyncResult.AsyncResult<KinLeadsListResult, unknown>;
 const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(AsyncResult.initial());
@@ -919,210 +891,6 @@ function KinRoomLine(props: {
     <span className="truncate text-xs text-sidebar-muted-foreground">
       {kinRoomLine(members, props.me)}
     </span>
-  );
-}
-
-/**
- * What waits on the viewer, oldest first, each opening its chat. Then, folded, what waits on
- * someone else that the viewer may see, to look at only.
- */
-export function KinWaiting(props: {
-  /** The viewer's person in a company: who answers, which for an owner-level ask isn't the row's. */
-  readonly meIn: (orgId: string) => KinPersonId | null;
-  readonly waiting: ReadonlyArray<KinWaitingItem>;
-  readonly waitsFor: ReadonlyArray<KinWaitsForGroup>;
-  readonly chats: ReadonlyArray<KinChatSummary>;
-  readonly directory: KinDirectory;
-  readonly environmentId: EnvironmentId;
-  readonly onReread: () => void;
-}) {
-  // As this browser last left it; until then a few show without a click.
-  const [kept, setKept] = useLocalStorage(WAITING_OPEN_KEY, null, WaitingOpenKept);
-  const [askCodeHere, setAskCodeHere] = useState(false);
-  const [inPlace, setInPlace] = useState<KinWaitingItem | null>(null);
-  const nowMs = useNowMinuteMs();
-  const banner = kinWaitingBannerView(props.waiting, props.waitsFor, props.chats);
-  const count = banner?.count ?? 0;
-  const wanted = banner !== null && (kept ?? (count > 0 && count <= WAITING_OPEN_UP_TO));
-  // The rows wait for their asks' code, as a click on the fold does below.
-  const open = wanted && askCodeHere;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a fold that starts open fetches its asks' code from the network before it draws them
-  useEffect(() => {
-    if (!wanted || askCodeHere) return;
-    let live = true;
-    void KinWaitingAsk.load().then(() => {
-      if (live) flushSync(() => setAskCodeHere(true));
-    });
-    return () => {
-      live = false;
-    };
-  }, [wanted, askCodeHere]);
-  if (banner === null) return null;
-  return (
-    <div className="mb-1 flex flex-col">
-      <Button
-        variant="ghost"
-        size="sm-multiline"
-        aria-expanded={open}
-        aria-label={banner.accessibilityLabel}
-        className="justify-start"
-        // Its asks' code first, then the rows in one synchronous update, as a click would: drawn
-        // while the code arrives or on a deferred update, an ask is read from the host twice.
-        onClick={() =>
-          open
-            ? setKept(false)
-            : void KinWaitingAsk.load().then(() =>
-                flushSync(() => {
-                  setAskCodeHere(true);
-                  setKept(true);
-                }),
-              )
-        }
-      >
-        {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
-        <span className="flex min-w-0 flex-1 flex-col items-start text-start">
-          <span className="font-medium">{KIN_WAITING_TITLE}</span>
-          {banner.summary === "" ? null : (
-            <span className="line-clamp-2 text-xs font-normal text-muted-foreground">
-              {banner.summary}
-            </span>
-          )}
-        </span>
-        {banner.count === 0 ? null : <Badge size="sm">{banner.count}</Badge>}
-      </Button>
-      {open ? (
-        <ul className="flex flex-col p-1">
-          {props.waiting.map((item) => {
-            const row = kinWaitingRowView(item, props.chats, props.directory.agentNames);
-            const hasWaitingAsk =
-              row.asking === null && item.ask !== undefined && item.widgetId !== null;
-            const body = (
-              <>
-                <span className="line-clamp-2 text-xs font-medium text-foreground">
-                  {row.title}
-                </span>
-                <span className="text-xs text-muted-foreground">{row.about}</span>
-                {row.excerpt === null ? null : (
-                  <span className="line-clamp-3 whitespace-pre-line text-xs text-foreground">
-                    {row.excerpt}
-                  </span>
-                )}
-                {row.asking === null ? null : (
-                  <span className="text-xs text-muted-foreground">{row.asking}</span>
-                )}
-              </>
-            );
-            return (
-              <li key={item.waitingId}>
-                {row.opensChat ? (
-                  <Link
-                    to="/kin/$environmentId/$orgId/$chatId"
-                    params={{
-                      environmentId: props.environmentId,
-                      orgId: item.orgId,
-                      chatId: item.chatId,
-                    }}
-                    search={item.messageId === null ? {} : { message: item.messageId }}
-                    className="flex flex-col gap-0.5 rounded-md px-2 py-1.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    {body}
-                  </Link>
-                ) : item.askId === undefined ? (
-                  <div className="flex flex-col gap-0.5 px-2 py-1.5">{body}</div>
-                ) : (
-                  // A co-owner's owner-level ask lives in the owner's chat: its card opens here.
-                  <button
-                    type="button"
-                    aria-haspopup="dialog"
-                    onClick={() => setInPlace(item)}
-                    className="flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    {body}
-                  </button>
-                )}
-                {hasWaitingAsk ? (
-                  <KinLazy fallback={<KinLoadingLine />}>
-                    <KinWaitingAsk
-                      nowMs={nowMs}
-                      item={item}
-                      viewerPersonId={props.meIn(item.orgId)}
-                      environmentId={props.environmentId}
-                      chats={props.chats}
-                      onReread={props.onReread}
-                    />
-                  </KinLazy>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-      {open && props.waitsFor.length > 0 ? (
-        <KinWaitingOthersFolds
-          groups={props.waitsFor}
-          chats={props.chats}
-          directory={props.directory}
-          nowMs={nowMs}
-        />
-      ) : null}
-      {inPlace?.askId === undefined ? null : (
-        <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setInPlace(null)}>
-          <KinAskDialog
-            askId={inPlace.askId}
-            environmentId={props.environmentId}
-            orgId={inPlace.orgId}
-            viewerPersonId={props.meIn(inPlace.orgId)}
-            chats={props.chats}
-            label={
-              inPlace.question ??
-              kinWaitingRowView(inPlace, props.chats, props.directory.agentNames).label
-            }
-            open
-            onOpenChange={(next) => {
-              if (!next) setInPlace(null);
-            }}
-          />
-        </KinLazy>
-      )}
-    </div>
-  );
-}
-
-/** Teammate items inside the Waiting fold, with stalled groups elevated above covered ones. */
-function KinWaitingOthersFolds(props: {
-  readonly groups: ReadonlyArray<KinWaitsForGroup>;
-  readonly chats: ReadonlyArray<KinChatSummary>;
-  readonly directory: KinDirectory;
-  readonly nowMs: number;
-}) {
-  const isGroupStalled = (group: KinWaitsForGroup) =>
-    group.items.some((item) => {
-      const createdAt = Date.parse(item.createdAt);
-      return !Number.isNaN(createdAt) && props.nowMs - createdAt >= KIN_WAITS_FOR_STALLED_MS;
-    });
-  const ordered = [...props.groups].sort(
-    (a, b) => Number(isGroupStalled(b)) - Number(isGroupStalled(a)),
-  );
-  const anyStalled = ordered.some(isGroupStalled);
-  return (
-    <div className="mt-1 flex flex-col">
-      <div className="flex items-center gap-2 px-2 py-0.5">
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted-foreground">
-          {KIN_THREAD_GROUP_COPY.waitingOnOthers}
-        </span>
-        {anyStalled ? (
-          <Badge size="sm" variant="warning">
-            {KIN_THREAD_GROUP_COPY.stalled}
-          </Badge>
-        ) : (
-          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-sidebar-muted-foreground">
-            <span aria-hidden className="size-1.5 rounded-full bg-sidebar-muted-foreground/60" />
-            {KIN_THREAD_GROUP_COPY.covered}
-          </span>
-        )}
-      </div>
-      <KinWaitsForFolds groups={ordered} chats={props.chats} directory={props.directory} />
-    </div>
   );
 }
 

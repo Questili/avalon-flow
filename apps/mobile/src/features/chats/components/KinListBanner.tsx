@@ -3,14 +3,13 @@ import { Pressable, View } from "react-native";
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 
-/** A row above the chats that opens a page of its own, such as Waiting on you. */
+/** A row above the chats that opens a page of its own, such as Home. */
 export function KinListBanner(props: {
   readonly title: string;
   readonly summary?: string;
   readonly symbol: AppSymbolName;
-  readonly tone?: "default" | "warning";
   readonly accessibilityLabel: string;
-  readonly accessibilityHint: string;
+  readonly accessibilityHint?: string;
   readonly onPress: () => void;
 }) {
   return (
@@ -25,9 +24,7 @@ export function KinListBanner(props: {
         <SymbolView
           name={props.symbol}
           size={22}
-          tintColorClassName={
-            props.tone === "warning" ? "accent-warning-foreground" : "accent-icon"
-          }
+          tintColorClassName="accent-icon"
           type="monochrome"
         />
       </View>

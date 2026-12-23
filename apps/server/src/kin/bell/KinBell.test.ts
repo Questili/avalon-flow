@@ -210,6 +210,8 @@ describe("KinBell", () => {
       const late = { id: "late", title: "", records: [deck] };
       yield* say({ ...late, line: "Call the crew. · Return was due 24 Dec" });
       assert.deepStrictEqual(yield* lines, ["Pitch deck · Call the crew. · Return was due 24 Dec"]);
+      // Where it waits its row says when it is due, so this leaves that out.
+      assert.strictEqual((yield* readBell(orgId, zoya)).items[0]!.said, "Call the crew.");
       yield* act([{ do: "edit", id: deck, with: { holder: rhea } }]);
       assert.deepStrictEqual(yield* lines, []);
       yield* TestClock.adjust("1 minute");

@@ -42,13 +42,11 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinOnboardingCard } from "./KinOnboardingCard";
 import { KinTeamEntry } from "./KinTeamScreen";
-import { useKinBellAction } from "./state/useKinBellAction";
 import { KinPlaceEntries } from "./components/KinPlaceEntries";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinChatRow, KinChatRowSkeletons, type KinChatRowMute } from "./components/KinChatRow";
 import { createKinChatSwipeGroup, KinChatSwipeGroupContext } from "./components/KinChatSwipe";
 import { KinInboxNotice, KinScreenState } from "./components/KinScreenState";
-import { KinWaitingBanner } from "./components/KinWaitingBanner";
 import {
   kinChatWaitingMessage,
   selectKinInboxView,
@@ -79,7 +77,6 @@ import {
 import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import {
   kinDirectory,
-  kinWaitingBannerView,
   type KinChatRowView,
   type KinDirectory,
   type KinInboxScreenState,
@@ -91,10 +88,7 @@ import { kinWaiting } from "./state/kinWaiting";
 import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
 import { kinChatsSettledOpenAtom, setKinChatsSettledOpenAtom } from "./state/kinChatsSettledOpen";
 import { kinJoinedNameAtom } from "./state/kinJoin";
-import {
-  kinOpenSpaceWaitCount,
-  kinWaitingBannerWithSpaces,
-} from "@t3tools/client-runtime/kin/engine/waits";
+import { kinOpenSpaceWaitCount } from "@t3tools/client-runtime/kin/engine/waits";
 import { useKinOpenAgentChat } from "./state/useKinOpenChat";
 import { useKinInboxShown, useKinOpen } from "./state/useKinAttention";
 import { useKinInboxAt } from "./state/useKinInbox";
@@ -210,7 +204,9 @@ function KinChatsForHost({
   const jumpedWaiting = useRef(new Map<string, string>());
   const openTarget =
     host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
-  const spaceWaitsCount = kinOpenSpaceWaitCount(useKinOpen(openTarget));
+  const waiting =
+    kinOpenSpaceWaitCount(useKinOpen(openTarget)) +
+    (state._tag === "ready" ? selectKinInboxView(state.inbox.value).waiting.length : 0);
   const header = useKinChatsBar(newLeadAt, bar, canAddLead);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -221,8 +217,6 @@ function KinChatsForHost({
             : "no-search"
         }
         header={header}
-        docked={docked}
-        spaceWaitsCount={spaceWaitsCount}
         onRefresh={reread}
         searchOrg={canSearch ? orgId : null}
         state={state}
@@ -271,6 +265,7 @@ function KinChatsForHost({
                   <KinPlaceEntries
                     environmentId={newLeadAt.environmentId}
                     orgId={newLeadAt.orgId}
+                    waiting={waiting}
                   />
                   <KinMemoryEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
                   <KinTeamEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
@@ -288,7 +283,6 @@ function KinChatsForHost({
               onCreateFirstAgent: () =>
                 navigation.navigate("KinLeadForm", { ...newLeadAt, suggest: "chief" }),
             })}
-        onOpenWaiting={() => navigation.navigate("KinWaiting")}
         onOpenChat={(chatId) => {
           if (state._tag !== "ready") return;
           const chat = state.inbox.value.chats.find((held) => held.chatId === chatId);
@@ -365,7 +359,6 @@ function useKinChatsBar(
   const environmentId = target?.environmentId ?? NO_ENVIRONMENT;
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
-  const bell = useKinBellAction(target);
   const base = { title: "Avalon Flow", ...bar };
   if (!target) return base;
   const message = {
@@ -403,7 +396,6 @@ function useKinChatsBar(
       ...(items.length === 1
         ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
         : []),
-      ...(bell === null ? [] : [bell]),
       ...(bar.actions ?? []),
     ],
     menus:
@@ -433,7 +425,6 @@ export function KinChatsView(props: {
   readonly empty?: { readonly title: string; readonly detail: string };
   /** Room under the last row for a tab dock drawn over the list. */
   readonly bottomClearance?: number;
-  readonly onOpenWaiting: () => void;
   readonly onOpenChat: (chatId: KinChatRowView["chatId"]) => void;
   /** A company with no chats yet starts here: its first agent, the Chief of staff suggested. */
   readonly onCreateFirstAgent?: () => void;
@@ -446,9 +437,6 @@ export function KinChatsView(props: {
   readonly settleAfterHours?: KinChatsSettleAfterHours;
   /** Which agents are paused; null until the agents list is read. */
   readonly paused?: KinPausedAgents | null;
-  /** A dock is drawn under the list; its Waiting tab says what waits, so the list doesn't. */
-  readonly docked?: boolean;
-  readonly spaceWaitsCount?: number;
 }) {
   const gt = useGT();
   const { state, onOpenChat } = props;
@@ -468,12 +456,6 @@ export function KinChatsView(props: {
   };
   const inbox = state._tag === "ready" ? state.inbox.value : null;
   const view = inbox === null ? null : selectKinInboxView(inbox);
-  const banner = props.docked
-    ? null
-    : kinWaitingBannerWithSpaces(
-        view === null ? null : kinWaitingBannerView(view.waiting, view.waitsFor, inbox?.chats),
-        props.spaceWaitsCount ?? 0,
-      );
   const rows = view === null ? [] : kinChatListRows(view, props.directory, props.paused ?? null);
   const agents =
     props.agents === undefined ||
@@ -500,11 +482,6 @@ export function KinChatsView(props: {
         <KinScreenState state={state} onRetry={props.onRetry} loading={<KinChatRowSkeletons />}>
           {() => (
             <>
-              {banner === null ? null : (
-                <View className="-mx-4">
-                  <KinWaitingBanner view={banner} onPress={props.onOpenWaiting} />
-                </View>
-              )}
               {props.memory == null ? null : <View className="-mx-4">{props.memory}</View>}
               {props.onCreateFirstAgent === undefined ? (
                 <EmptyState
@@ -546,10 +523,8 @@ export function KinChatsView(props: {
         mainAgentId={props.mainAgentId ?? null}
         settleAfterHours={props.settleAfterHours ?? KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
         bottomClearance={props.bottomClearance ?? 0}
-        banner={words ? null : banner}
         memory={words ? null : props.memory}
         agents={words ? null : agents}
-        onOpenWaiting={props.onOpenWaiting}
         onOpenChat={onOpenChat}
       />
     );
@@ -601,14 +576,12 @@ function KinChatsFoldedList(props: {
   readonly mainAgentId: KinAgentId | null;
   readonly settleAfterHours: KinChatsSettleAfterHours;
   readonly bottomClearance: number;
-  readonly banner: ReturnType<typeof kinWaitingBannerView>;
   readonly memory: ReactNode;
   readonly agents: ReactElement | null;
-  readonly onOpenWaiting: () => void;
   readonly onOpenChat: (chatId: KinChatRowView["chatId"]) => void;
 }) {
   const bottomInset = useKinBottomInset();
-  const { state, onOpenChat, banner, filter } = props;
+  const { state, onOpenChat, filter } = props;
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
@@ -802,12 +775,6 @@ function KinChatsFoldedList(props: {
         ListHeaderComponent={
           <>
             <KinInboxNotice state={state} className="px-4 pb-2 pt-2" />
-            {banner === null ? null : (
-              <>
-                <KinWaitingBanner view={banner} onPress={props.onOpenWaiting} />
-                <View className="ml-5 h-px bg-border-subtle" />
-              </>
-            )}
             {props.memory}
           </>
         }

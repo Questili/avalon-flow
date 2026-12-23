@@ -165,6 +165,8 @@ const factsOnce = (lines: ReadonlyArray<string>) => {
   );
 };
 
+const WHEN_DUE = /(^| )(was |is )?due( \S+){1,4}$/i;
+
 /** Of these rows, those that still say something to this person, in words they may read now. */
 const shown = Effect.fn("KinBell.shown")(function* (
   orgId: KinOrgId,
@@ -204,7 +206,7 @@ const shown = Effect.fn("KinBell.shown")(function* (
     for (const item of yield* readSpaceWaits({ ...ask, who, moment, dueBy: tomorrow }))
       if (stand.has(`${item.id}\0${item.wait}`)) waits.set(`${item.id}\0${item.wait}`, item);
   }
-  type Shown = Omit<KinBellItem, "line"> & {
+  type Shown = Omit<KinBellItem, "line" | "said"> & {
     readonly urgent: boolean;
     readonly of: string;
     /** What happened, then when it is due. */
@@ -252,10 +254,15 @@ const shown = Effect.fn("KinBell.shown")(function* (
       urgent: row.urgent === 1 || newer?.urgent === true,
     });
   }
-  return [...out.values()].map(({ of, said, ...item }) => ({
-    ...item,
-    line: [of, ...factsOnce(said)].filter((part) => part !== "").join(" · "),
-  }));
+  return [...out.values()].map(({ of, said, ...item }) => {
+    const facts = factsOnce(said);
+    const happened = facts.filter((fact) => !WHEN_DUE.test(fact)).join(" · ");
+    return {
+      ...item,
+      line: [of, ...facts].filter((part) => part !== "").join(" · "),
+      ...(item.to?._tag === "record" && happened !== "" ? { said: happened } : {}),
+    };
+  });
 });
 
 const PAGE = 50;

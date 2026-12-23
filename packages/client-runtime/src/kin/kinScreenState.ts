@@ -2,7 +2,6 @@
 import { kinNow, kinNowMs } from "./kinNow.ts";
 import {
   EnvironmentAuthorizationError,
-  kinChatWaiting,
   kinIsPeopleChat,
   kinIsMarkdownTableRule,
   kinPreviewText,
@@ -27,12 +26,7 @@ import type { KinSynced } from "./kinStreams.ts";
 import { kinHostLink, type KinHost, type KinRouteHost } from "./kinHost.ts";
 import { kinMessageGistMarkdown } from "./kinMessagePage.ts";
 import { kinTapText } from "./kinTap.ts";
-import {
-  kinCountedWaiting,
-  kinWaitingChat,
-  type KinInboxRow,
-  type KinInboxState,
-} from "./kinInboxModel.ts";
+import { kinWaitingChat, type KinInboxRow, type KinInboxState } from "./kinInboxModel.ts";
 import { kinWaitingAskHeld } from "./kinLive.ts";
 
 const ENTER_PAIRING_CODE = msg("Enter pairing code");
@@ -291,7 +285,7 @@ export function kinSentences(parts: ReadonlyArray<string | null>): string {
     .join(" ");
 }
 
-// Chat list rows and the Waiting on you banner
+// Chat list rows
 
 /** Who the viewer is and what agents are called, from the host's `kin.orgs.list`. */
 export interface KinDirectory {
@@ -555,23 +549,12 @@ export function kinChatRowLabel(view: KinChatRowView, formatTime: (date: Date) =
 type KinWaitingKind = KinWaitingReason | "mail" | "draft";
 const kinWaitingKind = (item: KinWaitingItem): KinWaitingKind => item.card ?? item.reason;
 
-const WAITING_KIND_NOUNS: Record<KinWaitingKind, readonly [string, string]> = {
-  approval: ["approval", "approvals"],
-  decision: ["decision", "decisions"],
-  question: ["question", "questions"],
-  suggestion: ["suggestion", "suggestions"],
-  mention: ["mention", "mentions"],
-  mail: ["mail to send", "mails to send"],
-  draft: ["draft to approve", "drafts to approve"],
-};
-
 /** What waits on someone else, in a person's words: "Waiting for Rhea Rao", "Waits for Rhea Rao". */
 export const KIN_WAITS_FOR_COPY = {
   fold: (name: string, count: number) => `Waiting for ${name} · ${count}`,
   row: (name: string) => `Waits for ${name}`,
   onlyThey: (name: string) => `Only ${name} can answer this. You can look at it here.`,
   answers: (labels: ReadonlyArray<string>) => `Answers: ${labels.join(" / ")}`,
-  inBanner: (count: number, name: string) => `${count} waiting for ${name}`,
   foldLabel: (count: number, name: string) =>
     `Waiting for ${name}, ${count === 1 ? "1 item" : `${count} items`}`,
 } as const;
@@ -585,56 +568,6 @@ export function kinWaitsForDetail(item: KinWaitingItem, asking = false): Readonl
     ...(labels.length === 0 ? [] : [KIN_WAITS_FOR_COPY.answers(labels)]),
     KIN_WAITS_FOR_COPY.onlyThey(item.waitsFor.name),
   ];
-}
-
-export interface KinWaitingBannerView {
-  /** What waits on the viewer (`kinWaitingCount`); others' are named in `summary` only. */
-  readonly count: number;
-  /** Up to two kinds of item, oldest first, then the rest: "1 mail to send · 2 questions · 1 more". */
-  readonly summary: string;
-  readonly accessibilityLabel: string;
-}
-
-/**
- * Waiting items carry a reason but no title, so the banner names kinds of item.
- * `waiting` is oldest first, as `selectKinInboxView` returns it; `waitsFor` is what the viewer
- * may see waiting on others. Null when nothing waits on anyone the viewer sees.
- */
-export function kinWaitingBannerView(
-  waiting: ReadonlyArray<KinWaitingItem>,
-  waitsFor: ReadonlyArray<{ readonly name: string; readonly items: ReadonlyArray<unknown> }> = [],
-  chats: ReadonlyArray<KinChatSummary> = [],
-): KinWaitingBannerView | null {
-  const others = waitsFor.filter((group) => group.items.length > 0);
-  const hasMine = waiting.some(kinChatWaiting);
-  if (!hasMine && others.length === 0) return null;
-  const counted = kinCountedWaiting(waiting, chats);
-  const counts = new Map<KinWaitingKind, number>();
-  for (const item of counted) {
-    const kind = kinWaitingKind(item);
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
-  }
-  const named = [...counts].slice(0, 2);
-  const parts = named.map(
-    ([kind, count]) => `${count} ${WAITING_KIND_NOUNS[kind][count === 1 ? 0 : 1]}`,
-  );
-  const rest = counted.length - named.reduce((sum, [, count]) => sum + count, 0);
-  const theirs = others.map((group) => KIN_WAITS_FOR_COPY.inBanner(group.items.length, group.name));
-  const items = counted.length === 1 ? "1 item" : `${counted.length} items`;
-  const mine =
-    counted.length === 0
-      ? hasMine
-        ? null
-        : "nothing on you"
-      : `${items}: ${parts.join(", ")}${rest > 0 ? `, and ${rest} more` : ""}`;
-  return {
-    count: counted.length,
-    summary: [...parts, ...(rest > 0 ? [`${rest} more`] : []), ...theirs].join(" · "),
-    accessibilityLabel: [
-      mine === null ? "Waiting on you" : `Waiting on you, ${mine}`,
-      ...theirs,
-    ].join(". "),
-  };
 }
 
 /**

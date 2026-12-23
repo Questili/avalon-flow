@@ -354,6 +354,7 @@ function Conversation(props: ChatViewProps) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <KinChatHeader
+        chats={{ environmentId: props.environmentId, orgId: props.orgId }}
         title={title}
         avatar={avatar}
         face={session.headerFace ?? undefined}
@@ -480,6 +481,8 @@ function Conversation(props: ChatViewProps) {
 
 /** Who the chat is with, and their open tasks. What the lead is doing right now reads under the feed. */
 function KinChatHeader(props: {
+  /** Whose list Back opens on a narrow window. */
+  readonly chats: { readonly environmentId: EnvironmentId; readonly orgId: string };
   /** Null while a direct chat's agent isn't named yet. */
   readonly title: string | null;
   readonly avatar: KinAvatarView | null;
@@ -493,8 +496,7 @@ function KinChatHeader(props: {
 }) {
   const gt = useGT();
   const backLabel = gt`Back to chats`;
-  const { isMobile, open: sidebarOpen } = useSidebar();
-  const listShown = !isMobile && sidebarOpen;
+  const { isMobile } = useSidebar();
   const subtitle = props.tasks;
   const titleId = useId();
   const face =
@@ -511,14 +513,14 @@ function KinChatHeader(props: {
   const open = props.onOpenProfile;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-      {listShown ? null : (
+      {!isMobile ? null : (
         <Button
           size="icon-sm"
           variant="ghost"
           aria-label={backLabel}
           title={backLabel}
           className="[-webkit-app-region:no-drag]"
-          render={<Link to="/kin" />}
+          render={<Link to="/kin/$environmentId/$orgId/chats" params={props.chats} />}
         >
           <ArrowLeftIcon />
         </Button>

@@ -29,7 +29,6 @@ import {
   KIN_SLOW_LOAD_MS,
   kinTableWiderThan,
   kinReconnectStep,
-  kinWaitingBannerView,
   kinWaitingRowView,
   kinWaitsForDetail,
 } from "./kinScreenState.ts";
@@ -503,49 +502,6 @@ describe("chat list rows", () => {
       "| a | b | c | d | e | f |\n|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 |";
     expect(kinTableWiderThan(narrow, { width: 358, fontSize: 17 })).toBe(true);
     expect(kinTableWiderThan(narrow, { width: 380, fontSize: 17 })).toBe(false);
-  });
-});
-
-describe("kinWaitingBannerView", () => {
-  const item = (reason: string) => ({ reason }) as never;
-
-  it("is absent when nothing waits", () => {
-    expect(kinWaitingBannerView([])).toBeNull();
-  });
-
-  it("names up to two kinds, oldest first, and counts the rest", () => {
-    expect(
-      kinWaitingBannerView([item("approval"), item("question"), item("question"), item("mention")]),
-    ).toEqual({
-      count: 4,
-      summary: "1 approval · 2 questions · 1 more",
-      accessibilityLabel: "Waiting on you, 4 items: 1 approval, 2 questions, and 1 more",
-    });
-    expect(kinWaitingBannerView([item("decision")])?.accessibilityLabel).toBe(
-      "Waiting on you, 1 item: 1 decision",
-    );
-  });
-
-  it("names a mail ready to send and a draft sent up for what they are", () => {
-    const card = (kind: string) => ({ reason: "question", card: kind }) as never;
-    expect(kinWaitingBannerView([card("mail"), item("question"), card("draft")])).toEqual({
-      count: 3,
-      summary: "1 mail to send · 1 question · 1 more",
-      accessibilityLabel: "Waiting on you, 3 items: 1 mail to send, 1 question, and 1 more",
-    });
-  });
-
-  it("shows for a co-owner when only the owner's things wait, counting none as hers", () => {
-    const rhea = { name: "Rhea Rao", items: [item("question"), item("approval")] };
-    expect(kinWaitingBannerView([], [rhea])).toEqual({
-      count: 0,
-      summary: "2 waiting for Rhea Rao",
-      accessibilityLabel: "Waiting on you, nothing on you. 2 waiting for Rhea Rao",
-    });
-    expect(kinWaitingBannerView([item("question")], [rhea])?.summary).toBe(
-      "1 question · 2 waiting for Rhea Rao",
-    );
-    expect(kinWaitingBannerView([], [{ name: "Rhea Rao", items: [] }])).toBeNull();
   });
 });
 

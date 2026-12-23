@@ -7,7 +7,6 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "../components/sidebar/
 import { Separator } from "../components/ui/separator";
 import { SidebarContent, SidebarGroup } from "../components/ui/sidebar";
 import { isChatOnlySession } from "./kinChatOnlySession";
-import { KinBell } from "./KinBell";
 import { KinChatList } from "./KinChatList";
 import { kinClient } from "./kinClient";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
@@ -41,12 +40,7 @@ export function KinSidebar() {
       >
         {gt`Skip to main content`}
       </a>
-      <div className="relative">
-        <SidebarChromeHeader isElectron={hasDesktopWindowChrome} />
-        <div className="absolute inset-y-0 end-3 z-10 flex items-center">
-          <KinBell place="sidebar" />
-        </div>
-      </div>
+      <SidebarChromeHeader isElectron={hasDesktopWindowChrome} />
       <SidebarContent className="min-h-full">
         <KinNav />
         <Separator className="mx-3 w-auto!" />

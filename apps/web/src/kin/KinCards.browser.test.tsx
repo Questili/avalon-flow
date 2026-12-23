@@ -26,7 +26,6 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinAskWordsBox } from "./KinAskBlocks";
 import { KinCard } from "./KinCards";
 import { KinOpenHereProvider, type KinPreviewFile } from "./KinFilePreview";
-import { KinWaiting } from "./KinChatList";
 import { KinSystemRow } from "./KinMessageRows";
 import { KinAskDialog, KinWaitingAsk } from "./KinWaitingAsk";
 
@@ -1560,146 +1559,12 @@ describe("an ended ask card", () => {
   });
 });
 
-const WAITING_OPEN_KEY = "kin:chats:waiting-open";
-
-/**
- * Waiting on you with its rows; a chat not in `chats` is someone else's. Unfolded as this browser
- * last left it, unless `kept` says to start as a browser that never touched the fold.
- */
-async function renderWaiting(
-  item: KinWaitingItem,
-  chats: ReadonlyArray<KinChatSummary>,
-  items: ReadonlyArray<KinWaitingItem> = [item],
-  kept: "open" | "untouched" | "as left" = "open",
-) {
-  if (kept === "open") localStorage.setItem(WAITING_OPEN_KEY, "true");
-  else if (kept === "untouched") localStorage.removeItem(WAITING_OPEN_KEY);
-  const screen = await render(
-    <AppAtomRegistryProvider>
-      <KinWaiting
-        meIn={() => item.personId}
-        waiting={items}
-        waitsFor={[]}
-        chats={chats}
-        directory={{ known: true, agentNames: new Map(), me: new Set(), retiredAgents: new Set() }}
-        environmentId={EnvironmentId.make("env-1")}
-        onReread={() => {}}
-      />
-    </AppAtomRegistryProvider>,
-  );
-  if (kept === "open")
-    await expect
-      .element(page.getByRole("button", { name: /Waiting on you/ }))
-      .toHaveAttribute("aria-expanded", "true");
-  return screen;
-}
-
-describe("the Waiting on you fold", () => {
-  const chats = [{ chatId: "finance-rhea", kind: "direct" } as KinChatSummary];
-  const question = (n: number) =>
-    ({
-      waitingId: `waiting-${n}`,
-      orgId: "org-1",
-      personId: "rhea",
-      chatId: "finance-rhea",
-      messageId: `a${n}`,
-      widgetId: `choice:a${n}`,
-      reason: "question",
-      createdAt: "2026-11-19T02:30:00.000Z",
-      resolvedAt: null,
-      resolution: null,
-      question: `Question ${n}?`,
-    }) as unknown as KinWaitingItem;
-  const fold = () => page.getByRole("button", { name: /Waiting on you/ });
-
-  it("shows up to three without a click, and stays closed once closed by hand", async () => {
-    setup();
-    const items = [question(1), question(2), question(3)];
-    {
-      await using _screen = await renderWaiting(items[0]!, chats, items, "untouched");
-      await expect.element(fold()).toHaveAttribute("aria-expanded", "true");
-      await expect.element(page.getByText("Question 3?")).toBeVisible();
-      await userEvent.click(fold());
-      await expect.element(fold()).toHaveAttribute("aria-expanded", "false");
-    }
-    // Chats drawn again, as after a reload: the fold is as it was left.
-    await using _again = await renderWaiting(items[0]!, chats, items, "as left");
-    await expect.element(fold()).toHaveAttribute("aria-expanded", "false");
-    await expect.element(page.getByText("Question 3?")).not.toBeInTheDocument();
-  });
-
-  it("starts folded over more than three, and stays open once opened by hand", async () => {
-    setup();
-    const items = [question(1), question(2), question(3), question(4)];
-    {
-      await using _screen = await renderWaiting(items[0]!, chats, items, "untouched");
-      await expect.element(fold()).toHaveAttribute("aria-expanded", "false");
-      await userEvent.click(fold());
-      await expect.element(page.getByText("Question 4?")).toBeVisible();
-    }
-    await using _again = await renderWaiting(items[0]!, chats, items, "as left");
-    await expect.element(fold()).toHaveAttribute("aria-expanded", "true");
-  });
-});
-
-describe("an ask in Waiting on you", () => {
-  it("Waiting on you shows the ask's status and main button; the row opens the card", async () => {
-    setup();
-    const widget = oneAsk(paymentBlocks);
-    state.asks.set("ask-1", { chatId: "finance-rhea", widget });
-    const item = {
-      waitingId: "waiting-1",
-      orgId: "org-1",
-      personId: "rhea",
-      chatId: "finance-rhea",
-      messageId: "a1",
-      widgetId: "choice:a1",
-      reason: "question",
-      createdAt: "2026-11-19T02:30:00.000Z",
-      resolvedAt: null,
-      resolution: null,
-      question: "Correct the Juniper Cold Chain payment?",
-      askId: "ask-1",
-      status: "Owners",
-      ask: {
-        agent: "Finance",
-        default: null,
-        by: "2026-11-26T09:00:00.000Z",
-        revision: 1,
-        options: [
-          { optionId: "record", label: "Record correction" },
-          { optionId: "leave", label: "Leave it as recorded" },
-        ],
-      },
-    } as unknown as KinWaitingItem;
-    await using screen = await renderWaiting(item, []);
-    await expect.element(screen.getByText("Owners", { exact: true })).toBeVisible();
-    expect(screen.container.textContent).not.toContain("Told at");
-    // Short: the main button with its facts line; the row itself opens the whole card.
-    await expect.element(screen.getByText(PAYMENT_LINE)).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Record correction" }))
-      .toHaveClass("bg-primary");
-    await expect
-      .element(page.getByRole("button", { name: "Leave it as recorded" }))
-      .not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Open" })).not.toBeInTheDocument();
-    const row = page.getByRole("button", { name: /Correct the Juniper Cold Chain payment\?/ });
-    (row.element() as HTMLElement).focus();
-    await userEvent.keyboard("{Enter}");
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("For owners")).toBeVisible();
-    await expect
-      .element(dialog.getByRole("button", { name: "Leave it as recorded" }))
-      .toBeVisible();
-    expect(state.askReads).toEqual(["ask-1"]);
-  });
-
+describe("an ask on Home", () => {
   it.each([
     { where: "a chat not read yet", kind: null, shown: false },
     { where: "the person's own chat", kind: "direct", shown: false },
     { where: "a group", kind: "team_group", shown: true },
-  ] as const)("Waiting on you warns of a shared answer only in $where", async ({ kind, shown }) => {
+  ] as const)("Home warns of a shared answer only in $where", async ({ kind, shown }) => {
     setup();
     state.asks.set("ask-1", { chatId: "finance-rhea", widget: oneAsk(paymentBlocks) });
     const item = {

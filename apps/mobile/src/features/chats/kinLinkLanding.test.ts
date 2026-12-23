@@ -90,7 +90,7 @@ describe("a notification's paths", () => {
   });
 });
 
-describe("dynamic Space and Waiting links resolve against routes.tsx", () => {
+describe("dynamic Space and Home links resolve against routes.tsx", () => {
   const { getStateFromPath } = NodeModule.createRequire(
     NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
   )("@react-navigation/core") as {
@@ -154,6 +154,7 @@ describe("dynamic Space and Waiting links resolve against routes.tsx", () => {
     ],
     ["/kin/env-1/org-1/waiting", "KinWaiting", { environmentId: "env-1", orgId: "org-1" }],
     ["/kin/waiting", "KinWaiting", undefined],
+    ["/kin/env-1/org-1/bell", "KinWaiting", { environmentId: "env-1", orgId: "org-1" }],
   ])("parses %s to %s", (path, name, params) => {
     const state = read(path);
     expect(state?.routes.at(-1)).toMatchObject(params === undefined ? { name } : { name, params });
