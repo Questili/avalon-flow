@@ -8,6 +8,7 @@ import {
 import type { Automation } from "../automations.ts";
 import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
 import { asOffered } from "../roles.ts";
+import { maySet } from "../sight.ts";
 import { shortHash } from "../../shortHash.ts";
 import { treeOf } from "./body.ts";
 import { automationLine } from "./can.ts";
@@ -15,6 +16,7 @@ import { stepsIn } from "./played.ts";
 import {
   amountText,
   capital,
+  either,
   figureWord,
   fieldWord,
   listed,
@@ -95,9 +97,6 @@ const opensMore = (before: Side, after: Side, role: string, kind: string): boole
   );
 };
 
-const either = (words: ReadonlyArray<string>) =>
-  words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
-
 /** The amounts a role isn't shown on records it opens: what an owner most wants to be sure of. */
 const withheld = (side: Side, role: string, kind: string): ReadonlyArray<string> => {
   const shown = visible(side, role, kind);
@@ -141,6 +140,11 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
       if (more.length)
         fields.push(`${listed(more.map((name) => fieldWord(after.def, kind, name)))} on ${many}`);
       for (const act of grant.do) if (!was.do.has(act)) acts.push(actWord(after.def, kind, act));
+      const freed = [...was.fixed].filter((name) => maySet(after.c, grant, kind, name));
+      if (freed.length && grant.do.size)
+        acts.push(
+          `change ${listed(freed.map((name) => fieldWord(after.def, kind, name)))} on ${many}`,
+        );
     }
     const sees = [
       ...(all.length ? [`all ${listed(all)}`] : []),

@@ -140,7 +140,7 @@ Figures, roles and screens (top-level)
     paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" goes BEFORE "where"; enables "in 2026-12" & "by month"
   roles:
     staff:                                              # unlisted kinds/fields are hidden; owners see and do all
-      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], do: [add, edit, send]}
+      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # fixed: shown, but this role never sets it
     boss: {also: [staff], orders: {see: all, do: []}}     # whoever holds boss holds staff too, and only boss is offered to people. One role per kind of person, each enough by itself
       # Omit part: true child kinds from roles; if a role must hide child fields, use follows: instead of part: true.
   screens:

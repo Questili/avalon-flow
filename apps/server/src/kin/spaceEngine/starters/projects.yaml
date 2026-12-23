@@ -221,6 +221,7 @@ roles:
       {
         see: "hidden = 'no' and lead = me",
         show: [name, client, people, target, note_for_tasks, repos],
+        fixed: [client],
         do: [edit],
       }
     milestones:

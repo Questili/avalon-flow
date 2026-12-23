@@ -716,6 +716,14 @@ roles:
   assert.deepStrictEqual(said("[what, seats]", "[what]"), [
     ["Desk will no longer see seats on jobs."],
   ]);
+  const fixed = "[what, seats], fixed: [seats], do: [add, edit]";
+  const freed = cardLines({
+    before: side(live.replace("[what, seats]", fixed)),
+    after: side(live.replace("[what, seats]", fixed.replace("fixed: [seats], ", ""))),
+    look: [],
+    naming: { home: "INR" },
+  });
+  assert.deepStrictEqual(freed, [["Desk can change seats on jobs."]]);
   assert.deepStrictEqual(said("name: Jobs", "name: Work"), [
     ["Changes only words or how pages are laid out."],
   ]);

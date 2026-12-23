@@ -25,7 +25,7 @@ import type { DraftStore } from "./drafts.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { heldNames, partsStay, placed } from "./place.ts";
 import { defsOf } from "./whole.ts";
-import { capital, listed, manyOf, roleWord } from "./words.ts";
+import { capital, either, listed, manyOf, roleWord } from "./words.ts";
 
 /** Someone who is or was in the company. */
 export type CompanyPerson = {
@@ -142,7 +142,7 @@ export const makeSpaceGovern = (deps: Governing) => {
         );
       return needsOf(c, space, role).flatMap(({ on, none, some }): Array<KinEngineRoleNeed> => {
         const kinds = [...none, ...some];
-        const many = (of: ReadonlyArray<string>) => listed(of.map((kind) => manyOf(c.def, kind)));
+        const many = (of: ReadonlyArray<string>) => of.map((kind) => manyOf(c.def, kind));
         const keeper = c.kinds[on]!.space;
         const kept = company.sources.find((one) => one.space === keeper)!;
         const people = team.filter((one) => lacking(rolesOf(one.id), kinds)).map((one) => one.id);
@@ -150,8 +150,8 @@ export const makeSpaceGovern = (deps: Governing) => {
         return [
           {
             follow: manyOf(c.def, on),
-            ...(none.length ? { none: many(none) } : {}),
-            ...(some.length ? { some: many(some) } : {}),
+            ...(none.length ? { none: either(many(none)) } : {}),
+            ...(some.length ? { some: listed(many(some)) } : {}),
             space: keeper,
             name: keeps.name,
             version: kept.version,

@@ -181,6 +181,8 @@ export type Grant = {
   show?: string | string[];
   /** Values worked out over every record, not only those this role opens. Shown too. */
   in_full?: string[];
+  /** Fields this role is shown and never sets, whatever else it may do. */
+  fixed?: string[];
   do?: string[];
 };
 /** The word beside the kinds of a role for the other roles whoever holds it holds too. */
@@ -330,6 +332,7 @@ export type CGrant = {
   see?: Node | undefined;
   show?: Set<string> | undefined;
   full: Set<string>;
+  fixed: Set<string>;
   do: Set<string>;
 };
 export type CList = {
@@ -1794,6 +1797,13 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               `${k} has no worked-out value "${x}".`,
               near(x, Object.keys(ck.values)),
             );
+        for (const x of g.fixed ?? [])
+          if (!ck.fields[x] || (Array.isArray(g.show) && !g.show.includes(x)))
+            throw new Problem(
+              p + ".fixed",
+              `${r} is shown no field "${x}" of ${k} to keep as it is.`,
+              near(x, Array.isArray(g.show) ? g.show : Object.keys(ck.fields)),
+            );
         if (ck.part)
           throw new Problem(
             p,
@@ -1806,6 +1816,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               : want(formula(g.see, p + ".see", k), "bool", { place: p, stack: [] }, "`see`"),
           show: Array.isArray(g.show) ? new Set([...g.show, ...full]) : undefined,
           full: new Set(full),
+          fixed: new Set(g.fixed ?? []),
           do: new Set(g.do ?? []),
         };
       });
