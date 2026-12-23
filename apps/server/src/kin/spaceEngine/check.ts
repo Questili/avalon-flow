@@ -9,6 +9,7 @@ import {
   type Node,
   type Problem,
   takenBy,
+  whoSet,
 } from "./lang.ts";
 import {
   addDate,
@@ -22,7 +23,8 @@ import {
   follow,
   put,
   readers,
-  grantOf,
+  givenBy,
+  grantsBy,
   kindOfId,
   run,
   topAggs,
@@ -57,6 +59,7 @@ import { playExamples } from "./examples.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { needNotes, roleNotes } from "./checker/roleNotes.ts";
+import { takesNotes } from "./takes.ts";
 import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
@@ -150,11 +153,14 @@ type Nd = {
   undos: number;
 };
 const J = JSON.stringify;
-const filledBy = (k: C["kinds"][string], move: string) => [
-  ...takenBy(k, move),
-  ...(k.d.moves?.[move]?.clears ?? []),
-  ...(k.sets[move] ?? []).map((one) => one.name),
-];
+const filledBy = (k: C["kinds"][string], move: string) => {
+  const names = [
+    ...takenBy(k, move),
+    ...(k.d.moves?.[move]?.clears ?? []),
+    ...(k.sets[move] ?? []).map((one) => one.name),
+  ];
+  return [...names, ...whoSet(k, names)];
+};
 const MOST_TRAITS = 1024;
 /** Situations gone through in a world even when everything in it has been seen at work. */
 const ENOUGH = 400;
@@ -258,7 +264,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     for (const f of Object.values(k.fields)) scan(f.start);
   }
   for (const f of Object.values(c.figures)) scan(f.node);
-  for (const grants of Object.values(c.roles)) for (const g of Object.values(grants)) scan(g.see);
+  for (const grants of Object.values(c.roles))
+    for (const g of Object.values(grants).flat()) scan(g.see);
   if (details.size)
     out.sampled.push(
       `What people could do was tried with one setting of these company details: ${[...details].join(", ")}.`,
@@ -1035,7 +1042,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
                 `Nothing with ${f.name} "${o}" was recorded in anything we tried. Add an example that does.`,
               );
       for (const [name, at] of [
-        ...k.rules.map((r) => [r.name, `.rules.${r.name}`] as const),
+        ...k.rules.map((r) => [r.name, `.${r.at}`] as const),
         ...(["unique", "apart"] as const).filter((x) => k[x]).map((x) => [x, `.${x}`] as const),
       ])
         if (!bit.has(`${k.name}.${name}`))
@@ -1097,16 +1104,17 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   // 3. Parts nobody can use.
   out.exercised.dead += used.size;
   for (const { at, why } of unseen()) report("dead", at, why, () => []);
-  const known = new Set(old ? needNotes(old) : []);
-  out.notices = [...new Set([...out.notices, ...needNotes(c).filter((one) => !known.has(one))])];
+  const notesOf = (one: C) => [...needNotes(one), ...takesNotes(one)];
+  const known = new Set(old ? notesOf(old) : []);
+  out.notices = [...new Set([...out.notices, ...notesOf(c).filter((one) => !known.has(one))])];
   const roleWorlds = Object.values(c.roles).reduce(
-    (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
+    (n, grants) => n + 1 + Object.values(grants).filter((some) => some.some((g) => g.see)).length,
     0,
   );
   const engine = { view: (s: State, who: Who) => view(s, who), decide };
   // 4. What each role sees and is told, against a world where the hidden records don't exist.
   for (const role of Object.keys(c.roles)) {
-    const own = Object.entries(c.roles[role]!),
+    const own = givenBy(c, role),
       who: Who = { id: "ana", owner: false, roles: [role] };
     const extra = own.flatMap(([k, g]) => [
       ...(g.see ? [{ node: g.see, kind: k }] : []),
@@ -1117,7 +1125,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
         : []),
     ]);
     // Parts are never named in a role, and what a move fills in is read by nothing that governs.
-    const theirs = Object.values(c.kinds).filter((k) => grantOf(c, role, k.name));
+    const theirs = Object.values(c.kinds).filter((k) => grantsBy(c, role, k.name).length > 0);
     const filling = theirs.flatMap((k) =>
       Object.values(k.sets).flatMap((sets) => sets.map(({ node }) => ({ node, kind: k.name }))),
     );
@@ -1143,7 +1151,10 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     // One of everything first, then two of each kind the role sees only some of: one theirs, one hidden.
     const worlds = [
       sl,
-      ...own.filter(([, g]) => g.see).map(([k]) => ({ ...sl, limit: { ...sl.limit, [k]: 2 } })),
+      ...[...new Set(own.flatMap(([k, g]) => (g.see ? [k] : [])))].map((k) => ({
+        ...sl,
+        limit: { ...sl.limit, [k]: 2 },
+      })),
     ];
     // The formulas have settled it: what they can't show safe is a problem above. A few situations are still looked
     // at, so a fault in the engine itself has a chance to show, and more of them when a fault was put there.

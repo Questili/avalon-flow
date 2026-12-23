@@ -5,7 +5,7 @@ import { listed, roleWord } from "../build/words.ts";
 import type { Def } from "../lang.ts";
 import { knownBy } from "../roles.ts";
 import { labelOf } from "../service/words.ts";
-import { asMap, flowList, movesIn, stringList, type MoveNode } from "./yamlParts.ts";
+import { asMap, flowList, grantsAt, movesIn, stringList, type MoveNode } from "./yamlParts.ts";
 
 type Step = { readonly id: string; readonly label: string };
 
@@ -110,10 +110,14 @@ export function joinSteps(input: {
     const working = new Set(outOf.map((move) => move.id));
     const may: Array<string> = [];
     for (const role of asMap(doc, ["roles"])?.items ?? []) {
-      const grant = isMap(role.value) ? role.value.get(kind, true) : undefined;
-      const acts = isMap(grant) ? stringList(grant.get("do", true)) : [];
-      if (!isMap(grant) || !acts.some((act) => working.has(act))) continue;
-      grant.set("do", flowList(doc, [...new Set([...acts, ...made])]));
+      let gained = false;
+      for (const grant of isMap(role.value) ? grantsAt(role.value, kind) : []) {
+        const acts = stringList(grant.get("do", true));
+        if (!acts.some((act) => working.has(act))) continue;
+        grant.set("do", flowList(doc, [...new Set([...acts, ...made])]));
+        gained = true;
+      }
+      if (!gained) continue;
       may.push(
         ...knownBy(doc.toJS() as Def, String((role.key as { value?: unknown })?.value ?? role.key)),
       );

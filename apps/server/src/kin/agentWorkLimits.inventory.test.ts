@@ -171,6 +171,7 @@ const exceptions: Readonly<Record<string, string>> = {
   // The old code the one-time move into Spaces reads with; it goes with the move.
   "spaceEngine/movein/old/KinRecords.ts": "MOVE_ROWS_CAP",
   "spaceEngine/movein/old/deals.ts": "CONCERN_LABEL_MAX KIN_DEAL_CONCERNS_CAP",
+  "spaceEngine/movein/old/moneyAnswers.ts": "REPEATS_PER_ENTRY",
   "spaceEngine/movein/old/moneyViews.ts": "DATES_CAP SUGGESTED_CAP",
 };
 

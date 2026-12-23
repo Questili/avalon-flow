@@ -2,7 +2,9 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { kinGate, type KinGate, type KinPermission } from "@t3tools/client-runtime/kin/kinAccess";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as Stream from "effect/Stream";
 import { useEffect } from "react";
 
 import { environmentCatalog } from "../../../connection/catalog";
@@ -62,6 +64,17 @@ export function kinHostConnected(environmentId: EnvironmentId): boolean {
   const host = appAtomRegistry.get(kinHostAtAtom(environmentId));
   return host._tag === "host" && host.connected;
 }
+
+/** Waits a while for a host that is being reached again; false when it isn't by then. */
+export const kinHostBack = (environmentId: EnvironmentId): Promise<boolean> =>
+  Effect.runPromise(
+    AtomRegistry.toStream(appAtomRegistry, kinHostAtAtom(environmentId)).pipe(
+      Stream.filter((host) => host._tag === "host" && host.connected),
+      Stream.runHead,
+      Effect.timeoutOption("15 seconds"),
+      Effect.map((found) => Option.isSome(Option.flatten(found))),
+    ),
+  );
 
 /** What a page gated on one permission shows before its reads; null once it may read. */
 export function useKinGate(

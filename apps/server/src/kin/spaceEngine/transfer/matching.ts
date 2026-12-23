@@ -3,10 +3,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { fold, matchName, type NameMatch } from "../../work/nameMatch.ts";
 import type { C, CKind } from "../lang.ts";
-import { typeIn } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import type { Raw, RawRow } from "../types.ts";
+import { isTooLong } from "./csv.ts";
 
 const keyOf = (values: ReadonlyArray<unknown>) => JSON.stringify(values);
 
@@ -24,11 +24,8 @@ export const loadNames = Effect.fn("SpaceTransfer.names")(function* (
   asker: SpaceAsker,
   c: C,
   kindName: string,
-  people: ReadonlyMap<string, string>,
 ) {
-  const kind = c.kinds[kindName]!;
-  const { title } = kind.d;
-  if (title === undefined) return [];
+  if (c.kinds[kindName]!.title.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
   const ids = yield* sql<{ id: string }>`SELECT i.id FROM kin_engine_ids i
     JOIN kin_engine_kinds k ON k.kind = i.kind
@@ -39,18 +36,9 @@ export const loadNames = Effect.fn("SpaceTransfer.names")(function* (
     asker.who,
     ids.map((one) => one.id),
   );
-  const type = typeIn(kind, title)?.t;
-  // A kind can go by the record or the person it is about, whose own name is what people type.
-  const through =
-    type === "link"
-      ? yield* asker.store.titles(asker.org, asker.who, [...new Set(own.values())])
-      : type === "person"
-        ? people
-        : undefined;
-  return [...own].flatMap(([id, held]): ReadonlyArray<Named> => {
-    const name = through ? (through.get(held) ?? "") : held;
-    return name === "" ? [] : [{ id, key: id, name }];
-  });
+  return [...own].flatMap(([id, name]): ReadonlyArray<Named> =>
+    name === "" ? [] : [{ id, key: id, name }],
+  );
 });
 
 const FEW = 5;
@@ -61,24 +49,25 @@ export type Effort = { left: number; missed: boolean };
  * Finds a typed name among many. A name written just as stored is found at once; anything else is
  * compared with every name, until `effort` runs out. After that only the same words match.
  */
-export const nameFinder = <T extends Named>(names: ReadonlyArray<T>, effort: Effort) => {
+export const nameFinder = <T extends Named>(given: ReadonlyArray<T>, effort: Effort) => {
+  const names = given.map((one) => ({ ...one, folded: fold(one.name) }));
   const byId = new Map(names.map((one) => [one.id, one]));
   const exact = Map.groupBy(names, (one) => one.name.trim());
-  const same = Map.groupBy(names, (one) => fold(one.name));
+  const same = Map.groupBy(names, (one) => one.folded);
   const known = new Map<string, NameMatch<T>>();
   const look = (typed: string): NameMatch<T> => {
     const at = byId.get(typed);
     if (at) return { _tag: "found", item: at };
     const written = exact.get(typed);
     if (written?.length === 1) return { _tag: "found", item: written[0]! };
-    if (effort.left > 0) {
+    if (effort.left > 0 && !isTooLong(typed)) {
       effort.left -= names.length;
       return matchName(typed, names);
     }
     const alike = same.get(fold(typed)) ?? [];
     if (alike.length === 1) return { _tag: "found", item: alike[0]! };
     if (alike.length > 1) return { _tag: "ambiguous", items: alike };
-    effort.missed = true;
+    effort.missed ||= !isTooLong(typed);
     return { _tag: "none", nearest: [] };
   };
   return {

@@ -39,6 +39,7 @@ import { kinFilesDownload } from "./kinFilesLocal";
 import { kinHookApp } from "./kinHookApp";
 import { kinDeviceAttachmentSteps } from "./kinDeviceAttachmentSteps";
 import { kinLocalAttachment } from "./kinLocalAttachment";
+import { kinSendPicked } from "./kinSendPicked";
 
 export { kinFilesPick } from "./kinFilesLocal";
 
@@ -120,16 +121,18 @@ export async function kinFilesUploadDrafts(
   // One at a time, so on a failure every earlier upload has settled and can be let go.
   const held: Array<string> = [];
   const prepared = await settlePromise(() =>
-    Effect.runPromise(
-      prepareTurnAttachments({
-        environmentId,
-        attachments: drafts,
-        supportsImageUploads: true,
-        uploadAttachment: (attachment) =>
-          uploadComposerAttachmentShared(environmentId, attachment).pipe(
-            Effect.tap((id) => Effect.sync(() => held.push(id))),
-          ),
-      }),
+    kinSendPicked(environmentId, drafts, () =>
+      Effect.runPromise(
+        prepareTurnAttachments({
+          environmentId,
+          attachments: drafts,
+          supportsImageUploads: true,
+          uploadAttachment: (attachment) =>
+            uploadComposerAttachmentShared(environmentId, attachment).pipe(
+              Effect.tap((id) => Effect.sync(() => held.push(id))),
+            ),
+        }),
+      ),
     ),
   );
   await Promise.all(

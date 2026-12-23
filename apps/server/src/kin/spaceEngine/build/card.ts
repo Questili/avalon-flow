@@ -6,8 +6,8 @@ import {
 } from "@t3tools/contracts";
 
 import type { Automation } from "../automations.ts";
-import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
-import { asOffered } from "../roles.ts";
+import { testsIn, walk, type C, type Def, type Node } from "../lang.ts";
+import { asOffered, givesName, isWhole, joined, widened } from "../roles.ts";
 import { maySet } from "../sight.ts";
 import { shortHash } from "../../shortHash.ts";
 import { treeOf } from "./body.ts";
@@ -59,8 +59,13 @@ const dayText = (day: string) =>
   });
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
+/** What a role gives on a kind, all its grants together. */
+const givenOn = (side: Side | undefined, role: string, kind: string) => {
+  const grants = side?.c.roles[role]?.[kind];
+  return grants && joined(grants);
+};
 const visible = (side: Side, role: string, kind: string): ReadonlySet<string> => {
-  const grant = side.c.roles[role]?.[kind];
+  const grant = givenOn(side, role, kind);
   if (grant === undefined) return new Set();
   return (
     grant.show ??
@@ -77,17 +82,13 @@ const exists = (side: Side, kind: string, name: string) =>
     : side.c.kinds[kind]?.fields[name] !== undefined ||
       side.c.kinds[kind]?.values[name] !== undefined;
 
-const actWord = (def: Def, kind: string, act: string) =>
-  act === "add" || act === "edit"
-    ? `${act} ${manyOf(def, kind)}`
-    : act === "reverse"
-      ? `reverse ${manyOf(def, kind)}`
-      : `${moveWord(def, kind, act)} ${manyOf(def, kind)}`;
+const actWord = (def: Def, kind: string, act: string, which = "") =>
+  `${["add", "edit", "reverse"].includes(act) ? act : moveWord(def, kind, act)} ${which}${manyOf(def, kind)}`;
 
 /** Whether a role may now open records it couldn't, by its own test or one it no longer follows. */
 const opensMore = (before: Side, after: Side, role: string, kind: string): boolean => {
   const test = (side: Side) => {
-    const see = side.c.roles[role]?.[kind]?.see;
+    const see = givenOn(side, role, kind)?.see;
     return see === undefined ? "all" : meaningOf(side.c, see);
   };
   const followed = after.c.kinds[kind]?.follows ?? [];
@@ -97,13 +98,26 @@ const opensMore = (before: Side, after: Side, role: string, kind: string): boole
   );
 };
 
-/** The amounts a role isn't shown on records it opens: what an owner most wants to be sure of. */
-const withheld = (side: Side, role: string, kind: string): ReadonlyArray<string> => {
+/** The amounts a role isn't shown on records it opens, or only on some: what an owner most wants to be sure of. */
+const withheld = (side: Side, role: string, kind: string): string => {
   const shown = visible(side, role, kind);
   const { fields, values } = side.c.kinds[kind]!;
-  return [...Object.keys(fields), ...Object.keys(values)]
-    .filter((name) => !shown.has(name) && typeOf(side.c, kind, name)?.t === "money")
-    .map((name) => fieldWord(side.def, kind, name));
+  const amounts = [...Object.keys(fields), ...Object.keys(values)].filter(
+    (name) => typeOf(side.c, kind, name)?.t === "money",
+  );
+  const say = (names: ReadonlyArray<string>) =>
+    names.map((name) => fieldWord(side.def, kind, name));
+  const none = say(amounts.filter((name) => !shown.has(name)));
+  const partly = say(
+    amounts.filter(
+      (name) => shown.has(name) && !isWhole(side.c.roles[role]![kind]!, givesName(name)),
+    ),
+  );
+  const said = [
+    ...(none.length ? [`but not ${either(none)}`] : []),
+    ...(partly.length ? [`${listed(partly)} only on some`] : []),
+  ];
+  return said.length ? ` (${said.join(", ")})` : "";
 };
 
 /** Who sees or does more than today, one entry for each role. */
@@ -114,8 +128,9 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
     const some: string[] = [];
     const fields: string[] = [];
     const acts: string[] = [];
-    for (const [kind, grant] of Object.entries(grants)) {
-      const was = before?.c.roles[role]?.[kind];
+    for (const [kind, held] of Object.entries(grants)) {
+      const grant = joined(held);
+      const was = givenOn(before, role, kind);
       const many = manyOf(after.def, kind);
       const every = grant.see === undefined && !after.c.kinds[kind]?.follows.length;
       const whole = [...grant.full].filter((name) => !was?.full.has(name));
@@ -124,8 +139,7 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
           `${listed(whole.map((name) => fieldWord(after.def, kind, name)))} on ${many}, counting what they can't open`,
         );
       if (was === undefined) {
-        const kept = withheld(after, role, kind);
-        (every ? all : some).push(kept.length ? `${many} (but not ${either(kept)})` : many);
+        (every ? all : some).push(`${many}${withheld(after, role, kind)}`);
         continue;
       }
       if (opensMore(before!, after, role, kind))
@@ -137,9 +151,24 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
           !saw.has(name) &&
           (exists(before!, kind, name) || typeOf(after.c, kind, name)?.t === "money"),
       );
-      if (more.length)
-        fields.push(`${listed(more.map((name) => fieldWord(after.def, kind, name)))} on ${many}`);
-      for (const act of grant.do) if (!was.do.has(act)) acts.push(actWord(after.def, kind, act));
+      for (const [on, names] of Map.groupBy(more, (name) =>
+        isWhole(held, givesName(name)) ? many : `some ${many}`,
+      ))
+        fields.push(`${listed(names.map((name) => fieldWord(after.def, kind, name)))} on ${on}`);
+      for (const act of grant.do)
+        if (!was.do.has(act))
+          acts.push(
+            actWord(after.def, kind, act, isWhole(held, (one) => one.do.has(act)) ? "" : "some "),
+          );
+      const wider = widened(before!.c.roles[role]![kind]!, held, [...saw], (see) =>
+        meaningOf(after.c, see),
+      );
+      const further = wider.shows.filter((name) => exists(after, kind, name));
+      if (further.length)
+        fields.push(
+          `${listed(further.map((name) => fieldWord(after.def, kind, name)))} on other ${many}`,
+        );
+      for (const act of wider.does) acts.push(actWord(after.def, kind, act, "other "));
       const freed = [...was.fixed].filter((name) => maySet(after.c, grant, kind, name));
       if (freed.length && grant.do.size)
         acts.push(
@@ -177,9 +206,9 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
   return out;
 }
 
-const isOnlyIf = (tests: OnlyIf | Record<string, OnlyIf>): tests is OnlyIf =>
-  typeof tests.is === "string";
-const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string]> => {
+/** What a rule tests, its words, and whether everyone it stops reads them. */
+type RuleLine = readonly [test: string, say: string, tell: boolean | undefined];
+const rulesOf = (def: Def, kind: string): ReadonlyArray<RuleLine> => {
   const held = def.kinds[kind];
   if (held === undefined) return [];
   const { unique, apart } = held;
@@ -189,11 +218,16 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string
   ];
   return [
     ...Object.entries(held.rules ?? {}).map(
-      ([name, rule]) => [`${name}:${rule.is}`, rule.say] as const,
+      ([name, rule]) => [`${name}:${rule.is}`, rule.say, rule.tell] as const,
+    ),
+    ...Object.entries(held.stages ?? {}).flatMap(([stage, one]) =>
+      testsIn(one?.always, "always").map(
+        ([name, test]) => [`always at ${stage} ${name}:${test.is}`, test.say, test.tell] as const,
+      ),
     ),
     ...asked.flatMap(([act, tests]) =>
-      (tests === undefined ? [] : isOnlyIf(tests) ? [tests] : Object.values(tests)).map(
-        (test) => [`only_if:${act}:${test.is}`, test.say] as const,
+      testsIn(tests, "only_if").map(
+        ([, test]) => [`only_if:${act}:${test.is}`, test.say, test.tell] as const,
       ),
     ),
     ...(apart === undefined
@@ -205,6 +239,7 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string
               `Two ${manyOf(def, kind)} with the same ${(apart.each ? either : listed)(
                 (apart.by ?? apart.each ?? []).map((name) => fieldWord(def, kind, name)),
               )} can't overlap.`,
+            apart.tell,
           ] as const,
         ]),
     ...(unique === undefined
@@ -214,6 +249,7 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string
             `unique:${JSON.stringify(unique)}`,
             (!Array.isArray(unique) && unique.say) ||
               `Two ${manyOf(def, kind)} can't have the same ${listed((Array.isArray(unique) ? unique : unique.fields).map((name) => fieldWord(def, kind, name)))}.`,
+            !Array.isArray(unique) && unique.tell,
           ] as const,
         ]),
   ];
@@ -239,8 +275,9 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   }
   const lost: string[] = [];
   for (const [role, grants] of Object.entries(before?.c.roles ?? {}))
-    for (const [kind, was] of Object.entries(grants)) {
-      const now = after.c.roles[role]?.[kind];
+    for (const kind of Object.keys(grants)) {
+      const was = givenOn(before, role, kind)!;
+      const now = givenOn(after, role, kind);
       const many = manyOf(before!.def, kind);
       if (now === undefined) {
         lost.push(`${roleWord(role)} will no longer see ${many}.`);
@@ -254,6 +291,18 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         lost.push(
           `${roleWord(role)} will no longer see ${listed(unseen.map((name) => fieldWord(before!.def, kind, name)))} on ${many}.`,
         );
+      const fewer = widened(after.c.roles[role]![kind]!, grants[kind]!, [...sees], (see) =>
+        meaningOf(before!.c, see),
+      );
+      const partly = fewer.shows.filter((name) => exists(before!, kind, name));
+      if (partly.length)
+        lost.push(
+          `${roleWord(role)} will no longer see ${listed(partly.map((name) => fieldWord(before!.def, kind, name)))} on some ${many}.`,
+        );
+      if (fewer.does.length)
+        lost.push(
+          `${roleWord(role)} can no longer ${listed(fewer.does.map((act) => actWord(before!.def, kind, act, "some ")))}.`,
+        );
       const acts = [...was.do].filter((act) => !now.do.has(act));
       if (acts.length)
         lost.push(
@@ -262,6 +311,7 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     }
   const dropped: string[] = [];
   const reworked: string[] = [];
+  const told: string[] = [];
   for (const kind of new Set([
     ...Object.keys(after.def.kinds),
     ...Object.keys(before?.def.kinds ?? {}),
@@ -270,11 +320,13 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     const has = rulesOf(after.def, kind);
     const fresh = has.filter(([key]) => !had.some(([was]) => was === key));
     const gone = had.filter(([key]) => !has.some(([now]) => now === key));
-    const same = ([key]: readonly [string, string], [other]: readonly [string, string]) =>
+    const same = ([key]: RuleLine, [other]: RuleLine) =>
       key.slice(0, key.indexOf(":")) === other.slice(0, other.indexOf(":")) &&
       !key.startsWith("only_if:");
     for (const one of fresh)
       (gone.some((was) => was[1] === one[1] || same(was, one)) ? reworked : rules).push(one[1]);
+    for (const [key, say, tell] of has)
+      if (tell && !had.some(([was, , before]) => was === key && before)) told.push(say);
     for (const one of gone)
       if (!fresh.some((now) => now[1] === one[1] || same(now, one))) dropped.push(one[1]);
   }
@@ -310,6 +362,14 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
           {
             long: `${rules.length === 1 ? "New rule" : "New rules"}: ${quoted(rules)}`,
             short: `Adds ${plural(rules.length, "rule")}.`,
+          },
+        ]
+      : []),
+    ...(told.length
+      ? [
+          {
+            long: `Anyone stopped reads why, even about what they can't open: ${quoted(told)}`,
+            short: `Tells anyone stopped by ${plural(told.length, "rule")} why.`,
           },
         ]
       : []),
@@ -672,19 +732,22 @@ function askings(
   const made = new Map<string, { kind: string; with: Record<string, unknown> }>();
   const numbers = new Set<number>();
   const facts: string[] = [];
+  // Whether something is late, or falls in this month, can't be told without the story's own day.
+  let dated = false;
   const nameOf = (as: string): string => {
     const record = made.get(as);
     if (record === undefined) return as;
-    const title = record.with[c.kinds[record.kind]?.d.title ?? ""];
-    if (typeof title === "string" && title !== as && made.has(title)) return nameOf(title);
-    return typeof title === "string"
-      ? typeOf(c, record.kind, c.kinds[record.kind]!.d.title!)?.t === "person"
-        ? capital(title)
-        : title
-      : `the ${oneOf(c.def, record.kind)}`;
+    const said = (c.kinds[record.kind]?.title ?? []).flatMap((name) => {
+      const title = record.with[name];
+      if (typeof title !== "string") return [];
+      if (title !== as && made.has(title)) return [nameOf(title)];
+      return [typeOf(c, record.kind, name)?.t === "person" ? capital(title) : title];
+    });
+    return said.join(" · ") || `the ${oneOf(c.def, record.kind)}`;
   };
   for (const step of steps) {
     if (step.day !== undefined) {
+      dated = true;
       facts.push(`It is now ${dayText(String(step.day).slice(0, 10))}.`);
       continue;
     }
@@ -697,12 +760,13 @@ function askings(
         const type = typeOf(c, kind, name)?.t;
         const word = fieldWord(c.def, kind, name);
         if (value === null) return [`${word} cleared`];
-        if (type === "person" && name !== c.kinds[kind]?.d.title)
+        if (type === "person" && !c.kinds[kind]?.title.includes(name))
           return [`${word} ${capital(String(value))}`];
-        if (typeof value === "string" && made.has(value) && name !== c.kinds[kind]?.d.title) {
+        if (typeof value === "string" && made.has(value) && !c.kinds[kind]?.title.includes(name)) {
           const title = nameOf(value);
           return title.startsWith("the ") ? [] : [`${word} ${title}`];
         }
+        if (type === "date") dated = true;
         if (typeof value !== "number")
           return type === "date"
             ? [`${word} ${dayText(String(value).slice(0, 10))}`]
@@ -743,7 +807,11 @@ function askings(
         ask: [
           // The story itself runs past this point, so it is told only when nothing has happened yet.
           ...(facts.length
-            ? ["Say this happens:", ...facts.map((fact) => `- ${fact}`)]
+            ? [
+                "Say this happens:",
+                ...(dated ? [`- Today is ${dayText(example.today.slice(0, 10))}.`] : []),
+                ...facts.map((fact) => `- ${fact}`),
+              ]
             : [capital(example.say.trim())]),
           `What should ${label} say then?`,
         ].join("\n"),

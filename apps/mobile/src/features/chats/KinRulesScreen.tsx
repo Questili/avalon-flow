@@ -147,14 +147,19 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
     if (read === null || view === null) return;
     const ask = view.ask;
     if ((await editor.save(read, edits, confirmed)) !== "ask" || ask === null) return;
-    Dialog.alert(ask.title, ask.detail, [
-      { text: KIN_FORM_DISCARD.keep, style: "cancel" },
-      {
-        text: ask.action,
-        style: "destructive",
-        onPress: () => void save(true),
-      },
-    ]);
+    Dialog.alert(
+      ask.title,
+      ask.detail,
+      [
+        { text: KIN_FORM_DISCARD.keep, style: "cancel" },
+        {
+          text: ask.action,
+          style: "destructive",
+          onPress: () => void save(true),
+        },
+      ],
+      { cancelable: true },
+    );
   };
 
   return (
@@ -545,14 +550,19 @@ function KinRulesCurrent(props: {
           size="compact"
           label={KIN_RULES_COPY.stale.discard}
           onPress={() =>
-            Dialog.alert(KIN_FORM_DISCARD.title, KIN_RULES_COPY.stale.discardDetail, [
-              { text: KIN_FORM_DISCARD.keep, style: "cancel" },
-              {
-                text: KIN_FORM_DISCARD.discard,
-                style: "destructive",
-                onPress: props.onTakeCurrent,
-              },
-            ])
+            Dialog.alert(
+              KIN_FORM_DISCARD.title,
+              KIN_RULES_COPY.stale.discardDetail,
+              [
+                { text: KIN_FORM_DISCARD.keep, style: "cancel" },
+                {
+                  text: KIN_FORM_DISCARD.discard,
+                  style: "destructive",
+                  onPress: props.onTakeCurrent,
+                },
+              ],
+              { cancelable: true },
+            )
           }
         />
       </View>

@@ -20,38 +20,42 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { sha256Hex } from "../../shortHash.ts";
+import { cutText } from "../../text.ts";
 import { readCsv } from "./csvFile.ts";
 import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/importUploads.ts";
 import { isCurrency } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
-import { cx, empty, run, type Rec } from "../engine.ts";
+import { compared, cx, empty, run, type Rec } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { companyFacts } from "../service/companyFacts.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { ownTitle } from "../service/shapes.ts";
 import { kindWords, labelOf } from "../service/words.ts";
-import { readBatch, rememberBatch } from "./batches.ts";
-import { guessColumns, transferFields } from "./columns.ts";
-import { detectDateFormats } from "./csv.ts";
+import { besideIn, readBatch, rememberBatch } from "./batches.ts";
+import { cellFits } from "./cellFits.ts";
+import { transferFields } from "./columns.ts";
+import { detectDateFormats, lacksYear, namesNoCurrency } from "./csv.ts";
+import { groupRows, numbersRecord, type GroupRow } from "./groups.ts";
 import { commandsFor, judgeRows, type Planned } from "./judge.ts";
 import {
   currenciesAlong,
   loadNames,
-  loadPeople,
   loadSame,
   nameFinder,
   type Effort,
   type Named,
 } from "./matching.ts";
 import { choiceIn, choicesOf, readCell, splitMany, type Unfit } from "./readCell.ts";
+import { guessLinks } from "./guessLinks.ts";
+import { fieldOf, guessTargets, inSide, sidesOf, splitTarget, type Side } from "./sides.ts";
 
 /** How many of each are listed at once. The check says how many more there are. */
 const SHOWN = 200;
 type Problem = KinEngineTransferRowProblem & { readonly rows: Array<number> };
 const PREVIEWED = 25;
-const PREVIEW_FIELDS = 8;
+const PREVIEW_FIELDS = 12;
 const CANDIDATES = 50;
 /** About a second of comparing names letter by letter. */
 const COMPARED = 400_000;
@@ -65,6 +69,15 @@ const isKinError = Schema.is(KinChatError);
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const notFound = new KinChatError({ reason: "not_found", message: "You can't open this." });
 const notAllowed = (message: string) => new KinChatError({ reason: "not_allowed", message });
+
+/** Cells that say there is nothing to say. */
+const NOTHING = /^(?:[-\u2013\u2014.]+|#?n\/a)$/i;
+const ROWS_NAMED = 5;
+const rowsNamed = (rows: ReadonlyArray<number>) => {
+  const shown = rows.slice(0, ROWS_NAMED).join(", ");
+  const more = rows.length - ROWS_NAMED;
+  return `${rows.length === 1 ? "Row" : "Rows"} ${shown}${more > 0 ? ` and ${more} more` : ""}`;
+};
 
 const keyOf = (values: ReadonlyArray<unknown>) => JSON.stringify(values);
 
@@ -97,7 +110,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
     );
   if (source._tag === "file")
     upload = yield* holdImportFile(asker.orgId, asker.person.personId, bytes, sha256Hex(bytes));
-  return { csv, fileName: source._tag === "paste" ? "Pasted rows" : source.name, upload };
+  return { csv, fileName: source.name ?? "Pasted rows", upload };
 });
 
 /** The move that takes a new record straight to this step, if this person has one that asks nothing. */
@@ -132,7 +145,10 @@ type Reading = {
   readonly row: number;
   readonly line: number;
   readonly cells: ReadonlyArray<string>;
+  /** Its own record's values, and those beside it under "kind.field". */
   readonly values: Record<string, unknown>;
+  /** The kinds it holds a record of beside its own. */
+  readonly holds: ReadonlySet<string>;
   move?: string;
   /** A problem or an open question keeps the row out until someone answers. */
   state: "ok" | "problem" | "ask" | "skipped";
@@ -155,8 +171,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     );
   const kind = c.kinds[input.kind]!;
   if (!rights.may(input.kind, "add")) return yield* notAllowed("You can't add records here.");
-  const fields = transferFields(c, rights, input.kind);
-  const fieldByName = new Map(fields.map((one) => [one.name as string, one]));
+  const ownFields = transferFields(c, rights, input.kind);
+  const sides = sidesOf(c, rights, outline.kinds, input.kind);
+  const allFields = [...ownFields, ...sides.flatMap((side) => side.fields)];
+  const defOf = (name: string) => fieldOf(c, input.kind, name);
+  const fieldByName = new Map(allFields.map((one) => [one.name as string, one]));
   if (
     Object.values(kind.fields).some(
       (one) => one.d.need === true && one.start === undefined && !fieldByName.has(one.name),
@@ -167,29 +186,23 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const { csv, fileName, upload } = yield* readSource(asker, input.source);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
   const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-  const { country } = yield* companyFacts(asker.org);
-
-  const team = yield* loadPeople(asker.orgId);
+  const { country, team, people, fitsIn } = yield* cellFits(asker, c, home);
   const peopleNames = new Map(team.map((one) => [one.id, one.name]));
-  const people = nameFinder(team, { left: Number.POSITIVE_INFINITY, missed: false });
-  const fits = (field: KinEngineTransferField, cell: string, header: string) =>
-    (["dmy", "mdy"] as const).some(
-      (dateFormat) =>
-        !(
-          "say" in
-          readCell(kind, field, cell, {
-            header,
-            country,
-            people,
-            kept: undefined,
-            currency: undefined,
-            home,
-            decimalMark: undefined,
-            dateFormat,
-          })
-        ),
-    );
-  const guessed = guessColumns(csv.headers, csv.rows, fields, c, input.kind, fits);
+  const names = new Map<string, ReadonlyArray<Named>>();
+  const namesOf = Effect.fnUntraced(function* (name: string) {
+    let had = names.get(name);
+    if (!had) names.set(name, (had = yield* loadNames(asker, c, name)));
+    return had;
+  });
+  const guess = guessTargets(
+    csv.headers,
+    csv.rows,
+    { kind: input.kind, fields: ownFields },
+    sides,
+    c,
+    fitsIn,
+  );
+  const guessed = input.mapping ? guess : yield* guessLinks(guess, csv.rows, ownFields, namesOf);
   const targets = csv.headers.map((_, index) => {
     const chosen =
       input.mapping?.columns[index] ?? (input.mapping ? "skip" : guessed[index]!.target);
@@ -202,15 +215,87 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const mapped = (name: string) => name !== "skip" && columnsFor.has(name);
   const headerOf = (name: string) => csv.headers[columnsFor.get(name)?.[0] ?? -1] ?? "";
   const edits = input.edits ?? {};
-  const textOf = (row: number, cells: ReadonlyArray<string>, name: string) => {
-    const edited = edits[String(row)]?.[name];
+  const MANY = ["texts", "people", "links"];
+  /** What a row says of a field: a person's own answer, else its columns. */
+  const saidIn = (one: GroupRow, name: string) => {
+    const edited = edits[String(one.row)]?.[name];
     if (edited !== undefined) return edited.trim();
     const held = (columnsFor.get(name) ?? [])
-      .map((index) => (cells[index] ?? "").trim())
-      .filter((one) => one !== "");
-    const many = ["texts", "people", "links"].includes(fieldByName.get(name)?.kind ?? "");
-    return many ? held.join("; ") : (held[0] ?? same?.[name]?.trim() ?? "");
+      .map((index) => (one.cells[index] ?? "").trim())
+      .filter((cell) => cell !== "" && !NOTHING.test(cell));
+    return MANY.includes(fieldByName.get(name)?.kind ?? "") ? held.join("; ") : (held[0] ?? "");
   };
+  const usedSides = sides.filter((side) =>
+    side.fields.some(
+      ({ name }) => mapped(name) || Object.values(edits).some((row) => row[name]?.trim()),
+    ),
+  );
+  const fields = [...ownFields, ...usedSides.flatMap((side) => side.fields)];
+  const isOwn = (name: string) => splitTarget(name).side === undefined;
+
+  // A record said over several rows, with something beside it on each, is one record.
+  const [nameField] = kind.title;
+  const nameIn = (one: GroupRow) =>
+    kind.title.flatMap((name) => saidIn(one, name) || []).join(" · ");
+  const numbered = csv.headers.findIndex(
+    (header, index) =>
+      targets[index] === "skip" &&
+      numbersRecord(header, kindWords(input.kind, kind.d as { words?: unknown })),
+  );
+  const rows = csv.rows.map(({ cells, line }, at) => ({ row: at + 1, line, cells }));
+  const holdsOf = (one: GroupRow) =>
+    new Set(
+      usedSides.flatMap((side) =>
+        side.fields.some(({ name }) => saidIn(one, name) !== "") ? [side.kind] : [],
+      ),
+    );
+  const named = nameField !== undefined && mapped(nameField);
+  const { headOf, clashes, skipped } =
+    usedSides.length === 0 || (numbered < 0 && !named)
+      ? { headOf: new Map<number, number>(), clashes: [], skipped: new Set(input.skipRows) }
+      : groupRows(rows, {
+          key: (one) => (numbered >= 0 ? (one.cells[numbered] ?? "").trim() : nameIn(one)),
+          text: saidIn,
+          fields: ownFields.flatMap(({ name }) => (mapped(name) ? [name] : [])),
+          hasBeside: (one) => holdsOf(one).size > 0,
+          skip: new Set(input.skipRows),
+          keep: new Set(input.keepBoth),
+          join: new Set(input.joinRows),
+        });
+  const readings = rows.map((one): Reading => ({
+    ...one,
+    values: {},
+    holds: holdsOf(one),
+    state: skipped.has(one.row) ? "skipped" : "ok",
+  }));
+  const headFor = (at: Reading) => readings[(headOf.get(at.row) ?? at.row) - 1]!;
+  const members = Map.groupBy(
+    readings.filter((one) => one.state !== "skipped"),
+    (one) => headFor(one).row,
+  );
+  const textOf = (at: Reading, name: string): string => {
+    if (!isOwn(name)) {
+      const text = saidIn(at, name) || same?.[name]?.trim() || "";
+      const side = splitTarget(name);
+      // Its own name is the one thing taken from the record it stands beside.
+      return text === "" && borrowed.has(name) && at.holds.has(side.side!)
+        ? textOf(at, nameField!)
+        : text;
+    }
+    const head = headFor(at);
+    if (edits[String(head.row)]?.[name] !== undefined) return saidIn(head, name);
+    const first = (members.get(head.row) ?? [head])
+      .map((one) => saidIn(one, name))
+      .find((text) => text !== "");
+    return first ?? same?.[name]?.trim() ?? "";
+  };
+  const borrowed = new Set(
+    nameField !== undefined && (mapped(nameField) || same?.[nameField]?.trim())
+      ? usedSides.flatMap((side) =>
+          side.title === undefined ? [] : [inSide(side.kind, side.title)],
+        )
+      : [],
+  );
 
   const problems = new Map<string, Problem>();
   const linked = new Map<string, string>();
@@ -225,7 +310,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   ) => {
     at.state = "problem";
     const known = field === undefined ? undefined : fieldByName.get(field);
-    const def = field === undefined ? undefined : kind.fields[field];
+    const def = field === undefined ? undefined : defOf(field);
     // The same wrong words are put right once. A blank, or what a rule refuses, is each row's own.
     const key = keyOf([field, value, unfit.say, alone ? at.row : 0]);
     const had = problems.get(key);
@@ -250,12 +335,29 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     });
   };
 
-  const skip = new Set(input.skipRows);
-  const readings = csv.rows.map(({ cells, line }, at): Reading => {
-    const row = at + 1;
-    return { row, line, cells, values: {}, state: skip.has(row) ? "skipped" : "ok" };
-  });
-  const reading = readings.filter((one) => one.state !== "skipped");
+  for (const clash of clashes) {
+    const at = readings[clash.row - 1]!;
+    at.state = "ask";
+    const label = clash.field === undefined ? "" : fieldByName.get(clash.field)!.label;
+    lookAlikes.push({
+      row: at.row,
+      line: at.line,
+      reason:
+        clash.field === undefined
+          ? `Row ${clash.head} says exactly the same.`
+          : `Row ${clash.head} looks like the same one, but ${label} is "${clash.there}" there and "${clash.here}" here.`,
+      incoming: nameIn(at) || `Row ${at.row}`,
+      existing: [],
+      uniqueBlock: false,
+      ...(clash.field === undefined ? {} : { joins: clash.head }),
+    });
+  }
+  const reading = readings.filter((one) => one.state === "ok");
+  /** The rows a field is read on: a record's first, or each that holds one beside it. */
+  const rowsFor = (name: string) => {
+    const { side } = splitTarget(name);
+    return reading.filter((at) => (side === undefined ? headFor(at) === at : at.holds.has(side)));
+  };
   /** Asked for once, before any row is. */
   const settledByRow = new Set(
     [...Object.values(edits), ...Object.values(input.links ?? {})].flatMap((row) =>
@@ -264,15 +366,20 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   );
   const nowhere = new Set(
     fields.flatMap(({ name, need, hasStart }) =>
-      need && !hasStart && !mapped(name) && !settledByRow.has(name) && !same?.[name]?.trim()
+      need &&
+      !hasStart &&
+      !mapped(name) &&
+      !borrowed.has(name) &&
+      !settledByRow.has(name) &&
+      !same?.[name]?.trim()
         ? [name]
         : [],
     ),
   );
   /** This field's words on each row that has any. A blank one that is needed is a problem. */
   const filled = function* (field: KinEngineTransferField) {
-    for (const at of reading) {
-      const raw = textOf(at.row, at.cells, field.name);
+    for (const at of rowsFor(field.name)) {
+      const raw = textOf(at, field.name);
       if (raw !== "") yield [at, raw] as const;
       else if (nowhere.has(field.name)) {
         if (at.state === "ok") at.state = "ask";
@@ -286,13 +393,19 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const finderOf = Effect.fnUntraced(function* (name: string) {
     let finder = finders.get(name);
     if (!finder) {
-      finder = nameFinder(yield* loadNames(asker, c, name, peopleNames), effort);
+      finder = nameFinder(yield* namesOf(name), effort);
       finders.set(name, finder);
     }
     return finder;
   });
   let turns = 0;
-  const turn = Effect.suspend(() => ((turns += 1) % TURN === 0 ? Effect.yieldNow : Effect.void));
+  let spent = effort.left;
+  const turn = Effect.suspend(() => {
+    // Looking one name up among a hundred thousand is as much as many rows.
+    const looked = spent !== effort.left;
+    spent = effort.left;
+    return (turns += 1) % TURN === 0 || looked ? Effect.yieldNow : Effect.void;
+  });
 
   // Links come first: an amount can take its currency from the record its row links to.
   let moreLinks = 0;
@@ -355,50 +468,67 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
 
   // Which currency each amount is kept in, wherever the definition says it comes from.
   const keptIn = new Map<string, (at: Reading) => string | undefined>();
+  /** Whose word an amount's currency is: its own record's, or the one it stands beside. */
+  const currencyFrom = (name: string, cur: string) => {
+    const side = usedSides.find((one) => one.kind === splitTarget(name).side);
+    if (side === undefined) return { side, cur };
+    const up = `@${side.link}`;
+    return cur === up || cur.startsWith(`${up}.`)
+      ? { side: undefined, cur: `@${cur.slice(up.length + 1)}` }
+      : { side, cur };
+  };
+  const holderOf = (side: Side | undefined, at: Reading) => (side ? at : headFor(at));
+  const currencyName = (side: Side | undefined) =>
+    side ? inSide(side.kind, "currency") : "currency";
   for (const field of fields) {
-    const type = kind.fields[field.name]?.ty;
-    if (type?.t !== "money" || keptIn.has(type.cur)) continue;
-    const [first, ...rest] = type.cur.slice(1).split(".");
-    if (type.cur === "home") keptIn.set(type.cur, () => home);
-    else if (!type.cur.startsWith("@") || !first) continue;
+    const type = defOf(field.name)?.ty;
+    if (type?.t !== "money") continue;
+    const { cur, side } = currencyFrom(field.name, type.cur);
+    const key = keyOf([side?.kind, cur]);
+    if (keptIn.has(key)) continue;
+    const [first, ...rest] = cur.slice(1).split(".");
+    if (cur === "home") keptIn.set(key, () => home);
+    else if (!cur.startsWith("@") || !first) continue;
     else {
-      const link = kind.fields[first]?.ty;
+      const name = side ? inSide(side.kind, first) : first;
+      const link = defOf(name)?.ty;
       const ids = reading.flatMap((at) => {
-        const id = at.values[first];
+        const id = at.values[name];
         return typeof id === "string" ? [id] : [];
       });
       const known =
         link?.t === "link"
           ? yield* currenciesAlong(asker.orgId, c, link.to, rest, [...new Set(ids)])
           : new Map<string, string>();
-      keptIn.set(type.cur, (at) => known.get(String(at.values[first])));
+      keptIn.set(key, (at) => known.get(String(holderOf(side, at).values[name])));
     }
   }
   let assumed = false;
-  const own = fieldByName.get("currency");
-  if (own !== undefined)
-    for (const at of reading) {
-      const raw = textOf(at.row, at.cells, own.name).toUpperCase();
+  for (const own of fields.filter((one) => one.kind === "currency"))
+    for (const at of rowsFor(own.name)) {
+      const raw = textOf(at, own.name).toUpperCase();
       if (raw !== "" && !isCurrency(raw))
         refuse(at, own.name, raw, {
           say: "Use a three-letter currency code, such as INR or USD.",
         });
-      else if (raw !== "" || asked !== undefined) at.values.currency = raw || asked;
+      else if (raw !== "" || asked !== undefined) at.values[own.name] = raw || asked;
     }
 
   const dated = fields.filter(
     (one) => (one.kind === "date" || one.kind === "datetime") && mapped(one.name),
   );
-  const dates = detectDateFormats(
-    reading.flatMap((at) =>
-      dated.map((field) => textOf(at.row, at.cells, field.name)).filter((one) => one !== ""),
-    ),
+  const days = dated.flatMap((field) =>
+    rowsFor(field.name)
+      .map((at) => textOf(at, field.name))
+      .filter((one) => one !== ""),
   );
+  const dates = detectDateFormats(days);
+  const year = asker.today.slice(0, 4);
   const asksDates = givenDates === undefined && dates.formats.length > 1;
   let asksMark = decimalMark !== undefined;
 
   for (const field of fields) {
-    if (field.kind === "link" || field.kind === "links" || field.name === "currency") continue;
+    if (field.kind === "link" || field.kind === "links" || field.kind === "currency") continue;
     for (const [at, raw] of filled(field)) {
       yield* turn;
       if (field.name === "stage") {
@@ -419,16 +549,20 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         if (at.state === "ok") at.state = "ask";
         continue;
       }
-      const type = kind.fields[field.name]!.ty;
-      const mine = type.t === "money" && type.cur === "@";
-      if (type.t === "money" && decimalMark === undefined && TWO_WAYS.test(raw)) {
+      const def = defOf(field.name)!;
+      const from =
+        def.ty.t === "money" ? currencyFrom(field.name, def.ty.cur) : { side: undefined, cur: "" };
+      const mine = from.cur === "@";
+      if (def.ty.t === "money" && decimalMark === undefined && TWO_WAYS.test(raw)) {
         asksMark = true;
         if (at.state === "ok") at.state = "ask";
         continue;
       }
-      const kept = type.t === "money" ? keptIn.get(type.cur)?.(at) : undefined;
-      const said = at.values.currency;
-      const read = readCell(kind, field, raw, {
+      const holder = holderOf(from.side, at);
+      const currency = currencyName(from.side);
+      const kept = keptIn.get(keyOf([from.side?.kind, from.cur]))?.(at);
+      const said = holder.values[currency];
+      const read = readCell(def, field, raw, {
         header: headerOf(field.name),
         people,
         kept: mine && typeof said === "string" ? said : kept,
@@ -437,6 +571,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         country,
         decimalMark,
         dateFormat: givenDates ?? (dates.formats.length === 1 ? dates.formats[0] : undefined),
+        year,
       });
       if ("say" in read) {
         refuse(at, field.name, raw, read);
@@ -446,16 +581,22 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       }
       at.values[field.name] = read.value;
       if (mine && said === undefined) {
-        const { currency } = read.value as { readonly currency: string };
-        at.values.currency = currency;
-        if (/^[\d\s.,'+-]+$/.test(raw)) assumed = true;
-      } else if (mine && asked !== undefined && !mapped("currency")) assumed = true;
+        holder.values[currency] = (read.value as { readonly currency: string }).currency;
+        if (namesNoCurrency(raw)) assumed = true;
+      } else if (mine && asked !== undefined && !mapped(currency)) assumed = true;
     }
   }
 
   // What is here already, and what the file says twice. The engine has the last word on both.
   const keep = new Set(input.keepBoth);
-  const open = () => reading.filter((one) => one.state === "ok");
+  /** The records whose every row is settled so far. */
+  const open = () =>
+    reading.filter(
+      (one) =>
+        headFor(one) === one && members.get(one.row)!.every((member) => member.state === "ok"),
+    );
+  const sideless = (values: Readonly<Record<string, unknown>>) =>
+    Object.fromEntries(Object.entries(values).filter(([name]) => isOwn(name)));
   const askAbout = (
     at: Reading,
     reason: string,
@@ -463,12 +604,12 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     uniqueBlock: boolean,
   ) => {
     at.state = "ask";
-    const title = kind.d.title === undefined ? undefined : at.values[kind.d.title];
+    const title = ownTitle(kind, at.values);
     lookAlikes.push({
       row: at.row,
       line: at.line,
       reason,
-      incoming: typeof title === "string" && title !== "" ? title : `Row ${at.row}`,
+      incoming: title || `Row ${at.row}`,
       existing: existing.slice(0, 5),
       uniqueBlock,
     });
@@ -520,11 +661,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     const first = new Map<string, number>();
     for (const { at, f } of rows) {
       const here = clashing(f);
-      const key = keyOf(by.map((one) => f[one]));
+      const key = keyOf(by.map((one) => compared(kind, f, one)));
       const before = first.get(key);
       if (here.length > 0) askAbout(at, say, named(here), true);
       else if (before !== undefined)
-        refuse(at, by[0], textOf(at.row, at.cells, by[0]!), {
+        refuse(at, by[0], textOf(at, by[0]!), {
           say: `Row ${before} of this file is the same one. ${say}`,
         });
       else first.set(key, at.row);
@@ -556,13 +697,16 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         askAbout(at, `Matches row ${before} in this same import.`, [], false);
     }
   }
-  const { title } = kind.d;
-  if (title !== undefined && mapped(title) && kind.fields[title]?.ty.t === "text") {
+  const { title } = kind;
+  if (
+    title.length > 0 &&
+    title.every((name) => mapped(name) && kind.fields[name]?.ty.t === "text")
+  ) {
     const finder = yield* finderOf(input.kind);
     for (const at of open()) {
       yield* turn;
-      const words = at.values[title];
-      if (typeof words !== "string" || keep.has(at.row)) continue;
+      const words = ownTitle(kind, at.values);
+      if (words === "" || keep.has(at.row)) continue;
       const match = finder.match(words);
       const near = (
         match._tag === "found" ? [match.item] : match._tag === "ambiguous" ? match.items : []
@@ -584,25 +728,40 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     open().map((at): Planned => ({
       row: at.row,
       line: at.line,
-      values: at.values,
+      values: sideless(at.values),
       ...(at.move === undefined ? {} : { move: at.move }),
+      sides: members.get(at.row)!.flatMap((one) =>
+        usedSides.flatMap((side) =>
+          one.holds.has(side.kind)
+            ? [
+                {
+                  row: one.row,
+                  kind: side.kind,
+                  link: side.link,
+                  values: Object.fromEntries(
+                    side.fields.flatMap(({ name }) =>
+                      name in one.values ? [[splitTarget(name).field, one.values[name]]] : [],
+                    ),
+                  ),
+                  keep: keep.has(one.row),
+                  notSameAs: [],
+                },
+              ]
+            : [],
+        ),
+      ),
       keep: keep.has(at.row),
       notSameAs: notSame.get(at.row) ?? [],
     })),
   );
-  const named = yield* titled(judged.turned.flatMap((one) => ("ask" in one ? one.ask : [])));
+  const known = yield* titled(judged.turned.flatMap((one) => ("ask" in one ? one.ask : [])));
   for (const one of judged.turned) {
-    const at = readings[one.row.row - 1]!;
-    if ("ask" in one) askAbout(at, "Looks like a record already here.", named(one.ask), false);
+    const at = readings[(one.side ?? one.row).row - 1]!;
+    if ("ask" in one) askAbout(at, "Looks like a record already here.", known(one.ask), false);
     else {
-      const { field, no } = one.no;
-      refuse(
-        at,
-        field,
-        field === undefined ? "" : textOf(at.row, at.cells, field),
-        { say: no },
-        true,
-      );
+      const { no } = one.no;
+      const field = one.side && one.no.field ? inSide(one.side.kind, one.no.field) : one.no.field;
+      refuse(at, field, field === undefined ? "" : textOf(at, field), { say: no }, true);
     }
   }
   const wrongs = [...problems.values()].toSorted((a, b) => a.row - b.row);
@@ -612,10 +771,33 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     const to = one.move === undefined ? kind.stages[0] : kind.d.moves?.[one.move]?.to;
     return to !== undefined && kind.d.stages?.[to]?.locks === true && !kind.d.posted;
   }).length;
+  const oneWord = kindWords(input.kind, kind.d as { words?: unknown }).one.toLowerCase();
+  const joined = reading.filter((one) => headFor(one) !== one).map((one) => one.row);
+  const unnamed = usedSides.filter(
+    (side) =>
+      side.title !== undefined &&
+      borrowed.has(inSide(side.kind, side.title)) &&
+      reading.some(
+        (at) => at.holds.has(side.kind) && saidIn(at, inSide(side.kind, side.title!)) === "",
+      ),
+  );
   const notices = [
     ...(csv.above === undefined
       ? []
       : [`Left out above the column names: ${csv.above.join("; ").slice(0, 200)}`]),
+    ...(csv.left ?? [])
+      .slice(0, ROWS_NAMED)
+      .map(({ text, what }) => `Left out ${what}: ${cutText(text, 80)}`),
+    ...((csv.left?.length ?? 0) > ROWS_NAMED
+      ? [`Left out ${csv.left!.length - ROWS_NAMED} more lines like these.`]
+      : []),
+    ...(joined.length === 0
+      ? []
+      : [
+          `${rowsNamed(joined)} ${joined.length === 1 ? "is" : "are"} about the same ${oneWord} as a row above, so ${joined.length === 1 ? "it is" : "they are"} joined to it.`,
+        ]),
+    ...unnamed.map((side) => `${side.many} with no name here take the name of their ${oneWord}.`),
+    ...(days.some(lacksYear) ? [`Dates with no year are read as ${year}.`] : []),
     ...(judged.done
       ? []
       : ["There may be more rows to look at. Settle these and they are checked again."]),
@@ -645,33 +827,38 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     .slice(0, PREVIEW_FIELDS);
   /** What a row will hold once added, so a name read as someone else's shows. */
   const shownIn = (at: Reading, field: KinEngineTransferField) => {
-    const value = at.values[field.name];
+    const value = (isOwn(field.name) ? headFor(at) : at).values[field.name];
     const one = (part: unknown) => {
       const id = String(part);
-      return field.kind === "date"
+      return field.kind === "date" || field.kind === "datetime"
         ? kinDayName(id)
         : (peopleNames.get(id) ??
             linked.get(id) ??
             field.choices?.find((choice) => choice.id === id)?.label ??
             id);
     };
-    return value === undefined ||
-      field.kind === "money" ||
-      field.kind === "datetime" ||
-      field.kind === "yesno"
-      ? textOf(at.row, at.cells, field.name)
+    return value === undefined || field.kind === "money" || field.kind === "yesno"
+      ? textOf(at, field.name)
       : Array.isArray(value)
         ? value.map(one).join(", ")
         : one(value);
   };
-  const ready = judged.done && commands.length > 0 && reading.every((one) => one.state === "ok");
+  const ready =
+    judged.done &&
+    commands.length > 0 &&
+    readings.every((one) => one.state === "ok" || one.state === "skipped");
+  const added = judged.rows.flatMap((one) => one.sides);
   const check: KinEngineTransferCheck = {
     space: input.space,
     kind: input.kind,
     kindLabel,
     rows: csv.rows.length,
     ...(upload === undefined ? {} : { upload }),
-    fields: [...fields],
+    fields: allFields.map((field) =>
+      isOwn(field.name) || (fields.includes(field) && !borrowed.has(field.name))
+        ? field
+        : { ...field, need: false },
+    ),
     columns: guessed.map((one, index) => ({
       ...one,
       target: targets[index]!,
@@ -680,7 +867,16 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     mapping,
     ready,
     willAdd: judged.rows.length,
-    skippedCount: skip.size,
+    ...(usedSides.length === 0
+      ? {}
+      : {
+          beside: usedSides.map((side) => ({
+            kind: side.kind,
+            label: side.many,
+            count: added.filter((one) => one.kind === side.kind).length,
+          })),
+        }),
+    skippedCount: skipped.size,
     asks: {
       ...(nowhere.size === 0 ? {} : { fields: [...nowhere] }),
       ...(asksDates ? { dateFormat: true, dateExamples: [...dates.examples] } : {}),
@@ -699,7 +895,13 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       row: at.row,
       line: at.line,
       status: at.state,
-      values: Object.fromEntries(previewed.map((one) => [one.name, shownIn(at, one)])),
+      ...(headFor(at) === at ? {} : { joins: headFor(at).row }),
+      values: Object.fromEntries(
+        previewed.map((one) => [
+          one.name,
+          isOwn(one.name) || at.holds.has(splitTarget(one.name).side!) ? shownIn(at, one) : "",
+        ]),
+      ),
     })),
     fingerprint: sha256Hex(keyOf([company.definition, input.space, commands])),
   };
@@ -720,7 +922,7 @@ export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
       space: before.space,
       kind: before.kind,
       kindLabel: before.kindLabel,
-      added: before.added,
+      ...besideIn(before.added, before.beside),
       skipped: before.skipped,
       seq: before.seq,
       ids: before.records.map((one) => one.id),
@@ -736,12 +938,14 @@ export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
   if (!check.ready)
     return yield* invalid("Some rows still need a fix or a choice before importing.");
 
+  const ahead = yield* asker.store.ahead(asker.org, asker.who, commands);
   const done = yield* sql.withTransaction(
     Effect.gen(function* () {
       const outcome = yield* asker.store.act(asker.org, asker.who, {
         requestId: `transfer:${batch}`,
         via: `import:${batch}`,
         commands,
+        ahead,
       });
       if ("ask" in outcome)
         return yield* invalid("A record like one of these was just added. Check again first.");
@@ -750,6 +954,7 @@ export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
         space: input.space,
         kind: input.kind,
         kindLabel,
+        ...(check.beside === undefined ? {} : { beside: check.beside }),
         file: fileName,
         skipped: check.skippedCount,
       });
@@ -762,7 +967,7 @@ export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
     space: input.space,
     kind: input.kind,
     kindLabel,
-    added: done.wrote.length,
+    ...besideIn(done.wrote.length, check.beside),
     skipped: check.skippedCount,
     seq: done.seq,
     ids: done.wrote.map((one) => one.id),

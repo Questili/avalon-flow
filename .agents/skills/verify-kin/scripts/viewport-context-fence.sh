@@ -65,11 +65,9 @@ jq -e '.closedAt == null and .state.actions == ["undo"]' <<<"$reopened" >/dev/nu
 # Leave no live reminder to fire in a later scenario.
 tap owner undo "$reopened" >/dev/null
 
-# Keep the task with Rhea. Zoya reads it via P-1, not as its holder.
+# Rhea keeps the task. Zoya reads it as someone on its project, not as its holder.
 title="Quiet ledger $RUN"
-created="$(kv as owner rpc kin.work.create "{\"title\":\"$title\",\"project\":\"P-1\",\"clientRequestId\":\"viewport-$RUN\"}")"
-key="$(jq -er '.key | select(test("^W-[0-9]+$"))' <<<"$created")"
-rev="$(jq -er .rev <<<"$created")"
+key="$(added owner tasks "{\"what\":\"$title\",\"project\":\"projects:1\"}")"
 send() {
   local input
   input="$(jq -nc --arg chat "$1" --arg id "$2-$RUN" --arg key "$3" '
@@ -94,24 +92,17 @@ read_refs() {
     fail "$1 missing a unique $3 message with both refs ($4)"
 }
 
-# Prove the invoice exists and resolves privately before checking its refusal.
-money="$(rows "select sees_money from kin_people where person_id = '$zoya'")"
-[[ "$money" == 0 || "$money" == 1 ]] || fail "unknown Money access for Zoya"
-place() { kv as owner rpc kin.people.setPlaces "{\"personId\":\"$zoya\",\"money\":$1}" >/dev/null; }
-if [[ "$money" == 1 ]]; then
-  trap 'place true' EXIT
-  place false
-fi
-invoice="$(send "$direct" invoice INV-1 | jq -er .messageId)"
-read_refs owner "$direct" "$invoice" invoice | jq -e '.[0] | .key == "INV-1" and (.title | length) > 0' >/dev/null ||
+# The invoice's name reaches Rhea's own chat, which is why the shared one refuses it.
+bill="$(record owner invoices invoices:1 | jq -er .about.row.title)" || fail "the owner can't open invoices:1"
+invoice="$(send "$direct" invoice invoices:1 | jq -er .messageId)"
+read_refs owner "$direct" "$invoice" invoice | jq -e --arg t "$bill" '.[0] | .key == "invoices:1" and .title == $t' >/dev/null ||
   fail "owner did not get the invoice label"
-refuse restricted INV-1
+refuse restricted invoices:1
 
 shared="$(send "$group" shared "$key" | jq -er .messageId)"
 read_refs zoya "$group" "$shared" before | jq -e --arg k "$key" --arg t "$title" '.[0] | .key == $k and .title == $t' >/dev/null ||
   fail "Zoya did not get the readable task"
-kv as owner rpc kin.work.update "{\"key\":\"$key\",\"rev\":$rev,\"sensitive\":true}" | jq -e .sensitive >/dev/null ||
-  fail "could not mark $key sensitive"
+acted owner "[{\"do\":\"edit\",\"id\":\"$key\",\"with\":{\"private\":\"yes\"}}]" >/dev/null
 refuse sensitive "$key"
 private="$(send "$direct" private "$key" | jq -er .messageId)"
 read_refs owner "$direct" "$private" private | jq -e --arg k "$key" --arg t "$title" '.[0] | .key == $k and .title == $t' >/dev/null ||

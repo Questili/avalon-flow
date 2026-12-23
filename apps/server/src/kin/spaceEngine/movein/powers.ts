@@ -8,9 +8,9 @@ import { listDef } from "./old/registers.ts";
 import { allSeeClients, projectsOn, teamCan, teamLists } from "./old/teamView.ts";
 import { entries, type LeftOut, leftovers } from "../compare/left.ts";
 import type { Member, Opened } from "../compare/members.ts";
-import type { C, Def } from "../lang.ts";
+import type { C, CGrant, Def } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
-import { grantOf, maySet } from "../sight.ts";
+import { grantsBy, maySet } from "../sight.ts";
 import { starterSources } from "../starters/starters.ts";
 import type { readBack } from "./readBack.ts";
 import type { OldWorld } from "./readOld.ts";
@@ -175,12 +175,12 @@ export const todaysPowers = Effect.fn("SpaceMovein.todaysPowers")(function* (
   return all as TodaysPowers;
 });
 
-/** After the move: each person's roles, and which of those open each record. */
+/** After the move: each person's roles, and which of their grants open each record. */
 export type OpenNow = ReadonlyMap<
   string,
   {
     readonly roles: ReadonlyArray<string>;
-    readonly opens: ReadonlyMap<string, ReadonlyArray<string>>;
+    readonly opens: ReadonlyMap<string, ReadonlyArray<CGrant>>;
   }
 >;
 
@@ -241,7 +241,7 @@ export const comparePowers = (input: {
       const kind = c.kinds[want.kind];
       if (id === undefined || kind === undefined || kind.part !== undefined) continue;
       const power = powers.of.get(want.row);
-      const grants = (opens.get(id) ?? []).flatMap((role) => grantOf(c, role, want.kind) ?? []);
+      const grants = opens.get(id) ?? [];
       // One they can't open at all is said where reading is compared.
       if (grants.length === 0) continue;
       const at = want.stage ?? "";
@@ -295,7 +295,9 @@ export const comparePowers = (input: {
       if (c.kinds[kind]!.part !== undefined) continue;
       checked += 1;
       const could = powers.adds.has(kind) || powers.adds.has(`list ${old.listOf(kind)}`);
-      const can = roles.some((role) => grantOf(c, role, kind)?.do.has("add") === true);
+      const can = roles.some((role) =>
+        grantsBy(c, role, kind).some((grant) => grant.do.has("add")),
+      );
       if (can && !could) gains.push(`${member.name} can't add to ${many(kind)} today and would`);
       if (could && !can)
         told.leave(

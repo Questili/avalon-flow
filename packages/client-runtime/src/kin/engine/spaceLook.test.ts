@@ -318,7 +318,7 @@ describe("spaceLook", () => {
       "Amount ₹500",
     ]);
     const counted = kinListLook({ ...look.block, totals: "amount" }, context);
-    expect(counted.rows.map((one) => one.trailing?.text)).toEqual(["Amount ₹1,000", "Amount ₹500"]);
+    expect(counted.rows.map((one) => one.trailing?.text)).toEqual(["Amount ₹1,000", "₹500"]);
     expect(look.rows[1]!.second.map((one) => one.name)).not.toContain("amount");
   });
 

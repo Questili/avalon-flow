@@ -72,11 +72,11 @@ export const guessedLists = (
 const accessHelpers = (c: C, kind: CKind): ReadonlySet<string> => {
   const helpers = new Set<string>();
   for (const grants of Object.values(c.roles)) {
-    const see = grants[kind.name]?.see;
-    if (see)
-      walk(see, (node: Node) => {
-        if (node.op === "value" && node.kind === kind.name) helpers.add(node.name);
-      });
+    for (const { see } of grants[kind.name] ?? [])
+      if (see)
+        walk(see, (node: Node) => {
+          if (node.op === "value" && node.kind === kind.name) helpers.add(node.name);
+        });
   }
   for (const list of c.lists)
     if (list.kind === kind.name) for (const column of list.show) helpers.delete(column);
@@ -180,7 +180,7 @@ export const guessed = (page: Printing): PrintBody => {
   const notes: Array<PrintItem> = [];
   const facts: Array<PrintItem> = [];
   for (const name of names) {
-    if (used.has(name) || name === kind.d.title) continue;
+    if (used.has(name) || name === kind.title[0]) continue;
     const value = isEmpty(name) ? null : say(name);
     if (value === null) continue;
     (isLong(kind, name) ? notes : facts).push({ label: partLabel(kind, name), value });

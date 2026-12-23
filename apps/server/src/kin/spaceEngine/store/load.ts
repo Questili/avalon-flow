@@ -2,10 +2,26 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { allReads, checksOf, grantsOf, isKept, kindOfId, whole, type Rec } from "../engine.ts";
-import { ANY, type C, type Field, type Node, type Read, type Step } from "../lang.ts";
+import {
+  alikeText,
+  allReads,
+  checksOf,
+  grantsOf,
+  isKept,
+  kindOfId,
+  whole,
+  type Rec,
+} from "../engine.ts";
+import { ANY, type C, type Field, type Node, type Read, type Step, whoSet } from "../lang.ts";
 import type { Cmd, Raw, Who } from "../types.ts";
-import { columnOf, tableOf, type Catalog, type KindTable } from "./catalog.ts";
+import {
+  alikeColumn,
+  alikeFields,
+  columnOf,
+  tableOf,
+  type Catalog,
+  type KindTable,
+} from "./catalog.ts";
 
 export type Loaded = { readonly rec: Rec; readonly rid: number };
 type Ids = ReadonlySet<string>;
@@ -20,6 +36,12 @@ const isSaid = (value: unknown): value is { readonly minor: number; readonly cur
   !Array.isArray(value) &&
   "minor" in value &&
   "currency" in value;
+const linksIn = (value: unknown): ReadonlyArray<string> =>
+  typeof value === "string"
+    ? [value]
+    : Array.isArray(value)
+      ? value.filter((one) => typeof one === "string")
+      : [];
 const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
 
 export const columnsOf = (table: KindTable) =>
@@ -56,6 +78,10 @@ export class Loader {
   readonly #given = new Map<string, Values>();
   readonly #fresh = new Map<string, Fresh>();
   readonly #unknown = new Set<string>();
+  /** What is loaded, by kind, in the order it came. */
+  readonly #kinds = new Map<string, Array<Loaded>>();
+  /** For each link, who holds it to what, as far into its kind's records as was looked. */
+  readonly #holders = new Map<string, { seen: number; readonly to: Map<string, Array<string>> }>();
 
   readonly sql: SqlClient.SqlClient;
   readonly org: string;
@@ -90,8 +116,8 @@ export class Loader {
     );
     return rows.map((row) => {
       const id = row.id as string;
-      if (!this.recs.has(id))
-        this.recs.set(id, {
+      if (!this.recs.has(id)) {
+        const loaded: Loaded = {
           rid: row.rid as number,
           rec: {
             id,
@@ -109,7 +135,12 @@ export class Loader {
             ...(row.repeated ? { repeated: true } : {}),
             ...(row.gone_at === null ? {} : { undone: String(row.gone_at) }),
           },
-        });
+        };
+        this.recs.set(id, loaded);
+        const all = this.#kinds.get(kind);
+        if (all) all.push(loaded);
+        else this.#kinds.set(kind, [loaded]);
+      }
       return id;
     });
   }
@@ -156,10 +187,11 @@ export class Loader {
     yield* this.#fetch(kind, "1", []);
   }
 
-  *everything(): Reads<void> {
+  /** Every record of these kinds. */
+  *whole(kinds: ReadonlySet<string>): Reads<void> {
     // A kind that is only about to be published has no table yet.
-    for (const kind of Object.keys(this.c.kinds))
-      if (this.catalog.has(kind)) yield* this.#all(kind);
+    for (const kind of kinds)
+      if (this.c.kinds[kind] && this.catalog.has(kind)) yield* this.#all(kind);
   }
 
   /** What a field holds or is about to hold, as JSON, so blank and text stay apart. */
@@ -170,23 +202,38 @@ export class Loader {
     return out;
   }
   #links(id: string, field: string): ReadonlyArray<string> {
-    return [...this.#holds(id, field)].flatMap((text) => {
-      const value = JSON.parse(text) as unknown;
-      return (Array.isArray(value) ? value : [value]).filter((one) => typeof one === "string");
-    });
+    const said = this.#fresh.get(id)?.values.get(field) ?? this.#given.get(id)?.get(field);
+    const loaded = this.recs.get(id);
+    return [
+      ...(loaded ? linksIn(loaded.rec.f[field]) : []),
+      ...[...(said ?? [])].flatMap((text) => linksIn(JSON.parse(text) as unknown)),
+    ];
   }
   #linking(kind: string, link: string, ids: Ids): Set<string> {
+    const at = `${kind}.${link}`;
+    let holders = this.#holders.get(at);
+    if (!holders) this.#holders.set(at, (holders = { seen: 0, to: new Map() }));
+    const all = this.#kinds.get(kind) ?? [];
+    for (; holders.seen < all.length; holders.seen++) {
+      const { rec } = all[holders.seen]!;
+      for (const to of linksIn(rec.f[link])) {
+        const had = holders.to.get(to);
+        if (had) had.push(rec.id);
+        else holders.to.set(to, [rec.id]);
+      }
+    }
     const out = new Set<string>();
+    for (const to of ids) for (const id of holders.to.get(to) ?? []) out.add(id);
+    // What is about to be written isn't in that list yet.
     const look = (id: string) => {
-      if (this.#links(id, link).some((to) => ids.has(to))) out.add(id);
+      if (!out.has(id) && this.#links(id, link).some((to) => ids.has(to))) out.add(id);
     };
-    for (const [id, { rec }] of this.recs) if (rec.kind === kind) look(id);
+    for (const id of this.#given.keys()) if (kindOf(id) === kind) look(id);
     for (const [id, one] of this.#fresh) if (one.kind === kind) look(id);
     return out;
   }
   #of(kind: string): Set<string> {
-    const out = new Set<string>();
-    for (const [id, { rec }] of this.recs) if (rec.kind === kind) out.add(id);
+    const out = new Set((this.#kinds.get(kind) ?? []).map(({ rec }) => rec.id));
     for (const [id, one] of this.#fresh) if (one.kind === kind) out.add(id);
     return out;
   }
@@ -257,8 +304,13 @@ export class Loader {
         yield* this.#formula(now, grant.see, at.name);
     }
   }
-  /** Records that could be the same as, or clash with, these. */
-  *#alike(ids: Ids, kind: string, fields: ReadonlyArray<string>): Reads<void> {
+  /** Records that could be the same as these, or clash with them: there `alike` texts count as one. */
+  *#alike(
+    ids: Ids,
+    kind: string,
+    fields: ReadonlyArray<string>,
+    alike: ReadonlySet<string> = new Set(),
+  ): Reads<void> {
     const conditions: Array<string> = [];
     const values: Array<unknown> = [];
     const table = this.#table(kind);
@@ -269,12 +321,14 @@ export class Loader {
       );
       const column = table.live.get(field)!;
       if (unknown || column.holds === "list" || column.holds === "links") continue;
-      const at = `t.${columnOf(column.field)}`;
+      const isAlike = alike.has(field);
+      const at = `t.${(isAlike ? alikeColumn : columnOf)(column.field)}`;
       const some = JSON.stringify(
         [...held].flatMap((text) => {
           const value = JSON.parse(text) as unknown;
           if (value === null) return [];
           const plain = isSaid(value) ? value.minor : value;
+          if (isAlike && typeof plain === "string") return [alikeText(plain)];
           return typeof plain === "number" ? [whole(plain, column.places)] : [plain];
         }),
       );
@@ -492,7 +546,7 @@ export class Loader {
       for (const one of sets) yield* this.#formula(ids, one.node, k.name);
       const changed =
         cmd.do === "add" || cmd.do === "reverse"
-          ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
+          ? ["#", "stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
           : [
               ...(cmd.do === "move"
                 ? ["stage", "stage_since", ...(k.d.moves?.[cmd.by]?.clears ?? [])]
@@ -504,7 +558,7 @@ export class Loader {
             ];
       if (cmd.do === "add")
         for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, ids);
-      for (const name of changed)
+      for (const name of [...changed, ...whoSet(k, changed)])
         for (const { check, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
           if (c.kinds[check.kind]!.d.posted && check.kind !== k.name) continue;
           judge(all.indexOf(check), yield* this.#back(ids, steps, from));
@@ -561,7 +615,7 @@ export class Loader {
       const k = c.kinds[check.kind]!;
       if (check.compares) {
         for (const fields of check.name === "apart" ? k.apart!.by : [k.unique!.fields])
-          yield* this.#alike(ids, k.name, fields);
+          yield* this.#alike(ids, k.name, fields, alikeFields(k));
         yield* this.#follow(this.#of(k.name), check.reads);
         if (check.name === "unique" && k.unique?.takesOver) {
           const allOf = this.#of(k.name);

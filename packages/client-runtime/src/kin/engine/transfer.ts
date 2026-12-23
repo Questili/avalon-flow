@@ -6,6 +6,7 @@ import type {
   KinEngineTransferExport,
   KinEngineTransferExportFile,
   KinEngineTransferExportInput,
+  KinEngineTransferFitInput,
   KinEngineTransferRunsInput,
   KinEngineTransferUndoInput,
 } from "@t3tools/contracts";
@@ -30,6 +31,10 @@ export function makeKinEngineTransferClient<R, ER>(
       runtime,
       { label: "kin:engine:transfer:apply", tag: "kin.engine.transfer.apply" },
     ),
+    fit: createKinRpcCommand<R, ER, "kin.engine.transfer.fit", KinEngineTransferFitInput>(runtime, {
+      label: "kin:engine:transfer:fit",
+      tag: "kin.engine.transfer.fit",
+    }),
     runs: createKinRpcCommand<R, ER, "kin.engine.transfer.runs", KinEngineTransferRunsInput>(
       runtime,
       { label: "kin:engine:transfer:runs", tag: "kin.engine.transfer.runs" },
@@ -56,6 +61,16 @@ export function makeKinEngineTransferClient<R, ER>(
 /** The kinds of record this person may bring in. */
 export const kinImportKinds = (space: Pick<KinEngineCard, "kinds">) =>
   space.kinds.filter((one) => one.add === true);
+
+/** The Spaces an import opened from this one can go to: itself, and those inside it. */
+export const kinImportSpaces = (
+  space: KinEngineCard,
+  all: ReadonlyArray<KinEngineCard>,
+): ReadonlyArray<KinEngineCard> => {
+  // A page's own card also lists what it borrows from other Spaces, which rows can't go to by it.
+  const own = all.find((one) => one.space === space.space) ?? space;
+  return [own, ...all.filter((one) => one.inside?.space === space.space)];
+};
 
 /** One list to export, as its reader has it on screen. */
 export interface KinExportList {

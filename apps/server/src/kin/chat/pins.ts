@@ -147,7 +147,7 @@ const make = Effect.gen(function* () {
               ? ({ _tag: "gone", ...meta } as const)
               : ({ _tag: "gone", pinId } as const);
           }
-          const { key, space, title, state, dueAt, dueAllDay, late } = yield* chatRefOf(
+          const { key, space, title, state, stage, dueAt, dueAllDay, late } = yield* chatRefOf(
             orgId,
             record,
             now,
@@ -159,6 +159,7 @@ const make = Effect.gen(function* () {
             space,
             title,
             state,
+            stage,
             dueAt,
             dueAllDay,
             late,

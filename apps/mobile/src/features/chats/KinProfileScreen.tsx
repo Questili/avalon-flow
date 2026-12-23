@@ -404,16 +404,21 @@ function KinGithubUsername(props: {
                 label={copy.remove}
                 disabled={busy}
                 onPress={() =>
-                  Dialog.alert(copy.removeTitle, copy.removeDetail(true), [
-                    { text: cancel, style: "cancel" },
-                    {
-                      text: copy.remove,
-                      style: "destructive",
-                      onPress: () => {
-                        void save("");
+                  Dialog.alert(
+                    copy.removeTitle,
+                    copy.removeDetail(true),
+                    [
+                      { text: cancel, style: "cancel" },
+                      {
+                        text: copy.remove,
+                        style: "destructive",
+                        onPress: () => {
+                          void save("");
+                        },
                       },
-                    },
-                  ])
+                    ],
+                    { cancelable: true },
+                  )
                 }
               />
             )}
@@ -609,10 +614,15 @@ function ProfileForm(props: {
 
   useKinPreventRemove(dirty && busy === null, ({ data }) => {
     if (saved.current) return navigation.dispatch(data.action);
-    Dialog.alert("Discard changes?", "What you typed will be lost.", [
-      { text: "Keep editing", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
-    ]);
+    Dialog.alert(
+      "Discard changes?",
+      "What you typed will be lost.",
+      [
+        { text: "Keep editing", style: "cancel" },
+        { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
+      ],
+      { cancelable: true },
+    );
   });
 
   const send = (changes: Omit<KinPeopleUpdateProfileInput, "orgId" | "personId">) =>

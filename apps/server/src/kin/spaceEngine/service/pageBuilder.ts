@@ -7,8 +7,9 @@ import {
   type KinEnginePageView,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { addDate, nextMonth } from "../engine.ts";
+import { addDate, nextMonth, topAggs } from "../engine.ts";
 import { walk, type Node } from "../lang.ts";
+import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
 import { type SpaceOutline } from "./compose.ts";
 import { printOptionsOf } from "../prints/words.ts";
@@ -300,6 +301,24 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     spec === lead ? spec : { ...spec, size: Math.min(spec.size, NEXT_PAGE) },
   );
   const linked = about === undefined ? [] : linkedSpecs(room, about, specs);
+  const session = yield* CurrentReadSession;
+  const uses = [
+    ...[...specs, ...linked].flatMap((spec) =>
+      spec.linked === undefined ? [{ kind: spec.kind, where: spec.list?.where }] : [],
+    ),
+    ...held.flatMap(({ block }) =>
+      (block.figures ?? []).flatMap((asked) => {
+        const { key, how } = figureRef(outline.space, asked);
+        const figure = room.c.figures[key];
+        return figure === undefined || how === "in" ? [] : topAggs(figure.node);
+      }),
+    ),
+  ];
+  for (const kind of Object.keys(room.c.kinds))
+    session?.uses.set(
+      kind,
+      uses.flatMap((one) => (one.kind === kind ? [one.where] : [])),
+    );
   const blocks: Array<Drawn> = [];
   let seen = false;
   const buttons = held.flatMap(({ block }) => block.buttons ?? []);
@@ -395,7 +414,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     const names = (
       chosen.length > 0 ? chosen : [...Object.keys(kind.fields), ...Object.keys(kind.values)]
     ).filter(
-      (name) => name !== "stage" && name !== kind.d.title && room.rights.reads(about.kind, name),
+      (name) => name !== "stage" && name !== kind.title[0] && room.rights.reads(about.kind, name),
     );
     const lead = held.flatMap(({ block }) => block.lead ?? []).filter((one) => names.includes(one));
     blocks.push({

@@ -321,6 +321,7 @@ vi.mock("../components/KinSenderAddress", () => ({
   KinAddressSentence: ({ text }: Props) => <span>{text as string}</span>,
 }));
 // The other cards a widget can be, and what a message row draws besides its words.
+vi.mock("../engine/govern/EngineAskPeople", () => ({ EngineAskFromChat: () => null }));
 vi.mock("./KinBillBatchCard", () => ({ KinBillBatchCard: () => null }));
 vi.mock("react-native-svg", () => ({
   Circle: "circle",
@@ -335,7 +336,6 @@ vi.mock("react-native-svg", () => ({
 }));
 vi.mock("./KinCountryCard", () => ({ KinCountryCard: () => null }));
 vi.mock("./KinDocCard", () => ({ KinDocCard: () => null }));
-vi.mock("./KinMailRuleCard", () => ({ KinMailRuleCard: () => null }));
 vi.mock("./KinMemoryChangesCard", () => ({ KinMemoryChangesCard: () => null }));
 vi.mock("./KinTaskCard", () => ({ KinTaskCard: () => null }));
 vi.mock("./KinVisual", () => ({

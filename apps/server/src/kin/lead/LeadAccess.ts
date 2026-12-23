@@ -59,6 +59,8 @@ export const recentTurns = Effect.fn("KinLeadAccess.recentTurns")(function* (inp
     WHERE e.org_id = ${input.orgId} AND e.state <> 'expired' AND e.received_at > ${input.now - DAY_MS}
       AND ((e.tag IN ('chat.message', 'widget.action', 'record.changed')
           AND json_extract(e.json, '$.provenance.personId') = ${input.personId})
+        OR (e.tag = 'pulse' AND e.dedupe_key GLOB 'space_trigger:*'
+          AND json_extract(e.json, '$.origin.personId') = ${input.personId})
         OR (e.tag = 'github' AND json_extract(e.json, '$.askedBy') = ${input.personId}))
       AND a.owner_person_id <> ${input.personId}`;
   return { turns: row?.turns ?? 0, oldestAt: row?.oldestAt ?? null };

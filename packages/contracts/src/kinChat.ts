@@ -204,6 +204,8 @@ export const KinChatTaskRef = Schema.Struct({
   space: KinSpaceRefId,
   title: Schema.String,
   state: KinChatTaskState,
+  /** What its Space calls the step it is on; null where it has none. Absent from older hosts. */
+  stage: Schema.optionalKey(Schema.NullOr(Schema.String)),
   dueAt: Schema.NullOr(IsoDateTime),
   dueAllDay: Schema.Boolean,
   late: Schema.Boolean,
@@ -892,6 +894,10 @@ export const KinChoiceCardState = Schema.Struct({
           /** Money's Subscriptions, which shows this list. */
           subscriptions: Schema.optionalKey(Schema.Literal(true)),
         }),
+      ),
+      /** Spaces the tap put live with nobody but owners in them: whoever tapped is asked who gets them. */
+      unheld: Schema.optionalKey(
+        Schema.Array(KinTrimmedText.check(Schema.isMaxLength(200))).check(Schema.isMaxLength(50)),
       ),
       /** The tap was refused and did nothing, as the text says: nobody chose anything. */
       refused: Schema.optionalKey(Schema.Literal(true)),
@@ -1718,6 +1724,7 @@ export const KinChatPin = Schema.Union([
     space: KinSpaceRefId,
     title: Schema.String,
     state: KinChatTaskState,
+    stage: Schema.optionalKey(Schema.NullOr(Schema.String)),
     dueAt: Schema.NullOr(IsoDateTime),
     dueAllDay: Schema.Boolean,
     late: Schema.Boolean,

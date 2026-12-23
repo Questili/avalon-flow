@@ -81,6 +81,7 @@ const liveRows = Effect.fn("KinDeclines.live")(function* (
           (EXISTS (SELECT 1 FROM kin_engine_record_notes c
             WHERE c.org_id = h.org_id AND c.record_id = h.record_id AND c.removed_at IS NULL
               AND c.author_kind = 'person' AND c.author_id = h.for_person_id
+              AND c.coding_agent_key IS NULL
               AND c.created_at > h.set_at AND c.created_at <= ${at})
           OR EXISTS (SELECT 1 FROM kin_chats tc JOIN kin_messages tm
               ON tm.org_id = tc.org_id AND tm.chat_id = tc.chat_id

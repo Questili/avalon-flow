@@ -390,8 +390,10 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     own !== undefined && says(own)
       ? own
       : (cells.findLast((one) => one.column.type._tag === "money" && says(one)) ?? own);
-  // Beside another amount, an amount has to say which it is.
-  const isOneOfSome = cells.filter((one) => one.column.type._tag === "money").length > 1;
+  // Beside another amount, or in place of the list's own, an amount has to say which it is.
+  const isOneOfSome =
+    last?.name !== plan.trailing?.name ||
+    cells.filter((one) => one.column.type._tag === "money" && says(one)).length > 1;
   const trailing = last && isOneOfSome ? { ...last, text: labelled(last) } : last;
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;

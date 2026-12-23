@@ -113,11 +113,16 @@ function KinInviteForm(target: KinTeamTarget) {
     const removed = result.bringBack === true ? kinRemovedNamesake(list, checked.name) : null;
     // The host's offer to bring back a removed person by this name, instead of a second one.
     if (removed === null) return setProblem(result.problem);
-    Dialog.alert(KIN_TEAM_ADD_COPY.title, result.problem, [
-      { text: "Cancel", style: "cancel" },
-      { text: KIN_TEAM_ADD_COPY.someoneElse, onPress: () => void save(null, true) },
-      { text: `Bring back ${removed.displayName}`, onPress: () => void save(removed) },
-    ]);
+    Dialog.alert(
+      KIN_TEAM_ADD_COPY.title,
+      result.problem,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: KIN_TEAM_ADD_COPY.someoneElse, onPress: () => void save(null, true) },
+        { text: `Bring back ${removed.displayName}`, onPress: () => void save(removed) },
+      ],
+      { cancelable: true },
+    );
   };
 
   return (

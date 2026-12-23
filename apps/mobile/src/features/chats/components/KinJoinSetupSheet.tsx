@@ -112,19 +112,21 @@ export function KinJoinSetupSheet(props: {
             }}
             size="profile"
           />
-          <Button
-            tone="secondary"
-            size="compact"
-            icon="photo"
-            label={
-              profile.pictureId === null
-                ? m(KIN_JOIN_SETUP.addPhoto)
-                : m(KIN_JOIN_SETUP.changePhoto)
-            }
-            loading={busy === "picture"}
-            disabled={busy !== null}
-            onPress={() => void changePicture()}
-          />
+          <View className="flex-row justify-center">
+            <Button
+              tone="secondary"
+              size="compact"
+              icon="photo"
+              label={
+                profile.pictureId === null
+                  ? m(KIN_JOIN_SETUP.addPhoto)
+                  : m(KIN_JOIN_SETUP.changePhoto)
+              }
+              loading={busy === "picture"}
+              disabled={busy !== null}
+              onPress={() => void changePicture()}
+            />
+          </View>
           {pictureDone === null ? null : (
             <Text
               textRole="caption"

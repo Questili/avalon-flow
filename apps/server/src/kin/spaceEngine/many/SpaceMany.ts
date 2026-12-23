@@ -69,7 +69,7 @@ const notFound = new KinChatError({ reason: "not_found", message: "You can't ope
 const tooMany = invalid(
   `Up to ${KIN_ENGINE_MANY_MAX} can change at once. Narrow the list and change it in parts.`,
 );
-const PAGE = 200;
+const PAGE = 2000;
 const json = (value: unknown) => JSON.stringify(value);
 
 const make = Effect.gen(function* () {
@@ -304,12 +304,14 @@ const make = Effect.gen(function* () {
       if (planned.going.length === 0) return yield* invalid("None of these can change.");
       const undo = yield* undoOf(asker, change, planned);
       const revs = new Map(planned.going.map((one) => [one.id, one.rev]));
+      const ahead = yield* asker.store.ahead(asker.org, asker.who, planned.commands);
       return yield* sql.withTransaction(
         Effect.gen(function* () {
           const outcome = yield* asker.store.act(asker.org, asker.who, {
             requestId: batch,
             via: `many:${batch}`,
             commands: planned.commands,
+            ahead,
           });
           if ("ask" in outcome) return yield* invalid("A record like one of these was just added.");
           if ("no" in outcome) return yield* invalid(outcome.no);

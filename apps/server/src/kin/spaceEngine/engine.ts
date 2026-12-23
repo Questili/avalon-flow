@@ -1,5 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
+import * as Equal from "effect/Equal";
 import { companyYearOf } from "./companyDetails.ts";
 import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
 import {
@@ -13,8 +14,10 @@ import {
   type Rule,
   type Step,
   takenBy,
+  whoSet,
 } from "./lang.ts";
 import {
+  compared,
   cx,
   curAt,
   find,
@@ -57,8 +60,10 @@ const ruleCheck = (r: Rule): Check => {
   return {
     kind: r.kind,
     name: r.name,
+    place: r.at,
     reads: r.reads,
     say: r.say,
+    ...(r.tell ? { tell: true } : {}),
     compares: false,
     holds,
     bad: (x, e) => holds(x, e) !== true,
@@ -72,6 +77,7 @@ function clashCheck(
     by: ReadonlyArray<string[]>;
     where?: Node | undefined;
     say: string;
+    tell?: boolean;
     reads: Read[];
   },
   touching?: (x: Cx, r: Rec) => ((o: Rec) => boolean) | undefined,
@@ -88,7 +94,7 @@ function clashCheck(
         o.id !== r.id &&
         !o.undone &&
         (!x.see || x.see(o)) &&
-        filled.some((fields) => fields.every((f) => o.f[f] === r.f[f])) &&
+        filled.some((fields) => fields.every((f) => compared(k, o.f, f) === compared(k, r.f, f))) &&
         counts(x, o) &&
         meets(o),
     );
@@ -96,8 +102,10 @@ function clashCheck(
   return {
     kind: k.name,
     name,
+    place: name,
     reads: given.reads,
     say: given.say,
+    ...(given.tell ? { tell: true } : {}),
     compares: true,
     holds: (x, r) => clash(x, r).length === 0,
     bad: (x, r) => clash(x, r).length > 0,
@@ -209,7 +217,8 @@ export function affected(
   const wholly = !was || was.undone !== now.undone;
   const k = c.kinds[now.kind]!;
   if (!was) for (const check of all) if (check.kind === now.kind) add(check, now.id);
-  const changed: string[] = [];
+  // How many there are changes with one more or one less, whatever it holds.
+  const changed: string[] = wholly ? ["#"] : [];
   if (k.stages.length && (wholly || was!.stage !== now.stage)) changed.push("stage");
   for (const f of Object.keys(k.fields))
     if (wholly || differs(was!.f[f], now.f[f])) changed.push(f);
@@ -455,11 +464,34 @@ function allowed(
   return unset(c, fit, kind, names);
 }
 /**
+ * The first field changed to what no role of theirs lets them set it to: a role changes only the records it
+ * opens, and what it leaves behind has to be one of those too. Otherwise "edit the tasks of my projects"
+ * would also take a task out of every project. A step says for itself where it leads.
+ */
+function beyond(c: C, s: State, e: Eyes, was: Rec, now: Rec): string | undefined {
+  if (e.who.owner) return undefined;
+  const kind = was.kind;
+  const changed = Object.keys(now.f).filter((f) => !Equal.equals(now.f[f], was.f[f]));
+  const before = e.through(was).filter((g) => g.do.has("edit"));
+  const turnsOn = (g: CGrant) =>
+    !!g.see && allReads(c, g.see, kind).some((r) => r.kind === kind && changed.includes(r.name));
+  if (!before.some(turnsOn)) return undefined;
+  const after = eyes(c, put(s, now, false), e.who).through(now);
+  return changed.find((f) => {
+    const giving = before.filter((g) => maySet(c, g, kind, f));
+    return giving.length > 0 && !giving.some((g) => after.includes(g));
+  });
+}
+/**
  * What the next one of a repeating record takes over, empty or not. The rest starts afresh: its day, and what the app
  * fills in. Whoever this one began with, the next one began with too.
  */
 export const isKept = (k: CKind, f: Field): boolean =>
-  f.name !== k.repeat?.on && f.d.type !== "serial" && (!f.d.auto || f.start?.op === "me");
+  f.name !== k.repeat?.on &&
+  f.d.type !== "serial" &&
+  (!f.d.auto ||
+    f.start?.op === "me" ||
+    (f.d.who_set !== undefined && isKept(k, k.fields[f.d.who_set]!)));
 
 /**
  * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
@@ -611,6 +643,22 @@ export function draft(
       now = { ...now, anchorDay: typeof rv === "string" ? dayOfMonth(rv) : undefined };
     }
   }
+  if (cmd.do !== "reverse")
+    for (const name of whoSet(k, Object.keys(now.f))) {
+      const set = k.fields[name]!.d.who_set!;
+      const start = k.fields[set]!.start;
+      const had = was ? was.f[set] : start && run(cx(c, s, who.id), start, now);
+      if (differs(had, now.f[set])) now.f[name] = who.id;
+    }
+  const far = cmd.do === "edit" && !k.part ? beyond(c, s, e, was!, now) : undefined;
+  if (far) {
+    const called = partLabel(k, far).toLowerCase();
+    return no(
+      vals[far] == null ? `You can't empty ${called} here.` : `You can't change ${called} to that.`,
+      "role",
+      far,
+    );
+  }
   const isBlank = (v: Cell | undefined) => v == null || (Array.isArray(v) && !v.length);
   // What became needed after this was saved takes its fixed start, as a new one would. A locked
   // record can't be given one, so it goes on without.
@@ -758,14 +806,16 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
         left.push(...partsOf(c, s, gone));
       }
     }
-    // What the move fills in by itself is still as it was when `only_if` is asked.
-    const filled = (was && k.sets[d.act]) ?? [];
+    // What the move fills in or empties by itself is still as it was when `only_if` is asked.
+    const filled = was
+      ? [...(k.sets[d.act] ?? []).map(({ name }) => name), ...(k.d.moves?.[d.act]?.clears ?? [])]
+      : [];
     const asIs = filled.length
       ? {
           ...now,
           f: {
             ...now.f,
-            ...Object.fromEntries(filled.map(({ name }) => [name, was!.f[name] ?? null])),
+            ...Object.fromEntries(filled.map((name) => [name, was!.f[name] ?? null])),
           },
         }
       : now;
@@ -949,7 +999,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       (o) =>
         o.id !== now.id &&
         !o.undone &&
-        u.fields.every((f) => o.f[f] === now.f[f]) &&
+        u.fields.every((f) => compared(k, o.f, f) === compared(k, now.f, f)) &&
         (!u.where || run(tx, u.where, o) === true),
     );
     const stamp = momentOf(s);
@@ -999,7 +1049,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       if (!check.bad(x, rec)) continue;
       const why = refusal(step, explain(c, s, who, check, rec, sent));
       if (why.rule !== "hidden") return why;
-      hidden ??= why;
+      if (hidden === undefined || (hidden.no === PLAIN && check.tell)) hidden = why;
     }
   return hidden ?? { ok: true, state: s, wrote: [...sent.values()].map((t) => t.rec), names };
 }

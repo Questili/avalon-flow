@@ -271,12 +271,12 @@ export const specOf = (
 export const plainColumns = (room: Room, kind: string, without?: string) => {
   const held = room.c.kinds[kind]!;
   const names = Object.keys(held.fields).filter(
-    (name) => name !== without && name !== held.d.title && !isLong(held, name),
+    (name) => name !== without && name !== held.title[0] && !isLong(held, name),
   );
   const first = (...types: ReadonlyArray<string>) =>
     names.find((name) => types.includes(held.fields[name]!.ty.t));
   const chosen = [
-    held.d.title,
+    held.title[0],
     ...names.filter((name) => {
       const { d, ty } = held.fields[name]!;
       return d.need === true && ty.t === "link";

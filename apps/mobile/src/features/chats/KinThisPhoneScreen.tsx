@@ -238,6 +238,7 @@ export function KinThisPhoneScreen() {
           onPress: () => void leave([environment], teamOf(environment), leaverOf(environment)),
         },
       ],
+      { cancelable: true },
     );
   // One press leaves every computer this phone holds for the team.
   const askSignOut = (environment: EnvironmentPresentation) => {
@@ -278,6 +279,7 @@ export function KinThisPhoneScreen() {
           onPress: () => void leave(group, team, leaver),
         },
       ],
+      { cancelable: true },
     );
   };
   // Forget lets one computer go; a team's only computer here leaves by its Sign out below.

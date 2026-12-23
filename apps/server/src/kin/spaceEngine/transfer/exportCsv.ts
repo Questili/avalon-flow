@@ -23,7 +23,7 @@ import type { RawRow } from "../types.ts";
 import type { SpaceViews } from "../views/SpaceViews.ts";
 import { csvLines, formatCellForCsv, writeCsv } from "./csv.ts";
 
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 2000;
 const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
 
 const notFound = new KinChatError({ reason: "not_found", message: "You can't open this." });
@@ -60,7 +60,7 @@ const readableColumns = (
 ): ReadonlyArray<KinEngineColumn> => {
   const kind = c.kinds[kindName]!;
   const ordered = [
-    ...(kind.d.title === undefined ? [] : [kind.d.title]),
+    ...kind.title,
     ...(kind.stages.length > 0 ? ["stage"] : []),
     ...Object.keys(kind.fields),
     ...Object.keys(kind.values),

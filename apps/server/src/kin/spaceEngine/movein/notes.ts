@@ -28,9 +28,11 @@ export const carryNotes = Effect.fn("SpaceMovein.carryNotes")(function* (orgId: 
     WHERE m.org_id = c.org_id AND m.old_id = c.record_id)`;
   yield* sql.unsafe(
     `INSERT INTO kin_engine_record_notes (org_id, note_id, record_id, seq, author_kind, author_id,
-        body, files_json, request_hash, created_at, removed_at, removed_by_kind, removed_by_id)
+        body, files_json, request_hash, created_at, removed_at, removed_by_kind, removed_by_id,
+        coding_agent_key)
       SELECT c.org_id, c.comment_id, ${moved}, c.seq, c.author_kind, c.author_id, c.body,
-        c.files_json, c.request_hash, c.created_at, c.removed_at, c.removed_by_kind, c.removed_by_id
+        c.files_json, c.request_hash, c.created_at, c.removed_at, c.removed_by_kind, c.removed_by_id,
+        c.coding_agent_key
       FROM kin_record_comments c WHERE c.org_id = ? AND ${moved} IS NOT NULL`,
     [orgId],
   );

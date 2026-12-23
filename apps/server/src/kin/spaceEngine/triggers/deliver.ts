@@ -2,9 +2,6 @@ import {
   KinAgentId,
   KinChatError,
   KinChatId,
-  KinEvent,
-  KinEventId,
-  KinMemoryItemId,
   KinMessageId,
   KinPersonId,
   type KinEngineTriggerWhen,
@@ -20,7 +17,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatHub } from "../../chat/KinChatHub.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
-import { iso } from "../../dayText.ts";
 import { DAY_MS, HOUR_MS } from "../../durations.ts";
 import {
   KinEventQueue,
@@ -30,7 +26,7 @@ import {
   KinEventQueueUnknownEvent,
 } from "../../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
-import { outsideSource, stampEvent, stampNotice, stampReads } from "../../lead/OutsideContent.ts";
+import { stampNotice } from "../../lead/OutsideContent.ts";
 import { holderChat } from "../../pulse/holderNotice.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
@@ -46,13 +42,16 @@ import type { Company, FigureAsk, Raw, SpaceStore } from "../types.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING } from "../waits/query.ts";
 import { formatDueDay, SHOWN } from "../waits/tell.ts";
+import { agentsAmong, askedIn, queueWake, writerAgent } from "./askAgent.ts";
 import {
+  GIVEN,
   figureNumber,
   formatAgentPrompt,
   formatFigureValue,
   formatNoticeBody,
   kindManyWord,
   kindOneWord,
+  ownersInstruction,
   stageWord,
   TITLE_MAX,
   type FireContext,
@@ -61,7 +60,6 @@ import { readLate } from "./late.ts";
 import { dateLabel } from "./say.ts";
 import { decodeChain, encodeChain, type DecodedTrigger, type StoredFireStatus } from "./schema.ts";
 import { whoIs } from "./them.ts";
-import { TRIGGER_WAKE } from "./wake.ts";
 
 /**
  * How far one agent turn may lead to another through Spaces. What a woken agent changes waits for a
@@ -73,7 +71,6 @@ export const MAX_AGENT_TURNS_PER_HOUR = 20;
 export const MAX_NOTICES_PER_HOUR = 60;
 
 const encodeKeys = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
-const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 const isChatError = Schema.is(KinChatError);
 const isQueueRefusal = Schema.is(
   Schema.Union([
@@ -321,6 +318,8 @@ export type FireCandidate = {
   readonly chain: ChainInfo;
   /** The save it came with, when what one save brought is told together. */
   readonly save?: string;
+  /** What the change it came from keeps as its `via`. */
+  readonly via?: string;
 };
 type RecordFact = Extract<Fact, { readonly _tag: "record" }>;
 
@@ -783,8 +782,52 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     }> = [];
     const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
     const not: Array<string> = [];
+    const asked: Array<{
+      readonly name: string;
+      readonly agentId: KinAgentId;
+      readonly chatId: KinChatId;
+      readonly by: KinPersonId;
+      readonly open: ReadonlyArray<FireCandidate>;
+      readonly about: FireContext;
+      readonly outside: ReadonlyArray<string>;
+    }> = [];
+    const agents =
+      by === undefined ? new Set<string>() : yield* agentsAmong(orgId, [...them.keys()]);
     let reminded = false;
     for (const [id, all] of them) {
+      if (by !== undefined && agents.has(id)) {
+        const agentId = KinAgentId.make(id);
+        const giver = { id: KinPersonId.make(by), name: names.get(by) ?? "Someone" };
+        const name = names.get(id) ?? "The agent";
+        // What it took on in its own turn it is already doing.
+        const given: Array<FireCandidate> = [];
+        for (const one of all)
+          if (one.chain.depth <= MAX_CHAIN_DEPTH && (yield* writerAgent(orgId, one.via)) !== id)
+            given.push(one);
+        if (given.length === 0) continue;
+        const where = yield* askedIn(orgId, giver, agentId, now);
+        const open = yield* openTo(deps.store, orgId, giver.id, given, moment);
+        const seen =
+          open.length === 1
+            ? yield* seenBy(deps.store, orgId, giver.id, company, open[0]!.fact, moment)
+            : undefined;
+        if (where.chatId === undefined) not.push(`${name} ${where.why}`);
+        else if (open.length === 0 || typeof seen === "string")
+          not.push(`${giver.name} can't open what ${name} was given`);
+        else {
+          const titles = yield* titlesFor(deps.store, orgId, giver.id, open);
+          asked.push({
+            name,
+            agentId,
+            chatId: where.chatId,
+            by: giver.id,
+            open,
+            about: contextFor(open, seen, { to: id, giver: giver.name, titles }),
+            outside: yield* outsideOf(open),
+          });
+        }
+        continue;
+      }
       const theirs = all.filter((one) => !reminds(one, id));
       reminded ||= theirs.length < all.length;
       if (theirs.length === 0 || !(yield* activePerson(orgId, id))) continue;
@@ -817,7 +860,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       }
     }
     const missed = not.length === 0 ? "" : ` Not told: ${not.join("; ")}.`;
-    if (told.length === 0)
+    if (told.length === 0 && asked.length === 0)
       return yield* skip(
         missed === ""
           ? reminded
@@ -825,8 +868,11 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
             : "Nobody to tell."
           : `Nobody was told.${missed}`,
       );
-    const { headline } = contextFor(facts, facts.length === 1 ? told[0]!.seen : undefined);
-    const whom = told.map(({ name, open }) =>
+    const { headline } =
+      told.length === 0
+        ? asked[0]!.about
+        : contextFor(facts, facts.length === 1 ? told[0]!.seen : undefined);
+    const whom = [...told, ...asked].map(({ name, open }) =>
       open.length === facts.length ? name : `${name} (${open.length} of them)`,
     );
     yield* sql
@@ -841,6 +887,27 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
             yield* keepNoticeNames(orgId, messageId, about.names ?? []);
             yield* postSystemNotice(deps, orgId, chatId, messageId, body, now);
             yield* stampNotice(orgId, messageId, outside);
+          }
+          for (const { agentId, chatId, by: personId, open, about, outside } of asked) {
+            const key = `${fireKey}:${agentId}`;
+            const eventId = yield* queueWake({
+              queue: deps.eventQueue,
+              orgId,
+              trigger,
+              fireKey: key,
+              agentId,
+              chatId,
+              personId,
+              what: formatAgentPrompt(GIVEN, about),
+              about,
+              spaceName,
+              outside,
+              at: now,
+            });
+            // What it does next is traced back here (`traceChain`), one row for each agent.
+            yield* note([{ ...open[0]!, fireKey: key }], "baseline", "Told with others.", {
+              eventId,
+            });
           }
           yield* note(left, "ran", `${headline} Told ${listed(whom)}.${missed}`);
         }),
@@ -886,37 +953,20 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     yield* note(left, "ran", `${ctx.headline}${missed}`, { messageId });
   });
   const wake = Effect.fnUntraced(function* (agentId: KinAgentId, say: string) {
-    if (Option.isNone(deps.eventQueue))
-      return yield* new KinChatError({ reason: "unavailable", message: "Agents are unavailable." });
-    const dedupeKey = `${TRIGGER_WAKE}${triggerId}:${fireKey}`;
-    const eventId = KinEventId.make(`space-trig-${shortHash(`${orgId}\0${dedupeKey}`, 32)}`);
-    const event = yield* decodeEvent({
-      _tag: "pulse",
+    const eventId = yield* queueWake({
+      queue: deps.eventQueue,
       orgId,
-      eventId,
+      trigger,
+      fireKey,
       agentId,
-      receivedAt: iso(now),
-      dedupeKey,
-      provenance: { _tag: "system" },
-      factKeys: [dedupeKey],
       chatId: to.chatId,
-      // Pins the turn's asker and audience to the maker: `triggerMaker` reads who that is again.
-      origin: { agentId, chatId: to.chatId, personId: trigger.madeBy },
-      checkIn: {
-        scheduleId: KinMemoryItemId.make(`space-trig-${triggerId}`),
-        title: trigger.name.slice(0, 200),
-        what: formatAgentPrompt(trigger.name, ctx, say),
-        slot: fireKey.slice(0, 200),
-      },
+      personId: trigger.madeBy,
+      what: formatAgentPrompt(ownersInstruction(trigger.name, say), ctx),
+      about: ctx,
+      spaceName,
+      outside,
+      at: now,
     });
-    yield* deps.eventQueue.value.enqueue(event);
-    // The turn it starts holds other people's words, and is held to what such a turn may do.
-    if (ctx.record !== undefined || ctx.records !== undefined)
-      yield* stampEvent(
-        orgId,
-        eventId,
-        outsideSource("space", [{ k: "space", name: spaceName }, ...outside.flatMap(stampReads)]),
-      );
     yield* note(left, "ran", `${ctx.headline} Asked the agent.${missed}`, { eventId });
   });
   const send =

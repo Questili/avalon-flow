@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ANY, type C, type CKind, type Field, type Node } from "../lang.ts";
-import { largest, placesOf, whole } from "../reader.ts";
+import { alikeText, largest, placesOf, whole } from "../reader.ts";
 import type { Names } from "../sql.ts";
 import type { Raw } from "../types.ts";
 
@@ -27,6 +27,14 @@ export type KindTable = {
   readonly ever: ReadonlyMap<number, Column>;
 };
 export type Catalog = ReadonlyMap<string, KindTable>;
+
+/** The columns of table `t` whose words a text has to hold to name one of these. None when its main one isn't words. */
+export const titleColumns = (kind: CKind, table: KindTable): ReadonlyArray<string> => {
+  const held = kind.title.map((name) => table.live.get(name));
+  return held[0]?.holds === "text"
+    ? held.flatMap((one) => (one?.holds === "text" ? [`t.${columnOf(one.field)}`] : []))
+    : [];
+};
 
 /** A number too large to be kept exactly at its decimal places. */
 export const tooLarge = (value: unknown, places: number): boolean =>
@@ -294,12 +302,17 @@ const fileTriggers = (kind: number, column: Column) => {
   };
 };
 
-/** Fields whose equal values are looked up on every write, so each needs an index. */
-const comparedFields = (k: CKind) => [
-  ...(k.unique ? [k.unique.fields] : []),
-  ...(k.apart?.by ?? []),
-  ...(k.same ? [k.same.fields] : []),
-];
+/** Fields no two records may share, which are looked up on every write. */
+const heldApart = (k: CKind) => [...(k.unique ? [k.unique.fields] : []), ...(k.apart?.by ?? [])];
+/** A column beside a text's own, holding it as the engine compares it: SQLite can't work that out. */
+export const alikeColumn = (field: number) => `e_${numbered(field)}`;
+/** The texts of a kind that are kept in that second way too. */
+export const alikeFields = (k: CKind): ReadonlySet<string> =>
+  new Set(
+    heldApart(k)
+      .flat()
+      .filter((name) => k.fields[name]!.ty.t === "text"),
+  );
 
 const walkAggs = (node: Node, visit: (n: Extract<Node, { op: "agg" }>) => void): void => {
   switch (node.op) {
@@ -356,7 +369,35 @@ const readIndexedFields = (c: C): ReadonlyMap<string, ReadonlySet<string>> => {
       if (agg.on?.op === "field") add(agg.kind, agg.on.name);
     });
   }
+  // A sum over days on a record's own page or row reads every record of a kind but for this.
+  for (const kind of Object.values(c.kinds))
+    for (const { node } of Object.values(kind.values))
+      walkAggs(node, (agg) => {
+        if (agg.link === undefined && agg.on?.op === "field") add(agg.kind, agg.on.name);
+      });
   return byKind;
+};
+
+/**
+ * Links a sum follows to its records and the field it asks to be the reader, as "tasks of this
+ * project that are mine". Who sees a record often hangs on such a count, so it is asked for each.
+ */
+const mineByLink = (c: C): ReadonlyMap<string, ReadonlyArray<readonly [string, string]>> => {
+  const byKind = new Map<string, Map<string, readonly [string, string]>>();
+  const conditions = (n: Node): ReadonlyArray<Node> =>
+    n.op === "and" ? [...conditions(n.a), ...conditions(n.b)] : [n];
+  for (const kind of Object.values(c.kinds))
+    for (const { node } of Object.values(kind.values))
+      walkAggs(node, ({ kind: of, link, where }) => {
+        if (link === undefined || where === undefined || c.kinds[of]!.fields[link]?.d.many) return;
+        for (const one of conditions(where)) {
+          if (one.op !== "cmp" || one.o !== "=" || one.a.op !== "field" || one.b.op !== "me")
+            continue;
+          const had = byKind.get(of) ?? new Map<string, readonly [string, string]>();
+          byKind.set(of, had.set(`${link}.${one.a.name}`, [link, one.a.name]));
+        }
+      });
+  return new Map([...byKind].map(([kind, some]) => [kind, [...some.values()]]));
 };
 
 /** Creates the indexes generated SQL reads, without touching rows. */
@@ -369,21 +410,38 @@ export const ensureIndexes = Effect.fn("SpaceStore.ensureIndexes")(function* (
     `CREATE INDEX IF NOT EXISTS kin_engine_ids_kind_id ON kin_engine_ids (kind, id)`,
   );
   const readFields = readIndexedFields(c);
+  const mine = mineByLink(c);
   for (const k of Object.values(c.kinds)) {
     const table = catalog.get(k.name);
     if (!table) continue;
     const tName = tableOf(table.kind);
-    for (const fields of comparedFields(k)) {
-      const columns = fields.map((name) => columnOf(table.live.get(name)!.field));
+    const alike = alikeFields(k);
+    const looked = [
+      ...heldApart(k).map((fields) => ({ fields, alike })),
+      ...(k.same ? [{ fields: k.same.fields, alike: new Set<string>() }] : []),
+    ];
+    for (const { fields, alike } of looked) {
+      const columns = fields.map((name) =>
+        (alike.has(name) ? alikeColumn : columnOf)(table.live.get(name)!.field),
+      );
       if (columns.length === 0) continue;
       yield* sql.unsafe(
         `CREATE INDEX IF NOT EXISTS ${tName}_eq_${columns.join("_")} ON ${tName} (${columns.join(", ")})`,
       );
     }
-    if (k.stages.length > 0)
+    if (k.stages.length > 0) {
       yield* sql.unsafe(
-        `CREATE INDEX IF NOT EXISTS ${tName}_stage_live ON ${tName} (stage) WHERE gone_at IS NULL`,
+        `CREATE INDEX IF NOT EXISTS ${tName}_stage_since_live ON ${tName} (stage, stage_since) WHERE gone_at IS NULL`,
       );
+      // The one above answers all this one did.
+      yield* sql.unsafe(`DROP INDEX IF EXISTS ${tName}_stage_live`);
+    }
+    for (const fields of mine.get(k.name) ?? []) {
+      const columns = fields.map((name) => columnOf(table.live.get(name)!.field));
+      yield* sql.unsafe(
+        `CREATE INDEX IF NOT EXISTS ${tName}_${columns.join("_")}_live ON ${tName} (${columns.join(", ")}) WHERE gone_at IS NULL`,
+      );
+    }
     for (const field of readFields.get(k.name) ?? []) {
       const column = table.live.get(field);
       if (!column) continue;
@@ -395,7 +453,7 @@ export const ensureIndexes = Effect.fn("SpaceStore.ensureIndexes")(function* (
   }
 });
 
-const asJson = (value: ReadonlyArray<string>) => JSON.stringify(value);
+const asJson = (value: ReadonlyArray<unknown>) => JSON.stringify(value);
 const asStage = (stage: string | null | undefined) => JSON.stringify({ stage });
 
 /** Who changes the definition, when, and which one it is from then on. */
@@ -405,6 +463,44 @@ export type Fitting = {
   readonly moment: string;
   readonly definition: number;
 };
+
+/**
+ * Writes down how each text no two records may share is compared, for every record there is. A field
+ * may have been compared in an older version and changed since, so all of them are looked at.
+ */
+const keepAlike = Effect.fn("SpaceStore.keepAlike")(function* (
+  kind: number,
+  k: CKind,
+  columns: Iterable<Column>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const alike = alikeFields(k);
+  if (alike.size === 0) return;
+  const table = tableOf(kind);
+  const there = new Set(
+    (yield* sql.unsafe<{ name: string }>(`SELECT name FROM pragma_table_info('${table}')`)).map(
+      (one) => one.name,
+    ),
+  );
+  for (const { name, field } of columns) {
+    if (!alike.has(name)) continue;
+    const at = alikeColumn(field);
+    if (!there.has(at)) yield* sql.unsafe(`ALTER TABLE ${table} ADD COLUMN ${at} TEXT`);
+    const rows = yield* sql.unsafe<{ rid: number; text: string | null; had: string | null }>(
+      `SELECT rid, ${columnOf(field)} AS text, ${at} AS had FROM ${table}
+        WHERE ${columnOf(field)} IS NOT NULL OR ${at} IS NOT NULL`,
+    );
+    const wrong = rows.flatMap(({ rid, text, had }) => {
+      const now = text === null ? null : alikeText(text);
+      return now === had ? [] : [[rid, now]];
+    });
+    if (wrong.length > 0)
+      yield* sql.unsafe(
+        `UPDATE ${table} SET ${at} = j.value ->> 1 FROM json_each(?) j WHERE ${table}.rid = j.value ->> 0`,
+        [asJson(wrong)],
+      );
+  }
+});
 
 /**
  * Makes the tables fit a definition, inside the caller's transaction. Nothing is ever dropped: a
@@ -481,6 +577,7 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (
         `CREATE INDEX ${tableOf(kind)}_${columnOf(field)} ON ${tableOf(kind)} (${columnOf(field)})`,
       );
     }
+    yield* keepAlike(kind, k, [...kept.values(), ...added]);
     // A step nobody chose is still a change to the record: it counts, and its history says so.
     if (k.stages.length > 0) {
       const [first] = k.stages;
