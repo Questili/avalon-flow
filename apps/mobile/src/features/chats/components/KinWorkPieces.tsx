@@ -9,7 +9,7 @@ import { KIN_FORM_DISCARD } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { type ComponentRef, createContext, use, useEffect, useRef, useState } from "react";
-import { Dimensions, Keyboard, Pressable, TextInput, View } from "react-native";
+import { Dimensions, Keyboard, Platform, Pressable, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -275,6 +275,9 @@ export function KinWorkFieldBox(props: {
   );
 }
 
+/** Android shows letters for the type only iOS knows; its own number keyboard has a minus and a comma. */
+const NUMBERS = Platform.OS === "android" ? "numeric" : "numbers-and-punctuation";
+
 /** One labelled field of a form, with what someone else changed it to while it was being typed. */
 export function KinWorkTextField(props: {
   readonly label: string;
@@ -350,7 +353,7 @@ export function KinWorkTextField(props: {
             : keyboard === "phone"
               ? "phone-pad"
               : keyboard === "numbers"
-                ? "numbers-and-punctuation"
+                ? NUMBERS
                 : keyboard === "decimal"
                   ? "decimal-pad"
                   : "default"
