@@ -367,10 +367,9 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
       ? { ...cell, text: null, tone: "quiet" as const }
       : cell;
   });
-  // A choice such as "Overdue" is the word for it; "Yes" and a number are not.
-  const word = cells.find(
-    (one) => saysSo.has(one.name) && one.column.type._tag === "choice" && !isYesNo(one),
-  )?.text;
+  // A choice such as "Overdue" is the word for it, and so is the name of what is a "Yes".
+  const marked = cells.find((one) => saysSo.has(one.name) && one.column.type._tag === "choice");
+  const word = marked && isYesNo(marked) ? marked.label : marked?.text;
   const late = isLate ? (word ?? m(COPY.late)) : null;
   const title = rowTitle(plan, row, cells);
   // A row whose own amount is blank, or works out to nothing, says another it does have.
@@ -396,7 +395,10 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     one.column.type._tag === "date" &&
     one.column.worked &&
     ![due, block.on, plan.leadColumn?.name].includes(one.name);
-  const isLateWord = (one: KinCellLook) => late && isYesNo(one) && one.label === m(COPY.late);
+  const isLateWord = (one: KinCellLook) => late !== null && isYesNo(one) && one.label === late;
+  // Beside a warning, none left is what it is about.
+  const isNoneLeft = (one: KinCellLook) =>
+    late !== null && one.column.type._tag === "number" && row.cells[one.name] === 0;
   // An open circle already says it hasn't moved from its first step.
   const isUnmoved = (one: KinCellLook) =>
     lead._tag === "tick" &&
@@ -406,7 +408,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const second = [...since, ...stays(cells, row, context)]
     .filter(
       (one) =>
-        !(saysNothing(one, row.cells[one.name]) && one.name !== level) &&
+        !(saysNothing(one, row.cells[one.name]) && one.name !== level && !isNoneLeft(one)) &&
         one.text !== title &&
         one !== last &&
         one.name !== led &&

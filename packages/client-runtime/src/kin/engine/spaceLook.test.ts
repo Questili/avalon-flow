@@ -198,6 +198,33 @@ describe("spaceLook", () => {
     expect(late("behind")).toBeNull();
   });
 
+  it("warns in the definition's own word, and says when none are left", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const worked = { worked: true, editable: false } as const;
+    const yesNo = ["yes", "no"].map((id) => ({ id, label: id }));
+    const columns = [
+      { ...worked, name: "name", label: "Name", type: { _tag: "text" as const } },
+      { ...worked, name: "left", label: "Left", type: { _tag: "number" as const } },
+      {
+        ...worked,
+        name: "low",
+        label: "Reorder",
+        type: { _tag: "choice" as const, of: yesNo },
+        late: ["yes"],
+      },
+    ];
+    const rows = [
+      { ...list!.rows[0]!, id: "a", title: "Mug", cells: { name: "Mug", left: 0, low: "yes" } },
+      { ...list!.rows[0]!, id: "b", title: "Cup", cells: { name: "Cup", left: 3, low: "no" } },
+    ].map(({ done: _, late: __, ...row }) => row);
+    const look = kinListLook({ ...list!, columns, rows, count: 2, facts: {} }, context);
+    expect(look.rows.map((one) => one.late)).toEqual(["Reorder", null]);
+    expect(look.rows.map((one) => one.second.map(({ text }) => text))).toEqual([
+      ["Left 0"],
+      ["Left 3"],
+    ]);
+  });
+
   it("ends a row with the amount it has when the list's own amount is blank", () => {
     const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const money = { type: { _tag: "money" }, worked: false } as const;
