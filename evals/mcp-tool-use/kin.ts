@@ -129,7 +129,7 @@ import { readAnswer } from "../../apps/server/src/kin/bills/bills.ts";
 import { billTurnText } from "../../apps/server/src/kin/bills/billTurn.ts";
 import { addAnswer } from "../../apps/server/src/kin/bills/leadBills.ts";
 import {
-  findPlaces,
+  placeAnswer,
   KinPlaceToolkit,
   placeQueryText,
 } from "../../apps/server/src/kin/featureMap/placeTool.ts";
@@ -2265,7 +2265,7 @@ export const kinTurnBlocks = (files: KinTurnFiles | undefined, prompt: string, c
 /** Kin's tools, by bare name. */
 const KIN_TOOLS = names(...KIN_TOOLKITS, TasksKeyToolkit);
 export const isKinTool = (tool: string) => KIN_TOOLS.has(tool);
-/** A mock's answer to a call as the agent reads it: a Kin tool's is filled in by Kin's code. */
+/** A mock's answer to a call as the agent reads it: Kin's code fills in every one in a Kin case. */
 export const replyMock = (
   sample: Sample,
   name: string,
@@ -2291,7 +2291,7 @@ export const replyMock = (
     given === undefined || given === "default"
       ? (defaultReplyMock(sample, name, input) ?? given)
       : given;
-  const filled = isKinTool(name)
+  const filled = isKinCase(sample.testCase)
     ? fillKinMock(
         fallback,
         selected.prior === undefined ? input : { ...input, prior: selected.prior },
@@ -2398,8 +2398,8 @@ export const kinOptions = (testCase: McpToolUseCase) => {
   };
 };
 
-const placeAskerRole = ({ prompt }: McpToolUseCase): Parameters<typeof findPlaces>[1] => {
-  const roles = new Set<Parameters<typeof findPlaces>[1]>();
+const placeAskerRole = ({ prompt }: McpToolUseCase): Parameters<typeof placeAnswer>[1] => {
+  const roles = new Set<Parameters<typeof placeAnswer>[1]>();
   for (const [, sender] of prompt.matchAll(
     /^>?[ \t]*BEGIN QUOTE: (owner|co-owner|member human|guest human) message\b/gm,
   )) {
@@ -2428,7 +2428,7 @@ export const placeResult = (
   const about = placeQueryText(decoded.success);
   if (about === undefined)
     return { ...toolResult(id, "Pass what the person asked about in about."), is_error: true };
-  return toolResult(id, findPlaces(about, placeAskerRole(testCase)));
+  return toolResult(id, placeAnswer(about, placeAskerRole(testCase)));
 };
 export const kinSourceTools = new Set<Tool.Any>(
   KIN_TOOLKITS.flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools)),

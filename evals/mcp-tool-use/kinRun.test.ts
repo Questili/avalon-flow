@@ -16,7 +16,7 @@ import {
   runSample,
 } from "./run.ts";
 import type { AppServer, AppServerEvent } from "./appServer.ts";
-import { findPlaces } from "../../apps/server/src/kin/featureMap/placeTool.ts";
+import { placeAnswer } from "../../apps/server/src/kin/featureMap/placeTool.ts";
 
 const template = {
   system: [
@@ -318,11 +318,10 @@ it.effect("answers kin_place without a mock in both layouts", () =>
             name: "mcp__t3-code__tool_call",
             input: { name, arguments: { about } },
           });
-          const expected = findPlaces(about, role);
-          assert.deepEqual(
-            expected.matches.map(({ id }) => id),
-            [...expectedIds],
-          );
+          const expected = placeAnswer(about, role);
+          assert.deepEqual("matches" in expected ? expected.matches.map(({ id }) => id) : "near", [
+            ...expectedIds,
+          ]);
           assert.isNotTrue(answer.is_error);
           assert.equal(answer.content, JSON.stringify(expected));
           if (expectedIds.length === 0) {
@@ -352,7 +351,7 @@ it.effect("answers kin_place without a mock in both layouts", () =>
         const replayed = buildMessages(replay, kinLayout).flatMap(({ content }) => content);
         assert.include(
           replayed.filter(({ type }) => type === "tool_result").map(({ content }) => content),
-          JSON.stringify(findPlaces("add an agent", role)),
+          JSON.stringify(placeAnswer("add an agent", role)),
         );
       }
     }
