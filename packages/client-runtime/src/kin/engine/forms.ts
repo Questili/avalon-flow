@@ -163,8 +163,13 @@ const startsAt = (field: KinEngineFormField, id: string) => {
 };
 
 /** Whether a field goes with what is chosen in the others. One the form doesn't ask is no reason to hide it. */
-const applies = (field: KinEngineFormField, draft: KinEngineDraft) =>
-  !blank(draft[field.name]) ||
+const applies = (
+  field: KinEngineFormField,
+  draft: KinEngineDraft,
+  /** What a new record begins with, which nobody filled in. */
+  given: KinDraftValue | undefined,
+) =>
+  !(blank(draft[field.name]) || sameDraft(draft[field.name], given)) ||
   (field.applies ?? []).every((by) => {
     const chosen = draft[by.field];
     const said = typeof chosen === "boolean" ? (chosen ? "yes" : "no") : chosen;
@@ -187,7 +192,11 @@ export function kinFormParts(
     doable.id === "add" && about !== undefined
       ? doable.asks.find((field) => startsAt(field, about.id))
       : undefined;
-  const asks = doable.asks.filter((field) => field !== settled && applies(field, draft));
+  const asks = doable.asks.filter(
+    (field) =>
+      field !== settled &&
+      applies(field, draft, doable.id === "add" ? start[field.name] : undefined),
+  );
   const waits = (field: KinEngineFormField) =>
     field.more === true &&
     doable.asks.length > 1 &&
