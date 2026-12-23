@@ -9,9 +9,17 @@ import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+// Its translation package loads React Native, whose Flow sources node can't read. A tap uses none.
+const NO_PHONE = `data:text/javascript,${encodeURIComponent(`
+  export const View = null, ActivityIndicator = null;
+  export const StyleSheet = { create: (styles) => styles };
+  export const Platform = { OS: "ios", select: (one) => one.ios ?? one.default };
+  export const TurboModuleRegistry = { get: () => null, getEnforcing: () => ({}) };
+`)}`;
 // The phone's sources import without extensions (Metro resolves them); node needs the file.
 NodeModule.registerHooks({
   resolve(specifier, context, next) {
+    if (specifier === "react-native") return { url: NO_PHONE, shortCircuit: true };
     try {
       return next(specifier, context);
     } catch (error) {
