@@ -163,7 +163,8 @@ their own mailbox, which disconnects it. Their open records stay in their name, 
 get a card asking who should take them. To bring them back, choose
 **Make a new link** on their row: they return as the same person, with their role, places, chats
 and tasks, but not their private memory, and they connect their mailbox again. Any owner can choose
-which level they return at before the link is opened.
+which level they return at before the link is opened. A role in a Space that has changed since they
+left isn't given back by itself: owners get a notice naming it.
 
 ## Talking to an agent
 
