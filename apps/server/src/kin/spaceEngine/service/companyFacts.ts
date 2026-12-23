@@ -36,6 +36,9 @@ export const factsOfProfile = (profile: KinCompanyProfile): CompanyDetails => {
     ...(profile.daysOff === undefined
       ? {}
       : { days_off: profile.daysOff.map((day) => WEEK[day]!) }),
+    ...(profile.openHours
+      ? { hours: [profile.openHours.from, profile.openHours.to] as const }
+      : {}),
     holidays: (profile.holidays ?? []).map(({ day }) => day),
   };
 };

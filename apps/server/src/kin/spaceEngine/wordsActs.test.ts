@@ -630,7 +630,9 @@ describe("a step that makes one for each of a list", () => {
       MONTHS.replace(
         "month: { type: link, to: months }",
         "month: { type: link, to: months, need: true, part: true }",
-      ).replace(/    fees: \{ see: "student[^\n]*\n/, ""),
+      )
+        .replace(/    fees: \{ see: "student[^\n]*\n/, "")
+        .replace("do: [make_fees]", "do: [edit, make_fees]"),
     );
     expect(playExamples(c)).toEqual([]);
     expect(check(c.def).found).toEqual([]);

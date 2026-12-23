@@ -116,7 +116,8 @@ const formulasOf = (k: CKind): Node[] => [
   ...governing(k),
 ];
 /** Whether its answer turns on which days the company works. */
-export const restsOn = (n: Node) => n.op === "workdays" || n.op === "add_workdays";
+export const restsOn = (n: Node) =>
+  ["workdays", "add_workdays", "workhours", "add_workhours"].includes(n.op);
 const resting = new WeakMap<
   C,
   { readonly of: ReadonlyMap<string, ReadonlySet<string>> | undefined }

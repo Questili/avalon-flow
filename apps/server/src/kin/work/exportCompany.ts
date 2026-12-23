@@ -27,6 +27,7 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     taxRegistered,
     daysOff,
     holidays = [],
+    openHours,
     brand,
     rates,
     autoRates,
@@ -49,6 +50,7 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     taxRegistered,
     daysOff,
     holidays,
+    openHours,
     brand,
     rates,
     autoRates,
@@ -68,6 +70,7 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     lutNumber && `LUT: ${lutNumber} ${lutDate ?? ""}`,
     tax && `${tax.name}: ${tax.rate === null ? "not set" : tax.rate + "%"}`,
     taxRegistered === false && "Not registered for tax",
+    openHours && `Open: ${openHours.from} to ${openHours.to}`,
     ...holidays.map(({ day, name: called }) => `Holiday: ${day} ${called}`),
     ...rates.map((rate) => `1 ${rate.currency} = ${rate.rate} ${homeCurrency}`),
   ]

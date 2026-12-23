@@ -57,7 +57,11 @@ export type Node = { ty: T } & (
   | { op: "round"; a: Node }
   | { op: "blank"; a: Node }
   | { op: "state_of"; a: Node }
-  | { op: "days" | "workdays" | "add_workdays"; a: Node; b: Node }
+  | {
+      op: "days" | "workdays" | "add_workdays" | "workhours" | "add_workhours";
+      a: Node;
+      b: Node;
+    }
   | {
       op: "agg";
       fn: "sum" | "count" | "earliest" | "latest" | "first" | "last";
@@ -510,6 +514,8 @@ const CALLS = {
   days: 2,
   workdays: 2,
   add_workdays: 2,
+  workhours: 2,
+  add_workhours: 2,
   state_of: 1,
 } as const;
 export const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
@@ -1160,6 +1166,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             "days",
             "workdays",
             "add_workdays",
+            "workhours",
+            "add_workhours",
             "state_of",
             "sum",
             "count",
@@ -1207,6 +1215,30 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               ["places: 0", "add_workdays(asked_on, round(wait))"],
             );
           return { op: "add_workdays", a: from, b: steps, ty: from.ty };
+        }
+        if (r.fn === "workhours" || r.fn === "add_workhours") {
+          const timed = (m: Node, what: string) => {
+            want(m, "date", s, what);
+            if (m.ty.t === "date" && !m.ty.time)
+              throw new Problem(s.place, `${what} needs a time of day, and this is a plain day.`, [
+                "now",
+                "added_at",
+                "time: true on its field",
+              ]);
+            return m;
+          };
+          const from = timed(a[0], `The first part of ${r.fn}`);
+          if (r.fn === "workhours")
+            return {
+              op: r.fn,
+              a: from,
+              b: timed(a[1], "The second part of workhours"),
+              ty: { t: "num", unit: "hours", places: 2 },
+            };
+          const hours = want(a[1], "num", s, "The second part of add_workhours");
+          if (hours.ty.t === "num" && !["hours", undefined].includes(hours.ty.unit))
+            throw new Problem(s.place, `Can't add ${show(hours.ty)} as working hours.`, ["hours"]);
+          return { op: r.fn, a: from, b: hours, ty: from.ty };
         }
         if (r.fn === "blank") return { op: "blank", a: a[0], ty: { t: "bool" } };
         if (r.fn === "state_of")
@@ -2462,6 +2494,7 @@ function setOutside(c: Pick<C, "kinds">, n: Node): string | undefined {
   if (n.op === "me") return "who is making a change (`me`)";
   if (n.op === "company") return `\`company.${n.name}\``;
   if (n.op === "workdays" || n.op === "add_workdays") return "the company's days off";
+  if (n.op === "workhours" || n.op === "add_workhours") return "the company's working hours";
   if (n.op === "state_of") return "the company's country";
   if (n.op === "value") return setOutside(c, c.kinds[n.kind]!.values[n.name]!.node);
   for (const m of inside(n)) {
@@ -2496,6 +2529,8 @@ export const inside = (n: Node): Node[] => {
     case "days":
     case "workdays":
     case "add_workdays":
+    case "workhours":
+    case "add_workhours":
       return [n.a, n.b];
     case "in":
     case "not":

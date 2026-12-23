@@ -37,6 +37,8 @@ export type CompanyDetails = {
   /** What `workdays` and `add_workdays` leave out. Saturday and Sunday until it says otherwise. */
   readonly days_off?: ReadonlyArray<Weekday> | undefined;
   readonly holidays?: ReadonlyArray<string> | undefined;
+  /** When it opens and shuts on the days it works, for `workhours` and `add_workhours`: ["09:00", "18:00"]. */
+  readonly hours?: readonly [string, string] | undefined;
 };
 
 export type CompanyDetailName =

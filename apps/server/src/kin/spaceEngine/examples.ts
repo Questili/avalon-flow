@@ -2,7 +2,7 @@
 import type { CompanyDetails } from "./companyDetails.ts";
 import type { C, Def, Node, T } from "./lang.ts";
 import { rounds } from "./rounds.ts";
-import { WEEK } from "./workdays.ts";
+import { areHours, WEEK } from "./workdays.ts";
 import {
   curAt,
   cx,
@@ -82,7 +82,7 @@ type Seen = {
 };
 /** What is wrong with the days off and holidays a story gives its company. */
 const restProblem = (given: Given): string | undefined => {
-  const { days_off: off, holidays } = given;
+  const { days_off: off, holidays, hours } = given;
   if (off !== undefined) {
     if (!Array.isArray(off)) return "days_off needs a list, such as [sat, sun].";
     const odd = off.find((day) => !WEEK.includes(day));
@@ -90,6 +90,8 @@ const restProblem = (given: Given): string | undefined => {
       return `there is no day "${String(odd)}". days_off takes ${WEEK.join(", ")}.`;
     if (new Set(off).size === WEEK.length) return "days_off leaves no day to work.";
   }
+  if (hours !== undefined && !areHours(hours))
+    return 'hours needs when it opens and shuts, such as ["09:00", "18:00"].';
   if (holidays !== undefined) {
     if (!Array.isArray(holidays)) return "holidays needs a list of days, such as [2026-12-25].";
     const isDay = (day: unknown) => /^\d{4}-\d\d-\d\d$/.test(String(day));

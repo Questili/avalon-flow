@@ -1278,7 +1278,7 @@ ${more}
 });
 
 describe("the database and the checker's reader", () => {
-  const some = Array.from({ length: 8 }, (_, seed) => ({ seed, c: anyDefinition(seed) }));
+  const some = Array.from({ length: 12 }, (_, seed) => ({ seed, c: anyDefinition(seed) }));
   it("answer alike for definitions and records made up at random", () => {
     for (const { seed, c } of some)
       expect(`${seed}: ${parity(c, [], { seed }).differ ?? "alike"}`).toBe(`${seed}: alike`);
@@ -2110,6 +2110,8 @@ kinds:
       worked: "workdays(first_day, last_day)"
       reply_by: "add_workdays(asked_at, within)"
       due: "add_workdays(first_day, within)"
+      answer_by: "add_workhours(asked_at, within)"
+      took: "workhours(asked_at, answer_by)"
     rules:
       some_days: { say: Those are all days off already., is: "days_off > 0" }
       fits: { say: That is more working days than there are., is: "days_off <= workdays(first_day, last_day)" }
@@ -2164,6 +2166,28 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
     expect(read(s, "reply_by")).toBe("2026-12-22T16:30");
   });
 
+  it("counts hours only while the company is open", () => {
+    const answer = (asked_at: string, within: number, company?: State["company"]) => {
+      const given = { first_day: "2026-12-18", last_day: "2027-01-20", days_off: 1 };
+      const s = saved(ask(at(company), { ...given, asked_at, within }));
+      return [read(s, "answer_by"), read(s, "took")];
+    };
+    // Nine to five until it says otherwise. The 18th is a Friday.
+    expect(answer("2026-12-18T10:20", 4)).toEqual(["2026-12-18T14:20", 4]);
+    expect(answer("2026-12-18T15:00", 2)).toEqual(["2026-12-18T17:00", 2]);
+    expect(answer("2026-12-18T15:00", 4)).toEqual(["2026-12-21T11:00", 4]);
+    expect(answer("2026-12-19T23:10", 1)).toEqual(["2026-12-21T10:00", 1]);
+    const shop = {
+      hours: ["10:00", "20:30"],
+      days_off: ["sun"],
+      holidays: ["2026-12-21"],
+    } as const;
+    expect(answer("2026-12-18T20:00", 11, shop)).toEqual(["2026-12-19T20:30", 11]);
+    expect(answer("2026-12-18T20:00", 12, shop)).toEqual(["2026-12-22T11:00", 12]);
+    expect(answer("2026-12-22T10:30", -1, shop)).toEqual(["2026-12-19T20:00", 0]);
+    expect(answer("2026-12-18T20:00", 0)).toEqual(["2026-12-18T20:00", 0]);
+  });
+
   it("keeps what is stored when a holiday is added later, and never holds it against the record", () => {
     const before = saved(ask(at(undefined), { first_day: "2026-12-18", last_day: "2026-12-21" }));
     const after = { ...before, company: { holidays: ["2026-12-21"] } };
@@ -2181,15 +2205,26 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
     for (let round = 0; round < 12; round++) {
       const days_off = week.filter(() => chance(0.3)).slice(0, 6);
       const holidays = Array.from({ length: round * 4 }, () => day(below(900)));
+      const opens = below(1000);
+      const shuts = opens + 1 + below(1439 - opens);
+      const clock = (minute: number) =>
+        `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+      const hours = [clock(opens), clock(shuts)] as const;
       const isOff = (d: string) =>
         holidays.includes(d) ||
         (days_off as ReadonlyArray<string>).includes(week[(Date.parse(d) / 864e5 + 4) % 7]!);
-      let s = at({ days_off, holidays }, "2026-08-01");
+      let s = at({ days_off, holidays, hours }, "2026-08-01");
       for (let i = 0; i < 40; i++) {
         const from = below(800);
         const [first_day, last_day] = [day(from), day(from + below(60) - 5)];
         const within = below(41) - 20;
-        const given = { first_day, last_day, days_off: 1, within, asked_at: `${last_day}T09:15` };
+        const given = {
+          first_day,
+          last_day,
+          days_off: 1,
+          within,
+          asked_at: `${last_day}T${clock((i * 397) % 1440)}`,
+        };
         const r = {
           ...saved(ask(at({ days_off: [] }), { first_day, last_day: first_day })).by.requests![0]!,
         };
@@ -2208,7 +2243,20 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
         const told = `${first_day} ${last_day} ${within} ${days_off.join()} ${holidays.join()}`;
         expect(said("worked"), told).toBe(worked);
         expect(said("due"), told).toBe(onward(first_day));
-        expect(said("reply_by"), told).toBe(`${onward(last_day)}T09:15`);
+        expect(said("reply_by"), told).toBe(`${onward(last_day)}${given.asked_at.slice(10)}`);
+        let [d, minute] = [last_day, (i * 397) % 1440];
+        const ahead = within > 0;
+        for (let left = Math.abs(within) * 60; left > 0;) {
+          const [from, to] = ahead
+            ? [Math.max(minute, opens), shuts]
+            : [opens, Math.min(minute, shuts)];
+          const some = isOff(d) ? 0 : Math.max(0, Math.min(left, to - from));
+          left -= some;
+          if (left === 0) minute = ahead ? from + some : to - some;
+          else [d, minute] = ahead ? [addDate(d, 1, "days")!, 0] : [addDate(d, -1, "days")!, 1440];
+        }
+        expect(said("answer_by"), told).toBe(`${d}T${clock(minute)}`);
+        expect(said("took"), told).toBe(Math.max(0, within));
       }
       expect(parity(c, [s]).differ).toBeUndefined();
     }
@@ -2220,6 +2268,7 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
     expect(value("add_workdays(first_day, days_off)")).toMatch(/whole days.*places: 0/);
     expect(value("workdays(first_day)")).toContain("workdays takes 2 parts, not 1.");
     expect(value("workdays(first_day, 3)")).toContain("The second part of workdays");
+    expect(value("workhours(first_day, asked_at)")).toMatch(/needs a time of day.*plain day/);
     const story = (details: string) =>
       playExamples(
         company(`${LEAVE}examples:
@@ -2234,5 +2283,8 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
     expect(story("{ holidays: [2026-12-21] }")).toBe("");
     expect(story("{ days_off: [sunday], holidays: [2026-12-21] }")).toContain('"sunday"');
     expect(story("{ holidays: [Christmas] }")).toContain('"Christmas"');
+    expect(story('{ holidays: [2026-12-21], hours: ["18:00", "09:00"] }')).toContain(
+      "opens and shuts",
+    );
   });
 });

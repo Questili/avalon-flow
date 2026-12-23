@@ -80,6 +80,8 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame, outer?: Rec): void {
     case "days":
     case "workdays":
     case "add_workdays":
+    case "workhours":
+    case "add_workhours":
       blame(x, n.a, r, out, outer);
       return blame(x, n.b, r, out, outer);
     case "not":

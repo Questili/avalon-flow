@@ -23,6 +23,7 @@ import {
   takenBy,
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
+import { restsOn } from "../world.ts";
 import type { Rights } from "./rights.ts";
 import type { CompanyDetailName } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
@@ -673,8 +674,7 @@ const refusedNow = (
   );
 };
 
-const readsCompany = (one: Node) =>
-  one.op === "company" || one.op === "workdays" || one.op === "add_workdays";
+const readsCompany = (one: Node) => one.op === "company" || restsOn(one);
 /** The books' own currency and the company's details aren't on a row, so nothing is guessed from them. */
 const asksCompany = (node: Node) => {
   let found = false;

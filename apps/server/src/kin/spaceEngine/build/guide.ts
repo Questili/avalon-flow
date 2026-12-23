@@ -161,7 +161,7 @@ Figures, roles and screens (top-level)
       top: {figures: [paid in this_month, paid by month, paid by method]} # by a choice, text, person, link or date field, or stage
       do: {buttons: [add orders]}                       # include add <kind> for starting kinds
       open: {list: orders, where: "stage = 'open'", show: [name, due], as: [rows, board, calendar], by: stage, on: due, sort: due, total: amount}
-      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # tab beside open; "-" puts the newest or largest first
+      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # only roles shown all that its where reads get a list; tab beside open; "-" puts the newest or largest first
     order:
       of: orders                                        # record detail screen: record takes a LIST of field names
       info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3 of them, large under the name: what someone opens it to find out
@@ -182,6 +182,7 @@ Formulas
   Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
   if(test, a, b); round(x) (keeps money type; a money value or figure that divides, or multiplies by decimals, needs it); blank(x); not blank(x); days(a, b);
   workdays(first_day, last_day): days worked, both ends counted, without days off and holidays (Company details; past the last holiday listed, only days off): time off from Friday to Monday is 2. add_workdays(asked_on, 2): the day 2 working days later. In an example: company: {days_off: [sat, sun], holidays: [2026-12-25]};
+  workhours(from, to) and add_workhours(asked_at, 4): the same in hours the company is open (hours: ["09:00", "18:00"] in an example's company), both on fields with time: true, as in "answer within 4 working hours". They can go in waits.by through a value;
   state_of(x): the state a place or tax number is in, blank for one abroad or that names none;
   sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); ("on" ALWAYS before "where").
   first(k.f on d) and last(k.f on d): the value on the oldest or newest record by d.

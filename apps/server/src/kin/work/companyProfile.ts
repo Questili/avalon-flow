@@ -598,6 +598,7 @@ const LABELS: Record<
     | "taxRegistered"
     | "daysOff"
     | "holidays"
+    | "openHours"
   >,
   string
 > = {

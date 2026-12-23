@@ -35,6 +35,8 @@ export function print(n: Node): string {
     case "days":
     case "workdays":
     case "add_workdays":
+    case "workhours":
+    case "add_workhours":
       return `${n.op}(${print(n.a)}, ${print(n.b)})`;
     case "has":
       return `${print(n.a)} has ${print(n.b)}`;

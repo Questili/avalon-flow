@@ -262,6 +262,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     walk(n, (m) => {
       if (m.op === "company") details.add(m.name);
       if (restsOn(m)) details.add("days off").add("holidays");
+      if (m.op === "workhours" || m.op === "add_workhours") details.add("working hours");
       compares ||= (m.op === "cmp" || m.op === "in") && m.a.ty.t === "text";
     });
     comparesNumbers ||=
