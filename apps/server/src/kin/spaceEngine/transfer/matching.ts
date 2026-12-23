@@ -82,8 +82,11 @@ export const nameFinder = <T extends Named>(given: ReadonlyArray<T>, effort: Eff
       for (const one of names) {
         const own = one.name.split(" · ");
         if (own.length === 1) continue;
-        for (const part of new Set(own.map(fold)))
-          parts.set(part, [...(parts.get(part) ?? []), one]);
+        for (const part of new Set(own.map(fold))) {
+          const had = parts.get(part);
+          if (had) had.push(one);
+          else parts.set(part, [one]);
+        }
       }
     }
     return text === "" ? undefined : parts.get(text);
@@ -226,7 +229,10 @@ export const loadSame = Effect.fn("SpaceTransfer.same")(function* (
         });
         for (const row of page?.rows ?? []) {
           const key = keyOf(fields.map((field) => heldAs(row.cells[field])));
-          if (wanted.has(key)) found.set(key, [...(found.get(key) ?? []), row]);
+          if (!wanted.has(key)) continue;
+          const had = found.get(key);
+          if (had) had.push(row);
+          else found.set(key, [row]);
         }
         cursor = page?.next;
       } while (cursor !== undefined);
