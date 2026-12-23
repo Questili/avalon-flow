@@ -589,6 +589,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     return to !== undefined && kind.d.stages?.[to]?.locks === true && !kind.d.posted;
   }).length;
   const notices = [
+    ...(csv.above === undefined
+      ? []
+      : [`Left out above the column names: ${csv.above.join("; ").slice(0, 200)}`]),
     ...(judged.done
       ? []
       : ["There may be more rows to look at. Settle these and they are checked again."]),

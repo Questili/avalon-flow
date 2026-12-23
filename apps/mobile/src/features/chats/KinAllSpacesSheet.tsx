@@ -158,7 +158,7 @@ function KinAllSpaces({ target }: { readonly target: KinWorkTarget }) {
           ) : (
             <>
               <Text textRole="footnote" className="px-1 text-foreground-muted">
-                {gt`Pin up to ${{ count: KIN_PHONE_DOCK_MAX_SPACES }} spaces to your bottom bar. Everything else stays one tap away here.`}
+                {gt`Pin up to ${{ count: KIN_PHONE_DOCK_MAX_SPACES }} Spaces to your bottom bar. Everything else stays one tap away here.`}
               </Text>
 
               {pinnedCards.length > 0 ? (
