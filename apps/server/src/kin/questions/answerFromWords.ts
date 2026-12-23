@@ -30,7 +30,8 @@ export const refuseOutsideWords = Effect.fn("KinQuestions.refuseOutsideWords")(f
 /**
  * The only way a question or ask is answered from words; callers authorise the asker and the wake.
  * Refuses a turn that read outside text and a tap-only card (a draft review, or a tap that runs a
- * plan). Takes their reply to the card open now, else their latest unless it replies elsewhere.
+ * plan). Takes their reply to the card open now, else the message holding the words the agent `said`
+ * they answered with, else their latest; none when that one replies elsewhere.
  */
 export const answerFromWords = Effect.fn("KinQuestions.answerFromWords")(function* (input: {
   readonly turn: { readonly orgId: KinOrgId; readonly wakeupId: string };
@@ -44,6 +45,8 @@ export const answerFromWords = Effect.fn("KinQuestions.answerFromWords")(functio
   readonly afterSeq?: number | undefined;
   /** The legacy question answered, whose unposted draft is tap-only too. */
   readonly questionId?: string | undefined;
+  /** The answer as the agent put it. It only says which message: the person's own words are kept. */
+  readonly said?: string | undefined;
   /** Her typed change taken as a draft's Changes first (`redoOf`): the redraft, not an answer. */
   readonly redraft?: boolean | undefined;
 }) {
@@ -67,15 +70,27 @@ export const answerFromWords = Effect.fn("KinQuestions.answerFromWords")(functio
     "messageId" in input.since
       ? sql`m.seq > ${input.since.seq}`
       : sql`m.created_at > ${input.since.askedAt}`;
-  const [picked] = yield* sql<{ messageId: string; body: string; replyTo: string | null }>`SELECT
+  const theirs = yield* sql<{ messageId: string; body: string; replyTo: string | null }>`SELECT
       m.message_id AS "messageId", m.body, m.reply_to AS "replyTo" FROM kin_messages m
     WHERE m.org_id = ${input.turn.orgId} AND m.chat_id = ${input.chatId}
       AND m.author_person_id = ${input.personId} AND ${sql.literal(ownTypingSql("m"))}
       AND ${after}
       AND m.seq > ${input.afterSeq ?? -1}
     ORDER BY CASE WHEN m.reply_to = ${card?.messageId ?? ""} THEN 0 ELSE 1 END, m.seq DESC
-    LIMIT 1`;
-  if (picked === undefined || (picked.replyTo !== null && picked.replyTo !== card?.messageId))
-    return undefined;
+    LIMIT 20`;
+  const isElsewhere = (one: { readonly replyTo: string | null }) =>
+    one.replyTo !== null && one.replyTo !== card?.messageId;
+  const [first] = theirs;
+  if (first === undefined || isElsewhere(first)) return undefined;
+  const plain = (words: string) =>
+    words
+      .toLowerCase()
+      .replaceAll(/[\s\p{P}]+/gu, " ")
+      .trim();
+  const said = plain(input.said ?? "");
+  const picked =
+    first.replyTo !== null || said === ""
+      ? first
+      : (theirs.find((one) => !isElsewhere(one) && plain(one.body).includes(said)) ?? first);
   return { messageId: picked.messageId, body: picked.body.trim() };
 });

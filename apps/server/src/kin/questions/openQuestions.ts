@@ -1214,6 +1214,7 @@ export const closeQuestion = Effect.fn("KinQuestions.close")(function* (
       personId: row.personId,
       ...(yield* answerBounds(input.orgId, row)),
       questionId: row.questionId,
+      said: input.answer,
       redraft: input.redraft,
     });
     if (

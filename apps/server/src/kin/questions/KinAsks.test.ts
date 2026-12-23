@@ -330,8 +330,14 @@ it.effect(
       yield* say(close.answer, { clientMessageId: keySentClientId("rhea-session", "r1") });
       assert.strictEqual((yield* closeInHers.pipe(Effect.flip)).reason, "not_allowed");
       assert.isNull((yield* chat.readAsk([rhea], fill.askId)).widget.closedAt);
-      yield* say(close.answer, { clientMessageId: "answer-in-words" });
+      // The agent puts her answer its own way; the card shows what she wrote, not that.
+      const hers = "Let's go with juniper morning, and book the van.";
+      yield* say(hers, { clientMessageId: "answer-in-words" });
+      yield* say("Is Meera in tomorrow?", {});
       assert.strictEqual((yield* closeInHers).askId, fill.askId);
+      const { widget } = yield* chat.readAsk([rhea], fill.askId);
+      assert.isNotNull(widget.closedAt);
+      assert.strictEqual(decode(widget.state).answerWords, hers);
     }).pipe(Effect.provide(layer)),
 );
 

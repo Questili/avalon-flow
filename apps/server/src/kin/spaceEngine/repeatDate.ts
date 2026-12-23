@@ -21,6 +21,12 @@ const daysInMonth = (year: number, month: number) =>
 export const TOO_FAR = "too far";
 const LAST_YEAR = 9999;
 
+/** How many days lie between two ISO dates or moments, whichever comes first. */
+export const daysBetween = (a: string, b: string): number => {
+  const [from, to] = [a, b].map((at) => DateTime.makeUnsafe(at.slice(0, 10)).epochMilliseconds);
+  return Math.abs(from! - to!) / 86_400_000;
+};
+
 /** Day of the month (1..31) of an ISO date or moment. */
 export const dayOfMonth = (date: string): number => Number.parseInt(date.slice(8, 10), 10);
 
