@@ -141,18 +141,21 @@ function Filling(props: {
   const wanted = useRef<string | null>(null);
   const show = (index: number) =>
     void list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 });
+  const goTo = (index: number) => {
+    const id = rows[index]?.id ?? "";
+    const input = inputs.current.get(id);
+    if (input === undefined) wanted.current = id;
+    else input.focus();
+    show(index);
+  };
   const go = (by: 1 | -1) => {
     const open = (row: KinEngineRow) => filling.boxOf(row).may;
     const next =
       by > 0
         ? rows.findIndex((row, index) => index > at.current && open(row))
         : rows.findLastIndex((row, index) => index < at.current && open(row));
-    const row = rows[next];
-    if (row === undefined) return inputs.current.get(rows[at.current]?.id ?? "")?.blur();
-    const input = inputs.current.get(row.id);
-    if (input === undefined) wanted.current = row.id;
-    else input.focus();
-    show(next);
+    if (next < 0) return inputs.current.get(rows[at.current]?.id ?? "")?.blur();
+    goTo(next);
   };
   const save = async () => {
     const wrong = await filling.save();
@@ -170,6 +173,7 @@ function Filling(props: {
     const box = filling.boxOf(row);
     const title = row.title.trim() || gt`No name yet`;
     const note = box.moved === null ? null : KIN_WORK_COPY.nowSays(box.moved || gt`nothing`);
+    const value = typeof box.value === "string" ? box.value : "";
     if (!typesText)
       return (
         <EngineFormField
@@ -201,7 +205,7 @@ function Filling(props: {
           node.focus();
         }}
         label={title}
-        value={typeof box.value === "string" ? box.value : ""}
+        value={value}
         numeric={type._tag !== "text"}
         disabled={!box.may}
         problem={box.problem}
@@ -213,10 +217,11 @@ function Filling(props: {
         }}
         onNext={() => go(1)}
         onChangeText={(text) => {
-          // Return is caught before it types a line, so more than one line was pasted.
-          if (kinPastedLines(text).length < 2) return filling.put(row, text.replace(/\n$/, ""));
+          // Return is caught before it types a line, so another line in here was pasted.
+          if (kinPastedLines(text).length <= kinPastedLines(value).length)
+            return filling.put(row, text);
           const last = filling.fill(row, text);
-          show(rows.findIndex((one) => one.id === last.id));
+          goTo(rows.findIndex((one) => one.id === last.id));
         }}
       />
     );
