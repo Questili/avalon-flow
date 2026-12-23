@@ -88,6 +88,11 @@ export function fullCheck(
   step("Playing the examples");
   const wrong = playExamples(c);
   for (const say of wrong) add("examples", say);
+  if (wrong.length) {
+    // Known in a moment, while the search below takes minutes and starts over once these are put right.
+    stopped("The full search waits until every example step passes.");
+    return report();
+  }
   if (!c.def.examples?.length)
     add("examples", "There are no examples. Add at least one an owner can agree with.");
 
@@ -132,21 +137,18 @@ export function fullCheck(
   unchecked.push(
     `Tried with up to ${looked.together} of a kind together${looked.days ? `, with the day moving on ${looked.days === 1 ? "once" : `up to ${looked.days} times`}` : ""}. For amounts, days and words, only the ones where an answer changes were tried: a rule for amounts over 500 is tried at 500 and just above it.`,
   );
-  if (!wrong.length) {
-    step("Breaking the definition on purpose to see if the examples notice");
-    const seen = [
-      ...looked.reached.slice(0, depth.early),
-      ...sample(looked.reached.slice(depth.early), depth.spread),
-    ];
-    const open = unnoticed(defs, seen, looked.refused, {
-      liveOnly: looked.liveOnly,
-      ...(touched
-        ? { asksAbout: (at: string) => touched.places.has(at.split(".").slice(0, 2).join(".")) }
-        : {}),
-    });
-    for (const x of open.found) add(x.at, x.say, x.steps);
-  } else
-    stopped("The examples were not tested with planted mistakes, because some are already wrong.");
+  step("Breaking the definition on purpose to see if the examples notice");
+  const seen = [
+    ...looked.reached.slice(0, depth.early),
+    ...sample(looked.reached.slice(depth.early), depth.spread),
+  ];
+  const open = unnoticed(defs, seen, looked.refused, {
+    liveOnly: looked.liveOnly,
+    ...(touched
+      ? { asksAbout: (at: string) => touched.places.has(at.split(".").slice(0, 2).join(".")) }
+      : {}),
+  });
+  for (const x of open.found) add(x.at, x.say, x.steps);
 
   step("Comparing the database's answers with the checker's");
   const compared = parity(

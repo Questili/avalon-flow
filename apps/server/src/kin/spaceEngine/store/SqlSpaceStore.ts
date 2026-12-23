@@ -16,6 +16,7 @@ import type { CompanyDetails } from "../companyDetails.ts";
 import {
   canHave,
   decide,
+  decideInTurns,
   empty,
   eyes,
   fieldFor,
@@ -37,6 +38,7 @@ import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
+import { inTurns } from "../turns.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
   Change,
@@ -661,11 +663,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           } satisfies Outcome;
     }
 
+    // Each part of a request of thousands takes its own turn, and the rest of the server goes between.
+    yield* Effect.yieldNow;
     const loader = new Loader(sql, org, c, catalog, who);
     yield* Effect.gen(() => loader.load(commands, numbers));
+    yield* Effect.yieldNow;
     const state = yield* loadedState(org, c, loader);
 
-    const decided = decide(c, state, who, commands, numbers);
+    const decided = yield* inTurns(decideInTurns(c, state, who, commands, numbers));
     if ("ask" in decided) return decided satisfies Outcome;
     let taken: Refusal | undefined;
     if ("no" in decided) {
@@ -813,11 +818,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             return yield* loadedState(org, live.c, loader);
           });
           const state = yield* stateFor(who, units.flat());
-          const sifted = siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, who, unit));
+          const sifted = yield* inTurns(
+            siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, who, unit)),
+          );
           if (reader === undefined || reader.owner) return { ...sifted.outcome, unseen: 0 };
           const going = sifted.outcome.goes.flatMap((at) => units[at]!);
           const theirs = yield* stateFor(reader, going);
-          return { ...sifted.outcome, unseen: sifted.unseenBy(theirs, reader) };
+          return { ...sifted.outcome, unseen: yield* inTurns(sifted.unseenBy(theirs, reader)) };
         }),
       ),
     );

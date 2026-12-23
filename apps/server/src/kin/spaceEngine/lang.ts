@@ -765,6 +765,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       );
     return { node: unit, late: worked.late };
   };
+  /** How many values of each kind are worked out so far. */
+  const found = new Map<string, number>();
   const valueNode = (k: string, v: string, stack: string[], place: string): Val => {
     const ck = kinds[k]!,
       have = ck.values[v];
@@ -786,9 +788,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     );
     const made: Val = {
       name: v,
-      i: Object.keys(def.kinds[k]!.values!).indexOf(v),
+      i: found.get(k) ?? 0,
       ...marked(node, def.kinds[k]!.values![v]!, `kinds.${k}.values.${v}`),
     };
+    found.set(k, made.i + 1);
     sizes.set(made, counted(node, `kinds.${k}.values.${v}`));
     return (ck.values[v] = made);
   };
@@ -2476,12 +2479,19 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             ),
           );
       for (const r of ck.rules) {
-        const outside = r.while && setOutside({ kinds }, r.node);
+        // A plain rule is asked again only when what it reads changes, so a detail of the company set
+        // since is never held against a record. Who saves is different every time.
+        const outside = r.while
+          ? setOutside({ kinds }, r.node)
+          : asksWho({ kinds }, r.node)
+            ? WHO
+            : undefined;
         if (outside)
           problems.push(
             new Problem(
               `kinds.${ck.name}.${r.at}`,
-              `This has to stay true whatever changes, but it goes by ${outside}, and nothing asks it again when that changes. Keep the answer on the record first, with \`start\` or a move's \`sets\`, and read that.`,
+              `This has to stay true whatever changes, but it goes by ${outside}, and nothing asks it again when that changes. Keep the answer on the record first, with \`start\` or a move's \`sets\`, and read that.${r.while ? "" : " Or ask it once, with `only_if` on the add or the move."}`,
+              r.while ? [] : ["only_if"],
             ),
           );
       }
@@ -2500,9 +2510,10 @@ export const testsIn = (
     ? [[called, from as OnlyIf]]
     : Object.entries(from as Record<string, OnlyIf>);
 };
+const WHO = "who is making a change (`me`)";
 /** What a formula stands on that changes without any record changing, apart from the day. */
 function setOutside(c: Pick<C, "kinds">, n: Node): string | undefined {
-  if (n.op === "me") return "who is making a change (`me`)";
+  if (n.op === "me") return WHO;
   if (n.op === "company") return `\`company.${n.name}\``;
   if (n.op === "workdays" || n.op === "add_workdays") return "the company's days off";
   if (n.op === "workhours" || n.op === "add_workhours") return "the company's working hours";

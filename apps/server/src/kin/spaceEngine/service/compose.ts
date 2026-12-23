@@ -2,7 +2,7 @@ import type { KinEngineIcon } from "@t3tools/contracts";
 
 import type { C, Def } from "../lang.ts";
 import type { Source } from "../types.ts";
-import { yaml } from "../yaml.ts";
+import { yamlOf } from "../yaml.ts";
 import { iconPart } from "./icons.ts";
 
 export type SpaceOutline = {
@@ -20,7 +20,7 @@ export type SpaceOutline = {
 /** What each of these definitions calls itself and brings, live or put away. */
 export const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOutline> =>
   sources.map((source) => {
-    const space = yaml(source.body) as unknown as Def;
+    const space = yamlOf(source) as unknown as Def;
     return {
       space: space.space,
       name: space.name ?? space.space,

@@ -18,7 +18,7 @@ import { compileSources } from "../company.ts";
 import { testsIn, type C, type Def, type KindDef } from "../lang.ts";
 import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
-import { makeMemoryStore } from "../service/memoryStore.ts";
+import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
@@ -338,7 +338,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     }
     const today = (def.examples?.at(-1)?.today ?? "2026-01-01").slice(0, 10);
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const pretend = makeMemoryStore({ sources, today: () => today, home });
+    const pretend = makeMemoryStore({ sources, today: () => today, home, c, most: TRIED });
     yield* playInto(pretend, asker.orgId, def, home);
     const sampleList = extractSamplePeople(def, c);
     const entry: SandboxEntry = {
@@ -460,7 +460,13 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const { c } = compileSources(previewSources);
     const today = (def.examples?.at(-1)?.today ?? "2026-01-01").slice(0, 10);
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const pretend = makeMemoryStore({ sources: previewSources, today: () => today, home });
+    const pretend = makeMemoryStore({
+      sources: previewSources,
+      today: () => today,
+      home,
+      c,
+      most: TRIED,
+    });
     yield* playInto(pretend, asker.orgId, def, home);
     const samplePeople = extractSamplePeople(def, c);
     const roles = rolesForDef(c, def, samplePeople, asker.personId);

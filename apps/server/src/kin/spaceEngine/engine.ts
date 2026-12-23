@@ -54,6 +54,7 @@ import {
 } from "./sight.ts";
 import { partLabel } from "./service/words.ts";
 import { readText } from "./textShapes.ts";
+import { atOnce, type Turns } from "./turns.ts";
 import type { Cmd, Numbers, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
@@ -904,18 +905,23 @@ export const nextLike = (k: CKind): string[] =>
     ["text", "link", "person", "choice"].includes(f.ty.t) && isKept(k, f) ? [f.name] : [],
   );
 
+/** Records decided in one stretch. */
+const TURN = 50;
 /**
  * All of a request or none of it. Each command sees the ones before it. Every rule is asked once, at
  * the end, about every record the request touched, so two halves that are only right together can be saved.
  */
-export function decide(
+export const decide = (...asked: Parameters<typeof decideInTurns>): Answer =>
+  atOnce(decideInTurns(...asked));
+/** `decide`, stopping between commands now and then, for a request of thousands. */
+export function* decideInTurns(
   c: C,
   state: State,
   who: Who,
   cmds: ReadonlyArray<Cmd>,
   numbers?: Numbers,
   round?: Round,
-): Answer {
+): Turns<Answer> {
   const bring = bringing(c, state, who, cmds, numbers);
   if (!("s" in bring)) return bring;
   let { s } = bring;
@@ -1001,6 +1007,7 @@ export function decide(
     return spawned;
   };
   for (const [step, asked] of cmds.entries()) {
+    if (step % TURN === TURN - 1) yield;
     const swapped = named(c, who, asked, names);
     if ("no" in swapped) return refusal(step, swapped);
     const [cmd, said] = spoken(swapped);
@@ -1323,7 +1330,9 @@ export function decide(
   }
   const x = cx(c, s, who.id);
   let hidden: (Refusal & { at?: string }) | undefined;
-  for (const { step, rec: now } of sent.values())
+  let looked = 0;
+  for (const { step, rec: now } of sent.values()) {
+    if (++looked % TURN === 0) yield;
     for (const { check, rec } of affected(c, state, s, find(state, now.id), now)) {
       // A posted record is a fact: its rules gate adding and reversing its own kind, and nothing later can make it wrong.
       if (c.kinds[check.kind]!.d.posted && check.kind !== now.kind) continue;
@@ -1332,6 +1341,7 @@ export function decide(
       if (why.rule !== "hidden") return why;
       if (hidden === undefined || (hidden.no === PLAIN && check.tell)) hidden = why;
     }
+  }
   if (hidden) return hidden;
   const answer: Taken = { ok: true, state: s, wrote: [...sent.values()].map((t) => t.rec), names };
   return shares.length > 0

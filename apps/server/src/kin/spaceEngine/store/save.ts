@@ -16,8 +16,8 @@ import {
   type KindTable,
 } from "./catalog.ts";
 
-/** What SQLite takes in one statement, with room to spare. */
-const MOST_BOUND = 30_000;
+/** Values in one statement: well under what SQLite takes, so no statement is a long wait by itself. */
+const MOST_BOUND = 8_000;
 
 /** Runs a statement over many rows, as few times as SQLite's limit on bound values allows. */
 const overRows = Effect.fnUntraced(function* <A extends object = object>(
@@ -34,6 +34,7 @@ const overRows = Effect.fnUntraced(function* <A extends object = object>(
     const some = rows.slice(at, at + many);
     const found = yield* sql.unsafe<A>(text(some.map(() => one).join(", ")), some.flat());
     for (const row of found) out.push(row);
+    if (at + many < rows.length) yield* Effect.yieldNow;
   }
   return out;
 });
@@ -235,6 +236,7 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
       );
     }
   }
+  if (some.length > 1) yield* Effect.yieldNow;
   yield* saveLinks(org, rids, changed);
   yield* saveWords(org, c, changed);
 

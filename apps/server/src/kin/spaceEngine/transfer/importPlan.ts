@@ -21,7 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { cutText } from "../../text.ts";
-import { readCsv } from "./csvFile.ts";
+import { readingCsv } from "./csvFile.ts";
 import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/importUploads.ts";
 import { isCurrency } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
@@ -33,6 +33,7 @@ import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { ownTitle } from "../service/shapes.ts";
+import { inTurns } from "../turns.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import { besideIn, readBatch, rememberBatch } from "./batches.ts";
 import { cellFits } from "./cellFits.ts";
@@ -105,7 +106,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
     bytes = held;
     upload = source.upload;
   }
-  const csv = readCsv(bytes);
+  const csv = yield* inTurns(readingCsv(bytes));
   if (isKinError(csv)) return yield* csv;
   if (csv.rows.length > KIN_ENGINE_TRANSFER_MAX_ROWS)
     return yield* invalid(
