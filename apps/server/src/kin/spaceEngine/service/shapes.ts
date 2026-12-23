@@ -313,6 +313,13 @@ const startsWith = (node: Node | undefined, { me, today, now, company }: Asking)
 };
 
 const begin = (field: CKind["fields"][string] | undefined) => field?.start ?? field?.suggest;
+/** The link, and what its record says, that a field starts as: an item and its price. */
+export const toldBy = (field: CKind["fields"][string] | undefined) => {
+  const node = begin(field);
+  return node?.op === "via" && (node.x.op === "field" || node.x.op === "value")
+    ? { link: node.link, name: node.x.name }
+    : undefined;
+};
 
 /** What a form offers beside the company's own. All of them in every form would double a page. */
 const OFFERED = ["USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY"];
@@ -454,20 +461,25 @@ export const addDoable = (
   };
   const asks = fields.map((field) => {
     const here = field === link;
+    const via = toldBy(field)?.link;
+    const from = fields.find((one) => one.name === via && one.ty.t === "link")?.name;
     const begins = here
       ? field.ty.t === "links"
         ? [about!.id]
         : about!.id
       : (startsWith(begin(field), asking) ?? told(begin(field)));
-    const asked = formField(
-      asking,
-      kindName,
-      field.name,
-      // Left blank, it starts as the Space says once it is saved.
-      field.d.need === true && (field.start === undefined || begins !== null),
-      begins,
-      about?.currency ?? null,
-    );
+    const asked = {
+      ...formField(
+        asking,
+        kindName,
+        field.name,
+        // Left blank, it starts as the Space says once it is saved.
+        field.d.need === true && (field.start === undefined || begins !== null),
+        begins,
+        about?.currency ?? null,
+      ),
+      ...(from === undefined ? {} : { from }),
+    };
     // An amount in the company's own currency says the same again unless the record is in another.
     const isTwice =
       field.ty.t === "money" &&

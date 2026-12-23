@@ -61,6 +61,10 @@ export const KinEngineQuickAddInput = Schema.Struct({
   space: Schema.optional(Name),
   /** The record the person is looking at, to pre-fill matching links they may open. */
   record: Schema.optional(RecordId),
+  /** Only this kind's form. */
+  kind: Schema.optional(Name),
+  /** Instead of a new one's form, the form of this step of `record`, as that record begins it. */
+  step: Schema.optional(Name),
 });
 export type KinEngineQuickAddInput = typeof KinEngineQuickAddInput.Type;
 

@@ -622,11 +622,20 @@ kinds:
     fields:
       case: { type: link, to: cases, need: true, part: true }
       what: { type: text, need: true }
+      crate: { type: link, to: crates }
+      weighs: { type: number, suggest: "crate.weighs" }
   crates:
     title: name
     fields:
       name: { type: text, need: true }
+      like: { type: link, to: crates }
+      paid: { type: number, suggest: "like.weighs" }
+      full: { type: number }
       ref: { type: serial, pattern: "CR-{0}" }
+      weighs: { type: number }
+    stages: { here: {}, gone: {} }
+    moves:
+      ship: { from: [here], to: gone, asks: [paid], offers: [full] }
   visits:
     title: client
     fields:
@@ -757,6 +766,65 @@ describe("SpaceSearch over a made-up Space", () => {
     }).pipe(Effect.provide(kept)),
   );
 
+  it.effect(
+    "a list finds a record by the person or the record it is called by, as far as they may see",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const { definition, sources: live } = yield* store.company(orgId);
+        const body = `
+space: rota
+name: Rota
+kinds:
+  workers:
+    title: person
+    fields: {person: {type: person, need: true}, rate: {type: number}}
+  shifts:
+    title: worker
+    fields: {worker: {type: link, to: workers, need: true}}
+  notes:
+    title: shift
+    fields: {shift: {type: link, to: shifts, need: true}, said: {type: text}}
+roles:
+  desk: {workers: {see: all, show: [person]}, shifts: {see: all}, notes: {see: all}}
+  door: {workers: {see: "person = me"}, shifts: {see: all}, notes: {see: all, show: [said]}}
+screens:
+  home: {all: {list: shifts, show: [worker]}}
+`;
+        const done = yield* store.publish(orgId, {
+          sources: [...live, { space: "rota", version: 1, body }],
+          over: definition,
+          checkId: "chk",
+          by: "rhea",
+        });
+        assert.isTrue(done.ok, JSON.stringify(done));
+        yield* store.setRoles(orgId, { space: "rota", person: "dev", roles: ["desk"], by: "rhea" });
+        yield* store.setRoles(orgId, {
+          space: "rota",
+          person: "zoya",
+          roles: ["door"],
+          by: "rhea",
+        });
+        yield* act("rhea", [
+          { do: "add", kind: "workers", as: "w", with: { person: "dev" } },
+          { do: "add", kind: "shifts", as: "s", with: { worker: "$w" } },
+          { do: "add", kind: "notes", with: { shift: "$s" } },
+        ]);
+        const counted = Effect.fnUntraced(function* (person: string, kind: string, search: string) {
+          const who = yield* store.who(orgId, { id: person, owner: person === "rhea" });
+          return (yield* store.list(orgId, who, { kind, search }))?.count;
+        });
+        for (const kind of ["workers", "shifts", "notes"]) {
+          assert.strictEqual(yield* counted("rhea", kind, "pat"), 1, kind);
+          assert.strictEqual(yield* counted("dev", kind, "dev patel"), 1, kind);
+          assert.strictEqual(yield* counted("rhea", kind, "dev khan"), 0, kind);
+          // Zoya may open neither Dev's record nor what a note is called by.
+          assert.strictEqual(yield* counted("zoya", kind, "pat"), 0, kind);
+        }
+      }).pipe(Effect.provide(Layer.fresh(kept))),
+  );
+
   it.effect("asks for every word of a long search", () =>
     Effect.gen(function* () {
       yield* deskSeed;
@@ -766,6 +834,46 @@ describe("SpaceSearch over a made-up Space", () => {
       assert.lengthOf((yield* ask("one two three four five six seven eight nine")).hits, 1);
       assert.lengthOf((yield* ask("one two three four five six seven eight ten")).hits, 0);
     }).pipe(Effect.provide(kept)),
+  );
+
+  it.effect("says what a row starts as from the record picked on its open form", () =>
+    Effect.gen(function* () {
+      yield* deskSeed;
+      const made = yield* act("rhea", [
+        { do: "add", kind: "crates", as: "crate", with: { name: "Oak", weighs: 12 } },
+      ]);
+      const search = yield* SpaceSearch.SpaceSearch;
+      const picked = { orgId, record: idOf(made, "crate") };
+      const weighs = (name: string) =>
+        Effect.map(search.quickAdd(as(name), { ...picked, kind: "lines" }), ({ options }) =>
+          options.map((one) => one.doable.asks.find((field) => field.name === "weighs")),
+        );
+      const [asked, ...others] = yield* weighs("rhea");
+      assert.lengthOf(others, 0);
+      assert.strictEqual(asked?.from, "crate");
+      assert.strictEqual(asked?.start, 12);
+      assert.deepStrictEqual(yield* weighs("dev"), []);
+
+      // A step starts from what its own record says, else from what a record it points at says.
+      const next = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "crates",
+          as: "next",
+          with: { name: "Pine", like: picked.record, full: 3 },
+        },
+      ]);
+      const ship = { orgId, record: idOf(next, "next"), step: "ship" };
+      const { options } = yield* search.quickAdd(as("rhea"), ship);
+      assert.deepStrictEqual(
+        options[0]?.doable.asks.map(({ name, start }) => [name, start]),
+        [
+          ["paid", 12],
+          ["full", 3],
+        ],
+      );
+      assert.deepStrictEqual(yield* search.quickAdd(as("dev"), ship), { options: [] });
+    }).pipe(Effect.provide(Layer.fresh(kept))),
   );
 
   it.effect("names a record by what its title points at, and offers a part only to an editor", () =>

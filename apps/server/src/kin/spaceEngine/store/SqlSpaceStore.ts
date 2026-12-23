@@ -90,7 +90,7 @@ import { linkingTo } from "./linking.ts";
 import { saveRecords } from "./save.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
-import { peopleNames, titlesOf } from "./titles.ts";
+import { everyoneNamed, peopleNames, titlesOf } from "./titles.ts";
 import { CurrentReadSession, sharedPassPlans, type ActiveReadSession } from "./readSession.ts";
 
 const PAGE = 50;
@@ -355,7 +355,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const { cursor, size: _, ...same } = ask;
         const asked = fingerprint([same, live.definition]).slice(0, 12);
         const after = cursor === undefined ? undefined : fromCursor(cursor, asked);
-        const plan = query().list(ask, after, size);
+        const people = ask.search?.trim() ? yield* provide(everyoneNamed(org)) : [];
+        const plan = query().list(ask, after, size, people);
         if (!plan) return undefined;
         const [page, sums] = pageAndSums(yield* run(plan.asked));
         const shown = page.slice(0, size);

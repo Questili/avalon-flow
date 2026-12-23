@@ -28,6 +28,7 @@ import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { fromSql, Query, type After, type Statement } from "../sql.ts";
 import { pageAndSums, tallied, toRow, type Row } from "../store/answers.ts";
 import { namesOf, readCatalog } from "../store/catalog.ts";
+import { everyoneNamed } from "../store/titles.ts";
 import type { ListAnswer } from "../types.ts";
 import { drawViewListBlock, resolveListSpec, sanitizeChoice, viewAllowed } from "./spec.ts";
 import { buildViewListSql, decodeViewCursor, encodeViewCursor } from "./sqlView.ts";
@@ -143,7 +144,7 @@ const make = Effect.gen(function* () {
             asker.who,
             moment,
             currencies,
-            ask,
+            { ...ask, people: input.search?.trim() ? yield* everyoneNamed(asker.org) : [] },
             after,
             size,
           );

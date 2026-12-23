@@ -130,6 +130,8 @@ export const KinEngineFormField = Schema.Struct({
   signed: Schema.optional(Schema.Boolean),
   /** The form asks for this under More, not at first. */
   more: Schema.optional(Schema.Boolean),
+  /** The link on this form whose record says what this starts as, such as an item's price. */
+  from: Schema.optional(Name),
   applies: Applies,
 });
 export type KinEngineFormField = typeof KinEngineFormField.Type;

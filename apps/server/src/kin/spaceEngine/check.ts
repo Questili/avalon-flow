@@ -64,7 +64,7 @@ import { proveRole } from "./checker/roleProof.ts";
 import { closedNotes } from "./checker/closedNotes.ts";
 import { roleGaps } from "./checker/roleGaps.ts";
 import { trapsIn } from "./checker/traps.ts";
-import { needNotes, roleNotes } from "./checker/roleNotes.ts";
+import { addedNotes, needNotes, roleNotes } from "./checker/roleNotes.ts";
 import { takesNotes } from "./takes.ts";
 import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
@@ -392,12 +392,12 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     }
 
   /** `unique` over links alone says how many a thing may have. With an amount or a day in it, it says two real events can't be alike. */
+  /** One for each linked record, or for each person on it, such as one vote each. */
   const onePerThing = (kind: string) => {
     const unique = c.kinds[kind]!.unique;
+    const types = unique?.fields.map((f) => c.kinds[kind]!.fields[f]!.ty.t) ?? [];
     return (
-      !!unique &&
-      !unique.where &&
-      unique.fields.every((f) => c.kinds[kind]!.fields[f]!.ty.t === "link")
+      !unique?.where && types.includes("link") && types.every((t) => t === "link" || t === "person")
     );
   };
 
@@ -1160,6 +1160,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   for (const { at, why } of slipsOf(c)) if (!had.has(why)) report("dead", at, why, () => []);
   const notesOf = (one: C) => [
     ...needNotes(one),
+    ...addedNotes(one),
     ...takesNotes(one),
     ...roleGaps(one).notices,
     ...trapsIn(one).notices,

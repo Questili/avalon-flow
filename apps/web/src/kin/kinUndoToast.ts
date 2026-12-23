@@ -6,6 +6,13 @@ import { toastManager } from "../components/ui/toast";
 export const toastKinDone = (done: string, why: string | null) =>
   toastManager.add(why === null ? { type: "success", title: done } : { type: "error", title: why });
 
+let undoable: string | undefined;
+/** A form opened over what was last saved: on a phone its buttons are where that is said. */
+export const closeKinUndo = () => {
+  if (undoable !== undefined) toastManager.close(undoable);
+  undoable = undefined;
+};
+
 /**
  * Says what was done, with Undo for `timeout` ms where there is a way back. Undo closes it, runs
  * `undo`, and says how that went: `undone`, or why not.
@@ -34,4 +41,5 @@ export const toastKinUndo = (input: {
           },
         }),
   });
+  undoable = toast;
 };

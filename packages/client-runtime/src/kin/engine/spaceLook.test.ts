@@ -125,13 +125,11 @@ describe("spaceLook", () => {
     );
   });
 
-  it("says a page is closed to its reader rather than standing blank", () => {
+  it("says a page holds nothing for its reader yet rather than standing blank", () => {
     const page = { ...KIN_ENGINE_SAMPLES.invoiceList, unused: false };
     expect(kinUnused(page, context)).toBeNull();
     const closed = page.blocks.filter((one) => one._tag === "buttons");
-    expect(kinUnused({ ...page, blocks: closed }, context)?.title).toBe(
-      "You can't see what's on this page",
-    );
+    expect(kinUnused({ ...page, blocks: closed }, context)?.title).toBe("Nothing here for you yet");
   });
 
   it("doesn't repeat the page's own record or a value every row shares", () => {
@@ -316,6 +314,51 @@ describe("spaceLook", () => {
       context,
     );
     expect([look.rows[0]?.late, look.rows[0]?.second]).toEqual(["Over estimate 2", []]);
+  });
+
+  it("names a row known by a record and a day by the record, with the day beside it", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const { done: _, late: __, ...row } = list!.rows[0]!;
+    const plain = { worked: false, editable: false };
+    const columns = [
+      { ...plain, name: "item", label: "Item", type: { _tag: "text" as const } },
+      { ...plain, name: "day", label: "Day", type: { _tag: "date" as const, time: false } },
+    ];
+    const rows = [20, 21].map((day) => ({
+      ...row,
+      id: `runs:${day}`,
+      title: `Lamp · ${day} Nov 2026`,
+      cells: { item: "Lamp", day: `2026-11-${day}` },
+    }));
+    const titles = (shown: typeof columns) =>
+      kinListLook({ ...list!, columns: shown, rows, count: 2, facts: {} }, context).rows.map(
+        (one) => one.title,
+      );
+    expect(titles(columns)).toEqual(["Lamp", "Lamp"]);
+    // What no column shows stays in the name.
+    expect(titles(columns.slice(1))).toEqual(rows.map((one) => one.title));
+  });
+
+  it("says which is which when a row holds two numbers counted in the same unit", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const { done: _, late: __, ...row } = list!.rows[0]!;
+    const hours = (name: string, label: string) => ({
+      name,
+      label,
+      worked: false,
+      editable: false,
+      type: { _tag: "number" as const, places: 1, unit: "hrs" },
+    });
+    const said = (columns: ReadonlyArray<ReturnType<typeof hours>>) => {
+      const rows = [{ ...row, title: "Site", cells: { used: 7.5, budget: 40 } }];
+      const [one] = kinListLook({ ...list!, columns, rows, count: 1, facts: {} }, context).rows;
+      return [...one!.second.map(({ text }) => text), one!.trailing?.text];
+    };
+    expect(said([hours("used", "Used"), hours("budget", "Budget")])).toEqual([
+      "Used 7.5 hrs",
+      "Budget 40 hrs",
+    ]);
+    expect(said([hours("budget", "Budget")])).toEqual(["40 hrs"]);
   });
 
   it("heads a late record with what is late, never with Yes", () => {
