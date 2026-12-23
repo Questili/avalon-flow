@@ -336,7 +336,9 @@ function partsOf(
     if (!editors(had).length) continue;
     const doing = beyond(reachOf(less.c, editors(had)), reachOf(c, editors(has)));
     for (const name of Object.keys(c.kinds[kind]!.fields)) {
-      if (!giving(less, kind, name).length) continue;
+      // One they are newly shown there is theirs to change at once, which seeing it doesn't say.
+      const isTold = out.some((one) => one.t === "field" && one.kind === kind && one.name === name);
+      if (!giving(less, kind, name).length && (isLoss || !isTold)) continue;
       const sets = ({ c: at }: Eye, grants: ReadonlyArray<CGrant>) =>
         editors(grants).filter((grant) => maySet(at, grant, kind, name));
       const gave = sets(less, had);

@@ -1265,6 +1265,14 @@ roles:
     "Everyone can add freelancers.",
     "Zoya can also edit freelancers.",
   ]);
+  // What they are newly shown on records they edit is theirs to change too.
+  const editor = live.replace("[name, day_rate], do: []", "[name], do: [edit]");
+  assert.deepStrictEqual(
+    said(editor, editor.replace("[name], do: [edit]", "[name, day_rate], do: [edit]"), [
+      "zoya: rates",
+    ]).lines,
+    ["Zoya will see day rate on freelancers and can change day rate on freelancers."],
+  );
   // All of them, then only some.
   const some = live.replace(
     "{see: all, show: [name, trade]",
@@ -2078,6 +2086,17 @@ roles:
       yield* mutate("note-meanwhile", { note: "Someone else's note" });
       assert.strictEqual((yield* tapped(rhea, second)).title, "Nothing was done");
       yield* mutate("back-again", { note: "Updated note", amount: 240000 });
+      // One that also does something with the record it rewords stands on all of it.
+      const mixed = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [
+          { do: "edit", id: orderId, with: { note: "Paid some" } },
+          { do: "add", kind: "receipts", with: { order: orderId, amount: 100, note: "Part" } },
+        ],
+      }).pipe(withActHost);
+      yield* mutate("amount-under-it", { amount: 260000 });
+      assert.strictEqual((yield* tapped(rhea, mixed)).title, "Nothing was done");
+      yield* mutate("amount-back", { amount: 240000 });
 
       // 4. Space version bumps (v1 -> v2): tapping the v1 card refuses and names the version change.
       const ORDERS_V2 = ORDERS_V1.replace("name: Orders", "name: Orders\n# v2");
