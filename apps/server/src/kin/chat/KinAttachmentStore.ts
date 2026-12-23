@@ -84,6 +84,10 @@ export class KinAttachmentStore extends Context.Service<
       readonly name: string;
       readonly mimeType: string;
     }) => Effect.Effect<KinAttachment, KinChatError>;
+    /** New files of the same bytes, for another message: a stored file belongs to one. */
+    readonly copy: (
+      attachments: ReadonlyArray<KinAttachment>,
+    ) => Effect.Effect<ReadonlyArray<KinAttachment>, KinChatError>;
     /** Deletes Kin's stored files by id, for good; one already gone is not an error. */
     readonly remove: (attachmentIds: ReadonlyArray<string>) => Effect.Effect<void>;
     /** The files on disk `remove` would delete for these ids, with their sizes. */
@@ -150,6 +154,52 @@ export const layer = Layer.effect(
       );
       return id;
     });
+    const storeUpload = Effect.fn("KinAttachmentStore.storeUpload")(function* (input: {
+      readonly bytes: Uint8Array;
+      readonly name: string;
+      readonly mimeType: string;
+    }) {
+      const cleanName =
+        input.name
+          .trim()
+          .replaceAll(/[\\/\u0000]/g, "_")
+          .slice(0, 255) || "file";
+      const mimeType = input.mimeType.trim().toLowerCase() || "application/octet-stream";
+      const isImage =
+        isProviderSendTurnSupportedImageMimeType(mimeType) &&
+        !isSvgAttachment({ name: cleanName, mimeType });
+      const maxBytes = isImage
+        ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
+        : PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+      if (input.bytes.byteLength === 0) return yield* refused("File is empty.");
+      if (input.bytes.byteLength > maxBytes)
+        return yield* refused(
+          `File ${cleanName} exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit.`,
+        );
+      const name =
+        !isImage && isSvgAttachment({ name: cleanName, mimeType }) && !/\.svg$/i.test(cleanName)
+          ? `${cleanName}.svg`
+          : cleanName;
+      const ext = isImage
+        ? (inferImageExtension({ mimeType, fileName: name })?.replace(/^\./, "") ?? "png")
+        : attachmentFileExtension(name).slice(1);
+      const id = yield* save(input.bytes, ext, isImage ? "picture" : "file");
+      return isImage
+        ? {
+            type: "image" as const,
+            id,
+            name,
+            mimeType,
+            sizeBytes: input.bytes.byteLength,
+          }
+        : {
+            type: "file" as const,
+            id,
+            name,
+            mimeType,
+            sizeBytes: input.bytes.byteLength,
+          };
+    });
     return KinAttachmentStore.of({
       claim: Effect.fn("KinAttachmentStore.claim")(function* (attachments, owner, purpose) {
         // Only this caller's fresh uploads: a stored id from another chat is never re-attached.
@@ -196,47 +246,26 @@ export const layer = Layer.effect(
       storeImage: Effect.fn("KinAttachmentStore.storeImage")((bytes, extension = "png") =>
         save(bytes, extension, "picture"),
       ),
-      storeUpload: Effect.fn("KinAttachmentStore.storeUpload")(function* (input) {
-        const cleanName =
-          input.name
-            .trim()
-            .replaceAll(/[\\/\u0000]/g, "_")
-            .slice(0, 255) || "file";
-        const mimeType = input.mimeType.trim().toLowerCase() || "application/octet-stream";
-        const isImage =
-          isProviderSendTurnSupportedImageMimeType(mimeType) &&
-          !isSvgAttachment({ name: cleanName, mimeType });
-        const maxBytes = isImage
-          ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
-          : PROVIDER_SEND_TURN_MAX_FILE_BYTES;
-        if (input.bytes.byteLength === 0) return yield* refused("File is empty.");
-        if (input.bytes.byteLength > maxBytes)
-          return yield* refused(
-            `File ${cleanName} exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit.`,
-          );
-        const name =
-          !isImage && isSvgAttachment({ name: cleanName, mimeType }) && !/\.svg$/i.test(cleanName)
-            ? `${cleanName}.svg`
-            : cleanName;
-        const ext = isImage
-          ? (inferImageExtension({ mimeType, fileName: name })?.replace(/^\./, "") ?? "png")
-          : attachmentFileExtension(name).slice(1);
-        const id = yield* save(input.bytes, ext, isImage ? "picture" : "file");
-        return isImage
-          ? {
-              type: "image" as const,
-              id,
-              name,
-              mimeType,
-              sizeBytes: input.bytes.byteLength,
-            }
-          : {
-              type: "file" as const,
-              id,
-              name,
-              mimeType,
-              sizeBytes: input.bytes.byteLength,
-            };
+      storeUpload,
+      copy: Effect.fn("KinAttachmentStore.copy")(function* (attachments) {
+        const copies: Array<KinAttachment> = [];
+        return yield* Effect.gen(function* () {
+          for (const { id, name, mimeType } of attachments) {
+            const path = resolveAttachmentPathById({ attachmentsDir, attachmentId: id });
+            if (path === null) return yield* refused(`${name} is no longer stored.`);
+            const bytes = yield* fs
+              .readFile(path)
+              .pipe(Effect.catch(() => refused(`${name} can't be read.`)));
+            copies.push(yield* storeUpload({ bytes, name, mimeType }));
+          }
+          return copies;
+        }).pipe(
+          Effect.onError(() =>
+            AttachmentClaims.releaseClaimedAttachments(pathsOf(copies.map((one) => one.id))).pipe(
+              Effect.provideContext(context),
+            ),
+          ),
+        );
       }),
       remove: Effect.fn("KinAttachmentStore.remove")((attachmentIds) =>
         AttachmentClaims.releaseClaimedAttachments(pathsOf(attachmentIds)).pipe(

@@ -79,8 +79,11 @@ key); press and hold a row on a phone for quick moves.
   ask you to confirm first.
 - **Through an agent:** ask any agent in your own direct chat to find records, read a figure, or
   add, edit or move records in Spaces you can open, using your access only. Uneditable entries (such
-  as payments or stock counts) and tap-only steps still wait for you in the Space. Agents don't read
-  or change these Spaces in group chats, because each person sees different records.
+  as payments or stock counts) and tap-only steps still wait for you in the Space.
+- **In a group chat:** an agent answers from a Space with only what everyone in that chat can see. It
+  makes changes, and answers anything more, in your own chat with it.
+- **Handing something in:** send your agent photos or files, such as receipts. It adds them to a Space
+  you can add to, or asks the owner on a card that shows your files.
 
 ## Files on a record
 

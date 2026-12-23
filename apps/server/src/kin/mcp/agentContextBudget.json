@@ -5,7 +5,7 @@
     "owner": 9932,
     "confined": 9921
   },
-  "kinSharedInstructionsHash": "82c4b89ab35cc4c5aa6efdfeaec8a0fe5cb6d5fe2d0fd47164e5524124f03edf",
+  "kinSharedInstructionsHash": "134d8e62ac97266d9960cb2fc27f98009805d3b16145073905808768ee3026c9",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -117,8 +117,8 @@
       "schema": 170
     },
     "kin_ask": {
-      "desc": 757,
-      "schema": 733
+      "desc": 703,
+      "schema": 784
     },
     "kin_cancel": {
       "desc": 255,
