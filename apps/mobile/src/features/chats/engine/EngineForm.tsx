@@ -46,6 +46,7 @@ export interface EngineFormProps {
   readonly became?: string | undefined;
   /** What an amount is typed in when neither the act nor its record says. */
   readonly currency: string | null;
+  readonly country: string | null | undefined;
   readonly context: KinLookContext;
   readonly choices: EngineChoices;
   readonly files: EngineFileChoices;
@@ -189,6 +190,7 @@ export function EngineForm(props: EngineFormProps) {
         problem={problemOf(field.name)}
         note={field.type._tag === "person" ? unseen(field.name, m) : null}
         currency={currency}
+        country={props.country}
         disabled={busy}
         // The first field to type in is the one people came for; picking fields wait for a tap.
         autoFocus={

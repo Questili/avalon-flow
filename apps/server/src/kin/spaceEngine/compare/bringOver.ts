@@ -15,12 +15,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { homeStateOf } from "../../gendocs/compute.ts";
 import { entryInputs } from "../movein/old/entryInputs.ts";
 import { waitingSince } from "../movein/old/crm.ts";
 import { seriesOf } from "../movein/old/numbering.testkit.ts";
 import { companyMoney, homeCurrency } from "../../work/companyProfile.ts";
 import { stagesOf } from "../movein/old/dealStages.ts";
-import { clientPlace, companyFacts } from "../service/companyFacts.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import {
   type FieldValue,
   type FieldValues,
@@ -54,6 +55,7 @@ import { reviewOf } from "../movein/old/statementReview.ts";
 import type { Statement } from "../../work/statements/statementTable.ts";
 import { KIN_OWNER_LEVEL, seenBy, teamLists } from "../movein/old/teamView.ts";
 import { STARTERS, starterSources } from "../starters/starters.ts";
+import { readText } from "../textShapes.ts";
 import type { Raw, Source } from "../types.ts";
 import { openFit } from "./fit.ts";
 import { type LeftOut, leftovers, type Topic } from "./left.ts";
@@ -725,8 +727,13 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
   const serialCounters: Record<string, number> = {};
   const { financialYearStartMonth: startMonth } = yield* companyMoney(orgId);
   const company = yield* companyFacts(orgId);
-  const placeOf = (fields: FieldValues) =>
-    clientPlace(company, fieldText(fields, "gstin"), fieldText(fields, "placeOfSupply"));
+  /** Text as its field keeps it, or as it was, and said, where that can't be read. */
+  const written = (row: RecordRow, as: "place" | "tax_number", said: string | null) => {
+    const read = said === null ? null : readText(as, said, company.country, true);
+    if (read === null || "value" in read) return read?.value ?? null;
+    leave(as === "place" ? "place_unknown" : "tax_number_odd", row);
+    return said;
+  };
   for (const kind of ["invoices", "quotes", "credit_notes", "receipts"]) {
     const list = lists.get(kind);
     const rule =
@@ -935,17 +942,20 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
     extra(row, `${field}_as_written`, `${words}, as written`, text(moneyWords(money)));
     return null;
   };
-  const billTo = (fields: FieldValues) => ({
+  const billTo = (row: RecordRow, fields: FieldValues) => ({
     bill_to_name: fieldText(fields, "billToName"),
     bill_to_address: fieldText(fields, "billToAddress"),
     bill_to_tax_number: fieldText(fields, "billToTaxNumber"),
-    bill_to_place: fieldText(fields, "billToPlace"),
+    bill_to_place: written(row, "place", fieldText(fields, "billToPlace")),
     bill_to_email: fieldText(fields, "billToEmail"),
   });
   /** Lines stand for the amount only when they come to exactly it; else the typed amount stays. */
+  const stateOfClient = (fields: FieldValues) =>
+    homeStateOf(fieldText(fields, "gstin"), fieldText(fields, "placeOfSupply"))?.name;
   /** How many taxes a sale was split into: two, each rounded by itself, inside the company's own state. */
   const taxPartsOf = (row: RecordRow) =>
-    company.state_tax_name && placeOf(fieldsOf(byRecord.get(row.partyId ?? ""))) === company.state
+    company.state_tax_name &&
+    stateOfClient(fieldsOf(byRecord.get(row.partyId ?? ""))) === company.state
       ? 2
       : 1;
   const withLines = Effect.fn("SpaceBringOver.withLines")(function* (row: RecordRow, kind: string) {
@@ -1259,10 +1269,10 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           terms,
           terms_days: termsDays(terms) ?? null,
           address: fieldText(fields, "address"),
-          gstin: fieldText(fields, "gstin"),
+          gstin: written(row, "tax_number", fieldText(fields, "gstin")),
           tax_number: null,
           accounts_for_tax: yes(fieldText(fields, "accountsForTax") === "true"),
-          place_of_supply: placeOf(fields),
+          place_of_supply: written(row, "place", fieldText(fields, "placeOfSupply")),
           notes,
           private: yes(row.sensitive === 1),
           check_in_days: checkIn.byClient[row.recordId] ?? null,
@@ -1461,7 +1471,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           what: row.title,
           client: to(row.partyId, row),
           project: to(row.projectId, row),
-          ...billTo(fields),
+          ...billTo(row, fields),
           typed_total: row.amountMinor,
           typed_tax: sameCurrency(row, "tax", "Tax", minorOf(fields, "tax"), currency),
           tax_percent: rate ?? 0,

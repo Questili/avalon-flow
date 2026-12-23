@@ -13,6 +13,9 @@ import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { mailFileBytes, mailFilesBlocked } from "../../files/mailFiles.ts";
 import * as KinFiles from "../../files/KinFiles.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../../lead/orgLeads.ts";
+import { computeData } from "../../gendocs/compute.ts";
+import { taxRegimeOf } from "../../gendocs/facts.ts";
+import { billedRecipe } from "../../gendocs/recipes.testkit.ts";
 import { KinDocRenderer } from "../../gendocs/render.ts";
 import * as BlobStore from "../../storage/BlobStore.ts";
 import {
@@ -28,6 +31,8 @@ import { PreparedJson } from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { setProfile } from "../../work/companyProfile.ts";
 import { compileSources } from "../company.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
+import { cx, decide, empty, run, type Cmd } from "../engine.ts";
 import { starterSources } from "../starters/starters.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
@@ -348,6 +353,42 @@ describe("SpacePrints", () => {
       assert.strictEqual(lastSheet!.data.title, "Finalise dielines");
       assert.strictEqual(lastSheet!.data.tables.length, 0);
       assert.isFalse(taskPdf.mail?.canSend);
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("prints one set of tax lines for each rate, and a state with its code", () =>
+    Effect.gen(function* () {
+      const { invoiceId: invoice } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const line = (what: string, rate: number, tax_percent: number) =>
+        ({ do: "add", kind: "lines", with: { invoice, what, rate, tax_percent } }) as const;
+      yield* act(rhea, [
+        { do: "edit", id: invoice, with: { bill_to_place: "Kerala" } },
+        line("Menus", 99999, 5),
+        line("Samples", 101, 5),
+        line("Old stock", 77777, 0),
+        { do: "move", id: invoice, by: "issue", with: { issued: "2026-11-27" } },
+      ]);
+      yield* prints.print([rhea], {
+        orgId,
+        space: "invoices",
+        record: invoice,
+        variant: "invoice",
+      });
+      const { totals, facts, company } = lastSheet!.data;
+      assert.deepStrictEqual(
+        totals.map((one) => `${one.label} ${one.value}`),
+        [
+          "Taxable value ₹1,01,778.77",
+          "CGST at 9% ₹9,000.00",
+          "SGST at 9% ₹9,000.00",
+          "CGST at 2.5% ₹25.03",
+          "SGST at 2.5% ₹25.03",
+          "Total ₹1,19,828.83",
+        ],
+      );
+      assert.strictEqual(facts[0]?.value, "Kerala (32)");
+      assert.include(company.lines, "State: Kerala (32)");
     }).pipe(Effect.provide(makeFullLayer())),
   );
 
@@ -723,5 +764,272 @@ kinds:
     assert.deepStrictEqual(say(`    posted: true\n${prints}${fields(one)}`), [
       "A posted record never changes, so it can't keep its print.",
     ]);
+  });
+
+  describe("charges what today's documents charge", () => {
+    type Line = readonly [rate: number, qty?: number, percent?: number];
+    type Case = {
+      readonly company?:
+        | "registered"
+        | "unregistered"
+        | "vat"
+        | "vat in prices"
+        | "union territory";
+      readonly client?: { readonly gstin?: string; readonly place?: string; readonly own?: true };
+      readonly rate?: number;
+      readonly lines?: ReadonlyArray<Line>;
+      readonly total?: number;
+      readonly typedTax?: number;
+      readonly exportTaxed?: true;
+    };
+    const HERE = { place: "Karnataka" };
+    const AWAY = { place: "Maharashtra" };
+    const ABROAD = { place: "Japan" };
+    const ONE: ReadonlyArray<Line> = [[33333, 3]];
+    const cases: Readonly<Record<string, Case>> = {
+      "same state": { client: HERE, lines: ONE },
+      "other state": { client: AWAY, lines: ONE },
+      "a state known from the number alone": {
+        client: { gstin: "29BBBBB2222B1Z5" },
+        lines: ONE,
+      },
+      "a number from another state than the place typed": {
+        client: { gstin: "27BBBBB2222B1Z5", place: "Karnataka" },
+        lines: ONE,
+      },
+      "a union territory": {
+        company: "union territory",
+        client: { place: "Chandigarh" },
+        lines: ONE,
+      },
+      "export without tax": { client: ABROAD, rate: 0, lines: ONE },
+      "export with tax": { client: ABROAD, lines: ONE, exportTaxed: true },
+      "unregistered seller": { company: "unregistered", client: HERE, rate: 0, lines: ONE },
+      "client who pays it themselves": { client: { ...HERE, own: true }, rate: 0, lines: ONE },
+      "a 0 rate": { client: HERE, rate: 0, lines: ONE },
+      "mixed rates here": {
+        client: HERE,
+        lines: [[33333, 3, 5], [99999], [101, 1, 5], [77777, 1, 0]],
+      },
+      "mixed rates away": {
+        client: AWAY,
+        lines: [[33333, 3, 5], [99999], [101, 1, 12], [77777, 1, 0]],
+      },
+      "a paisa of rounding in each half": { client: HERE, lines: [[105]] },
+      "a rate with half a percent": { client: HERE, rate: 0.25, lines: [[1234567, 1.5]] },
+      "a total typed here": { client: HERE, total: 10000 },
+      "another total typed here": { client: HERE, total: 11801 },
+      "a total typed for elsewhere": { client: AWAY, total: 10001 },
+      "a total and its tax typed": { client: HERE, total: 10000, typedTax: 1501 },
+      "one tax on top": {
+        company: "vat",
+        rate: 20,
+        lines: [
+          [12505, 3],
+          [999, 1, 5],
+        ],
+      },
+      "one tax in the prices": { company: "vat in prices", rate: 20, lines: [[12505, 3]] },
+      "one tax in the prices, mixed": {
+        company: "vat in prices",
+        rate: 20,
+        lines: [
+          [12505, 3],
+          [999, 1, 5],
+          [101, 7],
+          [450, 1, 0],
+        ],
+      },
+      "one tax in a typed total": { company: "vat in prices", rate: 20, total: 9999 },
+    };
+    const india = { country: "IN", tax: null };
+    const companies = {
+      registered: { state: "Karnataka", gstin: "29AAAAA1111A1Z5", half: "SGST", ...india },
+      "union territory": { state: "Chandigarh", gstin: "04AAAAA1111A1Z5", half: "UTGST", ...india },
+      unregistered: { state: "Karnataka", gstin: null, half: "SGST", ...india },
+      vat: {
+        country: "GB",
+        state: null,
+        gstin: null,
+        half: null,
+        tax: { name: "VAT", rate: "20", pricesInclude: false },
+      },
+      "vat in prices": {
+        country: "GB",
+        state: null,
+        gstin: null,
+        half: null,
+        tax: { name: "VAT", rate: "20", pricesInclude: true },
+      },
+    } as const;
+    const { c, problems } = compileSources(starterSources());
+    const paise = (minor: number) => ({ minor, currency: "INR" });
+
+    /** The amounts and tax lines of today's invoice. */
+    const today = (one: Case) => {
+      const company = companies[one.company ?? "registered"];
+      const given: Record<string, unknown> = {
+        total: one.total === undefined ? null : paise(one.total),
+        taxRecorded: one.typedTax === undefined ? null : paise(one.typedTax),
+        clientGstin: one.client?.gstin ?? null,
+        clientPlace: one.client?.place ?? null,
+        supplierGstin: company.gstin,
+        supplierPlace: company.state,
+        lines:
+          one.lines?.map(([rate, qty = 1, percent]) => ({
+            description: "x",
+            quantity: String(qty),
+            rate: paise(rate),
+            taxRate: percent === undefined ? null : String(percent),
+          })) ?? null,
+        gstRate: String(one.rate ?? 18),
+        exportUnderLut: one.exportTaxed ? false : null,
+        issuedOn: "2026-11-02",
+        today: "2026-11-02",
+      };
+      const inputs = Object.fromEntries(
+        billedRecipe.inputs.map(({ name }) => [name, given[name] ?? null]),
+      );
+      const made = computeData(inputs as never, billedRecipe.computed, {
+        ...taxRegimeOf({
+          ...company,
+          ...(one.company === "unregistered" ? { taxRegistered: false as const } : {}),
+        }),
+        ...(one.client?.own
+          ? { customerAccounts: { line: "x", taxIdLabel: "GSTIN", taxNumber: null } }
+          : {}),
+      });
+      if ("error" in made) throw new Error(made.error);
+      type Amount = { readonly minor: number };
+      const { tax } = made.data as {
+        readonly tax: Record<"taxable" | "tax" | "total", Amount> & {
+          readonly taxes: ReadonlyArray<{
+            readonly name: string;
+            readonly rate: string;
+            readonly amount: Amount;
+          }>;
+        };
+      };
+      return {
+        taxable: tax.taxable.minor,
+        tax: tax.tax.minor,
+        total: tax.total.minor,
+        taxes: tax.taxes.flatMap(({ name, rate, amount }) =>
+          amount.minor === 0 ? [] : [`${name} ${Number(rate)}%: ${amount.minor}`],
+        ),
+      };
+    };
+
+    /** The same from the Space, once it is issued. */
+    const space = (one: Case) => {
+      const company = companies[one.company ?? "registered"];
+      const details: CompanyDetails = {
+        country: company.country,
+        state: company.state,
+        state_tax_name: company.half,
+        tax_number: company.gstin,
+        tax_name: company.tax?.name ?? "GST",
+        tax_registered: one.company === "unregistered" ? "no" : "yes",
+        tax_rate: 18,
+        prices_include_tax: company.tax?.pricesInclude ? "yes" : "no",
+      };
+      const { gstin, place, own } = one.client ?? {};
+      const commands: ReadonlyArray<Cmd> = [
+        {
+          do: "add",
+          kind: "clients",
+          as: "client",
+          with: {
+            name: "Kaveri",
+            ...(gstin ? { gstin } : {}),
+            ...(place ? { place_of_supply: place } : {}),
+            ...(own ? { accounts_for_tax: "yes" } : {}),
+          },
+        },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "inv",
+          with: {
+            what: "Labels",
+            client: "$client",
+            tax_percent: one.rate ?? 18,
+            ...(one.total === undefined ? {} : { typed_total: one.total }),
+            ...(one.typedTax === undefined ? {} : { typed_tax: one.typedTax }),
+            ...(one.exportTaxed ? { export_taxed: "yes" } : {}),
+          },
+        },
+        ...(one.lines ?? []).map(([rate, qty = 1, percent], at): Cmd => ({
+          do: "add",
+          kind: "lines",
+          as: `line${at}`,
+          with: {
+            invoice: "$inv",
+            what: "x",
+            rate,
+            qty,
+            ...(percent === undefined ? {} : { tax_percent: percent }),
+          },
+        })),
+      ];
+      const who = { id: "rhea", owner: true, roles: [] };
+      const start = { ...empty(c, "2026-11-02"), company: details };
+      const added = decide(c, start, who, commands);
+      if (!("ok" in added)) throw new Error(JSON.stringify(added));
+      const id = added.names.inv!;
+      const issued = decide(c, added.state, who, [
+        { do: "move", id, by: "issue", with: { issued: "2026-11-02" } },
+      ]);
+      if (!("ok" in issued)) throw new Error(JSON.stringify(issued));
+      const read = (kind: string, record: string, name: string) => {
+        const row = issued.state.by[kind]!.find((r) => r.id === record)!;
+        return run(cx(c, issued.state, "rhea"), c.kinds[kind]!.values[name]!.node, row);
+      };
+      const taxes = (kind: string, record: string, names: ReadonlyArray<string>) => {
+        const [first, second, whole, half, full] = names.map((name) => read(kind, record, name));
+        return [
+          ["CGST", half, first],
+          [company.half, half, second],
+          [read("invoices", id, "whole_tax_name"), full, whole],
+        ].flatMap(([name, rate, amount]) =>
+          amount === 0 ? [] : [`${name} ${rate}%: ${String(amount)}`],
+        );
+      };
+      const perLine = ["rate_first", "rate_second", "rate_whole", "half_rate", "taxed_at"];
+      const met = new Set<unknown>();
+      const lines = (one.lines ?? []).flatMap((_, at) => {
+        const line = added.names[`line${at}`]!;
+        const rate = read("lines", line, "taxed_at");
+        if (met.has(rate)) return [];
+        met.add(rate);
+        return taxes("lines", line, perLine);
+      });
+      const typed = one.typedTax === undefined ? "one_rate" : undefined;
+      return {
+        taxable: read("invoices", id, "taxable"),
+        tax: read("invoices", id, "tax"),
+        total: read("invoices", id, "total"),
+        taxes:
+          one.lines !== undefined
+            ? lines
+            : typed
+              ? taxes("invoices", id, [
+                  "first_half",
+                  "second_half",
+                  "whole_tax",
+                  "half_rate",
+                  typed,
+                ])
+              : [
+                  `CGST 9%: ${String(read("invoices", id, "first_half"))}`,
+                  `SGST 9%: ${String(read("invoices", id, "second_half"))}`,
+                ],
+      };
+    };
+
+    it("compiles", () => assert.deepStrictEqual(problems, []));
+    it.each(Object.entries(cases))("%s", (_, one) => {
+      assert.deepStrictEqual(space(one), today(one));
+    });
   });
 });

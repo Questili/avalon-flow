@@ -13,6 +13,7 @@ import {
   type KinEngineTransferRowProblem,
   type KinEngineTransferSource,
   type KinImportUpload,
+  kinDayName,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -26,6 +27,7 @@ import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
 import { cx, empty, run, type Rec } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -164,6 +166,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const { csv, fileName, upload } = yield* readSource(asker, input.source);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
   const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  const { country } = yield* companyFacts(asker.org);
 
   const team = yield* loadPeople(asker.orgId);
   const peopleNames = new Map(team.map((one) => [one.id, one.name]));
@@ -175,6 +178,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
           "say" in
           readCell(kind, field, cell, {
             header,
+            country,
             people,
             kept: undefined,
             currency: undefined,
@@ -208,6 +212,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   };
 
   const problems: Array<KinEngineTransferRowProblem> = [];
+  const linked = new Map<string, string>();
   const linkAsks: Array<KinEngineTransferLinkAsk> = [];
   const lookAlikes: Array<KinEngineTransferLookAlike> = [];
   const refuse = (at: Reading, field: string | undefined, value: string, unfit: Unfit) => {
@@ -285,6 +290,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       yield* turn;
       const chosen = input.links?.[String(at.row)]?.[field.name];
       if (field.kind === "link" && chosen !== undefined && finder?.id(chosen)) {
+        linked.set(chosen, finder.id(chosen)!.name);
         at.values[field.name] = chosen;
         continue;
       }
@@ -294,6 +300,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         const match = finder?.match(typed) ?? { _tag: "none" as const, nearest: [] };
         if (match._tag === "found") {
           ids.push(match.item.id);
+          linked.set(match.item.id, match.item.name);
           continue;
         }
         whole = false;
@@ -409,6 +416,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         kept: mine && typeof said === "string" ? said : kept,
         currency: asked,
         home,
+        country,
         decimalMark,
         dateFormat: givenDates ?? (dates.formats.length === 1 ? dates.formats[0] : undefined),
       });
@@ -608,6 +616,27 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const previewed = fields
     .filter((one) => mapped(one.name) || (one.need && !one.hasStart))
     .slice(0, PREVIEW_FIELDS);
+  /** What a row will hold once added, so a name read as someone else's shows. */
+  const shownIn = (at: Reading, field: KinEngineTransferField) => {
+    const value = at.values[field.name];
+    const one = (part: unknown) => {
+      const id = String(part);
+      return field.kind === "date"
+        ? kinDayName(id)
+        : (peopleNames.get(id) ??
+            linked.get(id) ??
+            field.choices?.find((choice) => choice.id === id)?.label ??
+            id);
+    };
+    return value === undefined ||
+      field.kind === "money" ||
+      field.kind === "datetime" ||
+      field.kind === "yesno"
+      ? textOf(at.row, at.cells, field.name)
+      : Array.isArray(value)
+        ? value.map(one).join(", ")
+        : one(value);
+  };
   const ready = judged.done && commands.length > 0 && reading.every((one) => one.state === "ok");
   const check: KinEngineTransferCheck = {
     space: input.space,
@@ -643,9 +672,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       row: at.row,
       line: at.line,
       status: at.state,
-      values: Object.fromEntries(
-        previewed.map((one) => [one.name, textOf(at.row, at.cells, one.name)]),
-      ),
+      values: Object.fromEntries(previewed.map((one) => [one.name, shownIn(at, one)])),
     })),
     fingerprint: sha256Hex(keyOf([company.definition, input.space, commands])),
   };

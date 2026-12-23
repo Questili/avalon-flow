@@ -55,7 +55,19 @@ export const KinEngineValueType = Schema.Union([
   }),
   Schema.TaggedStruct("text", {
     long: Schema.optional(Schema.Boolean),
-    as: Schema.optional(Schema.Literals(["phone", "email", "address", "web"])),
+    as: Schema.optional(
+      Schema.Literals([
+        "phone",
+        "email",
+        "address",
+        "web",
+        // Checked, and a place picked, by what is known of the company's country.
+        "place",
+        "tax_number",
+        "bank_code",
+        "postcode",
+      ]),
+    ),
     many: Schema.optional(Schema.Boolean),
   }),
   Schema.TaggedStruct("person", { many: Schema.Boolean }),

@@ -2,7 +2,7 @@ import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
 import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
-import type { KinEngineFormField } from "@t3tools/contracts";
+import { kinPlaces, type KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useId } from "react";
 
@@ -20,9 +20,13 @@ import { PersonValue } from "../space/values";
 import type { KinWorkTarget } from "../useKinWork";
 import { EngineDayField } from "./EngineDayField";
 import { EngineFiles, type EngineFileStray } from "./EngineFiles";
-import { PeoplePicker, RecordPicker } from "./EnginePicker";
+import { PeoplePicker, PlacePicker, RecordPicker } from "./EnginePicker";
 
 const INPUT_TYPE = { phone: "tel", email: "email", web: "url", address: "text" } as const;
+const inputType = (as: string | undefined) =>
+  as !== undefined && Object.hasOwn(INPUT_TYPE, as)
+    ? INPUT_TYPE[as as keyof typeof INPUT_TYPE]
+    : "text";
 
 /** One thing the form asks, with its name, its control and what is wrong with it. */
 export function EngineField(props: {
@@ -33,6 +37,8 @@ export function EngineField(props: {
   readonly note?: string | null;
   /** What a bare amount is read in, shown beside its name. */
   readonly currency: string | undefined;
+  /** The company's own, which says what places there are to pick. */
+  readonly country: string | null | undefined;
   readonly busy: boolean;
   readonly first: boolean;
   /** Where a file pasted or dropped beside the fields goes. */
@@ -48,7 +54,7 @@ export function EngineField(props: {
   readonly onAdd: (add: KinPickAdd, typed: string) => void;
   readonly onChange: (draft: KinDraftValue) => void;
 }) {
-  const { field, problem: said, onChange } = props;
+  const { field, country, problem: said, onChange } = props;
   const { type } = field;
   const gt = useGT();
   const m = useMessages();
@@ -173,6 +179,8 @@ export function EngineField(props: {
         <EngineDayField control={control} value={text} onChange={onChange} />
       </div>
     );
+  else if (type._tag === "text" && type.as === "place" && !several && kinPlaces(country).length > 0)
+    input = <PlacePicker country={country} value={text} control={control} onChange={onChange} />;
   else if (type._tag === "text" && type.long === true)
     input = (
       <Textarea {...control} value={text} onChange={(event) => onChange(event.target.value)} />
@@ -183,9 +191,7 @@ export function EngineField(props: {
         {...control}
         autoComplete="off"
         value={text}
-        type={
-          type._tag === "text" && type.as !== undefined && !several ? INPUT_TYPE[type.as] : "text"
-        }
+        type={type._tag === "text" && !several ? inputType(type.as) : "text"}
         inputMode={type._tag === "number" || type._tag === "money" ? "decimal" : undefined}
         // An amount already worked out is replaced by typing, not added to.
         onFocus={(event) => {

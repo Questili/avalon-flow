@@ -336,6 +336,7 @@ function formulas(
           () => either("text"),
           () => picked("text"),
           () => one(["company.state", "company.home_currency"]),
+          () => `state_of(${next("text")})`,
         ])();
     }
   };

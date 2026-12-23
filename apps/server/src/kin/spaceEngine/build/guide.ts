@@ -71,7 +71,8 @@ Icon (top-level, after name): always set icon to the one closest to what the Spa
   icon: ${KIN_ENGINE_ICONS.join(" | ")}
 
 Fields (under kinds.<k>.fields)
-  name: {type: text, need: true, as: email}             # as: phone | email | address | web; long: true
+  name: {type: text, need: true, as: email}             # as: phone | email | address | web | place | tax_number | bank_code | postcode; long: true
+                                                        # place: picked from the company country's states and other countries. The last three are checked where we know how that country writes them
   qty: {type: number, places: 0, unit: hrs, start: "1"} # places: 0..6 (default 2); signed: true allows <0
   price: {type: money, tap: true}                       # >=0 unless signed: true; tap: true -> agent writes wait for tap
   due: {type: date, time: true, lasts: "minutes"}       # time: true for timestamps; lasts with unique stops overlaps
@@ -96,9 +97,10 @@ Printed pages (kinds.<k>.prints): [] for none, a list of names to lay a page out
       stamps: {void: Void}                              # written across the page at that stage
       to: {words: Billed to, name: billed_name, show: [billed_address]}
       dates: [{show: issued, words: Date}, due]
-      facts: [place]
+      facts: [{show: place, as: place}]                 # as: place adds a state's code, as in Karnataka (29)
       lists: {items: {list: lines, show: [what, qty, rate, amount], none: {what: what, amount: total}}} # the first is above the totals. none: one row from the record when there are no lines
       totals: [net, {show: tax, called: company.tax_name, at: tax_rate}, {show: total, big: true}, {show: received, less: true}, {show: owed, big: true}] # in this order. at: the rate beside the name; big: stands out
+      # one of totals may be a set for each answer the records of a list above give: {each: items, by: taxed_at, show: [{show: rate_tax, at: taxed_at}], none: [{show: tax, at: tax_rate}]}. show names values of those records; none: values of the record, for when there are no lines
       in_words: [total]
       notes: [notes]
       company: [address, tax_number, state, bank, upi, signature] # from Company details; name and logo are always there
@@ -167,6 +169,7 @@ Automations (top-level): what the Space does by itself from the moment it is pub
 Formulas
   Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
   if(test, a, b); round(x) (keeps money type; a money value or figure that divides, or multiplies by decimals, needs it); blank(x); not blank(x); days(a, b);
+  state_of(x): the state a place or tax number is in, blank for one abroad or that names none;
   sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); ("on" ALWAYS before "where").
   first(k.f on d) and last(k.f on d): the value on the oldest or newest record by d.
   sum(expenses.amount on bought from starts to ends where category = this.category) # both days count; this.x = the record the formula is on; no link needed
@@ -174,7 +177,7 @@ Formulas
   currency = the record's code: "where currency = this.currency" keeps a sum in one currency; "currency = advance.currency and amount <= advance.amount" compares two.
   today, now (due < now fits dates and timestamps), me, added_by, added_at, changed_at, stage_since.
   company.state, .country, .tax_registered, .tax_rate, .year_start, .year_end (its last day), .three_months_ago, .last_month_end, .home_currency, .name,
-    .tax_number, .tax_id_name (GSTIN, VAT number), .tax_name (GST, VAT), .state_tax_name (SGST; blank where a tax isn't split by state), .tax_code (its usual HSN or SAC), .export_undertaking. Any may be blank.
+    .tax_number, .tax_id_name (GSTIN, VAT number), .tax_name (GST, VAT), .state_tax_name (SGST; blank where a tax isn't split by state), .tax_code (its usual HSN or SAC), .export_undertaking, .prices_include_tax (yes or no). Any may be blank.
   One hop through a link (item.name). Blank != 0. Different currencies never add.
   Money formulas only use 0 or another money field (no non-zero money literals; store thresholds/fees as a money field on a record).
 

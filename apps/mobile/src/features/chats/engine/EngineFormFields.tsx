@@ -4,7 +4,7 @@ import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import { kinPickAddLabel, type KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
 import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
-import type { KinEngineFormField } from "@t3tools/contracts";
+import { kinPlaces, kinPlacesLike, type KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { type ComponentRef, type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type TextInputInstance, useWindowDimensions, View } from "react-native";
@@ -20,6 +20,7 @@ import { SearchField } from "../../../components/ui/SearchField";
 import { TimeField } from "../../../components/ui/TimeField";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useDebouncedValue } from "../../../state/queries";
+import { KinCodePicker } from "../components/KinCountryPicker";
 import { KinDayField } from "../components/KinDayField";
 import { KinListPickRow } from "../components/KinListPickRow";
 import { KinWorkTextField } from "../components/KinWorkPieces";
@@ -184,7 +185,11 @@ function PickField(props: {
   );
 }
 
-const KEYBOARDS = { phone: "phone", email: "email", web: "plain", address: undefined } as const;
+const KEYBOARDS = { phone: "phone", email: "email", web: "plain" } as const;
+const keyboardFor = (as: string | undefined) =>
+  as !== undefined && Object.hasOwn(KEYBOARDS, as)
+    ? KEYBOARDS[as as keyof typeof KEYBOARDS]
+    : undefined;
 
 /** One thing a form asks for, in the app's own field for that kind of value. */
 export function EngineFormField(props: {
@@ -196,6 +201,8 @@ export function EngineFormField(props: {
   /** Worth knowing about what is picked, and no reason not to. */
   readonly note?: string | null;
   readonly currency: string | undefined;
+  /** The company's own, which says what places there are to pick. */
+  readonly country: string | null | undefined;
   readonly disabled: boolean;
   readonly autoFocus: boolean;
   readonly context: KinLookContext;
@@ -218,7 +225,21 @@ export function EngineFormField(props: {
   const body = () => {
     switch (type._tag) {
       case "text": {
-        const keyboard = type.as === undefined ? undefined : KEYBOARDS[type.as];
+        if (type.as === "place" && type.many !== true && kinPlaces(props.country).length > 0)
+          return (
+            <KinCodePicker
+              label={label}
+              detail={text === "" ? gt`Choose` : text}
+              find={gt`Search ${{ field: label }}`}
+              clear={gt`Clear`}
+              none={gt`Nothing found`}
+              choices={(query) => kinPlacesLike(props.country, query)}
+              chosen={(place) => place.name === text}
+              disabled={disabled}
+              onPick={(place) => onChange(place.name === text && !field.need ? "" : place.name)}
+            />
+          );
+        const keyboard = keyboardFor(type.as);
         return (
           <KinWorkTextField
             label={label}

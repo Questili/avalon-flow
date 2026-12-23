@@ -31,6 +31,7 @@ const makeHost = (over: Partial<EngineHost> = {}): EngineHost => ({
   zone: "Asia/Kolkata",
   now: Date.parse("2026-12-22T10:05:00+05:30"),
   currency: "INR",
+  country: "IN",
   online: true,
   may: true,
   ListRead: StillListRead,

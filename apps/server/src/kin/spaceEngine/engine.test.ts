@@ -1345,3 +1345,111 @@ kinds:
     expect(both(c, { at: "2026-12-22" }, { at: "2026-12-23" }), on).toBe(taken);
   }
 });
+
+describe("words with a shape of their own where the company is", () => {
+  const c = company(`space: sites
+name: Sites
+kinds:
+  sites:
+    fields:
+      at: { type: text, as: place }
+      others: { type: text, as: place, many: true }
+      tax: { type: text, as: tax_number }
+      bank: { type: text, as: bank_code }
+      post: { type: text, as: postcode }
+      any: { type: text }
+    values:
+      state: "state_of(at)"
+      tax_state: "state_of(tax)"
+      any_state: "state_of(any)"
+      away: "if(not blank(at) and blank(state_of(at)), 'yes', 'no')"
+`);
+  const within = (country: string | null): State => ({
+    ...empty(c, TODAY),
+    company: { country },
+  });
+  const kept = (field: string, given: unknown, country: string | null = "IN") => {
+    const a = decide(c, within(country), owner, [add("sites", { [field]: given })]);
+    return "no" in a ? a.no : saved(a).by.sites![0]!.f[field];
+  };
+
+  it("keeps a place by its one name, however it was written", () => {
+    for (const text of [
+      "Karnataka",
+      " karnataka ",
+      "KARNATAKA",
+      "29",
+      "29-Karnataka",
+      "Karnataka (29)",
+      "KA",
+    ])
+      expect(kept("at", text), text).toBe("Karnataka");
+    expect(kept("at", "Orissa")).toBe("Odisha");
+    expect(kept("at", "Jammu & Kashmir")).toBe("Jammu and Kashmir");
+    expect(kept("at", "UAE")).toBe("United Arab Emirates");
+    expect(kept("at", "united states of america")).toBe("United States");
+    expect(kept("others", ["goa", "Kerala"])).toEqual(["Goa", "Kerala"]);
+    expect(kept("at", "Upstairs", "GB")).toBe("Upstairs");
+    expect(kept("at", "Upstairs", null)).toBe("Upstairs");
+  });
+
+  it("refuses a misspelt place and names the ones it could be", () => {
+    expect(kept("at", "Karnatka")).toBe(
+      'There is no place called "Karnatka". Did you mean Karnataka?',
+    );
+    // A state's own code is read at home, though a country abroad shares it.
+    expect(kept("at", "GA")).toBe("Goa");
+    expect(kept("others", ["Goa", "Karnatka"])).toContain("Karnataka");
+  });
+
+  it("checks a number against the shape it has in the company's country, and no other", () => {
+    expect(kept("tax", "29ABCDE1234F1Z5")).toBe("29ABCDE1234F1Z5");
+    expect(kept("tax", " 29 abcde1234f1z5 ")).toBe("29ABCDE1234F1Z5");
+    expect(kept("tax", "29ABCDE1234F1Z")).toBe(
+      "That isn't a GSTIN. It has 15 letters and digits, like 29ABCDE1234F1Z5.",
+    );
+    expect(kept("tax", "GB 123 4567 89", "GB")).toBe("GB 123 4567 89");
+    expect(kept("tax", "anything", null)).toBe("anything");
+    expect(kept("bank", "hdfc0001234")).toBe("HDFC0001234");
+    expect(kept("bank", "HDFC1234")).toMatch(/^That isn't an IFSC\./);
+    expect(kept("post", "560 001")).toBe("560001");
+    expect(kept("post", "056001")).toMatch(/^That isn't a PIN code\./);
+  });
+
+  it("reads the state a place or a number is in, the same in both readers", () => {
+    const s = within("IN");
+    const one = (given: Record<string, unknown>) => {
+      const after = saved(decide(c, s, owner, [add("sites", given)]));
+      const r = after.by.sites![0]!;
+      const { values } = c.kinds.sites!;
+      return Object.fromEntries(
+        Object.values(values).map((v) => [v.name, run(cx(c, after, "rhea"), v.node, r)]),
+      );
+    };
+    expect(one({ at: "Karnataka", tax: "27ABCDE1234F1Z5" })).toEqual({
+      state: "Karnataka",
+      tax_state: "Maharashtra",
+      any_state: null,
+      away: "no",
+    });
+    expect(one({ at: "Japan", any: "29ABCDE1234F1Z5" })).toMatchObject({
+      state: null,
+      any_state: "Karnataka",
+      away: "yes",
+    });
+    // Two digits at the front of some other number say nothing.
+    expect(one({ any: "12-3456789" })).toMatchObject({ any_state: null, away: "no" });
+  });
+
+  it("takes only words in state_of", () => {
+    expect(
+      said(`space: a
+name: A
+kinds:
+  k:
+    fields: { n: { type: number }, t: { type: text, as: plaice } }
+    values: { s: "state_of(n)" }
+`),
+    ).toMatch(/state_of|as "plaice"/);
+  });
+});

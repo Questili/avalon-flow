@@ -211,6 +211,7 @@ export function EngineFormDialog(props: {
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
             note={field.type._tag === "person" ? unseen(field.name, m) : null}
             currency={amountCurrency(field)}
+            country={host.country}
             busy={busy}
             first={can.id === "add" && begin !== undefined ? field === begin : at === 0}
             stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}

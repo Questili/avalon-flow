@@ -14,7 +14,7 @@ import { kinHookApp } from "../kinHookApp";
 import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
 import { useKinOpenSpaceWaits } from "../useKinSidebarAttention";
-import { useKinHomeCurrency } from "../useKinMoney";
+import { useKinCompanyCountry, useKinHomeCurrency } from "../useKinMoney";
 import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { EngineGonePage } from "./EngineArchived";
 import { EngineManageMenu } from "./EngineManage";
@@ -70,6 +70,7 @@ function ViewerPage(props: KinWorkTarget & Opening) {
     zone: names.zone ?? undefined,
     now: useNowMinuteMs(),
     currency: useKinHomeCurrency(target),
+    country: useKinCompanyCountry(target),
     online: kinHostLink(useKinHostAt(environmentId)) === "connected",
     may,
     ListRead: LiveListRead,

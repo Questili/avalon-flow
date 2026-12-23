@@ -1500,6 +1500,36 @@ describe("Space movein one-time transfer", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "brings a place over by its one name, and names the places and numbers it can't read",
+    () =>
+      Effect.gen(function* () {
+        const { dbPath } = yield* seeded(yield* folder);
+        const say = (title: string, fields: object) =>
+          SqlClient.SqlClient.use(
+            (sql) => sql`UPDATE kin_records
+            SET fields_json = json_patch(fields_json, ${JSON.stringify(fields)})
+            WHERE title = ${title}`,
+          );
+        yield* Effect.all([
+          say("Kaveri Foods", { placeOfSupply: "ka" }),
+          say("Quiet Harbour", { placeOfSupply: "Karnatka", gstin: "29ABC" }),
+          say("Packaging design", { billToPlace: " karnataka " }),
+          say("Quiet retainer", { billToPlace: "MH" }),
+        ]).pipe(at_(dbPath));
+        const passed = moved(
+          yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(at_(dbPath)),
+        );
+        assert.deepStrictEqual(passed.verification.mismatches, []);
+        const named = (topic: string) =>
+          passed.leftOut
+            .filter((one) => one.topic === topic)
+            .flatMap((one) => one.names.map((name) => name.replace(/ \(.*/, "")));
+        assert.deepStrictEqual(named("place_unknown"), ["Quiet Harbour", "Quiet retainer"]);
+        assert.deepStrictEqual(named("tax_number_odd"), ["Quiet Harbour"]);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect.each(Array.from({ length: PARTS }, (_, part) => ({ part })))(
     "notices every planted mistake, part $part",
     ({ part }) =>

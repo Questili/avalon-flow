@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { clientPlace, companyFacts } from "../service/companyFacts.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Crm from "../movein/old/crm.ts";
@@ -32,6 +32,7 @@ import {
   viewerOfPeople,
 } from "../movein/old/teamView.ts";
 import type { C } from "../lang.ts";
+import { readText } from "../textShapes.ts";
 import { type Cell, cx, empty, type Rec, run, type State } from "../reader.ts";
 import { eyes, fieldFor } from "../sight.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
@@ -451,7 +452,12 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
     }
   }
   const rowOf = new Map(rows.map((row) => [row.recordId as string, row]));
-  const company = yield* companyFacts(orgId);
+  const { country } = yield* companyFacts(orgId);
+  /** As its field keeps it, or as it was where that can't be read. */
+  const written = (as: string, said: string | null) => {
+    const read = said === null ? null : readText(as, said, country, true);
+    return read !== null && "value" in read ? read.value : said;
+  };
   for (const active of [true, false])
     for (const one of (yield* Crm.parties(orgId, now, { active, whole: true }, viewer)).rows) {
       const row = owner ? rowOf.get(one.recordId) : undefined;
@@ -476,8 +482,8 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
               tags: fieldList(parseFields(row.fieldsJson), "tags"),
               terms: detail.terms,
               address: detail.address,
-              gstin: detail.gstin,
-              place_of_supply: clientPlace(company, detail.gstin, detail.placeOfSupply),
+              gstin: written("tax_number", detail.gstin),
+              place_of_supply: written("place", detail.placeOfSupply),
               accounts_for_tax: yes(detail.accountsForTax),
             }),
       });
