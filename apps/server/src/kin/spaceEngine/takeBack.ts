@@ -1,6 +1,6 @@
 // takeBack(): which of some newly added records can go again, and why each of the others stays.
 // Beside decide(), pure and in memory, and like it knows no business.
-import { affected, lockedBy } from "./engine.ts";
+import { affected, closedBy, lockedBy } from "./engine.ts";
 import type { C } from "./lang.ts";
 import { cx, momentOf, type Rec, type State } from "./reader.ts";
 import { eyes, showsLink, showsStep } from "./sight.ts";
@@ -77,6 +77,7 @@ export function takeBack(
       const from = (linkedFrom.get(id) ?? []).filter((rec) => !going.has(rec.id));
       const lock = lockOf(all.get(id)!);
       if (lock && !going.has(lock.id)) keep.set(id, isToldLocked(lock) ? "locked" : "rule");
+      else if (closedBy(c, state, all.get(id))) keep.set(id, "rule");
       else if (from.length > 0)
         keep.set(id, from.some((rec) => showsLink(e, rec, id)) ? "linked" : "rule");
     }

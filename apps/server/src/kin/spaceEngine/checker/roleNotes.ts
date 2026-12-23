@@ -86,9 +86,10 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
     );
   for (const rule of toldBy(c, proof.rests))
     notice(`${role} is told why by ${rule} even when it is about records they can't open`);
+  const silent = silentIn(c, rests);
   if (rests.length)
     notice(
-      `A refusal can tell ${role} one yes or no about records they can't open: ${rests.join(", ")}`,
+      `A refusal can tell ${role} one yes or no about records they can't open: ${rests.join(", ")}${silent.length ? `. ${silent.length === rests.length ? "It" : `For ${silent.join(", ")} it`} only says a rule doesn't allow it. If they may know which, add \`tell: true\` beside its \`say\`` : ""}`,
     );
   for (const l of c.lists)
     if (
@@ -179,6 +180,7 @@ const toldBy = (c: C, rests: ReadonlySet<string>) => [
       [
         ...k.rules,
         ...Object.values(k.only).flat(),
+        ...k.closings.map((one) => one.rule),
         ...(k.unique ? [{ name: "unique", tell: k.unique.tell }] : []),
         ...(k.apart ? [{ name: "apart", tell: k.apart.tell }] : []),
       ].flatMap(({ name, tell }) => {
@@ -188,6 +190,17 @@ const toldBy = (c: C, rests: ReadonlySet<string>) => [
     ),
   ),
 ];
+
+/** Those of these refusals whose own words nobody hears who can't open what they are about. */
+const silentIn = (c: C, rests: ReadonlyArray<string>) => {
+  const told = toldBy(c, new Set(rests));
+  return rests.filter((at) => {
+    const [kind = "", name = ""] = at.split(".");
+    return (
+      !told.includes(at) && !["needs", "once", "same", "currency"].includes(name) && !!c.kinds[kind]
+    );
+  });
+};
 
 /** What a formula reads: `whole` through a value this role is shown worked out over everything. */
 function readsOf(c: C, role: string, n: Node, k: string): { whole: Read[]; some: Read[] } {

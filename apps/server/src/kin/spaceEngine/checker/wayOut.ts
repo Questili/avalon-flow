@@ -1,7 +1,16 @@
 // wayOut.ts: every unfinished record needs a way to a finished step that nothing in the company can block.
 // It is looked for in the rules themselves, for any company at all, so no company has to be built to find it.
 import { linkedKind } from "../world.ts";
-import { takenBy, whoSet, type C, type CKind, type Field, type Node, type T } from "../lang.ts";
+import {
+  filledAgain,
+  takenBy,
+  whoSet,
+  type C,
+  type CKind,
+  type Field,
+  type Node,
+  type T,
+} from "../lang.ts";
 import { isKept as goesOn } from "../engine.ts";
 import { withFilled } from "./always.ts";
 import {
@@ -431,6 +440,8 @@ export function waysOut(now: C, live?: C): WaysOut {
             set: given,
             touch: touched([...given.keys(), "changed_at"]),
           });
+          for (const f of filledAgain(kind, given.keys()))
+            fillIn([[f.name, worked(f.start!, f, id)]]);
           signed(kind, given.keys());
           const wrong = comesAgain(kind, id, v0) ?? saved(v0);
           if (wrong) return wrong;
@@ -473,6 +484,9 @@ export function waysOut(now: C, live?: C): WaysOut {
         if (refused) return refused;
         for (const { name, node } of kind.sets[act.by!] ?? [])
           fillIn([[name, worked(node, kind.fields[name]!, id)]]);
+        for (const f of filledAgain(kind, given.keys()))
+          if (!kind.sets[act.by!]?.some((one) => one.name === f.name))
+            fillIn([[f.name, worked(f.start!, f, id)]]);
         fillIn(clears.map((name) => [name, null]));
         for (const f of Object.values(kind.fields))
           if (f.d.type === "serial" && f.d.at === act.by) fillIn([[f.name, p.something()]]);

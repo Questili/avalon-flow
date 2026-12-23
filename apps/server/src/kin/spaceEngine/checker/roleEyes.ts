@@ -1,4 +1,5 @@
 // roleEyes.ts: one situation as a role sees it, beside the same situation without what it can't open.
+import { CLOSED } from "../closes.ts";
 import type { C, Node } from "../lang.ts";
 import {
   decide as realDecide,
@@ -182,7 +183,11 @@ export function* leaks(
     const act = cmd.do === "move" ? cmd.by : cmd.do;
     // Of two refusals the one asked first is the one that came out differently.
     const asked = ({ rule }: { rule: string }) =>
-      rule === "needs" ? 0 : c.kinds[k]!.only[act]?.some((r) => r.name === rule) ? 1 : 2;
+      rule === "needs" || rule === CLOSED
+        ? 0
+        : c.kinds[k]!.only[act]?.some((r) => r.name === rule)
+          ? 1
+          : 2;
     const first = Math.min(...refusals.map(asked));
     const turned = refusals.filter((r) => asked(r) === first).map((r) => r.name);
     if (turned.length && turned.every((name) => proof.rests.has(name))) continue;

@@ -1,6 +1,6 @@
 // putBack(): the other way from takeBack(). Which removed records can be here again, and why each of
 // the others stays gone. Pure and in memory.
-import { affected, find, lockedBy, sharesNumber } from "../engine.ts";
+import { affected, closedBy, find, lockedBy, sharesNumber } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { cx, momentOf, type Rec, type State } from "../reader.ts";
 import { numberFields } from "../serials.ts";
@@ -82,6 +82,7 @@ export function putBack(
       };
       if (gone.length > 0) keep.set(id, gone.some(isTold) ? "linked" : "rule");
       else if (lock) keep.set(id, showsStep(e, lock) ? "locked" : "rule");
+      else if (closedBy(c, after, now)) keep.set(id, "rule");
     }
     const numbered = [...back.values()].map((rec) => {
       const kind = c.kinds[rec.kind]!;

@@ -10,6 +10,8 @@ import {
   type Read,
   type Rule,
   type Step,
+  filledAgain,
+  takenBy,
   walk,
 } from "../lang.ts";
 import { type Check, isKept } from "../engine.ts";
@@ -386,6 +388,20 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
         // What is on a new record already, they sent themselves or is among the fills.
         if (f.start) note("add", f.name, f.start, () => true, sent);
     }
+    const own0 = (f: string) => by.isGiven(k.name, f, also?.(k.name), grant);
+    const relinks = Object.values(k.fields).filter(
+      (f) =>
+        f.ty.t === "link" &&
+        ((may("edit") && maySet(c, grant, k.name, f.name)) ||
+          Object.keys(k.d.moves ?? {}).some(
+            (move) => may(move) && takenBy(k, move).includes(f.name),
+          )),
+    );
+    for (const f of filledAgain(
+      k,
+      relinks.map(({ name }) => name),
+    ))
+      note("change", f.name, f.start!, own0, new Set(relinks.map(({ name }) => name)));
     const isShown = (kind: string) => (f: string) =>
       by.isGiven(kind, f, also?.(kind), kind === k.name ? grant : undefined);
     for (const move of Object.keys(k.d.moves ?? {})) {
@@ -444,6 +460,11 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
   return fills;
 }
 
+/** What can shut one of these, or what it is part of. */
+const closingsOver = (c: C, k: CKind): ReadonlyArray<Rule> => [
+  ...k.closings.map((one) => one.rule),
+  ...(k.part ? closingsOver(c, c.kinds[k.part.to]!) : []),
+];
 /** Kinds whose records can stand in the way of removing one of these: they link to it, or to a part of it. */
 const linkedFrom = (c: C, k: CKind): ReadonlyArray<string> =>
   Object.values(c.kinds).flatMap((other) => [
@@ -598,6 +619,7 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
       ...Object.entries(k.only).flatMap(([step, rules]) => (may(step) ? rules : [])),
       ...(mayRepeat(k, may) && !may("add") ? (k.only.add ?? []) : []),
       ...(may("add") || mayRepeat(k, may) ? k.rules : []),
+      ...closingsOver(c, k),
       ...bringsNext(c, k).flatMap((next) => [...(next.only.add ?? []), ...next.rules]),
       ...[...when].flatMap(([key, watching]) =>
         key.startsWith(`${k.name}.`) ? watching.map((w) => w.check) : [],

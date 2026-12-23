@@ -8,12 +8,14 @@ import {
   type C,
   type CGrant,
   type CKind,
+  type Closing,
   type Field,
   type Makes,
   type Node,
   type Read,
   type Rule,
   type Step,
+  filledAgain,
   takenBy,
   whoSet,
 } from "./lang.ts";
@@ -398,6 +400,19 @@ export const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined =>
   if (k.d.stages?.[r.stage]?.locks) return r;
   return k.part ? lockedBy(c, s, find(s, r.f[k.part.field])) : undefined;
 };
+/** The closing that shuts this record, or one it is part of, and which of those. */
+export const closedBy = (
+  c: C,
+  s: State,
+  r: Rec | undefined,
+): { readonly closing: Closing; readonly rec: Rec } | undefined => {
+  if (!r) return undefined;
+  const k = c.kinds[r.kind]!;
+  const x = cx(c, s);
+  const closing = k.closings.find((one) => run(x, one.rule.node, r) === false);
+  if (closing) return { closing, rec: r };
+  return k.part ? closedBy(c, s, find(s, r.f[k.part.field])) : undefined;
+};
 const top = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
   const part = r && c.kinds[r.kind]!.part;
   return part ? top(c, s, find(s, r.f[part.field])) : r;
@@ -699,6 +714,13 @@ export function draft(
       now = { ...now, anchorDay: typeof rv === "string" ? dayOfMonth(rv) : undefined };
     }
   }
+  if (was && cmd.do !== "reverse") {
+    const own = cmd.do === "move" ? (k.sets[cmd.by] ?? []).map((one) => one.name) : [];
+    const changed = Object.keys(now.f).filter((f) => differs(was.f[f], now.f[f]));
+    const x = cx(c, s, who.id);
+    for (const f of filledAgain(k, changed))
+      if (!own.includes(f.name)) now.f[f.name] = run(x, f.start!, now);
+  }
   if (cmd.do !== "reverse")
     for (const name of whoSet(k, Object.keys(now.f))) {
       const set = k.fields[name]!.d.who_set!;
@@ -718,7 +740,7 @@ export function draft(
   const isBlank = (v: Cell | undefined) => v == null || (Array.isArray(v) && !v.length);
   // What became needed after this was saved takes its fixed start, as a new one would. A locked
   // record can't be given one, so it goes on without.
-  const isShut = was !== undefined && lockedBy(c, s, was) !== undefined;
+  const isShut = was !== undefined && !!(lockedBy(c, s, was) ?? closedBy(c, s, was));
   if (was && !isShut && cmd.do !== "reverse")
     for (const f of Object.values(k.fields))
       if (f.d.need && f.start?.op === "lit" && isBlank(was.f[f.name]) && !(f.name in vals))
@@ -952,6 +974,35 @@ export function* decideInTurns(
     written.push(one.rec);
   };
   /**
+   * Refuses a write to what was closed before this step, or that would put something there. `move` is
+   * the one its author may have let through.
+   */
+  const shut = (step: number, was: Rec | undefined, now: Rec, before: State, move?: string) => {
+    if (move !== undefined) {
+      const { closings } = c.kinds[now.kind]!;
+      if (closings.length && closings.every((one) => one.still.has(move))) return undefined;
+    }
+    for (const [at, rec] of [
+      [before, was],
+      [s, now],
+    ] as const) {
+      const hit = rec && !rec.undone ? closedBy(c, at, rec) : undefined;
+      if (!hit || (move !== undefined && hit.closing.still.has(move))) continue;
+      return refusal(step, {
+        ...explain(
+          c,
+          at,
+          who,
+          ruleCheck(hit.closing.rule),
+          hit.rec,
+          rec === now ? sent : new Map(),
+        ),
+        step,
+      });
+    }
+    return undefined;
+  };
+  /**
    * Adds the next of a repeating record, which is then never done for this one again. With `isLast`, only
    * when that next one doesn't already call for one of its own.
    */
@@ -1011,6 +1062,8 @@ export function* decideInTurns(
         had ? { ...had, rec } : { step, fields: rec === spawned ? fields : none, rec },
       );
     }
+    const no = shut(step, undefined, spawned, s);
+    if (no) return no;
     const x = cx(c, s, who.id);
     for (const r of k.only.add ?? []) {
       const check = ruleCheck(r);
@@ -1084,6 +1137,8 @@ export function* decideInTurns(
       ...Object.keys(cmd.do === "reverse" ? {} : (cmd.with ?? {})),
     ]);
     note({ step, fields, rec: now });
+    const no = shut(step, was, now, sBeforeStep, cmd.do === "move" ? cmd.by : undefined);
+    if (no) return no;
     // Its parts go with it, and theirs.
     if (cmd.do === "reverse") {
       const left = partsOf(c, s, now);
@@ -1158,6 +1213,8 @@ export function* decideInTurns(
         s = put(td.s1, td.now, true);
         made.add(td.now.id);
         note({ step, fields: new Set(Object.keys(targetWith)), rec: td.now });
+        const no = shut(step, undefined, td.now, s);
+        if (no) return no;
         const tx = cx(c, s, who.id);
         for (const r of targetKind.only.add ?? []) {
           const check = ruleCheck(r);
@@ -1211,6 +1268,8 @@ export function* decideInTurns(
           s = put(pd.s1, pd.now, true);
           made.add(pd.now.id);
           note({ step, fields: new Set(Object.keys(partWith)), rec: pd.now });
+          const no = shut(step, undefined, pd.now, s);
+          if (no) return no;
           const ptx = cx(c, s, who.id);
           for (const r of partKind.only.add ?? []) {
             const check = ruleCheck(r);
@@ -1339,7 +1398,10 @@ export function* decideInTurns(
           return refusal(step, { no: fillIn(k, name), rule: "needs", field: name });
       }
       const taken: Rec = { ...o, rev: o.rev + 1, changed: stamp, f: nf };
+      const had = s;
       s = put(s, taken, false);
+      const no = shut(step, o, taken, had);
+      if (no) return no;
       const prevSent = sent.get(taken.id);
       sent.set(taken.id, {
         step: prevSent?.step ?? step,

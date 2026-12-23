@@ -61,7 +61,8 @@ import { playExamples } from "./examples.ts";
 import { goesByDay, rounds } from "./rounds.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
-import { closedNotes } from "./checker/closedNotes.ts";
+import { CLOSED } from "./closes.ts";
+import { closedNotes, closingNotes } from "./checker/closedNotes.ts";
 import { roleGaps } from "./checker/roleGaps.ts";
 import { trapsIn } from "./checker/traps.ts";
 import { addedNotes, needNotes, roleNotes } from "./checker/roleNotes.ts";
@@ -76,6 +77,7 @@ export const LAWS = {
   forward: "Finishing never needs the past rewritten",
   hidden: "Hidden records change nothing a role sees",
   told: "Hidden records change nothing a role is told",
+  closed: "A closed total never changes",
   version: "A new version leaves no live record stuck",
   holder: "Whatever waits, waits on someone",
   dead: "Every part can be used",
@@ -90,6 +92,7 @@ export type Fault =
   | "hidden counted"
   | "hidden told"
   | "posted can change"
+  | "closed can change"
   | "move stuck"
   | "stage dropped";
 /** states: per world. deep: per search for a way to finish. room: extra records of each kind. alike: how many look-alike states to follow. */
@@ -290,10 +293,20 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     );
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
+  const asked: C = fault.has("closed can change")
+    ? {
+        ...c,
+        kinds: Object.fromEntries(
+          Object.entries(c.kinds).map(([name, k]) => [name, { ...k, closings: [] }]),
+        ),
+      }
+    : c;
   const decide = (s: State, who: Who, cmd: Cmd): Answer => {
-    let a = realDecide(c, s, who, [cmd]);
+    let a = realDecide(asked, s, who, [cmd]);
     if ("ask" in a && fault.has("alike accepted"))
-      a = realDecide(c, s, who, [{ ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask }]);
+      a = realDecide(asked, s, who, [
+        { ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask },
+      ]);
     if ("ask" in a && fault.has("alike refused"))
       return { no: "This is already here.", rule: "same", step: 0 };
     if ("no" in a && a.rule === "hidden" && fault.has("hidden told"))
@@ -327,6 +340,33 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
           m[k] = run({ ...x, from: k + "-01", to }, n);
         }
     return m;
+  };
+
+  const closers = Object.values(c.kinds).filter((k) =>
+    Object.values(k.kept).some((names) => names.length > 0),
+  );
+  /** What a record that shuts others adds up, before and after something was done while it was shut. */
+  const keptAsClosed = (s0: State, s1: State, label: () => string[]) => {
+    for (const k of closers)
+      for (const was of s0.by[k.name]!) {
+        const now = find(s1, was.id)!;
+        if (was.undone || now.undone || was.stage !== now.stage) continue;
+        for (const name of k.kept[was.stage] ?? []) {
+          out.exercised.closed++;
+          const { node } = k.values[name]!;
+          const [had, has] = [
+            run(cx(c, s0, "owner"), node, was),
+            run(cx(c, s1, "owner"), node, now),
+          ];
+          if (J(had) !== J(has))
+            report(
+              "closed",
+              `kinds.${k.name}.values.${name}`,
+              `It was ${J(had)} when closed, and then came to ${J(has)}.`,
+              label,
+            );
+        }
+      }
   };
 
   const seenFault = new Set<string>();
@@ -685,6 +725,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
         const xa = cx(c, a.state, "owner");
         for (const [f, v] of figWas)
           if (!moved.has(f) && J(run(xa, c.figures[f]!.node)) !== v) moved.add(f);
+        if (closers.length) keptAsClosed(n!.s, a.state, label);
         if (cmd.do === "move" && !reopens(kind, find(n!.s, cmd.id)!.stage, a.wrote[0]!.stage))
           pastPeriods(sl, n!.s, a.state, kind, cmd);
         if (cmd.do === "add") {
@@ -761,6 +802,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       }
       if (sl.ticks && n!.ticks < days) {
         const to = nextDay(n!.s, sl);
+        if (to && closers.length)
+          keptAsClosed(n!.s, { ...n!.s, today: to }, () => trail(at, `The day is now ${to}`));
         if (to)
           visit(
             lived({ ...n!.s, today: to }, sl),
@@ -1098,6 +1141,13 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       ])
         if (!bit.has(`${k.name}.${name}`))
           add(at, "It never refused anything we tried. Add an example where it does.");
+      for (const one of k.closings)
+        if (!bit.has(`${k.name}.${CLOSED}`))
+          out.push({
+            of: [k.name, one.by],
+            at: `kinds.${one.by}.stages.${one.stage}.closes`,
+            why: `It never kept anything out of ${k.name} we tried. Add an example where it does, with \`because: ${CLOSED}\`.`,
+          });
     }
     for (const [f, { node }] of Object.entries(c.figures))
       if (!moved.has(f) && (!touched || touched.places.has(`figures.${f}`)))
@@ -1165,6 +1215,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     ...roleGaps(one).notices,
     ...trapsIn(one).notices,
     ...closedNotes(one),
+    ...closingNotes(one),
   ];
   const known = new Set(old ? notesOf(old) : []);
   out.notices = [...new Set([...out.notices, ...notesOf(c).filter((one) => !known.has(one))])];
@@ -1287,7 +1338,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     e.nodes.map((n, i) => ({ s: n.s, steps: () => e.trail(i), path: () => e.path(i) })),
   );
   for (const l of Object.keys(LAWS) as Law[])
-    if (!out.exercised[l] && (l !== "version" || opts.before)) out.idle.push(l);
+    if (!out.exercised[l] && (l !== "version" || opts.before) && (l !== "closed" || closers.length))
+      out.idle.push(l);
   ms.total = performance.now() - t0;
   return out;
 }
