@@ -729,8 +729,9 @@ describe("choice cards", () => {
       kinChoiceDismissible(asksWithNo, "open", rhea),
       kinChoiceDismissible(asksWithCancel, "open", rhea),
       kinChoiceDismissible(asks, "open", rhea, [{ label: "Not now" }]),
+      kinChoiceDismissible(asks, "open", rhea, [{ label: "Don't send" }]),
       kinChoiceDismissible(confirm, "open", rhea),
-    ]).toEqual([true, false, false, false, false, false, false]);
+    ]).toEqual([true, false, false, false, false, false, false, false]);
     expect(kinChoiceDismissInput(asks, true, "undo-1")).toEqual({
       widgetId: asks.widgetId,
       revision: asks.revision,
