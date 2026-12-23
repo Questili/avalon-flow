@@ -654,6 +654,7 @@ export function kinListLook(
           one !== leadColumn &&
           one !== trailing &&
           one.type._tag !== "file" &&
+          one.type._tag !== "person" &&
           rows.some((row) => kinCellText(one.type, row.cells[one.name], context) !== null),
       ) ?? null)
     : written;
