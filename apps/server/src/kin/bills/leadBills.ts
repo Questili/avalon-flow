@@ -288,7 +288,7 @@ export const RecutInput = Schema.Struct({
   }),
   words: KinToolText(300, "The person's exact words about the bills on the photo."),
   whole: Schema.optional(Schema.Literal(true)).annotate({
-    description: "Its pieces are one bill.",
+    description: "Pass true when the person says the pieces are one bill.",
   }),
 });
 export const RecutResult = Schema.Struct({ result: Schema.String });

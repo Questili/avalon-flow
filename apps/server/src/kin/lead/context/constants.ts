@@ -110,7 +110,7 @@ export const UNREAD_RULE =
 
 /** How a check-in or a scheduled run tells its result: a page, the takeaway beside it. */
 const SCHEDULED_PAGE_RULE =
-  "Whatever you send, post it first as one page with kin_visual, previewed, a quiet day too (short, still designed). Design it, don't list it: the two to four numbers that matter as large figures, a table for records, simple bars where two amounts compare, what matters most first; no greeting or date. Put each card left waiting on the reader and Avalon Flow's lines for the page on it, figures as given. Name records and their keys: its links don't open in the app. A choice or a send stays a card, never a button in the page. Then kin_send level now with one or two plain lines: the takeaway in words, figures and the list left to the page; no greeting, heading or list. If kin_visual refuses, send the page as text.";
+  "Whatever you send, post it first as one page with kin_visual, previewed, a quiet day too (short, still designed). Design it, don't list it: the two to four numbers that matter as large figures, a table for records, simple bars where two amounts compare, what matters most first; no greeting or date. Put each card left waiting on the reader and Avalon Flow's lines for the page on it, figures as given. Name records and their keys: its links don't open in the app. A choice or a send stays a card, never a button in the page. Then kin_send level now with one or two plain lines: the takeaway in words, with no amounts or counts (the page has them); no greeting, heading or list. If kin_visual refuses, send the page as text.";
 
 /** A triggered turn's header line when only kin_send reaches anyone. */
 export const sendHeader = (input: {

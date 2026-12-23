@@ -77,7 +77,7 @@ export const KinDocsToolkit = turnEventToolkit(
   Tool.make("doc_move", {
     ...shared,
     description:
-      "File a doc under another client or project (null clears) or as the company's own (company true), change its kind or owner, mark it sensitive, or bin it with archived true (false brings it back). Rename with doc_edit retitle.",
+      "File a doc under another client or project (null clears) or as the company's own (company true), change its kind or owner, mark it sensitive, or delete it with archived true (it can be restored from Files › Trash; false brings it back). Rename with doc_edit retitle.",
     parameters: Docs.MoveInput,
     success: Docs.MoveResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
