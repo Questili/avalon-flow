@@ -4,6 +4,7 @@ import {
   kinAddChoice,
   kinAddStep,
   kinAdjustChoiceKey,
+  kinChoiceLabel,
   kinChoiceFields,
   kinChoicesLeft,
   kinMayAddChoice,
@@ -277,7 +278,7 @@ function Choices(props: PartProps & { readonly field: KinEngineAdjustField }) {
       <KinDragRows
         items={options}
         keyOf={(one) => one}
-        titleOf={(one) => one}
+        titleOf={(one) => kinChoiceLabel(field, one)}
         disabled={disabled}
         onMove={(from, to) => put((was) => kinMoved(was, from, to))}
         renderRow={(option, _index, handle) => {
@@ -287,7 +288,7 @@ function Choices(props: PartProps & { readonly field: KinEngineAdjustField }) {
             <>
               <View className="min-w-0 flex-1">
                 <ListRowLayout
-                  label={option}
+                  label={kinChoiceLabel(field, option)}
                   {...(said === undefined ? {} : { description: said })}
                 />
               </View>
@@ -295,7 +296,7 @@ function Choices(props: PartProps & { readonly field: KinEngineAdjustField }) {
                 <IconButton
                   icon="xmark"
                   tintColorClassName="accent-icon-muted"
-                  accessibilityLabel={gt`Remove ${option}`}
+                  accessibilityLabel={gt`Remove ${kinChoiceLabel(field, option)}`}
                   disabled={disabled || options.length < 2}
                   onPress={() => onChange((all) => kinRemoveChoice(field, all, option))}
                 />
@@ -313,12 +314,14 @@ function Choices(props: PartProps & { readonly field: KinEngineAdjustField }) {
             key={id}
             labelFirst
             needs={gt`Pick a choice`}
-            label={gt`Change ${{ count: records }} ${{ what: nounOf(kind, records) }} with “${{ choice: id }}” to`}
-            shown={to === null ? gt`Leave blank` : (to ?? null)}
+            label={gt`Change ${{ count: records }} ${{ what: nounOf(kind, records) }} with “${{ choice: kinChoiceLabel(field, id) }}” to`}
+            shown={
+              to === null ? gt`Leave blank` : to === undefined ? null : kinChoiceLabel(field, to)
+            }
             current={to === null ? BLANK : to === undefined ? null : `to:${to}`}
             choices={[
               ...(field.need ? [] : [{ value: BLANK, label: gt`Leave blank` }]),
-              ...options.map((one) => ({ value: `to:${one}`, label: one })),
+              ...options.map((one) => ({ value: `to:${one}`, label: kinChoiceLabel(field, one) })),
             ]}
             disabled={disabled}
             onPick={(picked) => {

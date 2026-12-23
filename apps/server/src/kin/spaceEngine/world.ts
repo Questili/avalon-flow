@@ -1,5 +1,5 @@
 // world.ts: builds small worlds from any definition: which records, values, people, days and edges to try.
-import { ANY, reads, walk, type C, type CKind, type Field, type Node } from "./lang.ts";
+import { ANY, reads, takenBy, walk, type C, type CKind, type Field, type Node } from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -553,7 +553,9 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
       }
       for (const [m, d] of Object.entries(k!.d.moves ?? {}))
         if (d.from.includes(r.stage)) {
-          const asks = (d.asks ?? []).map((a) => k!.fields[a]!).filter((f) => f.ty.t !== "link"),
+          const asks = takenBy(k!, m)
+              .map((a) => k!.fields[a]!)
+              .filter((f) => f.ty.t !== "link"),
             w = Object.fromEntries(
               asks.map((f) => [
                 f.name,
@@ -563,7 +565,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
               ]),
             );
           out.push({ do: "move", id: r.id, by: m, with: w });
-          if (d.asks?.length) out.push({ do: "move", id: r.id, by: m });
+          if (d.asks?.length || d.offers?.length) out.push({ do: "move", id: r.id, by: m });
           const picked = asks.filter((f) => on(f) && !isNum(f) && f.ty.t !== "date");
           if (picked.length > 1) {
             const values = picked.map((f) => choices(f, false));

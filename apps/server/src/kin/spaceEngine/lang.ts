@@ -143,6 +143,8 @@ export type KindDef = {
       from: string[];
       to: string;
       asks?: string[];
+      /** Fields the move's form shows and takes, and does without. */
+      offers?: string[];
       /** Fields cleared (set to blank) when this move runs. */
       clears?: string[];
       /** What the move fills in by itself. */
@@ -234,6 +236,12 @@ export type Def = {
     company?: Record<string, unknown>;
     steps: Record<string, any>[];
   }[];
+};
+
+/** What someone taking a step may fill in along with it. */
+export const takenBy = (k: { readonly d: KindDef }, move: string): ReadonlyArray<string> => {
+  const { asks = [], offers = [] } = k.d.moves?.[move] ?? {};
+  return offers.length === 0 ? asks : [...asks, ...offers];
 };
 
 /** `from` is the Space that added it to another Space's kind. */
@@ -684,9 +692,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     const places = Math.max(placesOf(a), placesOf(b));
     if (a.t === "money" && b.t === "money") {
       if (!sameCurrency(a.cur, b.cur, s.sameCur))
-        throw new Problem(s.place, `Can't ${doing} ${show(a)} and ${show(b)}.`, [
-          "amounts in one currency, or check currency = ... first",
-        ]);
+        throw new Problem(
+          s.place,
+          `Can't ${doing} ${show(a)} and ${show(b)}. A kind whose amounts belong to a linked record takes its currency from there: \`currency: <that link>\` on the kind. Else check \`currency = ...\` first.`,
+        );
       return withPlaces(a, places);
     }
     if (a.t === "num" && b.t === "num") {
@@ -1505,6 +1514,19 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (x.to === "previous" && !ck.stages.length)
           throw new Problem(p, "A kind with no stages can't move to `previous`.");
         needs(x.asks ?? [], p + ".asks");
+        for (const f of needs(x.offers ?? [], p + ".offers")) {
+          const fd = ck.fields[f]!.d;
+          if (fd.type === "serial" || fd.auto || fd.part)
+            throw new Problem(
+              `${p}.offers`,
+              `"${f}" is filled by the app, so a form can't offer it.`,
+            );
+          if (x.asks?.includes(f) || x.clears?.includes(f) || (x.sets && f in x.sets))
+            throw new Problem(
+              `${p}.offers`,
+              `"${f}" is already asked for, set or cleared by this move.`,
+            );
+        }
         for (const f of needs(x.clears ?? [], p + ".clears")) {
           const fd = ck.fields[f]!.d;
           if (fd.type === "serial" || fd.part || fd.need)

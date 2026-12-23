@@ -434,6 +434,7 @@ export const mapOf = (company: Company, rights: Rights, only?: string) => {
             );
             const extras = [
               ...(defMove.asks?.length ? [`asks ${defMove.asks.join(", ")}`] : []),
+              ...(defMove.offers?.length ? [`may take ${defMove.offers.join(", ")}`] : []),
               ...(defMove.tap || numbered ? ["waits for tap"] : []),
             ];
             return [
@@ -633,7 +634,9 @@ export const drafted = (
   rev: number,
   rawProblems: ReadonlyArray<typeof KinEngineProblemLine.Type>,
 ): typeof SpaceDraftResult.Type => {
-  const problems = rawProblems.map(enrichDraftProblem);
+  const problems = [
+    ...new Map(rawProblems.map((one) => [`${one.place}\0${one.say}`, one])).values(),
+  ].map(enrichDraftProblem);
   const first = problems.find((one) => one.fits.length > 0 && !one.place.includes(" "));
   const hint = first
     ? ` Example: space_draft({"space": "${space}", "rev": ${rev}, "set": {"${first.place}": ${JSON.stringify(first.fits[0])}}}).`

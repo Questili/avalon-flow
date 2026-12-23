@@ -6,6 +6,7 @@ import {
   kinAdjustBlockKey,
   kinAdjustChoiceKey,
   kinChoiceFields,
+  kinChoiceLabel,
   kinChoicesLeft,
   kinMayAddChoice,
   kinNumberRule,
@@ -36,6 +37,7 @@ import {
   ArrowUpIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  LockIcon,
   PlusIcon,
   RotateCcwIcon,
   XIcon,
@@ -54,6 +56,7 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { toastManager } from "../../components/ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { KinConfirm } from "../KinConfirm";
 import { kinHookApp } from "../kinHookApp";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
@@ -529,11 +532,7 @@ function KindSection(props: {
                     <Badge variant="secondary">{orig.records}</Badge>
                   ) : null}
                   {orig?.pinned ? (
-                    <span className="max-w-40 text-end text-xs text-balance text-muted-foreground">
-                      {orig.pinnedReason === undefined
-                        ? gt`Stays`
-                        : gt`Stays: ${{ reason: orig.pinnedReason }}`}
-                    </span>
+                    <Stays reason={orig.pinnedReason} />
                   ) : (
                     <Button
                       size="icon-xs"
@@ -549,6 +548,8 @@ function KindSection(props: {
               );
             })}
           </ol>
+
+          <WhyStays all={kind.stages} />
 
           <div className="flex items-center gap-2">
             <Input
@@ -645,7 +646,7 @@ function KindSection(props: {
                       size="icon-xs"
                       variant="ghost-muted"
                       disabled={disabled || index === 0}
-                      aria-label={gt`Move ${opt} up`}
+                      aria-label={gt`Move ${kinChoiceLabel(field, opt)} up`}
                       onClick={() => setOptions(kinMoved(options, index, index - 1))}
                     >
                       <ArrowUpIcon />
@@ -654,27 +655,25 @@ function KindSection(props: {
                       size="icon-xs"
                       variant="ghost-muted"
                       disabled={disabled || index === options.length - 1}
-                      aria-label={gt`Move ${opt} down`}
+                      aria-label={gt`Move ${kinChoiceLabel(field, opt)} down`}
                       onClick={() => setOptions(kinMoved(options, index, index + 1))}
                     >
                       <ArrowDownIcon />
                     </Button>
-                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">{opt}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                      {kinChoiceLabel(field, opt)}
+                    </span>
                     {orig !== undefined && orig.records > 0 ? (
                       <Badge variant="secondary">{orig.records}</Badge>
                     ) : null}
                     {orig?.pinned ? (
-                      <span className="max-w-40 text-end text-xs text-balance text-muted-foreground">
-                        {orig.pinnedReason === undefined
-                          ? gt`Stays`
-                          : gt`Stays: ${{ reason: orig.pinnedReason }}`}
-                      </span>
+                      <Stays reason={orig.pinnedReason} />
                     ) : (
                       <Button
                         size="icon-xs"
                         variant="ghost-muted"
                         disabled={disabled || !canRemove}
-                        aria-label={gt`Remove ${opt}`}
+                        aria-label={gt`Remove ${kinChoiceLabel(field, opt)}`}
                         onClick={() => onChange((c) => kinRemoveChoice(field, c, opt))}
                       >
                         <XIcon />
@@ -684,6 +683,8 @@ function KindSection(props: {
                 );
               })}
             </ul>
+
+            <WhyStays all={origChoices} />
 
             <div className="flex items-center gap-2">
               <Input
@@ -721,7 +722,7 @@ function KindSection(props: {
                   className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3"
                 >
                   <p className="text-xs text-foreground">
-                    {gt`${{ count: removed.records }} ${{ what: (removed.records === 1 ? kind.one : kind.many).toLowerCase() }} have “${{ choice: removed.id }}”. Change to:`}
+                    {gt`${{ count: removed.records }} ${{ what: (removed.records === 1 ? kind.one : kind.many).toLowerCase() }} have “${{ choice: kinChoiceLabel(field, removed.id) }}”. Change to:`}
                   </p>
                   <Select
                     value={selectValue}
@@ -739,7 +740,11 @@ function KindSection(props: {
                   >
                     <SelectTrigger size="sm">
                       <SelectValue>
-                        {chosen === null ? gt`Leave blank` : (chosen ?? gt`Pick a choice`)}
+                        {chosen === null
+                          ? gt`Leave blank`
+                          : chosen === undefined
+                            ? gt`Pick a choice`
+                            : kinChoiceLabel(field, chosen)}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
@@ -748,7 +753,7 @@ function KindSection(props: {
                       ) : null}
                       {options.map((opt) => (
                         <SelectItem key={opt} value={opt}>
-                          {opt}
+                          {kinChoiceLabel(field, opt)}
                         </SelectItem>
                       ))}
                     </SelectPopup>
@@ -897,5 +902,47 @@ function BlockSection(props: {
         </div>
       ) : null}
     </SpaceSurface>
+  );
+}
+
+/** In place of the cross on what can't be taken out. */
+function Stays(props: { readonly reason: string | undefined }) {
+  const gt = useGT();
+  const why = props.reason === undefined ? gt`Stays` : gt`Stays: ${{ reason: props.reason }}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            role="img"
+            aria-label={why}
+            className="flex size-6 shrink-0 items-center justify-center text-muted-foreground/60"
+          >
+            <LockIcon aria-hidden className="size-3.5" />
+          </span>
+        }
+      />
+      <TooltipPopup>{why}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/** What the locks mean, said once under the list. */
+function WhyStays(props: {
+  readonly all: ReadonlyArray<{
+    readonly pinned: boolean;
+    readonly pinnedReason?: string | undefined;
+  }>;
+}) {
+  const gt = useGT();
+  const kept = props.all.filter((one) => one.pinned);
+  if (kept.length === 0) return null;
+  const reasons = [...new Set(kept.flatMap((one) => one.pinnedReason ?? []))].join(", ");
+  return (
+    <p className="text-xs text-muted-foreground">
+      {reasons === ""
+        ? gt`The locked ones stay. You can still rename and reorder them.`
+        : gt`The locked ones stay: ${{ reasons }}.`}
+    </p>
   );
 }
