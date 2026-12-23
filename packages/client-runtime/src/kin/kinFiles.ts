@@ -140,6 +140,9 @@ export const KIN_FILES = {
   widerLaterTitle: msg("More people could see this later"),
   widenLater: msg("Go ahead"),
   keepNarrow: msg("Keep it owners only"),
+  newVersion: msg("Save as new version"),
+  keepBoth: msg("Keep both"),
+  againDetail: msg("You can bring the earlier version back later."),
   avalon: msg("Avalon Flow"),
   you: msg("You"),
   loading: msg("Loading Files"),
@@ -623,6 +626,13 @@ export function kinFilesChangedText(
 /** The host's refusal in its own words when they are for a person, else a plain sentence. */
 export function kinFilesRefusal(cause: unknown, what: string) {
   return kinFailure(cause, what).text;
+}
+
+/** Asked before an upload that would sit beside this person's own file of the same name. */
+export function kinFilesAgainTitle(names: ReadonlyArray<string>, resolve: M = mSource): string {
+  return names.length === 1
+    ? resolve(msg`${{ name: names[0]! }} is already in this folder`)
+    : resolve(msg`${{ count: names.length }} of these files are already in this folder`);
 }
 
 /** The question's title: named people now, or only people given that place later. */

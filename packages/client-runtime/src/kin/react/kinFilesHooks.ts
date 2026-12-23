@@ -6,6 +6,7 @@ import type {
   KinFileItem,
   KinFilePlanId,
   KinFileStep,
+  KinFilesChanged,
   KinFilesChangeResult,
   KinFilesWhenWider,
 } from "@t3tools/contracts";
@@ -167,12 +168,27 @@ export function makeKinFilesHooks<R, ER>(
         ),
       rename: async (id: KinFileId, name: string) =>
         settle("rename", await run.rename({ environmentId, input: { orgId, id, name } }), null),
-      upload: async (parentId: KinFileId, attachments: ReadonlyArray<KinAttachment>) =>
-        settle(
+      /** `ask` is what to do with this person's own files of the same names; null keeps nothing. */
+      upload: async (
+        parentId: KinFileId,
+        attachments: ReadonlyArray<KinAttachment>,
+        ask: (names: ReadonlyArray<string>) => Promise<"version" | "beside" | null>,
+      ): Promise<Exclude<KinFilesOutcome, { readonly _tag: "wider" }> | null> => {
+        const send = (same: "ask" | "version" | "beside") =>
+          run.upload({ environmentId, input: { orgId, parentId, attachments, same } });
+        let answer = await send("ask");
+        if (AsyncResult.isSuccess(answer) && answer.value._tag === "again") {
+          const same = await ask(answer.value.names);
+          if (same === null) return null;
+          answer = await send(same);
+        }
+        const outcome = settle(
           "upload",
-          await run.upload({ environmentId, input: { orgId, parentId, attachments } }),
+          AsyncResult.map(answer, (value) => value as KinFilesChanged),
           null,
-        ),
+        );
+        return outcome._tag === "wider" ? null : outcome;
+      },
       /** `whenWider` and `plan` answer the question an earlier try asked. */
       moveOrCopy: async (
         kind: "move" | "copy",

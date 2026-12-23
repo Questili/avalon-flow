@@ -66,7 +66,7 @@ import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { cardText } from "./can.ts";
 import { peopleIn } from "./layer.ts";
 import { postActCard, postCard, postManageCard } from "./chatCard.ts";
-import type { SpaceDraft } from "./drafts.ts";
+import { isAsked, type SpaceDraft } from "./drafts.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
 import { madeBefore } from "./madeBefore.ts";
@@ -646,7 +646,7 @@ const draftsListed = (company: Company, drafts: ReadonlyArray<SpaceDraft>) => {
         space,
         rev,
         ...(adds.length === 0 ? {} : { adds }),
-        ...(draft.asked === undefined ? {} : { waitsForTap: true as const }),
+        ...(isAsked(draft) ? { waitsForTap: true as const } : {}),
       };
     });
 };

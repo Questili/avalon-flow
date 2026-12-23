@@ -338,7 +338,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_schedule", {
     ...shared,
     description:
-      "Set recurring work, only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM as said, in zone if they named one (IANA), else a teammate's own time or the owner's), days (0 Sunday to 6 Saturday) and chatId. Check schedules first; offer to resume a match. A list's dates: offer this and set it only once they agree. For edits use replaces. Pause or hold off: kin_schedule_control. Remove: kin_cancel. Once: kin_defer. A number to watch against a limit: space_trigger. A check-in: checkIn with around true; move one with its id (Your check-ins) in replaces.",
+      "Set recurring work, only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM as said, in zone if they named one (IANA), else a teammate's own time or the owner's), days (0 is Sunday) and chatId. Check schedules first; offer to resume a match. A list's dates: offer this and set it only once they agree. For edits use replaces. Pause or hold off: kin_schedule_control. Remove: kin_cancel. Once: kin_defer. A number to watch: space_trigger. A check-in or brief: checkIn, around true; never a second: move the one they get (Your check-ins) with its id in replaces.",
     parameters: Lead.ScheduleInput,
     success: Lead.ItemResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

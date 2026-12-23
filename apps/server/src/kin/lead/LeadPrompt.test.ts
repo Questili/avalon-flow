@@ -3926,11 +3926,9 @@ it.effect(
         [
           `Your reply goes to chat "${chatId}", a group.`,
           'In this group: owner "Fixture", agent "Fixture lead" (you). Everyone in it reads your reply.',
-          "You are this group's default agent: you answer a message that names nobody, and one that names you.",
+          "You are this group's default agent: answer if named, plainly asked or only you know; else kin_skip.",
         ].join("\n"),
       );
-      // Someone is waiting on a reply turn, so ending quietly is not offered.
-      expect(built).not.toContain("kin_skip");
       expect(built).not.toContain("Memory index size");
       // Below the owner level, the group's stored `owner` role (a teammate who made it) is a person.
       yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${personId}`;

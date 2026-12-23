@@ -1890,6 +1890,9 @@ const quietAllowed = (testCase: McpToolUseCase, used: ReadonlyArray<Call>) => {
   const messages = personMessages(testCase);
   if (tags.includes("widget.action")) return false;
   if (messages.length === 0) return tags.includes("chat.reaction");
+  // What people say to each other in a group, naming no agent, is owed no answer.
+  if (testCase.prompt.includes(', the group "') && !testCase.prompt.includes("@Chief of staff"))
+    return true;
   return (
     (messages.every((label) => HANDOFF_BACK.test(label)) &&
       /"(?:answerFrom)"|handoff-back-/.test(testCase.prompt)) ||

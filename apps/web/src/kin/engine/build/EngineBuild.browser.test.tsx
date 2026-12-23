@@ -55,6 +55,11 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
         fits: ["Add unique over slot"],
         steps: ["Add first visit", "Add second visit at same time"],
       },
+      {
+        place: "visits: kinds.visits.values.is_tall",
+        say: 'No example would notice if "floor > 2" read "floor >= 2".',
+        fits: ["{expect: {mill.is_tall: 1}}"],
+      },
     ];
     await using screen = await render(
       <div className="bg-background p-4 text-foreground">
@@ -92,10 +97,15 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
       .toBeVisible();
     await expect.element(screen.getByText("Add second visit at same time")).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Ask to fix", exact: true }));
+    // What the check says in the definition's own terms is the agent's to read.
+    await expect.element(screen.getByText("Visits · calculations (is tall)")).toBeVisible();
+    await expect.element(screen.getByText(/found something here/)).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/floor >|expect:/);
+
+    await userEvent.click(screen.getByRole("button", { name: "Ask to fix", exact: true }).first());
     expect(onFixOne).toHaveBeenCalledWith(problems[0]);
 
-    await userEvent.click(screen.getByRole("button", { name: "Ask to fix this" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ask to fix all" }));
     expect(onFixAll).toHaveBeenCalledOnce();
 
     // Thrown away only once they said so.

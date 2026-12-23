@@ -37,6 +37,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { kinFilesAskAgain } from "./kinFilesAskAgain";
 import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
@@ -380,8 +381,11 @@ function KinFilePicker(
       setBusy(false);
       return setProblem(sent.text);
     }
-    const outcome = await changes.upload(to.id, sent.attachments);
+    const outcome = await changes.upload(to.id, sent.attachments, (names) =>
+      kinFilesAskAgain(names, m),
+    );
     setBusy(false);
+    if (outcome === null) return kinFilesReleaseUploads(props.environmentId, sent.attachments);
     if (outcome._tag !== "done")
       await kinFilesReleaseUploads(props.environmentId, sent.attachments);
     setProblem(settleInSheet(target, outcome, close));

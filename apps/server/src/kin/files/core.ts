@@ -14,12 +14,15 @@ import {
   type KinFileItem,
   type KinFileStep,
   type KinFilesActivityInput,
+  type KinFilesChanged,
   type KinFilesChangeResult,
   type KinFilesListResult,
   type KinFilesProblem,
   type KinFilesWhenWider,
   type KinOrgId,
   type KinPersonId,
+  type KinFilesAgain,
+  type KinFilesUploadInput,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Duration from "effect/Duration";
@@ -2147,7 +2150,7 @@ export function build(
       readonly elsewhere: boolean;
       readonly renamed?: string;
     }>,
-  ): KinFilesChangeResult => ({
+  ): KinFilesChanged => ({
     _tag: "changed",
     batchId,
     items,
@@ -2238,12 +2241,48 @@ export function build(
     return made.fileId;
   });
 
+  /**
+   * This person's own files in a folder, by the names they want to use again: every version was put
+   * there by them, and the one there now is kept, so Undo and an earlier version still work.
+   */
+  const ownNamed = Effect.fn("KinFiles.ownNamed")(function* (
+    orgId: KinOrgId,
+    viewer: Viewer,
+    actor: FilesActor,
+    parentId: string,
+    names: ReadonlyArray<string>,
+  ) {
+    const own = new Map<string, Row>();
+    if (actor._tag !== "person") return own;
+    const wanted = new Set(names.map(nameKey));
+    const rows = (yield* rowsBy(sql`f.org_id = ${orgId} AND f.parent_id = ${parentId}
+      AND f.trashed_at IS NULL AND f.kind = 'file' AND f.record_id IS NULL AND f.source_key IS NULL
+      AND NOT EXISTS (SELECT 1 FROM kin_file_changes c WHERE c.org_id = f.org_id
+        AND c.file_id = f.file_id AND c.op IN ('make', 'write', 'copy')
+        AND NOT (c.actor_kind = 'person' AND c.actor_id = ${actor.personId}))
+      ORDER BY f.serial`)).filter((row) => wanted.has(nameKey(row.name)));
+    const open = yield* changeable(
+      orgId,
+      viewer,
+      rows.map((row) => row.fileId),
+    );
+    for (const row of rows)
+      if (
+        !own.has(nameKey(row.name)) &&
+        open.has(row.fileId) &&
+        (yield* verifiedCopyOf(orgId, row.sha256)) !== undefined
+      )
+        own.set(nameKey(row.name), row);
+    return own;
+  });
+
   const upload = Effect.fn("KinFiles.upload")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
     parentId: string,
     attachments: ReadonlyArray<KinAttachment>,
     uploader: PendingUploadOwner,
+    same: KinFilesUploadInput["same"] = "beside",
   ) {
     if (Option.isNone(store)) return yield* invalid("Uploads aren't available on this host.");
     const viewer = yield* viewerOf(orgId, actor);
@@ -2252,6 +2291,11 @@ export function build(
     const names = attachments.map((attachment) => checkName(attachment.name));
     const bad = names.find((name) => typeof name !== "string");
     if (bad !== undefined && typeof bad !== "string") return yield* invalid(bad.refused);
+    const mine = () => ownNamed(orgId, viewer, actor, parentId, names as ReadonlyArray<string>);
+    if (same === "ask") {
+      const again = [...(yield* mine()).values()].map((row) => row.name);
+      if (again.length > 0) return { _tag: "again", names: again } satisfies KinFilesAgain;
+    }
     const claimed = yield* store.value.claim(attachments, uploader);
     return yield* lockedChange(
       Effect.gen(function* () {
@@ -2259,6 +2303,7 @@ export function build(
         const batchId = newBatch();
         const draft = draftOf(orgId, viewer);
         const ids: Array<string> = [];
+        const over = same === "version" ? yield* mine() : new Map<string, Row>();
         for (const attachment of claimed.attachments) {
           const path = resolveAttachmentPathById({
             attachmentsDir: roots.attachmentsDir,
@@ -2266,6 +2311,14 @@ export function build(
           });
           if (path === null) return yield* notFound;
           const name = checkName(attachment.name) as string;
+          const content = yield* keepStoreFile(orgId, path);
+          const had = over.get(nameKey(name));
+          if (had !== undefined) {
+            over.delete(nameKey(name));
+            yield* planWrite(draft, actor, batchId, yield* chainNow(draft, had.fileId), content);
+            ids.push(had.fileId);
+            continue;
+          }
           const made = yield* planNew(
             draft,
             actor,
@@ -2273,7 +2326,7 @@ export function build(
             parent,
             { kind: "file", name, mimeType: attachment.mimeType },
             "upload",
-            yield* keepStoreFile(orgId, path),
+            content,
           );
           ids.push(made.fileId);
         }

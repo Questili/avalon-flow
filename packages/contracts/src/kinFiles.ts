@@ -195,6 +195,12 @@ export const KinFilesUploadInput = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS),
   ),
+  /**
+   * For a file this same person put in this folder under the same name: `ask` answers `again` and
+   * keeps nothing yet, `version` saves over it as its next version. Absent or `beside`, and beside
+   * anyone else's always, the new one is numbered.
+   */
+  same: Schema.optional(Schema.Literals(["ask", "version", "beside"])),
 });
 export type KinFilesUploadInput = typeof KinFilesUploadInput.Type;
 
@@ -259,6 +265,11 @@ export const KinFilesWider = Schema.TaggedStruct("wider", {
   planId: KinFilePlanId,
 });
 export type KinFilesWider = typeof KinFilesWider.Type;
+/** Nothing changed yet: this person's own files of these names are there already (`same: "ask"`). */
+export const KinFilesAgain = Schema.TaggedStruct("again", { names: Schema.Array(KinText) });
+export type KinFilesAgain = typeof KinFilesAgain.Type;
+export const KinFilesUploadResult = Schema.Union([KinFilesChanged, KinFilesAgain]);
+export type KinFilesUploadResult = typeof KinFilesUploadResult.Type;
 export const KinFilesChangeResult = Schema.Union([KinFilesChanged, KinFilesWider]);
 export type KinFilesChangeResult = typeof KinFilesChangeResult.Type;
 
@@ -444,7 +455,11 @@ export const KinFilesRpcs = [
     error,
   }),
   Rpc.make(KIN_FILES_WS_METHODS.makeFolder, { payload: KinFilesMakeFolderInput, ...change }),
-  Rpc.make(KIN_FILES_WS_METHODS.upload, { payload: KinFilesUploadInput, ...change }),
+  Rpc.make(KIN_FILES_WS_METHODS.upload, {
+    payload: KinFilesUploadInput,
+    success: KinFilesUploadResult,
+    error,
+  }),
   Rpc.make(KIN_FILES_WS_METHODS.move, { payload: KinFilesMoveInput, ...change }),
   Rpc.make(KIN_FILES_WS_METHODS.copy, { payload: KinFilesMoveInput, ...change }),
   Rpc.make(KIN_FILES_WS_METHODS.rename, { payload: KinFilesRenameInput, ...change }),
