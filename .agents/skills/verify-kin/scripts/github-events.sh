@@ -49,7 +49,7 @@ ran() { # <id> <what>
 woke() { q "select count(*) from kin_github_handled where repo = '$REPO' and outcome = 'woke'"; }
 events() { q "select count(*) from kin_events where tag = 'github' and dedupe_key like 'poll:%$REPO%'"; }
 reviews() { world show | jq --arg repo "$REPO" --argjson number "$PR" '[.reviews[] | select(.repo == $repo and .number == $number)] | length'; }
-SIGNED="\\n\\n_Chief of staff, via Kin_\\n<!-- kin-agent: chief-of-staff -->"
+SIGNED="\\n\\n_Chief of staff, via Avalon Flow_\\n<!-- kin-agent: chief-of-staff -->"
 before=$(woke)
 next_number() { world show | jq --arg repo "$REPO" '[.items[] | select(.repo == $repo)] | length + 1'; }
 
@@ -96,7 +96,7 @@ world label "{\"repo\":\"$REPO\",\"number\":$ISSUE,\"label\":\"avalon\",\"actor\
 ran "label-$RUN" "the avalon label didn't start a turn"
 expect_in "$(cat "$FAKE/state/calls")" "pr create --title Add a shellcheck workflow --body Closes #$ISSUE
 
-_Chief of staff, via Kin_
+_Chief of staff, via Avalon Flow_
 <!-- kin-agent: chief-of-staff -->" "the PR doesn't close the issue with a signed body: $(cat "$VERIFY/turns/label-$RUN.result.json")"
 
 # 5. Restart: what happens while Kin is down is handled once it's back, and nothing twice.

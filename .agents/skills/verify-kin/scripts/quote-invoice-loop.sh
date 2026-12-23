@@ -18,10 +18,11 @@ paying() {
 panel "$quote"
 kv as owner web click --name "More for Lumen Grove Clinics · $FOR" >/dev/null || fail "$quote has no menu"
 kv as owner web click --name "Make invoice" --role menuitem >/dev/null || fail "$quote offers no Make invoice"
-kv as owner web click --name "Make invoice" --role button >/dev/null
 made() { record owner invoices "$quote" | jq -er '.blocks[] | select(.id == "linked.invoices.quote") | .rows[0].id'; }
 eventually made || fail "$quote made no invoice"
 invoice="$(made)"
+eventually on_page owner "button \"Lumen Grove Clinics · $FOR Draft" ||
+  fail "$quote's page doesn't list its invoice by name"
 [[ "$(row "$invoice" .stage)" == draft ]] || fail "$invoice didn't start as a draft"
 refused owner "[{\"do\":\"move\",\"id\":\"$quote\",\"by\":\"make_invoice\"}]" "This was already made." "$quote made a second invoice"
 refused owner "$(paying 100)" "Issue the invoice before recording money on it." "the draft $invoice took a payment"
