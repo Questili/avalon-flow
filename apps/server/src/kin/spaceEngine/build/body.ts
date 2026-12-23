@@ -4,6 +4,7 @@ import {
   isMap,
   isNode,
   isPair,
+  isScalar,
   isSeq,
   LineCounter,
   parseDocument,
@@ -12,6 +13,7 @@ import {
 } from "yaml";
 
 import type { Def } from "../lang.ts";
+import { rewritten } from "../serials.ts";
 import { shapeProblems } from "../shape.ts";
 import { short, yaml } from "../yaml.ts";
 
@@ -105,6 +107,43 @@ export type BodyPatch = {
 const stepsOf = (path: string): ReadonlyArray<string | number> =>
   path.split(".").map((step) => (/^[1-9]\d*$/.test(step) ? Number(step) - 1 : step));
 
+/** Each field the app numbers, with how it writes them. Those with no letters could be any number. */
+const patternsIn = (doc: Document): ReadonlyMap<string, string> =>
+  new Map(
+    Object.entries(treeOf(treeOf(doc.toJS()).kinds)).flatMap(([kind, held]) =>
+      Object.entries(treeOf(treeOf(held).fields)).flatMap(([name, field]) => {
+        const { type, pattern } = treeOf(field);
+        return type === "serial" &&
+          typeof pattern === "string" &&
+          /\p{L}/u.test(pattern.replace(/\{[^}]*\}/g, ""))
+          ? [[`${kind}.${name}`, pattern] as const]
+          : [];
+      }),
+    ),
+  );
+/** What the examples expect to be numbered follows a pattern that changed. */
+const renumber = (doc: Document, was: ReadonlyMap<string, string>) => {
+  const now = patternsIn(doc);
+  const changed = [...was].flatMap(([at, from]) => {
+    const to = now.get(at);
+    return to === undefined || to === from ? [] : [{ from, to }];
+  });
+  const examples = changed.length === 0 ? undefined : doc.get("examples", true);
+  if (!isNode(examples)) return;
+  visit(examples, {
+    Pair: (_key, pair) => {
+      if (String(pair.key) !== "expect" || !isMap(pair.value)) return undefined;
+      for (const { value } of pair.value.items) {
+        if (!isScalar(value) || typeof value.value !== "string") continue;
+        const text = value.value;
+        value.value =
+          changed.map(({ from, to }) => rewritten(from, to, text)).find((one) => one) ?? text;
+      }
+      return undefined;
+    },
+  });
+};
+
 /** Changes named parts in place, so the rest of the text and its comments stay as they were. */
 export function patchBody(
   body: string,
@@ -123,6 +162,7 @@ export function patchBody(
   }
   const problems: ProblemLine[] = [];
   if (doc.errors.length) return unread;
+  const was = patternsIn(doc);
   for (const path of patch.clear ?? []) {
     const steps = stepsOf(path);
     if (doc.hasIn(steps)) doc.deleteIn(steps);
@@ -158,6 +198,7 @@ export function patchBody(
       problems.push(problem(path, "This path runs through something that has no parts."));
     }
   }
+  renumber(doc, was);
   const left = starred(doc, lineCounter);
   if (left.length) return { body, problems: [...problems, ...left] };
   return { body: doc.toString({ lineWidth: 0 }), problems };

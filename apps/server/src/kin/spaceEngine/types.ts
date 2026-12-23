@@ -89,6 +89,8 @@ export type AddedRecord = { readonly id: string; readonly rev: number };
 export type Stayed = {
   readonly id: string;
   readonly why: "locked" | "changed" | "linked" | "rule" | "not allowed";
+  /** What links to it, where the asker can see that. */
+  readonly from?: ReadonlyArray<string>;
 };
 
 /** Which of many changes go in together. Each is named by its place in what was asked. */

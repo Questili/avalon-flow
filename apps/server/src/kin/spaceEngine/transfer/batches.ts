@@ -229,15 +229,20 @@ const keptOf = Effect.fnUntraced(function* (
   }));
 });
 
-/** What taking these imports back would remove and leave now. Changes nothing. */
+/** Records as they were on the day they were added. */
+export const asAdded = (ids: ReadonlyArray<string>): ReadonlyArray<AddedRecord> =>
+  ids.map((id) => ({ id, rev: 1 }));
+
+/** What taking these imports back, with records added beside them, would remove and leave now. Changes nothing. */
 export const previewUndo = Effect.fn("SpaceTransfer.previewUndo")(function* (
   asker: SpaceAsker,
   ids: ReadonlyArray<string>,
+  also: ReadonlyArray<string> = [],
 ) {
   const all = yield* Effect.forEach(ids, (id) => undoable(asker, id));
   const took = yield* asker.store.takeBack(asker.org, asker.who, {
     via: "dry",
-    records: all.flatMap(({ batch }) => batch.records),
+    records: [...asAdded(also), ...all.flatMap(({ batch }) => batch.records)],
     dry: true,
   });
   if ("no" in took) return yield* invalid(took.no);
@@ -245,6 +250,7 @@ export const previewUndo = Effect.fn("SpaceTransfer.previewUndo")(function* (
     gone: took.gone,
     hidden: took.hidden,
     kept: yield* keptOf(asker, took.stayed, "One"),
+    links: [...new Set(took.stayed.flatMap((one) => one.from ?? []))],
     kinds: [...new Set(all.map(({ batch }) => batch.kind))],
     files: [...new Set(all.flatMap(({ batch }) => batch.file ?? []))],
   };

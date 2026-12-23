@@ -29,7 +29,7 @@ import {
   readyImport,
   saveImport,
 } from "../transfer/importPlan.ts";
-import { previewUndo, undoTransferBatch } from "../transfer/batches.ts";
+import { asAdded, previewUndo, undoTransferBatch } from "../transfer/batches.ts";
 import { resolveSpaceStore } from "./actCard.ts";
 import { type CardFile, isFileAsItWas } from "./importFile.ts";
 
@@ -144,7 +144,10 @@ export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
     readonly button: string;
     readonly fingerprint: string;
     readonly more: boolean;
-  } & ({ readonly sealed: SealedImport } | { readonly undo: ReadonlyArray<string> }),
+  } & (
+    | { readonly sealed: SealedImport }
+    | { readonly undo: ReadonlyArray<string>; readonly also: ReadonlyArray<string> }
+  ),
 ) {
   const chat = yield* turnChat(lead);
   if (chat === undefined) return yield* invalid("There is no chat here to put the card in.");
@@ -191,7 +194,7 @@ export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
                 kind: "space_import",
                 ask,
                 fingerprint,
-                ...("undo" in card ? { undo: card.undo } : {}),
+                ...("undo" in card ? { undo: card.undo, also: card.also } : {}),
                 ...(card.more ? { more: true as const } : {}),
               },
             },
@@ -236,13 +239,18 @@ const undoFromCard = Effect.fn("SpaceImportCard.undo")(function* (
   const store = yield* resolveSpaceStore;
   const asker = yield* askerIn(store, [{ _tag: "person", orgId, personId }], orgId);
   return yield* Effect.gen(function* () {
-    if (undoPrint(yield* previewUndo(asker, plan.undo)) !== plan.fingerprint)
+    if (undoPrint(yield* previewUndo(asker, plan.undo, plan.also)) !== plan.fingerprint)
       return kept("Something here changed after this card. Ask again for one that fits.");
+    const others = yield* store.takeBack(asker.org, asker.who, {
+      via: "import-undo:also",
+      records: asAdded(plan.also ?? []),
+    });
+    if ("no" in others) return kept(others.no);
     // What came in later may lean on what came before it, so it goes first.
     const done = yield* Effect.forEach(plan.undo, (batch) =>
       undoTransferBatch(asker, { orgId, batch }),
     );
-    const left = done.reduce((all, one) => all + one.left, 0);
+    const left = done.reduce((all, one) => all + one.left, others.stayed.length + others.hidden);
     const answer: Answered = {
       title: "Taken back",
       text: left === 0 ? "Nothing of it is left." : `${left} stayed.`,

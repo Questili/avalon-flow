@@ -472,6 +472,8 @@ const ImportPlan = Schema.Struct({
   fingerprint: Schema.String,
   /** The imports to take back, newest first, instead of adding any. */
   undo: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Records added since that go with them. */
+  also: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Its agent has more to do once they are in, so the tap wakes it. */
   more: Schema.optionalKey(Schema.Literal(true)),
 });

@@ -64,6 +64,9 @@ export const SpaceImportInput = Schema.Struct({
     description:
       "Alone, to take back what they brought in as if it never was: how many of their last imports.",
   }),
+  also: Schema.optional(Schema.Array(Schema.String).check(Schema.isMaxLength(200))).annotate({
+    description: "With undo: ids of records added beside them, to go too.",
+  }),
   more: Schema.optional(Schema.Literal(true)).annotate({
     description: "They asked for more once these are in: the tap wakes you.",
   }),
@@ -125,20 +128,22 @@ const unfit = (
 };
 
 const STAYS_SAID = 5;
+const STAYS_LINKS = 50;
 /** One card to take back the person's last imports, each record exactly as it was added. */
 const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
   lead: Lead,
   asker: SpaceAsker,
   c: C,
-  count: number,
-  more: boolean,
+  { undo: count = 1, also = [], more }: typeof SpaceImportInput.Type,
 ) {
   const batches = yield* lastBatches(asker, count);
   if (batches.length === 0)
     return yield* invalid(
       "This person has brought nothing in that is still here. What someone else did is under Import in its Space.",
     );
-  const { gone, kept, hidden, ...from } = yield* previewUndo(asker, batches);
+  const odd = also.find((id) => !isIdHere(c, id));
+  if (odd !== undefined) return yield* invalid(`"${odd}" isn't a record's id here.`);
+  const { gone, kept, hidden, ...from } = yield* previewUndo(asker, batches, also);
   const stays = [
     ...kept.slice(0, STAYS_SAID).map((one) => `Stays: ${one.title}. ${one.reason}`),
     ...(kept.length > STAYS_SAID ? [`${kept.length - STAYS_SAID} more stay.`] : []),
@@ -150,7 +155,7 @@ const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
     );
   const files = from.files.filter((file) => file !== FROM_CHAT);
   const byKind = Map.groupBy(gone, kindOfId);
-  const kinds = [...new Set([...from.kinds, ...byKind.keys()])].flatMap((kind) => {
+  const kinds = [...new Set([...from.kinds, ...Object.keys(c.kinds)])].flatMap((kind) => {
     const ids = byKind.get(kind);
     return ids === undefined ? [] : [counted(c, kind, ids.length)];
   });
@@ -161,14 +166,15 @@ const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
     detail,
     button: "Take back",
     fingerprint: undoPrint({ gone, kept, hidden }),
-    more,
+    more: more === true,
     undo: batches,
+    also,
   });
   return {
     ok: true as const,
     waiting: true as const,
     card: `${question}\n${detail}`,
-    say: "Nothing goes until they tap. If the card holds too much or too little, send another undo and it takes this one's place. Don't repeat the card.",
+    say: `${from.links.length === 0 ? "" : `What stays is held by ${from.links.slice(0, STAYS_LINKS).join(", ")}${from.links.length > STAYS_LINKS ? " and more" : ""}. If those came with it, send this again with them in also: one card for all of it. `}Nothing goes until they tap. If the card holds too much or too little, send another undo and it takes this one's place. Don't repeat the card.`,
   };
 });
 
@@ -191,8 +197,7 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   const { c } = company;
   const personId = KinPersonId.make(turn.asker.personId);
   const asker = yield* askerIn(store, [{ _tag: "person", orgId, personId }], orgId);
-  if (input.undo !== undefined)
-    return yield* runUndo(lead, asker, c, input.undo, input.more === true);
+  if (input.undo !== undefined) return yield* runUndo(lead, asker, c, input);
   if (input.kind === undefined) return yield* invalid("Say which kind each row is in kind.");
   const rights = rightsOf(c, asker.who);
   const kind = yield* kindFor(c, rights.opens, input.kind);

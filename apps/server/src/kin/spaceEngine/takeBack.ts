@@ -70,6 +70,13 @@ export function takeBack(
     }
   }
 
+  const said = (): ReadonlyArray<Stayed> =>
+    [...stayed].map(([id, why]) => {
+      const from = why === "linked" ? (linkedFrom.get(id) ?? []) : [];
+      const seen = from.filter((rec) => showsLink(e, rec, id)).map((rec) => rec.id);
+      return seen.length > 0 ? { id, why, from: seen } : { id, why };
+    });
+
   const stamp = momentOf(state);
   while (going.size > 0) {
     const keep = new Map<string, Stayed["why"]>();
@@ -104,14 +111,11 @@ export function takeBack(
           if (check.bad(x, rec)) keep.set(id, "rule");
         }
     }
-    if (keep.size === 0)
-      return { state: after, wrote: [...gone.values()], stayed: said(stayed), hidden };
+    if (keep.size === 0) return { state: after, wrote: [...gone.values()], stayed: said(), hidden };
     for (const [id, why] of keep) {
       going.delete(id);
       stayed.set(id, why);
     }
   }
-  return { state, wrote: [], stayed: said(stayed), hidden };
+  return { state, wrote: [], stayed: said(), hidden };
 }
-const said = (stayed: ReadonlyMap<string, Stayed["why"]>): ReadonlyArray<Stayed> =>
-  [...stayed].map(([id, why]) => ({ id, why }));

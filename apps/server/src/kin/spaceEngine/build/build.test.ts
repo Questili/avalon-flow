@@ -68,7 +68,7 @@ import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { cardLines, sideOf } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
-import { definitionRead } from "./body.ts";
+import { definitionRead, patchBody } from "./body.ts";
 import { importFromCard } from "./importCard.ts";
 import * as Tools from "./tools.ts";
 import { readWhole } from "./whole.ts";
@@ -2594,6 +2594,20 @@ const importing = Effect.fnUntraced(function* (
   return { kept, on, tapOn, count, asRhea: yield* kept.who(orgId, { id: rhea, owner: true }) };
 });
 
+it("what a Space's examples expect to be numbered follows a changed pattern", () => {
+  const { body } = starterSources().find((one) => one.space === "invoices")!;
+  const { body: now } = patchBody(body, {
+    set: { "kinds.invoices.fields.number.pattern": "NL-{company_year}-{0000}" },
+  });
+  assert.include(now, 'a.number: "NL-26-27-0001"');
+  assert.include(now, 'b.number: "NL-27-28-0001"');
+  assert.notInclude(now, "INV/26-27");
+  const spelt = patchBody(body, {
+    set: { "kinds.invoices.fields.number.pattern": "NL-{year}-{0000}" },
+  });
+  assert.include(spelt.body, 'a.number: "INV/26-27/001"');
+});
+
 it("a long definition is read by its parts, a short one whole", () => {
   const long = starterSources().find((one) => one.space === "invoices")!.body;
   const parts = definitionRead(long);
@@ -2743,18 +2757,28 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     // The tap again adds nothing, and one take-back leaves nothing.
     assert.isTrue("refused" in (yield* tapOn(rhea)));
     assert.strictEqual(yield* count, live);
-    const back = yield* callOn(on, "space_import", { undo: 1 });
+    // A contact added beside it holds its client, until it is asked to go too.
+    const [client] = (yield* kept.list(orgId, asRhea, { kind: "clients", size: 1 }))!.rows;
+    const contact = yield* kept.act(orgId, asRhea, {
+      requestId: "contact",
+      via: "rpc",
+      commands: [{ do: "add", kind: "contacts", with: { name: "Anil", client: client!.id } }],
+    });
+    assert.isTrue("ok" in contact, JSON.stringify(contact));
+    const held = yield* callOn(on, "space_import", { undo: 1 });
+    assert.include(held.json.card, "Take back 7 invoices, 4 clients and 4 payments?");
+    const [beside] = /contacts:[\w-]+/.exec(held.json.say) ?? [];
+    const back = yield* callOn(on, "space_import", { undo: 1, also: [beside] });
     assert.strictEqual(
       back.json.card,
-      "Take back 7 invoices, 5 clients and 4 payments?\n",
+      "Take back 7 invoices, 5 clients, 1 contact and 4 payments?\n",
       back.text,
     );
-    assert.strictEqual(yield* count, live);
     assert.deepStrictEqual(yield* tapOn(rhea), {
       title: "Taken back",
       text: "Nothing of it is left.",
     });
-    for (const kind of ["invoices", "payments", "clients"])
+    for (const kind of ["invoices", "payments", "clients", "contacts"])
       assert.strictEqual((yield* kept.list(orgId, asRhea, { kind, size: 1 }))?.count, 0, kind);
 
     // Asked again later: they come in again, and the next one made here gets the next number.
