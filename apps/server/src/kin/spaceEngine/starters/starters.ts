@@ -1,4 +1,5 @@
-import type { Source } from "../types.ts";
+import type { Company, Source } from "../types.ts";
+import { awakeSources } from "../asleep.ts";
 import { defsOf, neededDrafts } from "../build/whole.ts";
 import { compileSources } from "../company.ts";
 import { bodyOf } from "./bodies.ts";
@@ -56,11 +57,23 @@ const eachStarter = () => {
 };
 
 /**
- * The ready-made Spaces a company could still start from: none of their kinds is kept yet, and they
- * fit what is, since a company's own Clients may lack a field that ours reads.
+ * The ready-made Spaces a company could still start from: those asleep there already, and those none
+ * of whose kinds is kept yet that fit what is, since a company's own Clients may lack a field ours reads.
  */
-export const readyMade = (live: ReadonlyArray<Source>, away: ReadonlyArray<string> = []) => {
-  const kept = new Set([...defsOf(live).values()].flatMap((def) => Object.keys(def.kinds)));
+export const readyMade = (
+  { sources: live, asleep }: Pick<Company, "sources" | "asleep">,
+  away: ReadonlyArray<string> = [],
+) => {
+  const defs = defsOf(live);
+  const names = new Set(
+    awakeSources({ sources: live, asleep }).map((one) => defs.get(one.space)?.name),
+  );
+  // One that made room for the company's own of the same name is not offered beside it.
+  const sleeping = live.filter(
+    (one) =>
+      asleep.has(one.space) && !names.has(defs.get(one.space)?.name) && !away.includes(one.space),
+  );
+  const kept = new Set([...defs.values()].flatMap((def) => Object.keys(def.kinds)));
   const taken = new Set([...live.map((one) => one.space), ...away]);
   const all = eachStarter();
   const sources = all.map((one) => one.source);
@@ -70,6 +83,6 @@ export const readyMade = (live: ReadonlyArray<Source>, away: ReadonlyArray<strin
   const fits = (some: ReadonlyArray<Source>) =>
     compileSources([...live, ...some]).problems.length === 0;
   // Most companies' Spaces fit all of ours, and one compile says so.
-  if (live.length === 0 || fits(free)) return free;
-  return free.filter((one) => fits([...neededDrafts(live, one, sources), one]));
+  if (live.length === 0 || free.length === 0 || fits(free)) return [...sleeping, ...free];
+  return [...sleeping, ...free.filter((one) => fits([...neededDrafts(live, one, sources), one]))];
 };

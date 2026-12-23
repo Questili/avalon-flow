@@ -321,7 +321,7 @@ const listOf = (v: Cell, one: (x: string) => string | undefined, none: string) =
 };
 const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string | undefined => {
   const f = k.fields[name];
-  if (!f) return `There is no "${name}" here.`;
+  if (!f || !Object.hasOwn(k.fields, name)) return `There is no "${name}" here.`;
   if (v === null || v === undefined) return undefined;
   const { ty, d } = f;
   const text = (x: Cell) => {

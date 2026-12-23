@@ -45,6 +45,8 @@ export type SpaceDraft = {
   readonly keepBoth: ReadonlyArray<string>;
   /** It is this earlier version again, word for word. Any edit makes it an ordinary draft. */
   readonly back?: number;
+  /** Nobody asked for it: another draft can't be read without it. Any edit makes it someone's own. */
+  readonly brought?: true;
   /** Record moves planned by Settings for removed steps or choices. Cleared by any other edit. */
   readonly adjust?: AdjustPlan;
   readonly check?: DraftCheck;

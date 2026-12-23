@@ -1,5 +1,6 @@
 import type { KinEngineIcon } from "@t3tools/contracts";
 
+import { awakeSources } from "../asleep.ts";
 import type { C, Def } from "../lang.ts";
 import type { Source } from "../types.ts";
 import { yamlOf } from "../yaml.ts";
@@ -39,10 +40,11 @@ const outlines = new WeakMap<C, ReadonlyArray<SpaceOutline>>();
 export const outlinesFor = (company: {
   readonly c: C;
   readonly sources: ReadonlyArray<Source>;
+  readonly asleep: ReadonlySet<string>;
 }) => {
   let held = outlines.get(company.c);
   if (held === undefined) {
-    held = outlineOf(company.sources);
+    held = outlineOf(awakeSources(company));
     outlines.set(company.c, held);
   }
   return held;

@@ -1,7 +1,8 @@
 import { kinCurrency } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import type { C, Def } from "../lang.ts";
+import { isListed } from "../asleep.ts";
+import type { C, Def, T } from "../lang.ts";
 import type { Cmd, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 
@@ -15,19 +16,24 @@ const givenOf = (
 ) => {
   const own = treeOf(given);
   const currency = typeof own.currency === "string" ? own.currency : home;
+  const valueOf = (type: T | undefined, value: unknown) => {
+    if (value === null) return value;
+    if (type?.t === "link") return idOf(String(value));
+    if (type?.t === "links" && Array.isArray(value)) return value.map((one) => idOf(String(one)));
+    if (type?.t === "money") {
+      const unit = kinCurrency(type.cur === "home" ? home : currency);
+      return Math.round(Number(value) * 10 ** unit.decimals);
+    }
+    return type?.t === "text" || type?.t === "file" ? String(value) : value;
+  };
+  const fields = c.kinds[kind]?.fields ?? {};
+  // A story may also fill what belongs to a Space that sleeps here.
   return Object.fromEntries(
-    Object.entries(own).map(([name, value]) => {
-      const type = c.kinds[kind]?.fields[name]?.ty;
-      if (value === null) return [name, value];
-      if (type?.t === "link") return [name, idOf(String(value))];
-      if (type?.t === "links" && Array.isArray(value))
-        return [name, value.map((one) => idOf(String(one)))];
-      if (type?.t === "money") {
-        const unit = kinCurrency(type.cur === "home" ? home : currency);
-        return [name, Math.round(Number(value) * 10 ** unit.decimals)];
-      }
-      return [name, type?.t === "text" || type?.t === "file" ? String(value) : value];
-    }),
+    Object.entries(own).flatMap(([name, value]) =>
+      fields[name] !== undefined && !isListed(c, kind, name)
+        ? []
+        : [[name, valueOf(fields[name]?.ty, value)]],
+    ),
   );
 };
 

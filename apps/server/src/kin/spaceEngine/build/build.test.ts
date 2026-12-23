@@ -2485,7 +2485,11 @@ it.effect("an agent starts from a ready-made Space, with what it stands on, when
     const drafted = yield* Tools.draftSpace(turn, { space: "deals", ready: true });
     assert.isTrue(drafted.ok, JSON.stringify(drafted.problems));
     const seen = yield* read;
-    assert.includeMembers(seen.drafts?.map((one) => one.space) ?? [], ["clients", "deals"]);
+    // What came along is nobody's to look after.
+    assert.deepStrictEqual(
+      seen.drafts?.map((one) => one.space),
+      ["deals"],
+    );
     assert.notInclude(seen.ready?.join("\n") ?? "", "deals:");
     const twice = yield* Effect.flip(Tools.draftSpace(turn, { space: "deals", ready: true }));
     assert.include(twice.message, "isn't a ready-made Space you can start from now");
