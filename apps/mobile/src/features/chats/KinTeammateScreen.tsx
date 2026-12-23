@@ -79,6 +79,7 @@ import { KinHandOverRow } from "./components/KinAway";
 import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinDeviceList } from "./KinDevicesScreen";
 import { KinInviteLink } from "./components/KinInviteLink";
+import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { kinClient } from "./state/kinClient";
 import { KinPersonReachSections } from "./KinReachSections";
 import { refreshKinTeam, useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
@@ -389,6 +390,9 @@ function KinTeammateDetails(props: {
             </View>
           </Menu>
         </ListSection>
+      ) : null}
+      {personId !== null && page.canSee && teammate.places !== null ? (
+        <EnginePersonSpaces target={props.target} person={personId} name={teammate.name} />
       ) : null}
       {personId !== null &&
       ((page.canSee && teammate.places !== null) ||

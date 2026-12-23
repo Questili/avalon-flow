@@ -22,6 +22,7 @@ import {
   addDoable,
   cellOf,
   columnOf,
+  untilOf,
   factCells,
   nameOf,
   factsOf,
@@ -400,7 +401,14 @@ const readList = Effect.fnUntraced(function* (
     ...new Set([
       ...show,
       ...factCells(facts),
-      ...[by, on, lasts].filter((name) => name !== undefined),
+      ...[
+        by,
+        on,
+        lasts,
+        ...[...show, on].map((name) =>
+          name === undefined ? undefined : untilOf(kind, rights, spec.kind, name),
+        ),
+      ].filter((name) => name !== undefined),
     ]),
   ];
   const total = reads(spec.list?.total) ? spec.list.total : undefined;

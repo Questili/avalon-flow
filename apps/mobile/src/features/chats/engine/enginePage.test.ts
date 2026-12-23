@@ -9,12 +9,7 @@ import { expect, it } from "vite-plus/test";
 
 import { engineCharts, enginePageItems } from "./enginePage";
 import { engineAsksOf } from "./enginePage";
-import {
-  engineClearSort,
-  engineFilterChoices,
-  engineSortableColumns,
-  engineSorted,
-} from "./engineQuery";
+import { engineClearSort, engineFilterChoices, engineSorted } from "./engineQuery";
 
 it("puts every record of every sample page on the phone once, under keys of its own", () => {
   for (const [name, page] of Object.entries(KIN_ENGINE_SAMPLES)) {
@@ -81,7 +76,7 @@ it("names the source Space on cross-Space bar charts", () => {
   expect(charts[0]?.series[0]?.name).toContain("Invoices:");
 });
 
-it("sorts only scalar columns, keeps active filters, ticks checklist lists, and keeps file fields editable", () => {
+it("keeps active filters while sorting, ticks checklist lists, and keeps file fields editable", () => {
   const columns: ReadonlyArray<KinEngineColumn> = [
     { name: "what", label: "Task", type: { _tag: "text" }, worked: false, editable: true },
     {
@@ -126,7 +121,6 @@ it("sorts only scalar columns, keeps active filters, ticks checklist lists, and 
       editable: true,
     },
   ];
-  expect(engineSortableColumns(columns).map((one) => one.name)).toEqual(["what", "due", "ticked"]);
   const sorted = engineSorted({ search: "logo" }, "due", true);
   expect(sorted).toEqual({ search: "logo", sort: { name: "due", down: true } });
   expect(engineClearSort(sorted)).toEqual({ search: "logo" });

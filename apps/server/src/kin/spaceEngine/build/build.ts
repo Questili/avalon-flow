@@ -1,7 +1,6 @@
 import {
   KIN_DEFAULT_HOME_CURRENCY,
   KinChatError,
-  type KinEngineCard,
   type KinEngineCheckProgress,
   type KinEngineCheckReport,
   type KinEngineDraftCard,
@@ -9,6 +8,7 @@ import {
   type KinEngineDraftView,
   type KinEngineNeed,
   type KinEnginePublishCard,
+  type KinEnginePublished,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -22,11 +22,11 @@ import { makeSpaceAdjust } from "../adjust/service.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
-import { heldIn } from "../roles.ts";
+import { heldIn, offeredIn } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
-import type { CheckAsk, Company, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
+import type { CheckAsk, Company, HeldRole, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { canOf, needsOf } from "./can.ts";
@@ -171,6 +171,14 @@ const spaceCard = Effect.fn("SpaceBuild.card")(function* (
   });
   return cards.find((card) => card.space === space);
 });
+
+/** What was given to people still here, by the name a card gives them. Owners hold no role. */
+const namedHolders = (held: ReadonlyArray<HeldRole>, everyone: ReadonlyArray<CompanyPerson>) =>
+  held.flatMap(({ space, role, person }) => {
+    if (person === null) return [{ space, role, name: "everyone", everyone: true }];
+    const them = everyone.find((one) => one.id === person);
+    return them?.here && !them.owner ? [{ space, role, name: them.name, everyone: false }] : [];
+  });
 
 export const makeSpaceBuild = (deps: BuildDeps) => {
   const { store, drafts } = deps;
@@ -568,16 +576,32 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         state.company.c.roles[heldIn(space, one.role)] === undefined,
     );
     const everyone = yield* deps.people(orgId);
-    const back = held.flatMap((one) => {
-      const them = everyone.find((person) => person.id === one.person);
-      return them?.here && !them.owner ? [{ name: them.name, role: one.role }] : [];
-    });
-    if (back.length)
-      return [...Map.groupBy(back, (one) => one.role)].map(([role, who]): Say => ({
-        long: `${listed(who.map((one) => one.name))} will have ${roleWord(role)} again.`,
-        short: `${who.length} ${who.length === 1 ? "person gets" : "people get"} ${roleWord(role)} back.`,
-      }));
-    return [];
+    return [...Map.groupBy(namedHolders(held, everyone), (one) => one.role)].map(
+      ([role, who]): Say =>
+        who.some((one) => one.everyone)
+          ? {
+              long: `Everyone on the team will have ${roleWord(role)} again.`,
+              short: `Everyone gets ${roleWord(role)} back.`,
+            }
+          : {
+              long: `${listed(who.map((one) => one.name))} will have ${roleWord(role)} again.`,
+              short: `${who.length} ${who.length === 1 ? "person gets" : "people get"} ${roleWord(role)} back.`,
+            },
+    );
+  });
+
+  /** Which of these went live just now with roles to give and nobody given one. */
+  const unheld = Effect.fn("SpaceBuild.unheld")(function* (orgId: string, state: DraftState) {
+    const defs = defsOf(state.sources);
+    const fresh = [state.draft, ...state.beside]
+      .map((one) => one.space)
+      .filter(
+        (space) =>
+          !state.company.sources.some((one) => one.space === space) &&
+          offeredIn(defs.get(space) ?? {}).length > 0,
+      );
+    const held = namedHolders(yield* store.held(orgId), yield* deps.people(orgId));
+    return fresh.filter((space) => !held.some((one) => one.space === space));
   });
 
   /** Whoever taps the card is who it acts as from then on. Said when there is more than one owner. */
@@ -609,15 +633,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const spaces = [state.draft, ...state.beside].map((one) => one.space);
     const defs = defsOf(state.sources);
     const everyone = yield* deps.people(asker.orgId);
-    const held = (yield* store.held(asker.orgId)).flatMap((one) => {
-      const them = everyone.find((person) => person.id === one.person);
-      return spaces.includes(one.space) &&
-        defs.get(one.space)?.roles?.[one.role] !== undefined &&
-        them?.here &&
-        !them.owner
-        ? [{ name: them.name, role: one.role }]
-        : [];
-    });
+    const held = namedHolders(
+      (yield* store.held(asker.orgId)).filter(
+        (one) => spaces.includes(one.space) && defs.get(one.space)?.roles?.[one.role] !== undefined,
+      ),
+      everyone,
+    );
     const { needs, agent } = yield* powersOf(
       asker,
       needsOf(c.automations.filter((one) => spaces.includes(one.space))),
@@ -768,7 +789,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const publish: (
     asker: Asker,
     input: DraftTap,
-  ) => Effect.Effect<KinEngineCard, KinChatError | SqlError> = Effect.fn("SpaceBuild.publish")(
+  ) => Effect.Effect<KinEnginePublished, KinChatError | SqlError> = Effect.fn("SpaceBuild.publish")(
     function* (asker, input) {
       const state = yield* loaded(asker, input.draftId);
       const { draft, company } = state;
@@ -873,9 +894,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       // Only for the draft's own page: whether it is live is told by its words.
       yield* drafts.save(answered, draft);
       const published = yield* spaceCard(store, asker, draft.space);
-      return (
-        published ?? (yield* invalid("It was published, but can't be shown yet. Open Spaces."))
-      );
+      if (published === undefined)
+        return yield* invalid("It was published, but can't be shown yet. Open Spaces.");
+      const asks = yield* unheld(asker.orgId, state);
+      return { ...published, ...(asks.length === 0 ? {} : { asks }) };
     },
   );
 
@@ -970,9 +992,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ),
     /** `kin.engine.people`, and the rest an owner needs once a Space is live. */
     people: (...args: Parameters<typeof govern.people>) => kept(govern.people(...args)),
+    personSpaces: (...args: Parameters<typeof govern.personSpaces>) =>
+      kept(govern.personSpaces(...args)),
     /** `kin.engine.place` */
     place: (...args: Parameters<typeof govern.place>) => kept(govern.place(...args)),
-    setRole: (...args: Parameters<typeof govern.setRole>) => kept(govern.setRole(...args)),
+    setRoles: (...args: Parameters<typeof govern.setRoles>) => kept(govern.setRoles(...args)),
     versions: (...args: Parameters<typeof govern.versions>) => kept(govern.versions(...args)),
     goBack: (...args: Parameters<typeof govern.goBack>) => kept(govern.goBack(...args)),
     archived: (...args: Parameters<typeof govern.archived>) => kept(govern.archived(...args)),

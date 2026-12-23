@@ -415,7 +415,7 @@ describe("spaceEngine/brief", () => {
         yield* store.setRoles(orgId, {
           space: "tasks",
           person: DEV,
-          roles: ["team", "task_worker"],
+          roles: ["team"],
           by: OWNER,
         });
         yield* store.setRoles(orgId, {

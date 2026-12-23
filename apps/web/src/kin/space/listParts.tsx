@@ -79,6 +79,8 @@ export interface Drawn {
   readonly complete?: boolean;
   /** Group names this shape gives itself (a calendar's days), in place of the field's values. */
   readonly groupLabel?: (value: string | null) => { readonly text: string; readonly late: boolean };
+  /** The day a row's stay ends, for a calendar that shows it under each day it covers. */
+  readonly until?: (row: KinSpaceRow) => string | null;
   /** Every group keeps its heading, even a lone one: a calendar's day is said nowhere else. */
   readonly everyBand?: boolean;
   /** The way into a row (`kinSpaceRowOpen`); none leaves it inert. */

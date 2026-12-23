@@ -76,6 +76,7 @@ Fields (under kinds.<k>.fields)
   qty: {type: number, places: 0, unit: hrs, start: "1"} # places: 0..6 (default 2); signed: true allows <0
   price: {type: money, tap: true}                       # >=0 unless signed: true; tap: true -> agent writes wait for tap
   due: {type: date, time: true, lasts: "minutes"}       # time: true for timestamps; lasts with unique stops overlaps
+  from: {type: date, until: to}                         # until: the last day of what starts here (leave, a booking, a shift). Lists read "Dec 28 – Dec 30" and a calendar shows it on each of its days. An \`apart\` with both days needs no until
   kind: {type: choice, of: [a, b], start: "'a'"}        # choice values in formulas use single quotes: 'a'
   who: {type: person, many: true, start: "me"}          # many: true works on text, person, link, file (not choice)
   client: {type: link, to: clients, part: true}         # part: true = owned by parent (omit from roles); else use follows
@@ -128,7 +129,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   done: "stage = 'paid'"                                # every stage must be able to reach done
   waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}
   repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
-  follows: client                                       # or [client, project]; hides record if viewer can't open linked one
+  follows: client                                       # or [client, project]; hides record if viewer can't open linked one. A role that doesn't open clients too then shows none of these: say so to the owner, who gives both in one tap
 
 One place for several Spaces (top-level holds)
   holds: [invoices, spending]                           # they become tabs beside this Space's own pages; each keeps its own records, rules and roles. One holder each, one level.
@@ -143,7 +144,8 @@ Figures, roles and screens (top-level)
     paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" goes BEFORE "where"; enables "in 2026-12" & "by month"
   roles:
     staff:                                              # unlisted kinds/fields are hidden; owners see and do all
-      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], do: [add, edit, send]} # see: all opens every one; show: all shows every field. They can only add ones they could open afterwards
+      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all opens every one; show: all shows every field; fixed: shown, but this role never sets it. They can only add ones they could open afterwards
+    boss: {also: [staff], orders: {see: all, do: []}}     # whoever holds boss holds staff too, and only boss is offered to people. One role per kind of person, each enough by itself
       # Omit part: true child kinds from roles; if a role must hide child fields, use follows: instead of part: true.
   screens:
     home:

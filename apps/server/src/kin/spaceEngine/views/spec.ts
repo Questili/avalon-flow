@@ -22,6 +22,7 @@ import {
   addDoable,
   cellOf,
   columnOf,
+  untilOf,
   factCells,
   factsOf,
   fitting,
@@ -419,9 +420,15 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
     ...new Set([
       ...spec.show,
       ...factCells(facts),
-      ...[spec.boardBy, spec.calendarOn, lasts, group].filter(
-        (name): name is string => name !== undefined,
-      ),
+      ...[
+        spec.boardBy,
+        spec.calendarOn,
+        lasts,
+        group,
+        ...[...spec.show, spec.calendarOn].map((name) =>
+          name === undefined ? undefined : untilOf(kind, rights, spec.kind, name),
+        ),
+      ].filter((name): name is string => name !== undefined),
     ]),
   ];
   const { records, people, files } = mentioned(c, answer.rows);

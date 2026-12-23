@@ -1,10 +1,10 @@
 import { kinViewControls, type KinViewQuery } from "@t3tools/client-runtime/kin/engine/lists";
+import { kinRangeRead, kinRangeText } from "@t3tools/client-runtime/kin/engine/viewLook";
 import {
   formatKinWhen,
   KIN_DEFAULT_HOME_CURRENCY,
   kinCurrency,
   kinSpaceDayIn,
-  parseKinMoney,
   type KinEngineColumn,
   type KinEngineListBlock,
   type KinEngineViewFilter,
@@ -39,22 +39,6 @@ function formatMinor(minor: number, currency: string): string {
   const { decimals } = kinCurrency(currency);
   const major = decimals === 0 ? minor : minor / 10 ** decimals;
   return `${currency} ${major.toLocaleString(undefined, { maximumFractionDigits: decimals })}`;
-}
-
-function majorToMinor(text: string, currency: string): number | undefined {
-  const trimmed = text.trim();
-  if (trimmed === "") return undefined;
-  const parsed = parseKinMoney(trimmed, currency);
-  if (!("error" in parsed)) return parsed.money.minor;
-  const num = Number(trimmed.replace(/[\s,]/g, ""));
-  if (!Number.isFinite(num)) return undefined;
-  return Math.round(num * 10 ** kinCurrency(currency).decimals);
-}
-
-function minorToInput(minor: number | undefined, currency: string): string {
-  if (minor === undefined) return "";
-  const { decimals } = kinCurrency(currency);
-  return decimals === 0 ? String(minor) : String(minor / 10 ** decimals);
 }
 
 /**
@@ -858,40 +842,19 @@ function RangeFilterEditor(props: {
   const gt = useGT();
   const { column, currency, filter, onChange } = props;
   const isMoney = column.type._tag === "money";
-  const [minText, setMinText] = useState(() =>
-    isMoney
-      ? minorToInput(filter?.min, currency)
-      : filter?.min === undefined
-        ? ""
-        : String(filter.min),
-  );
-  const [maxText, setMaxText] = useState(() =>
-    isMoney
-      ? minorToInput(filter?.max, currency)
-      : filter?.max === undefined
-        ? ""
-        : String(filter.max),
-  );
+  const unit = isMoney ? currency : null;
+  const [minText, setMinText] = useState(() => kinRangeText(filter?.min, unit));
+  const [maxText, setMaxText] = useState(() => kinRangeText(filter?.max, unit));
 
   const apply = () => {
-    const min = isMoney
-      ? majorToMinor(minText, currency)
-      : minText.trim() === ""
-        ? undefined
-        : Number(minText.replace(/[\s,]/g, ""));
-    const max = isMoney
-      ? majorToMinor(maxText, currency)
-      : maxText.trim() === ""
-        ? undefined
-        : Number(maxText.replace(/[\s,]/g, ""));
-    const validMin = min !== undefined && Number.isFinite(min) ? min : undefined;
-    const validMax = max !== undefined && Number.isFinite(max) ? max : undefined;
-    if (validMin === undefined && validMax === undefined) onChange(null);
+    const min = kinRangeRead(minText, unit);
+    const max = kinRangeRead(maxText, unit);
+    if (min === undefined && max === undefined) onChange(null);
     else
       onChange({
         name: column.name,
-        ...(validMin === undefined ? {} : { min: validMin }),
-        ...(validMax === undefined ? {} : { max: validMax }),
+        ...(min === undefined ? {} : { min }),
+        ...(max === undefined ? {} : { max }),
       });
   };
 

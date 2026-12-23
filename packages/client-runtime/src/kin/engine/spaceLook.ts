@@ -309,6 +309,28 @@ function rowTitle(plan: ListPlan, row: KinEngineRow, cells: ReadonlyArray<KinCel
   return own ?? other?.text ?? (leadColumn === undefined ? m(COPY.untitled) : "");
 }
 
+/** A stay said once, "Dec 28 – Dec 30", in place of its first and last day. One day is just that day. */
+function stays(cells: ReadonlyArray<KinCellLook>, row: KinEngineRow, context: KinLookContext) {
+  const ends = new Map<string, KinCellLook>();
+  for (const first of cells) {
+    const { until } = first.column;
+    if (until === undefined || first.text === null || typeof row.cells[until] !== "string")
+      continue;
+    ends.set(until, first);
+  }
+  return cells.flatMap((one) => {
+    const { until } = one.column;
+    if (ends.has(one.name)) return [];
+    const last = until === undefined ? undefined : row.cells[until];
+    if (until === undefined || ends.get(until) !== one || last === row.cells[one.name])
+      return [one];
+    const end = kinCellLook({ ...one.column, name: until }, last, context, one.tone);
+    // Its words are its own: another row may end on the same day and start on another.
+    const column = { ...end.column, type: { _tag: "text" as const } };
+    return [{ ...one, name: until, column, text: `${one.text} – ${end.text}` }];
+  });
+}
+
 const dayColumn = (name: string): KinEngineColumn => ({
   name,
   label: "",
@@ -378,7 +400,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     one.name === STAGE &&
     one.column.type._tag === "choice" &&
     row.cells[STAGE] === one.column.type.of[0]?.id;
-  const second = [...since, ...cells]
+  const second = [...since, ...stays(cells, row, context)]
     .filter(
       (one) =>
         !(saysNothing(one, row.cells[one.name]) && one.name !== level) &&

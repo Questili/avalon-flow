@@ -100,6 +100,7 @@ figures:
   heard: "count(concerns on heard)"
 roles:
   sales:
+    also: [deal_keeper]
     deals:
       {
         see: "hidden = 'no'",
@@ -124,8 +125,34 @@ roles:
           ],
         do: [add],
       }
-  deal_values:
-    deals: { see: "hidden = 'no'", show: [value, stage, result, closed_on] }
+  # The same, with what each deal is worth.
+  sales_lead:
+    also: [deal_keeper]
+    deals:
+      {
+        see: "hidden = 'no'",
+        show:
+          [
+            name,
+            client,
+            value,
+            expected,
+            keeper,
+            source,
+            campaign,
+            notes,
+            closed_on,
+            lost_reason,
+            stage,
+            result,
+            next_steps,
+            promises,
+            late_steps,
+            date_passed,
+            quiet,
+          ],
+        do: [add],
+      }
   deal_keeper:
     deals:
       {

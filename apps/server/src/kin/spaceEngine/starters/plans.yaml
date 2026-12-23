@@ -6,16 +6,13 @@ icon: flag
 uses:
   clients: {}
   projects: {}
+  tasks: {}
   invoices: {}
   payments: {}
   advances: {}
   expenses: {}
   money_out: {}
   subscriptions: {}
-  accounts:
-    values:
-      last_closing: "last(statements.closing on ends where stage = 'confirmed')"
-  statements: {}
 kinds:
   budgets:
     title: category
@@ -44,7 +41,7 @@ kinds:
         }
       project: { words: Project, type: link, to: projects }
       limit: { words: Limit, type: money, need: true }
-      month: { words: From, type: date, need: true, start: "today" }
+      month: { words: From, type: date, need: true, until: month_ends, start: "today" }
       month_ends: { words: To, type: date, need: true }
       every_month: { words: Every month, type: choice, of: ["yes", "no"], start: "'no'" }
     unique:
@@ -91,7 +88,9 @@ kinds:
     values:
       reached_so_far: "if(counts = 'revenue received', sum(payments.amount on paid_on from starts to due where how = 'money received' and currency = this.currency) + sum(advances.amount on paid_on from starts to due where currency = this.currency) - sum(payments.amount on paid_on from starts to due where how = 'refund' and currency = this.currency), 0)"
       expected: "if(blank(target_money) or today < starts, 0, if(today > due, target_money, round(target_money * (days(starts, today) + 1) / (days(starts, due) + 1))))"
-      behind: "if(stage != 'open' or blank(target_money), 'no', if(reached_so_far < expected * 0.8, 'yes', 'no'))"
+      counted: "if(counts = 'tasks done', count(tasks on stage_since from starts to due where stage = 'done'), if(counts = 'projects done', count(projects on stage_since from starts to due where stage = 'done'), if(counts = 'new clients', count(clients on added_at from starts to due where stage = 'active' and standing = 'client'), if(blank(so_far), 0, so_far))))"
+      number_expected: "if(blank(target_number) or today < starts, 0, if(today > due, target_number, target_number * (days(starts, today) + 1) / (days(starts, due) + 1)))"
+      behind: "if(stage != 'open', 'no', if(blank(target_money), if(counted < number_expected * 0.8, 'yes', 'no'), if(reached_so_far < expected * 0.8, 'yes', 'no')))"
     rules:
       one_target:
         {
@@ -195,11 +194,12 @@ figures:
   stale_numbers: "count(numbers where stale = 'yes')"
 roles:
   team:
-    goals:
-      {
-        see: "counts != 'revenue received'",
-        show: [what, counts, target_number, so_far, unit, starts, due, looks_after, stage],
-        do: [add, edit, reach, drop, reopen],
+    goals: {
+        see: "counts in ('projects done', 'tasks done', 'new clients', 'typed by hand') and target_number > 0 and stage != 'dropped'",
+        show: [what, counts, target_number, so_far, counted, behind, unit, starts, due, stage],
+        # What the whole company did, as everyone reads it today.
+        in_full: [counted],
+        do: [],
       }
     dates:
       {
@@ -207,7 +207,15 @@ roles:
         show: [what, sort, form, period, due, looks_after, notes, stage, late],
         do: [],
       }
-  numbers:
+  goals_keeper:
+    goals:
+      {
+        see: "counts in ('projects done', 'tasks done', 'new clients', 'typed by hand') and target_number > 0 and stage != 'dropped'",
+        show: [what, counts, target_number, so_far, counted, behind, unit, starts, due, stage],
+        in_full: [counted],
+        do: [add, edit, reach, drop, reopen],
+      }
+  numbers_keeper:
     numbers: { see: all, show: all, do: [add, edit] }
     readings: { see: all, show: all, do: [add] }
 screens:
@@ -231,7 +239,7 @@ screens:
       {
         list: goals,
         where: "stage = 'open'",
-        show: [what, counts, target_money, target_number, reached_so_far, behind, due],
+        show: [what, counts, target_money, target_number, reached_so_far, counted, behind, due],
         sort: due,
       }
     budgets: { list: budgets, show: [category, project, month, month_ends, spent, limit, level] }
@@ -256,6 +264,7 @@ screens:
             target_money,
             target_number,
             reached_so_far,
+            counted,
             behind,
             so_far,
             unit,
@@ -265,7 +274,7 @@ screens:
             notes,
             stage,
           ],
-        lead: [so_far, due],
+        lead: [behind, due],
       }
     do: { buttons: [reach, drop, reopen, edit] }
   date:
@@ -968,19 +977,155 @@ examples:
       - { expect: { january.expected: 0, january.behind: "no" } }
       - { expect: { first_day.expected: 10000, first_day.reached_so_far: 1000 } }
       - { expect: { past.expected: 100000, past.reached_so_far: 0, past.behind: "yes" } }
-      - { expect: { by_hand.expected: 0, by_hand.reached_so_far: 0, by_hand.behind: "no" } }
+      - { expect: { by_hand.expected: 0, by_hand.reached_so_far: 0, by_hand.behind: "yes" } }
       - {
           expect:
             {
               tasks.reached_so_far: 0,
               sites.reached_so_far: 0,
               signed.reached_so_far: 0,
-              goals_behind: 2,
+              signed.counted: 1,
+              goals_behind: 6,
             },
         }
       - { move: first_day, by: reach }
       - { move: past, by: drop }
-      - { expect: { first_day.behind: "no", past.behind: "no", goals_behind: 0 } }
+      - { expect: { first_day.behind: "no", past.behind: "no", goals_behind: 4 } }
+  - say: You want to finish 4 tasks and 2 projects, win 2 clients and sign 5 leases in ten days, and today is day five. A money goal counts none of these. Each counts what is done in those days. Under 80% of the pace is behind.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: goals,
+          as: tasks,
+          with:
+            {
+              what: Clear the list,
+              counts: tasks done,
+              target_number: 4,
+              starts: 2026-12-18,
+              due: 2026-12-27,
+            },
+        }
+      - {
+          add: goals,
+          as: sites,
+          with:
+            {
+              what: Finish the sites,
+              counts: projects done,
+              target_number: 2,
+              starts: 2026-12-18,
+              due: 2026-12-27,
+            },
+        }
+      - {
+          add: goals,
+          as: signed,
+          with:
+            {
+              what: Win clients,
+              counts: new clients,
+              target_number: 2,
+              starts: 2026-12-18,
+              due: 2026-12-27,
+            },
+        }
+      - {
+          add: goals,
+          as: leases,
+          with:
+            {
+              what: Sign leases,
+              counts: typed by hand,
+              target_number: 5,
+              so_far: 2,
+              starts: 2026-12-18,
+              due: 2026-12-27,
+            },
+        }
+      - {
+          add: goals,
+          as: later,
+          with:
+            {
+              what: January,
+              counts: tasks done,
+              target_number: 4,
+              starts: 2026-12-25,
+              due: 2026-12-27,
+            },
+        }
+      - {
+          add: goals,
+          as: only_today,
+          with: { what: Today, counts: typed by hand, target_number: 3, due: 2026-12-22 },
+        }
+      - {
+          add: goals,
+          as: cash,
+          with: { what: Revenue, counts: revenue received, target_money: 100, due: 2026-12-27 },
+        }
+      - {
+          add: goals,
+          as: gone,
+          with:
+            {
+              what: Last week,
+              counts: tasks done,
+              target_number: 4,
+              starts: 2026-12-10,
+              due: 2026-12-21,
+            },
+        }
+      - { add: projects, as: site, with: { name: Website } }
+      - { add: projects, as: app, with: { name: Booking app } }
+      - { add: tasks, as: t1, with: { what: Menu page } }
+      - { add: tasks, as: t2, with: { what: Home page } }
+      - { add: tasks, with: { what: Not finished } }
+      - { move: t1, by: finish }
+      - {
+          expect:
+            {
+              tasks.counted: 1,
+              tasks.number_expected: 2,
+              tasks.behind: "yes",
+              sites.counted: 0,
+              sites.behind: "yes",
+              signed.counted: 0,
+              signed.behind: "yes",
+              leases.counted: 2,
+              leases.number_expected: 2.5,
+              leases.behind: "no",
+              later.number_expected: 0,
+              later.counted: 0,
+              later.behind: "no",
+              gone.number_expected: 4,
+              gone.counted: 0,
+              only_today.number_expected: 3,
+              cash.number_expected: 0,
+            },
+        }
+      - { move: t2, by: finish }
+      - { move: site, by: finish }
+      - { move: app, by: drop }
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: clients, with: { name: Paper House, type: vendor } }
+      - { add: clients, with: { name: Orbit Dental, prospect: "yes" } }
+      - { add: clients, as: left, with: { name: Tide Yoga } }
+      - { move: left, by: close }
+      - {
+          expect:
+            {
+              tasks.counted: 2,
+              tasks.behind: "no",
+              sites.counted: 1,
+              sites.behind: "no",
+              signed.counted: 1,
+              signed.behind: "no",
+              cash.counted: 0,
+            },
+        }
   - say: A money goal takes an amount and every other goal takes a number. A goal with both, with neither or with the wrong one is refused.
     today: 2026-12-22
     me: rhea
@@ -1127,53 +1272,3 @@ examples:
       - { expect: { visits.stale: "yes", stale_numbers: 2 } }
       - { move: seats, by: drop }
       - { expect: { seats.stale: "no", stale_numbers: 1 } }
-  - say: The bank's closing balance comes from the newest statement you confirmed. November closed at ₹60,000. December's ₹55,000 counts once you confirm it, and stops counting if you undo it.
-    today: 2026-12-22
-    me: rhea
-    steps:
-      - {
-          add: accounts,
-          as: current,
-          with: { name: Current, opening: 50000, opened_on: 2026-11-01 },
-        }
-      - {
-          add: statements,
-          as: nov,
-          with:
-            {
-              account: current,
-              starts: 2026-11-01,
-              ends: 2026-11-30,
-              opening: 50000,
-              closing: 60000,
-            },
-        }
-      - {
-          add: bank_lines,
-          with:
-            { statement: nov, day: 2026-11-10, what: KAVERI FOODS, direction: in, amount: 10000 },
-        }
-      - {
-          add: statements,
-          as: dec,
-          with:
-            {
-              account: current,
-              starts: 2026-12-01,
-              ends: 2026-12-18,
-              opening: 60000,
-              closing: 55000,
-            },
-        }
-      - {
-          add: bank_lines,
-          with:
-            { statement: dec, day: 2026-12-05, what: STUDIO RENT, direction: out, amount: 5000 },
-        }
-      - { expect: { current.last_closing: null, current.balance: 50000 } }
-      - { move: nov, by: confirm }
-      - { expect: { current.last_closing: 60000, current.balance: 60000 } }
-      - { move: dec, by: confirm }
-      - { expect: { current.last_closing: 55000, current.balance: 55000 } }
-      - { move: dec, by: undo }
-      - { expect: { current.last_closing: 60000, current.balance: 60000 } }

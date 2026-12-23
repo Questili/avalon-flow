@@ -353,13 +353,13 @@ const seedOrg = Effect.fn("test.seedOrg")(function* (extraYaml?: string, include
     yield* store.setRoles(orgId, {
       space: "tasks",
       person: dev,
-      roles: ["team", "task_worker"],
+      roles: ["team"],
       by: rhea,
     });
     yield* store.setRoles(orgId, {
       space: "tasks",
       person: zoya,
-      roles: ["team", "task_worker"],
+      roles: ["team"],
       by: rhea,
     });
   }
@@ -721,7 +721,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         yield* store.setRoles(orgId, {
           space: "invoices",
           person: dev,
-          roles: ["books"],
+          roles: ["bookkeeper"],
           by: rhea,
         });
         const invMade = yield* actAs(rhea, [
@@ -851,7 +851,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
           space: "invoices",
           person: dev,
-          roles: ["books"],
+          roles: ["bookkeeper"],
           by: rhea,
         });
         const made = yield* actAs(rhea, [

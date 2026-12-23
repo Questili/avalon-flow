@@ -359,6 +359,43 @@ examples:
       "hand will see shelves.used counting only the books they can open, so an owner's may differ",
     ]);
   });
+  it("says a role shows nothing by itself, with a fix that works as pasted", () => {
+    const flats = {
+      space: "flats",
+      name: "Flats",
+      kinds: { flats: { title: "name", fields: { name: { type: "text", need: true } } } },
+      roles: { team: { flats: { see: "all", do: [] } }, guest: {} },
+    } as unknown as Def;
+    const site = (follows: Record<string, unknown>) =>
+      ({
+        space: "site",
+        name: "Site",
+        uses: { flats: {} },
+        kinds: {
+          visits: {
+            title: "why",
+            fields: {
+              why: { type: "text", need: true },
+              flat: { type: "link", to: "flats", need: true },
+            },
+            ...follows,
+          },
+        },
+        roles: { crew: { visits: { see: "all", do: ["add"] } } },
+      }) as unknown as Def;
+    const said = (now: Def, before?: Def) =>
+      check([flats, now], before === undefined ? {} : { before: [flats, before] }).notices.filter(
+        (line) => line.startsWith("By itself"),
+      );
+    const follows = site({ follows: "flat" });
+    const [note, ...more] = said(follows);
+    expect(more).toEqual([]);
+    expect(note).toContain("By itself crew shows no visits: they follow flats");
+    expect(note).toContain("Whoever gets crew needs a role in flats too (team).");
+    expect(note).toContain('{"clear":["kinds.visits.follows"]}');
+    expect(said(site({}))).toEqual([]);
+    expect(said(follows, follows)).toEqual([]);
+  });
   it("does not pass while a rule never refused anything", () => {
     const def = kennel();
     def.kinds.payments!.fields = {

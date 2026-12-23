@@ -99,7 +99,7 @@ const seed = Effect.gen(function* () {
     yield* store.setRoles(orgId, {
       space: "tasks",
       person,
-      roles: ["team", "task_worker"],
+      roles: ["team"],
       by: "rhea",
     });
     yield* store.setRoles(orgId, { space: "projects", person, roles: ["team"], by: "rhea" });
@@ -205,6 +205,16 @@ describe("SpaceLive (E4, E13, E14)", () => {
           { do: "edit", id: deal, with: { name: "HIDDEN deal v2" } },
           { do: "edit", id: app, with: { value: 1234567 } },
         ]);
+        const ownerHeard: Array<KinEngineLiveEvent> = [];
+        const ownerFiber = yield* live.live(as("rhea"), { orgId }).pipe(
+          Stream.runForEach((event) => Effect.sync(() => ownerHeard.push(event))),
+          Effect.forkChild,
+        );
+        yield* flushBursts;
+        assert.deepEqual(
+          ownerHeard.map((event) => event._tag),
+          ["ready"],
+        );
         yield* store.setRoles(orgId, {
           space: "deals",
           person: "nita",
@@ -212,6 +222,9 @@ describe("SpaceLive (E4, E13, E14)", () => {
           by: "rhea",
         });
         yield* flushBursts;
+        // The owner's pages list who has which role, so they hear every one that moves.
+        assert.isTrue(ownerHeard[1]?._tag === "changed" && ownerHeard[1].definition);
+        yield* Fiber.interrupt(ownerFiber);
         assert.lengthOf(
           collected,
           1,
@@ -305,7 +318,7 @@ describe("SpaceLive (E4, E13, E14)", () => {
         yield* store.setRoles(orgId, {
           space: "tasks",
           person: id,
-          roles: ["team", "task_worker"],
+          roles: ["team"],
           by: "rhea",
         });
         yield* store.setRoles(orgId, {

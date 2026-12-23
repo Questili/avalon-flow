@@ -1,7 +1,7 @@
 import { formatKinMoney } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import type { LeftOut } from "../compare/left.ts";
+import type { LeftOut, Topic } from "../compare/left.ts";
 import type { TransferResult } from "./transfer.ts";
 import { SIGHT } from "./verify.ts";
 
@@ -25,18 +25,23 @@ const labelOf = (kind: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 const SHOWN = 40;
-/** A list longer than this is cut in what is printed, and says so. */
-const MANY = 50;
+/** More names than this are one line: the first few, then how many more. */
+const FEW = 6;
+/** What nobody needs one by one: a count says it all. */
+const COUNTED: ReadonlySet<Topic> = new Set<Topic>(["came_from", "old_words", "link_source"]);
+/** Each of these is something to do, to know a number by, or about one person. */
+const inFull = (one: LeftOut) =>
+  one.group === "first" || one.group === "sight" || one.topic === "figures";
 const some = (all: ReadonlyArray<string>, most = SHOWN) => [
   ...all.slice(0, most),
   ...(all.length > most ? [`and ${all.length - most} more (--json lists them all)`] : []),
 ];
 
 const GROUPS: ReadonlyArray<readonly [LeftOut["group"], string]> = [
-  ["first", "Best finished before the move:"],
-  ["stays", "Stays behind:"],
+  ["first", "Do these first, then rehearse again:"],
   ["changed", "Came over, but not quite as it was:"],
-  ["sight", "Someone will see less:"],
+  ["sight", "What someone can open or change is different:"],
+  ["stays", "Stays behind, kept with the old lists:"],
 ];
 
 /** How a rehearsal or the move went, in words for the company's owner. */
@@ -63,6 +68,25 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
         ? "The company is in Spaces now."
         : "Differences were found, so the move was undone. The database is as it was.",
   ];
+  if (result.leftOut.length === 0) lines.push("", "Nothing stays behind.");
+  let folded = false;
+  for (const [group, heading] of GROUPS) {
+    const items = result.leftOut.filter((one) => one.group === group);
+    if (items.length === 0) continue;
+    lines.push("", heading);
+    for (const item of items) {
+      lines.push(`  ${item.what}: ${item.count}. ${item.why}`);
+      const { names } = item;
+      if (COUNTED.has(item.topic)) folded = true;
+      else if (inFull(item) || names.length <= FEW)
+        lines.push(...names.map((name) => `    ${name}`));
+      else {
+        folded = true;
+        lines.push(`    ${names.slice(0, FEW / 2).join(", ")} and ${names.length - FEW / 2} more`);
+      }
+    }
+  }
+  if (folded) lines.push("", "Add --json to see every name.");
   if (result.backupPath !== undefined)
     lines.push(
       "",
@@ -79,11 +103,13 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
     `${result.totalRecords} records, ${result.historyEntries} changes in their history, ${result.rolesAssigned} roles:`,
     ...Object.entries(result.counts).map(([kind, n]) => `  ${labelOf(kind)}: ${n}`),
   );
-  if (verification.totals.length > 0)
+  // A bank line that was there twice is there once now, so their total isn't what it was.
+  const totals = verification.totals.filter((one) => one.what !== "bank_lines");
+  if (totals.length > 0)
     lines.push(
       "",
       "Money, the same before and after:",
-      ...verification.totals.map(
+      ...totals.map(
         (one) =>
           `  ${labelOf(one.what)}: ${formatKinMoney(BigInt(one.minor), one.currency, { cents: "always" })}`,
       ),
@@ -102,20 +128,6 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
     lines.push(
       `${inside} old messages, cards and notices name something by the id it had. They are left as written, and still open it.`,
     );
-  if (result.leftOut.length === 0) lines.push("", "Nothing stays behind.");
-  for (const [group, heading] of GROUPS) {
-    const items = result.leftOut.filter((one) => one.group === group);
-    if (items.length === 0) continue;
-    lines.push("", heading);
-    for (const item of items)
-      lines.push(
-        `  ${item.what}: ${item.count}. ${item.why}`,
-        ...item.names.slice(0, MANY).map((name) => `    ${name}`),
-        ...(item.names.length > MANY
-          ? [`    and ${item.names.length - MANY} more. Add --json to see every name.`]
-          : []),
-      );
-  }
   if (verification.toFix.length > 0) {
     lines.push("", "Moved as they were, but the next change to them will ask for a fix:");
     for (const one of verification.toFix)

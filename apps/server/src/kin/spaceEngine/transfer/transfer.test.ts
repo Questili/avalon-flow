@@ -160,7 +160,7 @@ const seed = Effect.gen(function* () {
   yield* store.setRoles(orgId, {
     space: "tasks",
     person: "dev",
-    roles: ["team", "task_worker"],
+    roles: ["team"],
     by: "rhea",
   });
   yield* store.setRoles(orgId, { space: "projects", person: "dev", roles: ["team"], by: "rhea" });

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinEngineDoable, KinEnginePageView, KinEngineRow } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import { KinTabChips } from "./components/KinTabChips";
 import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import { KinWorkFrame, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { useKinListPull } from "./components/useKinListPull";
+import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
 import { engineAsksOf, engineFolded } from "./engine/enginePage";
 import { engineStageOf } from "./engine/engineUndo";
 import { KinEnginePage } from "./engine/KinEnginePage";
@@ -81,6 +83,8 @@ export function KinHomeSpaceTab(props: {
   const toastBottom = useKinBottomInset() + useContentBottomInset() + bottomClearance + 12;
   const done = useAtomValue(kinEngineDoneAtom);
   const openFile = useEngineOpenFile(target);
+  const [exporting, setExporting] = useState<{ readonly list: KinExportList | null } | null>(null);
+  const mayExport = useEngineMayExport(target.environmentId);
   const manage = useEngineManageMenuItems(
     target,
     state._tag === "ready" ? state.value.space : null,
@@ -132,7 +136,9 @@ export function KinHomeSpaceTab(props: {
       <KinEnginePage
         page={page}
         zone={zone}
-        place={{ target, record: undefined }}
+        target={target}
+        place={{}}
+        onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         send={send}
         bar={bar}
         manage={manage}
@@ -177,6 +183,14 @@ export function KinHomeSpaceTab(props: {
           });
         }}
       />
+      {exporting === null ? null : (
+        <EngineExportSheet
+          target={target}
+          space={page.space}
+          list={exporting.list}
+          onClose={() => setExporting(null)}
+        />
+      )}
     </View>
   );
 }

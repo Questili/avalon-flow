@@ -110,6 +110,8 @@ export const KinEngineColumn = Schema.Struct({
   editable: Schema.Boolean,
   /** What says a record is late: these choices, or any "yes" and any amount above nothing. */
   late: Schema.optional(Schema.Union([Schema.Literal(true), Schema.Array(Schema.String)])),
+  /** The date that ends the stay this one starts. It is in each row's `cells` even with no column. */
+  until: Schema.optional(Name),
 });
 export type KinEngineColumn = typeof KinEngineColumn.Type;
 
@@ -271,6 +273,15 @@ export const KinEngineCard = Schema.Struct({
   ),
 });
 export type KinEngineCard = typeof KinEngineCard.Type;
+export const KinEnginePublished = Schema.Struct({
+  ...KinEngineCard.fields,
+  /**
+   * What just went live with roles to give and nobody given one, so its owner is asked who should
+   * have them. Absent when there is nothing to ask.
+   */
+  asks: Schema.optional(Schema.Array(Name)),
+});
+export type KinEnginePublished = typeof KinEnginePublished.Type;
 
 export const KinEnginePageView = Schema.Struct({
   space: KinEngineCard,
@@ -323,6 +334,24 @@ export const KinEngineListInput = Schema.Struct({
   cursor: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
 });
 export type KinEngineListInput = typeof KinEngineListInput.Type;
+
+export const KinEngineUnseenInput = Schema.Struct({
+  orgId: KinOrgId,
+  kind: Name,
+  id: Schema.optional(RecordId),
+  given: Schema.Record(
+    Name,
+    Schema.Union([Schema.String, Schema.Array(Schema.String).check(Schema.isMaxLength(100))]),
+  ),
+});
+export type KinEngineUnseenInput = typeof KinEngineUnseenInput.Type;
+export const KinEngineUnseen = Schema.Struct({
+  person: Schema.String,
+  name: Words,
+  /** For an owner: the linked record that is closed to them, as this record calls it. */
+  link: Schema.optional(Words),
+});
+export type KinEngineUnseen = typeof KinEngineUnseen.Type;
 
 /**
  * What an app sends for a field: text, number, yes/no, or several texts or ids. An amount goes with
@@ -471,23 +500,89 @@ export const KinEngineDraftCard = Schema.Struct({
   changes: Schema.Boolean,
 });
 export type KinEngineDraftCard = typeof KinEngineDraftCard.Type;
+/** What a role gives of one kind, or of several it treats alike. Written by the host from the definition. */
+export const KinEngineRoleLine = Schema.Struct({
+  /** "Invoices and quotes". */
+  of: Words,
+  /** Which of them, said of whoever holds the role. */
+  sees: Words,
+  /** Absent when they can only look. */
+  can: Schema.optional(Words),
+  /** What of each is kept from them, the most telling first. */
+  hides: Schema.optional(Words),
+  /** Every hidden detail, when `hides` only counts some. */
+  hidden: Schema.optional(Schema.Array(Words)),
+  /** Whatever else is true of it and too long to lead with. */
+  more: Schema.optional(Schema.Array(Words)),
+});
+export type KinEngineRoleLine = typeof KinEngineRoleLine.Type;
 const Someone = Schema.Struct({ id: Schema.String, name: Words });
 /** When, in milliseconds. */
 const When = NonNegativeInt;
-/** One role of a Space. It is held here alone: the same name in another Space is another role. */
+/**
+ * Records a role can't show by itself: they follow others, such as visits their project, and who
+ * can't open those isn't shown these.
+ */
+export const KinEngineRoleNeed = Schema.Struct({
+  /** What they follow, said in the middle of a sentence: "projects". */
+  follow: Words,
+  /** What someone sees none of until they can open those: "visits or materials". */
+  none: Schema.optional(Words),
+  /** What they see only when it is linked to none of those. */
+  some: Schema.optional(Words),
+  /** The Space that keeps what they follow. */
+  space: Name,
+  name: Words,
+  version: NonNegativeInt,
+  /** Its roles that would open it, and what each gives there. Empty when it has none to give. */
+  roles: Schema.Array(
+    Schema.Struct({ role: Name, name: Words, says: Schema.Array(KinEngineRoleLine) }),
+  ),
+  /** Who on the team can't open it now, holding this role or not. */
+  people: Schema.Array(Schema.String),
+  /** Giving this role to everyone would leave some of them without. */
+  everyone: Schema.Boolean,
+});
+export type KinEngineRoleNeed = typeof KinEngineRoleNeed.Type;
+/** One role in one Space, and who was given it there. */
+export const KinEngineRolePart = Schema.Struct({
+  space: Name,
+  name: Words,
+  /** Send it with `kin.engine.setRoles`: the words were written from this version. */
+  version: NonNegativeInt,
+  /** Empty when it opens nothing yet. */
+  says: Schema.Array(KinEngineRoleLine),
+  needs: Schema.optional(Schema.Array(KinEngineRoleNeed)),
+});
+export type KinEngineRolePart = typeof KinEngineRolePart.Type;
+const Given = Schema.Struct({
+  by: Someone,
+  at: When,
+  /** Only in these of its Spaces; absent when it is all of them. */
+  only: Schema.optional(Schema.Array(Name)),
+});
+/** A role an owner can give. Spaces kept in one place give roles of the same name together. */
 export const KinEngineRole = Schema.Struct({
   role: Name,
   name: Words,
-  /** What it sees and may do, a sentence each, written by the host from the definition. */
-  says: Schema.Array(Words),
-  people: Schema.Array(Schema.Struct({ ...Someone.fields, by: Someone, at: When })),
+  in: Schema.Array(KinEngineRolePart),
+  /** Everyone on the team who isn't an owner has it, now and whoever joins later. */
+  everyone: Schema.optional(Given),
+  people: Schema.Array(Schema.Struct({ ...Someone.fields, ...Given.fields })),
 });
 export type KinEngineRole = typeof KinEngineRole.Type;
-/** Who can open a Space and what each may do there, for its owners. */
+/** One role of one Space given or taken. `person` is null for everyone on the team. */
+export const KinEngineRoleChange = Schema.Struct({
+  space: Name,
+  role: Name,
+  person: Schema.NullOr(Schema.String),
+  has: Schema.Boolean,
+});
+export type KinEngineRoleChange = typeof KinEngineRoleChange.Type;
+/** Who can open a Space, and those kept inside it, and what each may do there, for its owners. */
 export const KinEnginePeople = Schema.Struct({
   space: Name,
   name: Words,
-  /** Send it with `kin.engine.setRole`: the words above were written from this version. */
   version: NonNegativeInt,
   /** They see and do everything, and hold no role. */
   owners: Schema.Array(Someone),
@@ -528,7 +623,9 @@ export const KinEngineArchived = Schema.Struct({
   version: NonNegativeInt,
   at: When,
   by: Someone,
-  /** Who gets a role back with it. */
+  /** Roles everyone on the team gets back with it. */
+  everyone: Schema.Array(Words),
+  /** Who gets a role back with it, by name. */
   people: Schema.Array(Schema.Struct({ ...Someone.fields, role: Words })),
 });
 export type KinEngineArchived = typeof KinEngineArchived.Type;
@@ -557,6 +654,15 @@ export const KinEngineRpcs = [
   }),
   Rpc.make("kin.engine.page", { payload: KinEnginePageInput, success: KinEnginePageView, error }),
   Rpc.make("kin.engine.list", { payload: KinEngineListInput, success: KinEngineListBlock, error }),
+  /**
+   * Asked while a form is open: who a record is being given to that wouldn't be able to open it.
+   * Nothing is refused for it. `given` holds the form's choices, people and links so far.
+   */
+  Rpc.make("kin.engine.unseen", {
+    payload: KinEngineUnseenInput,
+    success: Schema.Struct({ people: Schema.Array(KinEngineUnseen) }),
+    error,
+  }),
   Rpc.make("kin.engine.act", { payload: KinEngineActInput, success: KinEngineActResult, error }),
   Rpc.make("kin.engine.draftSave", {
     payload: Schema.Struct({
@@ -595,7 +701,7 @@ export const KinEngineRpcs = [
       /** Why, in the owner's own words. Kept with the version. */
       why: Schema.optional(Words.check(Schema.isMaxLength(200))),
     }),
-    success: KinEngineCard,
+    success: KinEnginePublished,
     error,
   }),
   Rpc.make("kin.engine.pause", {
@@ -614,15 +720,29 @@ export const KinEngineRpcs = [
     success: KinEnginePlaced,
     error,
   }),
-  Rpc.make("kin.engine.people", { payload: OneSpace, success: KinEnginePeople, error }),
-  /** Gives one person one role, or takes it away. Their open pages follow at once. */
-  Rpc.make("kin.engine.setRole", {
+  Rpc.make("kin.engine.people", {
+    payload: Schema.Struct({ ...OneSpace.fields, beside: Schema.optional(Schema.Array(Name)) }),
+    success: KinEnginePeople,
+    error,
+  }),
+  /**
+   * One teammate's roles in every Space, for their own page. Each is a `KinEnginePeople` that names
+   * nobody else; empty for an owner, who needs none.
+   */
+  Rpc.make("kin.engine.personSpaces", {
+    payload: Schema.Struct({ orgId: KinOrgId, person: Schema.String }),
+    success: Schema.Struct({ spaces: Schema.Array(KinEnginePeople) }),
+    error,
+  }),
+  /**
+   * Gives and takes roles, all or none. Open pages follow at once.
+   */
+  Rpc.make("kin.engine.setRoles", {
     payload: Schema.Struct({
-      ...OneSpace.fields,
-      version: NonNegativeInt,
-      role: Name,
-      person: Schema.String,
-      has: Schema.Boolean,
+      orgId: KinOrgId,
+      /** The Spaces whose words the owner read, as they were then. */
+      read: Schema.Array(Schema.Struct({ space: Name, version: NonNegativeInt })),
+      changes: Schema.NonEmptyArray(KinEngineRoleChange),
     }),
     success: KinEnginePeople,
     error,
@@ -680,6 +800,7 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.spaces": AuthKinChatScope,
   "kin.engine.page": AuthKinChatScope,
   "kin.engine.list": AuthKinChatScope,
+  "kin.engine.unseen": AuthKinChatScope,
   "kin.engine.act": AuthKinChatScope,
   "kin.engine.draftSave": AuthKinChatScope,
   "kin.engine.draft": AuthKinChatScope,
@@ -689,7 +810,8 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.pause": AuthKinChatScope,
   "kin.engine.place": AuthKinChatScope,
   "kin.engine.people": AuthKinChatScope,
-  "kin.engine.setRole": AuthKinChatScope,
+  "kin.engine.personSpaces": AuthKinChatScope,
+  "kin.engine.setRoles": AuthKinChatScope,
   "kin.engine.versions": AuthKinChatScope,
   "kin.engine.goBack": AuthKinChatScope,
   "kin.engine.notes": AuthKinChatScope,
