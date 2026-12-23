@@ -718,7 +718,11 @@ it.effect("a turn an owner's yes woke drafts what the card named, and is held to
     assert.isTrue(drafted.json.ok, drafted.text);
     // The map shows what is on its way, here and to any later turn of an owner's.
     const map = yield* call("space_map", {});
-    assert.deepInclude(map.json.drafts, { space: "clients", rev: 1 });
+    assert.deepInclude(map.json.drafts, {
+      space: "clients",
+      rev: 1,
+      card: "none to tap: space_publish_ask puts up a new one",
+    });
     yield* build.discard(owner, { space: "clients" });
   }).pipe(Effect.provide(layer)),
 );
@@ -739,12 +743,17 @@ it.effect("an agent sees the lists in a waiting draft; for a teammate, only that
     const draft = (yield* drafts.get(orgId, "loans"))!;
     const seen = yield* callOn(on, "space_map", {});
     assert.deepStrictEqual(seen.json.drafts, [
-      { space: "loans", rev: 1, adds: seen.json.drafts[0].adds },
+      {
+        space: "loans",
+        rev: 1,
+        adds: seen.json.drafts[0].adds,
+        card: "none to tap: space_publish_ask puts up a new one",
+      },
     ]);
     assert.isNotEmpty(seen.json.drafts[0].adds);
     yield* drafts.save({ ...draft, asked: { checkId: "c", by: rhea, card: {} as never } }, draft);
     const waiting = yield* callOn(on, "space_map", {});
-    assert.isTrue(waiting.json.drafts[0].waitsForTap);
+    assert.strictEqual(waiting.json.drafts[0].card, "waits for an owner's tap");
 
     yield* askedBy(zoya);
     const hers = yield* callOn(on, "space_map", {});
