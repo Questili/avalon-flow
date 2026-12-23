@@ -779,10 +779,10 @@ roles:
     });
     assert.strictEqual((yield* act("dev", [take(1)]))._tag, "done");
     const second = yield* act("nita", [take()]);
-    assert.propertyVal(
-      second,
-      "say",
-      "It is at “Being worked on” now: Dev moved it there at 06:00. Looked after by: Dev.",
+    // The hour is told in the company's zone, which is this computer's until one is set.
+    assert.match(
+      second._tag === "refused" ? second.say : "",
+      /^It is at “Being worked on” now: Dev moved it there at \d\d:\d\d\. Looked after by: Dev\.$/u,
     );
     assert.propertyVal(
       yield* act("nita", [take(1)]),
