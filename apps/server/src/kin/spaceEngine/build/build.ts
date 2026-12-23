@@ -30,7 +30,7 @@ import type { CheckAsk, Company, Source, SpaceNote, SpaceStore, Who } from "../t
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { canOf, needsOf } from "./can.ts";
-import { cardLines, questionOf, type NeedsLook, type Say, type Side } from "./card.ts";
+import { cardLines, questionOf, type NeedsLook, type Say, type Side, worksAnew } from "./card.ts";
 import {
   appendCountInCards,
   COUNT_IN_YES,
@@ -652,16 +652,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     // Compiled as the new side is, whose roles go by the names their author gave them.
     const { c: live } = compileSources(state.company.sources);
     const before: Side = { c: live, def: live.def };
+    const after: Side = { c: sides.c, def: sides.c.def };
     const groups = cardLines({
       before: isNew && !state.company.sources.length ? undefined : before,
-      after: { c: sides.c, def: sides.c.def },
+      after,
       look,
       people,
       places: placeSays(state.company.sources, state.sources),
       naming: { home, agent },
     });
-    // An owner agreed to an earlier version's examples when it first went live.
-    const question = back === undefined ? questionOf(sides.def, sides.c, home) : undefined;
+    // An owner agreed to an earlier version's examples when it first went live, and new words change no answer.
+    const question =
+      back === undefined && (isNew || worksAnew(before, after))
+        ? questionOf(sides.def, sides.c, home)
+        : undefined;
     return {
       right: question?.right,
       cards: groups.map((lines, at): KinEnginePublishCard => ({

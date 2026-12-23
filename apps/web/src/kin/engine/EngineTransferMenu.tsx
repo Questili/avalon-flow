@@ -75,7 +75,7 @@ export function EngineTransferSheets(
             <SheetTitle className="me-8 wrap-anywhere">
               {gt`Import into ${{ name: into }}`}
             </SheetTitle>
-            <SheetDescription>{gt`From a CSV file, a bank statement or cells you copied.`}</SheetDescription>
+            <SheetDescription>{gt`From an Excel or CSV file, a bank statement or cells you copied.`}</SheetDescription>
           </SheetHeader>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-8">
             <EngineImportPanel

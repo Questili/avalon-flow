@@ -28,11 +28,28 @@ export type Unfit = {
 };
 export type CellRead = { readonly value: unknown } | Unfit;
 
-export const choiceIn = (field: KinEngineTransferField, raw: string) =>
-  (field.choices ?? []).find((one) => fold(one.id) === fold(raw) || fold(one.label) === fold(raw));
+/** The choice a cell names, also with a word of its column's beside it: "Sick leave" under "Leave type". */
+export const choiceIn = (field: KinEngineTransferField, raw: string, header: string) => {
+  const own = new Set(fold(`${field.label} ${header}`).split(" "));
+  const said = fold(raw);
+  const bare = said
+    .split(" ")
+    .filter((word) => !own.has(word))
+    .join(" ");
+  const named = (words: string) =>
+    (field.choices ?? []).find((one) => fold(one.id) === words || fold(one.label) === words);
+  return named(said) ?? named(bare);
+};
 export const choicesOf = (field: KinEngineTransferField): Unfit => {
   const fits = (field.choices ?? []).map((one) => one.label);
   return { say: `Choose one of ${fits.join(", ")}.`, fits };
+};
+
+/** "6 days" as 6, when days is what the field counts in. */
+const withoutUnit = (raw: string, unit: string) => {
+  const [, amount, word] = /^(.*\d)\s*(\D+)$/u.exec(raw.trim()) ?? [];
+  const one = (text: string) => text.trim().toLowerCase().replace(/s$/, "");
+  return amount !== undefined && word !== undefined && one(word) === one(unit) ? amount : raw;
 };
 
 /** Reads one cell as its field's type. Links and stages, which need more than the cell, are read elsewhere. */
@@ -41,6 +58,8 @@ export const readCell = (
   field: KinEngineTransferField,
   raw: string,
   how: {
+    /** What the sheet calls this column; nothing when the words came another way. */
+    readonly header: string;
     readonly people: ReturnType<typeof nameFinder<Named>>;
     /** The currency this amount is kept in, when something already says. */
     readonly kept: string | undefined;
@@ -60,7 +79,8 @@ export const readCell = (
       return bad === undefined ? { value: items } : { say: shape![1], value: bad };
     }
     case "number": {
-      const read = parseNumberCell(raw, {
+      const unit = def.ty.t === "num" ? def.ty.unit : undefined;
+      const read = parseNumberCell(unit === undefined ? raw : withoutUnit(raw, unit), {
         decimalMark: how.decimalMark,
         places: def.ty.t === "num" ? def.ty.places : 0,
         signed: def.d.signed,
@@ -87,7 +107,7 @@ export const readCell = (
         : { value: read };
     }
     case "choice": {
-      const one = choiceIn(field, raw);
+      const one = choiceIn(field, raw, how.header);
       return one ? { value: one.id } : choicesOf(field);
     }
     case "yesno": {

@@ -156,21 +156,26 @@ export const KinEngineFeedItemInput = Schema.Struct({
 });
 export type KinEngineFeedItemInput = typeof KinEngineFeedItemInput.Type;
 
-/** A bank's statement file as a table the import reads; the file and its password aren't kept. */
+/** A spreadsheet or a bank's statement as a table the import reads; the file and its password aren't kept. */
 export const KinEngineStatementTableInput = Schema.Struct({
   orgId: KinOrgId,
   name: Schema.String.check(Schema.isMaxLength(200)),
   data: Schema.String.check(Schema.isMaxLength(Math.ceil(KIN_IMPORT_MAX_FILE_BYTES / 3) * 4 + 4)),
   password: Schema.optional(KinStatementPassword),
+  /** Which sheet of a workbook to read, when not the first. */
+  sheet: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
 });
 export type KinEngineStatementTableInput = typeof KinEngineStatementTableInput.Type;
 export const KinEngineStatementTable = Schema.Union([
   Schema.TaggedStruct("table", {
     csv: Schema.String,
     rows: NonNegativeInt,
-    currency: Schema.String,
-    /** Whether its rows add up to its own balances, in words. */
-    said: Schema.String,
+    /** A statement's currency, and whether its rows add up to its own balances, in words. */
+    currency: Schema.optional(Schema.String),
+    said: Schema.optional(Schema.String),
+    /** The sheet these rows are from, and every sheet of the file when it has more. */
+    sheet: Schema.optional(Schema.String),
+    sheets: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.TaggedStruct("password", { wrong: Schema.Boolean }),
 ]);
