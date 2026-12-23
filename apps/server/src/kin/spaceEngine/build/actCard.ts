@@ -126,6 +126,18 @@ const fieldLabel = (held: CKind, name: string): string => {
   return partLabel(held, name);
 };
 
+/** Another record may take the number before the tap. */
+const numberSays = (number: string) => `${number}, or the next free one`;
+/** What the app keeps by itself and nobody asked for, or a "no" that is as if it weren't there. */
+const isUnasked = (
+  { name, d, ty }: CKind["fields"][string],
+  value: Raw | undefined,
+  typed: object,
+) =>
+  !Object.hasOwn(typed, name) &&
+  ((d.auto === true && (ty.t === "choice" || ty.t === "num")) ||
+    (ty.t === "choice" && value === "no"));
+
 /** The amounts a record's own page leads with: what a step on it is really about. */
 const leadAmounts = (c: C, kind: string): ReadonlyArray<string> =>
   Object.values(c.def.screens ?? {})
@@ -448,6 +460,11 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     via: "dry",
     commands,
     dry: true,
+    shown: Object.fromEntries(
+      [...new Set(commands.map((cmd) => (cmd.do === "add" ? cmd.kind : kindOfId(cmd.id))))].flatMap(
+        (kind) => (c.kinds[kind] === undefined ? [] : [[kind, leadAmounts(c, kind)]]),
+      ),
+    ),
     newFiles: new Set(files.map((one) => one.key)),
   });
   if ("no" in dry) return yield* dry.rule === "role" ? notAllowed(dry.no) : invalid(dry.no);
@@ -584,28 +601,20 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       const prior = before?.cells[name];
       const label = fieldLabel(held, name);
       if (one.reversed || before === undefined) {
-        if (isBlank(next)) continue;
-        // The next number may be taken before the tap.
+        if (isBlank(next) || isUnasked(field, next, typed)) continue;
         if (field.d.type === "serial" && before === undefined)
-          lines.push({ label, value: "Numbered when you tap" });
+          lines.push({ label, value: numberSays(value(name, next)) });
         else lines.push({ label, value: value(name, next) });
       } else if (!sameRaw(prior, next)) {
-        if (field.d.type === "serial") lines.push({ label, value: "Numbered when you tap" });
+        if (isUnasked(field, next, typed)) continue;
+        if (field.d.type === "serial") lines.push({ label, value: numberSays(value(name, next)) });
         else if (isBlank(prior)) lines.push({ label, value: value(name, next, "Cleared") });
         else lines.push({ label, was: value(name, prior), value: value(name, next, "Cleared") });
       }
     }
-    // Only where nothing else on the card could change it: the dry run doesn't work amounts out again.
-    const isJustStep =
-      groups.length === 1 &&
-      lines.some((line) => line.label === "Step") &&
-      Object.values(held.fields).every(
-        ({ name, ty }) =>
-          (ty.t !== "money" && ty.t !== "num") || sameRaw(before?.cells[name], cells[name]),
-      );
-    if (isJustStep)
+    if (!one.reversed)
       for (const name of leadAmounts(c, one.kind)) {
-        const amount = before?.cells[name];
+        const amount = cells[name];
         const label = fieldLabel(held, name);
         if (!isBlank(amount) && !lines.some((line) => line.label === label))
           lines.unshift({ label, value: value(name, amount) });

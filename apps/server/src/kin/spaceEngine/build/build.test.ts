@@ -1469,7 +1469,7 @@ roles:
       assert.strictEqual(question, "Update and approve order “Studio chairs”?");
       assert.include(detail, "OLD-TAX → 29ABCDE1234F1Z5");
       assert.include(detail, "Draft → Approved");
-      assert.include(detail, "Numbered when you tap");
+      assert.match(detail, /, or the next free one/);
       assert.isAbove(show.length, 0);
       assert.strictEqual(plan.spaces[0]?.version, 1);
       assert.strictEqual(plan.revs[0]?.rev, 1);

@@ -550,7 +550,7 @@ export const makeMemoryStore = (options: {
         if (ask.dry)
           return Effect.succeed({
             ...outcome,
-            would: wouldSave(room.company.c, answer.state, who, changed),
+            would: wouldSave(room.company.c, answer.state, who, changed, ask.shown),
           });
         room.answered.set(key, outcome);
         return Effect.as(write(room, answer, who, ask.via), outcome);
