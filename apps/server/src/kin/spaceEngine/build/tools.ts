@@ -31,6 +31,7 @@ import { chiefRequest } from "../../work/chiefRequest.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
+import { beaten } from "../history/beaten.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import { playExamples } from "../examples.ts";
 import { kindOfId } from "../engine.ts";
@@ -1169,7 +1170,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     return {
       ok: false as const,
       command: done.step + 1,
-      say: `Nothing was saved. ${done.no}${field === undefined ? "" : ` (${field})`}${hint}`,
+      say: `Nothing was saved. ${yield* beaten({ orgId, store, who, c, commands, outcome: done })}${field === undefined ? "" : ` (${field})`}${hint}`,
       ...(done.fix?.length ? { fix: yield* rows(done.fix) } : {}),
     };
   });
