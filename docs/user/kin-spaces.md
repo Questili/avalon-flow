@@ -63,6 +63,9 @@ key); press and hold a row on a phone for quick moves.
 - **Fill in a column:** choose **Fill in** in a list's menu to type one field down the list, such as
   marks for a class. Enter goes to the next row, and a column pasted from a spreadsheet fills
   downward. One **Save** keeps them all; a row that can't be saved stays open and says why.
+- **A closed month:** in a Space that closes months, nothing dated in a closed one can be added,
+  changed or deleted, so its totals stay as they were. Someone who may opens it again to put it right,
+  or the Space takes a late entry as a correction in the open month, whichever it was built to do.
 - **Steps that add many:** a step that adds one record for each of a list, such as this month's fees,
   says how many first. One **Undo** takes them all back.
 - **Pin to a chat:** in a record's menu. Everyone in that chat finds it at the top.

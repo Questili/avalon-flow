@@ -150,6 +150,10 @@ function movedBy(h: Held, n: Node, kind: string, outer?: string): string | undef
     case "now":
       return "what day it is";
     case "field":
+      // A print is kept on a record that is shut, too.
+      if (k.fields[n.name]?.d.print !== undefined) return `the print kept in ${kind}.${n.name}`;
+      h.goesBy.add(`${kind}.${n.name}`);
+      return undefined;
     case "fact":
       h.goesBy.add(`${kind}.${n.name}`);
       return undefined;
