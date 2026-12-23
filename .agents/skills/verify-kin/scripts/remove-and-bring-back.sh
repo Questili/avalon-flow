@@ -3,8 +3,8 @@
 # His browser then says his access ended instead of asking to pair, and Zoya's chat with him leaves
 # her list; opened, it keeps its history with "That person is no longer on the team." where she'd
 # type, the host refuses her a new message there, and her Message someone doesn't offer him.
-# A new link from Meera brings him back as the same person: his level, his chat with its
-# history, and his task, and Zoya's chat with him is listed again and takes her words again.
+# A new link from Meera brings him back as the same person: his level, his chat with its history,
+# and, once an owner gives him Tasks again, his task. Zoya's chat with him takes her words again.
 # What an agent asked him closes with him, its card saying so, and that agent is told once that
 # its ask ended, while his task stays his and starts no one. Adding
 # "Arjun Rao" again offers to bring him back instead of making a second person, and yes is the link.
@@ -25,6 +25,8 @@ bring_back_on_exit() {
   kv as arjun web open "/kin/invite#$secret" >/dev/null 2>&1 || true
   for _ in $(seq 1 60); do is_in && break; sleep 1; done
   rm -f "$SESSION"
+  role arjun tasks team true
+  role arjun projects team true
   is_in || echo "FAIL $SCRIPT: Arjun's browser didn't take the link back; later scripts will miss him" >&2
 }
 trap bring_back_on_exit EXIT
@@ -70,6 +72,10 @@ done
   fail "Remove access on the web didn't remove Arjun"
 [[ "$(held_by)" == "Arjun Rao" && "$(record owner tasks "$task" | jq -r .about.row.stage)" == open ]] ||
   fail "$task left Arjun when his access was removed"
+# Nobody picks up what he held by itself: one card asks the owners who takes it.
+HELD_BY="$(q "select state_json from kin_widgets where closed_at is null and state_json like '%Arjun Rao left the team and looked after%' order by rowid desc limit 1")"
+expect_in "$HELD_BY" "Who takes them?" "no card asks the owners who takes what Arjun looked after"
+expect_in "$HELD_BY" "Leave them as they are" "the card can't leave them in his name"
 [[ "$(q "select ending from kin_asks where question = '$ASK'")" == moot ]] ||
   fail "the question to Arjun stayed open after he was removed"
 expect_in "$(q "select w.state_json from kin_widgets w join kin_asks k on k.widget_id = w.widget_id where k.question = '$ASK'")" \
@@ -131,7 +137,11 @@ done
 rm -f "$SESSION"
 kv as arjun web open chat:chief >/dev/null
 kv as arjun web wait "$SAID" >/dev/null || fail "Arjun's chat came back without its history"
+# Leaving took his roles, and coming back brings none: an owner gives them again.
 kv as arjun web open engine/tasks >/dev/null
+kv as arjun web wait "This Space isn't open to you" >/dev/null || fail "Arjun came back into Tasks without anyone giving him the role"
+role arjun tasks team true
+role arjun projects team true
 kv as arjun web wait "$TITLE" >/dev/null || fail "Arjun's task isn't his after he came back"
 expect_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun didn't come back when he did"
 kv as zoya web open "$pair" >/dev/null

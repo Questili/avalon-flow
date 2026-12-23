@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Every chat card, made for real by the scripted agent in one person's chats, to look at on the
-# phone or web. Not a pass/fail check: each line says what it made or why Kin refused it.
+# phone or web. Each line says what it made. It fails when any card was refused.
+# Run it on a fresh instance: a second round meets the limits on open questions and nudges.
 # Usage: card-gallery.sh [owner|meera|dev|zoya|arjun]   (default owner; on the running instance)
 # Also: a failed turn's line, three pictures in one message, and for the owner and co-owner a
-# profile change, a nudge, a bank statement and a group with both agents and a mention.
+# profile change, a nudge and a group with both agents and a mention.
 source "$(dirname "$0")/lib.sh"
 set +e
 WHO="${1:-owner}"
@@ -16,7 +17,10 @@ make() { # <label> <agent> <tool> <json> [more tool args]
   shift
   local as=(--as-turn-of "$WHO")
   [[ " $* " == *" --as-turn-of "* ]] && as=()
-  printf '%-22s %s\n' "$label" "$(kv tool "$@" ${as[@]+"${as[@]}"} 2>&1 | tail -1 | cut -c1-90)"
+  local said
+  said="$(kv tool "$@" ${as[@]+"${as[@]}"} 2>&1 | tail -1)"
+  [[ "$said" == *": ok:"* ]] || refused_cards="${refused_cards:-}${refused_cards:+, }$label"
+  printf '%-22s %s\n' "$label" "${said:0:90}"
 }
 owner_level=false
 [[ "$WHO" == owner || "$WHO" == meera ]] && owner_level=true
@@ -30,7 +34,7 @@ make "visual" chief kin_visual "$(node -e 'console.log(JSON.stringify({ title: "
 make "plan" chief kin_ask '{"question":"First plan for the Lumen website?","detail":"8 tasks in 3 milestones: design (Zoya, 3), build (Arjun, 4), launch (Dev, 1). Done by 12 Dec.","answers":[{"label":"Go ahead","kind":"yes"},{"label":"Let me change it","kind":"no"}]}' --reply "Here is a first plan."
 # Someone else's request carried into this person's chat, and this person's own carried out.
 if $owner_level; then
-  make "relay to $WHO" chief kin_relay "{\"to\":\"$ME\",\"text\":\"Can W-2 move to Monday? The clinic sent the logo files late.\"}" --reply "I've asked." --as-turn-of zoya
+  make "relay to $WHO" chief kin_relay "{\"to\":\"$ME\",\"text\":\"Can tasks:2 move to Monday? The clinic sent the logo files late.\"}" --reply "I've asked." --as-turn-of zoya
 else
   make "relay to $WHO" chief kin_relay "{\"to\":\"$ME\",\"text\":\"Rhea says the logo review moves to Monday; can you take it then?\"}" --reply "I've told them." --as-turn-of owner
 fi
@@ -40,14 +44,14 @@ make "reaction" chief kin_react "{\"messageId\":\"$last\",\"emoji\":\"👍\"}" -
 if $owner_level; then
   make "check-in" chief kin_schedule '{"what":"Check in on what is due today","title":"Morning check-in","at":"09:30","days":[1,2,3,4,5],"chatId":"$chat","around":true,"checkIn":true}' --reply "I'll check in on weekdays around 9:30."
   make "money chart" finance kin_chart '{"chart":"line","title":"Money in by month","unit":{"kind":"money","currency":"INR"},"labelType":"month","labels":["2026-06","2026-07","2026-08","2026-09","2026-10","2026-11"],"series":[{"name":"Received","values":[18000000,22500000,19800000,26100000,24000000,9500000]}]}' --reply "November is slow so far."
-  make "invoice PDF" finance kin_document '{"entry":"INV-1","recipe":"invoice","title":"Invoice INV/26-27/004"}' --reply "Here is the invoice."
-  make "send email" finance kin_connection_call '{"connection":"hello@ambermill.example","tool":"mail_send","arguments":{"to":["anita@orbitdental.example"],"subject":"Invoice INV/26-27/004 from Ambermill","body":"Hi Anita,\n\nThe October retainer invoice is attached.\n\nThanks,\nRhea","attachments":["INV-1"]},"reason":"send the invoice"}' --reply "Here's the email, ready to send."
-  make "receipt" finance kin_receipt "{\"advance\":{\"client\":\"C-1\",\"amount\":\"₹25,000\",\"receivedOn\":\"$(DAY -2)\"},\"towards\":\"the December refresh\",\"mode\":\"bank transfer\",\"reference\":\"UTR 4471\"}" --reply "Here's the advance to confirm."
+  make "report PDF" finance kin_document '{"recipe":"report","title":"November in short","inputs":{"title":"November in short","body":"One retainer is out and one quote is waiting."}}' --reply "Here is the report."
+  make "send email" finance kin_connection_call '{"connection":"hello@ambermill.example","tool":"mail_send","arguments":{"to":["anita@orbitdental.example"],"subject":"Your November retainer","body":"Hi Anita,\n\nThe November retainer is still open. Can you say when it goes out?\n\nThanks,\nRhea"},"reason":"chase the invoice"}' --reply "Here's the email, ready to send."
+  make "advance" finance space_do "{\"commands\":[{\"do\":\"add\",\"kind\":\"advances\",\"with\":{\"client\":\"clients:1\",\"amount\":\"25,000\",\"paid_on\":\"$(DAY -2)\",\"towards\":\"the December refresh\",\"mode\":\"bank transfer\",\"reference\":\"UTR 4471\"}}]}" --reply "Here's the advance to confirm."
 fi
 # A turn that fails, as a model error would: the chat's "couldn't start" line, then its give-up.
 make "couldn't start" chief people_read '{}' --fail
 # Failing after something visible posted: "stopped partway" instead of a silent retry.
-make "stopped partway" chief kin_ask '{"question":"Should W-4 move to Monday?","answers":[{"label":"Yes"},{"label":"No"}]}' --fail
+make "stopped partway" chief kin_ask '{"question":"Should tasks:4 move to Monday?","answers":[{"label":"Yes"},{"label":"No"}]}' --fail
 # Several pictures in one message, as the person sends them.
 PICS="$(mktemp -d)"
 node -e '
@@ -66,15 +70,9 @@ if $owner_level; then
 fi
 if $owner_level; then
   make "profile change" finance company_profile '{"set":{"gstin":"27AAACA1234F1Z5","bank":{"ifsc":"HDFC0001234","accountNumber":"50100012345678"}}}' --reply "Here's the change to confirm."
-  # A nudge is only about the person's own open work: Dev's W-4, brought due today (the due-soon window is a day).
-  make "W-4 due today" chief record_update "{\"key\":\"W-4\",\"due\":\"$(DAY 0)\"}" --reply "Moved W-4 to today."
-  nudge_fact="task_due_soon:W-4:due=$(kv db "select due_at from kin_records where register_id = 'work' and key = 'W-4'" | tail -1)"
-  make "nudge" chief pulse_nudge "{\"person\":\"Dev Malhotra\",\"factKey\":\"$nudge_fact\",\"text\":\"W-4 is due today and not started. Still on track?\"}" --reply "I've nudged Dev."
-  # A bank statement the owner sends, read and matched on its card (currency, rows, Confirm, Undo).
-  printf 'Date,Narration,Ref,Debit,Credit,Balance\n01/11/2026,Opening balance,,,,100000.00\n05/11/2026,NEFT CR LUMEN GROVE CLINICS INV,UTR881,,47200.00,147200.00\n08/11/2026,UPI DR FIGMA SUBSCRIPTION,UPI221,1500.00,,145700.00\n' >"$PICS/statement.csv"
-  kv as "$WHO" web open chat:finance >/dev/null
-  kv as "$WHO" web attach "$PICS/statement.csv" >/dev/null && kv as "$WHO" web type "This month's bank statement" --enter >/dev/null
-  make "statement" finance statement_read '{"attachment":"statement.csv"}' --reply "It adds up; check the card."
+  # A nudge is only about the person's own open work: Dev's task, brought due today.
+  make "due today" chief space_do "{\"commands\":[{\"do\":\"edit\",\"id\":\"tasks:4\",\"with\":{\"due\":\"$(DAY 0)\"}}]}" --reply "Moved it to today."
+  make "nudge" chief pulse_nudge "{\"person\":\"Dev Malhotra\",\"factKey\":\"space_wait:tasks:tasks:4:due:soon=$(DAY 0)\",\"text\":\"The appointments API is due today and not started. Still on track?\"}" --reply "I've nudged Dev."
   # A group with both agents and a teammate; a mention wakes the agent it names.
   # The group is the owner's; a co-owner mentions only once he has added her.
   group="$(kv db "select c.chat_id from kin_chats c join kin_chat_members m on m.chat_id = c.chat_id join kin_people p on p.person_id = m.person_id where c.title = 'Orbit launch' and c.archived_at is null and p.display_name = '$ME' limit 1" | tail -1)"
@@ -87,5 +85,6 @@ if $owner_level; then
   [[ "$group" == *-* ]] && kv as "$WHO" rpc kin.messages.send "{\"chatId\":\"$group\",\"clientMessageId\":\"gallery-mention-$RANDOM\",\"body\":\"@Finance has Orbit Dental paid the retainer?\",\"mentions\":[\"$finance_member\"]}" >/dev/null &&
     printf '%-22s %s\n' "group mention" "Orbit launch: $ME asked @Finance"
 fi
+[[ -z "${refused_cards:-}" ]] || fail "refused: $refused_cards"
 echo "gallery for $ME: open their chats with Chief of staff$($owner_level && echo ' and Finance')."
 echo "more: confirm a send card, then 'kv mail expire hello@ambermill.example' before the next Confirm for a failed send that comes back."
