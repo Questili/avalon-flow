@@ -31,7 +31,6 @@ import {
   KinSettingsFold,
   KinSettingsLoadFailed,
   KinSettingsLoading,
-  KinSettingsRow,
   KinSettingsSection,
   KinSettingsStatus,
 } from "./KinSettingsLayout";
@@ -57,6 +56,8 @@ export function KinHostStatusPart(props: {
   readonly orgId: KinOrgId;
   readonly notices?: ReadonlyArray<KinComputerNotice>;
   readonly can: KinHostStatusAbilities | null;
+  /** The page's own Space section already says the disk is low or full. */
+  readonly spaceShown?: boolean;
   readonly taps: Readonly<Record<PageControl, KinHostPageTap>> | null;
 }) {
   const { environmentId, orgId } = props;
@@ -154,39 +155,24 @@ export function KinHostStatusPart(props: {
         <KinSettingsEmpty>{failure.text}</KinSettingsEmpty>
       );
     }
-    const view = kinHostStatusView(rows, now, props.can, m);
-    if (view.allFine !== null)
-      return (
-        <div role="status" className="flex flex-col gap-0.5 px-4 py-3">
-          <p className="text-sm text-foreground">{view.allFine}</p>
-          {view.lastRestart === null ? null : (
-            <p className="text-pretty text-xs text-muted-foreground">{view.lastRestart}</p>
-          )}
-        </div>
-      );
-    if (view.rows.length === 0) return <KinSettingsEmpty>{m(COPY.empty)}</KinSettingsEmpty>;
+    const view = kinHostStatusView(rows, now, props.can, m, props.spaceShown);
+    if (view.fine === null && view.rows.length === 0)
+      return <KinSettingsEmpty>{m(COPY.empty)}</KinSettingsEmpty>;
     return (
-      <ul aria-label={m(COPY.title)} className="flex flex-col divide-y divide-border/50">
-        {view.rows.map((row) =>
-          row.state === "ok" ? (
-            <li key={row.area} aria-label={row.accessibilityLabel}>
-              <KinSettingsRow
-                title={row.title}
-                detail={row.sentence}
-                status={
-                  <span className="inline-flex items-baseline gap-1.5 tabular-nums">
-                    <KinSettingsStatus tone="quiet">{row.stateLabel}</KinSettingsStatus>
-                    <span className="text-xs text-muted-foreground">{`· ${row.when}`}</span>
-                  </span>
-                }
-                wrap
-              />
-            </li>
-          ) : (
-            <AttentionRow key={row.area} row={row} control={control(row)} done={lineFor(row)} />
-          ),
+      <>
+        {view.rows.length === 0 ? null : (
+          <ul aria-label={m(COPY.title)} className="flex flex-col divide-y divide-border/50">
+            {view.rows.map((row) => (
+              <AttentionRow key={row.area} row={row} control={control(row)} done={lineFor(row)} />
+            ))}
+          </ul>
         )}
-      </ul>
+        {view.fine === null ? null : (
+          <p role="status" className="px-4 py-3 text-sm text-foreground">
+            {view.fine}
+          </p>
+        )}
+      </>
     );
   })();
 

@@ -1,6 +1,4 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { makeKinLimitsOffHooks } from "@t3tools/client-runtime/kin/react/kinLimitsOffHooks";
-import { useMessages } from "gt-react";
 import {
   KIN_DAILY_LIMIT,
   type KinDailyLimitChoice,
@@ -20,12 +18,9 @@ import { KinConfirm } from "./KinConfirm";
 import { kinNewLeadTarget } from "./KinNewLeadButton";
 import { kinClient } from "./kinClient";
 import { KinSettingsChoice } from "./settings/KinSettingsControls";
-import { KinSettingsLines, KinSettingsRow, KinSettingsStatus } from "./settings/KinSettingsLayout";
+import { KinSettingsRow, KinSettingsStatus } from "./settings/KinSettingsLayout";
 import { useKinHost } from "./useKinHost";
 import type { KinWorkTarget } from "./useKinWork";
-import { kinHookApp } from "./kinHookApp";
-
-const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
 
 /** The owner's daily limit, one row with one choice; nothing shows where there is no Kin to set. */
 export function KinDailyLimitSetting() {
@@ -45,25 +40,12 @@ function DailyLimit(props: KinWorkTarget & { readonly searchId: string }) {
   const set = useAtomCommand(kinClient.budgetSet, { reportFailure: false });
   const [failed, setFailed] = useState(false);
   const [asking, setAsking] = useState<KinDailyLimitChoice | null>(null);
-  const offLines = useKinLimitsOffLines(props.environmentId, useMessages());
   const budget = Option.getOrNull(AsyncResult.value(result));
   // Only the owner reads the limit; a teammate's read is refused, so there is nothing to show.
   if (!canSet || AsyncResult.isFailure(result)) return null;
+  // Switched off on the host, a limit holds nothing, so there is nothing to set.
+  if (budget !== null && !kinLimitsOn(budget)) return null;
   const used = kinDailyLimitUsed(budget);
-  // Switched off on the host, a limit holds nothing: no choice, only what today used.
-  if (budget !== null && !kinLimitsOn(budget))
-    return (
-      <KinSettingsRow
-        searchId={props.searchId}
-        title={KIN_DAILY_LIMIT.title}
-        wrap
-        detail={
-          <KinSettingsLines
-            lines={[...offLines, used === null ? null : `${KIN_DAILY_LIMIT.used}: ${used}`]}
-          />
-        }
-      />
-    );
   const { choices, current } = kinDailyLimitChoices(budget);
   const waiting = kinDailyLimitWaiting(budget);
   const choose = (picked: KinDailyLimitChoice) => {

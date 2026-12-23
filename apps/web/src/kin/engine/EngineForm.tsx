@@ -35,6 +35,8 @@ export function EngineField(props: {
   readonly problem: string | null;
   /** Worth knowing about what is picked, and no reason not to. */
   readonly note?: string | null;
+  /** That it must be filled in, or may be left. */
+  readonly mark?: string | null;
   /** What a bare amount is read in, shown beside its name. */
   readonly currency: string | undefined;
   /** The company's own, which says what places there are to pick. */
@@ -210,14 +212,17 @@ export function EngineField(props: {
   const unit = measure === undefined ? "" : ` (${measure})`;
   return (
     <div className="flex flex-col items-start gap-1.5" data-engine-field={field.name}>
-      <label
-        id={`${id}-label`}
-        htmlFor={type._tag === "file" ? undefined : id}
-        className="text-xs font-medium text-muted-foreground"
-      >
-        {field.label}
-        {unit}
-      </label>
+      <div className="flex w-full items-baseline justify-between gap-2 text-xs text-muted-foreground">
+        <label
+          id={`${id}-label`}
+          htmlFor={type._tag === "file" ? undefined : id}
+          className="font-medium"
+        >
+          {field.label}
+          {unit}
+        </label>
+        {props.mark == null ? null : <span className="shrink-0">{props.mark}</span>}
+      </div>
       {type._tag === "yesno" ? input : <div className="w-full">{input}</div>}
       {said !== null ? (
         <p id={why} className="text-xs text-destructive-foreground">

@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
-import { KinEngineDoable, KinEngineSentFields } from "./kinEngine.ts";
+import { KinEngineDoable, KinEngineSentField, KinEngineSentFields } from "./kinEngine.ts";
 import { KinEngineViewFilter } from "./kinEngineViews.ts";
 import { KinRequestId } from "./kinSchemas.ts";
 
@@ -44,6 +44,14 @@ export type KinEngineManyPick = typeof KinEngineManyPick.Type;
 export const KinEngineManyChange = Schema.Union([
   /** One field, the same on each. */
   Schema.TaggedStruct("set", { with: KinEngineSentFields }),
+  /** One field, and what it is on each: marks for a class, typed down the list. Goes with `some`. */
+  Schema.TaggedStruct("column", {
+    field: Name,
+    values: Schema.Array(Schema.Struct({ id: RecordId, value: KinEngineSentField })).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(KIN_ENGINE_MANY_MAX),
+    ),
+  }),
   Schema.TaggedStruct("move", { by: Name, with: Schema.optional(KinEngineSentFields) }),
   Schema.TaggedStruct("remove", {}),
   /** Someone else looks after them from now on. Only for what a person looks after. */

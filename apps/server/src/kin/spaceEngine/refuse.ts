@@ -80,6 +80,8 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame, outer?: Rec): void {
     case "days":
     case "workdays":
     case "add_workdays":
+    case "workhours":
+    case "add_workhours":
       blame(x, n.a, r, out, outer);
       return blame(x, n.b, r, out, outer);
     case "not":
@@ -129,7 +131,8 @@ export function explain(
   const hidden: Why = { no: check.tell ? check.say : PLAIN, rule: "hidden" };
   const e = eyes(c, s, who);
   const view = e.over(check.reads);
-  if (!view || (e.see && !e.see(rec))) return hidden;
+  // Over the records whose own grants show them all it reads, this one too.
+  if (!view || (view.see && !view.see(rec))) return hidden;
   const holds = check.holds(view, rec);
   if (holds === true) return hidden;
   if (holds === null && view.see) {

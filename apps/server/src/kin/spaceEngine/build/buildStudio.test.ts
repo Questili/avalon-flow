@@ -174,3 +174,48 @@ it.effect(
       assert.isTrue(info2.sinceLast.some((line) => line.toLowerCase().includes("room")));
     }),
 );
+
+it.effect("says when a draft's examples take too much working out, and goes on answering", () =>
+  Effect.gen(function* () {
+    const { build, studio } = makeStudio();
+    // Each new record is counted against every other, for each of them, three times over.
+    const deep = `space: deep
+name: Deep
+kinds:
+  items:
+    title: name
+    fields:
+      name: {type: text, need: true}
+    values:
+      others: "count(items where count(items where count(items where name != this.name) > 1) > 1)"
+    rules:
+      few: {is: "others < 1000", say: Too many.}
+roles:
+  staff:
+    items: {see: all, show: all, do: [add]}
+screens:
+  home:
+    all: {list: items, show: [name, others]}
+examples:
+  - say: Forty of them
+    today: 2026-12-22
+    steps:
+${Array.from({ length: 40 }, (_, at) => `      - {add: items, as: n${at}, with: {name: n${at}}}`).join("\n")}
+`;
+    const saved = yield* build.draftSave(owner, { space: "deep", body: deep });
+    assert.deepStrictEqual(saved.problems, []);
+    for (const shown of [
+      build.draftPage(owner, { draftId: "deep" }),
+      studio.tryPage(owner, { draftId: "deep" }),
+    ]) {
+      const no = yield* Effect.flip(shown);
+      assert.strictEqual(no.reason, "limit");
+      assert.include(no.message, "works through too much");
+    }
+    // A few of them are no trouble.
+    const few = deep.split("\n").filter((line) => !/as: n(?:[5-9]|\d\d)/.test(line));
+    yield* build.draftSave(owner, { space: "deep", body: few.join("\n") });
+    const page = yield* build.draftPage(owner, { draftId: "deep" });
+    assert.include(JSON.stringify(page), "n4");
+  }),
+);

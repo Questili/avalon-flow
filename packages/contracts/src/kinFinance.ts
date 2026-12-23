@@ -24,6 +24,7 @@ import {
   KinMoneyAbout,
   KinMoneyTotals,
 } from "./kinMoney.ts";
+import { TimeOfDay } from "./kinTime.ts";
 import { KinGstin, KinRecord, KinRecordRef, KinRecordState } from "./kinWork.ts";
 
 /**
@@ -476,6 +477,12 @@ export const KinSacCode = Schema.String.check(Schema.isPattern(/^\d{4,8}$/));
 export const KinDaysOff = Schema.Array(
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })),
 ).check(Schema.isMaxLength(6), Schema.isUnique());
+export const KinOpenHours = Schema.Struct({ from: TimeOfDay, to: TimeOfDay }).check(
+  Schema.makeFilter(
+    (hours: { readonly from: string; readonly to: string }) => hours.from < hours.to,
+  ),
+);
+export type KinOpenHours = typeof KinOpenHours.Type;
 export const KIN_MOST_HOLIDAYS = 500;
 export const KinHoliday = Schema.Struct({
   day: KinDay,
@@ -543,6 +550,8 @@ const KinCompanyProfileFields = {
   /** Stored once an owner says; read, it is otherwise what is usual in the company's country. */
   daysOff: Schema.optional(KinDaysOff),
   holidays: Schema.optional(KinHolidays),
+  /** When it opens and shuts on the days it works. Nine to five until an owner says. */
+  openHours: Schema.optional(KinOpenHours),
 };
 export const KinCompanyProfileData = Schema.Struct(KinCompanyProfileFields);
 export type KinCompanyProfileData = typeof KinCompanyProfileData.Type;
@@ -646,6 +655,7 @@ export const KinCompanyProfileSetInput = Schema.Struct({
   daysOff: KinCompanyProfileFields.daysOff,
   /** Replaces the whole list. */
   holidays: KinCompanyProfileFields.holidays,
+  openHours: KinCompanyProfileFields.openHours,
 });
 export type KinCompanyProfileSetInput = typeof KinCompanyProfileSetInput.Type;
 

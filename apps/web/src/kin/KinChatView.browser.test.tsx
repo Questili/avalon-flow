@@ -407,6 +407,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 
 import "~/index.css";
 import { act, fakeTimers, render } from "../../test/render";
+import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinChatCovered } from "./kinChatCovered";
 import { kinOutbox } from "./kinOutbox";
@@ -431,7 +432,9 @@ function setup(refuse: string | null, stopFails = false) {
 const screen = (chatId: string, locale?: string) =>
   render(
     <AppAtomRegistryProvider>
-      <KinChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
+      <SidebarProvider>
+        <KinChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
+      </SidebarProvider>
     </AppAtomRegistryProvider>,
     locale === undefined ? {} : { locale },
   );
@@ -497,9 +500,7 @@ describe("a task's chat", () => {
   it("a dropped task's chat stays to read, with nowhere to write", async () => {
     setup(null);
     await using _dropped = await screen("task-dropped");
-    await expect
-      .element(page.getByText("This task was dropped, so its chat is read only."))
-      .toBeVisible();
+    await expect.element(page.getByText("This is closed, so its chat is read only.")).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Invented: bake the trial cakes · Dropped" }))
       .toBeVisible();
@@ -875,12 +876,14 @@ describe("a message set to wait for the reply", () => {
 describe("opening a chat", () => {
   const chat = (message?: string) => (
     <AppAtomRegistryProvider>
-      <KinChatView
-        environmentId={EnvironmentId.make("env-1")}
-        orgId="org-1"
-        chatId="chat-covered"
-        message={message}
-      />
+      <SidebarProvider>
+        <KinChatView
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="org-1"
+          chatId="chat-covered"
+          message={message}
+        />
+      </SidebarProvider>
     </AppAtomRegistryProvider>
   );
   const box = () => page.getByRole("textbox", { name: /^Message/ });
@@ -916,11 +919,13 @@ describe("a chat the main view covers", () => {
   const covered = (on: boolean) => (
     <AppAtomRegistryProvider>
       <KinChatCovered value={on}>
-        <KinChatView
-          environmentId={EnvironmentId.make("env-1")}
-          orgId="org-1"
-          chatId="chat-covered"
-        />
+        <SidebarProvider>
+          <KinChatView
+            environmentId={EnvironmentId.make("env-1")}
+            orgId="org-1"
+            chatId="chat-covered"
+          />
+        </SidebarProvider>
       </KinChatCovered>
     </AppAtomRegistryProvider>
   );

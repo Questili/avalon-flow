@@ -1,5 +1,11 @@
 import { LegendList } from "@legendapp/list/react-native";
-import { kinActEnds, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
+import {
+  kinActEnds,
+  kinActIdle,
+  kinActLabel,
+  kinActSays,
+  kinActsBeside,
+} from "@t3tools/client-runtime/kin/engine/act";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import {
@@ -12,6 +18,7 @@ import {
   type KinManyChosen,
   type KinManyHeld,
 } from "@t3tools/client-runtime/kin/engine/many";
+import type { KinViewQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
   kinExportList,
   kinImportKinds,
@@ -26,6 +33,7 @@ import type {
   KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import { kinUnused, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { useKinPageTabs, type KinLanded } from "@t3tools/client-runtime/kin/engine/tabHooks";
 import { kinViewLook } from "@t3tools/client-runtime/kin/engine/viewLook";
 import {
   KIN_DEFAULT_HOME_CURRENCY,
@@ -36,11 +44,12 @@ import {
   type KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../../components/ui/AppBar.types";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -54,6 +63,7 @@ import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
+import { AppText as Text } from "../../../components/ui/AppText";
 import { AppBar } from "../components/KinAppBar";
 import { KinSkeletonStatus, KinWorkRowSkeletons } from "../components/KinSkeletons";
 import { KinTabChips } from "../components/KinTabChips";
@@ -70,7 +80,7 @@ import {
   type EngineListState,
   type EnginePlace,
 } from "./EngineLists";
-import { EngineManyBar, EngineManySheet, useMayChangeMany } from "./EngineMany";
+import { EngineManyBar, EngineManySheet, stepNow, useMayChangeMany } from "./EngineMany";
 import { EnginePinSheet } from "./EnginePin";
 import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
@@ -110,8 +120,14 @@ export interface KinEnginePageProps {
   readonly onExport?: ((list: KinExportList | null) => void) | undefined;
   /** Brings a spreadsheet's rows into this Space, starting on the kind its first list holds. */
   readonly onImport?: ((kind: string | undefined) => void) | undefined;
+  /** Types one field down a list as its reader has it now. */
+  readonly onFill?:
+    | ((list: { readonly block: string; readonly query: KinViewQuery }, field: string) => void)
+    | undefined;
   /** Opens what happened to the record this page is about. */
   readonly onHistory?: (() => void) | undefined;
+  /** The record just added to it. */
+  readonly landed?: KinLanded | null;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -161,7 +177,6 @@ function Page(
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
   const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(NO_NAMES);
-  const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const [choosing, setChoosing] = useState<{
     readonly list: string;
     readonly held: KinManyHeld;
@@ -222,6 +237,7 @@ function Page(
           }).look;
     }),
   };
+  const tabs = useKinPageTabs(look, props.landed ?? null);
   const clock = kinWhenParts(now, zone ?? "UTC");
   const two = (value: number) => String(value).padStart(2, "0");
   const unused = draft === undefined ? kinUnused(page, context) : null;
@@ -230,11 +246,18 @@ function Page(
     { day: (day) => kinEngineDay(day, context), undated: gt`No date` },
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
     {
-      picked: tabs,
+      picked: tabs.picked,
       searching: typed.trim() !== "",
       narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
     },
   );
+
+  const onScreen = items.flatMap((item) => (item.kind === "head" ? [item.list.id] : [])).join();
+  const openLists = useEffectEvent((ids: string) => {
+    for (const id of ids.split(",")) lists.get(id)?.open();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for what a tab holds once it is open, tapped or turned to by what was just added
+  useEffect(() => openLists(onScreen), [onScreen]);
 
   const typeOf = (name: string) =>
     page.blocks
@@ -253,15 +276,40 @@ function Page(
       .find((one) => one.kind === doable.kind)
       ?.stages.find((stage) => stage.id === doable.to)?.label ?? doable.label;
 
-  const act = (doable: KinEngineDoable, row: KinEngineRow | null) => {
+  /** Asks first, with how many it would add, which only the record's own page says. */
+  const ask = async (step: KinEngineDoable, row: KinEngineRow) => {
+    const now = await acts.look(row.id, () =>
+      stepNow(
+        props.target.environmentId,
+        { orgId: props.target.orgId, space: page.space.space, record: row.id },
+        step.id,
+        m,
+      ),
+    );
+    if (now === null) return;
+    if (kinActIdle(now, engineStageOf(row, page.about)))
+      return Dialog.alert(row.title, kinActSays(now, m) ?? undefined);
+    act(now.asks.length > 0 ? now : { ...now, confirm: true }, row);
+  };
+  const act = (doable: KinEngineDoable, row: KinEngineRow | null): void => {
     if (fixed) return;
+    if (doable.adds !== undefined && doable.adds.count === undefined && row !== null)
+      return void ask(doable, row);
     if (doable.asks.length > 0 || doable.id === "edit") return onForm(doable, row);
     const made = kinFormCommand(doable, {}, row ?? undefined);
     if (!made.ok || made.command === null) return;
     const { command } = made;
     engineConfirmed(
       doable,
-      { title: row?.title ?? doable.label, message: gt`You can't undo this yourself.` },
+      {
+        title: row?.title ?? doable.label,
+        message: [
+          kinActSays(doable, m),
+          doable.final === true ? gt`You can't undo this yourself.` : null,
+        ]
+          .filter((one) => one !== null)
+          .join(" "),
+      },
       () =>
         void acts
           .run(doable.label, [command], row === null ? undefined : before(row, became(doable)))
@@ -348,13 +396,14 @@ function Page(
   const ends = (doable: KinEngineDoable) => kinActEnds(doable, lastStage(doable.kind));
   const menuItem = (doable: KinEngineDoable) => ({
     id: `${doable.id}:${doable.kind}`,
-    title: doable.label,
+    title: kinActLabel(doable, m),
+    disabled: kinActIdle(doable, about?.stage),
     destructive: ends(doable),
     onPress: () => act(doable, pageRow(doable)),
   });
   // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
   // next step under the title.
-  const adds = about === null && !fixed ? engineActs(look.can).filter(isAdd) : [];
+  const adds = about === null && !fixed ? engineActs(tabs.can).filter(isAdd) : [];
   const beside = fixed || about === null ? [] : kinActsBeside(look.can.more);
   const more = fixed
     ? []
@@ -476,9 +525,9 @@ function Page(
     const loading = acts.busy !== null && acts.doing === doable.label;
     return {
       id: `${doable.id}:${doable.kind}`,
-      label: doable.label,
+      label: kinActLabel(doable, m),
       loading,
-      disabled: acts.busy !== null && !loading,
+      disabled: (acts.busy !== null && !loading) || kinActIdle(doable, about?.stage),
       onPress: () => act(doable, pageRow(doable)),
     };
   };
@@ -532,10 +581,7 @@ function Page(
           <EngineListHead
             list={item.list}
             tabs={item.tabs}
-            onTab={(place, list) => {
-              lists.get(list)?.open();
-              setTabs((all) => ({ ...all, [place]: list }));
-            }}
+            onTab={tabs.pick}
             state={state}
             people={props.people}
             picked={linked(state)}
@@ -545,6 +591,11 @@ function Page(
               fixed || props.place === null || !mayMany
                 ? undefined
                 : () => choose(item.list.id, KIN_MANY_NONE)
+            }
+            onFill={
+              fixed || props.onFill === undefined || !mayMany
+                ? undefined
+                : (field) => props.onFill?.({ block: item.list.id, query: state.query }, field)
             }
             now={new Date(now)}
             zone={zone}
@@ -731,7 +782,7 @@ function Page(
             data={unused === null ? items : NOTHING_YET}
             keyExtractor={(item) => item.id}
             getItemType={(item) => item.kind}
-            extraData={{ page, busy: acts.busy, tabs, locale, choosing }}
+            extraData={{ page, busy: acts.busy, tabs: tabs.picked, locale, choosing }}
             estimatedItemSize={64}
             onEndReached={() => {
               if (trailingFoot?.kind !== "foot") return;
@@ -742,22 +793,25 @@ function Page(
             onScrollBeginDrag={hold}
             ListEmptyComponent={
               unused === null ? null : (
-                <View className="px-4">
-                  <EmptyState
-                    variant="plain"
-                    title={unused.title}
-                    detail={unused.detail}
-                    action={
-                      unused.add === null || fixed ? undefined : (
-                        <Button
-                          tone="primary"
-                          icon="plus"
-                          label={unused.add.label}
-                          onPress={() => act(unused.add!, null)}
-                        />
-                      )
-                    }
-                  />
+                <View className="items-center gap-2 px-12 py-8">
+                  <Text textRole="title" className="text-center font-t3-bold text-foreground">
+                    {unused.title}
+                  </Text>
+                  {unused.detail === null ? null : (
+                    <Text textRole="body" className="text-center text-foreground-muted">
+                      {unused.detail}
+                    </Text>
+                  )}
+                  {unused.add === null || fixed ? null : (
+                    <View className="mt-3">
+                      <Button
+                        tone="primary"
+                        icon="plus"
+                        label={unused.add.label}
+                        onPress={() => act(unused.add!, null)}
+                      />
+                    </View>
+                  )}
                 </View>
               )
             }

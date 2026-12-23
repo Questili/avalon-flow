@@ -9,10 +9,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { chatAsker } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
-import { outsideStamp, turnAllTypedByPerson } from "../lead/OutsideContent.ts";
+import { turnAllTypedByPerson } from "../lead/OutsideContent.ts";
 
 // A schedule can have an asker too. Creating a Space or changing a team layout needs a
-// fresh, first-party request in this person's direct conversation with the Chief.
+// fresh, first-party request in this person's direct conversation with the Chief. What the turn
+// reads for it, such as a sheet they attached, may come from outside: only their tap makes it live.
 export const chiefRequest = Effect.fn("Kin.chiefRequest")(function* (
   turn: { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly wakeupId: string },
   personId: KinPersonId,
@@ -33,7 +34,6 @@ export const chiefRequest = Effect.fn("Kin.chiefRequest")(function* (
     row !== undefined &&
     kinCharacterSeat(row.domain) === "chief-of-staff" &&
     (yield* turnAllTypedByPerson(turn)) &&
-    (yield* chatAsker(turn)) === personId &&
-    (yield* outsideStamp(turn)) === undefined
+    (yield* chatAsker(turn)) === personId
   );
 });

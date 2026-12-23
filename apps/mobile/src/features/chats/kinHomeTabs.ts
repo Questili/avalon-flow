@@ -11,7 +11,7 @@ export type KinPhoneTabBody =
   | { readonly _tag: "engine"; readonly space: string };
 
 /**
- * What a phone dock tab draws: Chats, Files, Waiting, or one of the company's own Spaces.
+ * What a phone dock tab draws: Home (`waiting`), Chats, Files, or one of the company's own Spaces.
  * Once access ends, every tab says so and nothing held on the phone is drawn.
  */
 export function kinPhoneTabBody(input: {

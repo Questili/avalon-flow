@@ -6,7 +6,7 @@ Status: draft, 7 Nov 2026. Covers DESIGN.md sections 5, 7 and 8 for the phase 1 
 
 ## Goal
 
-The owner opens Avalon Flow on the phone and sees one chat list, with **Waiting on you** as the only highlighted thing. They message their lead in a direct chat. The lead's messages carry native cards: a task card that opens the T3 thread doing the work, and a deferral card with its buttons. The same buttons appear on the notification and the lock screen.
+The owner opens Avalon Flow on the phone and sees one chat list, and **Home** beside it with what needs them and what is new. They message their lead in a direct chat. The lead's messages carry native cards: a task card that opens the T3 thread doing the work, and a deferral card with its buttons. The same buttons appear on the notification and the lock screen.
 
 Out of scope for phase 1: groups and the floor manager (phase 2), generated HTML widgets (phase 2), live widgets, Live Activities and the home screen agenda widget (phase 3), the space switcher (phase 5). Phone-signed approvals are retired; historical cards remain read-only.
 
@@ -71,7 +71,7 @@ All Avalon Flow code lives in `apps/mobile/src/features/chats/`. It reaches upst
 | Route             | Linking path                              | Preset                                     | Screen                                           |
 | ----------------- | ----------------------------------------- | ------------------------------------------ | ------------------------------------------------ |
 | `KinChats`        | `kin`                                     | `pageRoute({ title: "Avalon Flow" })`      | Chat list                                        |
-| `KinWaiting`      | `kin/waiting`                             | `pageRoute({ title: "Waiting on you" })`   | Waiting on you                                   |
+| `KinWaiting`      | `kin/waiting`                             | `pageRoute()`                              | Home                                             |
 | `KinMemory`       | `kin/:environmentId/:orgId/memory`        | `pageRoute({ title: "Memory" })`           | What the leads remember, owner only              |
 | `KinChat`         | `kin/:environmentId/:orgId/chats/:chatId` | `pageRoute({ duoMinimize: "onScrollUp" })` | Direct chat                                      |
 | `KinCompanyChats` | `kin/:environmentId/:orgId/chats`         | `pageRoute`                                | The named company's Chats for old approval links |
@@ -114,7 +114,7 @@ export const kinClient = {
     tag: KIN_CHAT_WS_METHODS.orgsList,
     staleTimeMs: 60_000,
   }),
-  // Chat list plus Waiting on you, as one snapshot-then-deltas stream.
+  // Chat list plus what needs the person, as one snapshot-then-deltas stream.
   inbox: createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
     label: "kin:inbox",
     tag: KIN_CHAT_WS_METHODS.chatsSubscribe,
@@ -188,11 +188,11 @@ export const KinPushData = Schema.Struct({
 
 Every screen handles the same seven states. Each state's copy is fixed below.
 
-| State                   | Chat list                                                                           | Direct chat                                                                                         | Waiting on you                                                         |
+| State                   | Chat list                                                                           | Direct chat                                                                                         | Home                                                                   |
 | ----------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Loading (no cache)      | 6 skeleton rows                                                                     | `LoadingStrip` at the top, no bubbles                                                               | 3 skeleton cards                                                       |
 | Loaded, cached, offline | Rows plus a `Notice`: "Offline. Last updated 9:41."                                 | Same notice; composer still accepts text, which is queued                                           | Same notice; buttons disabled with "Reconnect to answer"               |
-| Empty                   | `EmptyState`: "No chats yet" / "Chats with your agents show up here."               | "Say hello to <agent>. It reads every message here." for a direct chat; "No messages yet" otherwise | "Nothing is waiting on you." (plain variant)                           |
+| Empty                   | `EmptyState`: "No chats yet" / "Chats with your agents show up here."               | "Say hello to <agent>. It reads every message here." for a direct chat; "No messages yet" otherwise | "Nothing needs you" (plain variant)                                    |
 | No Avalon Flow host     | `KIN_DEAD_END.noHost`, the words web uses too, with its action                      | Same                                                                                                | Same                                                                   |
 | Error                   | `ErrorBanner` with the RPC message and Retry (`refresh()`)                          | Same, above the list                                                                                | Same                                                                   |
 | Not authorized          | `KIN_DEAD_END.unauthorized`, the words web uses too                                 | Same                                                                                                | Same                                                                   |
@@ -200,7 +200,6 @@ Every screen handles the same seven states. Each state's copy is fixed below.
 
 **Chat list (`KinChatsScreen`, new).** Matches the mockup.
 
-- **Waiting on you** sits at the top as one full-width banner: `bg-primary`, `text-primary-foreground`, radius `MOBILE_SHAPE.group`. It names up to two kinds of item, oldest first, then the rest ("2 questions · 1 more"), and shows a count. Waiting items have no title in the contract yet; naming items ("Confirm this reminder") needs that field from lane A. A tap opens `KinWaiting`. With nothing waiting, the banner is not rendered; nothing else in the list is ever highlighted (DESIGN 8.1).
 - Each row shows the avatar, title, time (`RelativeTime`), a one-line preview prefixed with the author ("Lead: Payments test fixed"), and an unread count badge.
 - **Avatars** (DESIGN 8.7): a person is the picture they chose, else their initials (`kinInitials`) on a colour their id picks (`kinInitialsTone`); an agent or a group is a static [blobatar](https://github.com/Alain00/blobatar) seeded by its id (`avatar.seed`), so a rename keeps the face and web draws the same one. A shared `KinAvatar` component draws all three. An agent's face moves only on an open chat (`kinLiveFaces`): the bar of a direct chat, and the working line, two at most.
 - The footer row reads "Ask anything. It goes to the right team." In phase 1 it opens the direct chat with the lead. The router arrives in phase 3.
@@ -215,7 +214,7 @@ Every screen handles the same seven states. Each state's copy is fixed below.
 - **Outbox keying.** The outbox is keyed by environment and chat, not by person. That holds while an org has one person per device. Once orgs have more than one person, key entries by person too, so one person's unsent messages never go out under another's session.
 - New messages arrive on the stream, live or in a reconnect backlog. While the reader is at the end, the list follows; otherwise a "New messages" pill counts others' messages past the latest one the reader has had on screen.
 
-**Waiting on you (`KinWaitingScreen`, new).** A list of the same native cards the chat shows, each with its buttons. Each card links to its message in the chat: "Open in chat" scrolls to it.
+**Home (`KinWaitingScreen`), the first tab.** What needs the person, as the same native cards the chat shows, each with its buttons; under it what Avalon Flow told them. The tab counts what needs them; news alone is a dot, and opening the tab reads it. Each card links to its message in the chat: "Open in chat" scrolls to it.
 
 ### Native cards (`features/chats/widgets/`, new)
 
@@ -289,7 +288,6 @@ and “Approvals were removed from Avalon Flow.” It has no action buttons or s
 ### Accessibility
 
 - Every row and card is one accessibility element with a full label. A row reads "Tech lead, agent. Payments test fixed, PR 212 ready. 9:30. 3 unread." The shape of an avatar is not the only signal: the label says "agent", "person" or "group".
-- The Waiting on you banner has `accessibilityRole="button"` and the label "Waiting on you, 3 items: 2 questions and 1 more".
 - Card buttons are at least 44 pt tall. Destructive buttons say what they do ("Cancel deferral" in the accessibility label).
 - A historical approval card reads as an ordinary heading and status line.
 - Text uses `AppText` with `textRole`, so Dynamic Type applies. Rows grow instead of truncating at the accessibility sizes, and previews may wrap to 2 lines.
@@ -303,7 +301,7 @@ New, all under `apps/mobile/src/features/chats/` unless noted:
 - `routes.tsx`: Avalon Flow's root-stack screens, including `KinCompanyChats` for old notifications.
 - `apps/mobile/src/lib/kinOnlyStackNavigator.ts`: wraps `createWorkspaceStackNavigator` (`withKin`) to register `KIN_SCREENS`, swap `Home` to `AppHomeScreen`, and filter `KIN_ONLY` routes.
 - `KinHomeScreen.tsx`, `KinChatsScreen.tsx`, `KinChatScreen.tsx`, `KinWaitingScreen.tsx`
-- `components/KinAvatar.tsx`, `KinChatRow.tsx`, `KinWaitingBanner.tsx`, `KinMessageBubble.tsx`, `KinFoldLine.tsx`, `KinComposer.tsx`, `KinScreenState.tsx` (the state table as one component)
+- `components/KinAvatar.tsx`, `KinChatRow.tsx`, `KinMessageBubble.tsx`, `KinFoldLine.tsx`, `KinComposer.tsx`, `KinScreenState.tsx` (the state table as one component)
 - `widgets/KinWidgetView.tsx`, `KinTaskCard.tsx`, `KinDeferralCard.tsx`, `kinCardPresentation.ts` (pure copy and format functions, unit-tested)
 - `state/kinClient.ts`, `state/kinStreams.ts`, `state/kinCache.ts`, `state/useKinHost.ts`, `state/kinOutbox.ts`, `state/kinInboxModel.ts` (sorting, merge of deltas, unit-tested)
 - `notifications/installKinNotifications.ts`, `notifications/kinPushPayload.ts`, `notifications/kinCategories.ts`
@@ -361,7 +359,7 @@ From the root, run `vp run check apps/mobile`, `vp test run apps/mobile/src/feat
 ## Design corrections
 
 1. **No expo-router.** Navigation is React Navigation 7 static config in `Stack.tsx`. "Route map" in KIN.md means its `screens` object.
-2. **"Chats" is taken on iOS.** `WORKSPACE_TAB_LABELS` already labels T3's thread tab "Chats". Avalon Flow can't rename it ("never rename in source"), so Avalon Flow's entry is labelled "Avalon Flow", with "Waiting on you" when it has items.
+2. **"Chats" is taken on iOS.** `WORKSPACE_TAB_LABELS` already labels T3's thread tab "Chats". Avalon Flow can't rename it ("never rename in source"), so Avalon Flow's entry is labelled "Avalon Flow".
 3. **An Avalon Flow tab is not a one-line hook.** It touches seven upstream files (listed above). Phase 1 uses a Home list row and root routes instead.
 4. **Notification buttons can't ride T3's relay.**
    - Pushes are built by T3's hosted relay from thread-shaped `RelayAgentActivityState`. There are no categories.
@@ -381,5 +379,4 @@ From the root, run `vp run check apps/mobile`, `vp test run apps/mobile/src/feat
 
 - Which Apple Developer team signs the Avalon Flow build, and who creates its APNs key? Android phones go through FCM (`apps/server/src/kin/push/Fcm.ts`), with `KIN_FCM_SERVICE_ACCOUNT_FILE` (ops/kin/host/README.md, Phone notifications).
 - Is "Avalon Flow" the right label for the entry row, or should it carry the lead's name?
-- Should the Waiting on you banner also show on T3's Home list when the Avalon Flow row is scrolled away (for example, as a pinned header)?
 - Does phase 1 need folded agent talk, given there is one agent in a direct chat?

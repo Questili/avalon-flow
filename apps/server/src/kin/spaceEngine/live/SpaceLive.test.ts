@@ -851,12 +851,37 @@ kinds:
     fields:
       name: { type: text, need: true }
       keeper: { words: Keeper, type: person }
+  pots:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      keeper: { type: person }
+      amount: { type: number }
+      open_to: { type: person }
+    values:
+      double: "amount * 2"
+    stages: { full: {}, empty: {} }
+    moves:
+      pour: { from: [full], to: empty }
+      fill: { from: [empty], to: full, asks: [name] }
+  drops:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      pot: { type: link, to: pots }
 roles:
   hand:
     cards: { see: "keeper = me or board.crew has me or board.boss = me", do: [] }
     slips: { see: "keeper = me", do: [] }
   passer:
     slips: { see: all, show: [name], do: [] }
+  taster:
+    pots:
+      - { see: all, show: [name], do: [] }
+      - { see: "keeper = me", show: [name, amount], do: [] }
+    drops: { see: "pot.open_to = me", do: [] }
+  counter:
+    pots: { see: all, show: [name, double], in_full: [double], do: [] }
 screens:
   home:
     all: { list: cards, show: [name] }
@@ -967,6 +992,57 @@ describe("SpaceLive over a made-up Space", () => {
     }).pipe(Effect.provide(makeTestLayer())),
   );
 
+  it.effect("says a record changed only when what this person sees of it did", () =>
+    Effect.gen(function* () {
+      yield* floorSeed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const live = yield* SpaceLive.SpaceLive;
+      for (const [person, role] of [
+        ["dev", "taster"],
+        ["mira", "counter"],
+      ] as const)
+        yield* store.setRoles(orgId, { space: "floor", person, roles: [role], by: "rhea" });
+      const made = yield* act("rhea", [
+        { do: "add", kind: "pots", as: "pot", with: { name: "Blue", amount: 1, keeper: "mira" } },
+        { do: "add", kind: "drops", with: { name: "First", pot: "$pot" } },
+      ]);
+      const pot = idOf(made, "pot");
+      yield* live.look(as("dev"), { orgId, space: "floor" });
+      const dev = yield* watch("dev");
+      const mira = yield* watch("mira");
+      /** Which kinds each of them hears changed. */
+      const heard = Effect.fnUntraced(function* (command: KinEngineCommand) {
+        const from = [dev.length, mira.length];
+        assert.strictEqual((yield* act("rhea", [command]))._tag, "done");
+        yield* flushBursts;
+        return [dev, mira].map((all, at) =>
+          all.slice(from[at]).flatMap((event) => (event._tag === "changed" ? event.kinds : [])),
+        );
+      });
+      const edit = (cells: Record<string, string | number>): KinEngineCommand => ({
+        do: "edit",
+        id: pot,
+        with: cells,
+      });
+      // Dev reads amounts only on his own pots. Mira never does, but what she reads is worked out from it.
+      assert.deepStrictEqual(yield* heard(edit({ amount: 5 })), [[], ["pots"]]);
+      assert.deepStrictEqual(yield* heard({ do: "move", id: pot, by: "pour" }), [[], []]);
+      assert.deepStrictEqual(yield* heard(edit({ keeper: "rhea" })), [[], []]);
+      const { spaces } = yield* live.sinceLooked(as("dev"), { orgId, space: "floor" });
+      assert.strictEqual(spaces[0]!.total, 0);
+      // A field he can't read opens a record under it to him, then more of the pot itself.
+      assert.deepStrictEqual(yield* heard(edit({ open_to: "dev" })), [["drops"], []]);
+      assert.deepStrictEqual(yield* heard(edit({ keeper: "dev" })), [["pots"], []]);
+      assert.deepStrictEqual(yield* heard(edit({ amount: 6 })), [["pots"], ["pots"]]);
+      assert.deepStrictEqual(yield* heard(edit({ keeper: "mira" })), [["pots"], []]);
+      // A move that fills in a field they read is news of that field.
+      assert.deepStrictEqual(
+        yield* heard({ do: "move", id: pot, by: "fill", with: { name: "Green" } }),
+        [["pots"], ["pots"]],
+      );
+    }).pipe(Effect.provide(makeTestLayer())),
+  );
+
   it.effect("a long run of hidden changes says nothing and hides nothing", () =>
     Effect.gen(function* () {
       yield* floorSeed;
@@ -1040,7 +1116,7 @@ describe("SpaceLive over a made-up Space", () => {
           ({ people }) => people.find((one) => one.id === "mira")?.why,
         );
       assert.strictEqual(yield* whyMira("rhea"), "Keeper");
-      assert.strictEqual(yield* whyMira("dev"), "Hand in Floor");
+      assert.strictEqual(yield* whyMira("dev"), "Role in Floor");
     }).pipe(Effect.provide(makeTestLayer())),
   );
 });

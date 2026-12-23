@@ -29,7 +29,6 @@ import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 export const {
   useKinDocLabelAction,
   useKinWhatWeSell,
-  useKinWhatWeSellAnswer,
   useKinWhatWeSellStart,
   useKinDoc,
   useKinDocHistory,

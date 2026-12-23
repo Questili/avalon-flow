@@ -473,6 +473,20 @@ it.effect("refuses non-owners on every adjust endpoint and proves isLooksOnly sa
     const ruleChanged = readBody("pipeline", PIPELINE.replace("seats <= 30", "seats <= 50")).def!;
     assert.isTrue(isLooksOnly(base, renamed));
     assert.isFalse(isLooksOnly(base, ruleChanged));
+    const meant: ReadonlyArray<(def: any) => void> = [
+      (def) => (def.kinds.deals.stages.won.always = { say: "Say when.", is: "seats > 0" }),
+      (def) => (def.automations = { hello: { when: { added: "deals" }, tell: { role: "sales" } } }),
+      (def) => (def.holds = ["tasks"]),
+      (def) => (def.kinds.deals.fields.words = { type: "text" }),
+      (def) => (def.kinds.deals.stages.won.a_word_added_later = true),
+      (def) => (def.a_word_added_later = true),
+      (def) => (def.screens.home.pipeline.a_word_added_later = true),
+    ];
+    for (const change of meant) {
+      const changed = structuredClone(base);
+      change(changed);
+      assert.isFalse(isLooksOnly(changed, base), String(change));
+    }
   }),
 );
 

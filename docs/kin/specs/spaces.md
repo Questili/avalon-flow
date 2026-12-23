@@ -67,6 +67,8 @@ numbered record stops being true. Each count is moved past the numbers that come
 gives one beside them, and again at every publish, since a new pattern may read an old number as its own.
 Undoing the import takes back what it brought in locked, as long as nobody touched it since, and leaves
 the counts where they are.
+A number already on a record the importer can't open stops the whole import and names no row. The check
+before it only warns that this can happen, so numbers can't be tried there for free.
 
 **A Space inside another is only a place to find it.** `holds` groups whole Spaces under one row with
 tabs. It changes no record, role or rule, so an owner moves one without a check. Where a part is
@@ -111,9 +113,22 @@ checked and versioned with everything else, and written out in words on the publ
 - **`needs`** names the kind of connected app an agent can't do without. Until that person or the
   company has it, the automation waits; it doesn't fail or pile up work. What happened while it
   waited is counted in its history and not replayed.
+- **A waiting agent holds no words from the Space.** Between queueing and its turn a chat can gain
+  a reader and a record can change hands, so what happened is read when the turn starts, for whoever
+  is in the chat then (`triggers/wakeNow.ts`). If someone there can't read it, or the record was
+  taken back, there is no turn and the history says why.
+- **Giving an agent a record opens that record, not the giver.** The agent works in Spaces with the
+  giver's rights, but their own mailbox, connections and keys stay closed: they asked for none of
+  those. These turns count towards the hour like any the automation starts.
+- **A repeating record is the one thing it adds by itself.** The next comes once, when `repeats.when`
+  comes to be so: in the save that made it so, whichever record that was, or by the day when it reads
+  `today`. The day is looked at by the same sweep that reminds people (`waits/rounds.ts`), and it is
+  done by the owner who published the Space. Of old ones brought in together only the last goes on,
+  and one somebody added already counts as the next.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
-  (`triggers/deliver.ts`). That can't be read off a definition, because it depends on what the agent
+  (`triggers/deliver.ts`). Agents may pass work on to one another; it stops where it comes back to
+  one it already woke. That can't be read off a definition, because it depends on what the agent
   asks for, so the compiler refuses only what is certain: two that do the same, one that repeats the
   app's own reminder, one that watches the parts of a record.
 
@@ -132,7 +147,8 @@ checked and versioned with everything else, and written out in words on the publ
    another Space is refused. When a draft uses a kind from another unpublished draft, both are
    checked and published together as one.
 6. An agent that drafts a second kind for something the company already has is stopped and shown the
-   first. Only a person can keep both.
+   first. It may say they are different things; the card then tells the owner there will be both, and
+   only their tap keeps them.
 7. Several records in several Spaces are saved together or not at all. Rules are checked once, at
    the end.
 

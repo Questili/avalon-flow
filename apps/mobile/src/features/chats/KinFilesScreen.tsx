@@ -62,7 +62,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { KinFilesUndoToast } from "./components/KinFilesUndoToast";
+import { KinUndoToast } from "./components/KinUndoToast";
 import { KinFilesPath } from "./components/KinFilesPath";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
@@ -800,7 +800,7 @@ export function KinFilesPage(
         </Suspense>
       )}
       {toast === null ? null : (
-        <KinFilesUndoToast
+        <KinUndoToast
           key={toast.at}
           paused={undoing === toast}
           text={toast.text}

@@ -72,6 +72,7 @@ import { ArrowRightIcon, FileTextIcon, ReplyIcon, SmilePlusIcon, TerminalIcon } 
 import { useEffect, useState, type ReactNode } from "react";
 
 import { KinMarkdown } from "./KinMarkdown";
+import { KinConfirm } from "./KinConfirm";
 import { KinFoldText } from "./KinFold";
 import { KIN_FOLD_MESSAGE } from "@t3tools/client-runtime/kin/kinFold";
 import { KinOutsideMediaPlaceContext } from "./KinOutsideMedia";
@@ -1046,11 +1047,13 @@ export function KinPendingRow(props: {
   readonly continues: boolean;
   /** Puts the body back in the composer and drops the refused send. */
   readonly onEdit: () => void;
-  readonly onDiscard: () => void;
+  /** `canUndo` when its words are all it had, so Undo can put them back. */
+  readonly onDiscard: (canUndo: boolean) => void;
   /** The message this send answers, quoted over it. */
   readonly replyQuote?: KinQuoted | null;
 }) {
   const { entry } = props;
+  const gt = useGT();
   const m = useMessages();
   const failed = entry.state === "failed";
   const [now, setNow] = useState(() => Date.now());
@@ -1067,6 +1070,8 @@ export function KinPendingRow(props: {
   const attachments = entry.attachments ?? [];
   const hasBody = entry.body.trim().length > 0;
   const label = kinSentences([`You: ${kinPlainText(kinMessageSummary(entry))}`, status]);
+  const canUndo = hasBody && attachments.length === 0 && (entry.refs ?? []).length === 0;
+  const [asking, setAsking] = useState(false);
   return (
     <div className={cn(ROW, rowSpacing(props.continues), "items-end")}>
       {props.replyQuote == null ? null : <KinReplyQuote quote={props.replyQuote} own />}
@@ -1140,9 +1145,27 @@ export function KinPendingRow(props: {
                 Edit
               </Button>
             ) : null}
-            <Button size="micro" variant="ghost-destructive" onClick={props.onDiscard}>
+            <Button
+              size="micro"
+              variant="ghost-destructive"
+              onClick={() => (canUndo ? props.onDiscard(true) : setAsking(true))}
+            >
               Delete
             </Button>
+            <KinConfirm
+              ask={
+                asking
+                  ? {
+                      title: gt`Delete this message?`,
+                      detail: gt`It was never sent.`,
+                      action: gt`Delete`,
+                      destructive: true,
+                    }
+                  : null
+              }
+              onConfirm={() => props.onDiscard(false)}
+              onClose={() => setAsking(false)}
+            />
           </>
         ) : null}
       </div>

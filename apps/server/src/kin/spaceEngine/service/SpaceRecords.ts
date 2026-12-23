@@ -106,6 +106,10 @@ const make = Effect.gen(function* () {
                 : Effect.void,
             ),
           ),
+    rounds: (org, who, ask) =>
+      Effect.tap(store.rounds(org, who, ask), (made) =>
+        made.length > 0 ? Effect.flatMap(near(org, made), (ids) => follow(org, ids)) : Effect.void,
+      ),
     takeBack: (org, who, ask) => returning(store.takeBack(org, who, ask), org),
     putBack: (org, who, ask) => returning(store.putBack(org, who, ask), org),
     setRoles: (org, input) =>

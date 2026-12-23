@@ -10,7 +10,7 @@ import { KIN_MESSAGE_ALERTS } from "@t3tools/client-runtime/kin/kinMessageAlerts
 import { KIN_CHAT_OPENS_IN } from "./kinChatOpensInCopy";
 import { KIN_WORKDAYS } from "@t3tools/client-runtime/kin/kinWorkdays";
 import { msg } from "gt-react";
-import { Building2Icon, CalendarCheckIcon, CircleUserIcon, PlugIcon } from "lucide-react";
+import { Building2Icon, CircleUserIcon, PlugIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type {
@@ -21,13 +21,11 @@ import type {
 /** Kin's own pages in the app's Settings; while a host runs Kin, each opens Kin's Settings. */
 export type KinSettingsPath =
   | "/settings/company"
-  | "/settings/check-ins"
   | "/settings/kin-connections"
   | "/settings/kin-profile";
 
 export const KIN_SETTINGS_SECTION_LABELS: Readonly<Record<KinSettingsPath, string>> = {
   "/settings/company": msg("Company details"),
-  "/settings/check-ins": msg("Check-ins"),
   "/settings/kin-connections": msg("Connections"),
   "/settings/kin-profile": msg("Profile"),
 };
@@ -36,7 +34,6 @@ export const KIN_SETTINGS_SECTION_ICONS: Readonly<
   Record<KinSettingsPath, ComponentType<{ className?: string }>>
 > = {
   "/settings/company": Building2Icon,
-  "/settings/check-ins": CalendarCheckIcon,
   "/settings/kin-connections": PlugIcon,
   "/settings/kin-profile": CircleUserIcon,
 };
@@ -45,7 +42,6 @@ export const KIN_SETTINGS_CATEGORY_SCOPES: Readonly<
   Record<KinSettingsPath, SettingsSearchScope | null>
 > = {
   "/settings/company": null,
-  "/settings/check-ins": null,
   "/settings/kin-connections": null,
   "/settings/kin-profile": null,
 };
@@ -155,18 +151,14 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["kin stop pause resume halt emergency all agents switch"],
   },
   {
-    id: "kin-check-ins",
-    title: "Check-ins",
-    to: "/settings/check-ins",
-    // Its old names, so a search for one lands here.
-    searchTerms: ["brief briefs", "kin schedule morning afternoon weekly routine time run now"],
-  },
-  {
     // The check-ins that come to you, on Profile; once called briefs.
     id: "kin-my-check-ins",
     title: msg("Your check-ins"),
     to: "/settings/kin-profile",
-    searchTerms: ["brief briefs", "kin my own morning evening summary routine schedule time days"],
+    searchTerms: [
+      "brief briefs",
+      "kin my own morning afternoon evening summary routine schedule time days",
+    ],
   },
   ...KIN_PROFILE_SETTINGS_SEARCH_ITEMS,
   {
@@ -220,7 +212,6 @@ export { kinSettingsPageHolding };
 
 const KIN_SETTINGS_PATH_PAGES: Readonly<Record<KinSettingsPath, KinSettingsPage>> = {
   "/settings/company": "company",
-  "/settings/check-ins": "check-ins",
   "/settings/kin-connections": "connections",
   "/settings/kin-profile": "profile",
 };

@@ -29,6 +29,10 @@ export const KinBellItem = Schema.Struct({
   title: Schema.String,
   /** Who it is for, and what happened or when it is due. */
   line: Schema.String,
+  /** The Space it is in, for a screen reader, where the title makes sense alone and `line` leaves it out. */
+  space: Schema.optional(Schema.String),
+  /** What happened to its record, without when it is due: for the record's own row where it waits. */
+  said: Schema.optional(Schema.String),
   /** What a tap opens. */
   to: Schema.optional(KinBellTarget),
 });

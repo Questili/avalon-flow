@@ -6554,3 +6554,30 @@ it.effect(
       assert.isTrue(Exit.isFailure(mismatch));
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
+
+it.effect("K324 takes a record's name off the chats about it, and leaves every other name", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('org', 'Kin', ${timestamp})`;
+    for (const [id, title, team, task] of [
+      ["task", "Priya's raise", null, "tasks:1"],
+      ["group", "Priya's raise", "record:tasks:2", null],
+      ["invoice", "Invoice INV-7", "invoice:invoices:7", null],
+      ["plain", "Payments team", null, null],
+      ["team", "Design", "design", null],
+    ] as const)
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, task_record_id,
+          last_seq, created_at)
+        VALUES (${id}, 'org', 'team_group', ${title}, ${team}, ${task}, 0, ${timestamp})`;
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 324`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(324));
+    assert.deepStrictEqual(yield* sql`SELECT chat_id AS id, title FROM kin_chats ORDER BY id`, [
+      { id: "group", title: "Chat about a record" },
+      { id: "invoice", title: "Chat about a record" },
+      { id: "plain", title: "Payments team" },
+      { id: "task", title: "Chat about a record" },
+      { id: "team", title: "Design" },
+    ]);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);

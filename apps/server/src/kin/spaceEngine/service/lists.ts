@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 import { ANY, type CList, type T } from "../lang.ts";
+import { knows } from "../sight.ts";
 import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
 import { rightsOf } from "./rights.ts";
@@ -139,6 +140,17 @@ const buttonOpen = (room: Room, button: string, ofKind: string | undefined) => {
   return ofKind !== undefined && room.rights.may(ofKind, button);
 };
 
+/** Rows can be brought in where the Space's own pages add or list them; what only a record's page holds goes in there. */
+export const takesRows = ({ screens }: SpaceOutline, kind: string) =>
+  Object.values(screens).some(
+    ({ of, ...blocks }) =>
+      of === undefined &&
+      Object.values(blocks).some((held) => {
+        const block = held as BlockDef | null | undefined;
+        return block?.list === kind || block?.buttons?.includes(`add ${kind}`) === true;
+      }),
+  );
+
 export const cardOf = (
   room: Room,
   outline: SpaceOutline,
@@ -165,7 +177,13 @@ export const cardOf = (
       const held = room.c.kinds[kind]!;
       const { one, many } = kindWords(kind, held.d as never);
       const stages = room.rights.reads(kind, "stage") ? stageLabels(held, room.c) : [];
-      return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
+      return {
+        kind,
+        one,
+        many,
+        stages,
+        ...(room.rights.may(kind, "add") && takesRows(outline, kind) ? { add: true } : {}),
+      };
     }),
     paused: room.company.paused.has(outline.space),
     ...(holder === undefined
@@ -454,7 +472,9 @@ export const listSpec = Effect.fnUntraced(function* (
   return spec && { spec, about };
 });
 
-export const isPausedFor = (company: Company, kind: string) => {
+/** What the Space of this kind is called while it is paused. Only whoever knows of the kind is told. */
+export const isPausedFor = (company: Company, who: Who, kind: string) => {
+  if (!knows(company.c, who, kind)) return undefined;
   const home = outlinesFor(company).find((outline) => outline.kinds.includes(kind));
   return home !== undefined && company.paused.has(home.space) ? home.name : undefined;
 };

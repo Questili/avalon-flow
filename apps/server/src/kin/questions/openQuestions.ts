@@ -228,7 +228,7 @@ const aboutMoney = Effect.fn("KinQuestions.aboutMoney")(function* (
 const alreadyAsked = (open: QuestionRow, now: number, zone: string, outside?: string) =>
   `Already asked by ${open.agentName} ${dayWord(open.askedAt, now, zone)}: ${
     outside === undefined ? `“${open.question}”` : hiddenQuestionText(outside)
-  }. It waits for their answer. It is in their Waiting on you; don't ask it again.`;
+  }. It waits for their answer. It is on their Home; don't ask it again.`;
 
 /** Why a question's default waits for its person, including what its wording suggests. */
 export type Untaken = "none" | "money" | "leaves" | "action";

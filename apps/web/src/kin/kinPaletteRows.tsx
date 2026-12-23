@@ -2,11 +2,8 @@ import { kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
 import { useAtomValue } from "@effect/atom-react";
 import { kinNewSpaceAsk } from "@t3tools/client-runtime/kin/engine/drafts";
 import { kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
-import {
-  type KinInboxState,
-  KIN_WAITING_TITLE,
-  selectKinInboxView,
-} from "@t3tools/client-runtime/kin/kinInboxModel";
+import { KIN_HOME } from "@t3tools/client-runtime/kin/kinHome";
+import { type KinInboxState, selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinSynced } from "@t3tools/client-runtime/kin/kinStreams";
@@ -16,14 +13,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import {
-  ShieldAlertIcon,
-  CalendarClockIcon,
-  FolderIcon,
-  type LucideIcon,
-  MessagesSquareIcon,
-  PlusIcon,
-} from "lucide-react";
+import { CalendarClockIcon, FolderIcon, HouseIcon, type LucideIcon, PlusIcon } from "lucide-react";
 
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/CommandPalette.logic";
 import { toastManager } from "../components/ui/toast";
@@ -42,7 +32,7 @@ const noLeadsAtom: ReturnType<typeof kinClient.leads> = Atom.make(AsyncResult.in
 const MAX_DIGIT_SHORTCUT = 9;
 
 /**
- * Built-in places (Chats, Files, Waiting on you), then the company's live Spaces in the person's
+ * Built-in places (Home, Files), then the company's live Spaces in the person's
  * order (with shortcuts matching ⌘1..⌘9), drafts for owners, and Scheduled.
  */
 export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
@@ -54,6 +44,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const engine = useAtomValue(target === null ? noEngineAtom : kinEngineShownAtom(target));
   const navPrefs = useKinEngineNavPrefs(target);
   const gt = useGT();
+  const m = useMessages();
 
   if (target === null) return [];
 
@@ -83,10 +74,22 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   let slot = 1;
   const items: CommandPaletteActionItem[] = [
     row(
-      "chats",
-      gt`Chats: your agents, rooms and people`,
-      MessagesSquareIcon,
-      ["go", "open", "chats", "conversations", "messages", "inbox", "agents", "rooms", "people"],
+      "home",
+      m(KIN_HOME.title),
+      HouseIcon,
+      [
+        "go",
+        "open",
+        "home",
+        "waiting",
+        "inbox",
+        "pending",
+        "questions",
+        "approvals",
+        "attention",
+        "updates",
+        "notifications",
+      ],
       async () => {
         await navigate({ to: "/kin/$environmentId/$orgId", params: target });
       },
@@ -110,16 +113,6 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       ],
       async () => {
         await navigate({ to: "/kin/$environmentId/$orgId/files", params: target });
-      },
-      { description: shortcutFor(slot++) },
-    ),
-    row(
-      "waiting",
-      KIN_WAITING_TITLE,
-      ShieldAlertIcon,
-      ["go", "open", "waiting", "inbox", "pending", "questions", "approvals", "attention"],
-      async () => {
-        await navigate({ to: "/kin/$environmentId/$orgId/waiting", params: target });
       },
       { description: shortcutFor(slot++) },
     ),

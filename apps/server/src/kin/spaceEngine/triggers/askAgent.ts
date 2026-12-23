@@ -17,13 +17,12 @@ import { iso } from "../../dayText.ts";
 import type { KinEventQueue } from "../../lead/KinEventQueue.ts";
 import { teammatesLimited } from "../../lead/KinBudget.ts";
 import * as LeadAccess from "../../lead/LeadAccess.ts";
-import { outsideSource, stampEvent, stampReads } from "../../lead/OutsideContent.ts";
 import * as Reach from "../../lead/Reach.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { holderChat } from "../../pulse/holderNotice.ts";
 import { shortHash } from "../../shortHash.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
-import type { FireContext } from "./evaluate.ts";
+import { encodeFacts, type Fact } from "./facts.ts";
 import type { DecodedTrigger } from "./schema.ts";
 import { TRIGGER_WAKE } from "./wake.ts";
 
@@ -81,7 +80,10 @@ export const askedIn = Effect.fn("SpaceTriggers.askedIn")(function* (
   return { chatId };
 });
 
-/** Queues one agent's turn in one person's chat. It reads Spaces as that person (`triggerMaker`). */
+/**
+ * Queues one agent's turn in one person's chat. It reads Spaces as that person (`triggerMaker`).
+ * It holds only the instruction and what it is about: `wakeNow` writes the rest when it runs.
+ */
 export const queueWake = Effect.fn("SpaceTriggers.queueWake")(function* (input: {
   readonly queue: Option.Option<KinEventQueue["Service"]>;
   readonly orgId: KinOrgId;
@@ -90,10 +92,8 @@ export const queueWake = Effect.fn("SpaceTriggers.queueWake")(function* (input: 
   readonly agentId: KinAgentId;
   readonly chatId: KinChatId;
   readonly personId: KinPersonId;
-  readonly what: string;
-  readonly about: FireContext;
-  readonly spaceName: string;
-  readonly outside: ReadonlyArray<string>;
+  readonly instruction: string;
+  readonly facts: ReadonlyArray<Fact>;
   readonly at: number;
 }) {
   const { orgId, trigger, fireKey, agentId, chatId } = input;
@@ -116,20 +116,14 @@ export const queueWake = Effect.fn("SpaceTriggers.queueWake")(function* (input: 
     checkIn: {
       scheduleId: KinMemoryItemId.make(`space-trig-${trigger.triggerId}`),
       title: trigger.name.slice(0, 200),
-      what: input.what,
+      what: input.instruction,
       slot: fireKey.slice(0, 200),
     },
   });
   yield* input.queue.value.enqueue(event);
-  // The turn it starts holds other people's words, and is held to what such a turn may do.
-  if (input.about.record !== undefined || input.about.records !== undefined)
-    yield* stampEvent(
-      orgId,
-      eventId,
-      outsideSource("space", [
-        { k: "space", name: input.spaceName },
-        ...input.outside.flatMap(stampReads),
-      ]),
-    );
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_engine_trigger_wakes (org_id, event_id, trigger_id, facts_json)
+    VALUES (${orgId}, ${eventId}, ${trigger.triggerId}, ${encodeFacts(input.facts)})
+    ON CONFLICT (org_id, event_id) DO NOTHING`;
   return eventId;
 });

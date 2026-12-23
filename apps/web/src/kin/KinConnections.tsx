@@ -369,13 +369,7 @@ function ConnectionsBody(
           </ToggleGroup>
         </div>
       </div>
-      <KinSettingsPage
-        purpose={
-          <>
-            {m(COPY.purpose)} <KinGuideLink context="connections" />
-          </>
-        }
-      >
+      <KinSettingsPage purpose={<KinGuideLink context="connections" />}>
         {activeTab === "company" ? (
           <>
             {props.staleSince === null ? null : (

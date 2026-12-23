@@ -22,7 +22,6 @@ import {
 import type { KinFilesClient } from "../kinFilesClient.ts";
 import { kinListSend } from "../kinLists.ts";
 import { kinDocLabelAction } from "../kinTemplates.ts";
-import { kinWhatWeSellAnswer } from "../kinSetUp.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { createKinPagedList, mapPage } from "../kinWorkList.ts";
 import type { KinHookApp, KinUseOpenChat } from "./kinHookApp.ts";
@@ -37,10 +36,6 @@ export interface KinDocsUses {
 }
 
 const noList: Atom.Atom<AsyncResult.AsyncResult<KinFilesListResult, unknown>> = Atom.make(
-  AsyncResult.initial(),
-);
-
-const noDocAtom: Atom.Atom<AsyncResult.AsyncResult<KinDocDetail, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
 
@@ -73,24 +68,6 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
     if (held === null) return undefined;
     const key = held.items.find((item) => item.doc?.whatWeSell === true)?.doc?.key;
     return key === undefined ? null : { key };
-  }
-
-  /**
-   * The answer a new company gave to what it sells, read from What we sell; null when it has none,
-   * undefined until read. Off, it reads nothing.
-   */
-  function useKinWhatWeSellAnswer(target: KinScreenTarget, enabled: boolean) {
-    const row = useKinWhatWeSell(target, enabled);
-    const atom =
-      row === undefined || row === null
-        ? noDocAtom
-        : kinClient.doc({
-            environmentId: target.environmentId,
-            input: { orgId: target.orgId, key: row.key },
-          });
-    const detail = Option.getOrNull(AsyncResult.value(useAtomValue(atom)));
-    if (row === null) return null;
-    return detail === null ? undefined : kinWhatWeSellAnswer(detail.body);
   }
 
   /**
@@ -251,7 +228,6 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
   return {
     useKinDocLabelAction,
     useKinWhatWeSell,
-    useKinWhatWeSellAnswer,
     useKinWhatWeSellStart,
     useKinDoc,
     useKinDocHistory,

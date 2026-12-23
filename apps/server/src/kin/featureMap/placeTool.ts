@@ -25,7 +25,7 @@ const RECORD_STEPS: Readonly<Record<string, string>> = {
 };
 
 export const placeWords = (steps: ReadonlyArray<string>) =>
-  (steps[0] === "home" ? (steps.length === 1 ? ["chats"] : steps.slice(1)) : steps)
+  (steps[0] === "home" && steps.length > 1 ? steps.slice(1) : steps)
     .map((step) => {
       const label = /^(?:section|dialog|sheet|menu|button|card):(.+)$/.exec(step)?.[1];
       return (
@@ -248,8 +248,8 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
         : " › the Space › Manage › Archive it")
     );
   if (place.id !== "check-ins" || adding) return path;
-  if (action === "pause") return `${path}. Use the check-in's Turn off switch.`;
-  if (action === "set") return `${path}. Open the check-in to edit it; its switch is Turn off.`;
+  if (action === "pause") return `${path} › the check-in › Pause`;
+  if (action === "set") return `${path} › the check-in › Edit`;
   return path;
 }
 

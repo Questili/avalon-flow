@@ -614,7 +614,7 @@ it.effect("two offline devices clash on stale rev and a stale publish tap change
       "dev-2",
     );
     if (d2._tag !== "refused") throw new Error(`expected refused, got ${d2._tag}`);
-    assert.include(d2.say, "changed since");
+    assert.include(d2.say, "changed this since you opened it");
     const row = yield* store.record(orgId, { id: "rhea", owner: true, roles: [] }, orderId);
     assert.strictEqual(row?.cells.name, "Device 1");
 

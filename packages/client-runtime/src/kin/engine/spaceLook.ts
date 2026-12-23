@@ -120,6 +120,9 @@ function levelLead(
   if (left === null || whole === null || left.currency !== whole.currency) return NO_LEAD;
   // An amount with nothing left that isn't finished hasn't begun: a full bar would read as paid.
   if (left.currency !== null && left.size === 0 && !row.done) return NO_LEAD;
+  const used = Math.min(Math.max(whole.size - left.size, 0), Math.max(whole.size, 0));
+  // With nothing used there is no share to draw.
+  if (used === 0) return NO_LEAD;
   const m = resolver(context);
   const type =
     columns.find((one) => one.name === level.left)?.type ??
@@ -138,7 +141,6 @@ function levelLead(
           kinCellText(type, row.cells[level.of], context) ?? "",
         ),
       );
-  const used = Math.min(Math.max(whole.size - left.size, 0), Math.max(whole.size, 0));
   const countable =
     left.currency === null &&
     Number.isInteger(whole.size) &&
@@ -175,7 +177,8 @@ function stageLead(
 
 const doablesOf = (row: KinEngineRow, can: ReadonlyArray<KinEngineDoable>) =>
   can.filter((one) => one.kind === row.kind && one.id !== "add" && row.can.includes(one.id));
-const oneTap = (doable: KinEngineDoable) => !doable.confirm && doable.asks.length === 0;
+const oneTap = (doable: KinEngineDoable) =>
+  !doable.confirm && doable.asks.length === 0 && doable.adds === undefined;
 
 function tickLead(
   row: KinEngineRow,
@@ -367,6 +370,31 @@ function lateness(columns: ReadonlyArray<KinEngineColumn>, row: KinEngineRow) {
   return { isLate, saysSo };
 }
 
+/** A row nothing is used of: how many it has is worth saying, but not that one is one, or an amount twice. */
+function wholeOf({ block }: ListPlan, row: KinEngineRow): "all" | "said" | null {
+  const { level } = block.facts ?? {};
+  if (level === undefined) return null;
+  const left = single(row.cells[level.left]);
+  if (left === null || left.size === 0 || left.size !== single(row.cells[level.of])?.size)
+    return null;
+  return left.currency !== null || left.size === 1 ? "said" : "all";
+}
+
+/** "Due back tomorrow", "Paid on Dec 20": a day in a row says which day it is. */
+function namedDay(one: KinCellLook, context: KinLookContext): string {
+  const m = resolver(context);
+  const text = one.text ?? "";
+  const isNear = [COPY.today, COPY.tomorrow, COPY.yesterday].some((day) => text.startsWith(m(day)));
+  return isNear
+    ? m(
+        COPY.onDay(
+          one.label.replace(/ on$/, ""),
+          text.charAt(0).toLocaleLowerCase() + text.slice(1),
+        ),
+      )
+    : m(COPY.onDay(one.label, text));
+}
+
 function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const { block, context } = plan;
   const m = resolver(context);
@@ -390,7 +418,13 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const title = rowTitle(plan, row, cells);
   // A row whose own amount is blank, or works out to nothing, says another it does have.
   const says = (one: KinCellLook) => !saysNothing(one, row.cells[one.name]);
-  const own = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
+  const whole = wholeOf(plan, row);
+  const own = cells.find(
+    (one) =>
+      one.name === plan.trailing?.name &&
+      one.text !== null &&
+      !(whole === "said" && one.column.type._tag === "number"),
+  );
   const last =
     own !== undefined && says(own)
       ? own
@@ -408,11 +442,26 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     late && !dueShown && due !== undefined && row.cells[due] != null
       ? [kinCellLook(dayColumn(due), row.cells[due], context, "late")]
       : [];
-  // "Dec 20" is read as the day it is due; a day worked out from other records says which it is.
-  const isLooseDay = (one: KinCellLook) =>
+  const line = [...since, ...stays(cells, row, context)];
+  const dueOn = line.some((one) => one.name === due && one.text !== null) ? row.cells[due!] : null;
+  // Beside the day it is due, the day it began is only looked for on the record.
+  const isBefore = (one: KinCellLook) => {
+    const day = row.cells[one.name];
+    return (
+      one.name !== due &&
+      one.column.type._tag === "date" &&
+      !one.column.worked &&
+      typeof dueOn === "string" &&
+      typeof day === "string" &&
+      day.slice(0, 10) <= dueOn.slice(0, 10)
+    );
+  };
+  // "Late" already says what its day is, and a stay is its own days.
+  const isNamedDay = (one: KinCellLook) =>
     one.column.type._tag === "date" &&
-    one.column.worked &&
-    ![due, block.on, plan.leadColumn?.name].includes(one.name);
+    one.label !== "" &&
+    one.column.until === undefined &&
+    !(late !== null && one.name === due);
   const isLateWord = (one: KinCellLook) =>
     late !== null && (isYesNo(one) ? one.label : labelled(one)) === late;
   // Beside a warning, none left is what it is about.
@@ -424,9 +473,11 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     one.name === STAGE &&
     one.column.type._tag === "choice" &&
     row.cells[STAGE] === one.column.type.of[0]?.id;
-  const second = [...since, ...stays(cells, row, context)]
+  const second = line
     .filter(
       (one) =>
+        !isBefore(one) &&
+        !(whole === "said" && one.name === block.facts?.level?.left) &&
         !(saysNothing(one, row.cells[one.name]) && one.name !== level && !isNoneLeft(one)) &&
         // One with no number yet goes by such words of its own: "Orbit · Booking app".
         !(one.text !== null && [title, ...title.split(" · ")].includes(one.text)) &&
@@ -446,9 +497,11 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
           ? lead.text
           : isYesNo(one)
             ? one.label
-            : isLooseDay(one)
-              ? `${one.label} ${one.text}`
-              : labelled(one),
+            : whole === "all" && one.name === block.facts?.level?.left
+              ? m(COPY.left(one.text ?? ""))
+              : isNamedDay(one)
+                ? namedDay(one, context)
+                : labelled(one),
     }));
   const spoken = [
     leadSpoken(lead, context),
@@ -804,6 +857,13 @@ function pageActions(page: KinEnginePageView): KinActionsLook {
   return { main, more: [...rest.filter((one) => !ends(one)), ...rest.filter(ends)] };
 }
 
+/** The main button adds what the open tab shows; what it stood for waits behind it. */
+export function kinTabActs(can: KinActionsLook, { block }: KinListLook): KinActionsLook {
+  const all = can.main === null ? can.more : [can.main, ...can.more];
+  const main = all.find((one) => one.id === "add" && one.kind === block.kind);
+  return main === undefined ? can : { main, more: all.filter((one) => one !== main) };
+}
+
 /** Fewer lines than this aren't worth a tap to see. */
 const WORTH_FOLDING = 3;
 
@@ -949,13 +1009,15 @@ function needsFirst(
   met: ReadonlySet<string> = new Set(),
 ): string {
   const seen = new Set([...met, kind]);
-  for (const ask of adds.find((one) => one?.kind === kind)?.asks ?? []) {
-    const { type } = ask;
-    if (!ask.need || type._tag !== "link") continue;
-    if (!seen.has(type.kind) && adds.some((one) => one?.kind === type.kind))
-      return needsFirst(type.kind, adds, seen);
-  }
-  return kind;
+  const add = adds.find((one) => one?.kind === kind);
+  const needs = [
+    ...(add?.asks ?? []).flatMap(({ need, type }) =>
+      need && type._tag === "link" ? [type.kind] : [],
+    ),
+    ...(add?.holds ?? []),
+  ];
+  const before = needs.find((one) => !seen.has(one) && adds.some((other) => other?.kind === one));
+  return before === undefined ? kind : needsFirst(before, adds, seen);
 }
 
 /**
@@ -968,7 +1030,7 @@ export function kinUnused(
   context: KinLookContext,
 ): {
   readonly title: string;
-  readonly detail: string;
+  readonly detail: string | null;
   readonly add: KinEngineDoable | null;
 } | null {
   const m = resolver(context);
@@ -991,7 +1053,7 @@ export function kinUnused(
   const add = adds.find((one) => one?.kind === kind) ?? null;
   return {
     title: m(COPY.nothingYet(many.toLocaleLowerCase())),
-    detail: m(add === null ? COPY.noneAdded : COPY.addFirst),
+    detail: add === null ? m(COPY.noneAdded) : null,
     add,
   };
 }

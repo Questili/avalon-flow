@@ -5,6 +5,7 @@ import { EventId } from "@t3tools/contracts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { CommandId, MessageId } from "@t3tools/contracts";
 import { startWakeupRun, authorityLayer } from "./WakeupAuthority.testkit.ts";
+import type { StoredChat } from "./recordChat.ts";
 import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -17,7 +18,6 @@ import {
   KinWidgetId,
   KinWakeupId,
   KinWaitingId,
-  KinChat,
   KinChatMember,
   KinMessage,
   KinWidget,
@@ -60,7 +60,7 @@ const agentMemberId = decodeMemberId("lead-member");
 const widgetId = decodeWidgetId("widget");
 const waitingId = decodeWaitingId("waiting");
 const scope = { orgId, chatId, memberId };
-const chat: KinChat = {
+const chat: StoredChat = {
   orgId,
   chatId,
   kind: "direct",
@@ -71,6 +71,7 @@ const chat: KinChat = {
   createdAt: timestamp,
   archivedAt: null,
   leadAgentId: null,
+  taskRecordId: null,
 };
 const owner: KinChatMember = {
   orgId,

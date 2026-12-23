@@ -2,11 +2,10 @@ import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import {
   type KinOpenBillBatch,
   kinSpaceWaitDetail,
-  kinSpaceWaitRows,
+  type KinSpaceWaitRow,
 } from "@t3tools/client-runtime/kin/engine/waits";
-import type { EnvironmentId, KinEngineWaitItem, KinOrgId } from "@t3tools/contracts";
+import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -16,19 +15,19 @@ import { ListSection } from "../../../components/ui/ListSection";
 export function EngineWaitsList(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
-  readonly items: ReadonlyArray<KinEngineWaitItem>;
+  readonly rows: ReadonlyArray<KinSpaceWaitRow>;
   readonly batches: ReadonlyArray<KinOpenBillBatch>;
   readonly nowMs: number;
+  readonly onUnfold: (key: string) => void;
   readonly onOpen: (space: string, recordId: string) => void;
   readonly onOpenBatch: (batchId: string) => void;
 }) {
   const gt = useGT();
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  if (props.items.length === 0 && props.batches.length === 0) return null;
+  if (props.rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
   return (
     <ListSection>
-      {kinSpaceWaitRows(props.items, open).map((row) =>
+      {props.rows.map((row) =>
         row._tag === "rest" ? (
           <ListRow
             key={row.key}
@@ -41,7 +40,7 @@ export function EngineWaitsList(props: {
               />
             }
             label={gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`}
-            onPress={() => setOpen((held) => new Set([...held, row.key]))}
+            onPress={() => props.onUnfold(row.key)}
           />
         ) : (
           <ListRow

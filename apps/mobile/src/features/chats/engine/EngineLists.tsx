@@ -1,4 +1,3 @@
-import { kinTabOpens } from "@t3tools/client-runtime/kin/engine/lists";
 import type { KinEngineListBlock, KinEnginePageView } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
@@ -29,12 +28,11 @@ interface Props {
  */
 export function EngineListStates(props: Props) {
   const blocks = props.page.blocks.filter((block) => block._tag === "list");
-  return <NextList {...props} all={blocks} blocks={blocks} held={NO_LISTS} />;
+  return <NextList {...props} blocks={blocks} held={NO_LISTS} />;
 }
 const NO_LISTS: EngineLists = new Map();
 
 type Step = Props & {
-  readonly all: ReadonlyArray<KinEngineListBlock>;
   readonly blocks: ReadonlyArray<KinEngineListBlock>;
   readonly held: EngineLists;
 };
@@ -53,7 +51,7 @@ function NextList(props: Step) {
 }
 
 function OneList(
-  props: Omit<Step, "children" | "blocks" | "held"> & {
+  props: Omit<Props, "children"> & {
     readonly block: KinEngineListBlock;
     readonly children: (state: EngineListState) => ReactNode;
   },
@@ -74,7 +72,8 @@ function OneList(
       base: props.block,
       seq: page.seq,
       saves: 0,
-      shown: kinTabOpens(props.all, props.block),
+      // The page opens those it shows: the others stand behind their tabs.
+      shown: false,
     }),
   );
 }

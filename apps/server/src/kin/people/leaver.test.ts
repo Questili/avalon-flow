@@ -2,6 +2,7 @@ import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthKinChatScope,
   AuthSessionId,
   AuthStandardClientScopes,
   KinAgentId,
@@ -59,6 +60,7 @@ import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { ownerLevel } from "./KinAccess.ts";
+import * as Handovers from "./KinHandovers.ts";
 import * as People from "./KinPeople.ts";
 import { handOverLeaverSpaces, runLeaver } from "./leaver.ts";
 
@@ -1163,6 +1165,131 @@ it.effect(
         yield* bringBack(ctx, "Arjun", arjunId);
         assert.deepStrictEqual(yield* holding, ["care"]);
         assert.isTrue((yield* factSnoozes(orgId, arjunId, now)).has("mail-gap"));
+      }),
+    ),
+);
+
+it.effect(
+  "a role comes back only as an owner would give it now: anything else waits and the owners hear",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, owner, people, sql, store } = ctx;
+        const holding = sql<{ held: string }>`SELECT space || '/' || role AS held
+          FROM kin_engine_roles WHERE person = ${arjunId}`.pipe(
+          Effect.map((rows) => rows.map((row) => row.held)),
+        );
+        const told = sql<{ line: string }>`SELECT line FROM kin_bell
+          WHERE person_id = ${owner.personId} AND title = 'Arjun is back' ORDER BY seq`.pipe(
+          Effect.map((rows) => rows.map((row) => row.line)),
+        );
+        const give = store.setRoles(orgId, {
+          space: "care",
+          person: arjunId,
+          roles: ["team"],
+          by: owner.personId,
+        });
+        const publish = Effect.fn("LeaverTest.publish")(function* (care: string, desk = "") {
+          const { definition, sources } = yield* store.company(orgId);
+          const next = sources.find((one) => one.space === "care")!.version + 1;
+          const done = yield* store.publish(orgId, {
+            sources: [
+              { space: "care", version: next, body: care },
+              ...(desk ? [{ space: "desk", version: 1, body: desk }] : []),
+            ],
+            over: definition,
+            checkId: `leaver-${next}`,
+            by: owner.personId,
+          });
+          assert.isTrue(done.ok, JSON.stringify(done));
+        });
+        const remove = Effect.gen(function* () {
+          yield* TestClock.adjust(60_000);
+          yield* people.removeAccess(ownerSession, { orgId, personId: arjunId });
+        });
+        const places = (money: boolean) =>
+          people.setPlaces(ownerSession, { orgId, personId: arjunId, money });
+        const access = (personId: KinPersonId, level: "member" | "co_owner") =>
+          people.setAccess(ownerSession, { orgId, personId, access: level });
+        const waited = "Not given back: Team in Care. Give what they still need.";
+
+        // What changed beside the role, or was put back as it was, holds nothing up.
+        yield* places(true);
+        yield* remove;
+        yield* places(false);
+        yield* places(true);
+        yield* publish(
+          CARE,
+          "{space: desk, name: Desk, kinds: {pens: {title: name, fields: {name: {type: text}}}}}",
+        );
+        yield* bringBack(ctx, "Arjun", arjunId);
+        assert.deepStrictEqual(yield* holding, ["care/team"]);
+        assert.isEmpty(yield* told);
+
+        // Money turned off while they were away.
+        yield* remove;
+        yield* places(false);
+        yield* bringBack(ctx, "Arjun", arjunId);
+        assert.isEmpty(yield* holding);
+        assert.deepStrictEqual(yield* told, [waited]);
+
+        // An owner who is made a member starts with none, here or while away.
+        yield* give;
+        yield* access(arjunId, "co_owner");
+        yield* remove;
+        yield* access(arjunId, "member");
+        yield* bringBack(ctx, "Arjun", arjunId);
+        assert.isEmpty(yield* holding);
+        yield* give;
+        yield* access(arjunId, "co_owner");
+        yield* access(arjunId, "member");
+        assert.isEmpty(yield* holding);
+
+        // A link from someone who couldn't give it when they made the link, though they could now.
+        yield* give;
+        const handovers = yield* Handovers.make;
+        yield* handovers.give(
+          { orgId, personId: owner.personId, via: "rpc" },
+          { orgId, personId: zoyaId, thing: "people" },
+        );
+        const zoya = {
+          sessionId: AuthSessionId.make("zoya-phone"),
+          subject: "kin-member",
+          method: "browser-session-cookie" as const,
+          scopes: [AuthKinChatScope],
+        };
+        yield* pairSession(zoya.sessionId);
+        yield* sql`INSERT INTO kin_session_bindings (org_id, person_id, session_id, bound_at)
+          VALUES (${orgId}, ${zoyaId}, ${zoya.sessionId}, 0)`;
+        yield* remove;
+        const link = yield* people.createInvite(zoya, {
+          orgId,
+          personId: arjunId,
+          displayName: "Arjun",
+        });
+        yield* access(zoyaId, "co_owner");
+        yield* people.accept({ secret: link.secret });
+        assert.isEmpty(yield* holding);
+        assert.lengthOf(yield* told, 2);
+
+        // The role shows more than it did, or is now only a part of another.
+        const narrow = CARE.replace(
+          'quotes: {see: "1 = 1", show: all',
+          'quotes: {see: "1 = 1", show: [name]',
+        );
+        assert.notStrictEqual(narrow, CARE);
+        yield* publish(narrow);
+        yield* give;
+        yield* remove;
+        yield* publish(CARE);
+        yield* bringBack(ctx, "Arjun", arjunId);
+        assert.isEmpty(yield* holding);
+        yield* give;
+        yield* remove;
+        yield* publish(`${CARE}  lead: {also: [team]}\n`);
+        yield* bringBack(ctx, "Arjun", arjunId);
+        assert.isEmpty(yield* holding);
+        assert.deepStrictEqual(yield* told, [waited, waited, waited, waited]);
       }),
     ),
 );

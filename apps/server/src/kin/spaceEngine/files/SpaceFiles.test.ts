@@ -316,6 +316,11 @@ describe("files on records", () => {
       ids(yield* act(meera, [{ do: "edit", id, with: { scan: file } }]));
       assert.strictEqual(yield* cell(id, "scan"), file);
       assert.isTrue(yield* opens(member, file));
+      // Taken off by somebody else, it is no longer theirs to put back.
+      ids(yield* act(rhea, [{ do: "edit", id, with: { scan: null } }]));
+      const again = yield* act(meera, [{ do: "edit", id, with: { scan: file } }]);
+      assert.deepInclude(again, { _tag: "refused", say: "You can't open this file." });
+      assert.isFalse(yield* opens(member, file));
     }));
 
   test("a reversed record and a field that is gone stop opening their files", () =>

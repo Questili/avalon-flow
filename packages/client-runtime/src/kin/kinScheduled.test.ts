@@ -284,6 +284,7 @@ describe("kinScheduledWithCheckIn", () => {
     expect(kinScheduledWithCheckIn(checkInDetail(), checkInOn(true)).item.can).toEqual({
       ...noControls,
       pause: true,
+      runNow: true,
     });
   });
 

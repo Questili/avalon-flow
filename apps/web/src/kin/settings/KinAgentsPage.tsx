@@ -48,7 +48,6 @@ export function KinAgentsPage(props: KinSettingsTarget) {
   const agents = all === null ? null : kinAgentGroups(all).active;
   return (
     <KinSettingsPage
-      purpose={KIN_AGENTS_PAGE.purpose}
       action={
         canAdd ? (
           <Button

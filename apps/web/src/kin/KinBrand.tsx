@@ -327,7 +327,6 @@ export function KinBrandSection(
   return (
     <KinSettingsSection
       title={KIN_BRAND.title}
-      description={KIN_BRAND_SETTINGS.detail}
       action={
         canEdit ? (
           <Button size="xs" variant="outline" onClick={() => setEditing(true)}>
@@ -399,7 +398,6 @@ function BrandDialog(
     <>
       <KinSettingsFormDialog
         title={KIN_BRAND.edit}
-        description={KIN_BRAND_SETTINGS.detail}
         submitLabel={KIN_BRAND_SETTINGS.save}
         busy={saving}
         problem={problem}

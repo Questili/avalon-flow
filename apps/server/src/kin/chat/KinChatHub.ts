@@ -5,7 +5,6 @@ import {
   type KinChat,
   type KinChatId,
   type KinChatStreamEvent,
-  type KinChatTaskRef,
   type KinPresence,
   type KinMemberId,
   type KinChatMember,
@@ -42,7 +41,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 type ChatEvent =
   | { readonly type: "chat.created"; readonly chat: KinChat }
-  | { readonly type: "chat.updated"; readonly chatId: KinChatId; readonly task?: KinChatTaskRef }
   | {
       readonly type: "message.posted";
       readonly message: KinMessage;

@@ -166,16 +166,6 @@ export function kinListCapabilities(
   return { views: views.length === 0 ? ["rows"] : views, boardBy, calendarOn };
 }
 
-/** Whether this list is the one its place opens with, for lists that share a place as tabs. */
-export const kinTabOpens = (
-  lists: ReadonlyArray<KinEngineListBlock>,
-  list: KinEngineListBlock,
-): boolean => {
-  const place = list.insteadOf ?? list.id;
-  const beside = lists.filter((one) => (one.insteadOf ?? one.id) === place);
-  return (beside.find((one) => one.id === place) ?? beside[0]) === list;
-};
-
 const cellKey = (cell: KinEngineRow["cells"][string] | undefined): string | null => {
   if (cell === null || cell === undefined) return null;
   if (typeof cell !== "object") return String(cell);
@@ -204,7 +194,8 @@ export function kinBoardDrop(
       (one) => one.to !== undefined && one.to === laneValue,
     );
     if (move === undefined) return { _tag: "no" };
-    if (move.confirm || move.asks.length > 0) return { _tag: "ask", doable: move };
+    if (move.confirm || move.asks.length > 0 || move.adds !== undefined)
+      return { _tag: "ask", doable: move };
     return {
       _tag: "send",
       command: { do: "move", id: row.id, rev: row.row.rev, by: move.id } satisfies KinEngineCommand,
