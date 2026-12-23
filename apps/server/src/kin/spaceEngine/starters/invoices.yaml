@@ -977,7 +977,7 @@ screens:
         show: [number, what, client, status, due_on, days_late, owed],
         as: [rows, table, calendar],
         on: due,
-        sort: due,
+        sort: due_on,
         total: owed,
       }
     drafts:
