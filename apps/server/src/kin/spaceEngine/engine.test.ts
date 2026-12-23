@@ -35,6 +35,7 @@ import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
 import { holding, recIn, withRec } from "./recList.ts";
+import { seer } from "./sight.ts";
 import { takesNotes } from "./takes.ts";
 import type { Cmd, Raw } from "./types.ts";
 import { yaml } from "./yaml.ts";
@@ -1532,6 +1533,55 @@ roles:
     const shown = saved(mark(hidden, as("zoya"), "no"));
     // Saying the same again changes nobody's name.
     expect(recIn(saved(mark(shown, owner, "no")).by.tasks!, "tasks:1")!.f.marked_by).toBe("zoya");
+  });
+  it("leaves whoever marked a task private, or took it out, only what they have without that", () => {
+    const c = withHeldRoles(company(...starters.map((one) => starter(one).body)));
+    const as = (role: string): Who => ({
+      id: "dev",
+      owner: false,
+      roles: [...withAlso(c, [heldIn("projects", "team"), heldIn("tasks", role)])],
+    });
+    const dev = as("team");
+    const taker = as("takes_tasks_out");
+    const edit = (id: string, given: Record<string, unknown>) =>
+      ({ do: "edit", id, with: given }) as const;
+    const take = { do: "move", id: "tasks:1", by: "take_out" } as const;
+    const does = (state: State, who: Who, ...commands: Parameters<typeof decide>[3]) =>
+      saved(decide(c, state, who, commands));
+    const opens = (state: State, who: Who, id = "tasks:1") =>
+      seer(c, state, who)!(recIn(state.by.tasks!, id)!);
+    const s = world(c, [
+      add("projects", { name: "Site", people: ["dev"] }),
+      add("projects", { name: "Merger" }),
+      add("tasks", { what: "Deck", project: "projects:1", owner: "rhea" }),
+    ]);
+    const leaves = (state: State) =>
+      does(
+        state,
+        owner,
+        edit("projects:1", { people: [] }),
+        edit("tasks:1", { project: "projects:2" }),
+      );
+
+    const hidden = does(s, dev, edit("tasks:1", { private: "yes" }));
+    expect(opens(hidden, dev)).toBe(true);
+    expect(opens(leaves(hidden), dev)).toBe(false);
+    const shown = does(hidden, dev, edit("tasks:1", { private: "no" }));
+    expect(opens(shown, dev)).toBe(true);
+    expect(opens(leaves(shown), dev)).toBe(false);
+    // One they asked for stays theirs to open again, in a project or not.
+    const own = does(s, dev, add("tasks", { what: "Pay review", owner: "zoya", private: "yes" }));
+    expect(opens(own, dev, "tasks:2")).toBe(true);
+    expect(opens(does(own, dev, edit("tasks:2", { private: "no" })), dev, "tasks:2")).toBe(true);
+
+    const out = does(s, taker, take);
+    expect(opens(out, taker)).toBe(true);
+    const back = does(out, taker, edit("tasks:1", { project: "projects:1" }));
+    expect(opens(back, taker)).toBe(true);
+    const gone = leaves(back);
+    expect(opens(gone, taker)).toBe(false);
+    expect(decide(c, gone, taker, [take])).toHaveProperty("no");
+    expect(opens(does(gone, owner, edit("tasks:1", { project: null })), taker)).toBe(false);
   });
   it("takes no currency there isn't", () => {
     for (const currency of ["constructor", "__proto__", "toString", "XXX"])

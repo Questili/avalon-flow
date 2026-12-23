@@ -75,7 +75,6 @@ export class SpacePrints extends Context.Service<
   }
 >()("t3/kin/spaceEngine/prints/SpacePrints") {}
 
-const asJson = (value: unknown) => JSON.stringify(value);
 const encodePrepared = Schema.encodeEffect(PreparedJson);
 const decodeSendAs = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -269,8 +268,8 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Saves the PDF into the record's field that asks for this print. Only from someone who may fill
-   * that field and reads all an owner would find in it, so half a document never replaces a whole.
+   * Saves an owner's PDF into the record's field that asks for this print. Anyone else's may lack
+   * something, and even saying which do would tell them there is more.
    */
   const keep = Effect.fn("SpacePrints.keep")(function* (
     asker: SpaceAsker,
@@ -280,11 +279,7 @@ const make = Effect.gen(function* () {
   ) {
     const field = Object.values(kind.fields).find((one) => one.d.print === variant.id);
     if (field === undefined || !rightsOf(company.c, asker.who).mayWith(row, "edit")) return;
-    if (!asker.who.owner) {
-      const whole = yield* documentFor(asker, { ...asker.who, owner: true }, input);
-      // The same answer as for any other print that isn't kept, or this would tell there is more.
-      if (asJson(whole.built.data) !== asJson(built.data)) return false;
-    }
+    if (!asker.who.owner) return false;
     return yield* spaceFiles.keepPrint(asker, company, {
       id: row.id,
       field: field.name,

@@ -75,7 +75,7 @@ for that Space.
   is nothing to share or set.
 - **Taking it off** a record leaves it in Files.
 - **Deleting it in Files** doesn't take it off a record. It is kept for as long as a record uses it.
-- **Printing** an invoice or a quote saves the PDF on the record.
+- **Printing** an invoice or a quote as an owner saves the PDF on the record.
 - **Agents** you ask can put a file on a record, or read one you can open.
 
 ## Find a Space

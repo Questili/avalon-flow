@@ -466,11 +466,16 @@ const reader = (c: C) => {
 
   /** The same in a few words each: "that name them", "whose project they are part of". */
   const briefly = (all: ReadonlyArray<Test>): ReadonlyArray<string> => {
-    const both = all.flatMap((test) =>
-      test.t === "and"
-        ? [test.of.map((one) => orElse(briefly(one.t === "or" ? one.of : [one]))).join(" and ")]
-        : [],
-    );
+    const both = all.flatMap((test) => {
+      if (test.t !== "and") return [];
+      const parts = test.of.map((one) => briefly(one.t === "or" ? one.of : [one]));
+      // "A, and A or B" is only A.
+      const needed = parts.filter(
+        (some) =>
+          some.length < 2 || !parts.some((one) => one.length === 1 && some.includes(one[0]!)),
+      );
+      return [[...new Set(needed.map(orElse))].join(" and ")];
+    });
     const tests = all.filter((test) => test.t !== "and");
     const theirs = tests.flatMap((test) =>
       test.t === "one" && test.is && test.one.t === "mine" ? [test.one.path] : [],
@@ -484,14 +489,16 @@ const reader = (c: C) => {
         (test.one.t !== "mine" && !(test.one.path.length && ways.has(wayKey(test.one.path)))),
     );
     return [
-      ...(theirs.some((path) => path.length === 0) ? [NAMES_THEM] : []),
-      ...(ways.size
-        ? [
-            `whose ${either([...ways.values()].map((way) => wayOf(way).join(" ")))} they are part of`,
-          ]
-        : []),
-      ...(rest.length ? partsOf(rest) : []),
-      ...both,
+      ...new Set([
+        ...(theirs.some((path) => path.length === 0) ? [NAMES_THEM] : []),
+        ...(ways.size
+          ? [
+              `whose ${either([...ways.values()].map((way) => wayOf(way).join(" ")))} they are part of`,
+            ]
+          : []),
+        ...(rest.length ? partsOf(rest) : []),
+        ...both,
+      ]),
     ];
   };
   /** What is kept back by its own marks, and whether anything else is too. */

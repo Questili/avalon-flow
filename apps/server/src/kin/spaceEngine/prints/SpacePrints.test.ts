@@ -557,7 +557,7 @@ describe("SpacePrints", () => {
     }).pipe(Effect.provide(makeFullLayer())),
   );
 
-  it.effect("saves only a whole print, and never over a file someone put there", () =>
+  it.effect("saves only an owner's print, and never over a file someone put there", () =>
     Effect.gen(function* () {
       const seeded = yield* seedCompany();
       const prints = yield* SpacePrints.SpacePrints;
@@ -588,12 +588,13 @@ describe("SpacePrints", () => {
 
       yield* role("invoices", ["biller"]);
       yield* role("projects", ["all_read"]);
-      // A record she can't open leaves a gap she isn't told of: only that it wasn't saved.
+      // The same answer whether or not her page lacks something, or it would tell her there is more.
       yield* role("clients", ["other_read"]);
       assert.isFalse((yield* prints.print([zoya], input)).saved);
-      assert.isNull(yield* held);
       yield* role("clients", ["all_read"]);
-      assert.isTrue((yield* prints.print([zoya], input)).saved);
+      assert.isFalse((yield* prints.print([zoya], input)).saved);
+      assert.isNull(yield* held);
+      assert.isTrue((yield* prints.print([rhea], input)).saved);
       const printed = String(yield* held);
 
       const other = yield* prints.print([rhea], {
