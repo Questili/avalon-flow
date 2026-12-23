@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { ANY } from "../lang.ts";
+import { grantsOf, shows } from "../sight.ts";
 import type { Query } from "../sql.ts";
 import type { Held, Viewer } from "../store/viewer.ts";
 import type { Change, Raw, RawRow } from "../types.ts";
@@ -23,15 +24,27 @@ const readableKeys = (viewer: Viewer, q: Query, kind: string, a: string) => {
   const k = viewer.c.kinds[kind]!;
   const live = viewer.catalog.get(kind)!.live;
   const always: Array<string> = [];
-  const some: Array<string> = [];
+  const grants = grantsOf(viewer.c, viewer.who, kind);
+  // Fields shown by the same roles share one gate: SQLite refuses a statement with a gate per field.
+  const some = new Map<string, { readonly gate: string; keys: string }>();
   for (const name of [...(k.stages.length > 0 ? ["stage"] : []), ...Object.keys(k.fields)]) {
     const key = name === "stage" ? name : live.get(name)?.field;
+    if (key === undefined) continue;
+    const by = grants.map((grant) => (shows(viewer.c, grant, kind, name) ? "1" : "0")).join("");
+    const same = some.get(by);
+    if (same !== undefined) {
+      same.keys += `,"${key}"`;
+      continue;
+    }
     const gate = viewer.gate(q, kind, a, name);
-    if (key === undefined || gate === false) continue;
-    if (gate === undefined) always.push(`"${key}"`);
-    else some.push(` || CASE WHEN ${gate} THEN ',"${key}"' ELSE '' END`);
+    if (gate === false) continue;
+    if (gate === undefined) always.push(`,"${key}"`);
+    else some.set(by, { gate, keys: `,"${key}"` });
   }
-  return `('[""${always.map((key) => `,${key}`).join("")}'${some.join("")} || ']')`;
+  const gated = [...some.values()].map(
+    ({ gate, keys }) => ` || CASE WHEN ${gate} THEN '${keys}' ELSE '' END`,
+  );
+  return `('[""${always.join("")}'${gated.join("")} || ']')`;
 };
 
 /** This record, the records linking to it and the parts of those, each with what its reader may read. */
@@ -45,6 +58,7 @@ const underOf = (viewer: Viewer, q: Query, about: Held, under: boolean) => {
   const itself = row(about.row.kind, (a) => `${a}.rid = ${rid}`);
   if (!under) return `under AS MATERIALIZED (${itself})`;
 
+  // One row per record, with every way it links tried inside, so its keys are written out once.
   const linking = new Map<string, string>();
   for (const kind of Object.values(c.kinds)) {
     if (!viewer.opens(kind.name)) continue;
@@ -55,21 +69,24 @@ const underOf = (viewer: Viewer, q: Query, about: Held, under: boolean) => {
       return [
         (a: string) => {
           const gate = viewer.gate(q, kind.name, a, name);
-          if (gate === false) return "0";
+          const from = `SELECT ${a}.rid FROM ${names.table(kind.name)} ${a} WHERE`;
+          if (gate === false) return `${from} 0`;
           const links =
             ty.t === "link"
               ? `${a}.${names.column(kind.name, name)} = ${rid}`
               : `${a}.rid IN (SELECT from_rid FROM kin_engine_links WHERE to_rid = ${rid} AND field = ${q.bind(names.field(kind.name, name))})`;
-          return gate === undefined ? links : `(${links} AND ${gate})`;
+          return `${from} ${links}${gate === undefined ? "" : ` AND ${gate}`}`;
         },
       ];
     });
     if (ways.length === 0) continue;
     linking.set(
       kind.name,
-      ways
-        .map((way) => row(kind.name, (a) => `${way(a)} AND ${viewer.seen(q, kind.name, a)}`))
-        .join(" UNION "),
+      row(
+        kind.name,
+        (a) => `${a}.rid IN (${ways.map((way) => way(q.alias())).join(" UNION ")})
+          AND ${viewer.seen(q, kind.name, a)}`,
+      ),
     );
   }
   const cte = (kind: string) => `under_${names.kind(kind)}`;
