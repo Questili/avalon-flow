@@ -36,6 +36,10 @@ export const titleColumns = (kind: CKind, table: KindTable): ReadonlyArray<strin
     : [];
 };
 
+/** The first word of a title's column, up to a space: what its index is on. */
+export const firstWord = (column: string) =>
+  `lower(substr(trim(${column}), 1, instr(trim(${column}) || ' ', ' ') - 1))`;
+
 /** A number too large to be kept exactly at its decimal places. */
 export const tooLarge = (value: unknown, places: number): boolean =>
   typeof value === "number"
@@ -435,6 +439,13 @@ export const ensureIndexes = Effect.fn("SpaceStore.ensureIndexes")(function* (
       );
       // The one above answers all this one did.
       yield* sql.unsafe(`DROP INDEX IF EXISTS ${tName}_stage_live`);
+    }
+    // Every message looks for the titles it writes.
+    if (titleColumns(k, table).length > 0) {
+      const col = columnOf(table.live.get(k.title[0]!)!.field);
+      yield* sql.unsafe(
+        `CREATE INDEX IF NOT EXISTS ${tName}_${col}_first_live ON ${tName} (${firstWord(col)}) WHERE gone_at IS NULL`,
+      );
     }
     for (const fields of mine.get(k.name) ?? []) {
       const columns = fields.map((name) => columnOf(table.live.get(name)!.field));
