@@ -380,6 +380,8 @@ const standing = (
 };
 
 type Titled = { readonly raw: string | number | null; readonly holds: string | undefined };
+/** One called after two things is read whole, as a link to it would be. */
+const itself = (id: string): Titled => ({ raw: id, holds: "link" });
 const mentions = ({ raw, holds }: Titled): ReadonlyArray<string> => {
   if (typeof raw !== "string") return [];
   if (holds === "link" || holds === "person") return [raw];
@@ -442,9 +444,9 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         if (input.kinds !== undefined && !input.kinds.has(kind.name)) continue;
         for (const wait of kind.waits) {
           if (input.dueBy !== undefined && wait.until === undefined) continue;
-          const titleField = kind.d.title;
+          const [titleField, second] = kind.title;
           const title =
-            titleField === undefined
+            titleField === undefined || second !== undefined
               ? undefined
               : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
                   kind.name,
@@ -471,7 +473,8 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               ...(due === null && mayHaveDay
                 ? { state: "undated" as const, daysOverdue: null }
                 : standing(due, moment)),
-              titled: { raw: row.title, holds: title?.ty.t },
+              titled:
+                second === undefined ? { raw: row.title, holds: title?.ty.t } : itself(row.id),
             });
         }
       }
@@ -722,9 +725,9 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
       );
       const done = new Map<string, { readonly title: string; readonly spaceName: string }>();
       if (asked === undefined || input.ids.length === 0) return done;
-      const titleField = asked.kind.d.title;
+      const [titleField, second] = asked.kind.title;
       const title =
-        titleField === undefined
+        titleField === undefined || second !== undefined
           ? undefined
           : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
               input.kind,
@@ -737,7 +740,9 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
           `COALESCE(${src.is(asked.done)}, 0) = 1`,
         ]),
       );
-      const titled = rows.map((row) => ({ raw: row.title, holds: title?.ty.t }));
+      const titled = rows.map((row) =>
+        second === undefined ? { raw: row.title, holds: title?.ty.t } : itself(row.id),
+      );
       const words = yield* readTitles(store, orgId, who, titled);
       for (const [at, row] of rows.entries())
         done.set(row.id, {

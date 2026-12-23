@@ -124,8 +124,7 @@ export const collectHistoryRefs = (
     }
     const kind = c.kinds[row.kind];
     if (!kind) continue;
-    const titleField = kind.d.title;
-    if (titleField !== undefined) {
+    for (const titleField of kind.title) {
       const t = typeIn(kind, titleField)?.t;
       const v = row.cells[titleField];
       if (t === "link" || t === "links") for (const id of idsIn(v)) records.add(id);

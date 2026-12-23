@@ -735,13 +735,13 @@ function askings(
   const nameOf = (as: string): string => {
     const record = made.get(as);
     if (record === undefined) return as;
-    const title = record.with[c.kinds[record.kind]?.d.title ?? ""];
-    if (typeof title === "string" && title !== as && made.has(title)) return nameOf(title);
-    return typeof title === "string"
-      ? typeOf(c, record.kind, c.kinds[record.kind]!.d.title!)?.t === "person"
-        ? capital(title)
-        : title
-      : `the ${oneOf(c.def, record.kind)}`;
+    const said = (c.kinds[record.kind]?.title ?? []).flatMap((name) => {
+      const title = record.with[name];
+      if (typeof title !== "string") return [];
+      if (title !== as && made.has(title)) return [nameOf(title)];
+      return [typeOf(c, record.kind, name)?.t === "person" ? capital(title) : title];
+    });
+    return said.join(" · ") || `the ${oneOf(c.def, record.kind)}`;
   };
   for (const step of steps) {
     if (step.day !== undefined) {
@@ -757,9 +757,9 @@ function askings(
         const type = typeOf(c, kind, name)?.t;
         const word = fieldWord(c.def, kind, name);
         if (value === null) return [`${word} cleared`];
-        if (type === "person" && name !== c.kinds[kind]?.d.title)
+        if (type === "person" && !c.kinds[kind]?.title.includes(name))
           return [`${word} ${capital(String(value))}`];
-        if (typeof value === "string" && made.has(value) && name !== c.kinds[kind]?.d.title) {
+        if (typeof value === "string" && made.has(value) && !c.kinds[kind]?.title.includes(name)) {
           const title = nameOf(value);
           return title.startsWith("the ") ? [] : [`${word} ${title}`];
         }

@@ -174,7 +174,8 @@ const matchesIn = (
   const { who: waitsOn } = k.waits[0] ?? {};
   const waiting = waitsOn?.op === "field" ? waitsOn.name : undefined;
   const first = people.find(({ field }) => field.name === waiting);
-  const title = k.d.title === undefined ? undefined : shown(k.d.title);
+  const [titled] = k.title;
+  const title = titled === undefined ? undefined : shown(titled);
   // The order `verifyAndScore` puts them in, near enough that a page never drops a better one.
   const ranks = [
     ...serials.map((text) => `${text} = lower(${raw})`),
@@ -182,7 +183,7 @@ const matchesIn = (
     ...serials.map(begins),
     ...(title === undefined
       ? []
-      : [begins(title), query.words.map((_, word) => isIn(inText(word, k.d.title))).join(" AND ")]),
+      : [begins(title), query.words.map((_, word) => isIn(inText(word, titled))).join(" AND ")]),
     ...(anyone.length === 0 || first === undefined ? [] : [held(first, a, anyone)]),
     ...(anyone.length === 0
       ? []

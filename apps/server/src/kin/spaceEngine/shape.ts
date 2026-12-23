@@ -151,7 +151,7 @@ const PRINT: Shape = {
 };
 const KIND: { keys: Record<string, Shape> } = {
   keys: {
-    title: "text",
+    title: { either: ["text", "names"], say: "a name, or two in a list" },
     words: { map: WORDS },
     posted: "flag",
     currency: "text",

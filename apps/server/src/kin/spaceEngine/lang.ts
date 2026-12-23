@@ -137,7 +137,8 @@ export type Worked =
 export type Late = true | ReadonlyArray<string>;
 export const formulaOf = (worked: Worked) => (typeof worked === "object" ? worked.is : worked);
 export type KindDef = {
-  title?: string;
+  /** What a record is called after: a field or value, or two in a list, as a product and its branch. */
+  title?: string | string[];
   words?: Record<string, Words>;
   /** Asked once when a record is added, never again, so it may read today. */
   only_if?: OnlyIf | Record<string, OnlyIf>;
@@ -356,6 +357,8 @@ export type Makes = {
 export type CKind = {
   name: string;
   d: KindDef;
+  /** What a record is called after, the main one first. */
+  title: ReadonlyArray<string>;
   fields: Record<string, Field>;
   values: Record<string, Val>;
   rules: Rule[];
@@ -1334,6 +1337,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     kinds[k] = {
       name: k,
       d,
+      title: d.title === undefined ? [] : [d.title].flat(),
       fields: named(),
       values: named(),
       rules: [],
@@ -1881,9 +1885,18 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               near(stage, ck.stages),
             ),
           );
-    if (d.title && !names(k).includes(d.title))
+    for (const one of ck.title)
+      if (!names(k).includes(one))
+        problems.push(new Problem(`${at}.title`, `${k} has no "${one}".`, near(one, names(k))));
+    if (
+      d.title !== undefined &&
+      (ck.title.length < 1 || new Set(ck.title).size !== ck.title.length || ck.title.length > 2)
+    )
       problems.push(
-        new Problem(`${at}.title`, `${k} has no "${d.title}".`, near(d.title, names(k))),
+        new Problem(
+          `${at}.title`,
+          `A title is one name, or two different ones such as [product, branch].`,
+        ),
       );
     if (d.repeats) {
       const rep = d.repeats;

@@ -80,7 +80,7 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
   const from = field("from");
   if (amount?.ty.t !== "money" || day?.ty.t !== "date" || from?.ty.t !== "text") return undefined;
 
-  const titleName = map.title ?? kind.d.title;
+  const titleName = map.title ?? kind.title[0];
   const titleField =
     titleName !== undefined && kind.fields[titleName]?.ty.t === "text" ? titleName : undefined;
   const file = field("file");

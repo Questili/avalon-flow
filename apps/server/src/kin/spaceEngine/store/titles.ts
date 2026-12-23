@@ -61,8 +61,7 @@ export const titlesOf = Effect.fnUntraced(function* (
     const next = new Set<string>();
     for (const id of wanted) asked.add(id);
     for (const [kind, some] of Map.groupBy(wanted, kindOfId)) {
-      const title = c.kinds[kind]?.d.title;
-      const held = yield* one.rows(kind, some, title === undefined ? [] : [title]);
+      const held = yield* one.rows(kind, some, c.kinds[kind]?.title ?? []);
       const named = mentioned(c, held);
       for (const row of held) found.push(row);
       for (const id of named.records) if (!asked.has(id)) next.add(id);

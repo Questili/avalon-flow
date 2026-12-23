@@ -318,7 +318,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     const names = (
       chosen.length > 0 ? chosen : [...Object.keys(kind.fields), ...Object.keys(kind.values)]
     ).filter(
-      (name) => name !== "stage" && name !== kind.d.title && room.rights.reads(about.kind, name),
+      (name) => name !== "stage" && name !== kind.title[0] && room.rights.reads(about.kind, name),
     );
     const lead = held.flatMap(({ block }) => block.lead ?? []).filter((one) => names.includes(one));
     blocks.push({

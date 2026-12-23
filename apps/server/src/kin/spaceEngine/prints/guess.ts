@@ -180,7 +180,7 @@ export const guessed = (page: Printing): PrintBody => {
   const notes: Array<PrintItem> = [];
   const facts: Array<PrintItem> = [];
   for (const name of names) {
-    if (used.has(name) || name === kind.d.title) continue;
+    if (used.has(name) || name === kind.title[0]) continue;
     const value = isEmpty(name) ? null : say(name);
     if (value === null) continue;
     (isLong(kind, name) ? notes : facts).push({ label: partLabel(kind, name), value });

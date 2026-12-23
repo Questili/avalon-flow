@@ -28,6 +28,14 @@ export type KindTable = {
 };
 export type Catalog = ReadonlyMap<string, KindTable>;
 
+/** The columns of table `t` whose words a text has to hold to name one of these. None when its main one isn't words. */
+export const titleColumns = (kind: CKind, table: KindTable): ReadonlyArray<string> => {
+  const held = kind.title.map((name) => table.live.get(name));
+  return held[0]?.holds === "text"
+    ? held.flatMap((one) => (one?.holds === "text" ? [`t.${columnOf(one.field)}`] : []))
+    : [];
+};
+
 /** A number too large to be kept exactly at its decimal places. */
 export const tooLarge = (value: unknown, places: number): boolean =>
   typeof value === "number"

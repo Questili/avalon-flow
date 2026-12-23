@@ -51,14 +51,13 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
         );
     }
   for (const [k, g] of own) {
-    const { title } = c.kinds[k]!.d;
     // Another of the role's grants on the same records, or on all of them, may show it.
-    const isNamed = c.roles[role]![k]!.some(
-      (one) => (!one.see || Equal.equals(one.see, g.see)) && (!one.show || one.show.has(title!)),
-    );
-    if (title && !isNamed)
+    const shown = c.roles[role]![k]!.filter((one) => !one.see || Equal.equals(one.see, g.see));
+    const { title } = c.kinds[k]!;
+    const isNamed = title.some((name) => shown.some(({ show }) => !show || show.has(name)));
+    if (title.length > 0 && !isNamed)
       notice(
-        `${role} will see ${k} and not what each is called, so every one reads the same. Unless that is meant, add ${title} to ${g.at}.show`,
+        `${role} will see ${k} and not what each is called, so every one reads the same. Unless that is meant, add ${title.join(" and ")} to ${g.at}.show`,
       );
   }
   for (const [k, from] of proof.access)
@@ -130,7 +129,7 @@ export function needNotes(bare: C): string[] {
       ].join(", and ");
       const says = `By itself ${role} shows ${shows}: they follow ${on}, and ${role} doesn't open ${on}.`;
       if (keeper === space)
-        return `${says} Open them to it too: {"set": {"roles.${role}.${on}": {"see": "all", "show": ["${c.kinds[on]!.d.title ?? "name"}"], "do": []}}}.`;
+        return `${says} Open them to it too: {"set": {"roles.${role}.${on}": {"see": "all", "show": ["${(c.kinds[on]!.title.length ? c.kinds[on]!.title : ["name"]).join(`", "`)}"], "do": []}}}.`;
       const held = withAlso(c, [one]);
       const fits = chosen.filter(
         (other) =>

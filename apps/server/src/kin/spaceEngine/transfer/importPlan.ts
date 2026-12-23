@@ -31,6 +31,7 @@ import { companyFacts } from "../service/companyFacts.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { ownTitle } from "../service/shapes.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import { readBatch, rememberBatch } from "./batches.ts";
 import { guessColumns, transferFields } from "./columns.ts";
@@ -286,7 +287,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const finderOf = Effect.fnUntraced(function* (name: string) {
     let finder = finders.get(name);
     if (!finder) {
-      finder = nameFinder(yield* loadNames(asker, c, name, peopleNames), effort);
+      finder = nameFinder(yield* loadNames(asker, c, name), effort);
       finders.set(name, finder);
     }
     return finder;
@@ -463,12 +464,12 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     uniqueBlock: boolean,
   ) => {
     at.state = "ask";
-    const title = kind.d.title === undefined ? undefined : at.values[kind.d.title];
+    const title = ownTitle(kind, at.values);
     lookAlikes.push({
       row: at.row,
       line: at.line,
       reason,
-      incoming: typeof title === "string" && title !== "" ? title : `Row ${at.row}`,
+      incoming: title || `Row ${at.row}`,
       existing: existing.slice(0, 5),
       uniqueBlock,
     });
@@ -556,13 +557,16 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         askAbout(at, `Matches row ${before} in this same import.`, [], false);
     }
   }
-  const { title } = kind.d;
-  if (title !== undefined && mapped(title) && kind.fields[title]?.ty.t === "text") {
+  const { title } = kind;
+  if (
+    title.length > 0 &&
+    title.every((name) => mapped(name) && kind.fields[name]?.ty.t === "text")
+  ) {
     const finder = yield* finderOf(input.kind);
     for (const at of open()) {
       yield* turn;
-      const words = at.values[title];
-      if (typeof words !== "string" || keep.has(at.row)) continue;
+      const words = ownTitle(kind, at.values);
+      if (words === "" || keep.has(at.row)) continue;
       const match = finder.match(words);
       const near = (
         match._tag === "found" ? [match.item] : match._tag === "ambiguous" ? match.items : []

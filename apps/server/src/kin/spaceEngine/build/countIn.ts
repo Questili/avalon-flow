@@ -162,7 +162,7 @@ const listBlockFor = (kind: CKind) => {
   const show = [
     ...new Set(
       [
-        kind.d.title,
+        kind.title[0],
         kind.stages.length > 0 ? "stage" : undefined,
         first("person"),
         dateField,

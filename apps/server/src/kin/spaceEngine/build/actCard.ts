@@ -27,7 +27,7 @@ import { kindOfId } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
-import { UNNAMED_FILE } from "../service/shapes.ts";
+import { ownTitle, UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { peopleNames } from "../store/titles.ts";
 import { labelOf as wordLabel, optionLabel, partLabel } from "../service/words.ts";
@@ -429,10 +429,10 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const { before, typed, after, kind } = groups[at]!;
     if (before !== undefined) continue;
     const fields = { ...typed, ...after.cells };
-    const title = fields[c.kinds[kind]!.d.title ?? ""];
+    const title = ownTitle(c.kinds[kind]!, fields);
     for (const id of [key, after.id]) {
       made.set(id, { currency: after.currency, fields });
-      futureTitles.set(id, typeof title === "string" && title ? title : oneOf(c.def, kind));
+      futureTitles.set(id, title || oneOf(c.def, kind));
     }
   }
   const home = yield* homeCurrency(orgId);
@@ -484,13 +484,8 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const { row, typed } = rows[at]!;
     const { before } = one;
     const cells = (one.reversed ? before : undefined)?.cells ?? row.cells;
-    const ownTitle = cells[held.d.title ?? ""];
     const title =
-      before !== undefined
-        ? (lookup.titles.get(before.id) ?? "")
-        : typeof ownTitle === "string"
-          ? ownTitle
-          : "";
+      before !== undefined ? (lookup.titles.get(before.id) ?? "") : ownTitle(held, cells);
     const value = (name: string, of: Raw | undefined, blank?: string) =>
       formatValue(lookup, row, name, of, blank);
     const lines: Array<Line> = [];

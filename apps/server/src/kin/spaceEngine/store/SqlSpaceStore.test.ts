@@ -1419,6 +1419,72 @@ it.effect("names a record that is called after another one, and says nothing it 
   }).pipe(Effect.provide(memory)),
 );
 
+const STOCK = `space: stock
+name: Stock
+kinds:
+  products: { title: name, fields: { name: { type: text, need: true } } }
+  branches: { title: name, fields: { name: { type: text, need: true }, open: { type: choice, of: ["yes", "no"], start: "'yes'" } } }
+  shelves:
+    title: [product, branch]
+    words: { one: Shelf, many: Shelves }
+    fields: { product: { type: link, to: products }, branch: { type: link, to: branches }, place: { type: text } }
+  counts: { title: [shelf, day], fields: { shelf: { type: link, to: shelves }, day: { type: date } } }
+roles:
+  guest: { products: { see: all, do: [] }, branches: { see: "open = 'yes'", do: [] }, shelves: { see: all, do: [] } }
+  blind: { products: { see: all, do: [] }, branches: { see: all, do: [] }, shelves: { see: all, show: [product], do: [] } }
+`;
+it.effect("calls a record after two things, and leaves out the one a reader may not know", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", [{ space: "stock", version: 1, body: STOCK }]);
+    yield* act(store, "org", "r1", [
+      { do: "add", kind: "products", with: { name: "Mug" } },
+      { do: "add", kind: "branches", with: { name: "Andheri" } },
+      { do: "add", kind: "branches", with: { name: "Secret site", open: "no" } },
+      { do: "add", kind: "shelves", with: { product: "products:1", branch: "branches:1" } },
+      { do: "add", kind: "shelves", with: { product: "products:1", branch: "branches:2" } },
+      { do: "add", kind: "shelves", with: { branch: "branches:2" } },
+      { do: "add", kind: "shelves", with: {} },
+      { do: "add", kind: "counts", with: { shelf: "shelves:1", day: "2026-12-01" } },
+    ]);
+    const shelves = ["shelves:1", "shelves:2", "shelves:3", "shelves:4"];
+    const called = (who: Who) =>
+      Effect.map(store.titles("org", who, [...shelves, "counts:1"]), (titles) =>
+        [...shelves, "counts:1"].flatMap((id) => titles.get(id) ?? []),
+      );
+    assert.deepStrictEqual(yield* called(owner), [
+      "Mug · Andheri",
+      "Mug · Secret site",
+      "Secret site",
+      "Shelf",
+      "Mug · Andheri · 1 Dec 2026",
+    ]);
+    const one = (role: string): Who => ({ id: "ben", owner: false, roles: [role] });
+    assert.deepStrictEqual(yield* called(one("guest")), [
+      "Mug · Andheri",
+      "Mug",
+      "Private",
+      "Shelf",
+    ]);
+    assert.deepStrictEqual(yield* called(one("blind")), ["Mug", "Mug", "Shelf", "Shelf"]);
+    const wrong = (title: string) =>
+      Effect.map(
+        store.publish("org", {
+          sources: [
+            { space: "stock", version: 2, body: STOCK.replace("[product, branch]", title) },
+          ],
+          over: 1,
+          checkId: "c",
+          by: "rhea",
+        }),
+        (done) => (done.ok ? "" : done.say),
+      );
+    for (const title of ["[product, product]", "[product, branch, place]", "[]"])
+      assert.include(yield* wrong(title), "A title is one name, or two different ones", title);
+    assert.include(yield* wrong("[product, brunch]"), 'shelves has no "brunch".');
+  }).pipe(Effect.provide(memory)),
+);
+
 /** A Space of one kind, "jobs", with these fields and whatever else it says. */
 const jobs = (fields: string, more = "", version = 1): Source => ({
   space: "jobs",

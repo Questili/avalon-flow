@@ -18,6 +18,7 @@ import type { C } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { ownTitle } from "../service/shapes.ts";
 import { kindWords, labelOf, partLabel, readable } from "../service/words.ts";
 import { fieldFor } from "../sight.ts";
 import type { Catalog } from "../store/catalog.ts";
@@ -257,7 +258,7 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
         const held = yield* viewer.rows(kindName, { rids });
         const titles = yield* viewer.titles(held.map(({ row }) => row.id));
         for (const { row } of held) {
-          const named = k.d.title !== undefined && (row.cells[k.d.title] ?? null) !== null;
+          const named = k.title.some((name) => (row.cells[name] ?? null) !== null);
           visibleById.set(row.id, {
             cells: row.cells,
             title: named ? (titles.get(row.id) ?? "") : "",
@@ -288,13 +289,12 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
           const rec = find(state, id);
           if (!rec) continue;
           if (asker.who.owner || !at.see || at.see(rec)) {
-            const titleField = c.kinds[rec.kind]?.d.title;
-            const rawTitle =
-              titleField && c.kinds[rec.kind]!.fields[titleField]?.ty.t === "text"
-                ? fieldFor(at, rec, titleField)
-                : undefined;
-            const title =
-              typeof rawTitle === "string" || typeof rawTitle === "number" ? String(rawTitle) : "";
+            const held = c.kinds[rec.kind]!;
+            const shown = held.title.filter((name) => held.fields[name]?.ty.t === "text");
+            const title = ownTitle(
+              held,
+              Object.fromEntries(shown.map((name) => [name, fieldFor(at, rec, name)])),
+            );
             visibleReversed.set(id, { title });
           }
         }

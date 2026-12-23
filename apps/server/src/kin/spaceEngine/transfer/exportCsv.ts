@@ -60,7 +60,7 @@ const readableColumns = (
 ): ReadonlyArray<KinEngineColumn> => {
   const kind = c.kinds[kindName]!;
   const ordered = [
-    ...(kind.d.title === undefined ? [] : [kind.d.title]),
+    ...kind.title,
     ...(kind.stages.length > 0 ? ["stage"] : []),
     ...Object.keys(kind.fields),
     ...Object.keys(kind.values),

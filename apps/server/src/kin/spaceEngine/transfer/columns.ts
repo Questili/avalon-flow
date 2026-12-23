@@ -279,7 +279,7 @@ export const guessColumns = (
     if (targets[index] !== "skip") return;
     const folded = fold(header);
     const left = fields.filter((field) => !isMultiTarget(field) && !taken.has(field.name));
-    const title = left.find((field) => field.name === kind?.d.title);
+    const title = left.find((field) => field.name === kind?.title[0]);
     const alike = left.filter((field) =>
       kind?.fields[field.name]?.d.long === true
         ? LONG_WORDS.includes(folded)
@@ -333,7 +333,7 @@ export const guessColumns = (
   }
 
   // A record that must have a name goes by the first column that gives every row its own words.
-  const title = fields.find((field) => field.name === kind?.d.title);
+  const title = fields.find((field) => field.name === kind?.title[0]);
   const waits = fields.some(
     (field) => field.need && field.kind === "link" && !taken.has(field.name),
   );
