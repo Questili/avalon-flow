@@ -774,6 +774,22 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a plain word such as Amount finds the one field that could hold it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const read = yield* checkPaste(
+        "rhea",
+        "shelf",
+        "boxes",
+        "Title\tAmount\tOwner\tRemarks\nB-1\t400\tRhea Kapoor\tNone",
+      );
+      assert.deepStrictEqual(
+        read.columns.map((one) => one.target),
+        ["code", "worth", "keeper", "skip"],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   // A pattern that goes back over the text takes hours on this one, and nothing else runs meanwhile.
   it.effect("a long text in an email column is refused at once", () =>
     Effect.gen(function* () {

@@ -50,6 +50,7 @@ const MOVE_WORDS = {
   to: "names a stage",
   clears: "empties",
   asks: "refuses",
+  offers: "fills in",
   sets: "fills in",
   makes: "adds, refuses",
   tap: "asks a person",

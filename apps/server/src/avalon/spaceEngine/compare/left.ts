@@ -1,0 +1,308 @@
+/** What the move doesn't carry whole, in words for the company's owner. */
+type Say = {
+  /** `first`: finish it before the move. `stays`: the app keeps it. `changed`: it came over, not whole. `sight`: someone reads less. */
+  readonly group: "first" | "stays" | "changed" | "sight";
+  readonly what: string;
+  readonly why: string;
+};
+const say = (group: Say["group"], what: string, why: string): Say => ({ group, what, why });
+
+export const LEFT = {
+  suggestions: say(
+    "first",
+    "Suggestions nobody has kept or dropped",
+    "Keep or drop each one first. One left open doesn't move.",
+  ),
+  statements_unread: say(
+    "first",
+    "Bank statements the app hasn't finished reading",
+    "Finish or remove each one first. Only a statement that was read moves to Bank.",
+  ),
+  money_cards: say(
+    "first",
+    "Cards in chat still waiting for a tap",
+    "Answer each one first. After the move a tap on an old card can't change the record.",
+  ),
+  approvals: say(
+    "first",
+    "Approvals nobody has given or refused",
+    "Answer each one first. It was asked about the old record.",
+  ),
+  open_questions: say(
+    "first",
+    "Questions still waiting for an answer",
+    "They stay open in chat. Answer those about a record first, so the answer goes to the right place.",
+  ),
+  proposed_lists: say(
+    "first",
+    "New lists an agent proposed",
+    "Say yes or no first. After the move, ask for a Space instead.",
+  ),
+  proposed_receipts: say(
+    "first",
+    "Receipts an agent proposed",
+    "Say yes or no first. After the move they have to be asked for again.",
+  ),
+  bills_waiting: say(
+    "first",
+    "Bills that were read and are waiting for you",
+    "Record or drop each one first. The files stay in chat.",
+  ),
+  list_gone: say(
+    "stays",
+    "Entries on a list that is gone",
+    "Their list was removed, so nothing says what they are. They are kept with the old lists.",
+  ),
+  numberless_goal: say(
+    "changed",
+    "Numbers the app worked out by itself",
+    "Each came over with its name and limits, but nothing fills it in. Record it by hand, or read the same figure in its Space.",
+  ),
+  link_lost: say(
+    "changed",
+    "Links to something that stays behind or was deleted",
+    "The record came over without the link.",
+  ),
+  link_words: say(
+    "changed",
+    "What a link between two records was called",
+    "The link came over without its own words.",
+  ),
+  link_rest: say(
+    "changed",
+    "Links between two records that aren't tasks",
+    "Only the first link of each came over. These didn't.",
+  ),
+  link_source: say(
+    "stays",
+    "Links to the message, the agent's work or the memory something came from",
+    "They are kept with the old lists. The record no longer shows them.",
+  ),
+  came_from: say(
+    "stays",
+    "Where a thing came from: the chat, message or agent's turn, who asked there, and who gave its number",
+    "These are kept with the old lists. The record and its history no longer show them.",
+  ),
+  doc_of_promise: say(
+    "changed",
+    "Which doc a promise was written in",
+    "The promise came over without it. The doc stays in Files.",
+  ),
+  other_currency: say(
+    "changed",
+    "Amounts in another currency than the rest of their record",
+    "A record holds one currency, so each came over as words and isn't added up.",
+  ),
+  foreign_receipt: say(
+    "changed",
+    "Payments that reached the bank in a third currency",
+    "What reached the bank is in the payment's note and isn't added up.",
+  ),
+  lines_total: say(
+    "changed",
+    "Lines that don't come to the amount of their invoice or quote",
+    "The amount came over and stands. The lines are on its PDF.",
+  ),
+  lines_tax: say(
+    "changed",
+    "Lines with different tax rates on one invoice or quote",
+    "The amount came over and stands. The lines are on its PDF.",
+  ),
+  every_few_days: say(
+    "changed",
+    "Things that repeat in a way Spaces don't",
+    "They came over but stop repeating. A Space repeats by the week, month, quarter or year. Each says how often it did.",
+  ),
+  receipt_empty: say(
+    "changed",
+    "Receipts with no amount",
+    "They came over, but no money is counted for them. Say how much arrived.",
+  ),
+  payments_elsewhere: say(
+    "changed",
+    "Payments on something that isn't an invoice or an expense",
+    "It came over without them: only invoices, expenses and your own lists take payments.",
+  ),
+  credit_differs: say(
+    "changed",
+    "Invoices whose credit doesn't match its credit note",
+    "They will owe another amount than today until the credit note is put right.",
+  ),
+  paid_short: say(
+    "changed",
+    "Invoices marked paid without all their payments",
+    "They will show as still owed. Record the payment that is missing.",
+  ),
+  paid_over: say(
+    "changed",
+    "Invoices paid or credited for more than their total",
+    "What is over now comes off what the client owes you. Put the payment or the credit note right.",
+  ),
+  no_issued_day: say(
+    "changed",
+    "Sent invoices with no day on them",
+    "An issued invoice needs a day, so each got the one beside its name.",
+  ),
+  draft_terms: say(
+    "changed",
+    "Draft invoices with no due day, for a client with terms",
+    "Pick the due day when you issue each one. The client's terms aren't written on it, because not everyone who opens it may read them.",
+  ),
+  step_before: say(
+    "changed",
+    "Things closed with nothing saying the step before",
+    "If you undo that, each goes back to its first step.",
+  ),
+  partner_unknown: say(
+    "changed",
+    "Partners named only by an address",
+    "Say who each one is, or nobody is reminded to pay them back.",
+  ),
+  paid_no_day: say(
+    "changed",
+    "Expenses marked paid with no day",
+    "The payment is on the day Money counts it today.",
+  ),
+  odd_fields: say(
+    "changed",
+    "Entries holding something the old screens couldn't read",
+    "The old screens left all their fields empty because of it. In Spaces the fields are back, and the odd one is there as words.",
+  ),
+  spent_day: say(
+    "changed",
+    "Bills paid in part, or on another day than their own",
+    "Each payment now counts as spent on the day it was made. The old screens counted a bill whole, on its own day, once all of it was paid.",
+  ),
+  project_client: say(
+    "changed",
+    "Tasks that didn't name their project's client",
+    "Each now names it, as every task of a project does in Spaces.",
+  ),
+  no_amount: say(
+    "changed",
+    "Bills that aren't paid and have no amount",
+    "With no amount there is nothing to pay, so each reads as paid. Type what it costs.",
+  ),
+  billed_oddly: say(
+    "changed",
+    "Subscriptions billed in a way of your own",
+    "They came over, but their cost for a month can't be worked out. Pick how each is billed.",
+  ),
+  bank_no_amount: say(
+    "changed",
+    "Bank lines with no amount",
+    "They didn't come over. They are kept with the old lists, and in the statement's file.",
+  ),
+  bank_unbalanced: say(
+    "changed",
+    "Bank statements whose lines don't come to their closing balance",
+    "They wait to be checked, and count for nothing until you confirm them.",
+  ),
+  budgets_monthly: say(
+    "changed",
+    "Budgets for every month",
+    "Each came over for this month, and says it is for every month. Set its days forward when the next month starts.",
+  ),
+  list_rules: say(
+    "changed",
+    "What your own lists did by themselves",
+    "The entries came over. Ask for these again in the list's Space.",
+  ),
+  number_style: say(
+    "changed",
+    "Numbers given in another style than your present one",
+    "They stay on their records. New ones go on in the present style.",
+  ),
+  old_words: say(
+    "changed",
+    "Old changes a Space has no field for, or can't read back exactly",
+    "The history says who and when. The old words are kept with the old lists, but no screen shows them.",
+  ),
+  outside_comments: say(
+    "changed",
+    "Comments holding words from outside the company",
+    "They came over, but nothing on them warns an agent not to trust them.",
+  ),
+  comments_left: say("stays", "Comments on entries that stay behind", "Each stays with its entry."),
+  reminders_off: say(
+    "changed",
+    "Reminders put off until a day",
+    "One on a client or a project put off everything under it, and now only itself. The rest are asked again.",
+  ),
+  chat_promises: say(
+    "stays",
+    "Promises the app noticed in chat",
+    "Nobody made a task of them. They are kept with the old lists.",
+  ),
+  social_posts: say(
+    "stays",
+    "Posts that are planned and not out yet",
+    "They are kept, but nothing sends them after the move. Post them by hand.",
+  ),
+  watches: say("stays", "Watches on a list", "They stop. Ask for a trigger in the Space instead."),
+  processes: say(
+    "stays",
+    "Processes that are switched on",
+    "They stop. Ask for the same steps in a Space.",
+  ),
+  ledger_entries: say(
+    "stays",
+    "Lines of the old money book",
+    "They are kept with the old lists. No screen shows them.",
+  ),
+  recommendations: say(
+    "stays",
+    "Advice nobody has answered",
+    "It is kept with the old lists. No screen shows it.",
+  ),
+  screens: say(
+    "stays",
+    "How you arranged the old screens, and who could",
+    "Spaces have screens of their own. Arrange them there.",
+  ),
+  sees_less: say(
+    "sight",
+    "What someone can read today and can't after the move",
+    "Give each person a role in the Space if they need it.",
+  ),
+} as const satisfies Readonly<Record<string, Say>>;
+export type Topic = keyof typeof LEFT;
+
+/** Something the move doesn't carry whole, for the owner to say yes to. */
+export type LeftOut = Say & {
+  readonly topic: Topic;
+  readonly count: number;
+  /** Each thing it concerns, by its title and the key people know. */
+  readonly names: ReadonlyArray<string>;
+  /** The old rows it speaks for, by their ids. */
+  readonly ids: ReadonlyArray<string>;
+};
+
+/** Gathers what is left, one line to a topic. */
+export const leftovers = () => {
+  const held = new Map<Topic, { count: number; names: Set<string>; ids: Set<string> }>();
+  return {
+    leave: (topic: Topic, id: string, name: string) => {
+      const one = held.get(topic) ?? { count: 0, names: new Set<string>(), ids: new Set<string>() };
+      held.set(topic, one);
+      if (!(one.ids.has(id) && one.names.has(name))) one.count += 1;
+      one.names.add(name);
+      one.ids.add(id);
+    },
+    all: (): ReadonlyArray<LeftOut> =>
+      (Object.keys(LEFT) as Array<Topic>).flatMap((topic) => {
+        const one = held.get(topic);
+        return one === undefined
+          ? []
+          : [
+              {
+                ...LEFT[topic],
+                topic,
+                count: one.count,
+                names: [...one.names].toSorted(),
+                ids: [...one.ids].toSorted(),
+              },
+            ];
+      }),
+  };
+};

@@ -1,4 +1,4 @@
-import type { AvalonMoney } from "@t3tools/contracts";
+import { formatAvalonMoney, type AvalonMoney } from "@t3tools/contracts";
 import { stringify } from "yaml";
 
 import { type FieldValue, isMoney } from "../../work/lists.ts";
@@ -7,7 +7,7 @@ import type { Raw, Source } from "../types.ts";
 import type { Brought } from "./bringOver.ts";
 
 /** A field as it is written: these two are read off the definition, not by the language. */
-type OwnField = FieldDef & { readonly long?: boolean; readonly agents?: boolean };
+type Written = FieldDef & { readonly long?: boolean; readonly agents?: boolean };
 
 /** One value of an old entry, as plainly as it was stored. */
 export type Given =
@@ -23,6 +23,7 @@ export type Given =
   | { readonly is: "people"; readonly value: ReadonlyArray<string> }
   | { readonly is: "file"; readonly value: string }
   | { readonly is: "link"; readonly value: string; readonly to: string };
+type Line = { readonly from: Brought["from"] };
 export type OwnEntry = {
   readonly id: string;
   readonly title: string;
@@ -30,14 +31,33 @@ export type OwnEntry = {
   readonly currency: string | null;
   readonly values: ReadonlyMap<string, Given>;
   readonly since: number | null;
+  readonly before: string | null;
   readonly from: Brought["from"];
+  readonly steps: ReadonlyArray<{ readonly what: string; readonly ticked: boolean }>;
   /** What was recorded against it over time: a day, a number and where it came from. */
-  readonly readings: ReadonlyArray<{
-    readonly day: string;
-    readonly value: string;
-    readonly source: string | null;
-    readonly from: Brought["from"];
-  }>;
+  readonly readings: ReadonlyArray<
+    Line & { readonly day: string; readonly value: string; readonly source: string | null }
+  >;
+  readonly payments: ReadonlyArray<
+    Line & {
+      readonly id: string;
+      readonly amount: number;
+      readonly paidOn: string;
+      readonly note: string | null;
+      readonly withheld: boolean;
+      readonly reversed: boolean;
+    }
+  >;
+};
+export type OwnField = {
+  readonly key: string;
+  readonly words: string;
+  readonly type: string;
+  readonly choices: ReadonlyArray<string>;
+  /** The kind a link goes to, where the list says one. */
+  readonly to?: string | undefined;
+  /** Money and what the owner kept from people without Money. */
+  readonly private: boolean;
 };
 export type OwnList = {
   readonly kind: string;
@@ -45,7 +65,16 @@ export type OwnList = {
   readonly noun: string;
   readonly states: ReadonlyArray<string>;
   readonly stateWords: Readonly<Record<string, string | undefined>>;
-  readonly fieldWords: ReadonlyMap<string, string>;
+  /** Its fields as the list defines them, whether or not an entry uses one yet. */
+  readonly fields: ReadonlyArray<OwnField>;
+  readonly categories: ReadonlyArray<string>;
+  readonly dueWords: string | undefined;
+  readonly dateWords: string | undefined;
+  readonly amount: boolean;
+  readonly steps: boolean;
+  readonly payments: boolean;
+  /** The whole team reads its shared entries. */
+  readonly team: boolean;
   readonly entries: ReadonlyArray<OwnEntry>;
 };
 
@@ -57,12 +86,12 @@ const STATE_WORDS: Record<string, string> = {
   dropped: "Dropped",
 };
 // Names the language reads as something else.
-const TAKEN: ReadonlySet<string> = new Set(
+export const TAKEN: ReadonlySet<string> = new Set(
   "id stage me now today added_at added_by changed_at stage_since title and or not in has if on where blank count sum".split(
     " ",
   ),
 );
-const nameFrom = (text: string, taken: ReadonlySet<string>) => {
+export const nameFrom = (text: string, taken: ReadonlySet<string>) => {
   const plain = text
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .toLowerCase()
@@ -74,7 +103,7 @@ const nameFrom = (text: string, taken: ReadonlySet<string>) => {
   for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
   return name;
 };
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const wordsOf = (text: string) =>
   capital(
     text
@@ -83,31 +112,64 @@ const wordsOf = (text: string) =>
       .toLowerCase(),
   );
 const MOST_PLACES = 6;
-const placesIn = (value: string) => (value.split(".")[1] ?? "").length;
-/** Whether a number field keeps this exact number; if not, it stays as the text it was. */
-const exact = (value: string) =>
-  /^-?\d+(\.\d+)?$/.test(value) &&
+export const placesIn = (value: string) => (value.split(".")[1] ?? "").length;
+/** Whether a number field keeps this just as it was written ("007" isn't 7); if not, it stays text. */
+export const exact = (value: string) =>
+  /^(?!-0(\.0+)?$)-?(0|[1-9]\d*)(\.\d+)?$/.test(value) &&
   placesIn(value) <= MOST_PLACES &&
   Math.abs(Number(value)) * 10 ** MOST_PLACES <= Number.MAX_SAFE_INTEGER;
 
 const plainText = (one: Given): string =>
   one.is === "money"
-    ? `${one.value.currency} ${one.value.minor}`
+    ? `${one.value.currency} ${formatAvalonMoney(BigInt(one.value.minor), one.value.currency, { cents: "always" })}`
     : Array.isArray(one.value)
       ? one.value.join(", ")
       : String(one.value);
 
+const EMPTY: Readonly<Record<string, (one: OwnField) => FieldDef>> = {
+  number: () => ({ type: "number", signed: true }),
+  money: () => ({ type: "money", signed: true }),
+  date: () => ({ type: "date" }),
+  person: () => ({ type: "person", agents: true }) as Written,
+  file: () => ({ type: "file" }),
+  yesno: () => ({ type: "choice", of: ["yes", "no"] }),
+  choice: (one) => ({ type: "choice", of: [...one.choices] }),
+  link: (one) => ({ type: "link", to: one.to ?? "any record" }),
+};
+
 /** The one field that keeps every value given under a name; values of several sorts become text. */
-const fieldFor = (
+export const fieldFor = (
   words: string,
   given: ReadonlyArray<Given>,
-): { readonly def: OwnField; readonly read: (one: Given) => Raw } => {
+  listed?: OwnField,
+): { readonly def: Written; readonly read: (one: Given) => Raw } => {
   const sorts = new Set(given.map((one) => one.is));
   const asText: ReturnType<typeof fieldFor> = { def: { words, type: "text" }, read: plainText };
+  if (given.length === 0) {
+    const made = listed && EMPTY[listed.type]?.(listed);
+    if (made === undefined || made.of?.length === 0) return asText;
+    return { def: { words, ...made }, read: plainText };
+  }
+  if (listed?.type === "choice" && sorts.size === 1 && sorts.has("text"))
+    return {
+      def: {
+        words,
+        type: "choice",
+        of: [...new Set([...listed.choices, ...given.map(plainText)])],
+      },
+      read: plainText,
+    };
   const many = sorts.has("texts") && [...sorts].every((one) => one === "texts" || one === "text");
   if (many)
     return {
       def: { words, type: "text", many: true },
+      read: (one) => (Array.isArray(one.value) ? [...one.value] : [String(one.value)]),
+    };
+  const people =
+    sorts.has("people") && [...sorts].every((one) => one === "people" || one === "person");
+  if (people)
+    return {
+      def: { words, type: "person", agents: true, many: true },
       read: (one) => (Array.isArray(one.value) ? [...one.value] : [String(one.value)]),
     };
   const days = [...sorts].every((one) => one === "day" || one === "moment");
@@ -127,6 +189,7 @@ const fieldFor = (
         def: {
           words,
           type: "number",
+          signed: true,
           places: Math.max(...given.map((one) => placesIn(plainText(one)))),
         },
         read: (one) => Number(one.value),
@@ -140,11 +203,6 @@ const fieldFor = (
       };
     case "person":
       return { def: { words, type: "person", agents: true }, read: plainText };
-    case "people":
-      return {
-        def: { words, type: "person", agents: true, many: true },
-        read: (one) => (Array.isArray(one.value) ? [...one.value] : null),
-      };
     case "file":
       return { def: { words, type: "file" }, read: plainText };
     case "link": {
@@ -168,44 +226,92 @@ export type OwnSpace = {
   readonly records: ReadonlyArray<Brought>;
 };
 
+/** What every entry of a list may hold beside the list's own fields, in the order a page shows it. */
+const COMMON = [
+  "amount",
+  "due",
+  "date",
+  "ends",
+  "category",
+  "client",
+  "project",
+  "looks_after",
+  "waiting_on",
+  "repository",
+] as const;
+const YES_NO = { type: "choice", of: ["yes", "no"], start: "'no'" };
+
 /**
- * One of the company's own lists as a Space of its own: its entries, its words, its stages and what
- * was recorded against each entry. No role reads it, so only owners do until they share it.
+ * One of the company's own lists as a Space of its own, made from the list's definition: every
+ * field, choice and stage it has, used or not, then its entries with their steps, readings and
+ * payments. A list the team read keeps its shared entries readable, without its private fields.
  */
 export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpace => {
   const { kind } = list;
-  const readings = `${kind}_readings`;
-  const names = new Set<string>(TAKEN);
-  const fields: Record<string, OwnField> = {
+  const parts = {
+    steps: `${kind}_steps`,
+    readings: `${kind}_readings`,
+    payments: `${kind}_payments`,
+  };
+  const names = new Set<string>([...TAKEN, "name", "notes", "private", "shared", ...COMMON]);
+  const fields: Record<string, Written> = {
     name: { words: wordsOf(list.noun), type: "text", need: true },
   };
-  names.add("name");
   const read = new Map<string, { readonly name: string; readonly read: (one: Given) => Raw }>();
-  const keys = [...new Set(list.entries.flatMap((one) => [...one.values.keys()]))];
-  for (const key of keys) {
-    const given = list.entries.flatMap((one) => one.values.get(key) ?? []);
-    // The list's own fields come as `fields.x`, so one named like a common field stays apart.
-    const plain = key.replace(/^fields\./, "");
-    const { def, read: reads } = fieldFor(
-      capital(list.fieldWords.get(key) ?? wordsOf(plain)),
-      given,
-    );
+  const closed = new Set<string>();
+  const given = (key: string) => list.entries.flatMap((one) => one.values.get(key) ?? []);
+  const put = (key: string, name: string, words: string, listed?: OwnField) => {
+    const made = fieldFor(words, given(key), listed);
+    fields[name] = made.def;
+    read.set(key, { name, read: made.read });
+    if (listed?.private === true || made.def.type === "money") closed.add(name);
+  };
+  const always: Readonly<Record<string, OwnField | undefined>> = {
+    ...(list.amount ? { amount: common("amount", "money") } : {}),
+    ...(list.dueWords === undefined ? {} : { due: common("due", "date") }),
+    ...(list.dateWords === undefined ? {} : { date: common("date", "date") }),
+    ...(list.categories.length === 0
+      ? {}
+      : { category: { ...common("category", "choice"), choices: list.categories } }),
+    looks_after: common("looks_after", "person"),
+  };
+  for (const key of COMMON)
+    if (always[key] !== undefined || given(key).length > 0)
+      put(
+        key,
+        key,
+        (key === "due" ? list.dueWords : key === "date" ? list.dateWords : undefined) ??
+          wordsOf(key),
+        always[key],
+      );
+  const listed = new Map(list.fields.map((one) => [`fields.${one.key}`, one]));
+  for (const key of new Set([
+    ...listed.keys(),
+    ...list.entries.flatMap((one) =>
+      [...one.values.keys()].filter((key) => key.startsWith("fields.")),
+    ),
+  ])) {
+    const plain = key.slice("fields.".length);
     const name = nameFrom(plain, names);
     names.add(name);
-    fields[name] = def;
-    read.set(key, { name, read: reads });
+    put(key, name, capital(listed.get(key)?.words ?? wordsOf(plain)), listed.get(key));
   }
+  fields.notes = { words: "Notes", type: "text", long: true };
+  read.set("notes", { name: "notes", read: plainText });
+  fields.private = { words: "Owners only", ...YES_NO };
+  read.set("private", { name: "private", read: plainText });
+  if (list.team) {
+    fields.shared = { words: "Shared with the team", ...YES_NO };
+    read.set("shared", { name: "shared", read: plainText });
+  }
+
   const states = [...new Set([...list.states, ...list.entries.map((one) => one.state)])];
+  const stageWords = (one: string) => list.stateWords[one] ?? STATE_WORDS[one] ?? wordsOf(one);
   const ended = states.filter((one) => one === "done" || one === "dropped");
-  const has = (key: string) => read.get(key)?.name;
-  const due = has("due");
-  const holder = has("looks_after");
   // What waits on somebody has to name them, so the field is needed there.
   const waits =
-    due !== undefined &&
-    holder !== undefined &&
-    list.entries.every((one) => one.values.has("looks_after"));
-  if (waits) fields[holder] = { ...fields[holder]!, need: true };
+    fields.due !== undefined && list.entries.every((one) => one.values.has("looks_after"));
+  if (waits) fields.looks_after = { ...fields.looks_after!, need: true };
   const made = {
     title: "name",
     words: {
@@ -213,24 +319,17 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
       many: list.name,
       add: `Add ${list.noun.toLowerCase()}`,
     },
-    ...(Object.values(fields).some((one) => one.type === "money") ? { currency: "own" } : {}),
+    ...(list.payments || Object.values(fields).some((one) => one.type === "money")
+      ? { currency: "own" }
+      : {}),
     fields,
-    stages: Object.fromEntries(
-      states.map((one) => [
-        one,
-        { words: list.stateWords[one] ?? STATE_WORDS[one] ?? wordsOf(one) },
-      ]),
-    ),
+    stages: Object.fromEntries(states.map((one) => [one, { words: stageWords(one) }])),
     ...(states.length > 1
       ? {
           moves: Object.fromEntries(
             states.map((one) => [
               `to_${one}`,
-              {
-                words: list.stateWords[one] ?? STATE_WORDS[one] ?? wordsOf(one),
-                from: states.filter((other) => other !== one),
-                to: one,
-              },
+              { words: stageWords(one), from: states.filter((other) => other !== one), to: one },
             ]),
           ),
         }
@@ -239,30 +338,64 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
       ? {
           done: `stage in (${ended.map((one) => `'${one}'`).join(", ")})`,
           ...(waits
-            ? { waits: { due: { on: holder, by: due, say: `${wordsOf(list.noun)} is due` } } }
+            ? {
+                waits: {
+                  due: { on: "looks_after", by: "due", say: `${wordsOf(list.noun)} is due` },
+                },
+              }
             : {}),
         }
       : {}),
   };
   const kinds: Record<string, unknown> = { [kind]: made };
+  const of = { words: wordsOf(list.noun), type: "link", to: kind, need: true, part: true };
+  const has = {
+    steps: list.steps || list.entries.some((one) => one.steps.length > 0),
+    readings: list.entries.some((one) => one.readings.length > 0),
+    payments: list.payments || list.entries.some((one) => one.payments.length > 0),
+  };
+  if (has.steps)
+    kinds[parts.steps] = {
+      title: "what",
+      words: { one: "Step", many: "Steps", add: "Add step" },
+      fields: {
+        of,
+        what: { words: "Step", type: "text", need: true },
+        ticked: { words: "Done", ...YES_NO },
+      },
+    };
   const said = list.entries.flatMap((one) => one.readings);
   const numbers = said.every((one) => exact(one.value));
-  if (said.length > 0)
-    kinds[readings] = {
+  if (has.readings)
+    kinds[parts.readings] = {
       title: "day",
       words: { one: "Reading", many: "Readings", add: "Add reading" },
       fields: {
-        of: { words: wordsOf(list.noun), type: "link", to: kind, need: true, part: true },
+        of,
         day: { words: "Day", type: "date", need: true },
         value: numbers
           ? {
               words: "Value",
               type: "number",
               need: true,
+              signed: true,
               places: Math.max(...said.map((one) => placesIn(one.value))),
             }
           : { words: "Value", type: "text", need: true },
         source: { words: "Came from", type: "text" },
+      },
+    };
+  if (has.payments)
+    kinds[parts.payments] = {
+      title: "paid_on",
+      words: { one: "Payment", many: "Payments", add: "Record payment" },
+      currency: "of",
+      fields: {
+        of,
+        amount: { words: "Amount", type: "money", need: true, signed: true },
+        paid_on: { words: "Paid on", type: "date", need: true },
+        note: { words: "Note", type: "text" },
+        tax_held_back: { words: "Tax held back", ...YES_NO },
       },
     };
   const others = new Set(
@@ -271,6 +404,22 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
     ),
   );
   others.delete(kind);
+  // Parts follow their entry to whoever opens it, so a list with payments is for Money readers only.
+  const open = Object.keys(fields).filter((one) => !closed.has(one));
+  const shared = "private = 'no' and shared = 'yes'";
+  const onProject = fields.project?.to === "projects" ? "project.theirs = 'yes'" : undefined;
+  const money = [
+    ...(list.team ? ["shared = 'yes'"] : []),
+    ...(onProject === undefined ? [] : [onProject]),
+  ].join(" or ");
+  const roles = {
+    ...(list.team && !has.payments
+      ? { team: { [kind]: { see: shared, show: [...open, "stage"], do: [] } } }
+      : {}),
+    ...(money === ""
+      ? {}
+      : { money_reader: { [kind]: { see: `private = 'no' and (${money})`, do: [] } } }),
+  };
   const def = {
     space: kind,
     name: list.name,
@@ -278,20 +427,25 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
       ? {}
       : { uses: Object.fromEntries([...others].toSorted().map((one) => [one, {}])) }),
     kinds,
+    ...(Object.keys(roles).length === 0 ? {} : { roles }),
     screens: {
       home: {
         do: { buttons: [`add ${kind}`] },
         all: {
           list: kind,
-          show: ["name", "stage", ...[due, holder].filter((one) => one !== undefined)],
+          show: ["name", "stage", ...["due", "looks_after"].filter((one) => one in fields)],
         },
       },
       [`${kind}_one`]: {
         of: kind,
         top: { record: Object.keys(fields).filter((one) => one !== "name") },
-        ...(states.length > 1 ? { do: { buttons: states.map((one) => `to_${one}`) } } : {}),
-        ...(said.length > 0
-          ? { readings: { list: readings, show: ["day", "value", "source"] } }
+        do: { buttons: [...(states.length > 1 ? states.map((one) => `to_${one}`) : []), "edit"] },
+        ...(has.steps ? { steps: { list: parts.steps, show: ["what", "ticked"] } } : {}),
+        ...(has.readings
+          ? { readings: { list: parts.readings, show: ["day", "value", "source"] } }
+          : {}),
+        ...(has.payments
+          ? { payments: { list: parts.payments, show: ["paid_on", "amount", "note"] } }
           : {}),
       },
     },
@@ -299,6 +453,25 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
   const records: Array<Brought> = [];
   for (const entry of list.entries) {
     const { id } = entry;
+    const part = (
+      name: string,
+      cells: Brought["cells"],
+      from: Brought["from"],
+      more: { readonly id?: string; readonly currency?: string | null; reversed?: boolean } = {},
+    ) =>
+      records.push({
+        id: more.id ?? fresh(name),
+        kind: name,
+        stage: null,
+        currency: more.currency ?? null,
+        cells: { of: id, ...cells },
+        since: null,
+        before: null,
+        anchorDay: null,
+        repeated: false,
+        reversed: more.reversed ?? false,
+        from,
+      });
     records.push({
       id,
       kind,
@@ -314,28 +487,53 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
         ),
       },
       since: entry.since,
+      before: entry.before,
+      anchorDay: null,
+      repeated: false,
       reversed: false,
       from: entry.from,
     });
-    for (const one of entry.readings)
-      records.push({
-        id: fresh(readings),
-        kind: readings,
-        stage: null,
-        currency: null,
-        cells: {
-          of: id,
-          day: one.day,
-          value: numbers ? Number(one.value) : one.value,
-          source: one.source,
+    for (const one of entry.steps)
+      part(
+        parts.steps,
+        { what: one.what, ticked: one.ticked ? "yes" : "no" },
+        {
+          ...entry.from,
+          key: null,
+          closedAt: null,
         },
-        since: null,
-        reversed: false,
-        from: one.from,
-      });
+      );
+    for (const one of entry.readings)
+      part(
+        parts.readings,
+        { day: one.day, value: numbers ? Number(one.value) : one.value, source: one.source },
+        one.from,
+      );
+    for (const one of entry.payments)
+      part(
+        parts.payments,
+        {
+          amount: one.amount,
+          paid_on: one.paidOn,
+          note: one.note,
+          tax_held_back: one.withheld ? "yes" : "no",
+        },
+        one.from,
+        { id: one.id, currency: entry.currency, reversed: one.reversed },
+      );
   }
-  return { source: { space: kind, version: 1, body: stringify(def) }, records };
+  return {
+    source: { space: kind, version: 1, body: stringify(def, { aliasDuplicateObjects: false }) },
+    records,
+  };
 };
+const common = (key: string, type: string): OwnField => ({
+  key,
+  words: wordsOf(key),
+  type,
+  choices: [],
+  private: false,
+});
 
 /** A field's value by what its list says it is, or by how it is stored when the list doesn't say. */
 export const givenBy = (

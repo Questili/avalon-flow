@@ -1,6 +1,6 @@
 import type { AvalonEngineAdjustNumber } from "@t3tools/contracts";
 
-import type { CKind, KindDef, OnlyIf } from "../lang.ts";
+import { formulaOf, type CKind, type KindDef, type OnlyIf } from "../lang.ts";
 import { readable } from "../service/words.ts";
 
 export type NumberToken = {
@@ -192,7 +192,8 @@ export function numbersOfKind(def: KindDef, cKind: CKind): ReadonlyArray<AvalonE
       }
     }
   }
-  for (const [name, formula] of Object.entries(def.values ?? {})) {
+  for (const [name, worked] of Object.entries(def.values ?? {})) {
+    const formula = formulaOf(worked);
     for (const token of scanNumbers(formula)) {
       if (!isValueThreshold(formula, token)) continue;
       const unit = inferUnit(formula, token, cKind);

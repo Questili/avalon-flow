@@ -15,6 +15,7 @@ import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
 import { Query, type Statement } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
+import { peopleNames } from "../store/titles.ts";
 import type { Company, SpaceStore, Who } from "../types.ts";
 
 type Lens = { readonly id: string; readonly only: Sight.Lens };
@@ -229,23 +230,6 @@ const standing = (
     return { state: "late", daysOverdue: Math.max(0, daysBetween(by.slice(0, 10), today)) };
   return { state: by.slice(0, 10) === today ? "today" : "coming", daysOverdue: null };
 };
-
-/** What people and agents are called, by id. */
-export const peopleNames = Effect.fn("SpaceWaits.peopleNames")(function* (
-  orgId: string,
-  ids: ReadonlyArray<string>,
-) {
-  if (ids.length === 0) return new Map<string, string>();
-  const sql = yield* SqlClient.SqlClient;
-  const asked = encodeIds(ids);
-  const rows = yield* sql<{ id: string; name: string }>`
-    SELECT person_id AS id, display_name AS name FROM avalon_people
-      WHERE org_id = ${orgId} AND person_id IN (SELECT value FROM json_each(${asked}))
-    UNION ALL
-    SELECT agent_id AS id, display_name AS name FROM avalon_agents
-      WHERE org_id = ${orgId} AND agent_id IN (SELECT value FROM json_each(${asked}))`;
-  return new Map(rows.map(({ id, name }) => [id, name]));
-});
 
 type Titled = { readonly raw: string | number | null; readonly holds: string | undefined };
 const mentions = ({ raw, holds }: Titled): ReadonlyArray<string> => {

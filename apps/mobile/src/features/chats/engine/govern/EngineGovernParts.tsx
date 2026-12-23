@@ -1,5 +1,7 @@
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
@@ -7,9 +9,42 @@ import { EmptyState } from "../../../../components/ui/EmptyState";
 import { Notice } from "../../../../components/ui/Notice";
 import { AvalonLoadFailed } from "../../components/AvalonLoadFailed";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../../components/AvalonSkeletons";
+import { AvalonWorkFrame } from "../../components/AvalonWorkPieces";
+import { useAvalonListPull } from "../../components/useAvalonListPull";
 import { retryAvalonAccess } from "../../state/avalonClient";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { governGapKind, governQuietNotice } from "./governState";
+
+/** One screen of running a Space. `children` gets what brings a problem at its top into view. */
+export function GovernPage(props: {
+  readonly title: string;
+  /** The Space it is about, where the title doesn't say. */
+  readonly spaceName?: string | null;
+  readonly refresh: () => void;
+  readonly children: (onProblem: () => void) => ReactNode;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const [topTick, setTopTick] = useState(0);
+  const pull = useAvalonListPull(false, props.refresh);
+  return (
+    <AvalonWorkFrame
+      title={props.title}
+      onBack={() => navigation.goBack()}
+      pull={pull}
+      showTop={topTick === 0 ? null : String(topTick)}
+    >
+      {props.spaceName === undefined ? null : (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {props.spaceName === null
+            ? gt`Only owners see this.`
+            : gt`${{ space: props.spaceName }}. Only owners see this.`}
+        </Text>
+      )}
+      {props.children(() => setTopTick((count) => count + 1))}
+    </AvalonWorkFrame>
+  );
+}
 
 /** Why a govern section isn't ready yet: offline, loading, failed, or not this person's to see. */
 export function GovernGap(props: {

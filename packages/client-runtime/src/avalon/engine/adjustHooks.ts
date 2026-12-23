@@ -110,7 +110,7 @@ export function makeAvalonEngineAdjustHooks<R, ER>(
               input: { orgId, space, version, patch },
             }),
         });
-        return result.ok ? result.value : null;
+        return result.ok ? result.value : ({ kind: "unknown", problem: result.problem } as const);
       },
       apply: async (version: number, patch: AvalonEngineAdjustPatch, overDraft = false) => {
         const done = await run(() =>

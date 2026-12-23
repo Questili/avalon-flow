@@ -1,3 +1,4 @@
+import type { AvalonMailActs } from "@t3tools/client-runtime/avalon/engine/mailPlan";
 import type { AvalonSavedFile } from "@t3tools/client-runtime/avalon/engine/transfer";
 import {
   AvalonOrgId,
@@ -24,7 +25,6 @@ import { render } from "../../../test/render";
 import { Menu, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { EngineExportPanel } from "./EngineExport";
 import { EngineImportPanel } from "./EngineImport";
-import type { MailActs } from "./EngineMailPlan";
 import { EngineMailFeeds } from "./EngineManageMail";
 import type { EngineImportCalls } from "./engineTransferCalls";
 import { EngineTransferItems } from "./EngineTransferMenu";
@@ -321,7 +321,7 @@ describe("a Space's import and export", () => {
       record: null,
       same: [{ id: "entries:1", title: "Blue crate" }],
     } as const;
-    const acts: MailActs = {
+    const acts: AvalonMailActs = {
       may: true,
       busy: false,
       problem: null,

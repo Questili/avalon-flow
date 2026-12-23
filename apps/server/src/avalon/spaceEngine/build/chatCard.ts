@@ -70,7 +70,11 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
             chatId,
             spaceDraft: draftId,
             clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
-            question: more ? `${card.name}: is this who should see it?` : what,
+            question: !more
+              ? what
+              : question !== undefined || can !== undefined
+                ? `${card.name}: is this right?`
+                : `${card.name}: is this who should see it?`,
             // The question comes last, right above its answers.
             detail: [
               card.lines.join("\n"),

@@ -104,6 +104,8 @@ export interface AvalonRowLook {
   /** At the end of the row, never cut. */
   readonly trailing: AvalonCellLook | null;
   readonly tone: AvalonLookTone;
+  /** What a late row says about it: the definition's own word where it has one. */
+  readonly late: string | null;
   /** The list's `columns` in order, for a table. */
   readonly cells: ReadonlyArray<AvalonCellLook>;
   /** What this person may do to this record now. */
@@ -120,7 +122,7 @@ export interface AvalonLaneLook {
   readonly count: number;
   readonly total: string | null;
   readonly rows: ReadonlyArray<AvalonRowLook>;
-  /** Later finished stages: shown in the last lane's header as "1 Dropped", opened by a tap. */
+  /** Finished stages: shown in the last lane's header as "1 Dropped", opened by a tap. */
   readonly folded: boolean;
 }
 export interface AvalonActionsLook {
@@ -164,6 +166,8 @@ export interface AvalonFigureLook {
   /** Each currency on its own, for a place too narrow for all of them. */
   readonly each: ReadonlyArray<string>;
   readonly period: string | null;
+  /** It counts something late, and there is some now. */
+  readonly late: boolean;
   readonly from: string | null;
   readonly spoken: string;
 }

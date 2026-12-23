@@ -7,6 +7,7 @@ import {
 } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
@@ -61,6 +62,8 @@ type Params = {
   readonly record?: string;
   /** A draft nobody has published: its page over made-up records. */
   readonly draft?: string;
+  /** The draft's revision that Settings just made. */
+  readonly made?: number;
 };
 type PageProps = { readonly target: AvalonWorkTarget; readonly params: Params };
 
@@ -297,6 +300,13 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
   };
   const pull = useAvalonListPull(false, again);
   const { draft } = held;
+  useAvalonCheckOnArrival({
+    made: params.made ?? null,
+    draft: draft._tag === "ready" ? draft.value : null,
+    online: avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected",
+    refresh: held.refresh,
+    check: held.check,
+  });
   const page = record === undefined ? held.home : held.opened;
   if (draft._tag !== "ready")
     return <Waiting state={draft} title={gt`Draft`} onRetry={held.refresh} />;

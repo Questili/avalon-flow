@@ -85,10 +85,14 @@ Fields (under kinds.<k>.fields)
   asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
   tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes
 
+How it looks
+  values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", late: true}} # late: true shows it in red when it says yes, or when a number is above 0; late: [overdue] for some choices. Figures take the same.
+
 Stages, posted facts, rules and overlaps (under kinds.<k>)
   stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
   moves:
     send: {from: [draft], to: sent, asks: [due], sets: {sent_on: "today"}, tap: true, only_if: {say: "Future only.", is: "due >= today"}}
+    done: {from: [planned], to: done, offers: [notes, photos]} # asks must be filled in; offers may be left empty
     # sets only writes valid values of a field's type; clears empties fields.
     reopen: {from: [sent, paid], to: previous, clears: [sent_on]} # previous = the stage it had before
     bill: {from: [sent], to: sent, makes: {kind: invoices, link: order, once: true, with: {client: client}, parts: {from: order_lines, to: invoice_lines, with: {what: item, amount: amount}}}}
@@ -144,7 +148,7 @@ Automations (top-level): what the Space does by itself from the moment it is pub
 
 Formulas
   Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
-  if(test, a, b); round(x) (keeps money type); blank(x); not blank(x); days(a, b);
+  if(test, a, b); round(x) (keeps money type; a money value or figure that divides, or multiplies by decimals, needs it); blank(x); not blank(x); days(a, b);
   sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); ("on" ALWAYS before "where").
   first(k.f on d) and last(k.f on d): the value on the oldest or newest record by d.
   sum(expenses.amount on bought from starts to ends where category = this.category) # both days count; this.x = the record the formula is on; no link needed

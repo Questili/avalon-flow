@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/lists";
 import {
   avalonPageTabs,
+  avalonPageHolds,
   avalonUnused,
   spaceLook,
   type AvalonBlockLook,
@@ -429,7 +430,9 @@ function ReadyPage(props: {
             {props.notice}
             <PageNotes host={host} readAt={props.readAt} space={page.space} />
             {unused === null
-              ? avalonPageTabs(look).map((block) => draw(block, props.pane !== null))
+              ? avalonPageHolds(avalonPageTabs(look)).map((block) =>
+                  draw(block, props.pane !== null),
+                )
               : null}
             {unused === null ? null : (
               <AvalonWorkNotice

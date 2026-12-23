@@ -1,6 +1,7 @@
 // wayOut.ts: every unfinished record needs a way to a finished step that nothing in the company can block.
 // It is looked for in the rules themselves, for any company at all, so no company has to be built to find it.
-import type { C, CKind, Field, Node, T } from "../lang.ts";
+import { linkedKind } from "../world.ts";
+import { takenBy, type C, type CKind, type Field, type Node, type T } from "../lang.ts";
 import { isKept as goesOn } from "../engine.ts";
 import { withFilled } from "./always.ts";
 import {
@@ -605,7 +606,7 @@ export function waysOut(now: C, live?: C): WaysOut {
         const ways = answers(f, kind, [...plan, ...before]);
         if (f.ty.t === "link" && f.d.need && f.start === undefined && !ways.length && depth < 2) {
           const to = `${of}_${before.length}`;
-          const [first] = additions(c.kinds[f.ty.to]!, NONE, to, plan, depth + 1);
+          const [first] = additions(linkedKind(c, f.ty.to), NONE, to, plan, depth + 1);
           if (first) ways.push(`@${to}`);
           before.push(...(first ?? []));
         }
@@ -674,7 +675,7 @@ export function waysOut(now: C, live?: C): WaysOut {
       if (act && needs && !worked) {
         const kind = c.kinds[act.kind]!;
         const f = kind.fields[needs.field]!;
-        const isHere = act.do === "add" || !!kind.d.moves?.[act.by ?? ""]?.asks?.includes(f.name);
+        const isHere = act.do === "add" || takenBy(kind, act.by ?? "").includes(f.name);
         const isEdited = act.do === "edit";
         for (const fill of answers(f, kind, plan.slice(0, at)).filter((x) => x !== "blank"))
           if (isHere || isEdited) change(at, f.name, fill);
@@ -682,7 +683,7 @@ export function waysOut(now: C, live?: C): WaysOut {
         if (f.ty.t === "link" && isHere && act.do === "move") {
           const of = `n${plan.length}`;
           const asked = { ...act, fills: { ...act.fills, [f.name]: `@${of}` } };
-          for (const acts of additions(c.kinds[f.ty.to]!, NONE, of, plan.slice(0, at)))
+          for (const acts of additions(linkedKind(c, f.ty.to), NONE, of, plan.slice(0, at)))
             out.push([...plan.slice(0, at), ...acts, asked, ...unsolved(plan.slice(at + 1))]);
         }
         return out;
@@ -691,8 +692,7 @@ export function waysOut(now: C, live?: C): WaysOut {
       for (const [i, act] of plan.slice(0, at + 1).entries()) {
         if (act.do === "wait") continue;
         const kind = c.kinds[act.kind]!;
-        const names =
-          act.do === "move" ? (kind.d.moves![act.by!]!.asks ?? []) : Object.keys(kind.fields);
+        const names = act.do === "move" ? takenBy(kind, act.by!) : Object.keys(kind.fields);
         for (const name of names) {
           const f = kind.fields[name]!;
           // A move may ask for what only the app fills in otherwise.
@@ -711,7 +711,7 @@ export function waysOut(now: C, live?: C): WaysOut {
           for (const fill of answers(f, k)) edit(f.name, fill);
           if (f.ty.t !== "link" || plan.some((a) => f.name in a.fills)) continue;
           const of = `n${plan.length}`;
-          for (const acts of additions(c.kinds[f.ty.to]!, foot, of, plan.slice(0, open)))
+          for (const acts of additions(linkedKind(c, f.ty.to), foot, of, plan.slice(0, open)))
             out.push([
               ...plan.slice(0, open),
               ...acts,

@@ -327,6 +327,29 @@ describe("SpaceViews", () => {
         assert.isUndefined(p2.block.next);
         assert.strictEqual(new Set([...p1.block.rows, ...p2.block.rows].map((r) => r.id)).size, 4);
 
+        // A blank comes last whichever way it goes, and page by page nothing is lost.
+        const byDue = Effect.fnUntraced(function* (down: boolean) {
+          const seen: Array<string> = [];
+          let cursor: string | undefined;
+          for (let page = 0; page < 6; page += 1) {
+            const { block } = yield* views.query(rhea, {
+              orgId,
+              space: "tasks",
+              screen: "home",
+              block: "home.team",
+              sort: { name: "due", down },
+              size: 1,
+              ...(cursor === undefined ? {} : { cursor }),
+            });
+            seen.push(...block.rows.map((row) => row.id));
+            cursor = block.next;
+            if (cursor === undefined) break;
+          }
+          return seen;
+        });
+        assert.deepEqual(yield* byDue(false), [ids.t1, ids.t4, ids.t2, ids.t3]);
+        assert.deepEqual(yield* byDue(true), [ids.t2, ids.t4, ids.t1, ids.t3]);
+
         // Filter by amount min/max & blank on deals
         const bigDeals = yield* views.query(rhea, {
           orgId,

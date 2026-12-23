@@ -381,12 +381,26 @@ export class Loader {
       if (had) for (const id of ids) had.add(id);
       else judged.set(key, new Set(ids));
     };
-    for (const [at, cmd] of commands.entries()) {
-      const k = kindAt(at);
-      if (!k) continue;
-      const self = new Set([idOf[at]!]);
+    // Commands of one sort read the same things, so they are asked about together: one at a time,
+    // each would look through every record the others brought.
+    const sorts = Map.groupBy(
+      commands.flatMap((cmd, at) => {
+        const k = kindAt(at);
+        return k ? [{ id: idOf[at]!, cmd, k }] : [];
+      }),
+      ({ cmd, k }) =>
+        JSON.stringify([
+          k.name,
+          cmd.do,
+          cmd.do === "move" ? cmd.by : "",
+          cmd.do === "edit" || cmd.do === "move" ? Object.keys(cmd.with ?? {}).toSorted() : [],
+        ]),
+    );
+    for (const some of sorts.values()) {
+      const { cmd, k } = some[0]!;
+      const ids = new Set(some.map((one) => one.id));
       const sets = cmd.do === "move" ? (k.sets[cmd.by] ?? []) : [];
-      for (const one of sets) yield* this.#formula(self, one.node, k.name);
+      for (const one of sets) yield* this.#formula(ids, one.node, k.name);
       const changed =
         cmd.do === "add" || cmd.do === "reverse"
           ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
@@ -400,14 +414,27 @@ export class Loader {
               ...Object.values(k.fields).flatMap((f) => (f.d.type === "serial" ? [f.name] : [])),
             ];
       if (cmd.do === "add")
-        for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, self);
+        for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, ids);
       for (const name of changed)
         for (const { check, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
           if (c.kinds[check.kind]!.d.posted && check.kind !== k.name) continue;
-          judge(all.indexOf(check), yield* this.#back(self, steps, from));
+          judge(all.indexOf(check), yield* this.#back(ids, steps, from));
         }
       const step = cmd.do === "move" ? cmd.by : cmd.do;
-      for (const rule of k.only[step] ?? []) yield* this.#follow(self, rule.reads);
+      for (const rule of k.only[step] ?? []) yield* this.#follow(ids, rule.reads);
+      if (cmd.do === "add" && k.same) {
+        for (const id of ids) yield* this.#alike(new Set([id]), k.name, k.same.fields);
+        if (k.same.where) {
+          yield* this.#follow(ids, k.same.reads);
+          yield* this.#follow(this.#of(k.name), k.same.reads);
+        }
+        yield* this.#sight(this.#of(k.name));
+      }
+    }
+    for (const [at, cmd] of commands.entries()) {
+      const k = kindAt(at);
+      if (!k) continue;
+      const self = new Set([idOf[at]!]);
       if (cmd.do === "move" && k.makes[cmd.by]) {
         const mk = k.makes[cmd.by]!;
         const target = c.kinds[mk.kind]!;
@@ -460,14 +487,6 @@ export class Loader {
         for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, repSelf);
         for (const rule of k.only.add ?? []) yield* this.#follow(repSelf, rule.reads);
         if (k.unique || k.apart) yield* this.#all(k.name);
-      }
-      if (cmd.do === "add" && k.same) {
-        yield* this.#alike(self, k.name, k.same.fields);
-        if (k.same.where) {
-          yield* this.#follow(self, k.same.reads);
-          yield* this.#follow(this.#of(k.name), k.same.reads);
-        }
-        yield* this.#sight(this.#of(k.name));
       }
     }
     for (const [n, ids] of judged) {

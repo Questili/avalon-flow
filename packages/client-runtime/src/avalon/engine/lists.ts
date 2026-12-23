@@ -13,6 +13,7 @@ import type {
 
 import type { AvalonLaneDrop } from "./forms.ts";
 import type { AvalonRowLook } from "./lookTypes.ts";
+import { AVALON_ENGINE_SEARCH_MAX } from "./search.ts";
 
 /** What a reader has narrowed a list to. The empty one shows the list as its page has it. */
 export type AvalonListQuery = Pick<AvalonEngineListInput, "search" | "filters" | "sort" | "group">;
@@ -30,7 +31,7 @@ export const AVALON_VIEW_QUERY: AvalonViewQuery = {};
 
 /** The query without what says nothing, so the same view always asks the same thing. */
 export function avalonListQuery(query: AvalonListQuery): AvalonListQuery {
-  const search = query.search?.trim().slice(0, 200);
+  const search = query.search?.trim().slice(0, AVALON_ENGINE_SEARCH_MAX);
   const filters = query.filters?.filter(
     (one) => (one.is?.length ?? 0) > 0 || one.from !== undefined || one.before !== undefined,
   );
@@ -57,7 +58,7 @@ export const avalonViewFilterActive = (filter: AvalonEngineViewFilter): boolean 
 
 /** Normalizes a full view query by stripping empty search text and empty filter entries. */
 export function avalonViewQuery(query: AvalonViewQuery): AvalonViewQuery {
-  const search = query.search?.trim().slice(0, 200);
+  const search = query.search?.trim().slice(0, AVALON_ENGINE_SEARCH_MAX);
   const filters = query.filters
     ?.map((one) => {
       const trimmed = one.contains?.trim();

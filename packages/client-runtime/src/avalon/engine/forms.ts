@@ -180,6 +180,14 @@ type Read =
 const TIME = /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/;
 const NUMBER = /^\d+(?:\.\d+)?$|^\.\d+$/;
 
+/** A number as people type it, "1,200" or "−3" too, or null when it isn't one. */
+export function avalonReadNumber(text: string): number | null {
+  const minus = /^\s*[-−]/.test(text);
+  const plain = text.replace(/^\s*[-−]/, "").replace(/[\s,]/g, "");
+  if (!NUMBER.test(plain)) return null;
+  return minus ? -Number(plain) : Number(plain);
+}
+
 /** One field's draft as the host takes it, or what is wrong with it. */
 export function avalonFieldSent(
   field: Field,
@@ -201,9 +209,8 @@ export function avalonFieldSent(
   const size = text.replace(/^[-−]\s*/, "");
   switch (field.type._tag) {
     case "number": {
-      const plain = size.replace(/[\s,]/g, "");
-      if (!NUMBER.test(plain)) return problem(COPY.badNumber);
-      return { ok: true, value: minus ? -Number(plain) : Number(plain) };
+      const read = avalonReadNumber(text);
+      return read === null ? problem(COPY.badNumber) : { ok: true, value: read };
     }
     case "money": {
       const held = currencyOf(field.start);

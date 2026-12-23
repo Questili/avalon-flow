@@ -1,8 +1,11 @@
 import {
+  useAvalonFeedMail,
+  type AvalonMailActs,
+} from "@t3tools/client-runtime/avalon/engine/mailPlan";
+import {
   formatAvalonWhen,
   type AvalonEngineFeed,
   type AvalonEngineFeedItem,
-  type AvalonEngineFeedItemInput,
 } from "@t3tools/contracts";
 import { plural, part, useGT, useLocale } from "gt-react";
 import { PlusIcon } from "lucide-react";
@@ -12,7 +15,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
-import { EngineMailPlan, type MailActs } from "./EngineMailPlan";
+import { EngineMailPlan } from "./EngineMailPlan";
 import type { EngineManagePartProps } from "./engineHost";
 import { ManageGap, ManageNotice } from "./engineManageParts";
 import { useAvalonEngineFeeds } from "./avalonEngineGovernHooks";
@@ -31,7 +34,7 @@ export function EngineMailFeeds(
   props: EngineManagePartProps & {
     readonly feeds: ReadonlyArray<AvalonEngineFeed>;
     readonly senders: ReadonlyArray<string>;
-    readonly acts: MailActs;
+    readonly acts: AvalonMailActs;
   },
 ) {
   const { acts, online, space } = props;
@@ -84,14 +87,14 @@ export function EngineMailFeeds(
 function FeedCard(
   props: EngineManagePartProps & {
     readonly feed: AvalonEngineFeed;
-    readonly acts: MailActs;
+    readonly acts: AvalonMailActs;
     readonly onEdit: () => void;
   },
 ) {
   const { feed, acts, space } = props;
   const gt = useGT();
   const [asking, setAsking] = useState<"on" | "removed" | null>(null);
-  const [page, setPage] = useState<Page | null>(null);
+  const mail = useAvalonFeedMail(feed, acts);
   const { address, subject } = feed.plan;
   const kind = space.kinds.find((one) => one.kind === feed.plan.kind)?.one ?? feed.plan.kind;
   const blocked = acts.busy || !props.online || !acts.may;
@@ -116,14 +119,6 @@ function FeedCard(
           )}`,
         ]),
   ];
-  const read = async (before?: string) => {
-    const next = await acts.items(feed.feedId, before);
-    if (next === null) return;
-    setPage((was) => ({
-      items: before === undefined ? next.items : [...(was?.items ?? []), ...next.items],
-      next: next.next,
-    }));
-  };
   const turn = (to: "on" | "paused" | "removed") =>
     void acts.turn({ feedId: feed.feedId, to, mark: feed.mark });
   return (
@@ -172,16 +167,16 @@ function FeedCard(
           <Button
             size="sm"
             variant="ghost"
-            aria-expanded={page !== null}
-            disabled={page === null && blocked}
-            onClick={() => (page === null ? void read() : setPage(null))}
+            aria-expanded={mail.items !== null}
+            disabled={mail.items === null && blocked}
+            onClick={mail.items === null ? mail.show : mail.hide}
           >
-            {page === null ? gt`Show its mail` : gt`Hide its mail`}
+            {mail.items === null ? gt`Show its mail` : gt`Hide its mail`}
           </Button>
         )}
       </div>
-      {page === null ? null : (
-        <FeedMail {...props} page={page} blocked={blocked} onPage={setPage} onOlder={read} />
+      {mail.items === null ? null : (
+        <FeedMail zone={props.zone} mail={mail} items={mail.items} blocked={blocked} />
       )}
       <AvalonConfirm
         ask={
@@ -209,34 +204,16 @@ function FeedCard(
   );
 }
 
-interface Page {
-  readonly items: ReadonlyArray<AvalonEngineFeedItem>;
-  readonly next?: string | undefined;
-}
-
 /** What each mail became, newest first, and what an owner does with one that waits. */
-function FeedMail(
-  props: EngineManagePartProps & {
-    readonly feed: AvalonEngineFeed;
-    readonly acts: MailActs;
-    readonly page: Page;
-    readonly blocked: boolean;
-    readonly onPage: (page: Page) => void;
-    readonly onOlder: (before: string) => Promise<void>;
-  },
-) {
-  const { feed, acts, page, blocked } = props;
+function FeedMail(props: {
+  readonly zone: EngineManagePartProps["zone"];
+  readonly mail: ReturnType<typeof useAvalonFeedMail>;
+  readonly items: ReadonlyArray<AvalonEngineFeedItem>;
+  readonly blocked: boolean;
+}) {
+  const { mail, blocked } = props;
   const gt = useGT();
   const locale = useLocale();
-  const { next } = page;
-  const decide = async (item: AvalonEngineFeedItem, what: AvalonEngineFeedItemInput["do"]) => {
-    const done = await acts.item({ feedId: feed.feedId, itemId: item.itemId, do: what });
-    if (done === null) return;
-    props.onPage({
-      ...page,
-      items: page.items.map((one) => (one.itemId === done.itemId ? done : one)),
-    });
-  };
   const states: Record<AvalonEngineFeedItem["state"], string> = {
     made: gt({ context: "state of a mail, its record was made" })`Added`,
     waiting: gt({ context: "state of a mail, its turn comes" })`Waiting`,
@@ -247,7 +224,7 @@ function FeedMail(
     <section className="flex flex-col gap-2">
       <SpaceHeading title={gt`Its mail`} />
       <ol className="flex flex-col divide-y divide-border/60">
-        {page.items.map((item) => (
+        {props.items.map((item) => (
           <li
             key={item.itemId}
             className="flex flex-col gap-1.5 py-2.5"
@@ -275,7 +252,7 @@ function FeedMail(
                     size="xs"
                     variant="outline"
                     disabled={blocked}
-                    onClick={() => void decide(item, "again")}
+                    onClick={() => void mail.decide(item, "again")}
                   >
                     {gt`Read it again`}
                   </Button>
@@ -284,7 +261,7 @@ function FeedMail(
                   size="xs"
                   variant="outline"
                   disabled={blocked}
-                  onClick={() => void decide(item, "add")}
+                  onClick={() => void mail.decide(item, "add")}
                 >
                   {gt`Add it anyway`}
                 </Button>
@@ -292,7 +269,7 @@ function FeedMail(
                   size="xs"
                   variant="ghost"
                   disabled={blocked}
-                  onClick={() => void decide(item, "skip")}
+                  onClick={() => void mail.decide(item, "skip")}
                 >
                   {gt`Pass over`}
                 </Button>
@@ -301,13 +278,13 @@ function FeedMail(
           </li>
         ))}
       </ol>
-      {next === undefined ? null : (
+      {mail.older === null ? null : (
         <Button
           size="sm"
           variant="ghost"
           className="self-start"
           disabled={blocked}
-          onClick={() => void props.onOlder(next)}
+          onClick={mail.older}
         >
           {gt`Show older`}
         </Button>

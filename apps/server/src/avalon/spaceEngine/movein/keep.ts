@@ -1,14 +1,12 @@
+import * as NodeZlib from "node:zlib";
 import type { AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { insertMany } from "./bulk.ts";
 import { keptTables, LEDGER, SCOPE_NAME, type OldTable } from "./ledger.ts";
 
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
-const text = (value: string) => `'${value.replaceAll("'", "''")}'`;
-const path = (column: string) => text(`$."${column}"`);
 
 /** The old rows word for word, and which record each old id is now. Neither is ever changed. */
 export const ensureKeptTables = Effect.fn("SpaceMovein.ensureKept")(function* () {
@@ -17,7 +15,7 @@ export const ensureKeptTables = Effect.fn("SpaceMovein.ensureKept")(function* ()
     org_id TEXT NOT NULL REFERENCES avalon_engine_companies(org_id),
     place TEXT NOT NULL,
     n INTEGER NOT NULL,
-    body TEXT NOT NULL CHECK (json_valid(body)),
+    body BLOB NOT NULL,
     PRIMARY KEY (org_id, place, n)
   ) STRICT, WITHOUT ROWID`;
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_moved (
@@ -33,20 +31,36 @@ export const ensureKeptTables = Effect.fn("SpaceMovein.ensureKept")(function* ()
         BEFORE ${what} ON ${table} BEGIN SELECT RAISE(ABORT, 'what was moved is kept'); END`);
 });
 
-/** Copies every row of the old tables as it is, one JSON object a row. */
+/** Every row of an old table as one line of JSON, its values in the order of the columns. */
+const linesOf = Effect.fn("SpaceMovein.linesOf")(function* (
+  orgId: AvalonOrgId,
+  { name, columns }: OldTable,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql.unsafe<{ line: string }>(
+    `SELECT json_array(${columns.map(quoted).join(", ")}) AS line FROM ${quoted(name)}
+      WHERE org_id = ?`,
+    [orgId],
+  );
+  return rows.map((row) => row.line);
+});
+const AT_ONCE = 1000;
+
+/** Copies every row of the old tables as it is, packed a thousand to a piece. */
 export const keepRows = Effect.fn("SpaceMovein.keepRows")(function* (
   orgId: AvalonOrgId,
   tables: ReadonlyArray<OldTable>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  for (const { name, columns } of keptTables(tables))
-    yield* sql.unsafe(
-      `INSERT INTO avalon_engine_before (org_id, place, n, body)
-       SELECT org_id, ${text(name)}, ROW_NUMBER() OVER (),
-         json_object(${columns.map((one) => `${text(one)}, ${quoted(one)}`).join(", ")})
-       FROM ${quoted(name)} WHERE org_id = ?`,
-      [orgId],
-    );
+  for (const table of keptTables(tables)) {
+    const lines = yield* linesOf(orgId, table);
+    const pieces = [table.columns.join(" ")];
+    for (let at = 0; at < lines.length; at += AT_ONCE)
+      pieces.push(lines.slice(at, at + AT_ONCE).join("\n"));
+    for (const [n, piece] of pieces.entries())
+      yield* sql`INSERT INTO avalon_engine_before (org_id, place, n, body)
+        VALUES (${orgId}, ${table.name}, ${n}, ${NodeZlib.gzipSync(piece)})`;
+  }
 });
 
 /** The old tables whose rows are not exactly the ones kept, read back value by value. */
@@ -57,21 +71,17 @@ export const keptDiffers = Effect.fn("SpaceMovein.keptDiffers")(function* (
   const sql = yield* SqlClient.SqlClient;
   const wrong: Array<string> = [];
   let checked = 0;
-  for (const { name, columns } of keptTables(tables)) {
-    const now = `SELECT ${columns.map(quoted).join(", ")} FROM ${quoted(name)} WHERE org_id = ?1`;
-    const kept = `SELECT ${columns.map((one) => `json_extract(body, ${path(one)})`).join(", ")}
-      FROM avalon_engine_before WHERE org_id = ?1 AND place = ${text(name)}`;
-    const [row] = yield* sql.unsafe<{ now: number; kept: number; gone: number; other: number }>(
-      `SELECT (SELECT COUNT(*) FROM (${now})) AS now, (SELECT COUNT(*) FROM (${kept})) AS kept,
-        (SELECT COUNT(*) FROM (${now} EXCEPT ${kept})) AS gone,
-        (SELECT COUNT(*) FROM (${kept} EXCEPT ${now})) AS other`,
-      [orgId],
-    );
-    checked += row!.now;
-    if (row!.now !== row!.kept || row!.gone > 0 || row!.other > 0)
-      wrong.push(
-        `${name}: ${row!.now} rows, ${row!.kept} kept, ${Math.max(row!.gone, row!.other)} different`,
-      );
+  for (const table of keptTables(tables)) {
+    const now = yield* linesOf(orgId, table);
+    const pieces = yield* sql<{ body: Uint8Array }>`SELECT body FROM avalon_engine_before
+      WHERE org_id = ${orgId} AND place = ${table.name} ORDER BY n`;
+    const [columns, ...rest] = pieces.map((one) => NodeZlib.gunzipSync(one.body).toString("utf8"));
+    const kept = rest.flatMap((piece) => piece.split("\n"));
+    checked += now.length;
+    const count = Map.groupBy(kept, (line) => line);
+    const other = now.filter((line) => count.get(line)?.pop() === undefined).length;
+    if (columns !== table.columns.join(" ") || other > 0 || now.length !== kept.length)
+      wrong.push(`${table.name}: ${now.length} rows, ${kept.length} kept, ${other} different`);
   }
   return { checked, wrong };
 });
@@ -81,11 +91,10 @@ export const rememberMoved = Effect.fn("SpaceMovein.rememberMoved")(function* (
   orgId: AvalonOrgId,
   moved: ReadonlyMap<string, number>,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql.unsafe(
-    `INSERT INTO avalon_engine_moved (org_id, old_id, rid)
-     SELECT ?, json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)`,
-    [orgId, encodeJson([...moved])],
+  yield* insertMany(
+    "avalon_engine_moved",
+    ["org_id", "old_id", "rid"],
+    [...moved].map(([old, rid]) => [orgId, old, rid]),
   );
 });
 
@@ -110,7 +119,14 @@ export const movedRecord = Effect.fn("SpaceMovein.movedRecord")(function* (
 });
 
 const OLD = "(SELECT old_id FROM avalon_engine_moved WHERE org_id = ?1)";
-const after = (column: string) => `substr(${column}, instr(${column}, ':') + 1)`;
+/** The id in `word:id`, or in `word:id~file`, the name a folder keeps when it gives a role up. */
+const after = (column: string) =>
+  `substr(${column}, instr(${column}, ':') + 1, CASE WHEN instr(${column}, '~') > 0
+    THEN instr(${column}, '~') - instr(${column}, ':') - 1 ELSE length(${column}) END)`;
+const tail = (column: string) =>
+  `CASE WHEN instr(${column}, '~') > 0 THEN substr(${column}, instr(${column}, '~')) ELSE '' END`;
+/** An old record's id wherever it stands in a text. */
+const NAMED = /rec_[A-Za-z0-9]+/g;
 const newId = (old: string) => `(SELECT i.id FROM avalon_engine_moved m
   JOIN avalon_engine_ids i ON i.org_id = m.org_id AND i.rid = m.rid
   WHERE m.org_id = ?1 AND m.old_id = ${old})`;
@@ -140,6 +156,10 @@ export const repoint = Effect.fn("SpaceMovein.repoint")(function* (
   const columns: Record<string, number> = {};
   const inside: Record<string, number> = {};
   const wrong: Array<string> = [];
+  const moved = new Set(
+    (yield* sql<{ id: string }>`SELECT old_id AS id FROM avalon_engine_moved
+      WHERE org_id = ${orgId}`).map((one) => one.id),
+  );
   const count = Effect.fnUntraced(function* (name: string, where: string) {
     const [row] = yield* sql.unsafe<{ n: number }>(
       `SELECT COUNT(*) AS n FROM ${quoted(name)} WHERE org_id = ?1 AND ${where}`,
@@ -157,7 +177,9 @@ export const repoint = Effect.fn("SpaceMovein.repoint")(function* (
       const before = yield* count(name, where);
       if (before === 0) continue;
       const into =
-        holds === "id" ? newId(at) : `substr(${at}, 1, instr(${at}, ':')) || ${newId(after(at))}`;
+        holds === "id"
+          ? newId(at)
+          : `substr(${at}, 1, instr(${at}, ':')) || ${newId(after(at))} || ${tail(at)}`;
       const news = `(SELECT i.id FROM avalon_engine_moved m JOIN avalon_engine_ids i
         ON i.org_id = m.org_id AND i.rid = m.rid WHERE m.org_id = ?1)`;
       const named = holds === "id" ? `${at} IN ${news}` : `${after(at)} IN ${news}`;
@@ -179,12 +201,14 @@ export const repoint = Effect.fn("SpaceMovein.repoint")(function* (
       if (found > 0)
         wrong.push(`${place} names ${found} old records and the ledger doesn't say so`);
     }
-    const written = yield* count(
-      name,
-      `typeof(${at}) = 'text' AND instr(${at}, 'rec_') > 0
-        AND EXISTS (SELECT 1 FROM avalon_engine_moved m WHERE m.org_id = ?1
-          AND instr(${at}, m.old_id) > 0)`,
+    const texts = yield* sql.unsafe<{ text: string }>(
+      `SELECT ${at} AS text FROM ${quoted(name)}
+        WHERE org_id = ? AND typeof(${at}) = 'text' AND instr(${at}, 'rec_') > 0`,
+      [orgId],
     );
+    const written = texts.filter((one) =>
+      one.text.match(NAMED)?.some((id) => moved.has(id)),
+    ).length;
     if (written > 0) inside[place] = written;
   }
   return { columns, inside, wrong } satisfies Repointed;

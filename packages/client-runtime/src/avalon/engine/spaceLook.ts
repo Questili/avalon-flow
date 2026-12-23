@@ -14,6 +14,7 @@ import { mSource } from "gt-i18n";
 import { avalonMonthLabel } from "../avalonLists.ts";
 import {
   avalonAmountTexts,
+  avalonCellLate,
   avalonCellLook,
   avalonCellText,
   avalonDaysFrom,
@@ -320,26 +321,47 @@ const dayColumn = (name: string): AvalonEngineColumn => ({
   editable: false,
 });
 
+/** The fields that say late now, and whether it is. What a definition marks late decides over a passed day. */
+function lateness(columns: ReadonlyArray<AvalonEngineColumn>, row: AvalonEngineRow) {
+  const marks = columns.filter((one) => one.late !== undefined);
+  const saysSo = new Set(
+    marks.filter((one) => avalonCellLate(one, row.cells[one.name])).map((one) => one.name),
+  );
+  const isLate = row.done !== true && (marks.length > 0 ? saysSo.size > 0 : row.late === true);
+  return { isLate, saysSo };
+}
+
 function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   const { block, context } = plan;
   const m = resolver(context);
   const lead = rowLead(plan, row);
   const due = block.facts?.due;
   const dueShown = plan.columns.some((one) => one.name === due) || plan.leadColumn?.name === due;
-  const late = row.late === true && row.done !== true;
+  const { isLate, saysSo } = lateness(plan.block.columns, row);
   const cells = plan.columns.map((column) => {
     const cell = avalonCellLook(
       column,
       row.cells[column.name],
       context,
-      late && column.name === due ? "late" : "plain",
+      isLate && (saysSo.has(column.name) || column.name === due) ? "late" : "plain",
     );
     return isYesNo(cell) && saysNothing(cell, row.cells[column.name])
       ? { ...cell, text: null, tone: "quiet" as const }
       : cell;
   });
+  // A choice such as "Overdue" is the word for it; "Yes" and a number are not.
+  const word = cells.find(
+    (one) => saysSo.has(one.name) && one.column.type._tag === "choice" && !isYesNo(one),
+  )?.text;
+  const late = isLate ? (word ?? m(COPY.late)) : null;
   const title = rowTitle(plan, row, cells);
-  const trailing = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
+  // A row whose own amount is blank, or works out to nothing, says another it does have.
+  const says = (one: AvalonCellLook) => !saysNothing(one, row.cells[one.name]);
+  const own = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
+  const trailing =
+    own !== undefined && says(own)
+      ? own
+      : (cells.findLast((one) => one.column.type._tag === "money" && says(one)) ?? own);
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: AvalonCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
@@ -348,6 +370,11 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     late && !dueShown && due !== undefined && row.cells[due] != null
       ? [avalonCellLook(dayColumn(due), row.cells[due], context, "late")]
       : [];
+  // "Dec 20" is read as the day it is due; a day worked out from other records says which it is.
+  const isLooseDay = (one: AvalonCellLook) =>
+    one.column.type._tag === "date" &&
+    one.column.worked &&
+    ![due, block.on, plan.leadColumn?.name].includes(one.name);
   const isLateWord = (one: AvalonCellLook) => late && isYesNo(one) && one.label === m(COPY.late);
   // An open circle already says it hasn't moved from its first step.
   const isUnmoved = (one: AvalonCellLook) =>
@@ -376,14 +403,16 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
           ? lead.text
           : isYesNo(one)
             ? one.label
-            : labelled(one),
+            : isLooseDay(one)
+              ? `${one.label} ${one.text}`
+              : labelled(one),
     }));
   const spoken = [
     leadSpoken(lead, context),
     title,
     ...second.filter((one) => one.name !== level).map((one) => one.text),
     trailing === undefined || trailing.name === level ? null : labelled(trailing),
-    late ? m(COPY.late) : null,
+    word === undefined ? late : null,
   ].filter((one) => one !== null);
   return {
     id: row.id,
@@ -392,7 +421,8 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     title,
     second,
     trailing: trailing ?? null,
-    tone: row.done ? "done" : late ? "late" : "plain",
+    tone: row.done ? "done" : late !== null ? "late" : "plain",
+    late,
     cells,
     can: doablesOf(row, block.can),
     spoken: spoken.join(", "),
@@ -485,16 +515,19 @@ function lanesOf(
   const others = [...held]
     .filter(([value]) => !known.some((one) => one.value === value))
     .map(([value, rows]) => ({ value, label: labelOf(rows[0]!), count: rows.length }));
-  const finish = block.can.find((one) => one.id === block.facts?.tick)?.to;
-  const finishAt = known.findIndex((one) => one.value === finish);
+  const ended = new Set(
+    group === STAGE ? choices.flatMap((one) => (one.done ? [one.id] : [])) : [],
+  );
+  // A list of finished records keeps its lanes: folding all of them would show nothing.
+  const folds = known.some((one) => !ended.has(one.value));
   const grouped: ListPlan = { ...plan, group };
-  return [...known, ...others].map((one, at) => ({
+  return [...known, ...others].map((one) => ({
     value: one.value === "" ? null : one.value,
     label: one.label,
     count: one.count ?? held.get(one.value)?.length ?? 0,
     total: "total" in one ? avalonCellText({ _tag: "money" }, one.total, context) : null,
     rows: (held.get(one.value) ?? []).map((row) => rowLook(grouped, row)),
-    folded: group === STAGE && finishAt >= 0 && at > finishAt && at < known.length,
+    folded: folds && ended.has(one.value),
   }));
 }
 
@@ -616,7 +649,14 @@ export function avalonFigureLook(
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
     period: figure.period ?? null,
     from: figure.from ?? null,
-    spoken: [figure.from, figure.label, figure.period, text ?? resolver(context)(COPY.none)]
+    late: figure.late === true,
+    spoken: [
+      figure.from,
+      figure.label,
+      figure.period,
+      text ?? resolver(context)(COPY.none),
+      figure.late ? resolver(context)(COPY.late) : undefined,
+    ]
       .filter((one) => one !== undefined)
       .join(", "),
   };
@@ -678,10 +718,12 @@ function barsLook(
 
 /**
  * One button stands out. A change of fields never does, nor does an act that asks first and ends
- * the record, such as cancelling it. Nor does adding to a record that is done, such as a payment
- * on a paid invoice.
+ * the record, such as cancelling it. Once a record is done, adding to it, correcting it and ending
+ * it don't either: a paid invoice asks for nothing.
  */
 function pageActions(page: AvalonEnginePageView): AvalonActionsLook {
+  const { about } = page;
+  const done = about?.row.done === true;
   const buttons = page.blocks.flatMap((one) => (one._tag === "buttons" ? one.can : []));
   const adds = page.blocks.flatMap((one) =>
     one._tag === "list" && one.from === undefined ? one.can.filter((can) => can.id === "add") : [],
@@ -689,15 +731,17 @@ function pageActions(page: AvalonEnginePageView): AvalonActionsLook {
   const all = distinct([...buttons, ...(page.about?.can ?? adds)]);
   const ends = (one: AvalonEngineDoable) => {
     const last = page.space.kinds.find((kind) => kind.kind === one.kind)?.stages.at(-1);
-    return one.confirm && one.to !== undefined && one.to === last?.id;
+    return (one.confirm || done) && one.to !== undefined && one.to === last?.id;
   };
-  const done = page.about?.row.done === true;
+  const settled = (one: AvalonEngineDoable) =>
+    done &&
+    (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about?.stage));
   const main =
-    all.find(
-      (one) =>
-        one.id !== "edit" && one.id !== "reverse" && !ends(one) && !(done && one.id === "add"),
-    ) ?? null;
-  return { main, more: all.filter((one) => one !== main) };
+    all.find((one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one)) ??
+    null;
+  const rest = all.filter((one) => one !== main);
+  // What ends the record is never in the middle of a menu, where a finger could slip onto it.
+  return { main, more: [...rest.filter((one) => !ends(one)), ...rest.filter(ends)] };
 }
 
 /** Fewer lines than this aren't worth a tap to see. */
@@ -705,15 +749,19 @@ const WORTH_FOLDING = 3;
 
 type RecordBlock = Extract<AvalonEnginePageView["blocks"][number], { readonly _tag: "record" }>;
 
-const cellsOf = (page: AvalonEnginePageView, block: RecordBlock, context: AvalonLookContext) =>
-  block.columns.map((column) =>
+const cellsOf = (page: AvalonEnginePageView, block: RecordBlock, context: AvalonLookContext) => {
+  const { isLate, saysSo } = lateness(block.columns, block.row);
+  return block.columns.map((column) =>
     avalonCellLook(
       column,
       block.row.cells[column.name],
       context,
-      block.row.late && column.name === page.about?.facts?.due ? "late" : "plain",
+      isLate && (saysSo.has(column.name) || column.name === page.about?.facts?.due)
+        ? "late"
+        : "plain",
     ),
   );
+};
 const leads = (block: RecordBlock, cell: AvalonCellLook) =>
   cell.text !== null && block.lead?.includes(cell.name) === true;
 
@@ -740,8 +788,15 @@ function recordLook(
 function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonPageLook["head"] {
   const { about } = page;
   if (about === undefined) return null;
-  const { row, facts } = about;
-  const columns = page.blocks.flatMap((one) => (one._tag === "record" ? one.columns : []));
+  const { facts } = about;
+  const own = page.blocks.filter((one) => one._tag === "record");
+  const columns = own.flatMap((one) => one.columns);
+  // What the page says of the record holds only its facts; its fields stand in its own block.
+  const row: AvalonEngineRow = {
+    ...about.row,
+    cells: Object.assign({}, ...own.map((one) => one.row.cells), about.row.cells),
+  };
+  const { isLate } = lateness(columns, row);
   const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
   const key = page.blocks.flatMap((block) => {
     if (block._tag !== "record" || block.lead === undefined) return [];
@@ -774,20 +829,18 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
       : {
           ...stands,
           text: status.text,
-          tone: row.late === true && !row.done ? "late" : stands.tone,
+          tone: isLate ? "late" : stands.tone,
         };
   const due = facts?.due === undefined ? null : row.cells[facts.due];
   const days =
-    row.late === true && row.done !== true && typeof due === "string"
-      ? avalonDaysFrom(due, avalonEngineToday(context))
-      : 0;
+    isLate && typeof due === "string" ? avalonDaysFrom(due, avalonEngineToday(context)) : 0;
   const m = resolver(context);
-  if (lead._tag === "none" && row.late !== true && key.length === 0) return null;
+  if (lead._tag === "none" && !isLate && key.length === 0) return null;
   return {
     lead,
     key: key.filter((one) => one !== status || lead._tag !== "stage"),
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
-    late: row.late !== true || row.done ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
+    late: !isLate ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
   };
 }
 
@@ -849,6 +902,19 @@ export function avalonPageTabs(
     const open = beside.find((one) => one.id === id) ?? block;
     return [{ _tag: "tabs", id, open: open.id, lists: beside }];
   });
+}
+
+/** A page's empty lists step aside while another list on it holds something. */
+export function avalonPageHolds(
+  blocks: ReadonlyArray<AvalonBlockLook | AvalonTabsLook>,
+): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> {
+  const holds = (block: AvalonBlockLook | AvalonTabsLook) =>
+    block._tag === "list"
+      ? block.count > 0
+      : block._tag === "tabs" && block.lists.some((one) => one.count > 0);
+  return blocks.some(holds)
+    ? blocks.filter((one) => (one._tag !== "list" && one._tag !== "tabs") || holds(one))
+    : blocks;
 }
 
 /** From a page to how it is drawn. One function for every app; it never names a colour or a size. */

@@ -63,6 +63,7 @@ export function EngineFigures(props: { readonly figures: AvalonFiguresLook }) {
                   .join(" ")}
                 value={figure.each.length > 1 ? figure.each.join("\n") : (figure.text ?? "–")}
                 spoken={figure.spoken}
+                late={figure.late}
               />
             </View>
           ))}

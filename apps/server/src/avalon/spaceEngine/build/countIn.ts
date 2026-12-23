@@ -4,7 +4,7 @@ import { isMap, parseDocument } from "yaml";
 import type { C, CKind, Def } from "../lang.ts";
 import type { Company, Source } from "../types.ts";
 import type { SpaceDraft } from "./drafts.ts";
-import { listed } from "./words.ts";
+import { listed, manyOf } from "./words.ts";
 
 export const COUNT_IN_YES = "Yes, include it";
 export const COUNT_IN_NO = "No, keep it separate";
@@ -22,6 +22,8 @@ export type CountInCandidate = {
   readonly hostName: string;
   readonly fromSpaces: ReadonlyArray<string>;
   readonly kinds: ReadonlyArray<string>;
+  /** What an owner calls those kinds. */
+  readonly words: string;
 };
 
 const traitsOf = (kind: CKind) => {
@@ -96,6 +98,7 @@ export function countInCandidates(input: {
       hostName: hostDef.name,
       fromSpaces: fromIds.map((space) => defs.get(space)?.name ?? space),
       kinds: matched,
+      words: listed(matched.map((kind) => manyOf(c.def, kind))),
     });
   }
   return out;
@@ -134,11 +137,9 @@ export function appendCountInCards(input: {
       draftId,
       checkId: id,
       name: draftName,
-      lines: [
-        `${candidate.hostName} brings records together from ${listed(candidate.fromSpaces)}.`,
-      ],
+      lines: [`${candidate.hostName} already shows ${listed(candidate.fromSpaces)} together.`],
       question: {
-        ask: `Should ${draftName} count in ${candidate.hostName}?`,
+        ask: `Should ${candidate.hostName} show ${candidate.words} too?`,
         answers: [COUNT_IN_YES, COUNT_IN_NO],
       },
       part: { at, of: total },

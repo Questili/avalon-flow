@@ -1,3 +1,4 @@
+import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonEngineDraftView, AvalonEnginePageView } from "@t3tools/contracts";
@@ -36,7 +37,6 @@ import {
 import { EngineDraftFrame } from "./EngineDraft";
 import { StillListRead, type EngineHost, type EngineListReadProps } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
-import { useCheckOnArrival } from "./engineSettingsDraft";
 import { useAvalonEngineDraft } from "./avalonEngineHooks";
 
 /** A Space being built: interactive sample preview as any role, live diff, check progress and publish card. */
@@ -147,7 +147,7 @@ export function LiveEngineDraft(
     publish.clear();
     read.check();
   };
-  useCheckOnArrival({
+  useAvalonCheckOnArrival({
     made: owner ? props.made : null,
     draft: view,
     online,

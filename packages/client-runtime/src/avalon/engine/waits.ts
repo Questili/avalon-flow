@@ -70,8 +70,11 @@ const formatDay = (by: string, now: Date) => {
   return by.length > 10 ? `${text} at ${by.slice(11, 16)}` : text;
 };
 
-/** One waiting record's line: why it waits, where it is, and since when. Late is said by the day. */
-export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, now: Date): string {
+/** One waiting record's line: when it was due, then where it is and why it waits. Late is said by the day. */
+export function avalonSpaceWaitParts(
+  item: AvalonEngineWaitItem,
+  now: Date,
+): { readonly due: string | null; readonly rest: string } {
   const at = item.by !== undefined && item.by.length > 10 ? item.by.slice(11, 16) : null;
   const due =
     item.by === undefined
@@ -83,9 +86,15 @@ export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, now: Date): st
         : item.late
           ? `Was due ${formatDay(item.by, now)}`
           : `Due ${formatDay(item.by, now)}`;
-  return [due, item.spaceName, item.say ?? null]
-    .filter((part): part is string => part !== null && part !== "")
-    .join(" · ");
+  return {
+    due,
+    rest: [item.spaceName, item.say ?? ""].filter((part) => part !== "").join(" · "),
+  };
+}
+
+export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, now: Date): string {
+  const { due, rest } = avalonSpaceWaitParts(item, now);
+  return [due ?? "", rest].filter((part) => part !== "").join(" · ");
 }
 
 /** Folds live Space waits into the Chats-home Waiting on you banner count and summary. */

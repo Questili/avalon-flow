@@ -8,11 +8,19 @@ import type {
   AvalonEngineVersion,
 } from "@t3tools/contracts";
 
-export const GOVERN_PARTS = ["people", "automations", "versions", "status"] as const;
+export const GOVERN_PARTS = [
+  "people",
+  "settings",
+  "automations",
+  "mail",
+  "versions",
+  "status",
+] as const;
 export type GovernPart = (typeof GOVERN_PARTS)[number];
 
-export const parseGovernPart = (part: string | undefined): GovernPart =>
-  GOVERN_PARTS.find((one) => one === part) ?? "people";
+/** The part a link names, or null for the list of all of them. */
+export const parseGovernPart = (part: string | undefined): GovernPart | null =>
+  GOVERN_PARTS.find((one) => one === part) ?? null;
 
 export type GovernGapKind = "offline" | "loading" | "failed" | "device_refused" | "refused";
 
@@ -84,35 +92,24 @@ export function governGoneArchiveState(input: {
 
 export interface GovernMenuEntry {
   readonly id: string;
-  readonly part: GovernPart;
-  readonly icon: "person.2" | "bolt.circle" | "clock" | "paintbrush" | "play" | "pause";
-  readonly kind: "people" | "automations" | "versions" | "icon" | "pause" | "resume";
+  /** Null opens the list of every part. */
+  readonly part: GovernPart | null;
+  readonly icon: "person.2" | "paintbrush" | "gearshape";
+  readonly kind: "people" | "icon" | "manage";
 }
 
-/** Owner-only overflow entries for a live Space (still offered when paused so it can be resumed). */
-export function governMenuEntries(
+/** What an owner's menu on a live Space offers: the two they come for most, then everything. */
+export const governMenuEntries = (
   owner: boolean,
-  space: Pick<AvalonEngineCard, "paused"> | null,
-): ReadonlyArray<GovernMenuEntry> {
-  if (!owner || space === null) return [];
-  return [
-    { id: "govern:people", part: "people", icon: "person.2", kind: "people" },
-    {
-      id: "govern:automations",
-      part: "automations",
-      icon: "bolt.circle",
-      kind: "automations",
-    },
-    { id: "govern:versions", part: "versions", icon: "clock", kind: "versions" },
-    { id: "govern:icon", part: "status", icon: "paintbrush", kind: "icon" },
-    {
-      id: "govern:status",
-      part: "status",
-      icon: space.paused ? "play" : "pause",
-      kind: space.paused ? "resume" : "pause",
-    },
-  ];
-}
+  space: Pick<AvalonEngineCard, "space"> | null,
+): ReadonlyArray<GovernMenuEntry> =>
+  !owner || space === null
+    ? []
+    : [
+        { id: "govern:people", part: "people", icon: "person.2", kind: "people" },
+        { id: "govern:icon", part: "settings", icon: "paintbrush", kind: "icon" },
+        { id: "govern:manage", part: null, icon: "gearshape", kind: "manage" },
+      ];
 
 /** Team members who do not already hold `role`. */
 export const governRoleCandidates = (

@@ -2,37 +2,36 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import type { AvalonOrgId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { parse } from "yaml";
+import type { SqlError } from "effect/sql/SqlError";
 
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import * as AvalonRecords from "../../work/AvalonRecords.ts";
-import { bringOver, momentIn, type Brought, type LeftOut } from "../compare/bringOver.ts";
+import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
+import type { LeftOut } from "../compare/left.ts";
+import { membersOf, openedBy, type RoleGiven } from "../compare/members.ts";
 import { compile, type C, type Def } from "../lang.ts";
-import { starterSources } from "../starters/starters.ts";
-import {
-  columnOf,
-  fitTables,
-  tableOf,
-  toColumn,
-  type Catalog,
-  type Column,
-} from "../store/catalog.ts";
-import type { Raw, Source } from "../types.ts";
+import { columnOf, fitTables, tableOf, toColumn, type Catalog } from "../store/catalog.ts";
+import type { Source } from "../types.ts";
+import { yaml } from "../yaml.ts";
 import { ensureKeysTable, normalizeKey } from "../search/keys.ts";
 import {
   backupDiffers,
   copyDatabase,
   defaultBackupPath,
+  isFull,
+  MAKE_ROOM,
   rehearsalPath,
   removeDatabase,
   withBackup,
 } from "./backup.ts";
-import { planHistory, writeHistory } from "./history.ts";
+import { insertMany } from "./bulk.ts";
+import { type OldHistory, planHistory, writeHistory } from "./history.ts";
 import {
   ensureKeptTables,
   keepRows,
@@ -43,91 +42,14 @@ import {
 } from "./keep.ts";
 import { oldTables, unnamed } from "./ledger.ts";
 import { carryMarks, outsideMarks } from "./marks.ts";
-import { carryNotes, leftBeside } from "./notes.ts";
+import { carryDocLinks, carryNotes, leftBeside } from "./notes.ts";
 import { startQuietly } from "./quiet.ts";
 import { ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
-import { type RoleGiven, verifyTransfer, type VerificationReport } from "./verify.ts";
-
-/** Insertion order so parent rows exist before child foreign keys; nullable cross-cycles patch in pass 2. */
-const KIND_ORDER = [
-  "clients",
-  "contacts",
-  "projects",
-  "milestones",
-  "deals",
-  "concerns",
-  "tasks",
-  "steps",
-  "touches",
-  "quotes",
-  "quote_lines",
-  "invoices",
-  "lines",
-  "credit_notes",
-  "advances",
-  "payments",
-  "receipts",
-  "expenses",
-  "money_out",
-  "subscriptions",
-  "accounts",
-  "statements",
-  "bank_lines",
-  "explanations",
-] as const;
-
-const orderOf = (kind: string) => {
-  const index = (KIND_ORDER as ReadonlyArray<string>).indexOf(kind);
-  return index === -1 ? KIND_ORDER.length : index;
-};
-
-/** Maps each starter role name to the Space that defines it. */
-const starterRoleSpaces = (
-  sources: ReadonlyArray<Source>,
-): ReadonlyMap<string, ReadonlyArray<string>> => {
-  const out = new Map<string, Array<string>>();
-  for (const source of sources) {
-    const def = parse(source.body) as Def;
-    for (const role of Object.keys(def.roles ?? {})) {
-      const list = out.get(role) ?? [];
-      list.push(source.space);
-      out.set(role, list);
-    }
-  }
-  return out;
-};
-
-const memberRolesFor = (one: {
-  readonly clients: number;
-  readonly money: number;
-  readonly books: number;
-}): ReadonlyArray<string> => [
-  "team",
-  "task_worker",
-  "payer",
-  ...(one.clients === 1
-    ? ["sales", "client_keeper", "touch_logger", "contact_editor", "deal_keeper"]
-    : []),
-  ...(one.clients === 1 && one.money === 1 ? ["deal_values"] : []),
-  ...(one.money === 1 ? ["money_reader"] : []),
-  ...(one.money === 1 && one.books === 1 ? ["books"] : []),
-];
-
-const fileWords = Effect.fn("SpaceMovein.fileWords")(function* (
-  orgId: string,
-  rid: number,
-  kind: number,
-  field: number,
-  value: Raw,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const text = Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : "";
-  if (text === "") return;
-  const [made] = yield* sql<{ id: number }>`INSERT INTO avalon_engine_words_of
-      (org_id, rid, kind, field)
-    VALUES (${orgId}, ${rid}, ${kind}, ${field}) RETURNING word_id AS id`;
-  yield* sql`INSERT INTO avalon_engine_words (rowid, t) VALUES (${made!.id}, ${text.normalize("NFC")})`;
-});
+import { readBack } from "./readBack.ts";
+import { readOld } from "./readOld.ts";
+import { readNames } from "./readRest.ts";
+import { compareSight } from "./sight.ts";
+import { verifyTransfer, type VerificationReport } from "./verify.ts";
 
 export type Transferred = {
   readonly status: "transferred";
@@ -142,9 +64,6 @@ export type Transferred = {
   readonly counts: Readonly<Record<string, number>>;
   readonly totalRecords: number;
   readonly historyEntries: number;
-  /** Old changes whose words don't come back to one exact value; the kept rows hold the words. */
-  readonly wordsOnly: number;
-  readonly notesWritten: number;
   readonly lateAlready: number;
   readonly rolesAssigned: number;
   readonly repointed: Pick<Repointed, "columns" | "inside">;
@@ -174,8 +93,9 @@ export class MoveinError extends Schema.TaggedError<MoveinError>()("MoveinError"
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const compiled = (sources: ReadonlyArray<Source>) =>
-  compile(sources.map((source) => parse(source.body) as Def));
+  compile(sources.map((source) => yaml(source.body) as unknown as Def));
 
+/** Every record, its links in order and its words for search. */
 const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
   readonly orgId: string;
   readonly c: C;
@@ -186,134 +106,127 @@ const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
   readonly revs: ReadonlyMap<string, number>;
 }) {
   const sql = yield* SqlClient.SqlClient;
+  const { orgId, catalog } = input;
   const moment = momentIn(input.zone);
-  const sorted = [...input.records].toSorted((a, b) => orderOf(a.kind) - orderOf(b.kind));
-  const rids = new Map<string, number>();
-
-  // Pass 1: allocate rids in avalon_engine_ids first so forward references can be checked cleanly.
-  for (const rec of sorted) {
-    const table = input.catalog.get(rec.kind);
-    if (table === undefined)
-      return yield* new MoveinError({ message: `Starter Spaces have no kind "${rec.kind}".` });
-    const [made] = yield* sql<{ rid: number }>`INSERT INTO avalon_engine_ids
-        (org_id, kind, id, made_at, made_by)
-      VALUES (${input.orgId}, ${table.kind}, ${rec.id}, ${rec.from.addedAt},
-        ${rec.from.addedBy ?? ""}) RETURNING rid`;
-    rids.set(rec.id, made!.rid);
-  }
-
-  // Pass 2: insert every row into its avalon_k_<N> table; defer links whose target table row isn't inserted yet.
-  const inserted = new Set<string>();
-  const deferredLinks: Array<{
-    readonly tableKind: number;
-    readonly rid: number;
-    readonly column: Column;
-    readonly targetId: string;
-  }> = [];
-
-  for (const rec of sorted) {
-    const table = input.catalog.get(rec.kind)!;
-    const rid = rids.get(rec.id)!;
-    const kindDef = input.c.kinds[rec.kind]!;
-    const addedAt = moment(rec.from.addedAt);
-    const changedAt = moment(rec.from.changedAt);
-    const stageSince = moment(rec.since ?? rec.from.addedAt);
-    const goneAt = rec.reversed ? changedAt : null;
-
-    const cells: Array<readonly [string, unknown]> = [
-      ["rid", rid],
-      ["rev", input.revs.get(rec.id)!],
-      ["stage", rec.stage],
-      ["cur", rec.currency ?? input.home],
-      ["added_by", rec.from.addedBy ?? ""],
-      ["added_at", addedAt],
-      ["changed_at", changedAt],
-      ["stage_since", stageSince],
-      ["gone_at", goneAt],
-    ];
-    for (const column of table.live.values()) {
-      const value = rec.cells[column.name] ?? null;
-      if (column.holds === "link" && typeof value === "string" && !inserted.has(value)) {
-        cells.push([columnOf(column.field), null]);
-        deferredLinks.push({ tableKind: table.kind, rid, column, targetId: value });
-      } else {
-        cells.push([columnOf(column.field), toColumn(column, value, rids)]);
+  const byKind = Map.groupBy(input.records, (rec) => rec.kind);
+  for (const kind of byKind.keys())
+    if (!catalog.has(kind))
+      return yield* new MoveinError({ message: `No Space has the kind "${kind}".` });
+  // Records link both ways, so links are held to their records once, when all of it is there.
+  yield* sql`PRAGMA defer_foreign_keys = ON`;
+  yield* insertMany(
+    "avalon_engine_ids",
+    ["org_id", "kind", "id", "made_at", "made_by"],
+    input.records.map((rec) => [
+      orgId,
+      catalog.get(rec.kind)!.kind,
+      rec.id,
+      rec.from.addedAt,
+      rec.from.addedBy ?? "",
+    ]),
+  );
+  const rids = new Map(
+    (yield* sql<{ id: string; rid: number }>`SELECT id, rid FROM avalon_engine_ids
+      WHERE org_id = ${orgId}`).map((one) => [one.id, one.rid]),
+  );
+  const links: Array<ReadonlyArray<string | number>> = [];
+  const words: Array<{ readonly at: ReadonlyArray<string | number>; readonly text: string }> = [];
+  for (const [kind, records] of byKind) {
+    const table = catalog.get(kind)!;
+    const fields = input.c.kinds[kind]!.fields;
+    const columns = [...table.live.values()];
+    const rows = records.map((rec) => {
+      const rid = rids.get(rec.id)!;
+      const changedAt = moment(rec.from.changedAt);
+      for (const column of columns) {
+        const value = rec.cells[column.name] ?? null;
+        if (column.holds === "links" && Array.isArray(value))
+          for (const [place, id] of [...new Set(value)].entries())
+            links.push([orgId, rid, column.field, rids.get(id)!, place]);
+        const type = fields[column.name]!.ty.t;
+        if (type !== "text" && type !== "texts") continue;
+        const text = Array.isArray(value) ? value.join("\n") : (value as string | null);
+        if (text !== null && text !== "")
+          words.push({ at: [orgId, rid, table.kind, column.field], text });
       }
-    }
-    yield* sql.unsafe(
-      `INSERT INTO ${tableOf(table.kind)} (${cells.map(([name]) => name).join(", ")})
-       VALUES (${cells.map(() => "?").join(", ")})`,
-      cells.map(([, value]) => value),
-    );
-    inserted.add(rec.id);
-
-    for (const column of table.live.values()) {
-      const value = rec.cells[column.name] ?? null;
-      if (column.holds === "links" && Array.isArray(value) && value.length > 0) {
-        const to = [...new Set(value)].flatMap((id) => rids.get(id) ?? []);
-        if (to.length > 0)
-          yield* sql`INSERT INTO avalon_engine_links (org_id, from_rid, field, to_rid, place)
-            SELECT ${input.orgId}, ${rid}, ${column.field}, value, key
-            FROM json_each(${encodeJson(to)})`;
-      }
-      const fieldType = kindDef.fields[column.name]?.ty.t;
-      if (fieldType === "text" || fieldType === "texts")
-        yield* fileWords(input.orgId, rid, table.kind, column.field, value);
-    }
-  }
-
-  // Pass 3: wire deferred cyclic links (e.g., clients.campaign -> projects, projects.deal -> deals).
-  for (const link of deferredLinks) {
-    const targetRid = rids.get(link.targetId);
-    if (targetRid === undefined)
-      return yield* new MoveinError({
-        message: `Link target "${link.targetId}" was not found during transfer.`,
-      });
-    yield* sql.unsafe(
-      `UPDATE ${tableOf(link.tableKind)} SET ${columnOf(link.column.field)} = ? WHERE rid = ?`,
-      [targetRid, link.rid],
+      return [
+        rid,
+        input.revs.get(rec.id)!,
+        rec.stage,
+        rec.currency ?? input.home,
+        rec.from.addedBy ?? "",
+        moment(rec.from.addedAt),
+        changedAt,
+        moment(rec.since ?? rec.from.addedAt),
+        rec.before,
+        rec.anchorDay,
+        rec.repeated ? 1 : null,
+        rec.reversed ? changedAt : null,
+        ...columns.map((column) => {
+          const held = toColumn(column, rec.cells[column.name], rids);
+          return typeof held === "bigint" ? Number(held) : held;
+        }),
+      ];
+    });
+    yield* insertMany(
+      tableOf(table.kind),
+      [
+        "rid",
+        "rev",
+        "stage",
+        "cur",
+        "added_by",
+        "added_at",
+        "changed_at",
+        "stage_since",
+        "prev_stage",
+        "anchor_day",
+        "repeated",
+        "gone_at",
+        ...columns.map((column) => columnOf(column.field)),
+      ],
+      rows,
     );
   }
-
+  yield* insertMany(
+    "avalon_engine_links",
+    ["org_id", "from_rid", "field", "to_rid", "place"],
+    links,
+  );
+  const [last] = yield* sql<{ id: number }>`SELECT COALESCE(MAX(word_id), 0) AS id
+    FROM avalon_engine_words_of`;
+  yield* insertMany(
+    "avalon_engine_words_of",
+    ["word_id", "org_id", "rid", "kind", "field"],
+    words.map((one, n) => [last!.id + 1 + n, ...one.at]),
+  );
+  yield* insertMany(
+    "avalon_engine_words",
+    ["rowid", "t"],
+    words.map((one, n) => [last!.id + 1 + n, one.text.normalize("NFC")]),
+  );
   return rids;
 });
 
-/** The roles that let each member see and do in Spaces what they could before. Owners need none. */
+/** Writes the roles the sight check worked out: what lets each member read what they could before. */
 const giveRoles = Effect.fn("SpaceMovein.giveRoles")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly by: string;
   readonly now: number;
   readonly definition: number;
+  readonly roles: ReadonlyArray<RoleGiven>;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, by, now } = input;
-  const spacesOf = starterRoleSpaces(starterSources());
-  const members = yield* sql<{
-    id: string;
-    clients: number;
-    money: number;
-    books: number;
-  }>`SELECT p.person_id AS id, p.sees_clients AS clients, p.sees_money AS money,
-      EXISTS (SELECT 1 FROM avalon_handovers h WHERE h.org_id = p.org_id
-        AND h.person_id = p.person_id AND h.thing = 'books') AS books
-    FROM avalon_people p
-    WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND p.access = 'member'
-    ORDER BY p.person_id`;
-  const given: Array<RoleGiven> = [];
-  for (const member of members) {
-    const mine = memberRolesFor(member).flatMap((role) =>
-      (spacesOf.get(role) ?? []).map((space) => ({ person: member.id, space, role })),
-    );
-    for (const { person, space, role } of mine)
-      yield* sql`INSERT INTO avalon_engine_roles (org_id, space, person, role, by_id, at)
-        VALUES (${orgId}, ${space}, ${person}, ${role}, ${by}, ${now})`;
-    for (const [space, held] of Map.groupBy(mine, (one) => one.space))
-      yield* sql`INSERT INTO avalon_engine_changes (org_id, at, by_id, via, op, definition, became)
-        VALUES (${orgId}, ${now}, ${by}, 'movein', 'roles', ${input.definition},
-          ${encodeJson({ did: "roles", space, person: member.id, gave: held.map((one) => one.role), took: [] })})`;
-    given.push(...mine);
+  for (const { person, space, role } of input.roles)
+    yield* sql`INSERT INTO avalon_engine_roles (org_id, space, person, role, by_id, at)
+      VALUES (${orgId}, ${space}, ${person}, ${role}, ${by}, ${now})`;
+  for (const held of Map.groupBy(input.roles, (one) => `${one.person} ${one.space}`).values()) {
+    const { person, space } = held[0]!;
+    yield* sql`INSERT INTO avalon_engine_changes (org_id, at, by_id, via, op, definition, became)
+      VALUES (${orgId}, ${now}, ${by}, 'movein', 'roles', ${input.definition},
+        ${encodeJson({ did: "roles", space, person, gave: held.map((one) => one.role), took: [] })})`;
   }
-  return given;
 });
 
 const count = (rows: ReadonlyArray<{ readonly kind: string }>) => {
@@ -335,6 +248,16 @@ const alreadyDone = Effect.fn("SpaceMovein.alreadyDone")(function* (
   return { status: "already_done", existing, changedSince: wrong } satisfies TransferResult;
 });
 
+/** For tests: damages the move at one place, to prove that the checks notice. */
+export type Mistake = {
+  readonly brought?: (brought: BroughtOver) => void;
+  readonly history?: (history: OldHistory) => void;
+  readonly roles?: ReadonlyArray<RoleGiven>;
+  readonly leftOut?: (left: Array<LeftOut>) => void;
+  /** Once everything is written, before any of it is read back. */
+  readonly written?: Effect.Effect<unknown, SqlError, SqlClient.SqlClient>;
+};
+
 type Move = {
   readonly orgId: AvalonOrgId;
   readonly by: string;
@@ -344,6 +267,7 @@ type Move = {
   readonly agreed?: string | undefined;
   /** For tests: runs after everything is written and checked, before it is committed. */
   readonly beforeCommit?: Effect.Effect<void, MoveinError> | undefined;
+  readonly mistake?: Mistake | undefined;
 };
 
 /** The whole move and its whole check in one transaction: all of it is there, or none of it. */
@@ -380,13 +304,20 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   yield* ensureKeptTables();
   yield* ensureKeysTable();
 
-  const brought = yield* bringOver(orgId, { whole: true });
-  const sources = [...starterSources(), ...brought.ownSpaces];
+  const { mistake } = input;
+  const brought = yield* bringOver(orgId);
+  mistake?.brought?.(brought);
+  const { sources } = brought;
   const { c, problems } = compiled(sources);
   if (problems.length > 0)
     return yield* new MoveinError({
       message: `The Spaces don't fit together, so nothing was moved: ${problems[0]!.place}: ${problems[0]!.message}`,
     });
+
+  // Before anything is written: the move goes on to change ids in tables this reads.
+  const old = yield* readOld(orgId, c);
+  const members = yield* membersOf(orgId);
+  const opened = yield* openedBy(orgId, members);
 
   const [company] = yield* sql<{ definition: number }>`INSERT INTO avalon_engine_companies
       (org_id, definition) VALUES (${orgId}, 1)
@@ -407,6 +338,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
 
   const marks = yield* outsideMarks(orgId);
   const history = yield* planHistory({ orgId, c, catalog, brought, marks });
+  mistake?.history?.(history);
   const rids = yield* insertRecords({
     orgId,
     c,
@@ -431,15 +363,22 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
       ),
     ),
   );
-  for (const rec of brought.records)
-    if (rec.from.key !== null && brought.idOf.get(rec.from.recordId) === rec.id)
-      yield* sql`INSERT INTO avalon_engine_keys (org_id, key, rid)
-        VALUES (${orgId}, ${normalizeKey(rec.from.key)}, ${rids.get(rec.id)!})`;
+  yield* insertMany(
+    "avalon_engine_keys",
+    ["org_id", "key", "rid"],
+    brought.records.flatMap((rec) =>
+      rec.from.key !== null && brought.idOf.get(rec.from.recordId) === rec.id
+        ? [[orgId, normalizeKey(rec.from.key), rids.get(rec.id)!]]
+        : [],
+    ),
+  );
+  const names = yield* readNames(orgId, tables);
   const repointed = yield* repoint(orgId, tables);
-  yield* carryNotes({ orgId, by: input.by, now, brought });
+  yield* carryNotes(orgId);
+  yield* carryDocLinks(orgId);
 
   const counts = count(brought.records);
-  const numbers = new Map(Object.entries(brought.serialCounters ?? {}));
+  const numbers = new Map(Object.entries(brought.serialCounters));
   for (const rec of brought.records)
     numbers.set(
       rec.kind,
@@ -455,20 +394,32 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
       VALUES (${orgId}, ${source.space}, ${source.version}, ${source.body}, 'movein', ${input.by},
         'Moved from the old lists', ${now})`;
     yield* sql`INSERT INTO avalon_engine_spaces (org_id, space, live, paused)
-      VALUES (${orgId}, ${source.space}, ${source.version}, 0)`;
+      VALUES (${orgId}, ${source.space}, ${source.version},
+        ${brought.paused.includes(source.space) ? 1 : 0})`;
     yield* sql`INSERT INTO avalon_engine_changes (org_id, at, by_id, via, op, definition, became)
       VALUES (${orgId}, ${now}, ${input.by}, 'movein', 'publish', ${definition},
         ${encodeJson({ did: "published", space: source.space, version: source.version, said: ["Moved from the old lists."] })})`;
   }
-  const roles = yield* giveRoles({ orgId, by: input.by, now, definition });
+  const moment = momentIn(brought.zone)(now);
+  const back = yield* readBack({ orgId, c, catalog, old });
+  const sight = yield* compareSight({ orgId, c, catalog, old, back, moment, members, opened });
+  const roles = [...sight.roles, ...(mistake?.roles ?? [])];
+  yield* giveRoles({ orgId, by: input.by, now, definition, roles });
   const lateAlready = yield* startQuietly({
     orgId,
     now,
     zone: brought.zone,
-    moment: momentIn(brought.zone)(now),
+    moment,
   });
 
-  const leftOut = [...brought.leftOut, ...(yield* leftBeside(orgId))];
+  const leftOut: Array<LeftOut> = [
+    ...brought.leftOut,
+    ...history.lost,
+    ...(yield* leftBeside(orgId, now)),
+    ...sight.less,
+  ];
+  mistake?.leftOut?.(leftOut);
+  if (mistake?.written !== undefined) yield* mistake.written;
   const code = codeOf(leftOut);
   const verification = yield* verifyTransfer({
     orgId,
@@ -483,6 +434,11 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     marked,
     roles,
     foreignKeysBefore,
+    leftOut,
+    old,
+    names,
+    members,
+    opened,
   });
   const result: Transferred = {
     status: "transferred",
@@ -492,12 +448,10 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     movedAt: now,
     definition,
     spaces: sources.map((one) => one.space),
-    ownSpaces: brought.ownSpaces.map((one) => one.space),
+    ownSpaces: brought.ownSpaces,
     counts,
     totalRecords: brought.records.length,
     historyEntries: history.entries.length,
-    wordsOnly: history.wordsOnly,
-    notesWritten: brought.told.size,
     lateAlready,
     rolesAssigned: roles.length,
     repointed: { columns: repointed.columns, inside: repointed.inside },
@@ -516,10 +470,33 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   return result;
 });
 
+/**
+ * What stopped the database, in words for whoever runs the move, which is undone. The whole cause is
+ * read: a full disk makes SQLite roll back by itself, and the rollback after it fails as well.
+ */
+const inWords = <A, E, R>(work: Effect.Effect<A, E, R>, backupPath?: string) =>
+  work.pipe(
+    Effect.catchCause((cause): Effect.Effect<never, E | MoveinError> => {
+      const said = Cause.pretty(cause);
+      const kept = backupPath === undefined ? "" : ` The backup is whole, at ${backupPath}.`;
+      const why = isFull(said)
+        ? `The disk is full or can't be written to, so nothing was moved.${kept} ${MAKE_ROOM}`
+        : /database is locked/i.test(said)
+          ? `Something else is writing to this database, so nothing was moved.${kept} Stop it, then run this again.`
+          : undefined;
+      return why === undefined
+        ? Effect.failCause(cause)
+        : Effect.fail(new MoveinError({ message: why }));
+    }),
+  );
+
 const runMove = Effect.fn("SpaceMovein.run")(function* (input: Move) {
   const sql = yield* SqlClient.SqlClient;
   // Has no effect once a transaction has begun.
   yield* sql`PRAGMA foreign_keys = ON`;
+  // The whole company is read many times over; the usual two megabytes send each read to the disk.
+  yield* sql`PRAGMA cache_size = -262144`;
+  yield* sql`PRAGMA temp_store = MEMORY`;
   return yield* sql.withTransaction(moveInOne(input)).pipe(
     Effect.catchTags({
       MoveinMismatch: (failed) => Effect.succeed(failed.result as Transferred),
@@ -532,15 +509,21 @@ export const rehearseTransfer = Effect.fn("SpaceMovein.rehearse")(function* (inp
   readonly orgId: AvalonOrgId;
   readonly by: string;
   readonly dbPath: string;
+  readonly mistake?: Mistake | undefined;
 }) {
   const existing = yield* readMoveinRecord(input.orgId);
   if (existing !== undefined) return yield* alreadyDone(input.orgId, existing);
   const copy = rehearsalPath(input.dbPath);
   // One that was stopped left its copy, with the whole company in it.
   yield* Effect.sync(() => removeDatabase(copy));
-  return yield* Effect.gen(function* () {
+  const work = Effect.gen(function* () {
     yield* copyDatabase(input.dbPath, copy);
-    return yield* runMove({ orgId: input.orgId, by: input.by, dryRun: true }).pipe(
+    return yield* runMove({
+      orgId: input.orgId,
+      by: input.by,
+      dryRun: true,
+      mistake: input.mistake,
+    }).pipe(
       Effect.provide(
         Layer.fresh(
           AvalonRecords.layer.pipe(
@@ -551,6 +534,7 @@ export const rehearseTransfer = Effect.fn("SpaceMovein.rehearse")(function* (inp
       ),
     );
   }).pipe(Effect.ensuring(Effect.sync(() => removeDatabase(copy))));
+  return yield* inWords(work);
 });
 
 /**
@@ -573,5 +557,8 @@ export const applyTransfer = Effect.fn("SpaceMovein.apply")(function* (
     dbPath,
     input.backupPath ?? defaultBackupPath(dbPath, now),
   );
-  return yield* withBackup(backupPath, runMove({ ...move, dryRun: false, backupPath }));
+  return yield* inWords(
+    withBackup(backupPath, runMove({ ...move, dryRun: false, backupPath })),
+    backupPath,
+  );
 });

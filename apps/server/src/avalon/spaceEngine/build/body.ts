@@ -1,8 +1,9 @@
 import type { AvalonEngineProblemLine } from "@t3tools/contracts";
-import { isMap, isSeq, LineCounter, parse, parseDocument, visit, type Document } from "yaml";
+import { isMap, isSeq, LineCounter, parseDocument, visit, type Document } from "yaml";
 
 import type { Def } from "../lang.ts";
 import { shapeProblems } from "../shape.ts";
+import { short, yaml } from "../yaml.ts";
 
 export type ProblemLine = typeof AvalonEngineProblemLine.Type;
 export const problem = (
@@ -54,7 +55,7 @@ export function readBody(space: string, body: string): ReadBody {
 
 function readText(space: string, body: string): ReadBody {
   const lineCounter = new LineCounter();
-  const doc = parseDocument(body, { prettyErrors: true, lineCounter });
+  const doc = parseDocument(short(body), { prettyErrors: true, lineCounter });
   const deep = doc.errors.find((error) => error.code === "RESOURCE_EXHAUSTION");
   if (deep !== undefined)
     return {
@@ -106,7 +107,7 @@ export function patchBody(
   const lineCounter = new LineCounter();
   let doc: ReturnType<typeof parseDocument>;
   try {
-    doc = parseDocument(body, { lineCounter });
+    doc = parseDocument(short(body), { lineCounter });
   } catch {
     return unread;
   }
@@ -128,7 +129,7 @@ export function patchBody(
       typeof given === "string" && /^\s*[{[]/.test(given)
         ? (() => {
             try {
-              return parse(given) as unknown;
+              return yaml(given);
             } catch {
               return given;
             }

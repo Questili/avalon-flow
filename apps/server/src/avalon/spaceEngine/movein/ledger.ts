@@ -144,6 +144,8 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   avalon_messages: { is: "stays", names: { client_message_id: "inside", refs_json: "inside" } },
   avalon_picture_images: { is: "stays", names: { record_id: "id" } },
   avalon_push_about: { is: "stays", names: { ref: "inside", key: "inside" } },
+  // Its keys, which open what they name.
+  avalon_questions: { is: "stays", names: { about: "inside" } },
   avalon_scopes: { is: "stays", names: { ref_id: "id" } },
   avalon_shadow_entries: { is: "stays", names: { entry_id: "own" } },
   avalon_docs: {
@@ -191,7 +193,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      avalon_ping_escalations avalon_ping_items avalon_ping_ledger avalon_pr_review_posts avalon_private_events
      avalon_private_turns avalon_profile_changes avalon_provider_plan_notices avalon_pull_requests
      avalon_push_devices avalon_push_outcomes avalon_push_rings avalon_push_sent avalon_quality_events
-     avalon_questions avalon_reach_limits avalon_reaction_wakes avalon_reactions avalon_read_state
+     avalon_reach_limits avalon_reaction_wakes avalon_reactions avalon_read_state
      avalon_recipe_defaults avalon_recipe_label_baselines avalon_recipe_labels avalon_recovery_codes
      avalon_reference_rate_status avalon_reference_rates avalon_retirement_holds avalon_routine_preferences
      avalon_scheduled_admissions avalon_scheduled_control avalon_scheduled_memory avalon_scheduled_results

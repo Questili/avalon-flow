@@ -46,6 +46,7 @@ kinds:
       limit: { words: Limit, type: money, need: true }
       month: { words: From, type: date, need: true, start: "today" }
       month_ends: { words: To, type: date, need: true }
+      every_month: { words: Every month, type: choice, of: ["yes", "no"], start: "'no'" }
     unique:
       {
         fields: [category, month],
@@ -76,7 +77,8 @@ kinds:
         }
       target_money: { words: Target amount, type: money }
       target_number: { words: Target, type: number }
-      so_far: { words: So far, type: number }
+      so_far: { words: So far, type: number, signed: true }
+      unit: { words: Unit, type: text }
       starts: { words: Starts, type: date, need: true, start: "today" }
       due: { words: Due, type: date, need: true }
       looks_after: { words: Looked after by, type: person, start: "me" }
@@ -114,10 +116,12 @@ kinds:
       amount: { words: Amount, type: money }
       looks_after: { words: Looked after by, type: person, start: "me" }
       notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      shared: { words: Shared with the team, type: choice, of: ["yes", "no"], start: "'no'" }
       repeat_every: { words: Repeats every, type: choice, of: [month, quarter, year] }
     stages:
       {
-        upcoming: { words: Upcoming },
+        upcoming: { words: Not started },
         in_progress: { words: In progress },
         with_accountant: { words: With accountant },
         filed: { words: Filed },
@@ -136,7 +140,11 @@ kinds:
       reopen: { words: Reopen, from: [filed, not_applicable], to: upcoming }
     values:
       still_due: "if(stage in ('filed', 'not_applicable') or blank(amount), 0, amount)"
-      late: "if(stage not in ('filed', 'not_applicable') and due < today, 'yes', 'no')"
+      late:
+        {
+          is: "if(stage not in ('filed', 'not_applicable') and due < today, 'yes', 'no')",
+          late: true,
+        }
     done: "stage in ('filed', 'not_applicable')"
     waits: { on: "if(blank(looks_after), added_by, looks_after)", by: due }
     repeats: due
@@ -148,13 +156,23 @@ kinds:
       name: { words: Name, type: text, need: true }
       unit: { words: Unit, type: text }
       from_where: { words: Where it comes from, type: text }
+      better: { words: Better when it goes, type: choice, of: [up, down] }
+      above: { words: Tell me above, type: number, signed: true }
+      below: { words: Tell me below, type: number, signed: true }
+      check_every: { words: Read every, type: choice, of: [day, week, month] }
       looks_after: { words: Looked after by, type: person, start: "me" }
-    unique: [name]
+      notes: { words: Notes, type: text, long: true }
+    stages: { open: { words: Open }, dropped: { words: Dropped } }
+    moves:
+      drop: { words: Stop watching, from: [open], to: dropped }
+      reopen: { words: Watch again, from: [dropped], to: open }
+    unique:
+      { fields: [name], where: "stage = 'open'", say: "There is already a number with this name." }
     values:
       now: "last(readings.value on at)"
       first_seen: "first(readings.value on at)"
       last_seen: "last(readings.at on at)"
-      stale: "if(blank(last_seen), 'yes', if(days(last_seen, today) > 7, 'yes', 'no'))"
+      stale: "if(stage != 'open', 'no', if(blank(last_seen), 'yes', if(days(last_seen, today) > 7, 'yes', 'no')))"
   readings:
     posted: true
     title: at
@@ -180,9 +198,16 @@ roles:
     goals:
       {
         see: "counts != 'revenue received'",
-        show: [what, counts, target_number, so_far, starts, due, looks_after, notes, stage],
+        show: [what, counts, target_number, so_far, unit, starts, due, looks_after, stage],
         do: [add, edit, reach, drop, reopen],
       }
+    dates:
+      {
+        see: "shared = 'yes' and private = 'no'",
+        show: [what, sort, form, period, due, looks_after, notes, stage, late],
+        do: [],
+      }
+  numbers:
     numbers: { see: all, show: all, do: [add, edit] }
     readings: { see: all, show: all, do: [add] }
 screens:
@@ -233,6 +258,7 @@ screens:
             reached_so_far,
             behind,
             so_far,
+            unit,
             starts,
             due,
             looks_after,
@@ -255,10 +281,26 @@ screens:
     of: numbers
     body:
       {
-        record: [name, now, first_seen, last_seen, stale, unit, from_where, looks_after],
+        record:
+          [
+            name,
+            now,
+            first_seen,
+            last_seen,
+            stale,
+            unit,
+            from_where,
+            better,
+            above,
+            below,
+            check_every,
+            looks_after,
+            notes,
+            stage,
+          ],
         lead: [now],
       }
-    do: { buttons: [add readings, edit] }
+    do: { buttons: [add readings, drop, reopen, edit] }
     readings: { list: readings, show: [at, value, source], sort: -at }
 examples:
   - say: December's travel budget is ₹10,000. Meera's ₹8,200 flight counts on the day she bought it, so the budget is close to its limit. A ₹1,800 cab uses up the rest, and nothing is over. A dollar hotel is not added in.
@@ -1083,6 +1125,8 @@ examples:
       - { expect: { visits.stale: "no", seats.stale: "yes", stale_numbers: 1 } }
       - { day: 2026-12-23 }
       - { expect: { visits.stale: "yes", stale_numbers: 2 } }
+      - { move: seats, by: drop }
+      - { expect: { seats.stale: "no", stale_numbers: 1 } }
   - say: The bank's closing balance comes from the newest statement you confirmed. November closed at ₹60,000. December's ₹55,000 counts once you confirm it, and stops counting if you undo it.
     today: 2026-12-22
     me: rhea

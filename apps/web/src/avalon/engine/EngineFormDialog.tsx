@@ -76,7 +76,14 @@ export function EngineFormDialog(props: {
   const m = useMessages();
   const start = avalonFormStart(can, row);
   const parts = avalonFormParts(can, start, props.about);
-  const blank = parts.first.find((field) => start[field.name] === "");
+  const isBlank = (field: AvalonEngineDoable["asks"][number]) => start[field.name] === "";
+  // What still has to be said, else the first thing there is to type over.
+  const begin =
+    parts.first.find((field) => field.need && isBlank(field)) ??
+    parts.first.find(
+      (field, at) =>
+        (at === 0 && isBlank(field)) || ["text", "number", "money"].includes(field.type._tag),
+    );
   const [more, setMore] = useState(false);
   const [typed, setTyped] = useState<AvalonEngineDraft>({});
   const [tried, setTried] = useState(false);
@@ -208,7 +215,7 @@ export function EngineFormDialog(props: {
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
             currency={amountCurrency(field)}
             busy={busy}
-            first={can.id === "add" && blank !== undefined ? field === blank : at === 0}
+            first={can.id === "add" && begin !== undefined ? field === begin : at === 0}
             stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}
             onUploading={onUploading}
             people={host.people}

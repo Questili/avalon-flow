@@ -74,6 +74,7 @@ const MOVE: Shape = {
     from: "names",
     to: "text",
     asks: "names",
+    offers: "names",
     clears: "names",
     sets: { map: "formula" },
     makes: MAKES,
@@ -84,7 +85,22 @@ const MOVE: Shape = {
   },
   need: ["from", "to"],
 };
-const KIND: Shape = {
+/** A formula, or a formula with what it counts in and when its answer means late. */
+const WORKED: Shape = {
+  either: [
+    "formula",
+    {
+      keys: {
+        is: "formula",
+        unit: "text",
+        late: { either: ["flag", "names"], say: "true, or the choices that mean late" },
+      },
+      need: ["is"],
+    },
+  ],
+  say: "a formula, or `is` with `unit` or `late`",
+};
+const KIND: { keys: Record<string, Shape> } = {
   keys: {
     title: "text",
     words: { map: WORDS },
@@ -96,7 +112,7 @@ const KIND: Shape = {
     moves: { map: MOVE },
     asks: "names",
     tick: "text",
-    values: { map: "formula" },
+    values: { map: WORKED },
     rules: { map: TEST },
     only_if: ONLY_IF,
     unique: {
@@ -208,9 +224,9 @@ const DEF: Shape = {
     name: "text",
     icon: { oneOf: AVALON_ENGINE_ICONS },
     holds: "names",
-    uses: { map: KIND }, // What it may not add is refused by name in company.ts.
+    uses: { map: { keys: { ...KIND.keys, values: { map: "formula" } } } }, // What it may not add is refused by name in company.ts.
     kinds: { map: KIND },
-    figures: { map: "formula" },
+    figures: { map: WORKED },
     roles: {
       map: {
         map: {

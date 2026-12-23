@@ -116,6 +116,16 @@ export type MakesDef = {
   with?: Record<string, string>;
   parts?: { from: string; to: string; with: Record<string, string> };
 };
+/** A formula, or one with what its answer is counted in and when that answer means late. */
+export type Worked =
+  | string
+  | {
+      readonly is: string;
+      readonly unit?: string;
+      readonly late?: boolean | ReadonlyArray<string>;
+    };
+export type Late = true | ReadonlyArray<string>;
+export const formulaOf = (worked: Worked) => (typeof worked === "object" ? worked.is : worked);
 export type KindDef = {
   title?: string;
   words?: Record<string, Words>;
@@ -133,6 +143,8 @@ export type KindDef = {
       from: string[];
       to: string;
       asks?: string[];
+      /** Fields the move's form shows and takes, and does without. */
+      offers?: string[];
       /** Fields cleared (set to blank) when this move runs. */
       clears?: string[];
       /** What the move fills in by itself. */
@@ -149,7 +161,7 @@ export type KindDef = {
   asks?: string[];
   /** The one tap a list offers beside each record: a move that finishes it, or a yes or no to tick. */
   tick?: string;
-  values?: Record<string, string>;
+  values?: Record<string, Worked>;
   rules?: Record<string, { say: string; is: string }>;
   unique?:
     | string[]
@@ -202,7 +214,7 @@ export type Def = {
     { fields?: Record<string, FieldDef>; values?: Record<string, string> } | null
   >;
   kinds: Record<string, KindDef>;
-  figures?: Record<string, string>;
+  figures?: Record<string, Worked>;
   roles?: Record<string, Record<string, Grant>>;
   screens?: Record<string, Record<string, unknown> | null>;
   /** What it does by itself, as whoever published it. */
@@ -214,6 +226,12 @@ export type Def = {
     company?: Record<string, unknown>;
     steps: Record<string, any>[];
   }[];
+};
+
+/** What someone taking a step may fill in along with it. */
+export const takenBy = (k: { readonly d: KindDef }, move: string): ReadonlyArray<string> => {
+  const { asks = [], offers = [] } = k.d.moves?.[move] ?? {};
+  return offers.length === 0 ? asks : [...asks, ...offers];
 };
 
 /** `from` is the Space that added it to another Space's kind. */
@@ -234,7 +252,7 @@ export type Wait = {
   while?: Node;
   say?: string;
 };
-export type Val = { name: string; node: Node; i: number };
+export type Val = { name: string; node: Node; i: number; late?: Late };
 export type Rule = { name: string; say: string; kind: string; node: Node; reads: Read[] };
 export type Uniq = {
   fields: string[];
@@ -315,7 +333,7 @@ export type CList = {
 export type C = {
   def: Def;
   kinds: Record<string, CKind>;
-  figures: Record<string, { node: Node; dated: boolean; splits: string[] }>;
+  figures: Record<string, { node: Node; dated: boolean; splits: string[]; late?: Late }>;
   roles: Record<string, Record<string, CGrant>>;
   lists: CList[];
   automations: Automation[];
@@ -390,6 +408,12 @@ const withPlaces = (t: T, places: number): T => {
   if (t.t !== "num" && t.t !== "money") return t;
   const { places: _, ...rest } = t;
   return places ? { ...rest, places } : rest;
+};
+
+/** Money that is shown or kept is in whole coins of the smallest kind; only a step on the way may be finer. */
+const wholeCoins = (t: T, place: string) => {
+  if (t.t === "money" && placesOf(t) > 0)
+    throw new Problem(place, "This can come to a part of the smallest coin. Put it in round(...).");
 };
 
 /** One Space, or several as one company. A name that clashes or is missing comes back as a problem. */
@@ -584,6 +608,34 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       );
     return { steps, deep };
   };
+  /** A formula's answer with the unit and the late answers its author gave it. */
+  const marked = (node: Node, worked: Worked, place: string): { node: Node; late?: Late } => {
+    const { ty } = node;
+    wholeCoins(ty, place);
+    if (typeof worked !== "object") return { node };
+    if (worked.unit !== undefined && ty.t !== "num")
+      throw new Problem(`${place}.unit`, `Only a number has a unit. This is ${show(ty)}.`);
+    const unit =
+      worked.unit === undefined || ty.t !== "num"
+        ? node
+        : { ...node, ty: { ...ty, unit: worked.unit } };
+    if (worked.late === undefined || worked.late === false) return { node: unit };
+    if (worked.late === true) {
+      const yes = ty.t === "bool" || (ty.t === "choice" && ty.of.includes("yes"));
+      if (!yes && ty.t !== "num" && ty.t !== "money")
+        throw new Problem(`${place}.late`, "Name the choices that mean late, such as [overdue].");
+      return { node: unit, late: true };
+    }
+    const of = ty.t === "choice" ? ty.of : [];
+    const missing = worked.late.find((one) => !of.includes(one));
+    if (missing !== undefined || worked.late.length === 0)
+      throw new Problem(
+        `${place}.late`,
+        `This never answers "${missing ?? ""}".`,
+        near(missing ?? "", of),
+      );
+    return { node: unit, late: worked.late };
+  };
   const valueNode = (k: string, v: string, stack: string[], place: string): Val => {
     const ck = kinds[k]!,
       have = ck.values[v];
@@ -594,13 +646,20 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         place,
         `These formulas go round in a circle: ${[...stack.slice(stack.indexOf(me)), me].join(" → ")}.`,
       );
-    const node = type(parse(String(def.kinds[k]!.values![v]), `kinds.${k}.values.${v}`), {
-      kind: k,
-      place: `kinds.${k}.values.${v}`,
-      stack: [...stack, me],
-      space: added.get(`${k}.${v}`) ?? homes.get(k),
-    });
-    const made = { name: v, node, i: Object.keys(def.kinds[k]!.values!).indexOf(v) };
+    const node = type(
+      parse(String(formulaOf(def.kinds[k]!.values![v]!)), `kinds.${k}.values.${v}`),
+      {
+        kind: k,
+        place: `kinds.${k}.values.${v}`,
+        stack: [...stack, me],
+        space: added.get(`${k}.${v}`) ?? homes.get(k),
+      },
+    );
+    const made: Val = {
+      name: v,
+      i: Object.keys(def.kinds[k]!.values!).indexOf(v),
+      ...marked(node, def.kinds[k]!.values![v]!, `kinds.${k}.values.${v}`),
+    };
     sizes.set(made, counted(node, `kinds.${k}.values.${v}`));
     return (ck.values[v] = made);
   };
@@ -621,9 +680,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     const places = Math.max(placesOf(a), placesOf(b));
     if (a.t === "money" && b.t === "money") {
       if (!sameCurrency(a.cur, b.cur, s.sameCur))
-        throw new Problem(s.place, `Can't ${doing} ${show(a)} and ${show(b)}.`, [
-          "amounts in one currency, or check currency = ... first",
-        ]);
+        throw new Problem(
+          s.place,
+          `Can't ${doing} ${show(a)} and ${show(b)}. A kind whose amounts belong to a linked record takes its currency from there: \`currency: <that link>\` on the kind. Else check \`currency = ...\` first.`,
+        );
       return withPlaces(a, places);
     }
     if (a.t === "num" && b.t === "num") {
@@ -1241,6 +1301,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       )
         throw new Problem(p, `Starts with something that isn't one of its choices.`, f.ty.of);
       same(f.ty, n.ty, { place: p, stack: [] }, "start");
+      wholeCoins(n.ty, p);
       return n;
     };
     for (const f of Object.values(ck.fields)) {
@@ -1441,6 +1502,19 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (x.to === "previous" && !ck.stages.length)
           throw new Problem(p, "A kind with no stages can't move to `previous`.");
         needs(x.asks ?? [], p + ".asks");
+        for (const f of needs(x.offers ?? [], p + ".offers")) {
+          const fd = ck.fields[f]!.d;
+          if (fd.type === "serial" || fd.auto || fd.part)
+            throw new Problem(
+              `${p}.offers`,
+              `"${f}" is filled by the app, so a form can't offer it.`,
+            );
+          if (x.asks?.includes(f) || x.clears?.includes(f) || (x.sets && f in x.sets))
+            throw new Problem(
+              `${p}.offers`,
+              `"${f}" is already asked for, set or cleared by this move.`,
+            );
+        }
         for (const f of needs(x.clears ?? [], p + ".clears")) {
           const fd = ck.fields[f]!.d;
           if (fd.type === "serial" || fd.part || fd.need)
@@ -1651,7 +1725,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   for (const [f, src] of Object.entries(def.figures ?? {}))
     guard(() => {
       const place = `figures.${f}`,
-        node = formula(src, place, undefined, true);
+        { node, late } = marked(formula(formulaOf(src), place, undefined, true), src, place);
       const days: boolean[] = [];
       walk(node, (n) => {
         if (n.op !== "agg" || n.link) return;
@@ -1662,7 +1736,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             `${n.kind}.${n.item.name} only adds up posted records. Add those records up here instead, so nothing that happens to ${n.kind} can hide them.`,
           );
       });
-      figures[f] = { node, dated: days.length > 0 && days.every(Boolean), splits: [] };
+      figures[f] = {
+        node,
+        dated: days.length > 0 && days.every(Boolean),
+        splits: [],
+        ...(late === undefined ? {} : { late }),
+      };
     });
   const roles: C["roles"] = named();
   for (const [r, grants] of Object.entries(def.roles ?? {})) {

@@ -12,6 +12,7 @@ import {
   type Read,
   type Rule,
   type Step,
+  takenBy,
 } from "./lang.ts";
 import {
   cx,
@@ -29,6 +30,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
+import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { canHave, eyes, maySet, shows, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
@@ -94,6 +96,19 @@ function clashCheck(
     clash,
   };
 }
+const midnight = (at: string) => (at.length === 10 ? `${at}T00:00` : at);
+/**
+ * When something is over. A day with no hour is over at the next midnight, and minutes added to it
+ * change nothing; but a day reached by adding days is already the one after the last.
+ */
+function endOf(x: Cx, n: Node, r: Rec): string | null {
+  const at = run(x, n, r) as string | null;
+  if (at === null || at.length > 10) return at;
+  if (n.op === "value") return endOf(x, x.c.kinds[n.kind]!.values[n.name]!.node, r);
+  if (n.op === "if") return endOf(x, run(x, n.c, r) === true ? n.a : n.b, r);
+  if (n.op === "bin") return at === run(x, n.a, r) ? endOf(x, n.a, r) : at;
+  return addDate(at, 1, "days");
+}
 /** Every rule in the company, and which changes make each worth asking again. */
 export function checksOf(c: C) {
   const had = checks.get(c);
@@ -105,14 +120,20 @@ export function checksOf(c: C) {
     const a = k.apart;
     if (a) {
       const given = { ...a, fields: a.by };
+      const timed = [a.from, a.to].some((n) => n.ty.t === "date" && n.ty.time);
+      const span = (x: Cx, r: Rec) => {
+        const from = run(x, a.from, r) as string | null;
+        const to = timed ? endOf(x, a.to, r) : (run(x, a.to, r) as string | null);
+        return from === null || to === null
+          ? undefined
+          : { from: timed ? midnight(from) : from, to: timed ? midnight(to) : to };
+      };
       const check = clashCheck(k, "apart", given, (x, r) => {
-        const from = run(x, a.from, r);
-        const to = run(x, a.to, r);
-        if (from === null || to === null) return undefined;
+        const own = span(x, r);
+        if (!own) return undefined;
         return (o) => {
-          const start = run(x, a.from, o);
-          const end = run(x, a.to, o);
-          return start !== null && end !== null && from < end && start < to;
+          const its = span(x, o);
+          return its !== undefined && own.from < its.to && its.from < own.to;
         };
       });
       const own = a.reads.filter((r) => !r.steps.length && k.fields[r.name]).map((r) => r.name);
@@ -144,7 +165,7 @@ export function readers(s: State, r: Rec, steps: ReadonlyArray<Step>, from: stri
     const prior = steps[i - 1];
     let before = from;
     if (prior) before = "up" in prior ? prior.to : "down" in prior ? prior.down : prior.all;
-    if ("up" in st) now = now.flatMap((t) => s.by[before]!.filter((p) => p.f[st.up] === t.id));
+    if ("up" in st) now = now.flatMap((t) => holding(s.by[before]!, st.up, t.id));
     else if ("down" in st) now = now.flatMap((t) => find(s, t.f[st.link]) ?? []);
     else now = s.by[before]!;
   }
@@ -188,7 +209,7 @@ export const put = (s: State, r: Rec, fresh: boolean): State => ({
   ...s,
   by: {
     ...s.by,
-    [r.kind]: fresh ? [...s.by[r.kind]!, r] : s.by[r.kind]!.map((o) => (o.id === r.id ? r : o)),
+    [r.kind]: withRec(s.by[r.kind]!, r, fresh),
   },
   n: fresh ? { ...s.n, [r.kind]: (s.n[r.kind] ?? 0) + 1 } : s.n,
 });
@@ -344,7 +365,7 @@ function allowed(
   );
   if (!fit.length) return { no: "You can't do this here.", rule: "role" };
   if (k.part) return undefined;
-  const asks = cmd.do === "move" ? (k.d.moves?.[cmd.by]?.asks ?? []) : [];
+  const asks = cmd.do === "move" ? takenBy(k, cmd.by) : [];
   const names = Object.keys(sent).filter((f) => f !== "currency" && !asks.includes(f));
   const open = fit.some((g) => names.every((f) => maySet(c, g, kind, f)));
   if (open) return undefined;
@@ -458,7 +479,7 @@ export function draft(
       if (!m.from.includes(was!.stage))
         return no("It isn't at a step where that can happen.", "from");
       for (const f of Object.keys(vals))
-        if (!m.asks?.includes(f)) return no("That move doesn't take this.", "type", f);
+        if (!takenBy(k, cmd.by).includes(f)) return no("That move doesn't take this.", "type", f);
       const targetStage =
         m.to === "previous"
           ? was!.prevStage && k.stages.includes(was!.prevStage)
@@ -582,8 +603,10 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
     if (cmd.do === "add" && k.same) {
       const sx = cx(c, s, who.id);
       const applies = !k.same.where || run(sx, k.same.where, now) === true;
+      const told = k.same.fields.find((f) => typeof now.f[f] === "string");
+      const list = s.by[now.kind]!;
       const like = applies
-        ? s.by[now.kind]!.filter(
+        ? (told === undefined ? list : holding(list, told, now.f[told] as string)).filter(
             (r) =>
               !r.undone &&
               !made.has(r.id) &&

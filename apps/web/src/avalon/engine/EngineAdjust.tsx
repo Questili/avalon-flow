@@ -1,29 +1,48 @@
+import {
+  AVALON_ADJUST_CHOICES_MOST,
+  AVALON_ADJUST_STEPS_MOST,
+  avalonAddChoice,
+  avalonAddStep,
+  avalonAdjustBlockKey,
+  avalonAdjustChoiceKey,
+  avalonChoiceFields,
+  avalonChoiceLabel,
+  avalonChoicesLeft,
+  avalonMayAddChoice,
+  avalonNumberRule,
+  avalonMoved,
+  avalonRemoveChoice,
+  avalonRemoveStep,
+  avalonSetNumber,
+  avalonStepsLeft,
+  type AvalonAdjustBlockEdits,
+  type AvalonAdjustKindEdits,
+} from "@t3tools/client-runtime/avalon/engine/adjustEdit";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  useAvalonAdjustForm,
+  type AvalonAdjustUnknown,
+} from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import { makeAvalonEngineAdjustHooks } from "@t3tools/client-runtime/avalon/engine/adjustHooks";
 import type {
   AvalonEngineAdjustBlock,
-  AvalonEngineAdjustChoiceEdit,
-  AvalonEngineAdjustChoiceMove,
   AvalonEngineAdjustKind,
-  AvalonEngineAdjustKindPatch,
-  AvalonEngineAdjustNumberEdit,
   AvalonEngineAdjustPatch,
   AvalonEngineAdjustPreview,
-  AvalonEngineAdjustStageEdit,
-  AvalonEngineAdjustStageMove,
   AvalonEngineAdjustView,
-  AvalonEngineIcon,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  LockIcon,
   PlusIcon,
   RotateCcwIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
@@ -48,276 +67,6 @@ import { useOpenSettingsDraft } from "./engineSettingsDraft";
 import { avalonEngineHooks } from "./avalonEngineHooks";
 
 const { useAvalonEngineAdjust } = makeAvalonEngineAdjustHooks(avalonHookApp, avalonEngineHooks);
-
-type StageItem = { readonly key: string; readonly id?: string; readonly label: string };
-type ChoiceState = { readonly options: ReadonlyArray<string> };
-type NumberState = { readonly value: string; readonly say: string | undefined };
-
-interface KindDraft {
-  readonly one: string;
-  readonly many: string;
-  readonly add: string;
-  readonly fieldLabels: Readonly<Record<string, string>>;
-  readonly moveLabels: Readonly<Record<string, string>>;
-  readonly stages: ReadonlyArray<StageItem>;
-  readonly stageMoves: Readonly<Record<string, string>>;
-  readonly choices: Readonly<Record<string, ChoiceState>>;
-  readonly choiceMoves: Readonly<Record<string, string | null>>;
-  readonly numbers: Readonly<Record<string, NumberState>>;
-}
-
-interface BlockDraft {
-  readonly label: string;
-  readonly shown: ReadonlyArray<string>;
-}
-
-interface FormDraft {
-  readonly version: number;
-  readonly name: string;
-  readonly icon: AvalonEngineIcon;
-  readonly kinds: Readonly<Record<string, KindDraft>>;
-  readonly blocks: Readonly<Record<string, BlockDraft>>;
-}
-
-const blockKey = (screen: string, block: string) => `${screen}\0${block}`;
-const choiceMoveKey = (field: string, option: string) => `${field}\0${option}`;
-
-const iconIn = (view: AvalonEngineAdjustView) => view.icon ?? "squares";
-
-function initialDraft(view: AvalonEngineAdjustView): FormDraft {
-  const kinds: Record<string, KindDraft> = {};
-  for (const kind of view.kinds) {
-    const fieldLabels: Record<string, string> = {};
-    const choices: Record<string, ChoiceState> = {};
-    for (const field of kind.fields) {
-      fieldLabels[field.name] = field.label;
-      if (field.choices !== undefined) {
-        choices[field.name] = { options: field.choices.map((c) => c.id) };
-      }
-    }
-    const moveLabels: Record<string, string> = {};
-    for (const move of kind.moves) moveLabels[move.id] = move.label;
-    const numbers: Record<string, NumberState> = {};
-    for (const num of kind.numbers) {
-      numbers[num.id] = { value: String(num.value), say: num.say };
-    }
-    kinds[kind.kind] = {
-      one: kind.one,
-      many: kind.many,
-      add: kind.add,
-      fieldLabels,
-      moveLabels,
-      stages: kind.stages.map((s) => ({ key: `id:${s.id}`, id: s.id, label: s.label })),
-      stageMoves: {},
-      choices,
-      choiceMoves: {},
-      numbers,
-    };
-  }
-  const blocks: Record<string, BlockDraft> = {};
-  for (const screen of view.screens) {
-    for (const block of screen.blocks) {
-      blocks[blockKey(screen.screen, block.id)] = {
-        label: block.label,
-        shown: [...block.shown],
-      };
-    }
-  }
-  return { version: view.version, name: view.name, icon: iconIn(view), kinds, blocks };
-}
-
-function buildPatch(
-  view: AvalonEngineAdjustView,
-  draft: FormDraft,
-): AvalonEngineAdjustPatch | null {
-  let dirty = false;
-  const patch: {
-    name?: string;
-    icon?: AvalonEngineIcon;
-    kinds?: Array<AvalonEngineAdjustKindPatch>;
-    blocks?: Array<{
-      screen: string;
-      block: string;
-      label?: string;
-      shown?: ReadonlyArray<string>;
-    }>;
-  } = {};
-
-  const trimmedName = draft.name.trim();
-  if (trimmedName && trimmedName !== view.name) {
-    patch.name = trimmedName;
-    dirty = true;
-  }
-
-  if (draft.icon !== iconIn(view)) {
-    patch.icon = draft.icon;
-    dirty = true;
-  }
-
-  const kindPatches: Array<AvalonEngineAdjustKindPatch> = [];
-  for (const kind of view.kinds) {
-    const kd = draft.kinds[kind.kind];
-    if (kd === undefined) continue;
-    let kindDirty = false;
-    const kp: {
-      kind: string;
-      one?: string;
-      many?: string;
-      add?: string;
-      fieldLabels?: Record<string, string>;
-      moveLabels?: Record<string, string>;
-      stages?: Array<AvalonEngineAdjustStageEdit>;
-      stageMoves?: Array<AvalonEngineAdjustStageMove>;
-      choices?: Array<AvalonEngineAdjustChoiceEdit>;
-      choiceMoves?: Array<AvalonEngineAdjustChoiceMove>;
-      numbers?: Array<AvalonEngineAdjustNumberEdit>;
-    } = { kind: kind.kind };
-
-    if (kd.one.trim() && kd.one.trim() !== kind.one) {
-      kp.one = kd.one.trim();
-      kindDirty = true;
-    }
-    if (kd.many.trim() && kd.many.trim() !== kind.many) {
-      kp.many = kd.many.trim();
-      kindDirty = true;
-    }
-    if (kd.add.trim() && kd.add.trim() !== kind.add) {
-      kp.add = kd.add.trim();
-      kindDirty = true;
-    }
-
-    const fieldLabels: Record<string, string> = {};
-    for (const field of kind.fields) {
-      const next = (kd.fieldLabels[field.name] ?? field.label).trim();
-      if (next && next !== field.label) fieldLabels[field.name] = next;
-    }
-    if (Object.keys(fieldLabels).length > 0) {
-      kp.fieldLabels = fieldLabels;
-      kindDirty = true;
-    }
-
-    const moveLabels: Record<string, string> = {};
-    for (const move of kind.moves) {
-      const next = (kd.moveLabels[move.id] ?? move.label).trim();
-      if (next && next !== move.label) moveLabels[move.id] = next;
-    }
-    if (Object.keys(moveLabels).length > 0) {
-      kp.moveLabels = moveLabels;
-      kindDirty = true;
-    }
-
-    if (kind.stages.length > 0) {
-      const sameStages =
-        kd.stages.length === kind.stages.length &&
-        kd.stages.every(
-          (item, idx) =>
-            item.id === kind.stages[idx]!.id && item.label.trim() === kind.stages[idx]!.label,
-        );
-      if (!sameStages) {
-        kp.stages = kd.stages
-          .filter((item) => item.label.trim().length > 0)
-          .map((item) => ({
-            ...(item.id === undefined ? {} : { id: item.id }),
-            label: item.label.trim(),
-          }));
-        const kept = new Set(kd.stages.flatMap((s) => (s.id === undefined ? [] : [s.id])));
-        const moves: Array<AvalonEngineAdjustStageMove> = [];
-        for (const orig of kind.stages) {
-          if (kept.has(orig.id)) continue;
-          const to = kd.stageMoves[orig.id];
-          if (to && kept.has(to)) moves.push({ from: orig.id, to });
-        }
-        if (moves.length > 0) kp.stageMoves = moves;
-        kindDirty = true;
-      }
-    }
-
-    const choiceEdits: Array<AvalonEngineAdjustChoiceEdit> = [];
-    const choiceMoves: Array<AvalonEngineAdjustChoiceMove> = [];
-    for (const field of kind.fields) {
-      if (field.choices === undefined) continue;
-      const orig = field.choices.map((c) => c.id);
-      const next = (kd.choices[field.name]?.options ?? orig).map((o) => o.trim()).filter(Boolean);
-      if (next.join("\0") !== orig.join("\0") && next.length > 0) {
-        choiceEdits.push({ field: field.name, options: next });
-        const kept = new Set(next);
-        for (const opt of orig) {
-          if (kept.has(opt)) continue;
-          const key = choiceMoveKey(field.name, opt);
-          if (key in kd.choiceMoves) {
-            const to = kd.choiceMoves[key] ?? null;
-            if (to === null || kept.has(to)) {
-              choiceMoves.push({ field: field.name, from: opt, to });
-            }
-          }
-        }
-        kindDirty = true;
-      }
-    }
-    if (choiceEdits.length > 0) kp.choices = choiceEdits;
-    if (choiceMoves.length > 0) kp.choiceMoves = choiceMoves;
-
-    const numberEdits: Array<AvalonEngineAdjustNumberEdit> = [];
-    for (const num of kind.numbers) {
-      const state = kd.numbers[num.id];
-      if (state === undefined) continue;
-      const parsed = Number(state.value);
-      const sayChanged =
-        num.say !== undefined && state.say !== undefined && state.say.trim() !== num.say;
-      if ((Number.isFinite(parsed) && parsed !== num.value) || sayChanged) {
-        numberEdits.push({
-          id: num.id,
-          value: Number.isFinite(parsed) ? parsed : num.value,
-          ...(state.say !== undefined && state.say.trim() ? { say: state.say.trim() } : {}),
-        });
-        kindDirty = true;
-      }
-    }
-    if (numberEdits.length > 0) kp.numbers = numberEdits;
-
-    if (kindDirty) {
-      kindPatches.push(kp);
-      dirty = true;
-    }
-  }
-  if (kindPatches.length > 0) patch.kinds = kindPatches;
-
-  const blockPatches: Array<{
-    screen: string;
-    block: string;
-    label?: string;
-    shown?: ReadonlyArray<string>;
-  }> = [];
-  for (const screen of view.screens) {
-    for (const block of screen.blocks) {
-      const bd = draft.blocks[blockKey(screen.screen, block.id)];
-      if (bd === undefined) continue;
-      const labelChanged = bd.label.trim().length > 0 && bd.label.trim() !== block.label;
-      const shownChanged = bd.shown.join(",") !== block.shown.join(",") && bd.shown.length > 0;
-      if (labelChanged || shownChanged) {
-        blockPatches.push({
-          screen: screen.screen,
-          block: block.id,
-          ...(labelChanged ? { label: bd.label.trim() } : {}),
-          ...(shownChanged ? { shown: bd.shown } : {}),
-        });
-        dirty = true;
-      }
-    }
-  }
-  if (blockPatches.length > 0) patch.blocks = blockPatches;
-
-  return dirty ? patch : null;
-}
-
-const reorder = <T,>(items: ReadonlyArray<T>, index: number, delta: -1 | 1): ReadonlyArray<T> => {
-  const next = index + delta;
-  if (next < 0 || next >= items.length) return items;
-  const copy = [...items];
-  const [moved] = copy.splice(index, 1);
-  copy.splice(next, 0, moved!);
-  return copy;
-};
 
 /** Hand-editing a Space's words, steps, choices, rule numbers, and fields shown. */
 export function EngineAdjust(props: EngineManagePartProps) {
@@ -387,7 +136,7 @@ export function EngineAdjustEditor(props: {
   readonly onPreview: (
     version: number,
     patch: AvalonEngineAdjustPatch,
-  ) => Promise<AvalonEngineAdjustPreview | null>;
+  ) => Promise<AvalonEngineAdjustPreview | AvalonAdjustUnknown>;
   readonly onApply: (
     version: number,
     patch: AvalonEngineAdjustPatch,
@@ -396,49 +145,12 @@ export function EngineAdjustEditor(props: {
 }) {
   const { view, online, may, busy, problem, lastUndo, onPreview } = props;
   const gt = useGT();
-  const [draft, setDraft] = useState<FormDraft>(() => initialDraft(view));
-  const [previewState, setPreviewState] = useState<{
-    readonly key: string;
-    readonly value: AvalonEngineAdjustPreview | null;
-  } | null>(null);
+  const m = useMessages();
+  const form = useAvalonAdjustForm({ view, online, preview: onPreview });
+  const { edits: draft, patch, preview, asking: previewing } = form;
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
 
-  const patch = buildPatch(view, draft);
-  const patchKey = patch === null ? null : JSON.stringify(patch);
-  const preview = patchKey !== null && previewState?.key === patchKey ? previewState.value : null;
-  const previewing = patchKey !== null && online && previewState?.key !== patchKey;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- debounced server impact preview for the current hand-edited patch
-  useEffect(() => {
-    if (patch === null || patchKey === null || !online) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void onPreview(view.version, patch).then((next) => {
-        if (cancelled) return;
-        setPreviewState({ key: patchKey, value: next });
-      });
-    }, 220);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [onPreview, online, patch, patchKey, view.version]);
-
   const blocked = busy || !online || !may;
-  const updateKind = (kindName: string, fn: (current: KindDraft) => KindDraft) => {
-    setDraft((prev) => {
-      const current = prev.kinds[kindName];
-      if (current === undefined) return prev;
-      return { ...prev, kinds: { ...prev.kinds, [kindName]: fn(current) } };
-    });
-  };
-  const updateBlock = (key: string, fn: (current: BlockDraft) => BlockDraft) => {
-    setDraft((prev) => {
-      const current = prev.blocks[key];
-      if (current === undefined) return prev;
-      return { ...prev, blocks: { ...prev.blocks, [key]: fn(current) } };
-    });
-  };
 
   const submit = async (overDraft: boolean) => {
     if (patch === null) return;
@@ -447,7 +159,7 @@ export function EngineAdjustEditor(props: {
       return;
     }
     const ok = await props.onApply(view.version, patch, overDraft);
-    if (ok) setPreviewState(null);
+    if (ok) form.saved();
   };
 
   return (
@@ -491,14 +203,14 @@ export function EngineAdjustEditor(props: {
       <section className="flex flex-col gap-2">
         <SpaceHeading title={gt`Name and icon`} />
         <SpaceSurface className="flex flex-col gap-2 px-4 py-3.5">
-          <span className="text-xs text-muted-foreground">{gt`Shown wherever people find this Space`}</span>
+          <span className="text-xs text-muted-foreground">{gt`Shown wherever people find this Space.`}</span>
           <div className="flex items-center gap-2">
             <EngineIconPick
               icon={draft.icon}
               disabled={blocked}
               onPick={(icon) => {
                 props.onClearUndo();
-                setDraft((prev) => ({ ...prev, icon }));
+                form.set({ icon });
               }}
             />
             <Input
@@ -508,7 +220,7 @@ export function EngineAdjustEditor(props: {
               aria-label={gt`Space name`}
               onChange={(event) => {
                 props.onClearUndo();
-                setDraft((prev) => ({ ...prev, name: event.target.value }));
+                form.set({ name: event.target.value });
               }}
             />
           </div>
@@ -526,7 +238,7 @@ export function EngineAdjustEditor(props: {
             disabled={blocked}
             onChange={(fn) => {
               props.onClearUndo();
-              updateKind(kind.kind, fn);
+              form.setKind(kind.kind, fn);
             }}
           />
         );
@@ -540,7 +252,7 @@ export function EngineAdjustEditor(props: {
           </p>
           {view.screens.map((screen) =>
             screen.blocks.map((block) => {
-              const key = blockKey(screen.screen, block.id);
+              const key = avalonAdjustBlockKey(screen.screen, block.id);
               const bd = draft.blocks[key];
               if (bd === undefined) return null;
               return (
@@ -550,9 +262,9 @@ export function EngineAdjustEditor(props: {
                   block={block}
                   draft={bd}
                   disabled={blocked}
-                  onChange={(fn) => {
+                  onChange={(next) => {
                     props.onClearUndo();
-                    updateBlock(key, fn);
+                    form.setBlock(screen.screen, block.id, next);
                   }}
                 />
               );
@@ -614,16 +326,19 @@ export function EngineAdjustEditor(props: {
               </Alert>
             ))}
 
+          {form.unknown !== null ? (
+            <Alert variant="warning">
+              <AlertDescription>{form.unknown}</AlertDescription>
+              <AlertAction>
+                <Button size="xs" variant="outline" onClick={form.again}>
+                  {m(AVALON_RETRY)}
+                </Button>
+              </AlertAction>
+            </Alert>
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                setDraft(initialDraft(view));
-                setPreviewState(null);
-              }}
-            >
+            <Button size="sm" variant="outline" disabled={busy} onClick={form.reset}>
               {gt`Discard`}
             </Button>
             <Button
@@ -660,32 +375,17 @@ export function EngineAdjustEditor(props: {
 
 function KindSection(props: {
   readonly kind: AvalonEngineAdjustKind;
-  readonly draft: KindDraft;
+  readonly draft: AvalonAdjustKindEdits;
   readonly disabled: boolean;
-  readonly onChange: (fn: (current: KindDraft) => KindDraft) => void;
+  readonly onChange: (fn: (current: AvalonAdjustKindEdits) => AvalonAdjustKindEdits) => void;
 }) {
   const { kind, draft, disabled, onChange } = props;
   const gt = useGT();
-  const [newStep, setNewStep] = useState("");
-  const [newChoices, setNewChoices] = useState<Readonly<Record<string, string>>>({});
   const [showLabels, setShowLabels] = useState(false);
 
-  const keptStageIds = new Set(draft.stages.flatMap((s) => (s.id === undefined ? [] : [s.id])));
-  const removedStagesWithRecords = kind.stages.filter(
-    (s) => !keptStageIds.has(s.id) && s.records > 0,
-  );
-  const receivingStages = draft.stages.filter((s) => {
-    if (s.id === undefined) return false;
-    const orig = kind.stages.find((o) => o.id === s.id);
-    return orig !== undefined && !orig.locks;
-  });
-
-  const editableChoiceFields = kind.fields.filter(
-    (f) =>
-      f.choices !== undefined &&
-      !f.auto &&
-      !(f.choices.length === 2 && f.choices.every((c) => c.id === "yes" || c.id === "no")),
-  );
+  const { removed: removedStages, takes } = avalonStepsLeft(kind, draft);
+  const { newStep } = draft;
+  const addStep = () => onChange((c) => avalonAddStep(kind, c));
 
   return (
     <section className="flex flex-col gap-3" data-engine-adjust-kind={kind.kind}>
@@ -796,7 +496,7 @@ function KindSection(props: {
                       disabled={disabled || index === 0}
                       aria-label={gt`Move ${stage.label} up`}
                       onClick={() =>
-                        onChange((c) => ({ ...c, stages: reorder(c.stages, index, -1) }))
+                        onChange((c) => ({ ...c, stages: avalonMoved(c.stages, index, index - 1) }))
                       }
                     >
                       <ArrowUpIcon />
@@ -807,7 +507,7 @@ function KindSection(props: {
                       disabled={disabled || index === draft.stages.length - 1}
                       aria-label={gt`Move ${stage.label} down`}
                       onClick={() =>
-                        onChange((c) => ({ ...c, stages: reorder(c.stages, index, 1) }))
+                        onChange((c) => ({ ...c, stages: avalonMoved(c.stages, index, index + 1) }))
                       }
                     >
                       <ArrowDownIcon />
@@ -832,41 +532,14 @@ function KindSection(props: {
                     <Badge variant="secondary">{orig.records}</Badge>
                   ) : null}
                   {orig?.pinned ? (
-                    orig.pinnedReason ? (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <span className="cursor-default text-xs text-muted-foreground">
-                              {gt`Stays`}
-                            </span>
-                          }
-                        />
-                        <TooltipPopup>{orig.pinnedReason}</TooltipPopup>
-                      </Tooltip>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">{gt`Stays`}</span>
-                    )
+                    <Stays reason={orig.pinnedReason} />
                   ) : (
                     <Button
                       size="icon-xs"
                       variant="ghost-muted"
                       disabled={disabled || !canRemove}
                       aria-label={gt`Remove ${stage.label}`}
-                      onClick={() => {
-                        onChange((c) => {
-                          const nextStages = c.stages.filter((_, idx) => idx !== index);
-                          const nextMoves = { ...c.stageMoves };
-                          if (orig && orig.records > 0) {
-                            const defaultTo = nextStages.find((s) => {
-                              if (!s.id) return false;
-                              const info = kind.stages.find((k) => k.id === s.id);
-                              return info?.canReceive === true;
-                            })?.id;
-                            if (defaultTo) nextMoves[orig.id] = defaultTo;
-                          }
-                          return { ...c, stages: nextStages, stageMoves: nextMoves };
-                        });
-                      }}
+                      onClick={() => onChange((c) => avalonRemoveStep(kind, c, stage.key))}
                     >
                       <XIcon />
                     </Button>
@@ -876,61 +549,41 @@ function KindSection(props: {
             })}
           </ol>
 
+          <WhyStays all={kind.stages} />
+
           <div className="flex items-center gap-2">
             <Input
               value={newStep}
-              disabled={disabled || draft.stages.length >= 20}
+              disabled={disabled || draft.stages.length >= AVALON_ADJUST_STEPS_MOST}
               maxLength={80}
               placeholder={gt`Add a step`}
               aria-label={gt`New step name`}
-              onChange={(e) => setNewStep(e.target.value)}
+              onChange={(e) => {
+                const words = e.target.value;
+                onChange((c) => ({ ...c, newStep: words }));
+              }}
               onKeyDown={(e) => {
-                if (e.key !== "Enter") return;
-                const label = newStep.trim();
-                if (!label) return;
+                if (e.key !== "Enter" || !newStep.trim()) return;
                 e.preventDefault();
-                onChange((c) => {
-                  const firstDone = c.stages.findIndex(
-                    (s) => s.id !== undefined && kind.stages.find((o) => o.id === s.id)?.done,
-                  );
-                  const entry: StageItem = { key: `new:${Date.now()}:${label}`, label };
-                  const next = [...c.stages];
-                  if (firstDone === -1) next.push(entry);
-                  else next.splice(firstDone, 0, entry);
-                  return { ...c, stages: next };
-                });
-                setNewStep("");
+                addStep();
               }}
             />
             <Button
               size="sm"
               variant="outline"
-              disabled={disabled || !newStep.trim() || draft.stages.length >= 20}
-              onClick={() => {
-                const label = newStep.trim();
-                if (!label) return;
-                onChange((c) => {
-                  const firstDone = c.stages.findIndex(
-                    (s) => s.id !== undefined && kind.stages.find((o) => o.id === s.id)?.done,
-                  );
-                  const entry: StageItem = { key: `new:${Date.now()}:${label}`, label };
-                  const next = [...c.stages];
-                  if (firstDone === -1) next.push(entry);
-                  else next.splice(firstDone, 0, entry);
-                  return { ...c, stages: next };
-                });
-                setNewStep("");
-              }}
+              disabled={
+                disabled || !newStep.trim() || draft.stages.length >= AVALON_ADJUST_STEPS_MOST
+              }
+              onClick={addStep}
             >
               <PlusIcon />
               {gt`Add`}
             </Button>
           </div>
 
-          {removedStagesWithRecords.map((removed) => {
+          {removedStages.map((removed) => {
             const chosen = draft.stageMoves[removed.id] ?? "";
-            const chosenLabel =
-              receivingStages.find((s) => s.id === chosen)?.label ?? gt`Pick a step`;
+            const chosenLabel = takes.find((s) => s.id === chosen)?.label ?? gt`Pick a step`;
             return (
               <div
                 key={removed.id}
@@ -955,8 +608,8 @@ function KindSection(props: {
                     <SelectValue>{chosenLabel}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
-                    {receivingStages.map((target) => (
-                      <SelectItem key={target.id!} value={target.id!}>
+                    {takes.map((target) => (
+                      <SelectItem key={target.id} value={target.id}>
                         {target.label}
                       </SelectItem>
                     ))}
@@ -969,13 +622,13 @@ function KindSection(props: {
       ) : null}
 
       {/* Choices */}
-      {editableChoiceFields.map((field) => {
-        const state = draft.choices[field.name];
+      {avalonChoiceFields(kind).map((field) => {
+        const options = draft.choices[field.name];
         const origChoices = field.choices ?? [];
-        if (state === undefined) return null;
-        const kept = new Set(state.options);
-        const removedWithRecords = origChoices.filter((c) => !kept.has(c.id) && c.records > 0);
-        const typed = newChoices[field.name] ?? "";
+        if (options === undefined) return null;
+        const setOptions = (next: ReadonlyArray<string>) =>
+          onChange((c) => ({ ...c, choices: { ...c.choices, [field.name]: next } }));
+        const typed = draft.newChoices[field.name] ?? "";
         return (
           <SpaceSurface
             key={field.name}
@@ -986,86 +639,44 @@ function KindSection(props: {
               {gt`Choices: ${field.label}`}
             </span>
             <ul className="flex flex-col gap-1.5">
-              {state.options.map((opt, index) => {
+              {options.map((opt, index) => {
                 const orig = origChoices.find((c) => c.id === opt);
-                const canRemove = state.options.length > 1 && (orig === undefined || !orig.pinned);
+                const canRemove = options.length > 1 && (orig === undefined || !orig.pinned);
                 return (
                   <li key={opt} className="flex items-center gap-1.5">
                     <Button
                       size="icon-xs"
                       variant="ghost-muted"
                       disabled={disabled || index === 0}
-                      aria-label={gt`Move ${opt} up`}
-                      onClick={() =>
-                        onChange((c) => ({
-                          ...c,
-                          choices: {
-                            ...c.choices,
-                            [field.name]: { options: reorder(state.options, index, -1) },
-                          },
-                        }))
-                      }
+                      aria-label={gt`Move ${avalonChoiceLabel(field, opt)} up`}
+                      onClick={() => setOptions(avalonMoved(options, index, index - 1))}
                     >
                       <ArrowUpIcon />
                     </Button>
                     <Button
                       size="icon-xs"
                       variant="ghost-muted"
-                      disabled={disabled || index === state.options.length - 1}
-                      aria-label={gt`Move ${opt} down`}
-                      onClick={() =>
-                        onChange((c) => ({
-                          ...c,
-                          choices: {
-                            ...c.choices,
-                            [field.name]: { options: reorder(state.options, index, 1) },
-                          },
-                        }))
-                      }
+                      disabled={disabled || index === options.length - 1}
+                      aria-label={gt`Move ${avalonChoiceLabel(field, opt)} down`}
+                      onClick={() => setOptions(avalonMoved(options, index, index + 1))}
                     >
                       <ArrowDownIcon />
                     </Button>
-                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">{opt}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                      {avalonChoiceLabel(field, opt)}
+                    </span>
                     {orig !== undefined && orig.records > 0 ? (
                       <Badge variant="secondary">{orig.records}</Badge>
                     ) : null}
                     {orig?.pinned ? (
-                      orig.pinnedReason ? (
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <span className="cursor-default text-xs text-muted-foreground">
-                                {gt`Stays`}
-                              </span>
-                            }
-                          />
-                          <TooltipPopup>{orig.pinnedReason}</TooltipPopup>
-                        </Tooltip>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">{gt`Stays`}</span>
-                      )
+                      <Stays reason={orig.pinnedReason} />
                     ) : (
                       <Button
                         size="icon-xs"
                         variant="ghost-muted"
                         disabled={disabled || !canRemove}
-                        aria-label={gt`Remove ${opt}`}
-                        onClick={() => {
-                          onChange((c) => {
-                            const nextOpts = state.options.filter((_, idx) => idx !== index);
-                            const nextMoves = { ...c.choiceMoves };
-                            if (orig && orig.records > 0) {
-                              nextMoves[choiceMoveKey(field.name, opt)] = field.need
-                                ? (nextOpts[0] ?? null)
-                                : null;
-                            }
-                            return {
-                              ...c,
-                              choices: { ...c.choices, [field.name]: { options: nextOpts } },
-                              choiceMoves: nextMoves,
-                            };
-                          });
-                        }}
+                        aria-label={gt`Remove ${avalonChoiceLabel(field, opt)}`}
+                        onClick={() => onChange((c) => avalonRemoveChoice(field, c, opt))}
                       >
                         <XIcon />
                       </Button>
@@ -1075,41 +686,36 @@ function KindSection(props: {
               })}
             </ul>
 
+            <WhyStays all={origChoices} />
+
             <div className="flex items-center gap-2">
               <Input
                 value={typed}
-                disabled={disabled || state.options.length >= 40}
+                disabled={disabled || options.length >= AVALON_ADJUST_CHOICES_MOST}
                 maxLength={80}
                 placeholder={gt`Add a choice`}
                 aria-label={gt`New choice for ${field.label}`}
-                onChange={(e) =>
-                  setNewChoices((prev) => ({ ...prev, [field.name]: e.target.value }))
-                }
+                onChange={(e) => {
+                  const words = e.target.value;
+                  onChange((c) => ({
+                    ...c,
+                    newChoices: { ...c.newChoices, [field.name]: words },
+                  }));
+                }}
               />
               <Button
                 size="sm"
                 variant="outline"
-                disabled={disabled || !typed.trim() || state.options.includes(typed.trim())}
-                onClick={() => {
-                  const next = typed.trim();
-                  if (!next) return;
-                  onChange((c) => ({
-                    ...c,
-                    choices: {
-                      ...c.choices,
-                      [field.name]: { options: [...state.options, next] },
-                    },
-                  }));
-                  setNewChoices((prev) => ({ ...prev, [field.name]: "" }));
-                }}
+                disabled={disabled || !avalonMayAddChoice(options, typed)}
+                onClick={() => onChange((c) => avalonAddChoice(field, c))}
               >
                 <PlusIcon />
                 {gt`Add`}
               </Button>
             </div>
 
-            {removedWithRecords.map((removed) => {
-              const key = choiceMoveKey(field.name, removed.id);
+            {avalonChoicesLeft(field, draft).map((removed) => {
+              const key = avalonAdjustChoiceKey(field.name, removed.id);
               const chosen = draft.choiceMoves[key];
               const selectValue = chosen === null ? "__clear__" : (chosen ?? "");
               return (
@@ -1118,7 +724,7 @@ function KindSection(props: {
                   className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3"
                 >
                   <p className="text-xs text-foreground">
-                    {gt`${{ count: removed.records }} ${{ what: (removed.records === 1 ? kind.one : kind.many).toLowerCase() }} have “${{ choice: removed.id }}”. Change to:`}
+                    {gt`${{ count: removed.records }} ${{ what: (removed.records === 1 ? kind.one : kind.many).toLowerCase() }} have “${{ choice: avalonChoiceLabel(field, removed.id) }}”. Change to:`}
                   </p>
                   <Select
                     value={selectValue}
@@ -1136,16 +742,20 @@ function KindSection(props: {
                   >
                     <SelectTrigger size="sm">
                       <SelectValue>
-                        {chosen === null ? gt`Leave blank` : (chosen ?? gt`Pick a choice`)}
+                        {chosen === null
+                          ? gt`Leave blank`
+                          : chosen === undefined
+                            ? gt`Pick a choice`
+                            : avalonChoiceLabel(field, chosen)}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
                       {!field.need ? (
                         <SelectItem value="__clear__">{gt`Leave blank`}</SelectItem>
                       ) : null}
-                      {state.options.map((opt) => (
+                      {options.map((opt) => (
                         <SelectItem key={opt} value={opt}>
-                          {opt}
+                          {avalonChoiceLabel(field, opt)}
                         </SelectItem>
                       ))}
                     </SelectPopup>
@@ -1163,12 +773,16 @@ function KindSection(props: {
           <span className="text-xs font-medium text-muted-foreground">{gt`Numbers in rules`}</span>
           {kind.numbers.map((num) => {
             const state = draft.numbers[num.id] ?? { value: String(num.value), say: num.say };
+            const rule = avalonNumberRule(kind, num);
             return (
               <div
                 key={num.id}
                 className="flex flex-col gap-2 border-b border-border/50 pb-3 last:border-0 last:pb-0"
               >
                 <p className="text-sm text-foreground wrap-anywhere">{num.label}</p>
+                {rule === undefined ? null : (
+                  <p className="text-xs text-muted-foreground wrap-anywhere">{rule}</p>
+                )}
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"
@@ -1176,27 +790,7 @@ function KindSection(props: {
                     value={state.value}
                     disabled={disabled}
                     aria-label={num.label}
-                    onChange={(e) => {
-                      const nextVal = e.target.value;
-                      onChange((c) => {
-                        const prevSay = c.numbers[num.id]?.say ?? num.say;
-                        const autoSay =
-                          prevSay !== undefined &&
-                          num.say !== undefined &&
-                          prevSay === num.say &&
-                          new RegExp(`\\b${num.value}\\b`).test(num.say) &&
-                          nextVal.trim() !== ""
-                            ? num.say.replace(new RegExp(`\\b${num.value}\\b`), nextVal.trim())
-                            : prevSay;
-                        return {
-                          ...c,
-                          numbers: {
-                            ...c.numbers,
-                            [num.id]: { value: nextVal, say: autoSay },
-                          },
-                        };
-                      });
-                    }}
+                    onChange={(e) => onChange((c) => avalonSetNumber(num, c, e.target.value))}
                   />
                   {num.unit ? (
                     <span className="text-xs text-muted-foreground">{num.unit}</span>
@@ -1231,9 +825,9 @@ function KindSection(props: {
 function BlockSection(props: {
   readonly screenLabel: string;
   readonly block: AvalonEngineAdjustBlock;
-  readonly draft: BlockDraft;
+  readonly draft: AvalonAdjustBlockEdits;
   readonly disabled: boolean;
-  readonly onChange: (fn: (current: BlockDraft) => BlockDraft) => void;
+  readonly onChange: (next: Partial<AvalonAdjustBlockEdits>) => void;
 }) {
   const { screenLabel, block, draft, disabled, onChange } = props;
   const gt = useGT();
@@ -1251,7 +845,7 @@ function BlockSection(props: {
           disabled={disabled}
           maxLength={80}
           aria-label={gt`Section title`}
-          onChange={(e) => onChange((c) => ({ ...c, label: e.target.value }))}
+          onChange={(e) => onChange({ label: e.target.value })}
         />
       </div>
 
@@ -1265,7 +859,7 @@ function BlockSection(props: {
                 variant="ghost-muted"
                 disabled={disabled || index === 0}
                 aria-label={gt`Move ${label} up`}
-                onClick={() => onChange((c) => ({ ...c, shown: reorder(c.shown, index, -1) }))}
+                onClick={() => onChange({ shown: avalonMoved(draft.shown, index, index - 1) })}
               >
                 <ArrowUpIcon />
               </Button>
@@ -1274,7 +868,7 @@ function BlockSection(props: {
                 variant="ghost-muted"
                 disabled={disabled || index === draft.shown.length - 1}
                 aria-label={gt`Move ${label} down`}
-                onClick={() => onChange((c) => ({ ...c, shown: reorder(c.shown, index, 1) }))}
+                onClick={() => onChange({ shown: avalonMoved(draft.shown, index, index + 1) })}
               >
                 <ArrowDownIcon />
               </Button>
@@ -1284,9 +878,7 @@ function BlockSection(props: {
                 variant="ghost-muted"
                 disabled={disabled || draft.shown.length <= 1}
                 aria-label={gt`Hide ${label}`}
-                onClick={() =>
-                  onChange((c) => ({ ...c, shown: c.shown.filter((one) => one !== fieldName) }))
-                }
+                onClick={() => onChange({ shown: draft.shown.filter((one) => one !== fieldName) })}
               >
                 <XIcon />
               </Button>
@@ -1303,7 +895,7 @@ function BlockSection(props: {
               size="xs"
               variant="outline"
               disabled={disabled}
-              onClick={() => onChange((c) => ({ ...c, shown: [...c.shown, item.name] }))}
+              onClick={() => onChange({ shown: [...draft.shown, item.name] })}
             >
               <PlusIcon />
               {item.label}
@@ -1312,5 +904,47 @@ function BlockSection(props: {
         </div>
       ) : null}
     </SpaceSurface>
+  );
+}
+
+/** In place of the cross on what can't be taken out. */
+function Stays(props: { readonly reason: string | undefined }) {
+  const gt = useGT();
+  const why = props.reason === undefined ? gt`Stays` : gt`Stays: ${{ reason: props.reason }}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            role="img"
+            aria-label={why}
+            className="flex size-6 shrink-0 items-center justify-center text-muted-foreground/60"
+          >
+            <LockIcon aria-hidden className="size-3.5" />
+          </span>
+        }
+      />
+      <TooltipPopup>{why}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/** What the locks mean, said once under the list. */
+function WhyStays(props: {
+  readonly all: ReadonlyArray<{
+    readonly pinned: boolean;
+    readonly pinnedReason?: string | undefined;
+  }>;
+}) {
+  const gt = useGT();
+  const kept = props.all.filter((one) => one.pinned);
+  if (kept.length === 0) return null;
+  const reasons = [...new Set(kept.flatMap((one) => one.pinnedReason ?? []))].join(", ");
+  return (
+    <p className="text-xs text-muted-foreground">
+      {reasons === ""
+        ? gt`The locked ones stay. You can still rename and reorder them.`
+        : gt`The locked ones stay: ${{ reasons }}.`}
+    </p>
   );
 }

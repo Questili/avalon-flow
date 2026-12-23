@@ -143,6 +143,18 @@ export function avalonCellRole(type: AvalonEngineValueType): AvalonCellRole {
   }
 }
 
+/** Whether a cell the definition marks as late says so now. */
+export function avalonCellLate(
+  { late }: Pick<AvalonEngineColumn, "late">,
+  cell: AvalonEngineCell | undefined,
+): boolean {
+  if (late === undefined || cell === null || cell === undefined) return false;
+  if (late !== true) return typeof cell === "string" && late.includes(cell);
+  if (typeof cell === "object")
+    return cell._tag === "money" && cell.amounts.some((one) => one.minor > 0);
+  return cell === true || cell === "yes" || (typeof cell === "number" && cell > 0);
+}
+
 export function avalonCellLook(
   column: AvalonEngineColumn,
   cell: AvalonEngineCell | undefined,

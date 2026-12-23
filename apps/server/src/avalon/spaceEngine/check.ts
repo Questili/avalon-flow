@@ -8,7 +8,7 @@ import {
   type Def,
   type Node,
   type Problem,
-  type Read,
+  takenBy,
 } from "./lang.ts";
 import {
   addDate,
@@ -24,8 +24,6 @@ import {
   readers,
   grantOf,
   kindOfId,
-  listOpen,
-  standsOnFull,
   run,
   topAggs,
   view as realView,
@@ -37,6 +35,7 @@ import {
 } from "./engine.ts";
 import {
   closure,
+  linkedKind,
   commands,
   daysToPass,
   laterDay,
@@ -52,12 +51,12 @@ import {
   type Slice,
 } from "./world.ts";
 import { empty } from "./engine.ts";
-import { directReads } from "./sight.ts";
 import { hasItsDay, holdersOf, movedBy } from "./checker/always.ts";
 import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
+import { roleNotes } from "./checker/roleNotes.ts";
 import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
@@ -152,7 +151,7 @@ type Nd = {
 };
 const J = JSON.stringify;
 const filledBy = (k: C["kinds"][string], move: string) => [
-  ...(k.d.moves?.[move]?.asks ?? []),
+  ...takenBy(k, move),
   ...(k.d.moves?.[move]?.clears ?? []),
   ...(k.sets[move] ?? []).map((one) => one.name),
 ];
@@ -208,6 +207,8 @@ type CheckOpts = {
   limits?: Partial<Limits>;
   faults?: Fault[];
   onStep?: (say: string) => void;
+  /** Told each fault as it is found, so what is known isn't lost with a check that is stopped. */
+  onFound?: (found: Found) => void;
 };
 export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Report {
   const { c, problems } = compile(def);
@@ -304,7 +305,9 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     const k = law + at;
     if (seenFault.has(k)) return;
     seenFault.add(k);
-    out.found.push({ law, at, why, steps: steps() });
+    const found = { law, at, why, steps: steps() };
+    out.found.push(found);
+    opts.onFound?.(found);
   };
   const used = new Set<string>(),
     bit = new Set<string>(),
@@ -772,7 +775,9 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     type At = Required<Start>;
     const missing = new Set(sl.kinds);
     const linked = (kind: string) =>
-      Object.values(c.kinds[kind]!.fields).flatMap((f) => (f.ty.t === "link" ? [f.ty.to] : []));
+      Object.values(c.kinds[kind]!.fields).flatMap((f) =>
+        f.ty.t === "link" ? [linkedKind(c, f.ty.to).name] : [],
+      );
     const after = (at: At, cmd: Cmd, kind: string): At | undefined => {
       const a = act(at.s, cmd);
       if ("no" in a) bit.add(`${a.at ?? kind}.${a.rule}`);
@@ -1120,49 +1125,12 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     for (const k of ks) sl.limit[k] = 1;
     for (const x of extra)
       for (const r of allReads(c, x.node, x.kind)) sl.live[r.kind]?.add(r.name);
-    for (const [k, g] of own)
-      for (const f of g.full) {
-        const h = hiddenKinds(role, c.kinds[k]!.values[f]!.node, k);
-        if (h) notice(`${role} will see ${k}.${f}, worked out from ${h} they can't open`);
-      }
-    for (const [k, g] of own)
-      for (const f of g.show ?? []) {
-        const v = c.kinds[k]!.values[f];
-        if (!v || g.full.has(f)) continue;
-        const { whole, some } = readsOf(role, v.node, k);
-        const all = named(role, whole);
-        if (all) notice(`${role} will see ${k}.${f}, worked out from ${all} they can't open`);
-        const h = named(role, some);
-        if (h)
-          notice(
-            `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
-          );
-      }
-    for (const [k, from] of proof.access)
-      if (!isPart(k))
-        notice(
-          `Which ${k} ${role} can open depends on ${from.join(", ")} they may not be able to open`,
-        );
+    const lived =
+      old && touched && old.roles[role]
+        ? { c: old, proof: proveRole(old, role, checksOf(old).when) }
+        : undefined;
+    out.notices.push(...roleNotes(c, role, proof, lived));
     for (const { law, at, why } of proof.holes) report(law, at, why, () => []);
-    for (const line of proof.copies) notice(line);
-    if (proof.unshown.size)
-      notice(
-        `A refusal can tell ${role} one yes or no about fields they aren't shown: ${[...proof.unshown].join(", ")}`,
-      );
-    if (proof.rests.size)
-      notice(
-        `A refusal can tell ${role} one yes or no about records they can't open: ${[...proof.rests].join(", ")}`,
-      );
-    for (const l of c.lists)
-      if (
-        l.where &&
-        listOpen(c, who, l) &&
-        hiddenKinds(role, l.where, l.kind) &&
-        standsOnFull(c, who, l.where, l.kind)
-      )
-        notice(
-          `${role}'s list ${l.id} is filtered by something worked out from ${hiddenKinds(role, l.where, l.kind)} they can't open`,
-        );
     // One of everything first, then two of each kind the role sees only some of: one theirs, one hidden.
     const worlds = [
       sl,
@@ -1186,47 +1154,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       }
     }
   }
-  function isPart(k: string) {
-    return !!c.kinds[k]!.part;
-  }
   function notice(s: string) {
     if (!out.notices.includes(s)) out.notices.push(s);
-  }
-  /** What a formula reads: `whole` through a value this role is shown worked out over everything. */
-  function readsOf(role: string, n: Node, k: string): { whole: Read[]; some: Read[] } {
-    const whole: Read[] = [];
-    const some: Read[] = [];
-    for (const r of directReads(c, n, k)) {
-      const value = c.kinds[r.kind]?.values[r.name];
-      if (!value) some.push(r);
-      else if (grantOf(c, role, r.kind)?.full.has(r.name))
-        whole.push(...allReads(c, value.node, r.kind));
-      else {
-        const under = readsOf(role, value.node, r.kind);
-        whole.push(...under.whole);
-        some.push(...under.some);
-      }
-    }
-    return { whole, some };
-  }
-  function hiddenKinds(role: string, n: Node, k: string) {
-    return named(role, allReads(c, n, k));
-  }
-  /** The kinds among these that this role can't open, or not all of. */
-  function named(role: string, from: ReadonlyArray<Read>) {
-    return [
-      ...new Set(
-        from
-          .filter(
-            (r) =>
-              r.kind &&
-              (!grantOf(c, role, r.kind) ||
-                grantOf(c, role, r.kind)!.see ||
-                (grantOf(c, role, r.kind)!.show && !grantOf(c, role, r.kind)!.show!.has(r.name))),
-          )
-          .map((r) => r.kind),
-      ),
-    ].join(", ");
   }
   ms.roles = performance.now() - t;
   t = performance.now();

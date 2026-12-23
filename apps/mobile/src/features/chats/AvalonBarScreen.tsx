@@ -1,25 +1,23 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { AvalonSpaceSetBarInput } from "@t3tools/contracts";
-import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffectEvent, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 
-import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
-import { cn } from "../../lib/cn";
+import { AvalonDragRows } from "./components/AvalonDragRows";
 import { AvalonSegmentedControl } from "./components/AvalonSegmentedControl";
 import { useAvalonTextGrows } from "./components/avalonTextGrows";
 import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { NO_LINK, targetOf } from "./AvalonWorkFormScreens";
+import { avalonMoved } from "@t3tools/client-runtime/avalon/engine/adjustEdit";
 import {
   AVALON_BAR_COPY,
   avalonBarIsFixedTab,
@@ -290,9 +288,6 @@ function AvalonBarEditor(target: AvalonWorkTarget) {
   );
 }
 
-const DEFAULT_ROW_HEIGHT = 56;
-const REORDER_SPRING = { damping: 24, stiffness: 280 } as const;
-
 function DraggableBarTabs(props: {
   readonly tabs: readonly string[];
   readonly icons: ReturnType<typeof avalonDockIcons>;
@@ -302,258 +297,85 @@ function DraggableBarTabs(props: {
   readonly onChange: (tabs: readonly string[]) => void;
 }) {
   const gt = useGT();
+  const grows = useAvalonTextGrows();
   const { tabs, disabled, onChange } = props;
-  const rowHeight = useSharedValue(DEFAULT_ROW_HEIGHT);
-  const [dragging, setDragging] = useState<{ readonly from: number; readonly to: number } | null>(
-    null,
-  );
-  const dragY = useSharedValue(0);
-
-  const move = (from: number, to: number) => {
-    if (from === to) return;
-    const next = [...tabs];
-    const moved = next.splice(from, 1);
-    next.splice(to, 0, ...moved);
-    onChange(next);
-  };
-
-  const onDragStart = (index: number) => {
-    if (disabled) return;
-    dragY.set(0);
-    setDragging({ from: index, to: index });
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  };
-
-  const onDragMove = (index: number, dy: number) => {
-    dragY.set(dy);
-    const step = Math.round(dy / Math.max(rowHeight.get(), 1));
-    const nextTo = Math.max(0, Math.min(tabs.length - 1, index + step));
-    setDragging((current) => {
-      if (current === null || current.from !== index) return current;
-      if (current.to === nextTo) return current;
-      void Haptics.selectionAsync();
-      return { from: index, to: nextTo };
-    });
-  };
-
-  const onDragEnd = (index: number, dy: number, cancelled: boolean) => {
-    dragY.set(0);
-    if (dragging?.from !== index) return;
-    const step = Math.round(dy / Math.max(rowHeight.get(), 1));
-    const target = Math.max(0, Math.min(tabs.length - 1, index + step));
-    setDragging(null);
-    if (!cancelled && target !== index) {
-      move(index, target);
-    }
-  };
-
   const titleOf = (id: string) => {
     if (id === "chats") return gt({ context: "navigation tab, list of chat threads" })`Chats`;
     if (id === "files") return gt({ context: "navigation tab, the company's files" })`Files`;
     return props.eligible.find((choice) => choice.id === id)?.title ?? gt`Unavailable tab`;
   };
-
   return (
-    <>
-      {tabs.map((id, index) => {
+    <AvalonDragRows
+      items={tabs}
+      keyOf={(id) => id}
+      titleOf={titleOf}
+      disabled={disabled}
+      className="min-h-14 flex-wrap justify-end py-1 pr-2 pl-4"
+      onMove={(from, to) => onChange(avalonMoved(tabs, from, to))}
+      renderRow={(id, _index, handle) => {
         const fixed = avalonBarIsFixedTab(id);
+        const title = titleOf(id);
         return (
-          <BarTab
-            key={id}
-            icon={avalonDockSymbol(id, props.icons)}
-            fixed={fixed}
-            shared={!fixed && props.sharedOf(id)}
-            title={titleOf(id)}
-            index={index}
-            count={tabs.length}
-            rowHeight={rowHeight}
-            dragging={dragging}
-            dragY={dragY}
-            disabled={disabled}
-            onMove={move}
-            onRemove={() => onChange(tabs.filter((_, at) => at !== index))}
-            onDragStart={() => onDragStart(index)}
-            onDragMove={(dy) => onDragMove(index, dy)}
-            onDragEnd={(dy, cancelled) => onDragEnd(index, dy, cancelled)}
-          />
-        );
-      })}
-    </>
-  );
-}
-
-function BarTab({
-  icon,
-  fixed,
-  shared,
-  title,
-  index,
-  count,
-  rowHeight,
-  dragging,
-  dragY,
-  disabled,
-  onMove,
-  onRemove,
-  onDragStart,
-  onDragMove,
-  onDragEnd,
-}: {
-  readonly icon: AppSymbolName;
-  readonly fixed: boolean;
-  readonly shared: boolean;
-  readonly title: string;
-  readonly index: number;
-  readonly count: number;
-  readonly rowHeight: ReturnType<typeof useSharedValue<number>>;
-  readonly dragging: { readonly from: number; readonly to: number } | null;
-  readonly dragY: ReturnType<typeof useSharedValue<number>>;
-  readonly disabled: boolean;
-  readonly onMove: (from: number, to: number) => void;
-  readonly onRemove: () => void;
-  readonly onDragStart: () => void;
-  readonly onDragMove: (dy: number) => void;
-  readonly onDragEnd: (dy: number, cancelled: boolean) => void;
-}) {
-  const gt = useGT();
-  const grows = useAvalonTextGrows();
-  const isDragged = dragging?.from === index;
-  const shiftSlots =
-    dragging === null || isDragged
-      ? 0
-      : dragging.from < index && dragging.to >= index
-        ? -1
-        : dragging.from > index && dragging.to <= index
-          ? 1
-          : 0;
-  const animatedStyle = useAnimatedStyle(() => {
-    if (isDragged) {
-      return {
-        transform: [{ translateY: dragY.value }, { scale: withSpring(1.02, REORDER_SPRING) }],
-        zIndex: 10,
-      };
-    }
-    return {
-      transform: [
-        { translateY: withSpring(shiftSlots * rowHeight.value, REORDER_SPRING) },
-        { scale: 1 },
-      ],
-      zIndex: 0,
-    };
-  }, [isDragged, shiftSlots]);
-
-  const handleStart = useEffectEvent(() => onDragStart());
-  const handleMove = useEffectEvent((dy: number) => onDragMove(dy));
-  const handleEnd = useEffectEvent((dy: number, cancelled: boolean) => onDragEnd(dy, cancelled));
-  const [panGesture] = useState(() =>
-    Gesture.Pan()
-      .minDistance(4)
-      .shouldCancelWhenOutside(false)
-      .runOnJS(true)
-      .onStart(() => handleStart())
-      .onUpdate((event) => handleMove(event.translationY))
-      .onFinalize((event, success) => handleEnd(event.translationY, !success)),
-  );
-
-  const accessibilityActions = [
-    ...(index > 0 ? [{ name: "moveUp", label: gt`Move ${{ title }} up` }] : []),
-    ...(index < count - 1 ? [{ name: "moveDown", label: gt`Move ${{ title }} down` }] : []),
-    ...(fixed ? [] : [{ name: "remove", label: gt`Remove ${{ title }}` }]),
-  ];
-
-  return (
-    <Reanimated.View
-      style={animatedStyle}
-      onLayout={(event) => {
-        const measured = event.nativeEvent.layout.height;
-        if (measured > 0) rowHeight.set(measured);
-      }}
-      accessibilityActions={accessibilityActions}
-      onAccessibilityAction={({ nativeEvent }) => {
-        if (disabled) return;
-        if (nativeEvent.actionName === "moveUp" && index > 0) onMove(index, index - 1);
-        else if (nativeEvent.actionName === "moveDown" && index < count - 1)
-          onMove(index, index + 1);
-        else if (!fixed && nativeEvent.actionName === "remove") onRemove();
-      }}
-      className={cn(
-        "min-h-14 flex-row flex-wrap items-center justify-end bg-grouped-card py-1 pr-2 pl-4",
-        isDragged && "shadow-md",
-      )}
-    >
-      <View
-        className={
-          grows
-            ? "w-full flex-row items-center gap-3 pt-2 pr-2"
-            : "min-w-[120px] flex-1 flex-row items-center gap-3 pr-2"
-        }
-      >
-        <View className="size-6 items-center justify-center">
-          <SymbolView
-            name={icon}
-            size={Platform.OS === "android" ? 24 : 22}
-            tintColorClassName="accent-icon"
-            type="monochrome"
-            weight="regular"
-          />
-        </View>
-        <AppText textRole="body" className="min-w-0 shrink text-foreground">
-          {title}
-        </AppText>
-        {shared ? (
-          <SymbolView
-            name="person.2"
-            size={14}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-            accessibilityLabel={gt`Shared with team`}
-          />
-        ) : null}
-      </View>
-      <View className="flex-row items-center">
-        {fixed ? (
-          <AppText textRole="footnote" className="px-2 text-foreground-muted">
-            {gt`Always shown`}
-          </AppText>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Remove ${{ title }}`}
-            disabled={disabled}
-            hitSlop={8}
-            onPress={onRemove}
-            className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
-          >
-            <View className="size-6 items-center justify-center rounded-full bg-danger-foreground">
-              <SymbolView
-                name="minus"
-                size={13}
-                tintColor="#ffffff"
-                type="monochrome"
-                weight="bold"
-              />
-            </View>
-          </Pressable>
-        )}
-        {count > 1 && !disabled ? (
-          <GestureDetector gesture={panGesture}>
+          <>
             <View
-              collapsable={false}
-              accessible
-              accessibilityLabel={gt`Reorder ${{ title }}`}
-              accessibilityHint={gt`Drag up or down to reorder`}
-              className="min-h-[44px] min-w-[44px] items-center justify-center"
+              className={
+                grows
+                  ? "w-full flex-row items-center gap-3 pt-2 pr-2"
+                  : "min-w-[120px] flex-1 flex-row items-center gap-3 pr-2"
+              }
             >
-              <SymbolView
-                name="line.3.horizontal"
-                size={18}
-                tintColorClassName="accent-icon-muted"
-                type="monochrome"
-              />
+              <View className="size-6 items-center justify-center">
+                <SymbolView
+                  name={avalonDockSymbol(id, props.icons)}
+                  size={Platform.OS === "android" ? 24 : 22}
+                  tintColorClassName="accent-icon"
+                  type="monochrome"
+                  weight="regular"
+                />
+              </View>
+              <AppText textRole="body" className="min-w-0 shrink text-foreground">
+                {title}
+              </AppText>
+              {!fixed && props.sharedOf(id) ? (
+                <SymbolView
+                  name="person.2"
+                  size={14}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                  accessibilityLabel={gt`Shared with team`}
+                />
+              ) : null}
             </View>
-          </GestureDetector>
-        ) : null}
-      </View>
-    </Reanimated.View>
+            <View className="min-h-[44px] flex-row items-center">
+              {fixed ? (
+                <AppText textRole="footnote" className="px-2 text-foreground-muted">
+                  {gt`Always shown`}
+                </AppText>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt`Remove ${{ title }}`}
+                  disabled={disabled}
+                  hitSlop={8}
+                  onPress={() => onChange(tabs.filter((one) => one !== id))}
+                  className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
+                >
+                  <View className="size-6 items-center justify-center rounded-full bg-danger-foreground">
+                    <SymbolView
+                      name="minus"
+                      size={13}
+                      tintColor="#ffffff"
+                      type="monochrome"
+                      weight="bold"
+                    />
+                  </View>
+                </Pressable>
+              )}
+              {handle}
+            </View>
+          </>
+        );
+      }}
+    />
   );
 }

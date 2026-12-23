@@ -38,8 +38,10 @@ import * as AvalonRecords from "../../work/AvalonRecords.ts";
 import { logTouch } from "../../work/touches.ts";
 import { outsideIn } from "../build/outside.ts";
 import { check } from "../check.ts";
+import type { Brought } from "../compare/bringOver.ts";
 import type { Def } from "../lang.ts";
-import { readCatalog } from "../store/catalog.ts";
+import type { Raw, Source } from "../types.ts";
+import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import { columnsOf, fieldsOf } from "../store/load.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as AvalonChat from "../../chat/layer.ts";
@@ -49,10 +51,17 @@ import { liveHolds, setHold } from "../../pulse/holds.ts";
 import { untold } from "../../pulse/told.ts";
 import { sweepOrg } from "../waits/sweep.ts";
 import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
+import type { OldHistory } from "./history.ts";
 import { movedRecord } from "./keep.ts";
 import { oldTables, unnamed } from "./ledger.ts";
 import { describeTransfer } from "./report.ts";
-import { applyTransfer, MoveinError, rehearseTransfer, type Transferred } from "./transfer.ts";
+import {
+  applyTransfer,
+  type Mistake,
+  MoveinError,
+  rehearseTransfer,
+  type Transferred,
+} from "./transfer.ts";
 
 // Invented company (Ambermill), people, clients and amounts only.
 const orgId = AvalonOrgId.make(STORED_ID.defaultOrg);
@@ -321,7 +330,7 @@ const seedCompany = Effect.gen(function* () {
     kind: "call",
     at: NOW - 2 * 86_400_000,
     note: "Reviewed packaging draft",
-    personId: null,
+    personId: "dev",
     by: { kind: "person", id: "zoya" },
     originKey: "movein:touch:1",
     now: NOW,
@@ -537,8 +546,8 @@ const whatIsThere = Effect.gen(function* () {
   const secret = yield* find("tasks", "what", "Private board note");
   const invoice = yield* find("invoices", "what", "Packaging design");
   const kaveri = yield* find("clients", "name", "Kaveri Foods");
-  const goal = yield* find("goals", "name", "Ten regulars");
-  const reading = yield* find("goals_readings", "source", "Till");
+  const goal = yield* find("goals", "what", "Ten regulars");
+  const reading = yield* find("readings", "source", "Till");
   const paidTwice = yield* find("money_out", "paid_on", "2026-12-05");
   const budget = yield* find("budgets", "category", "software");
   const van = yield* find("vehicles", "name", "Delivery van");
@@ -555,6 +564,8 @@ const whatIsThere = Effect.gen(function* () {
   const outside = (id: string | undefined) =>
     outsideIn(store, orgId, { id: ownerId, owner: true, roles: [] }, id === undefined ? [] : [id]);
   const site = yield* find("projects", "name", "Kaveri website");
+  const tool = yield* find("expenses", "what", "Design tool");
+  const launch = yield* find("milestones", "name", "Launch");
   const [first] = yield* sql<{ behind: number }>`SELECT (SELECT MAX(seq) FROM avalon_engine_changes)
       - last_seq AS behind FROM avalon_engine_wait_cursor`.pipe(Effect.orElseSucceed(() => []));
   return {
@@ -568,13 +579,10 @@ const whatIsThere = Effect.gen(function* () {
     invoiceVersion: invoice?.rev === invoice?.log.at(-1)?.rev,
     taskChange: task?.log.at(-1)?.became,
     links: [task?.cells.web_links, task?.cells.related],
-    notes: notes.map((one) => [
-      one.on,
-      one.body.replace("Kept from before the move to Spaces:\n", "").split("\n"),
-      one.removed,
-    ]),
+    notes: notes.map((one) => [one.on, one.body, one.removed]),
+    ownFields: [tool?.cells.trip, tool?.cells.deposit, launch?.cells.due_time, site?.cells.links],
     chats: chats.map((one) => one.task ?? one.team),
-    goal: [goal?.cells.name, goal?.cells.current, goal?.addedBy, reading?.cells.value],
+    goal: [goal?.cells.what, goal?.cells.so_far, goal?.addedBy, reading?.cells.value],
     budget: budget?.cells.limit,
     van: van?.cells.name,
     behind: first?.behind,
@@ -596,15 +604,12 @@ const asItWas = ({ wanted }: There): Omit<There, "wanted"> => ({
   taskChange: { suggested: "no", shared: "yes" },
   links: [["https://github.com/ambermill/site/pull/7"], [wanted.secret!]],
   notes: [
-    ["expenses:1", ["trip: Pune, March", "Paid on 2026-12-05: Paid twice"], 0],
-    ["milestones:1", ["Due at: 2027-01-05T11:30"], 0],
-    ["projects:1", ["Link: Plan, https://ambermill.example/plan"], 0],
-    ["receipts:1", ["Invoice: INV-1", "Title: Advance for signs", "Link: INV-1"], 0],
-    ["tasks:1", ["Client liked the second one"], 0],
-    ["tasks:1", ["Wrong task"], 1],
+    ["tasks:1", "Client liked the second one", 0],
+    ["tasks:1", "Wrong task", 1],
   ],
+  ownFields: ["Pune, March", 5000, "2027-01-05T11:30", ["Plan: https://ambermill.example/plan"]],
   chats: [`record:${wanted.invoice}`, wanted.task!],
-  goal: ["Ten regulars", "2.125", "zoya", 2.125],
+  goal: ["Ten regulars", 2.125, "zoya", 2.125],
   budget: 1_000_050,
   van: "Delivery van",
   behind: 0,
@@ -648,6 +653,472 @@ const contentsOf = (dbPath: string) => {
   }
 };
 
+/** More of what a company holds, so that every mistake below has something to damage. */
+const seedForMistakes = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const ids = new Map(
+    (yield* sql<{ id: string; title: string }>`SELECT record_id AS id, title FROM avalon_records
+      WHERE org_id = ${orgId}`).map((one) => [one.title, one.id]),
+  );
+  const [kaveri, quiet, site] = ["Kaveri Foods", "Quiet Harbour", "Kaveri website"].map((title) =>
+    ids.get(title)!,
+  );
+  const idOf = (key: string) => `rec_${key.replace("-", "").padEnd(22, "0")}`;
+  const add = (key: string, list: string, title: string, more: Readonly<Record<string, unknown>>) =>
+    sql`INSERT INTO avalon_records ${sql.insert({
+      org_id: orgId,
+      record_id: idOf(key),
+      register_id: list,
+      key,
+      title,
+      state: "open",
+      owner_kind: "person",
+      owner_id: ownerId,
+      created_by_kind: "person",
+      created_by_id: ownerId,
+      origin_key: `hand:${key}`,
+      created_at: NOW - 30 * DAY,
+      updated_at: NOW - 10 * DAY,
+      ...more,
+    })}`;
+  const json = (value: unknown) => JSON.stringify(value);
+  yield* add("INV-70", "invoices", "Dollar work", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 100_000,
+    currency: "USD",
+    date_at: NOW - 40 * DAY,
+    due_at: NOW - 20 * DAY,
+    due_all_day: 1,
+    fields_json: json({ number: "INV/26-27/070" }),
+  });
+  yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor, currency,
+      received_minor, received_currency, rate, paid_on, note, origin_key, created_at,
+      created_by_kind, created_by_id)
+    VALUES (${orgId}, 'pay_usd', ${idOf("INV-70")}, 40000, 'USD', 3350000, 'INR', '83.75',
+      '2026-12-01', 'wire', 'hand:usd', ${NOW - DAY}, 'person', 'dev')`;
+  yield* add("INV-73", "invoices", "Lowered after it was paid", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 3000,
+    currency: "INR",
+    date_at: NOW - 9 * DAY,
+    fields_json: json({ number: "INV/26-27/073" }),
+  });
+  yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor, currency,
+      paid_on, note, origin_key, created_at, created_by_kind, created_by_id)
+    VALUES (${orgId}, 'pay_over', ${idOf("INV-73")}, 3500, 'INR', '2026-12-14', '', 'hand:over',
+      ${NOW - DAY}, 'person', 'dev')`;
+  yield* add("INV-71", "invoices", "Sent and taken back", {
+    state: "dropped",
+    party_id: kaveri,
+    amount_minor: 5000,
+    currency: "INR",
+    fields_json: json({ number: "INV/26-27/071" }),
+  });
+  yield* add("INV-72", "invoices", "Sent with no day", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 7000,
+    currency: "INR",
+    fields_json: json({ number: "INV/26-27/072" }),
+  });
+  yield* add("W-70", "work", "Kick-off", {
+    category: "meeting",
+    owner_id: "zoya",
+    assigned_by_person_id: ownerId,
+    due_at: NOW + 5 * DAY,
+    project_id: site,
+    party_id: kaveri,
+    fields_json: json({ attendees: ["person:dev"], alsoOn: ["person:arjun"] }),
+  });
+  yield* add("W-71", "work", "For everyone", { owner_id: "zoya", team_shared: 1 });
+  yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
+    VALUES (${orgId}, ${idOf("W-71")}, 'record', ${quiet}, 'blocks', '', ${NOW})`;
+  yield* add("VEH-70", "vehicles", "Second van", {
+    owner_id: "dev",
+    notes: "blue",
+    steps_json: json([{ title: "Insure it", done: true }]),
+  });
+  yield* sql`INSERT INTO avalon_number_values (org_id, record_id, as_of, seq, value, person_id, agent_id,
+      recorder_name, source, created_at)
+    VALUES (${orgId}, ${idOf("VEH-70")}, '2026-12-01', 1, '41200', 'zoya', NULL, 'Zoya', 'Dial',
+      ${NOW - 20 * DAY})`;
+  yield* sql`UPDATE avalon_registers SET definition_json = json_set(definition_json,
+      '$.fields', json(${json([{ key: "colour", label: "Colour", type: "choice", choices: ["Red", "Blue"], sensitive: false }])}))
+    WHERE org_id = ${orgId} AND register_id = 'vehicles'`;
+  yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.paidBy', 'person:dev',
+      '$.tax', json('{"minor":500,"currency":"INR"}'))
+    WHERE org_id = ${orgId} AND register_id = 'expenses'`;
+  yield* sql`UPDATE avalon_records SET notes = 'Fixed at 4,50,000. Do not go under 4 lakh.'
+    WHERE org_id = ${orgId} AND record_id = ${site}`;
+  // A credit note for one invoice that is linked to another as well.
+  yield* add("CRE-70", "credit_notes", "Two boxes short", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 2000,
+    currency: "USD",
+    date_at: NOW - 12 * DAY,
+    fields_json: json({ number: "CN/26-27/070", invoice: "INV-70" }),
+  });
+  yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
+    VALUES (${orgId}, ${idOf("CRE-70")}, 'record', ${idOf("INV-71")}, 'relates', '', ${NOW})`;
+  yield* add("CRE-71", "credit_notes", "Never taken off", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 100,
+    currency: "INR",
+    fields_json: json({ number: "CN/26-27/071", invoice: "INV-72" }),
+  });
+  yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor, currency,
+      paid_on, note, origin_key, created_at, created_by_kind, created_by_id, withheld)
+    VALUES (${orgId}, 'pay_credit', ${idOf("INV-70")}, 2000, 'USD', '2026-12-10', '',
+      ${`credit_note:${idOf("CRE-70")}`}, ${NOW - DAY}, 'person', 'dev', 1)`;
+  yield* add("G-70", "goals", "More walk-ins", {
+    due_at: NOW + 30 * DAY,
+    due_all_day: 1,
+    fields_json: json({ measure: "manual", target: "about ten", current: "3" }),
+  });
+  // A field no Space has, then a link: the first closes what the second is then added to.
+  yield* sql`UPDATE avalon_records SET fields_json = ${json({ codeword: "Blue door" })}
+    WHERE org_id = ${orgId} AND key = 'M-1'`;
+  yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
+    SELECT org_id, record_id, 'url', 'https://ambermill.example/launch', 'relates', 'Launch page', ${NOW}
+    FROM avalon_records WHERE org_id = ${orgId} AND key = 'M-1'`;
+  yield* sql`INSERT INTO avalon_number_series (org_id, register_id, series, last_seq)
+    VALUES (${orgId}, 'invoices', '26-27', 72)`;
+  // The invoice's PDF is a doc the app made, linked to it one way only; so is the task's brief.
+  for (const [id, key, title, origin] of [
+    ["rec_docpdf", "D-70", "Invoice INV/26-27/070", "recipe:invoice:INV-70"],
+    ["rec_docbrief", "D-71", "Kick-off brief", "hand:brief"],
+  ] as const)
+    yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id,
+        created_by_kind, origin_key, created_at, updated_at)
+      VALUES (${orgId}, ${id}, ${key}, ${title}, 'person', ${ownerId}, 'person', ${origin}, ${NOW}, ${NOW})`;
+  yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, title, kind, summary,
+      operations_json, actor_kind, via, origin_key, created_at, file_attachment_id)
+    VALUES (${orgId}, 'rec_docpdf', 1, 'file', 'Invoice', 'created', 'Issued', '[]', 'person', 'owner',
+      'hand:pdf', ${NOW}, 'att_inv_070')`;
+  yield* sql`INSERT INTO avalon_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe_commit,
+      entry_record_id, inputs_sha256, sensitive, doc_origin, worktree_path, branch, audience, created_at)
+    VALUES (${orgId}, 'job-70', 'finance', 'wake', 'document', 'x', ${idOf("INV-70")}, 'x', 1,
+      'recipe:invoice:INV-70', '', '', 'owner_only', ${NOW})`;
+  yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
+    VALUES (${orgId}, ${idOf("INV-70")}, 'record', 'rec_docpdf', 'relates', '', ${NOW}),
+      (${orgId}, ${idOf("W-70")}, 'record', 'rec_docbrief', 'source', '', ${NOW})`;
+  yield* scopesNamed(orgId);
+});
+
+type Loose<T> = { -readonly [K in keyof T]: T[K] };
+type LooseRecord = Omit<Loose<Brought>, "cells" | "from"> & {
+  cells: Record<string, Raw>;
+  from: Loose<Brought["from"]>;
+};
+type LooseEntry = Omit<Loose<OldHistory["entries"][number]>, "became"> & {
+  became: Record<string, Raw>;
+};
+const listOf = <A>(all: ReadonlyArray<A>) => all as Array<A>;
+const found = <A>(one: A | undefined): A => {
+  if (one === undefined) throw new Error("There is nothing here to damage.");
+  return one;
+};
+const damage = (
+  kind: string,
+  how: (rec: LooseRecord, all: ReadonlyArray<LooseRecord>) => void,
+  which: (rec: LooseRecord) => boolean = () => true,
+): Mistake => ({
+  brought: ({ records }) => {
+    const all = records as unknown as ReadonlyArray<LooseRecord>;
+    how(found(all.find((rec) => rec.kind === kind && which(rec))), all);
+  },
+});
+const cell = (kind: string, name: string, value: Raw, which?: (rec: LooseRecord) => boolean) =>
+  damage(kind, (rec) => void (rec.cells[name] = value), which);
+const oneMore = (kind: string, name: string, which?: (rec: LooseRecord) => boolean) =>
+  damage(kind, (rec) => void (rec.cells[name] = Number(rec.cells[name]) + 1), which);
+/** Forgotten whole: the record, its parts and its history. */
+const gone = (kind: string): Mistake => {
+  let lost: ReadonlyArray<string> = [];
+  return {
+    brought: ({ records, idOf }) => {
+      const first = found(records.find((rec) => rec.kind === kind)).id;
+      const parts = records.filter((rec) => Object.values(rec.cells).includes(first));
+      lost = [first, ...parts.map((rec) => rec.id)];
+      const left = records.filter((rec) => !lost.includes(rec.id));
+      listOf(records).splice(0, records.length, ...left);
+      for (const [old, id] of idOf)
+        if (lost.includes(id)) (idOf as Map<string, string>).delete(old);
+    },
+    history: ({ entries }) => {
+      const left = entries.filter((one) => !lost.includes(one.id));
+      listOf(entries).splice(0, entries.length, ...left);
+    },
+  };
+};
+const past = (how: (entry: LooseEntry) => void): Mistake => ({
+  history: ({ entries }) =>
+    how(
+      found(
+        (entries as unknown as ReadonlyArray<LooseEntry>).find(
+          (one) => one.op === "edit" && Object.keys(one.became).length > 0,
+        ),
+      ),
+    ),
+});
+const db = (...lines: ReadonlyArray<string>): Mistake => ({
+  written: SqlClient.SqlClient.use((sql) =>
+    Effect.forEach(lines, (line) => sql.unsafe(line), { discard: true }),
+  ),
+});
+/** One stored value changed in the table itself, past everything that wrote it. */
+const stored = (kind: string, field: string, value: string, was = "$"): Mistake => ({
+  written: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const table = (yield* readCatalog(orgId)).get(kind)!;
+    const [name, column] = [tableOf(table.kind), columnOf(table.live.get(field)!.field)];
+    yield* sql.unsafe(`UPDATE ${name} SET ${column} = ${value.replaceAll("$", column)}
+      WHERE rid = (SELECT MIN(rid) FROM ${name} WHERE ${column} IS ${was.replaceAll("$", column)}
+        AND ${column} IS NOT NULL)`);
+  }),
+});
+const dollars = (rec: LooseRecord) => rec.currency === "USD";
+const has = (name: string) => (rec: LooseRecord) => {
+  const value = rec.cells[name];
+  return Array.isArray(value) ? value.length > 0 : value != null;
+};
+const named = (name: string) => (rec: LooseRecord) =>
+  rec.cells.what === name || rec.cells.name === name;
+const swap = (kind: string, from: string, to: string): Mistake => ({
+  brought: ({ sources }) => {
+    const source = found(sources.find((one) => one.space === kind)) as Loose<Source>;
+    assert.include(source.body, from);
+    source.body = source.body.replace(from, to);
+  },
+});
+
+/** One mistake each. The reviewer's own first, then the ones found since. All have to be noticed. */
+const MISTAKES: Readonly<Record<string, Mistake>> = {
+  "task: another owner": cell("tasks", "owner", "dev", (rec) => rec.cells.owner === "zoya"),
+  "task: another person with it": cell("tasks", "with", ["zoya"], has("with")),
+  "task: who asked for it": cell("tasks", "asked_by", "dev"),
+  "task: who gave it": cell("tasks", "given_by", "dev", has("given_by")),
+  "expense: who paid": cell("expenses", "paid_by", "arjun"),
+  "invoice: one paisa": oneMore("invoices", "typed_total"),
+  "payment: one paisa": oneMore("payments", "amount"),
+  "payment: one paisa of what arrived": oneMore("payments", "arrived", dollars),
+  "payment: rate": cell("payments", "rate_used", "84.75", dollars),
+  "payment: note lost": cell("payments", "note", null, dollars),
+  "payment: cash called tax withheld": damage(
+    "payments",
+    ({ cells }) => {
+      cells.how = "tax withheld";
+      cells.arrived = null;
+    },
+    (rec) => rec.cells.how === "money received",
+  ),
+  "payment: on another invoice": damage(
+    "payments",
+    (rec, all) => {
+      rec.cells.invoice = found(
+        all.find((one) => one.kind === "invoices" && one.id !== rec.cells.invoice),
+      ).id;
+    },
+    (rec) => rec.cells.how === "money received",
+  ),
+  "payment: who added it": damage("payments", ({ from }) => void (from.addedBy = "zoya"), dollars),
+  "payment: when it was added": damage(
+    "payments",
+    ({ from }) => void (from.addedAt -= DAY),
+    dollars,
+  ),
+  "payment: who took it back": damage(
+    "money_out",
+    ({ from }) => void (from.takenBackBy = "zoya"),
+    (rec) => rec.reversed,
+  ),
+  "advance: one paisa": oneMore("advances", "amount"),
+  "advance: another client": cell("advances", "client", "clients:2"),
+  "advance: another day": cell("advances", "paid_on", "2026-11-02"),
+  "advance: what it was towards": cell("advances", "towards", "x"),
+  "invoice: due day": cell("invoices", "due", "2026-12-17"),
+  "invoice: issued day": cell("invoices", "issued", "2026-12-02"),
+  "invoice: file lost": cell("invoices", "file", null, has("file")),
+  "expense: receipt lost": cell("expenses", "receipt", null, has("receipt")),
+  "invoice: project lost": cell("invoices", "project", null, has("project")),
+  "invoice: a quote it isn't from": cell("invoices", "quote", "quotes:1"),
+  "task: web link lost": cell("tasks", "web_links", [], has("web_links")),
+  "task: related task lost": cell("tasks", "related", [], has("related")),
+  "task: due hour": cell("tasks", "due", "2026-12-21"),
+  "task: it repeats": cell("tasks", "repeat_every", "week"),
+  "milestone: due day": cell("milestones", "due", "2027-01-06"),
+  "subscription: how it is billed": cell("subscriptions", "cycle", "yearly"),
+  "contact made: when and by whom": damage("touches", ({ cells }) => {
+    cells.at = "2026-12-19T11:30";
+    cells.by = "dev";
+  }),
+  "contact made: who of us spoke": cell("touches", "spoke", "zoya"),
+  "invoice: the PDF the app made": cell("invoices", "file", null, dollars),
+  "table: a record's link to a doc": db(
+    "DELETE FROM avalon_doc_links WHERE record_id = 'rec_docbrief'",
+  ),
+  "step: ticked the wrong way": cell("steps", "ticked", "no", (rec) => rec.cells.ticked === "yes"),
+  "step: on another task": cell("steps", "task", "tasks:2"),
+  "step: its words": cell("steps", "what", "zzz"),
+  "goal: how far": cell("goals", "so_far", 9),
+  "goal: a target in words": damage(
+    "goals",
+    ({ cells }) => {
+      for (const [name, value] of Object.entries(cells))
+        if (value === "about ten") cells[name] = null;
+    },
+    named("More walk-ins"),
+  ),
+  "goal: due day": cell("goals", "due", "2027-02-02"),
+  "number: a reading one off": cell("readings", "value", 2.126),
+  "number: a reading lost": gone("readings"),
+  "own list: an entry's name": cell("vehicles", "name", "zzz"),
+  "own list: an entry's owner": cell("vehicles", "looks_after", "zoya"),
+  "own list: an entry lost": gone("vehicles"),
+  "own list: a step ticked the wrong way": cell("vehicles_steps", "ticked", "no"),
+  "own list: a reading one off": cell("vehicles_readings", "value", "41201"),
+  "own list: a reading lost": gone("vehicles_readings"),
+  "receipt: another advance's": cell("receipts", "advance", null, has("advance")),
+  "receipt: what paid it": cell("receipts", "mode", "card"),
+  "budget: one paisa": oneMore("budgets", "limit"),
+  "budget: lost": gone("budgets"),
+  "bank line: one paisa": oneMore("bank_lines", "amount"),
+  "bank line: in called out": cell(
+    "bank_lines",
+    "direction",
+    "out",
+    (rec) => rec.cells.direction === "in",
+  ),
+  "bank line: lost": gone("bank_lines"),
+  "statement: closing balance": oneMore("statements", "closing"),
+  "account: its name": cell("accounts", "name", "x"),
+  "task: since when, a year off": damage("tasks", (rec) => void (rec.since = NOW - 365 * DAY)),
+  "task: when it changed": damage("tasks", ({ from }) => void (from.changedAt -= 40 * DAY)),
+  "receipt: its day": cell("receipts", "dated", "2026-01-01"),
+  "nothing said of what stays": { leftOut: (left) => void left.splice(0, left.length) },
+  "one name of what stays isn't said": {
+    leftOut: (left) => {
+      const at = left.findIndex((one) => one.ids.length > 1);
+      left[at] = { ...left[at]!, ids: left[at]!.ids.slice(1) };
+    },
+  },
+  "history: a line lost": {
+    history: ({ entries }) =>
+      void listOf(entries).splice(
+        entries.findIndex((one) => one.rev > 1),
+        1,
+      ),
+  },
+  "history: who": past((one) => void (one.by = "dev-x")),
+  "history: when": past((one) => void (one.at -= DAY)),
+  "history: a value": past((one) => void (one.became[Object.keys(one.became)[0]!] = "zzz")),
+  "history: a value lost": past((one) => void delete one.became[Object.keys(one.became)[0]!]),
+  "role: one reader too many": {
+    roles: [{ person: "zoya", space: "invoices", role: "money_reader" }],
+  },
+  "role: one reader too many, in the table": db(`INSERT INTO avalon_engine_roles
+    (org_id, space, person, role, by_id, at)
+    VALUES ('${orgId}', 'invoices', 'zoya', 'money_reader', 'x', 1)`),
+  "table: a task's owner": stored("tasks", "owner", "'dev'"),
+  "table: an invoice's paisa": stored("invoices", "typed_total", "$ + 1"),
+  "table: a link": db(
+    "DELETE FROM avalon_engine_links WHERE (from_rid, field, to_rid) = (SELECT from_rid, field, to_rid FROM avalon_engine_links LIMIT 1)",
+  ),
+  "table: a line of history": db(
+    "DROP TRIGGER avalon_engine_changes_kept",
+    "DELETE FROM avalon_engine_changes WHERE seq = (SELECT MIN(seq) + 3 FROM avalon_engine_changes)",
+  ),
+  "table: a comment's words": db(
+    "UPDATE avalon_engine_record_notes SET body = 'zz' WHERE author_id = 'zoya'",
+  ),
+  "table: a word to search by": db(
+    "DELETE FROM avalon_engine_words_of WHERE word_id = (SELECT MIN(word_id) FROM avalon_engine_words_of)",
+  ),
+  "table: an old row": db(
+    "UPDATE avalon_records SET amount_minor = amount_minor + 1 WHERE key = 'INV-1'",
+  ),
+  "table: a chat of another task": db(
+    "UPDATE avalon_chats SET task_record_id = 'tasks:2' WHERE chat_id = 'chat-task-1'",
+  ),
+  "table: an old id that opens another": db(
+    "DROP TRIGGER avalon_engine_moved_no_update",
+    "UPDATE avalon_engine_moved SET rid = (SELECT MAX(rid) FROM avalon_engine_moved) WHERE old_id = 'pay_usd'",
+  ),
+
+  "invoice: the step before it was voided": damage(
+    "invoices",
+    (rec) => void (rec.before = "draft"),
+    named("Sent and taken back"),
+  ),
+  "invoice: the step before it was voided, lost": damage(
+    "invoices",
+    (rec) => void (rec.before = null),
+    named("Sent and taken back"),
+  ),
+  "invoice: issued with no day": cell("invoices", "issued", null, named("Sent with no day")),
+  "invoice: the day it got isn't said": {
+    leftOut: (left) =>
+      void left.splice(
+        left.findIndex((one) => one.topic === "no_issued_day"),
+        1,
+      ),
+  },
+  "invoice: its number": cell("invoices", "number", "INV/26-27/099", has("number")),
+  "invoice: its currency": damage("invoices", (rec) => void (rec.currency = "INR"), dollars),
+  "invoice: its key": damage("invoices", ({ from }) => void (from.key = "INV-999")),
+  "counts: the next number was used": {
+    brought: ({ serialCounters }) =>
+      void ((serialCounters as Record<string, number>)["invoices.number.26-27"] = 7),
+  },
+  "task: what it blocks called related": cell("task_links", "how", "about"),
+  "task: who attends": cell("tasks", "attending", [], has("attending")),
+  "leak: the project's terms where everyone on it reads": damage(
+    "projects",
+    ({ cells }) => {
+      cells.note_for_tasks = cells.notes!;
+      cells.notes = null;
+    },
+    named("Kaveri website"),
+  ),
+  "leak: a hidden client's name in a shared task": cell(
+    "tasks",
+    "notes",
+    "Link: Quiet Harbour",
+    named("For everyone"),
+  ),
+  "leak: a private client no longer private": cell(
+    "clients",
+    "private",
+    "no",
+    named("Quiet Harbour"),
+  ),
+  "leak: a Space that shows more": swap("projects", "note_for_tasks,", "note_for_tasks, notes,"),
+  "leak: a table that shows more": stored("clients", "private", "'no'", "'yes'"),
+  "own list: a choice lost": swap("vehicles", "- Blue", "- Green"),
+  "Space: another definition live": db(
+    "DROP TRIGGER avalon_engine_versions_fixed",
+    "UPDATE avalon_engine_versions SET body = body || ' ' WHERE space = 'invoices'",
+  ),
+  "Space: paused": db("UPDATE avalon_engine_spaces SET paused = 1 WHERE space = 'invoices'"),
+  "table: a file of another record": db(
+    "UPDATE avalon_widgets SET state_json = json_set(state_json, '$.x', 1)",
+    "UPDATE avalon_chats SET team_id = 'record:invoices:2' WHERE chat_id = 'chat-inv'",
+  ),
+  "table: a comment on another task": db(
+    "UPDATE avalon_engine_record_notes SET record_id = 'tasks:2'",
+  ),
+  "table: the order of links": db(
+    "UPDATE avalon_engine_links SET place = place + 1 WHERE (from_rid, field, to_rid) = (SELECT from_rid, field, to_rid FROM avalon_engine_links LIMIT 1)",
+  ),
+};
+
+/** The table runs in parts, so that each stays well inside the time one test has. */
+const PARTS = 8;
+
 describe("Space movein one-time transfer", () => {
   it.effect("knows every table and column there is, and won't move past one it doesn't", () =>
     Effect.gen(function* () {
@@ -670,18 +1141,43 @@ describe("Space movein one-time transfer", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("finds what an old screen says that a Space wouldn't", () =>
+  it.effect("names an invoice marked paid by hand, and moves it as still owed", () =>
     Effect.gen(function* () {
       const { dbPath } = yield* seeded(yield* folder);
       yield* SqlClient.SqlClient.use(
         (sql) => sql`UPDATE avalon_records SET state = 'done' WHERE title = 'Quiet retainer'`,
       ).pipe(at_(dbPath));
-      const failed = moved(
+      const passed = moved(
         yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(at_(dbPath)),
       );
-      assert.isAbove(failed.verification.mismatches.length, 0);
-      assert.include(describeTransfer(failed, dbPath), "The rehearsal failed");
+      assert.deepStrictEqual(passed.verification.mismatches, []);
+      const said = passed.leftOut.find((one) => one.topic === "paid_short");
+      assert.match(said?.names.join() ?? "", /^Quiet retainer \(INV-\d+\)$/);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect.each(Array.from({ length: PARTS }, (_, part) => ({ part })))(
+    "notices every planted mistake, part $part",
+    ({ part }) =>
+      Effect.gen(function* () {
+        const { dbPath } = yield* seeded(yield* folder);
+        yield* seedForMistakes.pipe(at_(dbPath));
+        // A move that breaks down on its own is no proof that anything was noticed.
+        const tried = (mistake?: Mistake) =>
+          rehearseTransfer({ orgId, by: ownerId, dbPath, mistake }).pipe(
+            at_(dbPath),
+            Effect.map((result) => moved(result).verification.mismatches),
+            Effect.catchTags({ MoveinError: (stopped) => Effect.succeed([stopped.message]) }),
+          );
+        if (part === 0) assert.deepStrictEqual(yield* tried(), []);
+        const missed: Array<string> = [];
+        for (const [at, [name, mistake]] of Object.entries(MISTAKES).entries()) {
+          if (at % PARTS !== part) continue;
+          const said = yield* tried(mistake);
+          if (said.length === 0) missed.push(name);
+        }
+        assert.deepStrictEqual(missed, []);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("backs up, moves everything or nothing, and is safe to run twice", () =>
@@ -696,9 +1192,13 @@ describe("Space movein one-time transfer", () => {
       assert.deepStrictEqual(passed.verification.mismatches, []);
       assert.deepStrictEqual(
         passed.leftOut.map((one) => one.what),
-        ['"deposit" on expenses'],
+        [
+          "Where a thing came from: the chat, message or agent's turn, who asked there, and who gave its number",
+          "Budgets for every month",
+          "Old changes a Space has no field for, or can't read back exactly",
+        ],
       );
-      assert.deepStrictEqual(passed.ownSpaces.toSorted(), ["budgets", "goals", "vehicles"]);
+      assert.deepStrictEqual(passed.ownSpaces, ["vehicles"]);
       assert.include(describeTransfer(passed, dbPath), `--apply --agreed ${code}`);
       assert.deepStrictEqual(contentsOf(dbPath), before);
       assert.deepStrictEqual(
@@ -734,7 +1234,7 @@ describe("Space movein one-time transfer", () => {
         assert.strictEqual(yield* movedRecord(orgId, rows.invRow.recordId), there.wanted.invoice);
         const sql = yield* SqlClient.SqlClient;
         const made = yield* sql<{ body: string }>`SELECT body FROM avalon_engine_versions
-          WHERE space IN ('goals', 'vehicles')`;
+          WHERE space IN ('plans', 'vehicles')`;
         // The owner can't change a Space the checker finds a fault in.
         assert.deepStrictEqual(
           made.flatMap((one) => check(parse(one.body) as Def).found.map((found) => found.why)),

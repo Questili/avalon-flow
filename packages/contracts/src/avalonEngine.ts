@@ -36,6 +36,12 @@ import {
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = AvalonTrimmedText;
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+/** A step a record can stand at. `done` when a record there is finished, whatever else it holds. */
+const Step = Schema.Struct({
+  id: Schema.String,
+  label: Words,
+  done: Schema.optional(Schema.Boolean),
+});
 
 export const AvalonEngineValueType = Schema.Union([
   Schema.TaggedStruct("number", {
@@ -48,7 +54,7 @@ export const AvalonEngineValueType = Schema.Union([
   }),
   Schema.TaggedStruct("date", { time: Schema.Boolean }),
   Schema.TaggedStruct("choice", {
-    of: Schema.Array(Schema.Struct({ id: Schema.String, label: Words })),
+    of: Schema.Array(Step),
   }),
   Schema.TaggedStruct("text", {
     long: Schema.optional(Schema.Boolean),
@@ -93,6 +99,8 @@ export const AvalonEngineColumn = Schema.Struct({
   worked: Schema.Boolean,
   /** This person may change it from a row or a record. */
   editable: Schema.Boolean,
+  /** What says a record is late: these choices, or any "yes" and any amount above nothing. */
+  late: Schema.optional(Schema.Union([Schema.Literal(true), Schema.Array(Schema.String)])),
 });
 export type AvalonEngineColumn = typeof AvalonEngineColumn.Type;
 
@@ -173,6 +181,8 @@ export const AvalonEngineFigure = Schema.Struct({
   parts: Schema.optional(
     Schema.Array(Schema.Struct({ key: Schema.String, value: AvalonEngineCell })),
   ),
+  /** It counts something late, and there is some now. */
+  late: Schema.optional(Schema.Boolean),
 });
 export type AvalonEngineFigure = typeof AvalonEngineFigure.Type;
 
@@ -246,7 +256,7 @@ export const AvalonEngineCard = Schema.Struct({
       kind: Name,
       one: Words,
       many: Words,
-      stages: Schema.Array(Schema.Struct({ id: Name, label: Words })),
+      stages: Schema.Array(Step),
       /** This person may add records of it. */
       add: Schema.optional(Schema.Boolean),
     }),

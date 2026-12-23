@@ -38,6 +38,7 @@ describe("phone govern design system and platform icons", () => {
   it("draws every govern screen from the app's own parts and uses icons mapped on Android", () => {
     const NATIVE = new Set([
       "View",
+      "Keyboard",
       "Platform",
       "useWindowDimensions",
       "TextInputInstance",
@@ -172,17 +173,8 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     expect(governMenuEntries(true, null)).toEqual([]);
     expect(governMenuEntries(true, liveCard).map((e) => e.kind)).toEqual([
       "people",
-      "automations",
-      "versions",
       "icon",
-      "pause",
-    ]);
-    expect(governMenuEntries(true, { paused: true }).map((e) => [e.kind, e.icon])).toEqual([
-      ["people", "person.2"],
-      ["automations", "bolt.circle"],
-      ["versions", "clock"],
-      ["icon", "paintbrush"],
-      ["resume", "play"],
+      "manage",
     ]);
 
     expect(
@@ -245,7 +237,8 @@ describe("phone govern state, permissions, offline and clash handling", () => {
 
   it("classifies offline, read-only, device refusal, roles, versions, and draft clashes", () => {
     expect(parseGovernPart("versions")).toBe("versions");
-    expect(parseGovernPart("bad")).toBe("people");
+    expect(parseGovernPart("bad")).toBeNull();
+    expect(parseGovernPart(undefined)).toBeNull();
 
     expect(governGapKind({ _tag: "loading" }, false)).toBe("offline");
     expect(governGapKind({ _tag: "failed", cause: "net" }, false)).toBe("offline");

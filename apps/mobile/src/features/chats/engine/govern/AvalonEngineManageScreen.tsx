@@ -1,21 +1,26 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import type { AvalonEngineCard } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import type { ComponentProps } from "react";
 
-import { AppText as Text } from "../../../../components/ui/AppText";
 import { EmptyState } from "../../../../components/ui/EmptyState";
-import { AvalonSegmentedControl } from "../../components/AvalonSegmentedControl";
+import { ListRow } from "../../../../components/ui/ListRow";
+import { ListSection } from "../../../../components/ui/ListSection";
 import { AvalonWorkFrame } from "../../components/AvalonWorkPieces";
-import { useAvalonListPull } from "../../components/useAvalonListPull";
 import { targetOf } from "../../AvalonWorkFormScreens";
 import { useAvalonHostAt } from "../../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../../state/useAvalonWork";
+import { engineIcon } from "../engineIcon";
 import { useAvalonEngineSpaces } from "../useAvalonEngine";
 import { EngineArchivedBody } from "./EngineArchived";
 import { EngineGovernAutomations } from "./EngineGovernAutomations";
+import { EngineGovernMail } from "./EngineGovernMail";
+import { EngineGovernMailPlan } from "./EngineGovernMailPlan";
+import { GovernPage } from "./EngineGovernParts";
 import { EngineGovernPeople } from "./EngineGovernPeople";
+import { EngineGovernSettings } from "./EngineGovernSettings";
 import { EngineGovernStatus } from "./EngineGovernStatus";
 import { EngineGovernVersions } from "./EngineGovernVersions";
 import { governManageSurface, parseGovernPart, type GovernPart } from "./governState";
@@ -33,11 +38,15 @@ export type AvalonEngineManageParams = {
   readonly orgId: string;
   readonly space: string;
   readonly name?: string;
-  readonly paused?: boolean;
+  /** The part to open. Without one, all of them are listed. */
   readonly part?: GovernPart;
+  /** In `settings`: the icons are open already. */
+  readonly pickIcon?: boolean;
+  /** In `mail`: the sender whose mail is being set up, or `new`. */
+  readonly feed?: string;
 };
 
-/** Native governance screen for a Space: roles, versions, pause, archive and audit log. Owners only. */
+/** Running a Space: every part of it as a list, or one of them. Owners only. */
 export function AvalonEngineManageScreen({ route }: StaticScreenProps<AvalonEngineManageParams>) {
   const navigation = useNavigation();
   const m = useMessages();
@@ -52,214 +61,264 @@ export function AvalonEngineManageScreen({ route }: StaticScreenProps<AvalonEngi
         />
       </AvalonWorkFrame>
     );
-  return (
-    <OwnerGate
-      target={target}
-      space={route.params.space}
-      initialName={route.params.name}
-      initialPaused={route.params.paused === true}
-      initialPart={parseGovernPart(route.params.part)}
-      onNoAccess={() => navigation.goBack()}
-    />
-  );
+  return <OwnerGate target={target} params={route.params} onNoAccess={() => navigation.goBack()} />;
 }
 
-function OwnerGate(props: {
+interface ManageProps {
   readonly target: AvalonWorkTarget;
-  readonly space: string;
-  readonly initialName: string | undefined;
-  readonly initialPaused: boolean;
-  readonly initialPart: GovernPart;
-  readonly onNoAccess: () => void;
-}) {
+  readonly params: AvalonEngineManageParams;
+}
+
+function OwnerGate(props: ManageProps & { readonly onNoAccess: () => void }) {
   const gt = useGT();
   if (!useAvalonEngineOwner(props.target.environmentId))
     return (
-      <AvalonWorkFrame title={props.initialName ?? ""} onBack={props.onNoAccess}>
+      <AvalonWorkFrame title={props.params.name ?? gt`Manage this Space`} onBack={props.onNoAccess}>
         <EmptyState
           variant="plain"
-          title={gt`This isn't here any more`}
-          detail={gt`Only an owner can see this.`}
+          title={gt`Only owners can do this`}
+          detail={gt`Ask an owner to change it.`}
         />
       </AvalonWorkFrame>
     );
-  return <ManageBody {...props} />;
+  return <Manage {...props} />;
 }
 
-function ManageBody(props: {
-  readonly target: AvalonWorkTarget;
-  readonly space: string;
-  readonly initialName: string | undefined;
-  readonly initialPaused: boolean;
-  readonly initialPart: GovernPart;
-}) {
-  const { target, space } = props;
-  const navigation = useNavigation();
+function Manage({ target, params }: ManageProps) {
   const gt = useGT();
-  const [part, setPart] = useState<GovernPart>(props.initialPart);
-  const [topTick, setTopTick] = useState(0);
-  const scrollToTop = () => setTopTick((n) => n + 1);
-
+  const { space } = params;
+  const navigation = useNavigation();
   const spaces = useAvalonEngineSpaces(target);
-  const peopleState = useAvalonEnginePeople(target, space);
-  const automationsState = useAvalonEngineAutomations(target, space);
-  const versionsState = useAvalonEngineVersions(target, space);
   const archiveState = useAvalonEngineArchive(target);
-  const notesState = useAvalonEngineNotes(target, space);
   const { zone } = useAvalonWorkZone(target);
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
-
-  const liveCard =
-    spaces._tag === "ready" ? spaces.value.spaces.find((one) => one.space === space) : undefined;
-  const archivedCard =
-    archiveState.archived._tag === "ready"
-      ? archiveState.archived.value.spaces.find((one) => one.space === space)
-      : undefined;
-
-  const spaceName =
-    liveCard?.name ??
-    archivedCard?.name ??
-    (peopleState.people._tag === "ready" ? peopleState.people.value.name : undefined) ??
-    (versionsState.versions._tag === "ready" ? versionsState.versions.value.name : undefined) ??
-    props.initialName ??
-    space;
-
-  const refreshAll = () => {
-    if (part === "people") peopleState.refresh();
-    else if (part === "automations") automationsState.refresh();
-    else if (part === "versions") versionsState.refresh();
-    else {
-      peopleState.refresh();
-      notesState.refresh();
-    }
-    archiveState.refresh();
-  };
-  const pull = useAvalonListPull(false, refreshAll);
-
-  const leaveAfterArchive = () => {
-    if (navigation.canGoBack()) navigation.goBack();
-    else navigation.dispatch(StackActions.replace("AvalonEngine", { ...target, space }));
-  };
-
-  // If another owner archived this Space while we had Manage open, surface Bring it back directly.
+  const all = spaces._tag === "ready" ? spaces.value.spaces : [];
+  const card = all.find((one) => one.space === space);
   const surface = governManageSurface({
     owner: true,
     spacesReady: spaces._tag === "ready",
-    liveCard,
-    archivedCard,
+    liveCard: card,
+    archivedCard:
+      archiveState.archived._tag === "ready"
+        ? archiveState.archived.value.spaces.find((one) => one.space === space)
+        : undefined,
   });
-  if (surface._tag === "archived") {
+  // Another owner can archive it while this is open; then the way back is what is left to do.
+  if (surface._tag === "archived")
     return (
-      <AvalonWorkFrame
-        title={surface.away.name}
-        onBack={() => navigation.goBack()}
-        pull={pull}
-        showTop={topTick === 0 ? null : String(topTick)}
-      >
-        <EngineArchivedBody
-          target={target}
-          away={surface.away}
-          zone={zone}
-          online={online}
-          archiveState={archiveState}
-          onRestored={() => {
-            peopleState.refresh();
-            versionsState.refresh();
-            notesState.refresh();
-          }}
-          onProblem={scrollToTop}
-        />
-      </AvalonWorkFrame>
+      <GovernPage title={surface.away.name} refresh={archiveState.refresh}>
+        {(onProblem) => (
+          <EngineArchivedBody
+            target={target}
+            away={surface.away}
+            zone={zone}
+            online={online}
+            archiveState={archiveState}
+            onRestored={() => {}}
+            onProblem={onProblem}
+          />
+        )}
+      </GovernPage>
     );
-  }
-
-  const options = [
-    { value: "people" as const, label: gt({ context: "tab, who can open a Space" })`People` },
-    {
-      value: "automations" as const,
-      label: gt({ context: "tab, what a Space does by itself" })`Automations`,
-    },
-    {
-      value: "versions" as const,
-      label: gt({ context: "tab, a Space's published versions" })`Versions`,
-    },
-    {
-      value: "status" as const,
-      label: gt({ context: "tab, whether a Space is on, paused or archived" })`Status`,
-    },
-  ];
-
-  return (
-    <AvalonWorkFrame
-      title={gt`Manage ${{ name: spaceName }}`}
-      onBack={() => navigation.goBack()}
-      pull={pull}
-      showTop={topTick === 0 ? null : String(topTick)}
-    >
-      <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {gt`Only owners see this.`}
-      </Text>
-      <AvalonSegmentedControl<GovernPart>
-        role="tab"
-        options={options}
-        selected={part}
-        onSelect={setPart}
-      />
-      {part === "people" ? (
-        <EngineGovernPeople
-          target={target}
-          spaceName={spaceName}
-          zone={zone}
-          online={online}
-          state={peopleState}
-          parts={
-            spaces._tag === "ready"
-              ? spaces.value.spaces.filter((one) => one.inside?.space === space)
-              : []
-          }
-          onPart={(one) =>
-            navigation.dispatch(
-              StackActions.push("AvalonEngineManage", {
-                ...target,
-                space: one.space,
-                name: one.name,
-              }),
-            )
-          }
-          onProblem={scrollToTop}
+  const shared = {
+    target,
+    space,
+    spaceName: card?.name ?? params.name ?? space,
+    zone,
+    online,
+  };
+  const open = (next: Omit<AvalonEngineManageParams, keyof AvalonWorkTarget>) =>
+    navigation.dispatch(StackActions.push("AvalonEngineManage", { ...target, ...next }));
+  const inside = all.filter((one) => one.inside?.space === space);
+  const part = parseGovernPart(params.part);
+  switch (part) {
+    case null:
+      return (
+        <Parts
+          name={shared.spaceName}
+          paused={card?.paused}
+          inside={inside}
+          refresh={archiveState.refresh}
+          onPart={(next) => open({ space, name: shared.spaceName, part: next })}
+          onInside={(one) => open({ space: one.space, name: one.name })}
         />
-      ) : part === "automations" ? (
-        <EngineGovernAutomations
-          target={target}
-          zone={zone}
-          online={online}
-          state={automationsState}
-          onProblem={scrollToTop}
+      );
+    case "people":
+      return (
+        <People
+          {...shared}
+          parts={inside}
+          onPart={(one) => open({ space: one.space, name: one.name, part })}
         />
-      ) : part === "versions" ? (
-        <EngineGovernVersions
-          target={target}
-          space={space}
-          zone={zone}
-          online={online}
-          state={versionsState}
-          onProblem={scrollToTop}
+      );
+    case "settings":
+      return (
+        <EngineGovernSettings
+          {...shared}
+          pickIcon={params.pickIcon === true}
+          onIconsClosed={() => navigation.setParams({ pickIcon: undefined })}
+        />
+      );
+    case "automations":
+      return <Automations {...shared} />;
+    case "mail":
+      // What mail can become is asked of the Space itself, so it has to be here first.
+      if (card === undefined)
+        return (
+          <GovernPage
+            title={gt`Records from mail`}
+            spaceName={shared.spaceName}
+            refresh={archiveState.refresh}
+          >
+            {() => null}
+          </GovernPage>
+        );
+      return params.feed === undefined ? (
+        <EngineGovernMail
+          {...shared}
+          kinds={card.kinds}
+          onEdit={(feed) => open({ space, name: shared.spaceName, part, feed })}
         />
       ) : (
+        <EngineGovernMailPlan {...shared} kinds={card.kinds} feed={params.feed} />
+      );
+    case "versions":
+      return <Versions {...shared} />;
+    case "status":
+      return <Status {...shared} paused={card?.paused === true} archiveState={archiveState} />;
+  }
+}
+
+/** Every part of running a Space, and the Spaces inside it, each run the same way. */
+function Parts(props: {
+  readonly name: string;
+  readonly paused: boolean | undefined;
+  readonly inside: ReadonlyArray<AvalonEngineCard>;
+  readonly refresh: () => void;
+  readonly onPart: (part: GovernPart) => void;
+  readonly onInside: (space: AvalonEngineCard) => void;
+}) {
+  const { paused, inside, onPart } = props;
+  const gt = useGT();
+  return (
+    <GovernPage title={gt`Manage ${{ name: props.name }}`} spaceName={null} refresh={props.refresh}>
+      {() => (
+        <>
+          <ListSection>
+            <ListRow icon="person.2" label={gt`Who can open it`} onPress={() => onPart("people")} />
+            <ListRow
+              icon="slider.horizontal.3"
+              label={gt`Settings`}
+              description={gt`Its name and icon, words, steps, choices and fields.`}
+              onPress={() => onPart("settings")}
+            />
+            <ListRow
+              icon="bolt.circle"
+              label={gt`What it does by itself`}
+              onPress={() => onPart("automations")}
+            />
+            <ListRow icon="envelope" label={gt`Records from mail`} onPress={() => onPart("mail")} />
+            <ListRow icon="clock" label={gt`Versions`} onPress={() => onPart("versions")} />
+            <ListRow
+              icon={paused === true ? "play" : "pause"}
+              label={paused === true ? gt`Turn on or archive` : gt`Pause or archive`}
+              {...(paused === true
+                ? { detail: gt({ context: "state, a Space nobody can change now" })`Paused` }
+                : {})}
+              onPress={() => onPart("status")}
+            />
+          </ListSection>
+          {inside.length === 0 ? null : (
+            <ListSection title={gt`Inside it`} footer={gt`Each is managed on its own.`}>
+              {inside.map((one) => (
+                <ListRow
+                  key={one.space}
+                  icon={engineIcon(one.icon)}
+                  label={one.name}
+                  onPress={() => props.onInside(one)}
+                />
+              ))}
+            </ListSection>
+          )}
+        </>
+      )}
+    </GovernPage>
+  );
+}
+
+interface PartProps {
+  readonly target: AvalonWorkTarget;
+  readonly space: string;
+  readonly spaceName: string;
+  readonly zone: string | null;
+  readonly online: boolean;
+}
+
+function People(
+  props: PartProps & Pick<ComponentProps<typeof EngineGovernPeople>, "parts" | "onPart">,
+) {
+  const gt = useGT();
+  const state = useAvalonEnginePeople(props.target, props.space);
+  return (
+    <GovernPage title={gt`Who can open it`} spaceName={props.spaceName} refresh={state.refresh}>
+      {(onProblem) => <EngineGovernPeople {...props} state={state} onProblem={onProblem} />}
+    </GovernPage>
+  );
+}
+
+function Automations(props: PartProps) {
+  const gt = useGT();
+  const state = useAvalonEngineAutomations(props.target, props.space);
+  return (
+    <GovernPage
+      title={gt`What it does by itself`}
+      spaceName={props.spaceName}
+      refresh={state.refresh}
+    >
+      {(onProblem) => <EngineGovernAutomations {...props} state={state} onProblem={onProblem} />}
+    </GovernPage>
+  );
+}
+
+function Versions(props: PartProps) {
+  const gt = useGT();
+  const state = useAvalonEngineVersions(props.target, props.space);
+  return (
+    <GovernPage title={gt`Versions`} spaceName={props.spaceName} refresh={state.refresh}>
+      {(onProblem) => <EngineGovernVersions {...props} state={state} onProblem={onProblem} />}
+    </GovernPage>
+  );
+}
+
+function Status(
+  props: PartProps & {
+    readonly paused: boolean;
+    readonly archiveState: ReturnType<typeof useAvalonEngineArchive>;
+  },
+) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const peopleState = useAvalonEnginePeople(props.target, props.space);
+  const notesState = useAvalonEngineNotes(props.target, props.space);
+  return (
+    <GovernPage
+      title={props.paused ? gt`Turn on or archive` : gt`Pause or archive`}
+      spaceName={props.spaceName}
+      refresh={() => {
+        peopleState.refresh();
+        notesState.refresh();
+        props.archiveState.refresh();
+      }}
+    >
+      {(onProblem) => (
         <EngineGovernStatus
-          target={target}
-          space={space}
-          spaceName={spaceName}
-          paused={liveCard?.paused ?? props.initialPaused}
-          zone={zone}
-          online={online}
+          {...props}
           peopleState={peopleState}
-          archiveState={archiveState}
           notesState={notesState}
-          onArchived={leaveAfterArchive}
-          onProblem={scrollToTop}
+          onArchived={() => navigation.goBack()}
+          onProblem={onProblem}
         />
       )}
-    </AvalonWorkFrame>
+    </GovernPage>
   );
 }

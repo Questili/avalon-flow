@@ -1,3 +1,4 @@
+import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import type {
   AvalonEngineAdjustPatch,
   AvalonEngineAdjustPreview,
@@ -18,7 +19,6 @@ import {
 } from "../../components/ui/sheet";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { EngineAdjustEditor } from "./EngineAdjust";
-import { useCheckOnArrival } from "./engineSettingsDraft";
 
 const SAMPLE_VIEW: AvalonEngineAdjustView = {
   space: "deals",
@@ -76,7 +76,7 @@ const SAMPLE_VIEW: AvalonEngineAdjustView = {
           locks: false,
           records: 0,
           pinned: true,
-          pinnedReason: "Used by rules or totals",
+          pinnedReason: "used by rules or totals",
           done: true,
           canReceive: false,
         },
@@ -86,7 +86,7 @@ const SAMPLE_VIEW: AvalonEngineAdjustView = {
           locks: false,
           records: 0,
           pinned: true,
-          pinnedReason: "Used by rules or totals",
+          pinnedReason: "used by rules or totals",
           done: true,
           canReceive: false,
         },
@@ -303,10 +303,10 @@ describe("EngineAdjustEditor", () => {
 });
 
 function Arrival(props: {
-  readonly draft: Parameters<typeof useCheckOnArrival>[0]["draft"];
+  readonly draft: Parameters<typeof useAvalonCheckOnArrival>[0]["draft"];
   readonly log: Array<string>;
 }) {
-  useCheckOnArrival({
+  useAvalonCheckOnArrival({
     made: 4,
     draft: props.draft,
     online: true,
@@ -316,7 +316,7 @@ function Arrival(props: {
   return null;
 }
 
-describe("useCheckOnArrival", () => {
+describe("useAvalonCheckOnArrival", () => {
   const draft = { rev: 4, problems: [], card: null };
   it("reads a draft again that is older than the change, then checks it once", async () => {
     const log: Array<string> = [];

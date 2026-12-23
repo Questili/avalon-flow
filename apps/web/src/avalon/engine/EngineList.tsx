@@ -2,6 +2,7 @@ import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { avalonWorkDueLabel } from "@t3tools/client-runtime/avalon/avalonWork";
 import { avalonCellText } from "@t3tools/client-runtime/avalon/engine/cells";
+import { AVALON_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/avalon/engine/search";
 import {
   avalonListLook,
   type AvalonLaneLook,
@@ -41,7 +42,8 @@ import { useAvalonEngineViews } from "./avalonEngineViewsHooks";
 import { EngineListMenu } from "./EngineTransferMenu";
 import type { EngineActs } from "./useEngineActs";
 
-const GLANCE = 8;
+/** This many rows are read at a glance, on a page and on a record's page. */
+const GLANCE = { page: 5, record: 8 };
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The lists this one shares its place with. */
@@ -76,7 +78,7 @@ export function EngineList(props: {
   const gt = useGT();
   const m = useMessages();
   const [unfolded, setUnfolded] = useState(false);
-  const [searching, setSearching] = useState(false);
+  const [searching, setSearching] = useState(props.state.query.search !== undefined);
   const [linkLabels, setLinkLabels] = useState<Readonly<Record<string, string>>>({});
 
   const livePlace = state.still === true ? undefined : state.place;
@@ -204,7 +206,6 @@ export function EngineList(props: {
     kit: props.kit,
     group,
     unfolded,
-    late: gt`Late`,
     opener: (row) => () => host.open(row.row),
     move: async (row, to) => {
       const drop = avalonBoardDrop(effectiveBlock, boardBy, row, to === "" ? null : to);
@@ -252,8 +253,7 @@ export function EngineList(props: {
       : baseDrawn;
 
   const count = block.count;
-  // A few records on a record's page, or a single one anywhere, are read at a glance: narrowing
-  // them is only noise unless active.
+  // Narrowing a few rows is only noise unless active.
   const narrows =
     state.still !== true &&
     (searching ||
@@ -261,7 +261,7 @@ export function EngineList(props: {
       views.saved.length > 0 ||
       ask.sort !== undefined ||
       ask.group !== undefined ||
-      block.count > (props.about === undefined ? 1 : GLANCE));
+      block.count > (props.about === undefined ? GLANCE.page : GLANCE.record));
   const total =
     shape === "table" || look.total === null || props.said.has(look.total) ? null : look.total;
   const empty = look.rows.length === 0 && !narrowed && failed === null;
@@ -269,7 +269,6 @@ export function EngineList(props: {
   const quiet = empty && props.about !== undefined && tabs === undefined;
   // With nothing in it and its one way in already on the page, it has nothing to say there.
   const spare = quiet && (look.add === null || props.addShown);
-  const nothing = empty && (tabs?.lists.every((one) => one.count === 0) ?? true);
 
   const search = (
     <InputGroup>
@@ -278,8 +277,9 @@ export function EngineList(props: {
       </InputGroupAddon>
       <InputGroupInput
         size="sm"
-        autoFocus={tabs === undefined}
+        autoFocus={ask.search === undefined}
         type="search"
+        maxLength={AVALON_ENGINE_SEARCH_MAX}
         aria-label={gt`Search ${look.label}`}
         placeholder={gt`Search`}
         value={ask.search ?? ""}
@@ -290,7 +290,7 @@ export function EngineList(props: {
 
   const tools = (
     <>
-      {!narrows || tabs !== undefined ? null : (
+      {!narrows ? null : (
         <Button
           size="icon-sm"
           variant="ghost"
@@ -383,15 +383,12 @@ export function EngineList(props: {
       onPointerDown={hold}
     >
       {tabs === undefined ? (
-        <>
-          <BlockHeader
-            block={drawn.block}
-            count={count}
-            total={total}
-            tools={<div className="flex min-w-0 flex-wrap items-center gap-1.5">{tools}</div>}
-          />
-          {searching ? search : null}
-        </>
+        <BlockHeader
+          block={drawn.block}
+          count={count}
+          total={total}
+          tools={<div className="flex min-w-0 flex-wrap items-center gap-1.5">{tools}</div>}
+        />
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <div className="max-w-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
@@ -416,10 +413,7 @@ export function EngineList(props: {
             </ToggleGroup>
           </div>
           {/* They go to the next line together, or not at all. */}
-          <div className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-1">
-            <div className="min-w-24 flex-1">
-              {state.still === true || (nothing && ask.search === undefined) ? null : search}
-            </div>
+          <div className="ms-auto flex min-w-0 flex-wrap items-center gap-1.5">
             {total === null ? null : (
               <Amount text={total} className="text-sm font-semibold text-foreground" />
             )}
@@ -427,6 +421,7 @@ export function EngineList(props: {
           </div>
         </div>
       )}
+      {searching || ask.search !== undefined ? search : null}
       <EngineFilterChips
         block={effectiveBlock}
         query={ask}

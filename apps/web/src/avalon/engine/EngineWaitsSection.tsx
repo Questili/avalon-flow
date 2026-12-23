@@ -1,4 +1,4 @@
-import { avalonSpaceWaitDetail } from "@t3tools/client-runtime/avalon/engine/waits";
+import { avalonSpaceWaitParts } from "@t3tools/client-runtime/avalon/engine/waits";
 import type { EnvironmentId, AvalonEngineWaitItem, AvalonOrgId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
@@ -20,7 +20,7 @@ export function EngineWaitsSection(props: {
     <SpaceSurface className="overflow-hidden">
       <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)} data-avalon-engine-waits="">
         {props.items.map((item) => {
-          const detail = avalonSpaceWaitDetail(item, now);
+          const { due, rest } = avalonSpaceWaitParts(item, now);
           return (
             <li key={`${item.recordId}:${item.wait}`}>
               <Link
@@ -37,13 +37,14 @@ export function EngineWaitsSection(props: {
                   <span className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
                     {item.title}
                   </span>
-                  <span
-                    className={cn(
-                      "min-w-0 truncate text-xs",
-                      item.late ? AVALON_TASK_LEAD_TONE.late : "text-muted-foreground",
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">
+                    {due === null ? null : (
+                      <span className={item.late ? AVALON_TASK_LEAD_TONE.late : undefined}>
+                        {due}
+                      </span>
                     )}
-                  >
-                    {detail}
+                    {due === null || rest === "" ? null : " · "}
+                    {rest}
                   </span>
                 </div>
                 <ChevronRightIcon

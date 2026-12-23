@@ -287,7 +287,11 @@ const make = Effect.gen(function* () {
         });
     if (check.asks.dateFormat === true)
       problems.push({ say: "Say whether dates are written day first or month first." });
-    if (check.asks.currency === true) problems.push({ say: "Choose the currency of the amounts." });
+    // The import goes on asking after an answer, so a person can still change it. A plan has answered.
+    if (check.asks.currency === true && plan.currency === undefined)
+      problems.push({ say: "Choose the currency of the amounts." });
+    if (check.asks.decimalMark === true && plan.decimalMark === undefined)
+      problems.push({ say: "Choose the decimal mark of the amounts." });
     for (const ask of check.asks.links)
       problems.push({
         field: ask.field,

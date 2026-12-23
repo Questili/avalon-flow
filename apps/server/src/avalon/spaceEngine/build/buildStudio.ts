@@ -50,6 +50,8 @@ const checkKeyOf = (
 const OWNER_ROLE = "__owner__";
 const MAX_SANDBOXES = 48;
 const MAX_PREV_BODIES = 128;
+/** A card names this many kinds of record, then says there are more. */
+const SUMMARY_KINDS = 5;
 const WATCH_POLL = "1500 millis";
 
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
@@ -132,15 +134,17 @@ const rolesForDef = (
   return [ownerRole, ...defined];
 };
 
-const starterSummary = (def: Def): string => {
-  const kinds = Object.keys(def.kinds ?? {}).map((kind) => manyOf(def, kind).toLowerCase());
-  const roleCount = Object.keys(def.roles ?? {}).length;
-  const screenCount = Object.keys(def.screens ?? {}).length;
-  const tracks = kinds.length > 0 ? `Tracks ${listed(kinds.slice(0, 4))}` : "Ready-made Space";
-  const parts: string[] = [];
-  if (screenCount > 1) parts.push(`${screenCount} screens`);
-  if (roleCount > 0) parts.push(`${roleCount} ${roleCount === 1 ? "role" : "roles"}`);
-  return parts.length > 0 ? `${tracks} · ${parts.join(", ")}.` : `${tracks}.`;
+/** What it keeps, or which Spaces it brings together, as an owner would list them. */
+const starterSummary = (def: Def, nameOf: (space: string) => string): string => {
+  const isPart = (kind: string) =>
+    Object.values(def.kinds?.[kind]?.fields ?? {}).some((field) => field.part === true);
+  const kinds = Object.keys(def.kinds ?? {})
+    .filter((kind) => !isPart(kind))
+    .map((kind) => manyOf(def, kind).toLowerCase());
+  const most = kinds.length > SUMMARY_KINDS ? [...kinds.slice(0, SUMMARY_KINDS), "more"] : kinds;
+  if (most.length > 0) return `${capital(listed(most))}.`;
+  const holds = (def.holds ?? []).map(nameOf);
+  return holds.length > 0 ? `${listed(holds)} in one place.` : "One page over your other Spaces.";
 };
 
 const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<string> => {
@@ -429,7 +433,10 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
         space: source.space,
         name: def.name,
         ...iconPart(def),
-        summary: starterSummary(def),
+        summary: starterSummary(
+          def,
+          (space) => cachedStarters.defs.get(space)?.name ?? capital(space),
+        ),
         kinds: Object.keys(def.kinds ?? {}).map((k) => manyOf(def, k)),
         roles: Object.keys(def.roles ?? {}).map(roleWord),
         needs: missing.map((dep) => ({

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { AVALON_ENGINE_SAMPLE_TODAY, AVALON_ENGINE_SAMPLES } from "./samples.ts";
 import {
   avalonFigureLook,
+  avalonListLook,
   spaceLook,
   type AvalonListLook,
   type AvalonLookContext,
@@ -67,12 +68,15 @@ describe("spaceLook", () => {
     expect(day!.columns.map((one) => one.name)).not.toContain("stage");
   });
 
-  it("finishes a task with its circle and folds the stages after done", () => {
+  it("finishes a task with its circle and folds the finished stages", () => {
     const [team] = listsOf("taskBoard");
     const leads = team!.rows.map((row) => (row.lead._tag === "tick" ? row.lead : null));
     expect(leads[0]).toMatchObject({ on: false, run: { id: "finish" } });
     expect(leads[5]).toMatchObject({ on: true, run: { id: "reopen" } });
-    expect(team!.lanes.filter((one) => one.folded).map((one) => one.label)).toEqual(["Dropped"]);
+    expect(team!.lanes.filter((one) => one.folded).map((one) => one.label)).toEqual([
+      "Done",
+      "Dropped",
+    ]);
   });
 
   it("names a figure's Space only beside another figure of that name", () => {
@@ -104,6 +108,81 @@ describe("spaceLook", () => {
     ]);
     expect(figures?._tag === "figures" ? figures.items[0]?.spoken : "").toContain("Invoices");
     expect(bars?._tag === "bars" ? bars.series[0]?.label : "").toContain("Invoices:");
+  });
+
+  it("takes the definition's own word for late, and never says it beside another", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const marked = {
+      ...list!,
+      columns: list!.columns.map((one) =>
+        one.name === "status" ? { ...one, late: ["overdue"] } : one,
+      ),
+      // The app thinks both are late by their day; only the first one's status says so.
+      rows: list!.rows.slice(0, 2).map((row) => ({ ...row, late: true })),
+    };
+    const look = avalonListLook(marked, context);
+    expect(look.rows.map((row) => row.tone)).toEqual(["late", "plain"]);
+    expect(look.rows.map((row) => row.late)).toEqual(["Overdue", null]);
+    expect(look.rows.map((row) => row.spoken).join()).not.toContain("Late");
+    expect(look.rows[0]!.cells.find((one) => one.name === "status")?.tone).toBe("late");
+  });
+
+  it("says late on a record's page only when its list would", () => {
+    const page = AVALON_ENGINE_SAMPLES.invoiceRecord;
+    const late = (means: string) =>
+      spaceLook(
+        {
+          ...page,
+          blocks: page.blocks.map((one) =>
+            one._tag === "record"
+              ? {
+                  ...one,
+                  columns: [
+                    ...one.columns,
+                    {
+                      name: "standing",
+                      label: "Standing",
+                      type: { _tag: "text" as const },
+                      worked: true,
+                      editable: false,
+                      late: [means],
+                    },
+                  ],
+                  row: { ...one.row, cells: { ...one.row.cells, standing: "fine" } },
+                }
+              : one,
+          ),
+        },
+        context,
+      ).head?.late;
+    expect(late("fine")).toBe("7 days late");
+    expect(late("behind")).toBeNull();
+  });
+
+  it("ends a row with the amount it has when the list's own amount is blank", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const money = { type: { _tag: "money" }, worked: false } as const;
+    const amount = (minor: number) => ({
+      _tag: "money" as const,
+      amounts: [{ minor, currency: "INR" }],
+    });
+    const row = list!.rows[0]!;
+    const look = avalonListLook(
+      {
+        ...list!,
+        columns: [
+          { ...list!.columns[0]!, ...money, name: "amount", label: "Amount" },
+          { ...list!.columns[0]!, ...money, name: "arrived", label: "Reached the bank" },
+        ],
+        rows: [
+          { ...row, id: "a", cells: { amount: amount(100000), arrived: amount(90000) } },
+          { ...row, id: "b", cells: { amount: amount(50000), arrived: null } },
+        ],
+      },
+      context,
+    );
+    expect(look.rows.map((one) => one.trailing?.text)).toEqual(["₹900", "₹500"]);
+    expect(look.rows[1]!.second.map((one) => one.name)).not.toContain("amount");
   });
 
   it("reads a worked figure without the places it was worked out to", () => {
