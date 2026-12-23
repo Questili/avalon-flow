@@ -960,8 +960,9 @@ describe("a role with more on its own records", () => {
     expect(decide(c, s, zoya, [{ do: "move", id: "jobs:2", by: "finish" }])).toMatchObject({
       rule: "role",
     });
-    // Handed over, its fee goes with it, and taking someone else's needs a right to theirs.
-    const given = saved(decide(c, s, zoya, [edit("jobs:1", { by: "dev" })]));
+    // Only the owner hands one over. Its fee goes with it, and nobody takes it back by themselves.
+    expect(decide(c, s, zoya, [edit("jobs:1", { by: "dev" })])).toMatchObject({ field: "by" });
+    const given = saved(decide(c, s, owner, [edit("jobs:1", { by: "dev" })]));
     expect(view(c, given, zoya).records.jobs!.map((r) => r.fee)).toEqual([undefined, undefined]);
     expect(decide(c, s, zoya, [edit("jobs:2", { by: "zoya" })])).toMatchObject({ rule: "role" });
     expect(decide(c, given, zoya, [edit("jobs:1", { by: "zoya" })])).toMatchObject({
@@ -1413,6 +1414,43 @@ roles:
     expect(decide(c, empty(c, TODAY), ana, [add("jobs", { ...job, price: 500 })])).toMatchObject({
       no: "You can't change that here.",
       field: "client",
+    });
+  });
+  it("lets nobody edit a record to where the role that lets them doesn't reach", () => {
+    const c = company(`space: jobs
+name: Jobs
+kinds:
+  places:
+    title: name
+    fields: { name: { type: text, need: true }, lead: { type: person } }
+  jobs:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      who: { type: person }
+      place: { type: link, to: places }
+roles:
+  team:
+    places: { see: all, show: all }
+    jobs: { see: "who = me or place.lead = me", show: [what, who, place], fixed: [who, place], do: [edit] }
+  mover:
+    jobs: { see: "place.lead = me", show: [place], do: [edit] }
+`);
+    const ana = person("team", "mover");
+    const made = world(c, [
+      add("places", { name: "Hers", lead: "zoya" }),
+      add("places", { name: "Hers too", lead: "zoya" }),
+      add("places", { name: "Dev's", lead: "dev" }),
+      add("jobs", { what: "Paint", who: "zoya", place: "places:1" }),
+    ]);
+    const edit = (given: Record<string, unknown>) =>
+      decide(c, made, ana, [{ do: "edit", id: "jobs:1", with: given }]);
+    expect(edit({ place: "places:2", what: "Paint it" })).toMatchObject({ ok: true });
+    // She still opens the job as its holder, but not as someone who moves jobs.
+    expect(edit({ place: null })).toMatchObject({ no: "You can't empty place here." });
+    expect(edit({ place: "places:3" })).toMatchObject({
+      no: "You can't change place to that.",
+      field: "place",
     });
   });
   it("takes no currency there isn't", () => {

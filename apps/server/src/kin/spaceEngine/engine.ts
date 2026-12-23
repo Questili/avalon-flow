@@ -1,5 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
+import * as Equal from "effect/Equal";
 import { companyYearOf } from "./companyDetails.ts";
 import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
 import {
@@ -462,6 +463,25 @@ function allowed(
   return unset(c, fit, kind, names);
 }
 /**
+ * The first field changed to what no role of theirs lets them set it to: a role changes only the records it
+ * opens, and what it leaves behind has to be one of those too. Otherwise "edit the tasks of my projects"
+ * would also take a task out of every project. A step says for itself where it leads.
+ */
+function beyond(c: C, s: State, e: Eyes, was: Rec, now: Rec): string | undefined {
+  if (e.who.owner) return undefined;
+  const kind = was.kind;
+  const changed = Object.keys(now.f).filter((f) => !Equal.equals(now.f[f], was.f[f]));
+  const before = e.through(was).filter((g) => g.do.has("edit"));
+  const turnsOn = (g: CGrant) =>
+    !!g.see && allReads(c, g.see, kind).some((r) => r.kind === kind && changed.includes(r.name));
+  if (!before.some(turnsOn)) return undefined;
+  const after = eyes(c, put(s, now, false), e.who).through(now);
+  return changed.find((f) => {
+    const giving = before.filter((g) => maySet(c, g, kind, f));
+    return giving.length > 0 && !giving.some((g) => after.includes(g));
+  });
+}
+/**
  * What the next one of a repeating record takes over, empty or not. The rest starts afresh: its day, and what the app
  * fills in. Whoever this one began with, the next one began with too.
  */
@@ -575,6 +595,17 @@ export function draft(
       if (up && up in vals && vals[up] !== was!.f[up])
         return no("A part stays with its parent.", "locked", up);
       now = next;
+      const far = k.part ? undefined : beyond(c, s, e, was!, now);
+      if (far) {
+        const called = partLabel(k, far).toLowerCase();
+        return no(
+          vals[far] == null
+            ? `You can't empty ${called} here.`
+            : `You can't change ${called} to that.`,
+          "role",
+          far,
+        );
+      }
     } else {
       const m = k.d.moves?.[cmd.by];
       if (!m) return no("There is no such move.", "type");
