@@ -23,6 +23,8 @@ and there you pick which list the rows go to.
    Add each one anyway, or skip it.
 5. **Fix or skip the rest.** A row that breaks one of the Space's rules says why. Change it in
    place, or skip it.
+   For a company in India, a state can be written by its name or its code. One that can't be matched
+   is listed with the nearest names.
 
 Nothing is added until every row fits or is skipped. Then all the rows go in together.
 

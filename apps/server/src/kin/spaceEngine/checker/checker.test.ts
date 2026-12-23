@@ -239,6 +239,42 @@ examples:
     expect(worlds.map((one) => one.states)).toContain(4);
   });
 
+  it("tries a record whose tax number has to say which state it is in", () => {
+    const def = {
+      space: "sites",
+      name: "Sites",
+      kinds: {
+        sites: {
+          title: "name",
+          fields: {
+            name: { type: "text", need: true },
+            number: { type: "text", as: "tax_number" },
+            town: { type: "text", as: "place" },
+          },
+          values: { from: "state_of(number)" },
+          stages: { open: {}, known: {}, dropped: {} },
+          moves: {
+            drop: { from: ["open"], to: "dropped" },
+            settle: {
+              from: ["open"],
+              to: "known",
+              only_if: { read: { say: "Fill in the number.", is: "not blank(from)" } },
+            },
+          },
+          done: "stage != 'open'",
+        },
+      },
+      figures: { known: "count(sites where stage = 'known')" },
+    } as unknown as Def;
+    const looked = check(def, { limits: SMALL });
+    expect(looked.notices.filter((line) => line.includes("known"))).toEqual([]);
+    expect(looked.found).toEqual([]);
+    const { drafts } = unnoticed(def, looked.reached, looked.refused, { draft: true });
+    expect(drafts.length).toBeGreaterThan(0);
+    // What it writes as the missing examples has to play as it stands.
+    expect(playExamples(compile({ ...def, examples: drafts }).c)).toEqual([]);
+  });
+
   it("says a value stands on every record when what it is worked out from does", () => {
     const said = (inFull: string[]) =>
       check({

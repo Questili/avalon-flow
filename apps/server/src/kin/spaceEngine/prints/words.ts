@@ -17,12 +17,28 @@ export type PrintLineDef =
       readonly called?: string;
       /** A number said after its name, as in "VAT at 20%". */
       readonly at?: string;
+      /** `place`: a state is said with its code after it, as in "Karnataka (29)". */
+      readonly as?: string;
       /** Taken off what stands above it. */
       readonly less?: boolean;
       /** Stands out, and stays when it comes to nothing. */
       readonly big?: boolean;
     };
 export type PrintLine = Exclude<PrintLineDef, string>;
+/** Totals said once for each different answer in one of the page's lists, as one tax line for each rate. */
+export type PrintEachDef = {
+  /** One of this page's `lists`, by name. */
+  readonly each: string;
+  /** What its records are told apart by. */
+  readonly by: string;
+  /** Read from the first record with that answer. */
+  readonly show: ReadonlyArray<PrintLineDef>;
+  /** With no records in the list, what the record itself says instead. */
+  readonly none?: ReadonlyArray<PrintLineDef>;
+};
+export type PrintTotalDef = PrintLineDef | PrintEachDef;
+export const isEach = (total: PrintTotalDef): total is PrintEachDef =>
+  typeof total === "object" && "each" in total;
 export type PrintListDef = {
   readonly list: string;
   readonly words?: Words;
@@ -46,7 +62,7 @@ export type PrintDef = {
   readonly facts?: ReadonlyArray<PrintLineDef>;
   /** The first stands above the totals, the rest below them. */
   readonly lists?: Readonly<Record<string, PrintListDef>>;
-  readonly totals?: ReadonlyArray<PrintLineDef>;
+  readonly totals?: ReadonlyArray<PrintTotalDef>;
   /** The first of these amounts there is, written out in words. */
   readonly in_words?: ReadonlyArray<string>;
   readonly notes?: ReadonlyArray<PrintLineDef>;
@@ -66,6 +82,10 @@ export const PRINT_COMPANY = [
 
 export const lineOf = (line: PrintLineDef): PrintLine =>
   typeof line === "string" ? { show: line } : line;
+const eachOf = (said: PrintDef) => (said.totals ?? []).filter(isEach);
+/** The totals the record itself says. */
+const ownTotals = (said: PrintDef): ReadonlyArray<PrintLineDef> =>
+  (said.totals ?? []).flatMap((one) => (isEach(one) ? (one.none ?? []) : [one]));
 
 /** Its pages by name. One with nothing said about it is laid out from the record's screen. */
 export const printsOf = (d: KindDef, kind: string): ReadonlyMap<string, PrintDef | undefined> =>
@@ -83,7 +103,7 @@ export const printsBank = ({ d, name }: CKind) =>
 /** The amount its pages are about: the first that stands out. */
 export const printedAmount = ({ d, name }: CKind): string | undefined =>
   saidOf(d, name)
-    .flatMap((said) => (said.totals ?? []).map(lineOf))
+    .flatMap((said) => ownTotals(said).map(lineOf))
     .find((line) => line.big)?.show;
 
 /** The one field through which these records belong to `to`. */
@@ -108,7 +128,7 @@ const namesIn = (said: PrintDef): ReadonlyArray<string> => [
   ...(said.heading === undefined ? [] : [said.heading]),
   ...(said.stamps === undefined ? [] : ["stage"]),
   ...(said.to === undefined ? [] : [said.to.name]),
-  ...[said.to?.show, said.dates, said.facts, said.totals, said.notes].flatMap((lines) =>
+  ...[said.to?.show, said.dates, said.facts, ownTotals(said), said.notes].flatMap((lines) =>
     (lines ?? []).flatMap((line) => beside(lineOf(line))),
   ),
   ...(said.in_words ?? []),
@@ -128,7 +148,13 @@ export const printOptionsOf = (kind: CKind, rights: Rights): ReadonlyArray<KinEn
           (one) =>
             rights.opens(one.list) &&
             one.show.every((line) => rights.reads(one.list, lineOf(line).show)),
-        ));
+        ) &&
+        eachOf(said).every(({ each, by, show }) => {
+          const of = said.lists![each]!.list;
+          return [by, ...show.flatMap((line) => beside(lineOf(line)))].every((name) =>
+            rights.reads(of, name),
+          );
+        }));
     if (!whole) return [];
     const label =
       kind.d.prints === undefined
@@ -191,6 +217,16 @@ export const checkPrints = (
       guard(() => fits(of, line.show, place, among, needs));
       checkWords(line.words, `${place}.${line.show}.words`);
       const { called, at } = line;
+      if (line.as !== undefined)
+        guard(() => {
+          if (line.as !== "place")
+            throw new Problem(
+              `${place}.${line.show}.as`,
+              `A page can't say this as "${line.as}".`,
+              ["place"],
+            );
+          fits(of, line.show, `${place}.${line.show}.as`, ["text"], "the name of a place");
+        });
       if (at !== undefined)
         guard(() => fits(of, at, `${place}.${line.show}.at`, ["num"], "a number"));
       if (called === undefined) continue;
@@ -233,7 +269,21 @@ export const checkPrints = (
     lines(ck, to?.show, `${at}.to.show`);
     lines(ck, said.dates, `${at}.dates`, ["date"], "a date");
     lines(ck, said.facts, `${at}.facts`);
-    lines(ck, said.totals, `${at}.totals`, NUMBERS, "a number or money");
+    lines(ck, ownTotals(said), `${at}.totals`, NUMBERS, "a number or money");
+    for (const one of eachOf(said))
+      guard(() => {
+        const place = `${at}.totals.${one.each}`;
+        const list = said.lists?.[one.each];
+        if (list === undefined)
+          throw new Problem(
+            place,
+            `This page has no list called "${one.each}".`,
+            near(one.each, Object.keys(said.lists ?? {})),
+          );
+        const listed = kindOf(list.list, place);
+        fits(listed, one.by, `${place}.by`, [...TEXTS, ...NUMBERS, "date"], "one plain answer");
+        lines(listed, one.show, `${place}.show`, NUMBERS, "a number or money");
+      });
     lines(ck, said.in_words, `${at}.in_words`, ["money"], "money");
     lines(ck, said.notes, `${at}.notes`);
     for (const part of said.company ?? [])

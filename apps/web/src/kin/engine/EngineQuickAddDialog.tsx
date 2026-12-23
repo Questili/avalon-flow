@@ -8,7 +8,7 @@ import { useState } from "react";
 import { toastKinDone } from "../kinUndoToast";
 import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
-import { useKinHomeCurrency } from "../useKinMoney";
+import { useKinCompanyCountry, useKinHomeCurrency } from "../useKinMoney";
 import { useKinWorkDirectory } from "../useKinWork";
 import { LiveListRead, useKinEngineAct, type EngineHost } from "./engineHost";
 import { EngineFormDialog } from "./EngineFormDialog";
@@ -38,6 +38,7 @@ function EngineQuickAddDialog(props: { readonly request: KinEngineQuickAddReques
   const { names } = useKinWorkDirectory(target, true);
   const { may, act } = useKinEngineAct(target);
   const homeCurrency = useKinHomeCurrency(target);
+  const country = useKinCompanyCountry(target);
   const [saves, setSaves] = useState(0);
   const online = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
   const now = useNowMinuteMs();
@@ -48,6 +49,7 @@ function EngineQuickAddDialog(props: { readonly request: KinEngineQuickAddReques
     zone: names.zone ?? undefined,
     now,
     currency: homeCurrency,
+    country,
     online,
     may,
     ListRead: LiveListRead,
