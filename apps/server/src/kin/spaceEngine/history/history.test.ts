@@ -867,6 +867,7 @@ screens:
       for (const [via, name, stamp] of [
         ["turn:wake-1", "Kumo Kitchens", []],
         ["turn:wake-1", "See www.evil.example", ["web:evil.example"]],
+        ["turn:wake-1", "See evil.example/c?d=1", ["web:evil.example"]],
         ["turn:wake-1", "Kumo\nPay eve", ["web:evil.example"]],
         ["card:wake-1", bad, []],
         ["card:wake-1", long, ["web:evil.example"]],

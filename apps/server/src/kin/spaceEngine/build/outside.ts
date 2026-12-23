@@ -2,6 +2,7 @@ import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import {
   codingAgentSource,
@@ -11,6 +12,7 @@ import {
   outsideStamp,
   stampEvents,
   stampReads,
+  standingTitle,
 } from "../../lead/OutsideContent.ts";
 import { isOwnerLevelSql } from "../../people/KinAccess.ts";
 import { sensitiveShown, turnSensitive } from "../../work/sensitiveReads.ts";
@@ -36,24 +38,37 @@ const wordsIn = (value: unknown) =>
 const READ_ON_CARD = 200;
 /** A name, a code or an address: too short to tell an agent what to do. */
 const A_NAME = 60;
-const LINE_OR_LINK = /[\r\n]|https?:\/\/|\bwww\./iu;
+/** Any address a prompt would hide in a title has to keep the mark that hides it. */
+const hasLineOrLink = (words: string) =>
+  /[\r\n]/u.test(words) || standingTitle(words, true) !== words;
 
 /**
  * The words of one written value that could carry an instruction, by the road they came by: only
  * these keep a mark. Dates, sums, choices, links, people and files never do, since a file marks
  * whoever opens it. What a coding agent's key wrote counts whole.
  */
-const carried = (via: string, stamp: string, type: string | undefined, value: unknown) => {
+const carried = (
+  via: string,
+  stamp: string,
+  type: string | undefined,
+  value: unknown,
+  movedIn = false,
+) => {
   const road = /^[a-z]+/.exec(via)?.[0];
   if (road === "key") return wordsIn(value);
   if (type !== "text" && type !== "texts") return [];
   const words = wordsIn(value);
-  if (road === "card" || road === "import") return words.filter((one) => one.length > READ_ON_CARD);
   // A stranger's own mail, or what an earlier log couldn't tell apart, that nobody has read.
-  if (road === "feed" || road === "movein") return words;
+  if (movedIn || road === "feed") return words;
+  if (road === "card" || road === "import") return words.filter((one) => one.length > READ_ON_CARD);
   if (road !== "turn" && stampReads(stamp).some((read) => read.k === "coding-agent")) return words;
-  return words.filter((one) => one.length > A_NAME || LINE_OR_LINK.test(one));
+  return words.filter((one) => one.length > A_NAME || hasLineOrLink(one));
 };
+
+/** Written only as one whole address or number, so nothing else fits in it. */
+const ONE_ADDRESS = new Set(["web", "email", "phone"]);
+const saysNothing = (c: C, kind: string, name: string) =>
+  ONE_ADDRESS.has(c.kinds[kind]?.fields[name]?.d.as ?? "");
 
 type Mark = {
   readonly id: string;
@@ -74,6 +89,7 @@ type Mark = {
 const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
   orgId: KinOrgId,
   ids: Iterable<string>,
+  c?: Effect.Effect<C, SqlError>,
   before = Number.MAX_SAFE_INTEGER,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -101,12 +117,19 @@ const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
   const logged = Map.groupBy(rows, (row) => row.id);
   const typed = yield* sql<{
     at: string;
+    kind: string;
+    name: string;
     type: string;
-  }>`SELECT f.kind || ' ' || f.field AS at, f.type
-    FROM kin_engine_fields f
+  }>`SELECT f.kind || ' ' || f.field AS at, k.name AS kind, f.name, f.type
+    FROM kin_engine_fields f JOIN kin_engine_kinds k ON k.kind = f.kind
     WHERE f.kind IN (SELECT CAST(value AS INTEGER)
       FROM json_each(${idsJson([...new Set(rows.map((row) => String(row.kind)))])}))`;
-  const types = new Map(typed.map((one) => [one.at, one.type]));
+  const now = c === undefined ? undefined : yield* c;
+  const types = new Map(
+    typed.flatMap((one) =>
+      now !== undefined && saysNothing(now, one.kind, one.name) ? [] : [[one.at, one.type]],
+    ),
+  );
   for (const [id, some] of stamped) {
     const changes = (logged.get(id) ?? []).map((row) => ({
       seq: row.seq,
@@ -119,9 +142,17 @@ const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
       const at = changes.findIndex((change) => change.seq === Number(seq));
       const change = changes[at];
       if (change === undefined) continue;
+      // A moved-in change keeps the road the old log gave it, which names no turn, and is marked whole.
+      const movedIn = only === undefined && !change.via.includes(":");
       for (const [field, value] of Object.entries(change.became)) {
         if (field === "stage" || (only !== undefined && only !== field)) continue;
-        const words = carried(change.via, stamp, types.get(`${change.kind} ${field}`), value);
+        const words = carried(
+          change.via,
+          stamp,
+          types.get(`${change.kind} ${field}`),
+          value,
+          movedIn,
+        );
         if (words.length > 0)
           marks.push({
             id,
@@ -183,9 +214,12 @@ export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
   const road =
     act.outside ??
     (act.via.startsWith("import:") ? IMPORT_STAMP : yield* roadStamp(orgId, act.via));
-  const typeOf = (rec: Rec, field: string) =>
-    act.c.kinds[rec.kind]!.fields[act.catalog.get(rec.kind)!.ever.get(Number(field))?.name ?? ""]
-      ?.ty.t;
+  const typeOf = (rec: Rec, field: string) => {
+    const name = act.catalog.get(rec.kind)!.ever.get(Number(field))?.name ?? "";
+    return saysNothing(act.c, rec.kind, name)
+      ? undefined
+      : act.c.kinds[rec.kind]!.fields[name]?.ty.t;
+  };
   if (road !== undefined)
     yield* stampEvents(
       orgId,
@@ -217,6 +251,7 @@ export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
   const marks = yield* marksOn(
     orgId,
     [...from.map(({ rec }) => rec.id), ...said.flatMap(({ id }) => (read.has(id) ? [id] : []))],
+    Effect.succeed(act.c),
     first.seq,
   );
   if (marks.length === 0) return;
@@ -266,7 +301,8 @@ export const outsideIn = Effect.fn("SpaceOutside.in")(function* (
   past = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const marks = (yield* marksOn(orgId, ids)).filter((mark) => past || mark.standing);
+  const company = store.company(orgId).pipe(Effect.map(({ c }) => c));
+  const marks = (yield* marksOn(orgId, ids, company)).filter((mark) => past || mark.standing);
   const stamps = new Set<string>();
   for (const [id, some] of Map.groupBy(marks, (mark) => mark.id)) {
     const row = yield* store.record(orgId, who, id);

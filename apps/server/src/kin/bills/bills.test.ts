@@ -5381,6 +5381,8 @@ roles:
     "keeps bills in any custom Space declaring takes.bills with zero knowledge of spending",
     () =>
       Effect.gen(function* () {
+        // Long enough to tell an agent what to do; a plain name is not.
+        const vendor = "Apex Diagnostics and Imaging Centre, second floor, beside the old mill";
         yield* seedBaseOnly("INR");
         const store = yield* SpaceRecords.SpaceRecords;
         const published = yield* store.publish(orgId, {
@@ -5408,7 +5410,7 @@ roles:
         assert.include(turn!.text, "supplies, lab, rent");
         yield* read({
           bill: "B1",
-          vendor: "Apex Diagnostics",
+          vendor,
           date: "2026-11-18",
           amount: "450.50",
           currency: "INR",
@@ -5433,7 +5435,7 @@ roles:
         const rows = yield* spaceExpenses("supplier_bills");
         assert.lengthOf(rows, 1);
         assert.strictEqual(rows[0]!.id, recordId);
-        assert.strictEqual(rows[0]!.cells.payee, "Apex Diagnostics");
+        assert.strictEqual(rows[0]!.cells.payee, vendor);
         assert.strictEqual(rows[0]!.cells.total, 45050);
         assert.strictEqual(rows[0]!.cells.bill_date, "2026-11-18");
         assert.strictEqual(rows[0]!.cells.bucket, "lab");

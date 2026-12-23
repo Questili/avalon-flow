@@ -3555,11 +3555,11 @@ it.effect(
         `https://github.com/${APP}/pull/12`,
         `https://github.com/${SITE}/pull/12`,
       ]);
-      // Linked after the turn read a web page, the record keeps where that came from.
+      // Linked after the turn read a web page: an address in its own field tells no agent what to do.
       const marks = yield* outsideIn(store, orgId, boss, [visible]).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-      assert.deepStrictEqual(marks.map(stampKey), ["web"]);
+      assert.deepStrictEqual(marks, []);
 
       // A turn its own check-in woke, with nobody asking, leaves the change to a person's tap.
       yield* end("completed");
