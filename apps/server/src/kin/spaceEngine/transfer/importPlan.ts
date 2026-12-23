@@ -109,7 +109,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
     );
   if (source._tag === "file")
     upload = yield* holdImportFile(asker.orgId, asker.person.personId, bytes, sha256Hex(bytes));
-  return { csv, fileName: source._tag === "paste" ? "Pasted rows" : source.name, upload };
+  return { csv, fileName: source.name ?? "Pasted rows", upload };
 });
 
 /** The move that takes a new record straight to this step, if this person has one that asks nothing. */
@@ -825,17 +825,14 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     const value = (isOwn(field.name) ? headFor(at) : at).values[field.name];
     const one = (part: unknown) => {
       const id = String(part);
-      return field.kind === "date"
+      return field.kind === "date" || field.kind === "datetime"
         ? kinDayName(id)
         : (peopleNames.get(id) ??
             linked.get(id) ??
             field.choices?.find((choice) => choice.id === id)?.label ??
             id);
     };
-    return value === undefined ||
-      field.kind === "money" ||
-      field.kind === "datetime" ||
-      field.kind === "yesno"
+    return value === undefined || field.kind === "money" || field.kind === "yesno"
       ? textOf(at, field.name)
       : Array.isArray(value)
         ? value.map(one).join(", ")

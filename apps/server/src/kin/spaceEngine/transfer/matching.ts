@@ -7,6 +7,7 @@ import { typeIn } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import type { Raw, RawRow } from "../types.ts";
+import { isTooLong } from "./csv.ts";
 
 const keyOf = (values: ReadonlyArray<unknown>) => JSON.stringify(values);
 
@@ -72,14 +73,14 @@ export const nameFinder = <T extends Named>(given: ReadonlyArray<T>, effort: Eff
     if (at) return { _tag: "found", item: at };
     const written = exact.get(typed);
     if (written?.length === 1) return { _tag: "found", item: written[0]! };
-    if (effort.left > 0) {
+    if (effort.left > 0 && !isTooLong(typed)) {
       effort.left -= names.length;
       return matchName(typed, names);
     }
     const alike = same.get(fold(typed)) ?? [];
     if (alike.length === 1) return { _tag: "found", item: alike[0]! };
     if (alike.length > 1) return { _tag: "ambiguous", items: alike };
-    effort.missed = true;
+    effort.missed ||= !isTooLong(typed);
     return { _tag: "none", nearest: [] };
   };
   return {

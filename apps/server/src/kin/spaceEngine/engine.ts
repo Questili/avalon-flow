@@ -1,5 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
+import * as Equal from "effect/Equal";
 import { companyYearOf } from "./companyDetails.ts";
 import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
 import {
@@ -13,6 +14,7 @@ import {
   type Rule,
   type Step,
   takenBy,
+  whoSet,
 } from "./lang.ts";
 import {
   cx,
@@ -455,11 +457,34 @@ function allowed(
   return unset(c, fit, kind, names);
 }
 /**
+ * The first field changed to what no role of theirs lets them set it to: a role changes only the records it
+ * opens, and what it leaves behind has to be one of those too. Otherwise "edit the tasks of my projects"
+ * would also take a task out of every project. A step says for itself where it leads.
+ */
+function beyond(c: C, s: State, e: Eyes, was: Rec, now: Rec): string | undefined {
+  if (e.who.owner) return undefined;
+  const kind = was.kind;
+  const changed = Object.keys(now.f).filter((f) => !Equal.equals(now.f[f], was.f[f]));
+  const before = e.through(was).filter((g) => g.do.has("edit"));
+  const turnsOn = (g: CGrant) =>
+    !!g.see && allReads(c, g.see, kind).some((r) => r.kind === kind && changed.includes(r.name));
+  if (!before.some(turnsOn)) return undefined;
+  const after = eyes(c, put(s, now, false), e.who).through(now);
+  return changed.find((f) => {
+    const giving = before.filter((g) => maySet(c, g, kind, f));
+    return giving.length > 0 && !giving.some((g) => after.includes(g));
+  });
+}
+/**
  * What the next one of a repeating record takes over, empty or not. The rest starts afresh: its day, and what the app
  * fills in. Whoever this one began with, the next one began with too.
  */
 export const isKept = (k: CKind, f: Field): boolean =>
-  f.name !== k.repeat?.on && f.d.type !== "serial" && (!f.d.auto || f.start?.op === "me");
+  f.name !== k.repeat?.on &&
+  f.d.type !== "serial" &&
+  (!f.d.auto ||
+    f.start?.op === "me" ||
+    (f.d.who_set !== undefined && isKept(k, k.fields[f.d.who_set]!)));
 
 /**
  * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
@@ -610,6 +635,22 @@ export function draft(
       const rv = now.f[k.repeat.on];
       now = { ...now, anchorDay: typeof rv === "string" ? dayOfMonth(rv) : undefined };
     }
+  }
+  if (cmd.do !== "reverse")
+    for (const name of whoSet(k, Object.keys(now.f))) {
+      const set = k.fields[name]!.d.who_set!;
+      const start = k.fields[set]!.start;
+      const had = was ? was.f[set] : start && run(cx(c, s, who.id), start, now);
+      if (differs(had, now.f[set])) now.f[name] = who.id;
+    }
+  const far = cmd.do === "edit" && !k.part ? beyond(c, s, e, was!, now) : undefined;
+  if (far) {
+    const called = partLabel(k, far).toLowerCase();
+    return no(
+      vals[far] == null ? `You can't empty ${called} here.` : `You can't change ${called} to that.`,
+      "role",
+      far,
+    );
   }
   const isBlank = (v: Cell | undefined) => v == null || (Array.isArray(v) && !v.length);
   // What became needed after this was saved takes its fixed start, as a new one would. A locked

@@ -88,7 +88,7 @@ export function EngineImportReview(props: AskProps) {
 }
 
 /** A row whose value is one of a few, picked from a menu right on it. */
-function PickRow(props: {
+export function PickRow(props: {
   readonly label: string;
   readonly description?: string;
   readonly shown: string;

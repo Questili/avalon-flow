@@ -36,6 +36,9 @@ export const labelOf = (name: string, of: Worded) => {
     readable(name)
   );
 };
+/** What its Space calls a step. */
+export const stageLabel = (kind: Pick<CKind, "d"> | undefined, stage: string) =>
+  labelOf(stage, kind?.d.stages?.[stage] as Worded);
 /** What a field or a worked-out value is called. */
 export const partLabel = (kind: Pick<CKind, "d">, name: string) => {
   const from = kind.d.fields[name] ?? kind.d.values?.[name];

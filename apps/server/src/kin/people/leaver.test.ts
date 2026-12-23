@@ -1155,30 +1155,32 @@ it.effect("removal moots only the leaver's personal asks", () =>
   ),
 );
 
-it.effect("leaving revokes a Space's role without handing over private snoozes", () =>
-  run((ctx) =>
-    Effect.gen(function* () {
-      const { orgId, owner } = ctx;
-      const now = yield* Clock.currentTimeMillis;
-      yield* snoozeFact(orgId, arjunId, "mail-gap", now, now + 60_000);
-      yield* ctx.sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+it.effect(
+  "leaving takes a Space's role, and an owner's link brings it back, private snoozes too",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, owner } = ctx;
+        const now = yield* Clock.currentTimeMillis;
+        yield* snoozeFact(orgId, arjunId, "mail-gap", now, now + 60_000);
+        yield* ctx.sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('arjun-editor', ${orgId}, ${arjunId}, ${now})`;
-      yield* ctx.sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
-        VALUES (${orgId}, 'tasks', ${arjunId}, 'team', ${owner.personId}, ${now}),
-          (${orgId}, 'tasks', ${owner.personId}, 'team', ${owner.personId}, ${now})`;
+        yield* ctx.sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
+        VALUES (${orgId}, 'gone', ${arjunId}, 'team', ${owner.personId}, ${now})`;
 
-      yield* ctx.people.removeAccess(ownerSession, { orgId, personId: arjunId });
-      assert.isEmpty(yield* cards(ctx));
-      assert.isFalse((yield* factSnoozes(orgId, owner.personId, now)).has("mail-gap"));
+        yield* ctx.people.removeAccess(ownerSession, { orgId, personId: arjunId });
+        assert.isEmpty(yield* cards(ctx));
+        assert.isFalse((yield* factSnoozes(orgId, owner.personId, now)).has("mail-gap"));
 
-      yield* bringBack(ctx, "Arjun", arjunId);
-      assert.deepStrictEqual(
-        yield* ctx.sql`SELECT person FROM kin_engine_roles WHERE space = 'tasks'`,
-        [{ person: owner.personId }],
-      );
-      assert.isTrue((yield* factSnoozes(orgId, arjunId, now)).has("mail-gap"));
-    }),
-  ),
+        const holding = ctx.sql<{ space: string }>`SELECT space FROM kin_engine_roles
+        WHERE person = ${arjunId}`.pipe(Effect.map((rows) => rows.map((row) => row.space)));
+        assert.isEmpty(yield* holding);
+
+        yield* bringBack(ctx, "Arjun", arjunId);
+        assert.deepStrictEqual(yield* holding, ["care"]);
+        assert.isTrue((yield* factSnoozes(orgId, arjunId, now)).has("mail-gap"));
+      }),
+    ),
 );
 
 // Every column that holds a person or an agent, as last reviewed. A new one fails here until

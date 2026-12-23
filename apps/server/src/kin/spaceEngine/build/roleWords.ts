@@ -101,13 +101,16 @@ const wordsOf = ({ add, own, steps }: Acts) => [...(add ? ["add"] : []), ...own,
 /** Many steps are said as that, and named behind the line. */
 const actsOf = (c: C, kind: string, acts: Iterable<string>, more: Array<string>): Acts => {
   const all = new Set(acts);
-  const step = (act: string) => quoted(moveWord(c.def, kind, act));
+  // Two steps of one name, each from its own stage, are one to whoever reads this.
+  const said = (some: ReadonlyArray<string>) => [
+    ...new Set(some.map((act) => quoted(moveWord(c.def, kind, act)))),
+  ];
   const every = Object.keys(c.kinds[kind]!.d.moves ?? {});
-  const steps = every.filter((act) => all.has(act));
-  const left = every.filter((act) => !all.has(act));
-  const most = steps.length > NAMED - 1 && left.length < NAMED - 1;
+  const steps = said(every.filter((act) => all.has(act)));
+  const left = said(every.filter((act) => !all.has(act)));
+  const most = steps.length >= NAMED && left.length < NAMED;
   if (most) {
-    const named = `Steps: ${listed(steps.map(step))}.${left.length ? ` Not ${listed(left.map(step))}.` : ""}`;
+    const named = `Steps: ${listed(steps)}.${left.length ? ` Not ${listed(left)}.` : ""}`;
     if (!more.includes(named)) more.push(named);
   }
   return {
@@ -116,7 +119,7 @@ const actsOf = (c: C, kind: string, acts: Iterable<string>, more: Array<string>)
     steps: most
       ? [left.length ? "take most steps" : "take every step"]
       : steps.length
-        ? [`use ${listed(steps.map(step))}`]
+        ? [`use ${listed(steps)}`]
         : [],
   };
 };

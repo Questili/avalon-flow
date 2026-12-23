@@ -99,6 +99,7 @@ kinds:
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages: { active: { words: Works there }, left: { words: Left } }
+    takes: { received_mail: { from: emails, about: client } }
     moves:
       leave: { words: Mark as left, from: [active], to: left }
       reopen: { words: Reopen, from: [left], to: active }
