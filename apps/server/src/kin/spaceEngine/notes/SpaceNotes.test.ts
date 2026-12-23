@@ -71,6 +71,7 @@ const makeTestLayer = () => {
     release: () => Effect.void,
     discardPending: () => Effect.void,
   });
+  const told = new Map<string, string>();
   const chatService: SpaceNotes.SpaceNotesDeps["chatService"] = {
     createDirect: (
       _caller: Parameters<KinChatService["Service"]["createDirect"]>[0],
@@ -112,10 +113,12 @@ const makeTestLayer = () => {
         sql: yield* SqlClient.SqlClient,
         attachments,
         chatService,
+        tell: ({ personId, body, key }) =>
+          Effect.sync(() => void told.set(`${personId}:${key}`, body)),
       });
     }),
   ).pipe(Layer.provideMerge(engineLayer));
-  return { layer: notesLayer, sentMessages };
+  return { layer: notesLayer, sentMessages, told };
 };
 
 const as = (name: string, org = orgId) => [
@@ -177,7 +180,7 @@ const seed = Effect.gen(function* () {
 
 describe("SpaceNotes", () => {
   it.effect("comments, @mentions, files, access revocation, removal, pause and talk", () => {
-    const { layer, sentMessages } = makeTestLayer();
+    const { layer, sentMessages, told } = makeTestLayer();
     return Effect.gen(function* () {
       const { api, client } = yield* seed;
       const notes = yield* SpaceNotes.SpaceNotes;
@@ -249,6 +252,9 @@ describe("SpaceNotes", () => {
       );
       assert.strictEqual(retried.noteId, added.noteId);
       assert.strictEqual((yield* notes.list(as("rhea"), { orgId, recordId: api })).count, 1);
+      // Whoever is named hears it once, without the comment's own words: agents read that chat.
+      const line = "Dev named you in a comment on Build the API (Tasks).";
+      assert.deepEqual([...told], [[`rhea:${added.noteId}`, line]]);
 
       // Attachment access matches record sight: Rhea & Dev can read; Nita cannot.
       assert.isTrue(yield* notes.attachmentReadable(as("rhea"), claimedFileId));

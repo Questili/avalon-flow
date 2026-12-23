@@ -101,12 +101,17 @@ export const LEFT = {
   lines_total: say(
     "changed",
     "Lines that don't come to the amount of their invoice or quote",
-    "The amount came over and stands. The lines are on its PDF.",
+    "The amount came over and stands. The lines are on its old PDF, which came over with it. If you want them here as well, put its amount or its lines right in today's app before you update.",
   ),
-  lines_tax: say(
+  lines_priced: say(
     "changed",
-    "Lines with different tax rates on one invoice or quote",
-    "The amount came over and stands. The lines are on its PDF.",
+    "Invoices and quotes with lines and no amount yet",
+    "Their lines came over and the amount is worked out from them. Look at each before you issue it.",
+  ),
+  tax_worked_out: say(
+    "changed",
+    "Invoices and quotes with an amount and no word about the tax in it",
+    "Each says how much of its amount is tax at the rate today's PDF would print. If one had no tax in it, correct its tax.",
   ),
   every_few_days: say(
     "changed",
@@ -146,7 +151,7 @@ export const LEFT = {
   draft_terms: say(
     "changed",
     "Draft invoices with no due day, for a client with terms",
-    "Pick the due day when you issue each one. The client's terms aren't written on it, because not everyone who opens it may read them.",
+    "Fill in Due on each before you issue it, or it goes out with none and nobody is told when it is late. The client's terms aren't written on it, because not everyone who opens it may read them.",
   ),
   step_before: say(
     "changed",
@@ -238,6 +243,11 @@ export const LEFT = {
     "What your own lists did by themselves",
     "The entries came over. Ask for these again in the list's Space.",
   ),
+  asks_first: say(
+    "changed",
+    "Things whose next change will ask you to put something right first",
+    "They came over as they are. Each says what it will ask.",
+  ),
   number_style: say(
     "changed",
     "Numbers given in another style than your present one",
@@ -317,6 +327,8 @@ export type LeftOut = Say & {
   /** The old rows it speaks for, by their ids. */
   readonly ids: ReadonlyArray<string>;
 };
+
+export const entries = (n: number) => (n === 1 ? "1 entry" : `${n} entries`);
 
 /** Gathers what is left, one line to a topic. */
 export const leftovers = () => {

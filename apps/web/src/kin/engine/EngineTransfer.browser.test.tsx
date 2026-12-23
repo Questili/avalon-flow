@@ -132,6 +132,7 @@ function directory() {
           : [
               {
                 row: 2,
+                rows: [2],
                 line: 3,
                 field: "email",
                 fieldLabel: "Email",
@@ -421,6 +422,37 @@ describe("a Space's import and export", () => {
     expect(host.opened).toEqual([null, "river-1", "river-9"]);
     expect(host.checks.map((one) => one.source)).toEqual([
       { _tag: "paste", text: "Name,Email\nOrbit Studio,a@o.test" },
+    ]);
+  });
+
+  it("checks a file it was opened with at once, and offers it again after a failed read", async () => {
+    const { calls, checks } = directory();
+    let reads = 0;
+    const given = {
+      name: "Contacts.csv",
+      read: async () => {
+        reads += 1;
+        return reads === 1
+          ? ({ ok: false, problem: "Couldn't open that file." } as const)
+          : ({ ok: true, data: "TmFtZQ==" } as const);
+      },
+    };
+    await using _screen = await render(
+      <EngineImportPanel
+        target={target}
+        space={space}
+        kind="entries"
+        given={given}
+        online
+        calls={calls}
+      />,
+    );
+    await expect.element(page.getByText("Couldn't open that file.")).toBeVisible();
+    expect(checks).toEqual([]);
+    await page.getByRole("button", { name: "Check Contacts.csv" }).click();
+    await expect.element(page.getByText("2 rows for Entries")).toBeVisible();
+    expect(checks.map((one) => one.source)).toEqual([
+      { _tag: "file", name: "Contacts.csv", data: "TmFtZQ==" },
     ]);
   });
 

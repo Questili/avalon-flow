@@ -1,4 +1,6 @@
 import {
+  kinImportCanBlank,
+  kinImportRowsNamed,
   kinImportWithCell,
   kinImportWithColumn,
   kinImportWithRows,
@@ -302,7 +304,7 @@ function Links({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
             ask={ask}
             busy={busy}
             onPick={(id) =>
-              onAnswer({ links: kinImportWithCell(answers.links, ask.row, ask.field, id) })
+              onAnswer({ links: kinImportWithCell(answers.links, [ask.row], ask.field, id) })
             }
             onSkip={() => onSkip([ask.row])}
           />
@@ -474,10 +476,11 @@ function Problems({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
             key={`${one.row}:${one.field ?? ""}:${one.value}:${one.say}`}
             one={one}
             busy={busy}
+            blank={kinImportCanBlank(check, one)}
             onFix={(field, value) =>
-              onAnswer({ edits: kinImportWithCell(answers.edits, one.row, field, value) })
+              onAnswer({ edits: kinImportWithCell(answers.edits, one.rows, field, value) })
             }
-            onSkip={() => onSkip([one.row])}
+            onSkip={() => onSkip(one.rows)}
           />
         ))}
       </ul>
@@ -492,6 +495,7 @@ function Problems({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
 
 function ProblemRow(props: {
   readonly one: KinEngineTransferRowProblem;
+  readonly blank: boolean;
   readonly busy: boolean;
   readonly onFix: (field: string, value: string) => void;
   readonly onSkip: () => void;
@@ -500,9 +504,16 @@ function ProblemRow(props: {
   const { one, busy } = props;
   const { field } = one;
   const [draft, setDraft] = useState(one.value);
+  const { first, more } = kinImportRowsNamed(one.rows);
+  const rows =
+    one.rows.length === 1
+      ? gt`Row ${{ row: one.row }}`
+      : more === 0
+        ? gt`Rows ${{ rows: first }}`
+        : gt`Rows ${{ rows: first }} and ${{ count: more }} more`;
   const skip = (
     <Button size="xs" variant="ghost" type="button" disabled={busy} onClick={props.onSkip}>
-      {gt`Skip row`}
+      {one.rows.length === 1 ? gt`Skip row` : gt`Skip ${{ count: one.rows.length }} rows`}
     </Button>
   );
   return (
@@ -511,9 +522,7 @@ function ProblemRow(props: {
         <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">
-            {one.fieldLabel === undefined
-              ? gt`Row ${{ row: one.row }}`
-              : gt`Row ${{ row: one.row }}, ${{ field: one.fieldLabel }}`}
+            {[rows, one.fieldLabel].filter(Boolean).join(", ")}
           </p>
           <p className="text-xs text-muted-foreground wrap-anywhere">{one.say}</p>
         </div>
@@ -539,6 +548,17 @@ function ProblemRow(props: {
           <Button size="xs" variant="outline" type="submit" disabled={busy}>
             {gt`Use this`}
           </Button>
+          {props.blank ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              type="button"
+              disabled={busy}
+              onClick={() => props.onFix(field, "")}
+            >
+              {gt`Leave it empty`}
+            </Button>
+          ) : null}
           {skip}
         </form>
       )}

@@ -1,13 +1,16 @@
 # Bringing records into a Space
 
 A Space can take in what you kept somewhere else: a spreadsheet, a list from another system, or a
-bank statement. You need to be allowed to add to that list. On the phone you can read the result,
-but the import itself is done on the web or the desktop app.
+bank statement. You need to be allowed to add to that list.
 
 ## Import a list
 
 Open the list, then **More for** that list and **Import**. The Space's own menu has **Import** too,
 and there you pick which list the rows go to.
+
+Already have the spreadsheet in a chat or in Files, or in another app on your phone? Choose **Import
+to a Space** on it, or share it into Avalon Flow, and pick where its rows go. On a phone, press and
+hold the message it came in.
 
 1. **Choose the rows.** Drop a CSV file, or paste cells you copied from a spreadsheet. The first
    row names the columns. One import takes up to 5,000 rows and 10 MB, so split a longer list into

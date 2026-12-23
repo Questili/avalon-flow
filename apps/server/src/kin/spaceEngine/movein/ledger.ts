@@ -123,8 +123,12 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
     names: { entry_record_id: "id", payload_json: "inside", result_json: "inside" },
   },
   kin_doc_files: { is: "stays", names: { record_id: "id" } },
-  kin_doc_jobs: { is: "stays", names: { entry_record_id: "id" } },
-  kin_doc_versions: { is: "stays", names: { record_id: "id" } },
+  // A job's own name: `typed-invoice:<id>`, `recipe:<recipe>:<id>`. Its figures and pages go by it.
+  kin_doc_jobs: {
+    is: "stays",
+    names: { entry_record_id: "id", worker_id: "inside", doc_origin: "inside" },
+  },
+  kin_doc_versions: { is: "stays", names: { record_id: "id", origin_key: "inside" } },
   kin_events: { is: "stays", names: { json: "inside", dedupe_key: "inside" } },
   kin_file_changes: { is: "stays", names: { source_key: "inside" } },
   kin_files: { is: "stays", names: { record_id: "id", role: "word:id", source_key: "word:id" } },
@@ -152,6 +156,8 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
     is: "stays",
     names: {
       record_id: "own",
+      // The job a page was made by, so the next page of it is its next version.
+      origin_key: "inside",
       party_id: "id",
       project_id: "id",
       notes: "inside",
@@ -175,7 +181,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   ...each(
     `kin_agent_defaults kin_agent_instructions kin_agent_threads kin_agents
      kin_approver_key_confirmations kin_approver_keys kin_audit kin_auth_key_repairs
-     kin_auth_paired_sessions kin_auth_pairing_link_makers kin_auth_session_keys kin_bank_senders
+     kin_auth_paired_sessions kin_auth_pairing_link_makers kin_auth_session_keys
      kin_bill_mail kin_bill_requests kin_bill_sender_mail kin_bill_senders kin_budget
      kin_budget_charges kin_budget_limits kin_cache_parts kin_chat_levels kin_chat_members
      kin_client_builds kin_company_profile kin_company_settings kin_connection_calls
@@ -199,7 +205,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      kin_reference_rate_status kin_reference_rates kin_retirement_holds kin_routine_preferences
      kin_scheduled_admissions kin_scheduled_control kin_scheduled_memory kin_scheduled_results
      kin_scheduled_tasks kin_schedules kin_scope_members kin_secret_allow kin_session_bindings kin_session_seen
-     kin_sql_migrations kin_statement_password_budget kin_statement_passwords
+     kin_sql_migrations
      kin_task_charges kin_tasks_keys kin_team_agents kin_team_memory kin_team_seqs kin_trigger_fires
      kin_trigger_inbox kin_trigger_settings kin_triggers kin_trouble_agents kin_troubles
      kin_visual_hosts kin_visual_outside kin_visual_seal kin_waiting kin_wakeup_outside_reads

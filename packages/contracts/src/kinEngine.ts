@@ -222,6 +222,8 @@ export const KinEngineListBlock = Schema.TaggedStruct("list", {
   rows: Schema.Array(KinEngineRow),
   count: NonNegativeInt,
   total: Schema.optional(KinEngineCell),
+  /** The column `total` adds up, which is what its rows end with. */
+  totals: Schema.optional(Name),
   groups: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -375,27 +377,27 @@ const Sent = Schema.NullOr(
     Schema.Struct({ minor: Schema.Int, currency: Schema.String }),
   ]),
 );
-const SentFields = Schema.Record(Schema.String, Sent);
+export const KinEngineSentFields = Schema.Record(Schema.String, Sent);
 export const KinEngineCommand = Schema.Union([
   Schema.Struct({
     do: Schema.Literal("add"),
     kind: Name,
     as: Schema.optional(Name),
-    with: SentFields,
+    with: KinEngineSentFields,
     notSameAs: Schema.optional(Schema.Array(RecordId)),
   }),
   Schema.Struct({
     do: Schema.Literal("edit"),
     id: RecordId,
     rev: Schema.optional(NonNegativeInt),
-    with: SentFields,
+    with: KinEngineSentFields,
   }),
   Schema.Struct({
     do: Schema.Literal("move"),
     id: RecordId,
     rev: Schema.optional(NonNegativeInt),
     by: Name,
-    with: Schema.optional(SentFields),
+    with: Schema.optional(KinEngineSentFields),
   }),
   Schema.Struct({ do: Schema.Literal("reverse"), id: RecordId }),
 ]);

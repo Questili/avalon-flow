@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   KinAgentId,
   KinChatId,
+  KinMessageId,
   KinOrgId,
   KinPersonId,
   ProviderInstanceId,
@@ -35,6 +36,7 @@ import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import * as KinChatHub from "../../chat/KinChatHub.ts";
 import * as KinChatRepository from "../../chat/KinChatRepository.ts";
 import { KinIdentity, type PersonIdentity } from "../../chat/KinIdentity.ts";
+import { withLinks } from "../../chat/messageLinks.ts";
 import { KinServer, type Services } from "../../KinServer.ts";
 import { recordAudience, turnAudience } from "../../lead/Audience.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
@@ -57,6 +59,7 @@ import { placed } from "../build/place.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { makeKinEngineHandlers } from "../service/rpcHandlers.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
+import { SpaceMany } from "../many/SpaceMany.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import * as SpaceTriggers from "./SpaceTriggers.ts";
 import { spaceTriggerHandlers, spaceTriggerTool, TRIGGER_OWNER_REFUSED } from "./tools.ts";
@@ -1355,6 +1358,23 @@ describe("SpaceTriggers", () => {
       assert.deepStrictEqual(yield* news(zoyaChat), [
         "Equipment Loans: Rhea gave you 2 loans: “Lens” and “Tripod”.",
       ]);
+      // Each name opens its own record, though another has the same one, and never Rhea's page.
+      const { wrote: twins } = yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Lens", holder: zoya } },
+      ]);
+      yield* news(zoyaChat);
+      const linksFor = Effect.fnUntraced(function* (personId: KinPersonId) {
+        const { messageId } = (yield* noticesIn(zoyaChat)).at(-1)!;
+        const kept = yield* (yield* KinChatRepository.KinChatRepository).getMessage({
+          orgId,
+          messageId: KinMessageId.make(messageId),
+        });
+        const [seen] = yield* withLinks(orgId, { _tag: "person", personId }, [
+          Option.getOrThrow(kept),
+        ]);
+        return (seen!.links ?? []).map(({ text, to }) => [text, to._tag === "record" && to.key]);
+      });
+      assert.deepStrictEqual(yield* linksFor(zoya), [["Lens", twins[0]!.id]]);
       yield* writeLoan(
         rhea,
         true,
@@ -1547,6 +1567,7 @@ describe("SpaceTriggers", () => {
       // The handlers read every Spaces service when made; these calls reach only the triggers.
       const untouched = Context.empty().pipe(
         Context.add(SpaceTransfer, {} as SpaceTransfer["Service"]),
+        Context.add(SpaceMany, {} as SpaceMany["Service"]),
       );
       const services = Context.make(KinIdentity, rpcIdentity).pipe(
         Context.add(SpaceEngine.SpaceEngine, rpcEngine),

@@ -111,6 +111,11 @@ describe("reading a CSV", () => {
 describe("reading a cell", () => {
   it("reads amounts with their currency and days in the chosen format", () => {
     const money: ReadonlyArray<readonly [string, ReturnType<typeof ImportFile.parseMoneyCell>]> = [
+      ["Rs 1,250", { amount: "1250", currency: "INR" }],
+      ["Rs. 300/-", { amount: "300", currency: "INR" }],
+      ["300 rs", { amount: "300", currency: "INR" }],
+      ["40/-", { amount: "40", currency: undefined }],
+      ["Rs 40 USD", undefined],
       ["18000", { amount: "18000", currency: undefined }],
       ["€18.000,50", { amount: "18000.50", currency: "EUR" }],
       ["18 000 NOK", { amount: "18000", currency: "NOK" }],

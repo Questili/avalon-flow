@@ -81,6 +81,7 @@ describe("client-runtime engine waits helpers", () => {
       items: [a],
       total: 3,
       bySpace: { clinic: 2, tasks: 1 },
+      batches: [],
     });
 
     const second = readWith([a, b]);

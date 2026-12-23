@@ -8,10 +8,8 @@ import {
   KIN_MESSAGE_FIGURES_MAX,
   KIN_MESSAGE_PAGES_MAX,
   KIN_FIGURE_SCHEME,
-  KIN_MESSAGE_UI_MAX,
   KinEmbed,
   KinMessageEmbed,
-  KinUiProgram,
   isKinUiRef,
   KinWakeupId,
   KinOrg,
@@ -290,31 +288,11 @@ const StoredEmbeds = Schema.Array(KinMessageEmbed).check(
   Schema.isMaxLength(KIN_MESSAGE_FIGURES_MAX),
 );
 const encodeEmbeds = Schema.encodeEffect(Schema.fromJsonString(StoredEmbeds));
-/**
- * A `kin_ui` figure as its turn staged it: the program stays on the host, in this row, and only
- * its `KinUiRef` is ever placed on a message.
- */
-export const StagedUi = Schema.TaggedStruct("ui", { program: KinUiProgram });
-export type StagedUi = typeof StagedUi.Type;
-/** What `kin_turn_figures.embed_json` holds for a figure other than a picture. Server-only. */
-export const StagedFigure = Schema.Union([KinEmbed, StagedUi]);
-export type StagedFigure = typeof StagedFigure.Type;
 const StoredFigure = Schema.Struct({
   id: Schema.String,
-  embed: Schema.fromJsonString(StagedFigure),
+  embed: Schema.fromJsonString(KinEmbed),
   attachmentId: Schema.NullOr(Schema.String),
 });
-/** What a placed figure puts on its message: a UI figure only by reference. */
-const placedEmbed = (figure: typeof StoredFigure.Type): KinMessageEmbed =>
-  figure.embed._tag === "ui"
-    ? {
-        _tag: "ui",
-        v: 1,
-        figureId: figure.id,
-        title: figure.embed.program.title,
-        fallback: figure.embed.program.fallback,
-      }
-    : figure.embed;
 const decodeFigures = Schema.decodeUnknownEffect(Schema.Array(StoredFigure));
 /** A picture staged for a reply: its chat image and the doc version it was filed as. */
 export const StagedPicture = Schema.Struct({
@@ -343,9 +321,7 @@ const figureBlock = (figure: typeof StoredFigure.Type) => {
       ? `kin_visual ${figure.embed.title.replace(/[\s`]+/g, " ").trim()}`
       : figure.embed._tag === "chart"
         ? `kin_chart ${figure.embed.chart.title.replace(/[\s`]+/g, " ").trim()}`
-        : figure.embed._tag === "ui"
-          ? `kin_ui ${figure.embed.program.title.replace(/[\s`]+/g, " ").trim()}`
-          : "kin_visual";
+        : "kin_visual";
   return `\`\`\`${info}\n${figure.id}\n\`\`\``;
 };
 const StoredRefs = Schema.Array(KinMessageRef);
@@ -1624,13 +1600,10 @@ const make = Effect.gen(function* () {
     const pagesRoom =
       KIN_MESSAGE_PAGES_MAX - existing.filter((embed) => embed._tag === "visual").length;
     const pages = () => [...placed.values()].filter((one) => one.embed._tag === "visual").length;
-    const uiRoom = KIN_MESSAGE_UI_MAX - existing.filter(isKinUiRef).length;
-    const uis = () => [...placed.values()].filter((one) => one.embed._tag === "ui").length;
     const accept = (next: string, figure: typeof StoredFigure.Type) => {
       if (
         placed.size >= room ||
         (figure.embed._tag === "visual" && pages() >= pagesRoom) ||
-        (figure.embed._tag === "ui" && uis() >= uiRoom) ||
         !kinMessageBlocks(next).some((block) => block.content === figure.id)
       )
         return false;
@@ -1660,7 +1633,7 @@ const make = Effect.gen(function* () {
     });
     return {
       body,
-      embeds: [...existing, ...ordered.map(placedEmbed)],
+      embeds: [...existing, ...ordered.map((figure) => figure.embed)],
       figures: [...ordered, ...pictures],
       pictures: pictures.map((one) => one.picture),
     };
@@ -3180,7 +3153,8 @@ const make = Effect.gen(function* () {
                 reason: "not_found",
                 message: "Avalon Flow record not found.",
               });
-            yield* keepNames(input.orgId, input.messageId, named.json);
+            // A notice's own names are kept before it (`keepNoticeNames`).
+            if (named.json !== null) yield* keepNames(input.orgId, input.messageId, named.json);
             yield* keepFigures(input, placed.figures);
             const turnOf = postingWakeupId ?? (author._tag === "agent" ? (posted ?? null) : null);
             yield* recordMessageOutsideMedia({

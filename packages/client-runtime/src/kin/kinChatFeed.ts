@@ -15,11 +15,9 @@ import {
   type KinMessage,
   type KinOrgsListResult,
   type KinPersonId,
-  type KinRecordKey,
   type KinWaitingItem,
   type KinWidget,
   kinIsBrief,
-  kinIsMoveNotice,
   kinNoticeWords,
   kinThreadLinksAsWords,
   kinPlainTables,
@@ -274,8 +272,6 @@ export type KinFeedRow =
       readonly openAgents: boolean;
       /** The viewer's message to send again when the lead didn't answer it; null offers nothing. */
       readonly retry: KinMessagesRetryInput | null;
-      /** The task or project a hand-off notice is about, to open from the line; null for none. */
-      readonly open: KinNoticeOpen | null;
     }
   /**
    * Words carried into this chat (`relay`): `sent_by` what one agent asked another, `reply_from`
@@ -354,27 +350,6 @@ const kinRelayAfterReading = (relay: NonNullable<KinMessage["relay"]>) =>
 
 const isSystem = (message: KinMessage) =>
   message.kind === "system" || message.author._tag === "system";
-
-/** What a notice opens: a task ("W-7", "M-2") or a project ("P-2"). */
-export type KinNoticeOpen = {
-  readonly key: KinRecordKey;
-  readonly kind: "task" | "project";
-  readonly label: string;
-};
-const NOTICE_KEY = /\b([A-Z]{1,4})-(\d{1,6})\b/;
-/** The one entry a hand-off notice names, to open from it; a list of several opens none. */
-const kinNoticeOpen = (message: Pick<KinMessage, "messageId" | "body">) => {
-  if (!kinIsMoveNotice(message.messageId) || message.body.includes("\n")) return null;
-  const found = NOTICE_KEY.exec(message.body);
-  if (found === null) return null;
-  const key: KinRecordKey = `${found[1]}-${found[2]}`;
-  const project = found[1] === "P";
-  return {
-    key,
-    kind: project ? "project" : "task",
-    label: project ? "Open project" : "Open task",
-  } satisfies KinNoticeOpen;
-};
 
 // The no-agent notice leads with a heading paragraph ("No agent is running\n\nNobody is …").
 const NOTICE_HEADING = /^([^\n.:!?]{1,60})\n\n([\s\S]+)$/;
@@ -862,7 +837,6 @@ export function buildKinFeedRows(
             }),
         openAgents: noAgent,
         retry,
-        open: kinNoticeOpen(message),
       });
       previousAuthor = null;
       return;

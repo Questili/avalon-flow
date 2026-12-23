@@ -127,8 +127,10 @@ export function EngineViewsMenu(props: {
                   <MenuGroupLabel>{gt`For everyone`}</MenuGroupLabel>
                   {sharedViews.map((one) => (
                     <MenuRadioItem key={one.id} value={one.id} closeOnClick>
-                      <UsersIcon aria-hidden />
-                      <span className="truncate">{one.name}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <UsersIcon aria-hidden />
+                        <span className="truncate">{one.name}</span>
+                      </span>
                     </MenuRadioItem>
                   ))}
                 </MenuGroup>
@@ -141,8 +143,10 @@ export function EngineViewsMenu(props: {
                   <MenuGroupLabel>{gt`Just for me`}</MenuGroupLabel>
                   {mineViews.map((one) => (
                     <MenuRadioItem key={one.id} value={one.id} closeOnClick>
-                      <BookmarkIcon aria-hidden />
-                      <span className="truncate">{one.name}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <BookmarkIcon aria-hidden />
+                        <span className="truncate">{one.name}</span>
+                      </span>
                     </MenuRadioItem>
                   ))}
                 </MenuGroup>

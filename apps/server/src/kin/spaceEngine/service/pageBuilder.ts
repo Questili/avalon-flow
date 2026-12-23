@@ -446,6 +446,7 @@ const readList = Effect.fnUntraced(function* (
       rows: answer.rows.map((row) => rowView(room, row, cells, can, lookup, parentLocked)),
       count: answer.count,
       ...totalCell(answer.total),
+      ...(total === undefined || !show.includes(total) ? {} : { totals: total }),
       ...(answer.groups && group !== undefined
         ? {
             groups: groupsOf(room.c, spec.kind, group, answer.groups, lookup).map(
@@ -635,6 +636,15 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
 };
 
 /** Every record of a kind this person can open. */
+/** With what each one can't be without: two may have one name, and differ in whose they are. */
+const pickColumns = (room: Room, kind: string) => {
+  const held = room.c.kinds[kind]!;
+  const [title, ...rest] = plainColumns(room, kind);
+  const of = Object.values(held.fields).flatMap((field) =>
+    field.d.need === true && field.ty.t === "link" ? [field.name] : [],
+  );
+  return [...new Set([...(title === undefined ? [] : [title]), ...of, ...rest])];
+};
 const pickSpec = (room: Room, kind: string): ListSpec | undefined =>
   !Object.hasOwn(room.c.kinds, kind) || !room.rights.opens(kind)
     ? undefined
@@ -642,7 +652,7 @@ const pickSpec = (room: Room, kind: string): ListSpec | undefined =>
         id: `${PICK}${kind}`,
         kind,
         label: kindWords(kind, room.c.kinds[kind]!.d as never).many,
-        show: plainColumns(room, kind),
+        show: pickColumns(room, kind),
         views: ["rows"],
         size: FIRST_PAGE,
         withAdd: true,

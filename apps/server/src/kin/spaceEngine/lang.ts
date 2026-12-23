@@ -178,7 +178,15 @@ export type KindDef = {
     | string[]
     | { fields: string[]; where?: string; say?: string; takes_over?: Record<string, string> };
   same?: string[] | { fields: string[]; where?: string; say?: string };
-  apart?: { by: string[]; from: string; to: string; where?: string; say?: string };
+  /** No two that share all of `by` overlap, or no two that share any one of `each`. */
+  apart?: {
+    by?: string[];
+    each?: string[];
+    from: string;
+    to: string;
+    where?: string;
+    say?: string;
+  };
   done?: string;
   waits?: WaitDef | Record<string, WaitDef>;
   repeats?: RepeatDef;
@@ -291,7 +299,8 @@ export type Uniq = {
   takesOver?: ReadonlyArray<{ readonly name: string; readonly node: Node }> | undefined;
 };
 export type Apart = {
-  by: string[];
+  /** Two meet when all the fields of any one of these are the same. */
+  by: ReadonlyArray<string[]>;
   from: Node;
   to: Node;
   where?: Node | undefined;
@@ -1491,7 +1500,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (u.takesOver)
           throw new Problem(`${p}.takes_over`, "`takes_over` can't be combined with `lasts`.");
         ck.apart = {
-          by: u.fields.filter((f) => f !== span),
+          by: [u.fields.filter((f) => f !== span)],
           from: formula(span, p, k),
           to: formula(`${span} + ${ck.fields[span]!.d.lasts}`, p, k),
           where: u.where,
@@ -1505,8 +1514,13 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         const p = `${at}.apart`,
           u = d.apart!,
           s = { place: p, stack: [] };
+        if (!u.by === !u.each)
+          throw new Problem(
+            p,
+            "Give either `by` or `each`. `by`: no two that share all of these overlap. `each`: no two that share any one of these do, as when a person and a room are each in one place at a time.",
+          );
         ck.apart = {
-          by: needs(u.by, p),
+          by: u.each ? needs(u.each, p).map((f) => [f]) : [needs(u.by!, p)],
           from: want(formula(u.from, p, k), "date", s, "`from`"),
           to: want(formula(u.to, p, k), "date", s, "`to`"),
           where: u.where ? want(formula(u.where, p, k), "bool", s, "`where`") : undefined,
@@ -2191,7 +2205,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       for (const u of [ck.unique, ck.apart, ck.same])
         if (u)
           u.reads = [
-            ...("fields" in u ? u.fields : u.by).map((name) => ({
+            ...("fields" in u ? u.fields : u.by.flat()).map((name) => ({
               steps: [],
               kind: ck.name,
               name,

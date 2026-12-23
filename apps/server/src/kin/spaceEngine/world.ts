@@ -204,7 +204,10 @@ export function slice(
       });
   // What no two may share has to vary, or a second record always clashes with the first.
   for (const k of kinds)
-    for (const f of [...(c.kinds[k]!.unique?.fields ?? []), ...(c.kinds[k]!.apart?.by ?? [])])
+    for (const f of [
+      ...(c.kinds[k]!.unique?.fields ?? []),
+      ...(c.kinds[k]!.apart?.by.flat() ?? []),
+    ])
       if (c.kinds[k]!.fields[f]!.ty.t !== "text") live[k]!.add(f);
   for (const f of Object.values(c.figures)) touch(f.node, "");
   for (const x of extra) touch(x.node, x.kind);
@@ -243,7 +246,7 @@ export function tellsPeopleApart(c: C, kinds: string[]): boolean {
         if ((m.op === "cmp" || m.op === "has") && (isPerson(m.a) || isPerson(m.b))) does = true;
       });
     // "Is it the same one?" is always answered truthfully here, so what it compares decides nothing.
-    const named = [...(k.unique?.fields ?? []), ...(k.apart?.by ?? [])];
+    const named = [...(k.unique?.fields ?? []), ...(k.apart?.by.flat() ?? [])];
     if (named.some((f) => ["person", "people"].includes(k.fields[f]!.ty.t))) does = true;
   }
   return does;

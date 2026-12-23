@@ -24,7 +24,7 @@ const PLAIN_WORDS: Partial<Record<KinEngineTransferField["kind"], ReadonlyArray<
   person: ["person", "owner", "who", "assignee", "assigned to"],
   number: ["number", "quantity", "qty", "count"],
 };
-const TITLE_WORDS = ["name", "title", "subject", "description", "what"];
+const TITLE_WORDS = ["name", "title", "subject", "description", "what", "item name"];
 const LONG_WORDS = [
   "notes",
   "note",

@@ -10,7 +10,9 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { runMigrations } from "../../../persistence/Migrations.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
+import { runKinMigrations } from "../../persistence/KinMigrations.ts";
 import * as KinRecords from "./old/KinRecords.ts";
 import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
 import type { LeftOut } from "../compare/left.ts";
@@ -24,6 +26,7 @@ import { yaml } from "../yaml.ts";
 import { ensureKeysTable, normalizeKey } from "../search/keys.ts";
 import {
   backupDiffers,
+  backupsBeside,
   copyDatabase,
   defaultBackupPath,
   isFull,
@@ -59,6 +62,8 @@ export type Transferred = {
   readonly orgId: string;
   readonly dryRun: boolean;
   readonly backupPath?: string | undefined;
+  /** Copies left by runs that were cut off, which nobody else would think of. */
+  readonly earlierBackups: ReadonlyArray<string>;
   readonly movedAt: number;
   readonly definition: number;
   readonly spaces: ReadonlyArray<string>;
@@ -92,6 +97,10 @@ class MoveinMismatch extends Schema.TaggedError<MoveinMismatch>()("MoveinMismatc
 export class MoveinError extends Schema.TaggedError<MoveinError>()("MoveinError", {
   message: Schema.String,
 }) {}
+
+/** For a refusal that is about the move and not about the company. */
+export const NEEDS_A_FIX =
+  "Nothing you change in the app puts this right: the move itself needs a fix. Go on with the version you use today, and send these lines to whoever looks after Avalon Flow for you.";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -236,10 +245,43 @@ const count = (rows: ReadonlyArray<{ readonly kind: string }>) => {
   for (const { kind } of rows) out[kind] = (out[kind] ?? 0) + 1;
   return out;
 };
-const codeOf = (left: ReadonlyArray<LeftOut>) =>
+/**
+ * What the owner says yes to. The company goes on working between the rehearsal and the move, so one
+ * more thing of a kind already agreed to changes nothing. Something new to do first, a new kind of
+ * thing, or anybody reading or changing more or less than was said does.
+ */
+export const codeOf = (left: ReadonlyArray<LeftOut>) =>
   left.length === 0
     ? ""
-    : NodeCrypto.createHash("sha256").update(encodeJson(left)).digest("hex").slice(0, 8);
+    : NodeCrypto.createHash("sha256")
+        .update(
+          encodeJson(
+            left
+              .map((one) => [
+                one.topic,
+                one.group === "first" || one.group === "sight" ? one.ids.toSorted() : [],
+              ])
+              .toSorted((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+          ),
+        )
+        .digest("hex")
+        .slice(0, 8);
+
+/**
+ * The database as this version keeps it. The move does this itself, so the version in use today can
+ * go on until the company is over, and still opens its database when the move stops.
+ */
+const upToDate = Effect.fn("SpaceMovein.upToDate")(function* () {
+  yield* runMigrations().pipe(
+    Effect.andThen(runKinMigrations()),
+    Effect.catchTags({
+      MigrationError: (error) =>
+        new MoveinError({
+          message: `This version can't read this database, so nothing was moved: ${error.message}`,
+        }),
+    }),
+  );
+});
 
 /** The company has moved already; says whether anything was written to the old tables since. */
 const alreadyDone = Effect.fn("SpaceMovein.alreadyDone")(function* (
@@ -265,6 +307,7 @@ type Move = {
   readonly by: string;
   readonly dryRun: boolean;
   readonly backupPath?: string | undefined;
+  readonly earlierBackups?: ReadonlyArray<string> | undefined;
   /** The code of the leftovers the owner agreed to leave. */
   readonly agreed?: string | undefined;
   /** For tests: runs after everything is written and checked, before it is committed. */
@@ -287,18 +330,26 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
         message: `The backup isn't the database as it is now, so nothing was moved:\n${wrong.join("\n")}`,
       });
   }
+  // After the backup, which the version in use today has to open, and undone with all the rest.
+  yield* upToDate();
   const tables = yield* oldTables();
   const strange = unnamed(tables);
   if (strange.length > 0)
     return yield* new MoveinError({
-      message: `This database holds something the move doesn't know, so nothing was moved:\n${strange.join("\n")}`,
+      message: `This database holds something the move doesn't know, so nothing was moved:\n${strange.join("\n")}\n${NEEDS_A_FIX}`,
+    });
+  const [unscoped] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
+    WHERE org_id = ${orgId} AND scope_id IS NULL`;
+  if (unscoped!.n > 0)
+    return yield* new MoveinError({
+      message: `${unscoped!.n} old entries don't say yet who may open them, so nothing was moved. The version you use today writes that down when it starts. Restart it, give it a minute, then rehearse again.`,
     });
   const started = yield* sql<{ what: string }>`SELECT 'Space ' || space AS what
       FROM kin_engine_spaces WHERE org_id = ${orgId}
     UNION ALL SELECT 'record ' || id FROM kin_engine_ids WHERE org_id = ${orgId} LIMIT 5`;
   if (started.length > 0)
     return yield* new MoveinError({
-      message: `This company has Spaces already (${started.map((one) => one.what).join(", ")}). The move is for a company with none, so nothing was moved.`,
+      message: `This company has Spaces already (${started.map((one) => one.what).join(", ")}), made after the update and before the move, so nothing was moved. Go back to the backup taken before the update: it has your lists and none of these Spaces. Move from there, then make them again.`,
     });
   const foreignKeysBefore = (yield* sql`PRAGMA foreign_key_check`).length;
 
@@ -447,13 +498,14 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     today,
     powers,
   });
-  leftOut.push(...verification.figures);
+  leftOut.push(...verification.seen);
   const code = codeOf(leftOut);
   const result: Transferred = {
     status: "transferred",
     orgId,
     dryRun: input.dryRun,
     backupPath: input.backupPath,
+    earlierBackups: input.earlierBackups ?? [],
     movedAt: now,
     definition,
     spaces: sources.map((one) => one.space),
@@ -471,7 +523,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   if (!verification.ok) return yield* new MoveinMismatch({ result });
   if (!input.dryRun && code !== "" && input.agreed !== code)
     return yield* new MoveinError({
-      message: `${leftOut.length} kinds of things would stay behind, and nobody said yes to exactly these. Rehearse, read the list, then add --agreed with the code it prints. Nothing was moved.`,
+      message: `The list of what comes over differently isn't the one somebody said yes to, so nothing was moved. Rehearse again, read the list, then add --agreed with the code it prints.`,
     });
   yield* sql`INSERT INTO kin_engine_movein (org_id, moved_at, moved_by, definition, counts_json)
     VALUES (${orgId}, ${now}, ${input.by}, ${definition}, ${encodeJson(counts)})`;
@@ -484,15 +536,14 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
  * What stopped the database, in words for whoever runs the move, which is undone. The whole cause is
  * read: a full disk makes SQLite roll back by itself, and the rollback after it fails as well.
  */
-const inWords = <A, E, R>(work: Effect.Effect<A, E, R>, backupPath?: string) =>
+const inWords = <A, E, R>(work: Effect.Effect<A, E, R>) =>
   work.pipe(
     Effect.catchCause((cause): Effect.Effect<never, E | MoveinError> => {
       const said = Cause.pretty(cause);
-      const kept = backupPath === undefined ? "" : ` The backup is whole, at ${backupPath}.`;
       const why = isFull(said)
-        ? `The disk is full or can't be written to, so nothing was moved.${kept} ${MAKE_ROOM}`
+        ? `The disk is full or can't be written to, so nothing was moved. ${MAKE_ROOM}`
         : /database is locked/i.test(said)
-          ? `Something else is writing to this database, so nothing was moved.${kept} Stop it, then run this again.`
+          ? `Something else is writing to this database, so nothing was moved. Stop it, then run this again.`
           : undefined;
       return why === undefined
         ? Effect.failCause(cause)
@@ -532,6 +583,7 @@ export const rehearseTransfer = Effect.fn("SpaceMovein.rehearse")(function* (inp
       orgId: input.orgId,
       by: input.by,
       dryRun: true,
+      earlierBackups: backupsBeside(input.dbPath),
       mistake: input.mistake,
     }).pipe(
       Effect.provide(
@@ -563,12 +615,18 @@ export const applyTransfer = Effect.fn("SpaceMovein.apply")(function* (
   // A rehearsal stopped partway left the whole company beside the database.
   yield* Effect.sync(() => removeDatabase(rehearsalPath(dbPath)));
   const now = yield* Clock.currentTimeMillis;
+  const earlierBackups = backupsBeside(dbPath);
   const backupPath = yield* copyDatabase(
     dbPath,
     input.backupPath ?? defaultBackupPath(dbPath, now),
   );
-  return yield* inWords(
-    withBackup(backupPath, runMove({ ...move, dryRun: false, backupPath })),
-    backupPath,
+  const result = yield* inWords(
+    withBackup(backupPath, runMove({ ...move, dryRun: false, backupPath, earlierBackups })),
+  ).pipe(
+    // The database is as it was, so a whole copy of it beside it only takes up room.
+    Effect.onError(() => Effect.sync(() => removeDatabase(backupPath))),
   );
+  if (result.status === "transferred" && result.verification.ok) return result;
+  yield* Effect.sync(() => removeDatabase(backupPath));
+  return result.status === "transferred" ? { ...result, backupPath: undefined } : result;
 });

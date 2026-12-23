@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { openBatchesFor } from "../bills/openBatches.ts";
 import { waitingFor } from "../chat/KinChatService.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { liveHolds } from "../pulse/holds.ts";
@@ -190,6 +191,7 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
     facts: facts.filter((fact) => fact.handled === null && !listed.has(recordOfWait(fact.key))),
     ...waiting,
     spaceWaits,
+    billBatches: viewer.ownerLevel ? yield* openBatchesFor(orgId, viewer.personId) : [],
     zone,
   };
 });
@@ -237,6 +239,21 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): KinOpenRea
       },
     });
   }
+  for (const batch of from.billBatches)
+    ranked.push({
+      rank: 5,
+      at: batch.addedAt,
+      row: {
+        id: `bills:${batch.batchId}`,
+        late: false,
+        item: {
+          _tag: "billBatch",
+          batchId: batch.batchId,
+          addedAt: DateTime.formatIso(DateTime.makeUnsafe(batch.addedAt)),
+          bills: batch.bills,
+        },
+      },
+    });
   ranked.sort(
     (a, b) =>
       a.rank - b.rank || a.at - b.at || (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0),
@@ -251,6 +268,7 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): KinOpenRea
       ...(from.spaceWaits.total === 0
         ? {}
         : { spaceWaits: from.spaceWaits.total, spaces: from.spaceWaits.bySpace }),
+      ...(from.billBatches.length === 0 ? {} : { billBatches: from.billBatches.length }),
     },
     rows: ranked.slice(0, cap).map((one) => one.row),
   };

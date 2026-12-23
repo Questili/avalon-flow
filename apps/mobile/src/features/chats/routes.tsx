@@ -9,6 +9,7 @@ import { pageRoute, sheetRoute } from "../layout/route-options";
 import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
 import { KinEngineHistoryScreen } from "./engine/KinEngineHistoryScreen";
 import { KinEngineManageScreen } from "./engine/govern/KinEngineManageScreen";
+import { KinEngineImportToScreen } from "./engine/KinEngineImportToScreen";
 import { KinEngineImportScreen } from "./engine/KinEngineImportScreen";
 import { KinEngineNewScreen, KinEngineStarterScreen } from "./engine/KinEngineNewScreen";
 import { KinEngineScreen } from "./engine/KinEngineScreen";
@@ -22,6 +23,7 @@ import { KinChatScreen } from "./KinChatScreen";
 import { KinChatsScreen, KinCompanyChatsScreen } from "./KinChatsScreen";
 import { KinBillSenderAddScreen } from "./KinBillSenders";
 import { KinCompanyScreen } from "./KinCompanyScreen";
+import { KinCompanyFormScreen } from "./KinCompanyForm";
 import { KinWorkdaysFormScreen } from "./KinWorkdays";
 import { KinHostScreen } from "./KinHostScreen";
 import { KinScheduledItemScreen, KinScheduledScreen } from "./KinScheduledScreen";
@@ -206,6 +208,10 @@ export const KIN_SCREENS = {
     screen: KinEngineImportScreen,
     options: pageRoute(),
   }),
+  KinEngineImportTo: createNativeStackScreen({
+    screen: KinEngineImportToScreen,
+    options: pageRoute(),
+  }),
   KinEngineHistory: createNativeStackScreen({
     screen: KinEngineHistoryScreen,
     options: pageRoute(),
@@ -258,6 +264,10 @@ export const KIN_SCREENS = {
     screen: KinCompanyScreen,
     linking: "kin/:environmentId/:orgId/company",
     options: pageRoute({ title: "Company details" }),
+  }),
+  KinCompanyForm: createNativeStackScreen({
+    screen: KinCompanyFormScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinWorkdaysForm: createNativeStackScreen({
     screen: KinWorkdaysFormScreen,

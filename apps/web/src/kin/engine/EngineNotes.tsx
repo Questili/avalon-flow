@@ -259,6 +259,7 @@ export function EngineNotes(props: {
                   key={note.noteId}
                   note={note}
                   environmentId={host.target.environmentId}
+                  orgId={host.target.orgId}
                   previewKey={previewKey}
                   zone={host.zone}
                   locale={locale}
@@ -390,6 +391,9 @@ export function EngineNotes(props: {
                           size="sm"
                           disabled={!canSend}
                           aria-busy={notes.posting}
+                          // A tap keeps the box focused: on a phone the bottom bar would come back
+                          // mid-tap and move this button out from under the finger.
+                          onPointerDown={(event) => event.preventDefault()}
                         >
                           <SendHorizontalIcon />
                           {notes.posting
@@ -447,6 +451,7 @@ export function EngineNotes(props: {
 function NoteRow(props: {
   readonly note: KinEngineRecordNote;
   readonly environmentId: EngineHost["target"]["environmentId"];
+  readonly orgId: EngineHost["target"]["orgId"];
   readonly previewKey: string;
   readonly zone: string | undefined;
   readonly locale: string;
@@ -516,6 +521,7 @@ function NoteRow(props: {
         {note.files.length === 0 ? null : (
           <KinMessageAttachments
             environmentId={props.environmentId}
+            orgId={props.orgId}
             attachments={note.files}
             previewKey={props.previewKey}
           />

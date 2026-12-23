@@ -271,7 +271,6 @@ it.effect(
         kin_ask: "write-only",
         kin_chart: "write-only",
         kin_visual: "write-only",
-        kin_ui: "write-only",
         kin_send: "write-only",
         kin_skip: "write-only",
         kin_react: "write-only",

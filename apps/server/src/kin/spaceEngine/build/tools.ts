@@ -647,7 +647,11 @@ export const drafted = (
   const problems = [
     ...new Map(rawProblems.map((one) => [`${one.place}\0${one.say}`, one])).values(),
   ].map(enrichDraftProblem);
-  const first = problems.find((one) => one.fits.length > 0 && !one.place.includes(" "));
+  // A bare name in `fits` stands for one word inside a formula, never for all that is at the place.
+  const first = problems.find(
+    (one) =>
+      one.fits.length > 0 && !one.place.includes(" ") && /^(\[.*\]|\{.*\})$/.test(one.fits[0]!),
+  );
   const hint = first
     ? ` Example: space_draft({"space": "${space}", "rev": ${rev}, "set": {"${first.place}": ${JSON.stringify(first.fits[0])}}}).`
     : "";

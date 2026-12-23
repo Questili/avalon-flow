@@ -14,8 +14,11 @@ import { sealWords } from "../build/outside.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
-import { filesIn } from "../files/fileCommands.ts";
+import { filesIn, peopleIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
+import { hasYetToMove } from "../movein/schema.ts";
+import { putBack as broughtBack } from "../many/putBack.ts";
+import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
@@ -34,6 +37,7 @@ import type {
   Moving,
   Outcome,
   Raw,
+  Refusal,
   Source,
   SpaceNote,
   SpaceStore,
@@ -53,7 +57,7 @@ import {
   tooLarge,
   type Catalog,
 } from "./catalog.ts";
-import { brokenRules, lostPlaces, outgrown, strayPlaces, strayValues } from "./fits.ts";
+import { brokenRules, lostPlaces, outgrown, strayPlaces, strayValues, type Unfit } from "./fits.ts";
 import { EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
 import { Loader } from "./load.ts";
@@ -138,6 +142,11 @@ export type StoreOptions = {
   readonly filesOpen?: (
     org: string,
     who: Who,
+    ids: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlySet<string>, SqlError>;
+  /** Which of these are people or agents in the company now. Without it, any id may be named. */
+  readonly peopleHere?: (
+    org: string,
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlySet<string>, SqlError>;
 };
@@ -270,30 +279,33 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
-  const titles: SpaceStore["titles"] = (org, who, ids) =>
-    reading(
-      Effect.gen(function* () {
-        const live = yield* committed(org);
-        const query = yield* asking(org, live, who);
-        const home = options.home ? yield* options.home(org) : KIN_DEFAULT_HOME_CURRENCY;
-        return yield* titlesOf(
-          {
-            c: live.c,
-            home,
-            people: (some) => provide(peopleNames(org, some)),
-            files: (some) => provide(filesNamed(org, some)),
-            rows: (kind, some, only) =>
-              opens(live, who, kind)
-                ? Effect.map(
-                    rowsOf(kind, query().records(kind, { ids: some }, only), live.c, who),
-                    (held) => held.map(({ row }) => row),
-                  )
-                : Effect.succeed([]),
-          },
-          ids,
-        );
-      }),
+  const called = Effect.fn("SpaceStore.called")(function* (
+    org: string,
+    live: Live,
+    who: Who,
+    ids: ReadonlyArray<string>,
+  ) {
+    const query = yield* asking(org, live, who);
+    const home = options.home ? yield* options.home(org) : KIN_DEFAULT_HOME_CURRENCY;
+    return yield* titlesOf(
+      {
+        c: live.c,
+        home,
+        people: (some) => provide(peopleNames(org, some)),
+        files: (some) => provide(filesNamed(org, some)),
+        rows: (kind, some, only) =>
+          opens(live, who, kind)
+            ? Effect.map(
+                rowsOf(kind, query().records(kind, { ids: some }, only), live.c, who),
+                (held) => held.map(({ row }) => row),
+              )
+            : Effect.succeed([]),
+      },
+      ids,
     );
+  });
+  const titles: SpaceStore["titles"] = (org, who, ids) =>
+    reading(Effect.flatMap(committed(org), (live) => called(org, live, who, ids)));
 
   const list: SpaceStore["list"] = (org, who, ask: ListAsk) =>
     reading(
@@ -576,6 +588,31 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     );
     return fresh.find((one) => !open.has(one.file));
   });
+  /**
+   * The first one named by these commands who isn't in the company. Someone who left may go back on
+   * a record that once named them, so undo works.
+   */
+  const stranger = Effect.fn("SpaceStore.stranger")(function* (
+    org: string,
+    live: Live,
+    loader: Loader,
+    commands: ReadonlyArray<Cmd>,
+  ) {
+    if (options.peopleHere === undefined) return undefined;
+    const named = peopleIn(live.c, commands);
+    if (named.length === 0) return undefined;
+    const here = yield* options.peopleHere(org, [...new Set(named.map((one) => one.id))]);
+    for (const one of named) {
+      if (here.has(one.id)) continue;
+      const had = loader.recs.get(one.record);
+      if (had === undefined) return one;
+      if ([had.rec.f[one.field]].flat().includes(one.id)) continue;
+      const once = yield* sql`SELECT 1 FROM kin_engine_changes WHERE rid = ${had.rid}
+        AND (instr(was, ${one.id}) > 0 OR instr(became, ${one.id}) > 0) LIMIT 1`;
+      if (once.length === 0) return one;
+    }
+    return undefined;
+  });
   /** The one way records are written: saved, logged and told to whoever is looking. */
   const write = Effect.fn("SpaceStore.write")(function* (
     org: string,
@@ -718,6 +755,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               step: shut.step,
               field: shut.field,
             } satisfies Outcome;
+          const unknown = yield* stranger(org, live, loader, ask.commands);
+          if (unknown)
+            return {
+              no: "This person isn't in the company.",
+              rule: "person",
+              step: unknown.step,
+              field: unknown.field,
+            } satisfies Outcome;
           const named = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
           const wrote = answer.wrote.map((rec): Written => {
             const as = named.get(rec.id);
@@ -743,7 +788,42 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ),
     );
 
-  const takeBack: SpaceStore["takeBack"] = (org, who, ask) =>
+  const tooLargeIn = (live: Live, unit: ReadonlyArray<Cmd>): Refusal | undefined => {
+    for (const [step, cmd] of unit.entries())
+      for (const [field, value] of Object.entries(("with" in cmd && cmd.with) || {})) {
+        const kind = cmd.do === "add" ? cmd.kind : kindOf(cmd.id);
+        if (tooLarge(value, live.catalog.get(kind)?.live.get(field)?.places ?? 0))
+          return { no: "This is too large.", rule: "type", step, field };
+      }
+    return undefined;
+  };
+  const sift: SpaceStore["sift"] = (org, who, { units, reader }) =>
+    NodeSqliteClient.readOnly(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const live = yield* liveOf(org);
+          const stateFor = Effect.fnUntraced(function* (viewer: Who, some: ReadonlyArray<Cmd>) {
+            const loader = new Loader(sql, org, live.c, live.catalog, viewer);
+            yield* Effect.gen(() => loader.load(some));
+            return yield* loadedState(org, live.c, loader);
+          });
+          const state = yield* stateFor(who, units.flat());
+          const sifted = siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, unit));
+          if (reader === undefined || reader.owner) return { ...sifted.outcome, unseen: 0 };
+          const going = sifted.outcome.goes.flatMap((at) => units[at]!);
+          const theirs = yield* stateFor(reader, going);
+          return { ...sifted.outcome, unseen: sifted.unseenBy(theirs, reader) };
+        }),
+      ),
+    );
+
+  /** Records leaving or coming back just as they were, those that can. */
+  const returning = (
+    put: typeof takenBack,
+    org: string,
+    who: Who,
+    ask: Parameters<SpaceStore["takeBack"]>[2],
+  ) =>
     sql.withTransaction(
       Effect.gen(function* () {
         const live = yield* liveOf(org);
@@ -756,7 +836,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         yield* Effect.gen(() => loader.ensure([...ids, ...linking]));
         yield* Effect.gen(() => loader.load(ids.map((id) => ({ do: "reverse", id }))));
         const state = yield* loadedState(org, live.c, loader);
-        const answer = takenBack(live.c, state, who, ask.records);
+        const answer = put(live.c, state, who, ask.records);
         if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, ask);
         return {
           gone: answer.wrote.map((rec) => rec.id),
@@ -765,6 +845,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         };
       }),
     );
+
+  const takeBack: SpaceStore["takeBack"] = (org, who, ask) => returning(takenBack, org, who, ask);
+  const putBack: SpaceStore["putBack"] = (org, who, ask) => returning(broughtBack, org, who, ask);
 
   const keepPrint: SpaceStore["keepPrint"] = (org, who, { via, ...ask }) =>
     sql.withTransaction(
@@ -860,12 +943,27 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ),
       ...outgrown(was.c, c, records),
     ];
-    if (lost.length > 0) return lost;
+    // Only an owner publishes, so every record has its name here.
+    const named = Effect.fnUntraced(function* (
+      found: ReadonlyArray<Unfit>,
+      held: ReadonlyArray<Rec>,
+    ) {
+      if (found.length === 0) return [];
+      const ids = found.flatMap((one) => one.ids);
+      const names = new Map(yield* called(org, live, { id: "", owner: true, roles: [] }, ids));
+      // An archived Space's records are in no live one, so only its own versions name them.
+      for (const { id, kind, f } of held) {
+        const title = f[(was.c.kinds[kind] ?? c.kinds[kind])?.d.title ?? ""];
+        if (!names.has(id) && typeof title === "string" && title !== "") names.set(id, title);
+      }
+      return found.map(({ place, say }): Misfit => ({ place, say: say(names) }));
+    });
+    if (lost.length > 0) return yield* named(lost, records);
     const through = yield* provide(readThrough(c, live.catalog));
     const now = { c, state: yield* everything(org, c, through, moved) };
     const held = Object.values(now.state.by).flat();
     const strays = [...strayPlaces(was.c, c, held), ...strayValues(was.c, c, held)];
-    return strays.length > 0 ? strays : brokenRules(liveBefore, now);
+    return yield* named(strays.length > 0 ? strays : brokenRules(liveBefore, now), held);
   });
   /** Why a record that has to change with a new version can't. */
   const stuck = Effect.fn("SpaceStore.stuck")(function* (
@@ -920,6 +1018,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           const live = yield* liveOf(org);
           if (live.definition !== ask.over)
             return no("Something else was published first. Check this again.");
+          if (live.definition === 0 && (yield* provide(hasYetToMove(org))))
+            return no(
+              "Your lists haven't moved to Spaces yet, so nothing was published. Finish the move first.",
+            );
           const { c, problems } = compileSources(ask.sources);
           if (problems.length > 0) return no(problems[0]!.message);
           const versions = yield* sql<Source>`SELECT space, version, body FROM kin_engine_versions
@@ -1110,6 +1212,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     files: (org, ids) => NodeSqliteClient.readOnly(provide(filesNamed(org, ids))),
     act,
     takeBack,
+    putBack,
+    sift,
     keepPrint,
     history,
     publish,

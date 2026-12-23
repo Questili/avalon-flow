@@ -27,25 +27,31 @@ const withKinds = <T extends FileCmd>(commands: ReadonlyArray<T>) => {
   });
 };
 
-const isFile = (c: C, kind: string, field: string) => {
+const holds = (c: C, kind: string, field: string, one: "file" | "person") => {
   const type = c.kinds[kind]?.fields[field]?.ty.t;
-  return type === "file" || type === "files";
+  return type === one || type === (one === "file" ? "files" : "people");
 };
+const isFile = (c: C, kind: string, field: string) => holds(c, kind, field, "file");
 
-/** Every file these commands put in a file field, by the command that does and its record's id. */
-export const filesIn = (c: C, commands: ReadonlyArray<FileCmd>) =>
+/** Every id these commands put in such a field, by the command that does and its record's id. */
+const idsIn = (c: C, commands: ReadonlyArray<FileCmd>, one: "file" | "person") =>
   withKinds(commands).flatMap(({ command, kind, given }, step) => {
     const record = command.do === "add" ? "" : command.id;
     return Object.entries(given).flatMap(([field, value]) =>
-      isFile(c, kind, field)
+      holds(c, kind, field, one)
         ? [value]
             .flat()
-            .flatMap((file) =>
-              typeof file === "string" && file !== "" ? [{ step, record, kind, field, file }] : [],
+            .flatMap((id) =>
+              typeof id === "string" && id !== "" ? [{ step, record, kind, field, id }] : [],
             )
         : [],
     );
   });
+
+export const filesIn = (c: C, commands: ReadonlyArray<FileCmd>) =>
+  idsIn(c, commands, "file").map(({ id: file, ...at }) => ({ ...at, file }));
+
+export const peopleIn = (c: C, commands: ReadonlyArray<FileCmd>) => idsIn(c, commands, "person");
 
 /** The same commands, with files called what `ids` calls them. */
 export const withFiles = <T extends FileCmd>(

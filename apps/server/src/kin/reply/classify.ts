@@ -301,7 +301,7 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
   [/(?:^|__|\.)message_replace$/, "Updating a message"],
   [/(?:^|__|\.)agent_update$/, "Updating an agent"],
   [/(?:^|__|\.)kin_chart$/, "Drawing a chart"],
-  [/(?:^|__|\.)(?:kin_visual|kin_ui)$/, "Putting a visual together"],
+  [/(?:^|__|\.)kin_visual$/, "Putting a visual together"],
   [/(?:^|__|\.)kin_schedule$/, "Setting up a schedule"],
   [/(?:^|__|\.)kin_schedule_control$/, "Updating a schedule"],
   [/(?:^|__|\.)kin_cancel$/, "Cancelling it"],

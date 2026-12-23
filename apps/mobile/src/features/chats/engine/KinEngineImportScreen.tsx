@@ -1,10 +1,13 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
-  makeKinEngineImportCalls,
   useKinImport,
   useKinImportRuns,
   type KinImportCalls,
 } from "@t3tools/client-runtime/kin/engine/importing";
+import {
+  KIN_IMPORT_FILE,
+  type KinImportGiven,
+} from "@t3tools/client-runtime/kin/engine/importFile";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
@@ -38,24 +41,26 @@ import {
 import { kinHaptics } from "../kinHaptics";
 import { targetOf } from "../components/KinFormShell";
 import { kinHookApp } from "../state/kinHookApp";
+import { importCalls, useEngineMayImport } from "./importCalls";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { pickEngineImportFile } from "./engineImportFile";
+import { kinImportGiven, type KinImportFrom } from "./importFile";
 import { EngineImportReview } from "./EngineImportReview";
 import { engineLocale } from "./enginePage";
 import { EngineWaiting } from "./EngineWaiting";
 import { useKinEngineSpaces } from "./useKinEngine";
 
 /** Whether this phone may bring records into a Space. */
-export const { importCalls, useMayImport: useEngineMayImport } =
-  makeKinEngineImportCalls(kinHookApp);
-
 type Params = {
   readonly environmentId: string;
   readonly orgId: string;
   readonly space: string;
   /** The kind of record to start on. */
   readonly kind?: string;
+  /** A file already in hand, and what it is called. */
+  readonly name?: string;
+  readonly file?: KinImportFrom;
 };
 
 /** Brings a file's rows, or rows copied from a spreadsheet, into a Space, and takes them back. */
@@ -84,17 +89,32 @@ function Load({ params, target }: { readonly target: KinWorkTarget; readonly par
   if (spaces._tag !== "ready")
     return <EngineWaiting state={spaces} title={gt`Import`} onRetry={spaces.refresh} />;
   const card = spaces.value.spaces.find((one) => one.space === params.space);
-  return card === undefined ? <Gone /> : <Import target={target} space={card} kind={params.kind} />;
+  return card === undefined ? (
+    <Gone />
+  ) : (
+    <Import
+      target={target}
+      space={card}
+      kind={params.kind}
+      given={
+        params.file === undefined || params.name === undefined
+          ? undefined
+          : kinImportGiven(target, params.name, params.file)
+      }
+    />
+  );
 }
 
 function Import(props: {
   readonly target: KinWorkTarget;
   readonly space: KinEngineCard;
   readonly kind: string | undefined;
+  readonly given: KinImportGiven | undefined;
 }) {
   const { space, target } = props;
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const online = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
   const may = useEngineMayImport(target.environmentId);
   const { zone } = useKinWorkZone(target);
@@ -103,6 +123,7 @@ function Import(props: {
     orgId: target.orgId,
     space,
     kind: props.kind,
+    given: props.given,
     online: online && may,
     calls,
     newId: kinHookApp.newId,
@@ -174,6 +195,20 @@ function Import(props: {
             disabled={blocked}
             onPress={() => undo(applied.batch, applied.kindLabel)}
           />
+          {importing.given === null ? null : (
+            <ListActionRow
+              tone="accent"
+              label={m(KIN_IMPORT_FILE.open(space.name))}
+              disabled={busy !== null}
+              onPress={() =>
+                navigation.navigate("KinEngine", {
+                  environmentId: String(target.environmentId),
+                  orgId: String(target.orgId),
+                  space: space.space,
+                })
+              }
+            />
+          )}
           <ListActionRow
             tone="accent"
             label={gt`Import another`}
@@ -243,7 +278,8 @@ function Import(props: {
         </>
       ) : (
         <>
-          {kinds.length < 2 ? null : (
+          {/* Where a file in hand goes was picked on the way here. */}
+          {kinds.length < 2 || importing.given !== null ? null : (
             <ListSection title={gt`Import into`}>
               {kinds.map((one) => (
                 <ListChoiceRow
@@ -255,6 +291,16 @@ function Import(props: {
                 />
               ))}
             </ListSection>
+          )}
+          {importing.given === null || locked !== null ? null : (
+            <Button
+              fullWidth
+              tone="primary"
+              label={m(KIN_IMPORT_FILE.use(importing.given.name))}
+              loading={busy === "checking"}
+              disabled={blocked || !may}
+              onPress={() => void importing.given?.take()}
+            />
           )}
           {locked === null ? (
             <Choose

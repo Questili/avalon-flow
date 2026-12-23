@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   KinChatId,
   KinChatPin,
+  KinChatPinId,
   KinChatPinInput,
   KinChatPinsResult,
   KinChatUnpinInput,
@@ -14,7 +15,16 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
-import { kinNextDayStart, kinPinView, type KinPinZones } from "../kinPins.ts";
+import { squashAtomCommandFailure } from "../../state/runtime.ts";
+import { selectKinInboxView } from "../kinInboxModel.ts";
+import {
+  kinNextDayStart,
+  kinPinFailureText,
+  kinPinnableChats,
+  kinPinView,
+  type KinPinZones,
+} from "../kinPins.ts";
+import type { KinDirectory } from "../kinScreenState.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkDueZone } from "../kinWork.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
@@ -153,5 +163,66 @@ export function makeKinPinsHooks<R, ER>({
     };
   }
 
-  return { useKinPinZones, useKinPins, useKinPinActions };
+  /** A record's page: the reader's chats, which of them it is pinned in, and one press either way. */
+  function useKinRecordPins(target: KinScreenTarget, key: string, directory: KinDirectory) {
+    const { environmentId, orgId } = target;
+    const actions = useKinPinActions(target);
+    const inboxAtom = kinClient.inbox({ environmentId, input: {} });
+    const inboxRead = useAtomValue(inboxAtom);
+    const pinnedAtom = kinClient.chatPinnedIn({ environmentId, input: { orgId, key } });
+    const pinnedRead = useAtomValue(pinnedAtom);
+    const [busy, setBusy] = useState<KinChatId | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const inbox = Option.getOrNull(AsyncResult.value(inboxRead))?.value ?? null;
+    const pinned = Option.getOrNull(AsyncResult.value(pinnedRead))?.pins ?? null;
+    const chats =
+      inbox === null || pinned === null
+        ? null
+        : kinPinnableChats({
+            orgId,
+            inbox: selectKinInboxView(inbox),
+            directory,
+          }).map((chat) => ({
+            ...chat,
+            pinId: pinned.find((pin) => pin.chatId === chat.chatId)?.pinId ?? null,
+          }));
+    const failed = AsyncResult.isFailure(pinnedRead)
+      ? pinnedRead
+      : AsyncResult.isFailure(inboxRead)
+        ? inboxRead
+        : null;
+    const press = async (chat: {
+      readonly chatId: KinChatId;
+      readonly pinId: KinChatPinId | null;
+    }) => {
+      if (busy !== null) return;
+      const { chatId, pinId } = chat;
+      setBusy(chatId);
+      setProblem(null);
+      const outcome =
+        pinId === null
+          ? await actions.pin({ chatId, key })
+          : await actions.unpin({ chatId, pinId });
+      if (AsyncResult.isFailure(outcome))
+        setProblem(
+          kinPinFailureText(squashAtomCommandFailure(outcome), pinId === null ? "pin" : "unpin"),
+        );
+      registry.refresh(pinnedAtom);
+      setBusy(null);
+    };
+    return {
+      chats,
+      failed: chats === null ? failed : null,
+      retry: () => {
+        registry.refresh(inboxAtom);
+        registry.refresh(pinnedAtom);
+      },
+      may: (pinId: KinChatPinId | null) => (pinId === null ? actions.canPin : actions.canUnpin),
+      busy,
+      problem,
+      press,
+    };
+  }
+
+  return { useKinPinZones, useKinPins, useKinPinActions, useKinRecordPins };
 }

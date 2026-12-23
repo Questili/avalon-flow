@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { KIN_IMPORT_FILE, kinImportFileName } from "@t3tools/client-runtime/kin/engine/importFile";
 import { KIN_FILE_SEND } from "@t3tools/client-runtime/kin/kinFileSend";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { EnvironmentId, KinOrgId } from "@t3tools/contracts";
@@ -15,6 +16,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { KinSendToChatSheet, useKinFileSendMaxBytes } from "./components/KinSendToChatSheet";
 import { KinWorkFrame } from "./components/KinWorkPieces";
+import { useEngineMayImport } from "./engine/importCalls";
 import { KIN_SHARED_FILE } from "./state/kinSharedFile";
 import { useKinSharedFileHold } from "./state/kinSharedFileCopy";
 import { kinClient } from "./state/kinClient";
@@ -91,6 +93,8 @@ function KinSharedFileOffers(props: {
     ? top.value.items.find((item) => item.role === "unfiled")
     : undefined;
   const [sending, setSending] = useState(false);
+  const rows = kinImportFileName(shared);
+  const canImport = useEngineMayImport(environmentId);
   const offers = kinSharedFileLanding(shared)?.offers ?? [];
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
   const sharedParams = { file: shared.uri, fileName: shared.name, fileType: shared.mimeType };
@@ -127,6 +131,20 @@ function KinSharedFileOffers(props: {
             onPress={() => setSending(true)}
           />
         ) : null}
+        {rows === null || !canImport ? null : (
+          <ListRow
+            icon="tray.and.arrow.down"
+            label={m(KIN_IMPORT_FILE.action)}
+            onPress={() =>
+              // This screen stays under the import and holds the system's copy for it.
+              navigation.navigate("KinEngineImportTo", {
+                ...base,
+                name: rows,
+                file: { from: "phone", uri: shared.uri },
+              })
+            }
+          />
+        )}
         {offers.includes("KinBillsAdd") ? (
           <ListRow
             icon="doc.text"

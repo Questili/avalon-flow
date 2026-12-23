@@ -428,6 +428,7 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
     "kin.chat.pins": (input) => pins((service, people) => service.list(people, input)),
     "kin.chat.pin": (input) => pins((service, people) => service.pin(people, input)),
     "kin.chat.unpin": (input) => pins((service, people) => service.unpin(people, input)),
+    "kin.chat.pinnedIn": (input) => pins((service, people) => service.pinnedIn(people, input)),
     "kin.chat.members": (input) => group((groups, people) => groups.members(people, input)),
     "kin.chat.working": (input) => group((groups, people) => groups.working(people, input)),
     "kin.chat.stopAll": (input) =>

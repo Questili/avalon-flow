@@ -51,7 +51,7 @@ import { ENGINE_ID } from "../checker/engineId.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
 import { fullCheck } from "../checker/full.ts";
 import { playExamples } from "../examples.ts";
-import { compile } from "../lang.ts";
+import { compile, type Def } from "../lang.ts";
 import { parse, Problem } from "../parse.ts";
 import { iconOf } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
@@ -63,7 +63,7 @@ import type { Cmd, SpaceStore } from "../types.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
-import { cardLines } from "./card.ts";
+import { cardLines, questionOf } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
 import * as Tools from "./tools.ts";
@@ -2418,3 +2418,41 @@ it.effect("the publish card ends with who sees it, what it does by itself and wh
     assert.strictEqual(next.cards.at(-1)!.can?.sees, "Owners, Zoya (Team).");
   }),
 );
+
+it("tells the story behind its question with what each record belongs to", () => {
+  const def = {
+    space: "rooms",
+    name: "Rooms",
+    kinds: {
+      houses: { title: "name", fields: { name: { type: "text", need: true } } },
+      rooms: {
+        title: "house",
+        fields: {
+          house: { type: "link", to: "houses", need: true, words: "In" },
+          beds: { type: "number", places: 0 },
+        },
+      },
+      guests: {
+        fields: { room: { type: "link", to: "rooms", need: true }, nights: { type: "number" } },
+      },
+    },
+    figures: { nights: "sum(guests.nights)" },
+    roles: {},
+    examples: [
+      {
+        say: "Two stay.",
+        today: "2026-12-22",
+        steps: [
+          { add: "houses", as: "hill", with: { name: "Hill" } },
+          { add: "rooms", as: "blue", with: { house: "hill", beds: 2 } },
+          { add: "guests", as: "ana", with: { room: "blue", nights: 3 } },
+          { add: "guests", as: "ben", with: { room: "blue", nights: 4 } },
+          { expect: { nights: 7 } },
+        ],
+      },
+    ],
+  } as unknown as Def;
+  const asked = questionOf(def, compile([def]).c, "INR")!.ask;
+  assert.include(asked, "- New rooms “Hill”, beds 2.");
+  assert.include(asked, "- New guests, room Hill, nights 3.");
+});

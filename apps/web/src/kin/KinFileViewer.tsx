@@ -1,3 +1,4 @@
+import { KIN_IMPORT_FILE } from "@t3tools/client-runtime/kin/engine/importFile";
 import { KIN_OFFLINE_PAGE, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_FILE_SEND, kinFileSendable } from "@t3tools/client-runtime/kin/kinFileSend";
 import { KIN_FILES, kinFileVersions } from "@t3tools/client-runtime/kin/kinFiles";
@@ -6,7 +7,14 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, DownloadIcon, HistoryIcon, SendIcon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  DownloadIcon,
+  HistoryIcon,
+  SendIcon,
+  UploadIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -14,6 +22,7 @@ import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { kinImportFromFiles } from "./engine/importFile";
 import { kinClient } from "./kinClient";
 import { kinFileDownloadUrl } from "./kinFileDownload";
 import { KinFileSendDialog } from "./KinFileSendDialog";
@@ -160,6 +169,7 @@ export function KinFileViewer(
   }
 
   const { item } = held;
+  const importRows = kinImportFromFiles(props, item);
   let shown: ReactNode;
   if (open === null) {
     shown = (
@@ -246,6 +256,17 @@ export function KinFileViewer(
           >
             <SendIcon />
             <span className="hidden sm:inline">{m(KIN_FILE_SEND.action)}</span>
+          </Button>
+        )}
+        {open === null || importRows === undefined ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={m(KIN_IMPORT_FILE.action)}
+            onClick={importRows}
+          >
+            <UploadIcon />
+            <span className="hidden sm:inline">{m(KIN_IMPORT_FILE.action)}</span>
           </Button>
         )}
         {/* One Download: the middle one for a file this page can't show, else this one. */}

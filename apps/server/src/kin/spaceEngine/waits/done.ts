@@ -18,7 +18,14 @@ import {
 } from "./query.ts";
 import { overReminders } from "./reminded.ts";
 import { peopleNames } from "../store/titles.ts";
-import { mayTellNow, oneOrSeveral, type carrier, type Reachable, type Told } from "./tell.ts";
+import {
+  mayTellNow,
+  namesOfTold,
+  oneOrSeveral,
+  type carrier,
+  type Reachable,
+  type Told,
+} from "./tell.ts";
 
 const encodeRows = Schema.encodeSync(
   Schema.fromJsonString(
@@ -221,7 +228,7 @@ const tellAskers = Effect.fn("SpaceWaits.tellAskers")(function* (input: {
           const as = (what: string) =>
             by === undefined ? `Done: ${what}.` : `${by} finished ${what}.`;
           const line = by === undefined ? `${place} is done.` : as(place);
-          lines.push({ line, as, title: record.title, group: one.doneBy ?? "" });
+          lines.push({ line, as, title: record.title, id: one.id, group: one.doneBy ?? "" });
         }
       }
     }
@@ -237,6 +244,7 @@ const tellAskers = Effect.fn("SpaceWaits.tellAskers")(function* (input: {
               lines,
               (count) => `${count} more you asked for ${count === 1 ? "is" : "are"} done.`,
             ),
+            names: namesOfTold(lines),
             key: shortHash(
               ["engine-done", orgId, id, ...all.map((one) => `${one.id}@${one.doneSeq}`)].join(
                 "\0",

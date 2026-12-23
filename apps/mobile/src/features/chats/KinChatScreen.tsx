@@ -1,3 +1,4 @@
+import { kinImportFileName } from "@t3tools/client-runtime/kin/engine/importFile";
 import { getMessages, msg, useLocale, useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
@@ -264,6 +265,7 @@ import { kinWaiting } from "./state/kinWaiting";
 import { kinWaitingWatcher } from "./state/kinWaitingWatcher";
 import { type KinWaitingChat } from "@t3tools/client-runtime/kin/kinWaiting";
 import { useKinWaiting } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
+import { useEngineMayImport } from "./engine/importCalls";
 import { KinChatPinsStrip, useKinChatPins } from "./components/KinChatPins";
 import { KinChatRecordPin } from "./components/KinChatRecordPin";
 import { KinChatTaskPinLive } from "./components/KinChatTaskPin";
@@ -1738,6 +1740,7 @@ function KinChatFeed(props: {
     endRoom.current = leavingRoom;
   }, [leavingRoom, endRoom]);
 
+  const openTarget = useKinOpenTarget(props.environmentId, props.orgId);
   const onLinkPress = (href: string) => {
     const url = kinLinkToOpen(href);
     if (url !== null) void openLink(url);
@@ -1872,13 +1875,7 @@ function KinChatFeed(props: {
                     });
                   }
             }
-            onOpen={(open) => {
-              navigation.navigate("KinRecordLanding", {
-                environmentId: props.environmentId,
-                orgId: props.orgId,
-                key: open.key,
-              });
-            }}
+            onOpen={openTarget}
           />
         );
       }
@@ -2438,6 +2435,8 @@ function KinFeedMessageActions(props: {
 }) {
   const { message } = props;
   const openTarget = useKinOpenTarget(props.environmentId, message.orgId);
+  const navigation = useNavigation();
+  const canImport = useEngineMayImport(props.environmentId);
   const { chips, onReact } = props.reacting;
   // Its words are the message's: each outside picture in them follows that message's decision.
   return (
@@ -2452,6 +2451,27 @@ function KinFeedMessageActions(props: {
         {...(props.onReply === undefined ? {} : { onReply: props.onReply })}
         opens={kinReplyButtons(message)}
         onOpen={openTarget}
+        imports={
+          !canImport || message.status !== "posted"
+            ? []
+            : (message.attachments ?? []).flatMap((file) => {
+                const name = kinImportFileName(file);
+                if (name === null) return [];
+                const params = {
+                  environmentId: String(props.environmentId),
+                  orgId: String(message.orgId),
+                  name,
+                  file: { from: "chat", id: file.id, type: file.mimeType },
+                } as const;
+                return [
+                  {
+                    id: file.id,
+                    name: file.name,
+                    onPress: () => navigation.navigate("KinEngineImportTo", params),
+                  },
+                ];
+              })
+        }
         onClose={props.onClose}
       />
     </KinOutsideMediaPlaceContext>

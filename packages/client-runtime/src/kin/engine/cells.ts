@@ -167,6 +167,29 @@ export function kinCellRole(type: KinEngineValueType): KinCellRole {
   }
 }
 
+/** Each phone number, address and website a cell holds, with what a tap on it opens. */
+export function kinCellReach(
+  role: KinCellRole,
+  cell: KinEngineCell | undefined,
+  mapUrl: (query: string) => string,
+): ReadonlyArray<{ readonly text: string; readonly url: string }> {
+  const urlOf: Partial<Record<KinCellRole, (text: string) => string>> = {
+    phone: (text) => `tel:${text.replaceAll(/[^\d+]/g, "")}`,
+    email: (text) => `mailto:${text}`,
+    address: (text) => mapUrl(encodeURIComponent(text)),
+    web: (text) => (/^https?:\/\//i.test(text) ? text : `https://${text}`),
+  };
+  const open = urlOf[role];
+  const texts =
+    typeof cell === "string"
+      ? [cell]
+      : cell !== null && typeof cell === "object" && cell._tag === "texts"
+        ? cell.texts
+        : [];
+  if (open === undefined) return [];
+  return texts.filter((one) => one.trim() !== "").map((text) => ({ text, url: open(text) }));
+}
+
 /** Whether a cell the definition marks as late says so now. */
 export function kinCellLate(
   { late }: Pick<KinEngineColumn, "late">,

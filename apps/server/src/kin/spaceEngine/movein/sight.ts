@@ -2,7 +2,7 @@ import { KIN_LISTS_NEVER_TEAM, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { type LeftOut, leftovers } from "../compare/left.ts";
+import { entries, type LeftOut, leftovers } from "../compare/left.ts";
 import {
   type Member,
   type Opened,
@@ -261,7 +261,7 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
       less.leave(
         "sees_less",
         `${member.id}|${at}`,
-        `${member.name}: "${wordsOf(kind, name)}" in ${String(made.d.words?.many ?? kind)} (${rows.size})`,
+        `${member.name}: what "${wordsOf(kind, name)}" says, on ${entries(rows.size)} in ${String(made.d.words?.many ?? kind)}`,
       );
     }
   }

@@ -79,6 +79,7 @@ function ViewerPage(props: KinWorkTarget & Opening) {
       if (answer._tag === "done") setSaves((count) => count + 1);
       return answer;
     },
+    saved: () => setSaves((count) => count + 1),
     saves,
     Manage: EngineManageMenu,
     open: (row) => onOpen(row?.id ?? null),

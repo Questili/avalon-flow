@@ -19,6 +19,7 @@ import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { SpaceSearch } from "../search/SpaceSearch.ts";
 import { SpaceFiles } from "../files/SpaceFiles.ts";
+import { SpaceMany } from "../many/SpaceMany.ts";
 import { SpaceNotes } from "../notes/SpaceNotes.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { SpacePrints } from "../prints/SpacePrints.ts";
@@ -56,6 +57,7 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       context,
       engine: Context.get(context, SpaceEngine),
       transfer: Context.get(context, SpaceTransfer),
+      many: Context.get(context, SpaceMany),
       people: yield* Context.get(context, KinIdentity).resolve(session),
     };
   });
@@ -286,6 +288,26 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.adjustUndo": Effect.fn("SpaceEngine.rpc.adjustUndo")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.adjustUndo(asker, input);
+    }),
+    "kin.engine.many.options": Effect.fn("SpaceEngine.rpc.manyOptions")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.options(people, input);
+    }),
+    "kin.engine.many.check": Effect.fn("SpaceEngine.rpc.manyCheck")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.check(people, input);
+    }),
+    "kin.engine.many.apply": Effect.fn("SpaceEngine.rpc.manyApply")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.apply(people, input);
+    }),
+    "kin.engine.many.undo": Effect.fn("SpaceEngine.rpc.manyUndo")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.undo(people, input);
+    }),
+    "kin.engine.many.held": Effect.fn("SpaceEngine.rpc.manyHeld")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.held(people, input);
     }),
     "kin.engine.transfer.check": Effect.fn("SpaceEngine.rpc.transferCheck")(function* (input) {
       const { transfer, people } = yield* services;

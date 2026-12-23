@@ -984,6 +984,45 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         );
       }).pipe(Effect.provide(makeLayer())),
   );
+
+  it.effect("falls to the owners when whoever holds it has left, or may no longer open it", () =>
+    Effect.gen(function* () {
+      yield* seedOrg();
+      yield* actAs(rhea, [
+        { do: "add", kind: "tasks", with: { what: "Late", owner: dev, due: "2026-12-20" } },
+        { do: "add", kind: "tasks", with: { what: "Soon", owner: dev, due: "2026-12-23" } },
+        { do: "add", kind: "tasks", with: { what: "Hers", owner: zoya, due: "2026-12-20" } },
+      ]);
+      const waits = yield* SpaceWaits.SpaceWaits;
+      const lists = (person: KinPersonId) =>
+        waits
+          .waits(as(person), orgId)
+          .pipe(Effect.map(({ items }) => items.map((item) => item.title)));
+      assert.deepStrictEqual(yield* lists(rhea), []);
+
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_people SET removed_at = '2026-12-22T09:00:00.000Z'
+        WHERE org_id = ${orgId} AND person_id = ${dev}`;
+      assert.deepStrictEqual(yield* lists(rhea), ["Late"]);
+      assert.deepStrictEqual(yield* lists(zoya), ["Hers"]);
+      const loads = yield* readWaitLoads(orgId, "2026-12-22T10:00", "2026-12-29");
+      assert.strictEqual(loads.get(dev), undefined);
+      assert.deepStrictEqual(loads.get(rhea), { open: 2, late: 1, soon: 2 });
+      yield* sweepOrg(orgId, BASE_MS);
+      assert.deepStrictEqual(
+        (yield* noticesFor(rhea)).map((note) => note.body),
+        ["Past due: Late. Due tomorrow: Soon."],
+      );
+
+      yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
+        space: "tasks",
+        person: zoya,
+        roles: [],
+        by: rhea,
+      });
+      assert.deepStrictEqual(yield* lists(rhea), ["Late", "Hers"]);
+    }).pipe(Effect.provide(makeLayer())),
+  );
 });
 
 describe("SpaceWaits: a wait on a role", () => {

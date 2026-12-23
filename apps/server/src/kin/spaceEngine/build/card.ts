@@ -16,9 +16,9 @@ import { stepsIn } from "./played.ts";
 import {
   amountText,
   capital,
-  either,
   figureWord,
   fieldWord,
+  either,
   listed,
   manyOf,
   moveWord,
@@ -202,7 +202,9 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string
           [
             `apart:${JSON.stringify(apart)}`,
             apart.say ??
-              `Two ${manyOf(def, kind)} with the same ${listed(apart.by.map((name) => fieldWord(def, kind, name)))} can't overlap.`,
+              `Two ${manyOf(def, kind)} with the same ${(apart.each ? either : listed)(
+                (apart.by ?? apart.each ?? []).map((name) => fieldWord(def, kind, name)),
+              )} can't overlap.`,
           ] as const,
         ]),
     ...(unique === undefined
@@ -670,11 +672,12 @@ function askings(
   const made = new Map<string, { kind: string; with: Record<string, unknown> }>();
   const numbers = new Set<number>();
   const facts: string[] = [];
-  const nameOf = (as: string) => {
+  const nameOf = (as: string): string => {
     const record = made.get(as);
     if (record === undefined) return as;
     const title = record.with[c.kinds[record.kind]?.d.title ?? ""];
-    return typeof title === "string" && !made.has(title)
+    if (typeof title === "string" && title !== as && made.has(title)) return nameOf(title);
+    return typeof title === "string"
       ? typeOf(c, record.kind, c.kinds[record.kind]!.d.title!)?.t === "person"
         ? capital(title)
         : title
@@ -696,6 +699,10 @@ function askings(
         if (value === null) return [`${word} cleared`];
         if (type === "person" && name !== c.kinds[kind]?.d.title)
           return [`${word} ${capital(String(value))}`];
+        if (typeof value === "string" && made.has(value) && name !== c.kinds[kind]?.d.title) {
+          const title = nameOf(value);
+          return title.startsWith("the ") ? [] : [`${word} ${title}`];
+        }
         if (typeof value !== "number")
           return type === "date"
             ? [`${word} ${dayText(String(value).slice(0, 10))}`]

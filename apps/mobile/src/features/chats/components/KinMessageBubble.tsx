@@ -11,6 +11,7 @@ import {
   type KinReactionEmoji,
   type KinWidget,
   kinWhenFormat,
+  type KinMessageLinkTarget,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
@@ -50,12 +51,10 @@ import {
   kinFoldedWords,
   kinMessageLabel,
   kinMessageLinks,
-  kinNoteParts,
   kinPlainText,
   kinViaCodingAgentBadge,
   kinWithdrawnLine,
   type KinFeedRow,
-  type KinNoticeOpen,
   KIN_CHAT_COPY,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
@@ -97,6 +96,7 @@ import {
   kinStreamLayout,
   type KinMessageLayout,
 } from "@t3tools/client-runtime/kin/kinMessagePage";
+import { kinNoticeParts } from "@t3tools/client-runtime/kin/kinNotice";
 import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
 import { AgentMessageFoldHeader, MessageAttachmentList } from "../../threads/ThreadFeed";
 import { attachmentImageGallery } from "../../threads/messageImageGallery";
@@ -1091,8 +1091,8 @@ export function KinSystemLine(props: {
   readonly row: SystemRow;
   readonly onRetry: (() => void) | null;
   readonly retryDisabled: boolean;
-  /** Opens the task or project the line names, when it names one. */
-  readonly onOpen: (open: KinNoticeOpen) => void;
+  /** Opens what the line names. */
+  readonly onOpen: (to: KinMessageLinkTarget) => void;
   /** Opens a web address in the line, as one in an agent's message opens. */
   readonly onLinkPress: (href: string) => void;
   /** Opens Agents, for the notice that no agent is running. */
@@ -1104,7 +1104,7 @@ export function KinSystemLine(props: {
     readonly direct: boolean | undefined;
   };
 }) {
-  const { open, title } = props.row;
+  const { title } = props.row;
   const resolve = useMessages();
   const [asking, setAsking] = useState(false);
   if (props.onRetry === null && kinIsRawDiagnosticNoise(props.row.message.body)) return null;
@@ -1132,17 +1132,22 @@ export function KinSystemLine(props: {
       </View>
     );
   const text = kinSystemLineText(props.row, resolve);
-  const parts = kinNoteParts(text);
-  const inline =
-    open !== null && askId === undefined && parts[0]?.text === text && parts[0].href === null;
+  const { whole, parts } = kinNoticeParts(text, props.row.message.links);
+  const inline = whole !== null && askId === undefined;
   const lineText = (
     <Text
       textRole="caption"
       className={cn("text-center text-foreground-muted", inline && "underline")}
     >
       {parts.map((part, index) => {
-        const { href } = part;
-        return href === null ? (
+        const { href, link } = part;
+        const open =
+          href !== null
+            ? () => props.onLinkPress(href)
+            : link !== null && !inline
+              ? () => props.onOpen(link.to)
+              : null;
+        return open === null ? (
           part.text
         ) : (
           <Text
@@ -1150,7 +1155,7 @@ export function KinSystemLine(props: {
             key={index}
             accessibilityRole="link"
             className="underline"
-            onPress={() => props.onLinkPress(href)}
+            onPress={open}
           >
             {part.text}
           </Text>
@@ -1163,9 +1168,8 @@ export function KinSystemLine(props: {
       {inline ? (
         <Pressable
           accessibilityRole="link"
-          accessibilityHint={open.label}
           className="min-h-11 justify-center active:opacity-70"
-          onPress={() => props.onOpen(open)}
+          onPress={() => props.onOpen(whole.to)}
         >
           {lineText}
         </Pressable>
@@ -1175,13 +1179,6 @@ export function KinSystemLine(props: {
         <Pressable accessibilityRole="button" onPress={() => setAsking(true)}>
           {lineText}
         </Pressable>
-      )}
-      {open === null || inline ? null : (
-        <Chip
-          label={open.label}
-          icon={open.kind === "project" ? "folder.fill" : "checkmark.circle"}
-          onPress={() => props.onOpen(open)}
-        />
       )}
       {props.onRetry === null ? null : (
         <Chip

@@ -78,8 +78,10 @@ export function ViewSwitch(props: {
             const Item = SHAPE_ICONS[one];
             return (
               <MenuRadioItem key={one} value={one} closeOnClick>
-                <Item />
-                {names[one]}
+                <span className="flex min-w-0 items-center gap-2">
+                  <Item />
+                  {names[one]}
+                </span>
               </MenuRadioItem>
             );
           })}
