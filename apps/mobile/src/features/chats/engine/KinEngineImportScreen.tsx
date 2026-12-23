@@ -10,6 +10,7 @@ import {
   kinImportSums,
   type KinImportGiven,
 } from "@t3tools/client-runtime/kin/engine/importFile";
+import { kinImportSpaces } from "@t3tools/client-runtime/kin/engine/transfer";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinListed } from "@t3tools/client-runtime/kin/kinList";
@@ -97,7 +98,7 @@ function Load({ params, target }: { readonly target: KinWorkTarget; readonly par
   ) : (
     <Import
       target={target}
-      space={card}
+      spaces={kinImportSpaces(card, spaces.value.spaces)}
       kind={params.kind}
       given={
         params.file === undefined || params.name === undefined
@@ -110,11 +111,11 @@ function Load({ params, target }: { readonly target: KinWorkTarget; readonly par
 
 function Import(props: {
   readonly target: KinWorkTarget;
-  readonly space: KinEngineCard;
+  readonly spaces: ReadonlyArray<KinEngineCard>;
   readonly kind: string | undefined;
   readonly given: KinImportGiven | undefined;
 }) {
-  const { space, target } = props;
+  const { spaces, target } = props;
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
@@ -124,15 +125,26 @@ function Import(props: {
   const calls = importCalls(target.environmentId);
   const importing = useKinImport({
     orgId: target.orgId,
-    space,
+    spaces,
     kind: props.kind,
     given: props.given,
     online: online && may,
     calls,
     newId: kinHookApp.newId,
   });
-  const { applied, blocked, book, busy, kinds, locked, picked, problem, review, undone } =
-    importing;
+  const {
+    applied,
+    blocked,
+    book,
+    busy,
+    into: space,
+    kinds,
+    locked,
+    picked,
+    problem,
+    review,
+    undone,
+  } = importing;
   const locale = useLocale();
   const list = (words: ReadonlyArray<string>) => kinListed(words, locale, m);
   const said = (sums: ReturnType<typeof kinImportSums>) =>

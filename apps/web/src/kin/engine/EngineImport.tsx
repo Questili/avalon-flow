@@ -5,12 +5,14 @@ import {
   type KinImportGiven,
 } from "@t3tools/client-runtime/kin/engine/importFile";
 import { useKinImport, type KinImportCalls } from "@t3tools/client-runtime/kin/engine/importing";
+import { kinImportSpaces } from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinImportBase64, kinImportTooBig } from "@t3tools/client-runtime/kin/kinImport";
 import {
   KIN_ENGINE_TRANSFER_MAX_ROWS,
   type KinEngineCard,
   type KinEngineTransferSource,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, ClipboardPasteIcon, RotateCcwIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -36,6 +38,7 @@ import type { KinWorkTarget } from "../useKinWork";
 import { EngineImportReview } from "./EngineImportReview";
 import { EngineImportRuns, EngineImportUndone } from "./EngineImportRuns";
 import { importCalls } from "./engineTransferCalls";
+import { kinEngineShownAtom } from "./kinEngineHooks";
 
 /**
  * Brings a spreadsheet's rows into one kind of record: checked whole, settled row by row, added all
@@ -54,11 +57,12 @@ export function EngineImportPanel(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { online, space, target } = props;
+  const { online, target } = props;
+  const all = useAtomValue(kinEngineShownAtom(target)).spaces;
   const calls = props.calls ?? importCalls(target.environmentId);
   const importing = useKinImport({
     orgId: target.orgId,
-    space,
+    spaces: kinImportSpaces(props.space, all),
     kind: props.kind,
     given: props.given,
     online,
@@ -66,7 +70,8 @@ export function EngineImportPanel(props: {
     newId: kinHookApp.newId,
   });
   const { adds, applied, blocked, book, busy, kinds, locked, picked, review, undone } = importing;
-  const { problem, setProblem } = importing;
+  const { into: space, problem, setProblem } = importing;
+  const { paused } = space;
   const [asking, setAsking] = useState<{ readonly batch: string; readonly label: string } | null>(
     null,
   );
@@ -76,7 +81,6 @@ export function EngineImportPanel(props: {
   const coming =
     review === null ? null : kinImportSums({ ...review.check, added: review.check.willAdd });
   const leftOut = review === null ? [] : kinImportLeftOut(review.check);
-  const { paused } = space;
   const kindName = kinds.find((one) => one.kind === picked)?.many ?? "";
 
   return (
