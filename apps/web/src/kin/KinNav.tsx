@@ -20,6 +20,7 @@ import {
   type LucideIcon,
   MessagesSquareIcon,
   PlusIcon,
+  SearchIcon,
 } from "lucide-react";
 import { type KeyboardEvent, type ReactElement, useId, useState } from "react";
 
@@ -34,6 +35,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "../components/ui/sidebar";
+import { openCommandPalette } from "../commandPaletteBus";
 import { cn } from "../lib/utils";
 import { EngineArchivedSpaces } from "./engine/EngineArchived";
 import { EnginePlaceItems } from "./engine/EnginePlace";
@@ -70,7 +72,7 @@ interface KinNavRow {
 }
 
 /**
- * Avalon Flow's sidebar navigation: Chats, Files, Waiting on you, then the company's own Spaces in
+ * Avalon Flow's sidebar navigation: Search, Chats, Files, Waiting on you, then the company's own Spaces in
  * the person's order with "+", followed by utilities. T3's coding threads are not offered here.
  */
 export function KinNav() {
@@ -164,7 +166,16 @@ function KinNavList(props: KinWorkTarget) {
         }),
   };
 
-  const top: ReadonlyArray<KinNavRow> = [chatsRow, filesRow, waitingRow];
+  const searchRow: KinNavRow = {
+    id: "search",
+    icon: SearchIcon,
+    name: gt({ context: "sidebar, opens the search box" })`Search`,
+    active: false,
+    link: <button type="button" onClick={() => openCommandPalette()} />,
+    data: { "data-kin-search": "" },
+  };
+
+  const top: ReadonlyArray<KinNavRow> = [searchRow, chatsRow, filesRow, waitingRow];
 
   const ordered = orderEngineSpaces(kinSpacePlaces(engine.spaces), navPrefs.prefs);
 
