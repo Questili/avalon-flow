@@ -7,11 +7,9 @@ import {
   KinSpaceBody,
   KinSpaceListBlock,
   KinSpaceWhere,
-  kinSpaceBlockKit,
   kinSpaceBlocks,
   kinSpaceDayIn,
   kinSpaceGroups,
-  kinSpaceNextDayAt,
   type KinSpaceBlock,
   type KinSpaceField,
   type KinSpaceRow,
@@ -112,11 +110,6 @@ describe("a space's sizes stop nothing a person would really ask for", () => {
     expect(fits(KinSpaceBody, body)).toBe(true);
   });
 
-  it("does not mention removed size ceilings in kinSpaceBlockKit", () => {
-    const kitText = JSON.stringify(kinSpaceBlockKit());
-    expect(kitText).not.toMatch(/32.?768|partsPerPlace|opsPerChange|bodyBytes/i);
-  });
-
   it("groups 20,000 date rows in one pass and auto-buckets by day, week, or month", () => {
     const createdField: KinSpaceField = {
       name: "created",
@@ -207,7 +200,7 @@ describe("round four", () => {
     expect(text).toMatch(/"\$ref":"#\/\$defs\/KinSpacePart"/);
   });
 
-  it("I: a day is the company's day, and its next one starts at its own midnight", () => {
+  it("I: a day is the company's day", () => {
     const utc = kinSpaceDayIn("UTC");
     const kolkata = kinSpaceDayIn("Asia/Kolkata");
     const newYork = kinSpaceDayIn("America/New_York");
@@ -216,19 +209,6 @@ describe("round four", () => {
     expect(kolkata(Date.parse("2026-12-09T18:30:00.000Z"))).toBe(dec10);
     expect(newYork(Date.parse("2026-12-10T04:59:59.000Z"))).toBe(dec10 - 1);
     expect(newYork(Date.parse("2026-12-10T05:00:00.000Z"))).toBe(dec10);
-    expect(kinSpaceNextDayAt(Date.parse("2026-12-09T12:00:00.000Z"), "Asia/Kolkata")).toBe(
-      Date.parse("2026-12-09T18:30:00.000Z"),
-    );
-    // Clocks going forward and back: a 23-hour day and a 25-hour one.
-    expect(kinSpaceNextDayAt(Date.parse("2026-03-08T12:00:00.000Z"), "America/New_York")).toBe(
-      Date.parse("2026-03-09T04:00:00.000Z"),
-    );
-    expect(kinSpaceNextDayAt(Date.parse("2026-11-01T12:00:00.000Z"), "America/New_York")).toBe(
-      Date.parse("2026-11-02T05:00:00.000Z"),
-    );
-    expect(kinSpaceNextDayAt(Date.parse("2026-12-09T12:00:00.000Z"), undefined)).toBe(
-      Date.parse("2026-12-10T00:00:00.000Z"),
-    );
   });
 
   it("I: date groups fall on the company's day", () => {

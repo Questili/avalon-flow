@@ -106,12 +106,6 @@ export const layer = Layer.effectContext(
       if (card === null && live !== true) yield* build.askToPublish(asker, draftId);
     });
     const building = SpaceBuilding.of({
-      draftSave: Effect.fn("SpaceBuilding.draftSave")(
-        (asker: SpaceAsker, input: Input<"draftSave">) =>
-          build
-            .draftSave(askerOf(asker), input)
-            .pipe(Effect.tap(() => studio.notify(asker.orgId, input.space))),
-      ),
       draft: Effect.fn("SpaceBuilding.draft")((asker: SpaceAsker, input: Input<"draft">) =>
         build.draft(askerOf(asker), input.draftId),
       ),

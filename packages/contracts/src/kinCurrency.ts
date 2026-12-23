@@ -87,8 +87,6 @@ export const kinImpliedRate = (owed: KinMoney, received: KinMoney): string => {
   return `${micros / microsPerUnit}.${String(micros % microsPerUnit).padStart(6, "0")}`;
 };
 
-export const kinRateShown = (rate: string): string => rate.replace(/(\.\d{2}\d*?)0+$/, "$1");
-
 /** Digits grouped with commas: thousands, or lakh and crore (12,34,567). */
 export const kinGroupDigits = (digits: string, grouping: KinCurrencyInfo["grouping"]) =>
   grouping === "indian" && digits.length > 3

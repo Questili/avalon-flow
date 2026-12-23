@@ -1829,7 +1829,6 @@ unlisted:
   "phone:KinWorkdaysForm": One holiday line's sheet on Company details' working days, listed with "company".
   "rpc:kin.engine.waits": Served; what waits on a person across Spaces. The clients read it through Home's list instead.
   "rpc:kin.engine.triggerCreate": Served; an automation is made by asking an agent, and no screen has a form for it yet.
-  "rpc:kin.engine.draftSave": Served; a draft is changed by asking an agent or in Adjust, and no screen saves its text by hand yet.
   "rpc:kin.work.discuss": Served; opens a chat about a record. No screen starts one from a Space yet.
   "rpc:kin.companySettings.get": Served; the names and on or off of the parts from before Spaces. No screen shows them any more.
   "rpc:kin.companySettings.set": Served; as kin.companySettings.get. No screen changes them any more.

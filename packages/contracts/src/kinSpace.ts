@@ -800,51 +800,6 @@ const BLOCK_SCHEMAS = {
   slot: [KinSpaceSlot],
 } as const;
 export type KinSpaceBlockType = keyof typeof BLOCK_SCHEMAS;
-const KIN_SPACE_BLOCK_TYPES = Object.keys(BLOCK_SCHEMAS) as ReadonlyArray<KinSpaceBlockType>;
-
-/** The props a block of this type takes, read from its schema; `?` marks the ones it may leave out. */
-function kinSpacePropsOf(type: KinSpaceBlockType): ReadonlyArray<string> {
-  const members = BLOCK_SCHEMAS[type];
-  const names = [...new Set(members.flatMap((member) => Object.keys(member.fields)))];
-  // Required only where every shape of the block requires it, as a board's groupBy is not.
-  return names.map((name) =>
-    members.every((member) => {
-      const field = (member.fields as Record<string, Schema.Top | undefined>)[name];
-      return field !== undefined && !SchemaAST.isOptional(field.ast);
-    })
-      ? name
-      : `${name}?`,
-  );
-}
-
-/** What each block kind needs beyond its props: the fit rules above, in words. */
-const BLOCK_NEEDS: Record<KinSpaceBlockType, string> = {
-  container: `holds parts side by side (direction "row") or stacked; column "side" sits beside the main column on a wide screen`,
-  list: `layout is ${KIN_SPACE_LAYOUTS.join(", ")}; a board needs groupBy, a choice or person field; a calendar needs dateField, a date field; total is a number or money field; opens is a page with param "key"`,
-  figure: `agg is {"op":"count"} or {"op":"sum","field":<a number or money field>}; groupBy, a choice or person field, gives one line per value`,
-  chart: `chart is bar or line; axis is a choice, person or date field; agg as a figure's`,
-  actions: `items: [{id, label, op: ${KIN_SPACE_ACTIONS.join(" | ")}, list, ask: fields asked for, set?: values it always sets}]`,
-  record: `the page's own record (a page with param "key"): fields to show, changeable where the list lets the person`,
-  slot: 'Use a slot id from slots, e.g. {type:"slot",id:"queue",slot:"taskQueue"}. Place it once per page. For bankAlerts and bankStatement, when:"bankUnread" shows the action only before a balance is read. Placing an action never runs it.',
-};
-
-const KIN_SPACE_LIST_HELP =
-  "Spaces show lists the team works on. In Lists, open the list → List settings and turn on “The team works on this list”.";
-
-/**
- * Every block kind with what it takes, built from the schemas, so what an agent is told and what
- * the host accepts can't drift. Every data block takes the same `source`.
- */
-export const kinSpaceBlockKit = () => [
-  ...KIN_SPACE_BLOCK_TYPES.map((type) => ({
-    type,
-    takes: `{${kinSpacePropsOf(type).join(", ")}}: ${BLOCK_NEEDS[type]}`,
-  })),
-  {
-    type: "source",
-    takes: `{list, where?: [{field, op, value}], sort?: {field, dir}}: op is ${KIN_SPACE_OPS.join(", ")}; value may be "me", "today", "today+7" or "$param.key". ${KIN_SPACE_LIST_HELP}`,
-  },
-];
 
 /** A group of a block's rows: one board column, or all of them when it isn't grouped. */
 export interface KinSpaceGroup {
@@ -881,20 +836,6 @@ export const kinSpaceDayIn = (zone: string | undefined): ((ms: number) => number
   };
   dayCounters.set(zone, count);
   return count;
-};
-
-/** The first moment of the calendar day after `now`'s in `zone`: when "today" next changes. */
-export const kinSpaceNextDayAt = (now: number, zone: string | undefined): number => {
-  const dayIn = kinSpaceDayIn(zone);
-  const today = dayIn(now);
-  let before = now;
-  let after = now + 2 * DAY;
-  while (after - before > 1) {
-    const middle = Math.floor((before + after) / 2);
-    if (dayIn(middle) > today) after = middle;
-    else before = middle;
-  }
-  return after;
 };
 
 /** "today", "today+7", "today-30", an ISO day or a moment, as its calendar day in the context's zone. */

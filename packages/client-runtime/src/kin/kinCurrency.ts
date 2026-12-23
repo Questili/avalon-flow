@@ -2,7 +2,7 @@
 import { kinWhenFormat } from "@t3tools/contracts";
 import type { KinCurrencyRate, KinMoney } from "@t3tools/contracts";
 
-import { kinMinorDigits, kinMoneyText } from "./kinLists.ts";
+import { kinMinorDigits } from "./kinLists.ts";
 
 /** The rates the owner set and the currency estimates are in. Absent until the profile loads. */
 export interface KinRates {
@@ -22,9 +22,6 @@ export function kinRateMicros(text: string): bigint | null {
   const micros = BigInt(found[1]!) * MICROS + BigInt((found[2] ?? "").padEnd(6, "0"));
   return micros > 0n ? micros : null;
 }
-
-const kinRateFor = (rates: KinRates, currency: string): KinCurrencyRate | null =>
-  rates.rates.find((one) => one.currency === currency) ?? null;
 
 /** Exact parts of a home minor unit: a six-place rate on a 3-decimal currency stays whole. */
 const EXACT = 1_000_000_000n;
@@ -58,59 +55,9 @@ export function kinConvert(
   return exact === null ? null : rounded(exact, home, whole);
 }
 
-export interface KinEstimate {
-  /** "about ₹5,05,500". */
-  readonly text: string;
-  /** "At ₹84.25 per $1, as of 10 Nov 2026." */
-  readonly basis: string;
-  readonly money: KinMoney;
-}
-
 const dayFormat = kinWhenFormat("dateYear", { zone: "UTC" });
 /** "Nov 10, 2026" for a rate's `YYYY-MM-DD` day. */
 export const kinRateDay = (day: string) => dayFormat.format(new Date(`${day}T00:00:00Z`));
-
-/** "₹84.25 per $1, as of 10 Nov 2026". */
-function kinRateLine(rate: KinCurrencyRate, home: string): string {
-  const unit = kinMoneyText({
-    minor: 10 ** kinMinorDigits(rate.currency),
-    currency: rate.currency,
-  });
-  const value = rate.rate.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
-  return `${kinMoneyText({ minor: 0, currency: home }).replace(/[\d.,\s]+$/, "")}${value} per ${unit}, as of ${kinRateDay(rate.asOf)}`;
-}
-
-/** "about ₹x" beside a foreign amount; null in the home currency or with no rate for it. */
-export function kinEstimate(money: KinMoney, rates: KinRates | null): KinEstimate | null {
-  if (rates === null || money.currency === rates.home) return null;
-  const rate = kinRateFor(rates, money.currency);
-  if (rate === null) return null;
-  // An estimate never shows paise: it is about, not to the paisa.
-  const converted = kinConvert(money, rate.rate, rates.home, true);
-  if (converted === null) return null;
-  return {
-    text: `about ${kinMoneyText(converted)}`,
-    basis: `At ${kinRateLine(rate, rates.home)}.`,
-    money: converted,
-  };
-}
-
-export interface KinRateDraft {
-  readonly currency: string;
-  readonly rate: string;
-  readonly asOf: string;
-}
-
-/**
- * What a foreign invoice actually brought in, from the bank row that settled it: the rupees, the
- * rate they imply, and how far they are from the estimate at the owner's rate.
- */
-export interface KinSettledView {
-  readonly received: string;
-  readonly implied: string;
-  readonly difference: string | null;
-  readonly impliedRate: KinRateDraft;
-}
 
 /** "US Dollar (USD)", or the code alone where this device can't name it. */
 export function kinCurrencyName(currency: string): string {

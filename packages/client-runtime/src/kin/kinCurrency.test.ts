@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinConvert, kinEstimate, kinRateMicros, type KinRates } from "./kinCurrency.ts";
+import { kinConvert, kinRateMicros } from "./kinCurrency.ts";
 
-const rates: KinRates = {
-  home: "INR",
-  rates: [{ currency: "USD", rate: "84.25", asOf: "2026-11-10" }],
-};
 const usd = (dollars: number) => ({ minor: dollars * 100, currency: "USD" });
 const inr = (rupees: number) => ({ minor: rupees * 100, currency: "INR" });
 
@@ -30,13 +26,5 @@ describe("kinCurrency", () => {
     expect([usd(1), usd(-1)].map((one) => kinConvert(one, "83.333", "INR")?.minor)).toEqual([
       8333, -8333,
     ]);
-  });
-
-  it("estimates foreign amounts only, and only with a rate", () => {
-    expect(kinEstimate(usd(100), rates)?.text).toBe("about ₹8,425");
-    expect(kinEstimate(usd(100), rates)?.basis).toMatch(/^At ₹84.25 per \$1, as of /);
-    expect(kinEstimate(inr(100), rates)).toBeNull();
-    expect(kinEstimate({ minor: 100, currency: "EUR" }, rates)).toBeNull();
-    expect(kinEstimate(usd(100), null)).toBeNull();
   });
 });

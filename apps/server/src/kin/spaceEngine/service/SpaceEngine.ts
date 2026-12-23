@@ -78,10 +78,6 @@ type OverDraft = { readonly overDraft?: boolean | undefined };
 export class SpaceBuilding extends Context.Service<
   SpaceBuilding,
   {
-    readonly draftSave: (
-      asker: SpaceAsker,
-      input: { readonly space: string; readonly body: string; readonly rev?: number | undefined },
-    ) => Answer<KinEngineDraftView>;
     readonly drafts: (asker: SpaceAsker) => Answer<ReadonlyArray<KinEngineDraftCard>>;
     readonly draft: (asker: SpaceAsker, input: Draft) => Answer<KinEngineDraftView>;
     readonly check: (
