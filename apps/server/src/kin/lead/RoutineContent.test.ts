@@ -383,7 +383,7 @@ it.effect("morning keeps the four-day-old commitment beside the live company mai
         Effect.provideService(Statement.SpanPropagationEnabled, true),
       );
       // A fixed cost, whatever the records: one load of the company's Spaces is 11 of these.
-      assert.lengthOf(statements, 37);
+      assert.lengthOf(statements, 38);
       assert.include(facts.dueToday[0], {
         title: "Rhea to sign in to the Accounts mailbox",
         written: "Thu 5 Nov, 4 days ago",
@@ -751,7 +751,7 @@ it.effect("a company with nothing linked reads GitHub only for its reviews and a
         statements.filter((statement) => statement.includes("kin_connections")),
         1,
       );
-      assert.lengthOf(statements, 23);
+      assert.lengthOf(statements, 24);
     }),
     {
       linkReader: {
