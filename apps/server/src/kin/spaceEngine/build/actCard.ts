@@ -564,6 +564,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
 
   const reworded = rewordedIn(c, commands);
   const doings: Array<Doing> = [];
+  const days: Array<string> = [];
   const said: Array<{
     readonly verbs: string;
     /** The same verbs once done; undefined where a step's own word has no past here. */
@@ -640,8 +641,22 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       title,
     });
     doings.push({ verbs, kind: one.kind, title, removes: one.reversed, lines });
+    const dated = Object.keys(held.fields).find(
+      (name) => typeOf(c, one.kind, name)?.t === "date" && !isBlank(cells[name]),
+    );
+    days.push(dated === undefined ? "" : value(dated, cells[dated]));
   }
-  const sections = sectionsOf(c, doings);
+  // Two of one name, such as a client's two bookings, are told apart by their day.
+  const sections = sectionsOf(
+    c,
+    doings.map((one, at) =>
+      one.title !== "" &&
+      days[at] !== "" &&
+      doings.some((two, i) => i !== at && two.title === one.title)
+        ? { ...one, title: `${one.title} · ${days[at]}` }
+        : one,
+    ),
+  );
 
   // Everything the person looks at or agrees to by tapping: any of it changing calls the tap off.
   const whole = takenWhole(commands);
