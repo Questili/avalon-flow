@@ -1392,9 +1392,30 @@ export const KIN_CHAT_COPY = {
   landMissing: msg("Couldn't find that message. It may have been deleted."),
   empty: "Everyone in this chat reads what you write here.",
   emptyDirect: "It reads every message here.",
+  startTalking: "Say hello to get started",
   awayHolds: (away: string) => `${away}. Avalon Flow holds what can wait until then.`,
   unseen: (count: number) =>
     `${count} new ${count === 1 ? "message" : "messages"}. Scroll to the latest.`,
   suggestion: "Suggestion, not sent yet",
   openChatWith: (chatTitle: string) => `Open the chat with ${chatTitle}`,
 } as const;
+
+/**
+ * What a chat nobody has written in says. Only an agent's says who reads it: between two people
+ * the header already does.
+ */
+export function kinEmptyChat(chat: {
+  readonly direct: boolean;
+  /** Null between people, and until this device learns the agent's name. */
+  readonly agentName: string | null;
+  readonly about: string | null;
+}): { readonly title: string; readonly detail: string | null } {
+  if (chat.agentName !== null)
+    return {
+      title: KIN_CHAT_COPY.sayHello(chat.agentName),
+      detail: chat.about ?? KIN_CHAT_COPY.emptyDirect,
+    };
+  return chat.direct
+    ? { title: KIN_CHAT_COPY.startTalking, detail: null }
+    : { title: KIN_CHAT_COPY.none, detail: KIN_CHAT_COPY.empty };
+}

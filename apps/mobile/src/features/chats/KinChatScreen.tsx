@@ -180,6 +180,7 @@ import {
   type KinNewLineHold,
   type KinPaging,
   KIN_CHAT_COPY,
+  kinEmptyChat,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { kinMessageCopyText } from "@t3tools/client-runtime/kin/kinMessagePage";
@@ -2063,31 +2064,16 @@ function KinChatFeed(props: {
     );
 
   // Inside the list, so the first send keeps the same tree and the composer keeps the keyboard.
-  const retiredEmpty = props.retired === null ? null : kinRetiredEmptyChat(props.retired.name);
+  const emptyWords =
+    props.retired === null
+      ? kinEmptyChat({
+          direct: props.direct !== false,
+          agentName: props.agentName,
+          about: props.about ?? null,
+        })
+      : kinRetiredEmptyChat(props.retired.name);
   const empty = feed.empty ? (
-    <View className="p-4">
-      {intro ?? (
-        <KinEmptyChat
-          title={
-            retiredEmpty !== null
-              ? retiredEmpty.title
-              : props.agentName !== null
-                ? KIN_CHAT_COPY.sayHello(props.agentName)
-                : props.direct
-                  ? // Until this phone learns the agent's name.
-                    "Say hello to get started"
-                  : KIN_CHAT_COPY.none
-          }
-          detail={
-            retiredEmpty !== null
-              ? retiredEmpty.detail
-              : props.agentName === null && !props.direct
-                ? KIN_CHAT_COPY.empty
-                : (props.about ?? KIN_CHAT_COPY.emptyDirect)
-          }
-        />
-      )}
-    </View>
+    <View className="p-4">{intro ?? <KinEmptyChat {...emptyWords} />}</View>
   ) : null;
 
   const actionsRow =

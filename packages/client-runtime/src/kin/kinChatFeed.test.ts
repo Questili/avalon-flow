@@ -38,6 +38,7 @@ import {
   kinDayLabel,
   kinBodyMarkdown,
   kinDocMarkdown,
+  kinEmptyChat,
   kinImageSource,
   kinImageText,
   kinLinkToOpen,
@@ -1834,5 +1835,17 @@ describe("a code block or table that starts mid-line", () => {
     const body = "Message 169: | Piece | Owner |\n|---|---|\n| Logo | Zoya |\nSee: ```ts\nx\n```";
     expect(kinBodyMarkdown(body)).not.toBe(body);
     expect(kinMessageCopyText({ body, embeds: [] } as never)).toBe(body);
+  });
+});
+
+describe("kinEmptyChat", () => {
+  it("says who reads it only where the header doesn't: never between two people", () => {
+    const chat = { direct: true, agentName: null, about: null };
+    expect(kinEmptyChat(chat)).toEqual({ title: "Say hello to get started", detail: null });
+    expect(kinEmptyChat({ ...chat, agentName: "Mira" })).toEqual({
+      title: "Say hello to Mira",
+      detail: "It reads every message here.",
+    });
+    expect(kinEmptyChat({ ...chat, direct: false }).detail).toMatch(/^Everyone in this chat/);
   });
 });

@@ -20,6 +20,7 @@ import {
   type KinFeedRow,
   type KinFeedViewer,
   KIN_CHAT_COPY,
+  kinEmptyChat,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinRepinsEnd } from "@t3tools/client-runtime/kin/kinFeedFollow";
 import {
@@ -1201,25 +1202,22 @@ function KinChatFeed(props: {
     </div>
   );
 
-  const retiredEmpty = retired === null ? null : kinRetiredEmptyChat(retired.name);
+  const emptyWords =
+    retired === null
+      ? kinEmptyChat({
+          direct: session.direct !== false,
+          agentName: screen.agentName,
+          about: screen.about ?? null,
+        })
+      : kinRetiredEmptyChat(retired.name);
   const empty = feed.empty
     ? (intro ?? (
         <Empty size="compact">
           <EmptyHeader>
-            <EmptyTitle>
-              {retiredEmpty !== null
-                ? retiredEmpty.title
-                : screen.agentName === null
-                  ? KIN_CHAT_COPY.none
-                  : KIN_CHAT_COPY.sayHello(screen.agentName)}
-            </EmptyTitle>
-            <EmptyDescription>
-              {retiredEmpty !== null
-                ? retiredEmpty.detail
-                : screen.agentName === null
-                  ? KIN_CHAT_COPY.empty
-                  : (screen.about ?? KIN_CHAT_COPY.emptyDirect)}
-            </EmptyDescription>
+            <EmptyTitle>{emptyWords.title}</EmptyTitle>
+            {emptyWords.detail === null ? null : (
+              <EmptyDescription>{emptyWords.detail}</EmptyDescription>
+            )}
           </EmptyHeader>
         </Empty>
       ))
