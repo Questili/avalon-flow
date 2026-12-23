@@ -43,7 +43,7 @@ both are checked and published together.
 ## Use a Space
 
 Live Spaces appear under **Spaces** (or **More spaces**) in the web sidebar and command palette, and
-under **All Spaces → More Spaces** on a phone (the grid at the top of Waiting).
+under **All Spaces → More Spaces** on a phone (the grid at the top of Home).
 
 Each Space shows its figures, charts and lists—as rows, a table on wide screens, a board or a
 calendar. Search, filter, sort, group (on the web) or switch views, and open any record for its
@@ -105,8 +105,8 @@ something. Say it when you ask for the Space ("tell me two weeks before a contra
 later. The starting Spaces already watch late invoices, renewals and late tasks, and tell people
 when a task or project is given to them.
 
-A record can also wait on a role, such as everyone who approves time off. Each of them finds it in
-**Waiting on you** until one answers. An approval can leave out whoever asked, and when nobody with the role
+A record can also wait on a role, such as everyone who approves time off. Each of them finds it on
+**Home** until one answers. An approval can leave out whoever asked, and when nobody with the role
 can answer, the owners are asked.
 
 The publish card lists every one in words, and ends with who sees the Space, what it does by itself

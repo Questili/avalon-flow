@@ -25,7 +25,7 @@ const RECORD_STEPS: Readonly<Record<string, string>> = {
 };
 
 export const placeWords = (steps: ReadonlyArray<string>) =>
-  (steps[0] === "home" ? (steps.length === 1 ? ["chats"] : steps.slice(1)) : steps)
+  (steps[0] === "home" && steps.length > 1 ? steps.slice(1) : steps)
     .map((step) => {
       const label = /^(?:section|dialog|sheet|menu|button|card):(.+)$/.exec(step)?.[1];
       return (

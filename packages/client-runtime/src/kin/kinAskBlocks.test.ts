@@ -408,7 +408,7 @@ describe("an ask line in a group chat", () => {
         expect(kinAskInPlace(line, arjun)).toEqual({ kind: "line" });
         expect(kinAskInPlace({}, zoya)).toEqual({ kind: "line" });
         expect(kinAskInPlace(line, zoya)).toEqual({ kind: "card", askId: "ask-14" });
-        // An owner-level ask's personId is its home, not a reader: it is read from Waiting on you.
+        // An owner-level ask's personId is its home, not a reader: it is read from Home.
         const owners = { askRef: { ...line.askRef, ownerLevel: true } } as typeof line;
         expect(kinAskInPlace(owners, zoya)).toEqual({ kind: "line" });
 
