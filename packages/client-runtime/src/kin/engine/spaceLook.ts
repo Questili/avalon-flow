@@ -76,14 +76,15 @@ const same = (one: KinEngineDoable, other: KinEngineDoable) =>
 const distinct = (all: ReadonlyArray<KinEngineDoable>) =>
   all.filter((one, at) => all.findIndex((other) => same(one, other)) === at);
 
-/** What a list's rows start with: first match wins, and only the definition decides. */
+/** What a list's rows start with in this view: first match wins, and only the definition decides. */
 export function kinListLead(
   block: Pick<KinEngineListBlock, "views" | "on" | "columns" | "facts">,
+  view = block.views[0],
 ): KinLookLeadKind {
   const { facts, columns } = block;
   const on = columns.find((one) => one.name === block.on);
   if (facts?.posted) return "entry";
-  if (block.views[0] === "calendar" && on?.type._tag === "date" && on.type.time) return "time";
+  if (view === "calendar" && on?.type._tag === "date" && on.type.time) return "time";
   if (facts?.tick !== undefined) return "tick";
   if (facts?.check !== undefined) return "name";
   if (facts?.level !== undefined) return "level";
@@ -562,7 +563,7 @@ export function kinListLook(
 ): KinListLook {
   const { rows } = block;
   const { about } = options;
-  const lead = kinListLead(block);
+  const lead = kinListLead(block, options.view);
   const leadColumn = leadColumnOf(block, lead);
   const written = titleColumnOf(block, context);
   const repeats =
