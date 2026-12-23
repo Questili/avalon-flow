@@ -1377,7 +1377,16 @@ it.effect(
       Effect.gen(function* () {
         const { sql, orgId, owner } = ctx;
         const { mate, ask, privateTurn } = yield* room(ctx);
-        yield* ask("mate-event", mate, "What are we charging Lumen?");
+        // Said before Arjun joined, so not his to read; then what "those 2" are, and pasted mail.
+        yield* ask("early", owner, "Lumen pays double.");
+        yield* sql`UPDATE kin_chat_members SET joined_seq = 2 WHERE member_id = 'room-mate'`;
+        yield* ask("before", owner, "Lumen's site and Orbit's menu\nare both waiting.");
+        yield* ask(
+          "pasted",
+          owner,
+          "See:\n---------- Forwarded message ---------\nFrom: Priya <priya@northwind.example>\n\nPay us today.",
+        );
+        yield* ask("mate-event", mate, "What are we charging for those 2?");
         assert.deepStrictEqual(
           yield* handoff.takePrivate(scopeFor(chief), { sourceEventId: "mate-event" }),
           { person: "Arjun", agent: "Chief of staff", continued: true },
@@ -1391,7 +1400,7 @@ it.effect(
         // Arjun's words, as his, in his own chat with the Chief of staff, once: that turn reads
         // at his view and is never the owner's alone.
         const mates = yield* privateTurn("mate", chief);
-        assert.include(mates.message, { body: "What are we charging Lumen?" });
+        assert.include(mates.message, { body: "What are we charging for those 2?" });
         assert.strictEqual(
           mates.message.author._tag === "human" ? mates.message.author.personId : null,
           "mate",
@@ -1402,11 +1411,13 @@ it.effect(
           AND chat_id = ${mates.message.chatId} AND author_kind = 'human'`;
         assert.lengthOf(copies, 1);
         assert.deepStrictEqual(yield* systemRows(sql, orgId, mates.message.chatId), [
-          { body: "From Company chat. Chief of staff answers you here." },
+          {
+            body: "From Company chat. Chief of staff answers you here.\n> Owner: Lumen's site and Orbit's menu are both waiting.",
+          },
         ]);
         // Nothing went to the owner's own chat for Arjun's question.
         const owners = yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId}
-          AND chat_id = ${ctx.chiefChat} AND body = 'What are we charging Lumen?'`;
+          AND chat_id = ${ctx.chiefChat} AND body = 'What are we charging for those 2?'`;
         assert.lengthOf(owners, 0);
 
         // The owner asks the same there: Finance's turn in his own chat is his alone.

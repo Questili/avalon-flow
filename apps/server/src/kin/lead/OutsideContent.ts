@@ -873,6 +873,20 @@ export const messageOutsideStamp = Effect.fn("KinOutsideContent.messageOutsideSt
   return Number.isFinite(postedAt) && row.readAt <= postedAt ? row.source : undefined;
 });
 
+/** Whether a stored message says anything from outside: written after an outside read, or pasted in. */
+export const saysOutside = Effect.fn("KinOutsideContent.saysOutside")(function* (
+  orgId: KinOrgId,
+  message: { readonly messageId: string; readonly body: string },
+) {
+  if (pastedPart(message.body.split(/\r?\n/)) !== undefined) return true;
+  for (const key of [
+    noticeKey(message.messageId),
+    `${KEY_MESSAGE_SOURCE_PREFIX}${message.messageId}`,
+  ])
+    if (yield* storedStamp(orgId, key)) return true;
+  return (yield* messageOutsideStamp(orgId, message.messageId)) !== undefined;
+});
+
 /** The outside-read stamp of a legacy `kin_questions` row: its own stamp, else its card's turn. */
 export const questionOutsideStamp = Effect.fn("KinOutsideContent.questionOutsideStamp")(function* (
   orgId: KinOrgId,

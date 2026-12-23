@@ -8,6 +8,7 @@ import {
   KinFileId,
   KIN_MESSAGE_FILE_REFS_CAP,
   KinMemberId,
+  type KinMessage,
   KinMessageId,
   KinPersonId,
   KinWakeupId,
@@ -30,6 +31,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 import { textLocale } from "../work/companyProfile.ts";
 import { shortHash } from "../shortHash.ts";
+import { cutLine } from "../text.ts";
+import { personReads } from "../chat/sharing.ts";
 import { ownerZone, recordName } from "../work/recordRows.ts";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
@@ -55,7 +58,7 @@ import { teammatesLimited } from "./KinBudget.ts";
 import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { directKey } from "./LeadAccess.ts";
-import { outsideStamp, renderSource, stampEvent } from "./OutsideContent.ts";
+import { outsideStamp, renderSource, saysOutside, stampEvent } from "./OutsideContent.ts";
 import { holdRelay, RELAY_WAITING } from "./relayCard.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
@@ -851,8 +854,42 @@ const make = Effect.gen(function* () {
     );
   };
 
+  const SAID_BEFORE = { messages: 6, chars: 360 };
   const GROUP_HANDOFF_REFUSAL =
     "Agents don't hand off inside a group. Suggest that the person name the other agent with @, or use kin_take_private instead.";
+
+  /**
+   * What the group said just before this message, one line each, so "those 2" still means something
+   * in the private chat: only what its author reads there, and nothing that came from outside.
+   */
+  const saidBefore = Effect.fn("KinHandoff.saidBefore")(
+    function* (message: KinMessage) {
+      if (message.author._tag !== "human") return [];
+      const rows = yield* sql<{ messageId: string; body: string; name: string }>`
+      SELECT kin_messages.message_id AS "messageId", kin_messages.body,
+        COALESCE(p.display_name, a.display_name) AS name
+      FROM kin_messages
+      LEFT JOIN kin_people p ON p.org_id = kin_messages.org_id
+        AND p.person_id = kin_messages.author_person_id
+      LEFT JOIN kin_agents a ON a.org_id = kin_messages.org_id
+        AND a.agent_id = kin_messages.author_agent_id
+      WHERE kin_messages.org_id = ${message.orgId} AND kin_messages.chat_id = ${message.chatId}
+        AND kin_messages.kind = 'text' AND kin_messages.status = 'posted'
+        AND trim(kin_messages.body) <> '' AND COALESCE(p.display_name, a.display_name) IS NOT NULL
+        AND ${personReads(sql, message.author.personId)}
+        AND (kin_messages.message_id = ${message.replyTo ?? ""} OR (kin_messages.seq < ${message.seq}
+          AND kin_messages.created_at > ${DateTime.formatIso(DateTime.subtract(DateTime.makeUnsafe(message.createdAt), { days: 1 }))}))
+      ORDER BY kin_messages.message_id = ${message.replyTo ?? ""} DESC, kin_messages.seq DESC
+      LIMIT ${SAID_BEFORE.messages}`;
+      const shown = yield* Effect.filter(rows, (row) =>
+        Effect.map(saysOutside(message.orgId, row), (outside) => !outside),
+      );
+      return shown
+        .toReversed()
+        .map((row) => `> ${row.name}: ${cutLine(row.body, SAID_BEFORE.chars)}`);
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
 
   const takePrivate = Effect.fn("KinHandoff.takePrivate")(function* (
     scope: McpInvocationScope,
@@ -887,14 +924,16 @@ const make = Effect.gen(function* () {
     const asker = { _tag: "person" as const, orgId: ctx.orgId, personId: ask.personId };
     const direct = yield* chat.createDirect(asker, { orgId: ctx.orgId, agentId: target.agentId });
     // The person's own words, posted as theirs in their own chat: that wakes the lead there at
-    // their access, from stored rows, and carries nothing of the group's chat or this turn. Kin's
-    // copy (its claim's key is its client id), so nothing waiting there takes it as their reply.
+    // their access, from stored rows. The notice quotes what they had just read; nothing of this
+    // turn goes along. Kin's copy (its claim's key is its client id), so nothing waiting there
+    // takes it as their reply.
+    const before = yield* saidBefore(ask.message);
     yield* chat.notice({
       orgId: ctx.orgId,
       chatId: direct.chatId,
       audience: "chat",
       messageId: KinMessageId.make(`kin-private-${shortHash(key, 32)}`),
-      body: `From ${ask.room}. ${target.name} answers you here.`,
+      body: [`From ${ask.room}. ${target.name} answers you here.`, ...before].join("\n"),
     });
     yield* chat.send(asker, {
       chatId: direct.chatId,
