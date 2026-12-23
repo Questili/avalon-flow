@@ -1,60 +1,48 @@
 #!/usr/bin/env bash
-# The owner puts Zoya on P-2 from its page: she is told once, with a way to it, and sees its tasks; taken off, they leave her open Tasks at once. Arjun, not on it, never sees them; Zoya can't put herself on a project.
+# The owner puts Zoya on the Orbit Dental project from its page: she is told once, opens it, and
+# sees its tasks. Taken off, they leave her open Tasks at once. Arjun, not on it, never sees them,
+# and Zoya can't put herself on a project.
 source "$(dirname "$0")/lib.sh"
 TITLE="Visit plan $RUN"
-# Project work held by someone else belongs to Team, not Mine. Team excludes the reader's own tasks,
-# so each waits for Dev's seeded P-1 task to confirm the Team list loaded.
+PROJECT="Orbit Dental care retainer"
+ZOYA="$(id_of zoya)"
+DEV="$(id_of dev)"
+on() { acted owner "[{\"do\":\"edit\",\"id\":\"projects:2\",\"with\":{\"people\":[$1]}}]" >/dev/null; }
+trap 'on "\"$DEV\""' EXIT
+on "\"$DEV\""
 team_tasks() {
-  kv as "$1" web open tasks >/dev/null
-  kv as "$1" web click --name Team --role button >/dev/null
-  expect_in "$(kv as "$1" web snapshot)" 'Team,' "no Team list"
+  kv as "$1" web open engine/tasks >/dev/null
+  kv as "$1" web click --name "Team, " --role button >/dev/null
   kv as "$1" web wait "Set up the appointments API" >/dev/null || fail "$1's Team list never loaded"
 }
-ZOYA="$(kv people | awk -F'\t' '$1=="zoya"{print $3}')"
-# Noon on Zoya's clock, so her notice isn't held for quiet hours whenever the run starts.
-NOON="$(zone_at 12)"
-ZOYA_ZONE="$(kv db "select time_zone from kin_people where person_id = '$ZOYA'" | tail -1)"
-kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$NOON\"}" >/dev/null
-trap 'kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$ZOYA_ZONE\"}" >/dev/null' EXIT
-kv as owner rpc kin.work.create "{\"clientRequestId\":\"$SCRIPT-$RUN\",\"title\":\"$TITLE\",\"project\":\"P-2\"}" >/dev/null
-# She is refused putting herself on it, and doesn't see it before.
-refused="$(kv as zoya rpc kin.work.projectPeople "{\"key\":\"P-2\",\"add\":[{\"_tag\":\"person\",\"personId\":\"$ZOYA\"}]}" 2>&1 || true)"
-expect_in "$refused" "KinChatError" "Zoya put herself on P-2"
+task="$(added owner tasks "{\"what\":\"$TITLE\",\"project\":\"projects:2\"}")"
+cant_open zoya projects projects:2
+refused zoya "[{\"do\":\"edit\",\"id\":\"projects:2\",\"with\":{\"people\":[\"$ZOYA\"]}}]" "Not found." "Zoya put herself on the project"
 team_tasks zoya
-expect_not_in "$(kv as zoya web snapshot --full)" "$TITLE" "Zoya sees P-2's task before she is on it"
-# The owner adds her from the project's People section.
-kv as owner web open "tasks?project=P-2" >/dev/null
-# It opens in Spaces' Projects, whose panel loads after the page.
-kv as owner web wait "Add people" >/dev/null || fail "P-2's page never showed its people"
-kv as owner web click --name "Add people" >/dev/null
-kv as owner web click --name "Zoya Sheikh" --role checkbox >/dev/null
-kv as owner web click --name "Add" >/dev/null
-kv as owner web wait "Who's on this project" --gone >/dev/null || fail "the Add people sheet never closed"
-expect_in "$(kv as owner web snapshot)" "Take Zoya Sheikh off" "P-2's People never listed Zoya"
-team_tasks zoya
-kv as zoya web wait "$TITLE" >/dev/null || fail "Zoya's Tasks never showed P-2's task"
-kv as zoya web open chat:chief >/dev/null
-NOTICE="Rhea Kapoor added you to P-2 Orbit Dental care retainer"
-kv as zoya web wait "$NOTICE" >/dev/null || fail "Zoya wasn't told she was added"
-kv as zoya web click --role link --name "$NOTICE" --nth 1 >/dev/null || fail "the notice has no way to the project"
-# Its list row has the same name: the project's own panel heading is what shows it opened.
-page=""
-for _ in $(seq 1 20); do
-  page="$(kv as zoya web snapshot)"
-  contains "$page" 'heading "Orbit Dental care retainer"' && break
-  sleep 1
-done
-expect_in "$page" 'heading "Orbit Dental care retainer"' "the notice didn't reach P-2's page"
+expect_not_in "$(kv as zoya web snapshot --full)" "$TITLE" "Zoya sees the project's task before she is on it"
+
+# The owner adds her in the project's own form.
+told() { rows "select count(*) from kin_messages m join kin_chats c on c.chat_id = m.chat_id where c.direct_key like '$ZOYA:%' and m.body like '%Rhea Kapoor put you%on project “${PROJECT}”%'"; }
+before="$(told)"
+kv as owner web open "engine/projects?record=projects:2" >/dev/null
+kv as owner web wait "What happened" >/dev/null || fail "the project's page never opened"
+kv as owner web click --name "Edit project" >/dev/null
+kv as owner web click --name "People" --role combobox >/dev/null || fail "the project's form has no People"
+kv as owner web click --name "Zoya Sheikh" --role option >/dev/null
+kv as owner web click --name "Save" --role button >/dev/null
+# Her Tasks were open all along.
+kv as zoya web wait "$TITLE" >/dev/null || fail "Zoya's open Tasks never showed the project's task"
+heard() { [[ "$(told)" == $((before + 1)) ]]; }
+eventually heard || fail "Zoya was told $(($(told) - before)) times that she was put on the project"
+kv as zoya web open "engine/projects?record=projects:2" >/dev/null
+kv as zoya web wait "$TITLE" >/dev/null || fail "Zoya can't open the project she is on"
 team_tasks arjun
-expect_not_in "$(kv as arjun web snapshot --full)" "$TITLE" "Arjun sees P-2's task"
-# Taken off, it leaves her open Tasks without a reload.
+expect_not_in "$(kv as arjun web snapshot --full)" "$TITLE" "Arjun sees the project's task"
+cant_open arjun tasks "$task"
+
 team_tasks zoya
-kv as zoya web wait "$TITLE" >/dev/null
-kv as owner web open "tasks?project=P-2" >/dev/null
-# It opens in Spaces' Projects, whose panel loads after the page.
-kv as owner web wait "Add people" >/dev/null || fail "P-2's page never showed its people"
-kv as owner web click --name "Take Zoya Sheikh off" >/dev/null
-kv as owner web wait "Take Zoya Sheikh off this project?" >/dev/null
-kv as owner web click --role button --name "Take Zoya Sheikh off" >/dev/null
-kv as zoya web wait "$TITLE" --gone >/dev/null || fail "P-2's task stayed in Zoya's Tasks after she was taken off"
-pass "Zoya added to P-2 from its page is told and sees its tasks; taken off, they leave at once; Arjun never sees them"
+kv as zoya web wait "$TITLE" >/dev/null || fail "the task isn't in Zoya's Team list"
+on "\"$DEV\""
+kv as zoya web wait "$TITLE" --gone >/dev/null || fail "the task stayed in Zoya's open Tasks after she was taken off"
+cant_open zoya tasks "$task"
+pass "put on the project from its page, Zoya was told once and its task arrived; taken off, it left at once; Arjun never saw it"

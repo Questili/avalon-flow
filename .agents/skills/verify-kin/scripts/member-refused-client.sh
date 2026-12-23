@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# Arjun, with Clients off, opening a client is told Clients isn't on for him and who decides, never a connection problem, and is offered no Retry.
+# Arjun, with no role in Clients, opens a client by its link: he is told the Space isn't open to him
+# and who can open it, never a connection problem, with no way to try again and nobody named. Given
+# a role, the same link opens the client.
 source "$(dirname "$0")/lib.sh"
-ARJUN="$(kv people | awk '$1 == "arjun" { print $NF }')"
-had="$(kv db "select sees_clients from kin_people where person_id = '$ARJUN'" | tail -1)"
-restore() { kv as owner rpc kin.people.setPlaces "{\"personId\":\"$ARJUN\",\"clients\":$([[ $had == 1 ]] && echo true || echo false)}" >/dev/null; }
-trap restore EXIT
-kv as owner rpc kin.people.setPlaces "{\"personId\":\"$ARJUN\",\"clients\":false}" >/dev/null
-kv as arjun web open "clients?client=C-2" >/dev/null
-# The Clients Space answers for the place: it isn't on for him, and who decides.
-kv as arjun web wait "Clients isn't on for you" >/dev/null || fail "Arjun's refusal doesn't say Clients isn't his"
+trap 'role arjun clients sales false' EXIT
+role arjun clients sales false
+kv as arjun web open "engine/clients?record=clients:2" >/dev/null
+kv as arjun web wait "This Space isn't open to you" >/dev/null || fail "Arjun's refusal doesn't say Clients isn't his"
 seen="$(kv as arjun web snapshot --full)"
-expect_in "$seen" "An owner decides who sees Clients." "Arjun isn't told who can switch Clients on"
-expect_not_in "$seen" "Couldn't load" "a refusal reads as a load failure"
-expect_not_in "$seen" "Check your connection" "a refusal reads as a connection problem"
-expect_not_in "$seen" "Retry" "a refusal offers Retry"
-expect_not_in "$seen" "Orbit Dental" "the refusal names the client"
-pass "Arjun, Clients off, opening C-2 is told Clients isn't on for him and who decides, with no Retry and no client named"
+expect_in "$seen" "ask an owner for access" "Arjun isn't told who can open it"
+for wrong in "Couldn't load" "Check your connection" "Try again" "Retry" "Orbit Dental"; do
+  expect_not_in "$seen" "$wrong" "the refusal"
+done
+expect_not_in "$(kv as arjun rpc kin.engine.spaces '{}')" '"space":"clients"' "his list of Spaces names Clients"
+cant_open arjun clients clients:2
+role arjun clients sales true
+kv as arjun web open "engine/clients?record=clients:2" >/dev/null
+kv as arjun web wait 'Orbit Dental Care' >/dev/null || fail "given the role, Arjun still can't open the client"
+pass "without a role Arjun is told who can open Clients and nothing else; with it the same link opens Orbit Dental Care"
