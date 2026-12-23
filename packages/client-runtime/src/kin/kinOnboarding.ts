@@ -1,7 +1,7 @@
 /**
  * First-run onboarding models shared by web and phone:
  * - Owner live setup checklist derived from real workspace state.
- * - Teammate role-aware welcome card with three everyday starting points.
+ * - Teammate first step: say something to the Chief of staff.
  */
 
 import type {
@@ -39,12 +39,6 @@ export interface KinOwnerSetupSignals {
   readonly connectionAdded: boolean;
 }
 
-export interface KinTeammateWelcomeAction {
-  readonly id: "chief" | "notifications";
-  readonly title: string;
-  readonly detail: string;
-}
-
 export const KIN_ONBOARDING_COPY = {
   ownerTitle: msg("Set up your workspace"),
   chiefWalkthroughPrompt: msg(
@@ -52,12 +46,8 @@ export const KIN_ONBOARDING_COPY = {
   ),
   chiefStarterPrompt: msg("Give me a quick overview of how you can help run our company here."),
   hideFromHome: msg("Hide"),
-  openGuides: msg("Open Guides"),
-  teammateTitle: msg("Welcome to Avalon Flow"),
-  teammateSubtitle: msg(
-    "Your company's assistant. Tell one of its agents what you need, and it gets started.",
-  ),
-  teammateDismiss: msg("Got it"),
+  teammateTitle: msg("Message Chief of staff"),
+  teammateDetail: msg("Your company's assistant. Ask it anything."),
   stepDoneLabel: msg("Done"),
   progress: (completed: number, total: number) => `${completed} / ${total}`,
 } as const;
@@ -139,28 +129,6 @@ export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerS
     total: steps.length,
     allDone: completed === steps.length,
   };
-}
-
-export function kinTeammateWelcomeActions(input: {
-  /** False when no Chief of staff chat is reachable for this teammate. */
-  readonly hasChief?: boolean;
-}): readonly KinTeammateWelcomeAction[] {
-  return [
-    ...(input.hasChief === false
-      ? []
-      : [
-          {
-            id: "chief" as const,
-            title: msg("Message Chief of staff"),
-            detail: msg("Ask a question, draft an update, or hand off a task."),
-          },
-        ]),
-    {
-      id: "notifications",
-      title: msg("Notifications & quiet hours"),
-      detail: msg("Choose when alerts reach you and when chats settle."),
-    },
-  ];
 }
 
 /** Per-person, per-company key so dismissing onboarding on one account never hides it on another. */
