@@ -449,7 +449,8 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     title,
     ...second.filter((one) => one.name !== level).map((one) => one.text),
     last === undefined || last.name === level ? null : labelled(last),
-    word === undefined ? late : null,
+    // Three facts may leave no room for the word itself.
+    late !== null && second.some((one) => one.text === late) ? null : late,
   ].filter((one) => one !== null);
   return {
     id: row.id,
