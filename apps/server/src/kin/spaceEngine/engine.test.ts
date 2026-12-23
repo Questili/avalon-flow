@@ -895,6 +895,17 @@ describe("a role that brings another", () => {
       "Those at “open” and either with no “looked after by”, where “due” is on or before 7 days from today, or where “size” is big.",
     );
   });
+  it("says a long rule in few words, and the whole of it behind the line", () => {
+    const all = withHeldRoles(compileSources(starters.map(starter)).c);
+    for (const role of ["team", "sales"]) {
+      const [line] = roleSays(all, "tasks", role);
+      expect(line).toMatchObject({
+        sees: "Those that name them, whose project they are part of, or marked “shared with the team”. Not every one marked private.",
+        can: "Add. Edit and take most steps on only some of those.",
+      });
+      expect(line!.more![0]).toContain("Sees: Those assigned to them, with them,");
+    }
+  });
 });
 
 const PEOPLE = `
