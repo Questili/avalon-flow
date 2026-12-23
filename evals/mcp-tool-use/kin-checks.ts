@@ -17,7 +17,7 @@ import {
   OPEN_QUESTION_HEADINGS,
   openQuestionsHeading,
 } from "../../apps/server/src/kin/questions/openQuestions.ts";
-import { fillKinMock, isKinCase, isKinTool, KIN_KEY_TOOLKIT, KIN_TOOLKITS } from "./kin.ts";
+import { fillKinMock, isKinCase, KIN_KEY_TOOLKIT, KIN_TOOLKITS } from "./kin.ts";
 import type { McpToolUseCase } from "./run.ts";
 
 type KinTool = {
@@ -109,15 +109,16 @@ export const kinMockProblems = (
 ): ReadonlyArray<string> =>
   Object.entries(mocks ?? {}).flatMap(([name, mock]) => {
     const tool = (world?.kinKey === true ? KIN_KEY_TOOLS : KIN_TOOLS).get(name);
-    if (tool === undefined)
-      return known.has(name) ? [] : [`mocks ${name}, which no Avalon Flow toolkit or catalog has`];
+    if (tool === undefined && !known.has(name))
+      return [`mocks ${name}, which no Avalon Flow toolkit or catalog has`];
     return answers(mock, name).flatMap(({ at, answer: raw }) => {
-      if (raw === "default")
+      if (raw === "default" && tool !== undefined)
         return [`${at} is "default", answered {"ok":true}, which ${name} never returns`];
       const answer = filledKinMock(raw, world, "arg");
       const unfilled = JSON.stringify(answer ?? null).match(/\{\{[^}]*\}\}/);
       if (unfilled !== null)
         return [`${at} has a placeholder Avalon Flow's code doesn't fill: ${unfilled[0]}`];
+      if (tool === undefined) return [];
       const failed = isRecord(answer) && "$error" in answer;
       const problem = failed
         ? problemWith(tool.failureSchema, answer.$error)
@@ -207,10 +208,9 @@ export const kinCaseProblems = (testCase: McpToolUseCase, tools: ReadonlySet<str
       ]
     : [];
 
-/** Every answer of each Kin mock a case has, filled in by Kin's own builders, by tool name. */
+/** Every answer of each mock a Kin case has, filled in by Kin's own builders, by tool name. */
 export const filledKinMocks = (setup: McpToolUseCase["setup"]) =>
   Object.keys(setup.mocks ?? {})
-    .filter(isKinTool)
     .toSorted()
     .map((name) => [
       name,
