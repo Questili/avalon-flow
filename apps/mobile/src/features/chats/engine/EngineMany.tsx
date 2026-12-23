@@ -92,7 +92,7 @@ export function EngineManyBar(props: {
       className="absolute right-4 left-4 z-[100]"
       style={{ bottom: props.bottom }}
     >
-      <GlassSurface style={{ borderRadius: 26 }}>
+      <GlassSurface>
         <View className="gap-2 px-3 pt-2 pb-3">
           <View className="flex-row flex-wrap items-center gap-2">
             <IconButton icon="xmark" accessibilityLabel={gt`Cancel`} onPress={props.onClose} />

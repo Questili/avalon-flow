@@ -265,7 +265,7 @@ import { kinWaiting } from "./state/kinWaiting";
 import { kinWaitingWatcher } from "./state/kinWaitingWatcher";
 import { type KinWaitingChat } from "@t3tools/client-runtime/kin/kinWaiting";
 import { useKinWaiting } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
-import { useEngineMayImport } from "./engine/KinEngineImportScreen";
+import { useEngineMayImport } from "./engine/importCalls";
 import { KinChatPinsStrip, useKinChatPins } from "./components/KinChatPins";
 import { KinChatRecordPin } from "./components/KinChatRecordPin";
 import { KinChatTaskPinLive } from "./components/KinChatTaskPin";

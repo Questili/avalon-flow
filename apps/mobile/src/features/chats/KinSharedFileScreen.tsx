@@ -16,7 +16,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { KinSendToChatSheet, useKinFileSendMaxBytes } from "./components/KinSendToChatSheet";
 import { KinWorkFrame } from "./components/KinWorkPieces";
-import { useEngineMayImport } from "./engine/KinEngineImportScreen";
+import { useEngineMayImport } from "./engine/importCalls";
 import { KIN_SHARED_FILE } from "./state/kinSharedFile";
 import { useKinSharedFileHold } from "./state/kinSharedFileCopy";
 import { kinClient } from "./state/kinClient";

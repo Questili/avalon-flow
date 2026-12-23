@@ -35,7 +35,7 @@ import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useEngineMayImport } from "./engine/KinEngineImportScreen";
+import { useEngineMayImport } from "./engine/importCalls";
 import { KinFileText } from "./components/KinFileText";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";

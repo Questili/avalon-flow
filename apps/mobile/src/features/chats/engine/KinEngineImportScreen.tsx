@@ -1,6 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
-  makeKinEngineImportCalls,
   useKinImport,
   useKinImportRuns,
   type KinImportCalls,
@@ -42,6 +41,7 @@ import {
 import { kinHaptics } from "../kinHaptics";
 import { targetOf } from "../components/KinFormShell";
 import { kinHookApp } from "../state/kinHookApp";
+import { importCalls, useEngineMayImport } from "./importCalls";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { pickEngineImportFile } from "./engineImportFile";
@@ -52,9 +52,6 @@ import { EngineWaiting } from "./EngineWaiting";
 import { useKinEngineSpaces } from "./useKinEngine";
 
 /** Whether this phone may bring records into a Space. */
-export const { importCalls, useMayImport: useEngineMayImport } =
-  makeKinEngineImportCalls(kinHookApp);
-
 type Params = {
   readonly environmentId: string;
   readonly orgId: string;
