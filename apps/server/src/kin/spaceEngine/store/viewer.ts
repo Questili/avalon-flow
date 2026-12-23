@@ -47,14 +47,40 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
   /** Whether row `a` stands and some role of theirs shows it. */
   const seen = (q: Query, kind: string, a: string) =>
     q.live(kind, a, who.owner ? undefined : { id: "shown", only: new Map() });
-  /** Whether row `a` shows them this field: undefined when every row does, false when none can. */
-  const gate = (q: Query, kind: string, a: string, name: string): string | undefined | false => {
-    if (!rights.reads(kind, name)) return false;
+  /** The grants that show them a field: undefined when every row does, none when no row can. */
+  const giving = (kind: string, name: string) => {
+    if (!rights.reads(kind, name)) return [];
     if (who.owner) return undefined;
     const every = grantsOf(c, who, kind);
-    const giving = every.filter((grant) => shows(c, grant, kind, name));
-    if (giving.length === every.length) return undefined;
-    return q.live(kind, a, { id: `for ${name}`, only: new Map([[topKind(c, kind), giving]]) });
+    const some = every.filter((grant) => shows(c, grant, kind, name));
+    return some.length === every.length ? undefined : some;
+  };
+  /** Whether row `a` shows them this field: undefined when every row does, false when none can. */
+  const gate = (q: Query, kind: string, a: string, name: string): string | undefined | false => {
+    const by = giving(kind, name);
+    if (by === undefined) return undefined;
+    if (by.length === 0) return false;
+    return q.live(kind, a, { id: `for ${name}`, only: new Map([[topKind(c, kind), by]]) });
+  };
+  /**
+   * The fields among these they may ever read, those shown on the same rows together, so that a
+   * statement asks each question once. SQLite refuses one that looks into some 1,000 tables.
+   */
+  const gated = (kind: string, among: ReadonlyArray<string>) => {
+    const grants = grantsOf(c, who, kind);
+    const together = new Map<string, Array<string>>();
+    for (const name of among) {
+      const by = giving(kind, name);
+      if (by?.length === 0) continue;
+      const which = by === undefined ? "" : by.map((grant) => grants.indexOf(grant)).join();
+      const had = together.get(which);
+      if (had) had.push(name);
+      else together.set(which, [name]);
+    }
+    return [...together.values()].map((some) => ({
+      names: some,
+      on: (q: Query, a: string) => gate(q, kind, a, some[0]!) || undefined,
+    }));
   };
 
   const rows = Effect.fnUntraced(function* (
@@ -95,6 +121,7 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
     opens,
     seen,
     gate,
+    gated,
     rows,
     titles,
   };

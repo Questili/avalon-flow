@@ -108,6 +108,7 @@ export function kinTasksDealFactsOf(
         fact.sense === "mail_gap" ||
         fact.sense === "mail_sender_checks") &&
       ((fact.actor._tag === "person" && fact.actor.personId === input.me) ||
+        (fact.actor._tag === "people" && fact.actor.personIds.some((id) => id === input.me)) ||
         (fact.actor._tag === "owner" && input.ownerLevel)),
   );
 }
