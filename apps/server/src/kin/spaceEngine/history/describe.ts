@@ -216,7 +216,7 @@ const formatTypedValue = (
     case "num": {
       const formatted =
         typeof value === "number" && type.places !== undefined
-          ? value.toFixed(type.places)
+          ? String(Number(value.toFixed(type.places)))
           : String(value);
       return type.unit ? `${formatted} ${type.unit}` : formatted;
     }

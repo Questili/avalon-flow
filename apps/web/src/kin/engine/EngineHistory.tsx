@@ -1,9 +1,11 @@
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
+  kinEngineHistoryChanges,
   kinEngineHistoryFold,
   kinEngineHistoryLine,
-  kinEngineUndoActive,
+  KIN_ENGINE_HISTORY_STARTED_WITH,
   makeKinEngineHistoryHooks,
+  useKinEngineUndoOffer,
   type KinEngineUndoOutcome,
 } from "@t3tools/client-runtime/kin/engine/history";
 import {
@@ -21,7 +23,7 @@ import {
   RotateCcwIcon,
   Undo2Icon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -96,9 +98,6 @@ export function EngineHistory(props: {
   );
 }
 
-/** More first values than this wait behind a button. */
-const STARTED_WITH = 3;
-
 export interface EngineHistoryViewProps {
   readonly entries: ReadonlyArray<KinEngineHistoryEntry>;
   readonly older: number;
@@ -124,21 +123,13 @@ export function EngineHistoryView(props: EngineHistoryViewProps) {
   const m = useMessages();
   const locale = useLocale();
   const [open, setOpen] = useState(false);
-  const [expiredSeq, setExpiredSeq] = useState<number | null>(null);
 
   const fold = kinEngineHistoryFold(props.entries, { open, older: props.older });
-  const rawUndo = props.failed === null ? kinEngineUndoActive(props.undoOffer, props.now) : null;
-  const activeUndo = rawUndo !== null && rawUndo.seq !== expiredSeq ? rawUndo : null;
+  const activeUndo = useKinEngineUndoOffer(
+    props.failed === null ? props.undoOffer : undefined,
+    props.now,
+  );
   const canUndo = activeUndo !== null && activeUndo.allowed;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the Undo button when its short server window runs out between minute clock ticks
-  useEffect(() => {
-    if (rawUndo === null) return;
-    const leftMs = rawUndo.until - props.now;
-    if (leftMs <= 0) return;
-    const timer = setTimeout(() => setExpiredSeq(rawUndo.seq), leftMs);
-    return () => clearTimeout(timer);
-  }, [rawUndo, props.now]);
 
   const showEarlier = () => {
     if (fold.earlier?.loads === true) props.onLoadEarlier();
@@ -262,12 +253,8 @@ function HistoryRow(props: {
   const gt = useGT();
   const line = kinEngineHistoryLine(entry, props.now, { zone: props.zone, locale: props.locale });
 
-  // Skip the stage diff row when a move summary already states the stage transition.
-  const shownChanges =
-    entry.op === "move" ? entry.changes.filter((one) => one.field !== "stage") : entry.changes;
-
-  // A new record's first values are mostly still on it, just above.
-  const folds = entry.op === "add" && shownChanges.length > STARTED_WITH;
+  const shownChanges = kinEngineHistoryChanges(entry);
+  const folds = entry.op === "add" && shownChanges.length > KIN_ENGINE_HISTORY_STARTED_WITH;
   const [unfolded, setUnfolded] = useState(false);
 
   const provenance = [

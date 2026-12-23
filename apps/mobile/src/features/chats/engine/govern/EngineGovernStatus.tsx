@@ -14,7 +14,7 @@ import type { KinWorkTarget } from "../../state/useKinWork";
 import { engineLocale } from "../enginePage";
 import { kinEngineShownAtom } from "../useKinEngine";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
-import { governBlocked, governRoleHoldersCount } from "./governState";
+import { governBlocked, governHeld } from "./governState";
 import type {
   useKinEngineArchive,
   useKinEngineNotes,
@@ -50,7 +50,7 @@ export function EngineGovernStatus(props: {
     return <GovernGap target={target} state={people} online={online} onRetry={refresh} />;
 
   const { stays } = people.value;
-  const holders = governRoleHoldersCount(people.value);
+  const held = governHeld(people.value);
   const blocked = governBlocked({ online, may, busy });
 
   const runPause = async (nextPaused: boolean) => {
@@ -109,7 +109,7 @@ export function EngineGovernStatus(props: {
     void Dialog.confirm({
       title: gt`Archive ${{ name: spaceName }}?`,
       message: withParts(
-        holders === 0
+        !held
           ? gt`It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.`
           : gt`It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.`,
         stay,

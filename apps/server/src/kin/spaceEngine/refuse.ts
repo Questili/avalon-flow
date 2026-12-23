@@ -79,6 +79,7 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame, outer?: Rec): void {
     case "not":
     case "round":
     case "blank":
+    case "state_of":
     case "in":
       return blame(x, n.a, r, out, outer);
     default:

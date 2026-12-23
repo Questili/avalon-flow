@@ -1,7 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
 import { companyYearOf } from "./companyDetails.ts";
-import { EMAIL } from "./email.ts";
 import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
 import {
   ANY,
@@ -32,7 +31,8 @@ import {
 } from "./reader.ts";
 import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
-import { canHave, eyes, maySet, shows, topKind, type Eyes } from "./sight.ts";
+import { allReads, canHave, eyes, grantsOf, maySet, shows, topKind, type Eyes } from "./sight.ts";
+import { readText } from "./textShapes.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
@@ -109,6 +109,14 @@ function endOf(x: Cx, n: Node, r: Rec): string | null {
   if (n.op === "bin") return at === run(x, n.a, r) ? endOf(x, n.a, r) : at;
   return addDate(at, 1, "days");
 }
+/** The first field they filled in that decides whether they could open it. */
+const sharedBy = (c: C, who: Who, kind: string, sent: ReadonlySet<string>) => {
+  const sees = grantsOf(c, who, kind).flatMap((g) => (g.do.has("add") && g.see ? [g.see] : []));
+  const field = sees
+    .flatMap((see) => allReads(c, see, kind))
+    .find((r) => !r.steps.length && sent.has(r.name) && canHave(c, who, kind, r.name))?.name;
+  return field === undefined ? {} : { at: kind, field };
+};
 /** Every rule in the company, and which changes make each worth asking again. */
 export function checksOf(c: C) {
   const had = checks.get(c);
@@ -245,11 +253,6 @@ const MOST = 500;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
 const real = (d: string) => addDate(d, 0, "days") === d;
-const AS: Record<string, [RegExp, string]> = {
-  email: [EMAIL, "This needs an email address."],
-  phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
-  web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
-};
 type Openable = (r: Rec) => boolean;
 const listOf = (v: Cell, one: (x: string) => string | undefined, none: string) => {
   if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) return none;
@@ -269,8 +272,8 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
     if (typeof x !== "string") return "This needs words.";
     if (x.length > LONGEST)
       return `This is too long. Up to ${LONGEST / 1000},000 characters fit here.`;
-    const shape = d.as && AS[d.as];
-    return shape && !shape[0].test(x) ? shape[1] : undefined;
+    const read = readText(d.as, x, s.company?.country);
+    return "say" in read ? read.say : undefined;
   };
   const link = (x: Cell) => {
     const t = find(s, x);
@@ -309,6 +312,22 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
     default:
       return text(v);
   }
+};
+
+/** What was sent as it is kept: words that have one way of being written, written that way. */
+const tidied = (k: CKind, s: State, vals: Record<string, Cell>): Record<string, Cell> => {
+  const one = (as: string | undefined, v: string) => {
+    const read = v.length > LONGEST ? undefined : readText(as, v, s.company?.country);
+    return read && "value" in read ? read.value : v;
+  };
+  return Object.fromEntries(
+    Object.entries(vals).map(([name, v]) => {
+      const as = k.fields[name]?.d.as;
+      if (as === undefined) return [name, v];
+      if (typeof v === "string") return [name, one(as, v)];
+      return [name, Array.isArray(v) ? v.map((x) => (typeof x === "string" ? one(as, x) : x)) : v];
+    }),
+  );
 };
 
 /** The record that makes this one read-only: itself, or one it is part of. */
@@ -442,10 +461,11 @@ export function draft(
     return no(NONE, "not found", parent);
   const denied = allowed(c, s, e, cmd, kind, was, made);
   if (denied) return denied;
-  const { currency, ...vals } = (cmd.do === "reverse" ? {} : (cmd.with ?? {})) as Record<
+  const { currency, ...sent } = (cmd.do === "reverse" ? {} : (cmd.with ?? {})) as Record<
     string,
     Cell
   >;
+  const vals = tidied(k, s, sent);
   for (const [f, v] of Object.entries(vals)) {
     const bad = fits(k, s, f, v, may);
     if (bad) return no(bad, bad === NONE ? "not found" : "type", f);
@@ -852,7 +872,11 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       if (autoMade.has(id)) continue;
       const r = find(s, id)!;
       if (!c.kinds[r.kind]!.part && !e.through(r).some((g) => g.do.has("add")))
-        return refusal(sent.get(id)!.step, { no: "You can't add this here.", rule: "role" });
+        return refusal(sent.get(id)!.step, {
+          no: "You can only add ones you could open afterwards.",
+          rule: "role",
+          ...sharedBy(c, who, r.kind, sent.get(id)!.fields),
+        });
     }
   // A new holder takes over a unique place before rules check the end state.
   // The latest goes first, so of two new holders in one save the last asked for keeps the place.

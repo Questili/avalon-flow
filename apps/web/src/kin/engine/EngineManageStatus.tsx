@@ -25,7 +25,7 @@ export function EngineManageStatus(props: EngineManagePartProps) {
   if (people._tag !== "ready")
     return <ManageGap target={target} state={people} online={online} onRetry={refresh} />;
   const { stays, roles } = people.value;
-  const holders = new Set(roles.flatMap((role) => role.people.map((one) => one.id))).size;
+  const held = roles.some((role) => role.everyone !== undefined || role.people.length > 0);
   const blocked = busy || !online || !may;
   const { name } = space;
   const stay = kinPartsStay(shown.spaces, space.space, locale, m);
@@ -46,7 +46,7 @@ export function EngineManageStatus(props: EngineManagePartProps) {
     archive: {
       title: gt`Archive ${name}?`,
       detail: withParts(
-        holders === 0
+        !held
           ? gt`It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in the sidebar.`
           : gt`It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in the sidebar.`,
       ),

@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { access } from "./access.ts";
+import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
@@ -25,6 +26,7 @@ import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
 import { parity } from "./parity.ts";
+import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
 import { holding, recIn, withRec } from "./recList.ts";
 import type { Cmd, Raw } from "./types.ts";
 import { yaml } from "./yaml.ts";
@@ -695,6 +697,106 @@ describe("several roles", () => {
   });
 });
 
+const DESK = `
+space: desk
+name: Desk
+kinds:
+  jobs:
+    title: name
+    words: { one: Job, many: Jobs }
+    fields:
+      name: { type: text, need: true }
+      holder: { words: Looked after by, type: person }
+      helpers: { type: person, many: true }
+      size: { type: choice, of: [small, big] }
+      due: { type: date }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      price: { type: money }
+      cost: { type: money }
+      code: { type: text }
+      phone: { type: text }
+      asked_by: { type: person }
+    stages: { open: {}, done: {} }
+    moves: { finish: { words: Mark done, from: [open], to: done } }
+  notes:
+    title: name
+    follows: job
+    fields: { name: { type: text, need: true }, job: { type: link, to: jobs } }
+roles:
+  team:
+    also: [own_jobs]
+    jobs: { see: "private = 'no' and (helpers has me or holder = me)", show: [name, holder, helpers, size, due], do: [add] }
+    notes: { see: all }
+  own_jobs:
+    jobs: { see: "private = 'no' and holder = me", show: [name, size, due], do: [edit, finish] }
+  planner:
+    jobs: { see: "stage = 'open' and (blank(holder) or due <= today + 7 or size = 'big')", show: all, do: [edit] }
+`;
+describe("a role that brings another", () => {
+  const def = yaml(DESK) as unknown as Def;
+  const c = withHeldRoles(company(DESK));
+  const team = { id: "zoya", owner: false, roles: withAlso(c, [heldIn("desk", "team")]) };
+  const s = world(c, [
+    add("jobs", { name: "Mine", holder: "zoya" }),
+    add("jobs", { name: "Helped", holder: "dev", helpers: ["zoya"] }),
+    add("jobs", { name: "Kept", holder: "zoya", private: "yes" }),
+  ]);
+  it("gives both, each on its own records, and only the one that brings is offered", () => {
+    expect(team.roles).toEqual(["desk/team", "desk/own_jobs"]);
+    expect(offeredIn(def)).toEqual(["team", "planner"]);
+    const finish = (id: string): Cmd => ({ do: "move", id, by: "finish" });
+    expect(decide(c, s, team, [finish("jobs:1")])).toHaveProperty("ok");
+    expect(decide(c, s, team, [finish("jobs:2")])).toMatchObject({ rule: "role" });
+    expect(view(c, s, team).records.jobs!.map((r) => r.name)).toEqual(["Mine", "Helped"]);
+    const alone = { ...team, roles: [heldIn("desk", "team")] };
+    expect(decide(c, s, alone, [finish("jobs:1")])).toMatchObject({ rule: "role" });
+  });
+  it("shows a detail it never sets, unless another of their roles does", () => {
+    const kept = company(
+      DESK.replace(
+        "show: [name, size, due], do: [edit",
+        "show: [name, size, due], fixed: [due], do: [edit",
+      ),
+    );
+    const held = withHeldRoles(kept);
+    const big = world(held, [add("jobs", { name: "Mine", holder: "zoya", size: "big" })]);
+    const edit = (roles: ReadonlyArray<string>, sent: Record<string, string>) =>
+      decide(held, big, { ...team, roles: roles.map((one) => heldIn("desk", one)) }, [
+        { do: "edit", id: "jobs:1", with: sent },
+      ]);
+    const own = ["team", "own_jobs"];
+    expect(edit(own, { size: "small" })).toHaveProperty("ok");
+    expect(edit(own, { due: "2026-12-30" })).toMatchObject({ rule: "role", field: "due" });
+    expect(edit([...own, "planner"], { due: TODAY })).toHaveProperty("ok");
+    expect(roleSays(held, "desk", "team")[0]!.more).toEqual(["Can't change due."]);
+    const wrong = DESK.replace("show: all, do: [edit]", "show: all, fixed: [duo], do: [edit]");
+    expect(said(wrong)).toContain('planner is shown no field "duo" of jobs to keep as it is.');
+  });
+  it("is refused when it names nobody, itself, or one that brings more", () => {
+    const also = (names: string) => said(DESK.replace("also: [own_jobs]", `also: [${names}]`));
+    expect(also("own_job")).toContain('No role here is called "own_job".');
+    expect(also("team")).toContain("team can't bring itself.");
+    expect(said(DESK.replace("  planner:\n", "  planner:\n    also: [team]\n"))).toContain(
+      "team brings other roles itself.",
+    );
+  });
+  it("says what it gives in the words of its own rule", () => {
+    expect(roleSays(c, "desk", "team")).toEqual([
+      {
+        of: "Jobs",
+        sees: "Those looked after by them, or with them in helpers, except any marked “owners only”.",
+        can: "Add. Edit and use “mark done”, except on those that are only with them in helpers.",
+        hides: "All amounts, asked by, code and phone",
+        hidden: ["Price", "Cost", "Asked by", "Code", "Phone"],
+      },
+      { of: "Notes", sees: "Those whose job they can open." },
+    ]);
+    expect(roleSays(c, "desk", "planner")[0]!.sees).toBe(
+      "Those at “open” and either with no “looked after by”, where “due” is on or before 7 days from today, or where “size” is big.",
+    );
+  });
+});
+
 const PEOPLE = `
 space: people
 name: People
@@ -982,6 +1084,28 @@ kinds:
     expect(said("today", "if(today < now, 1, 0)")[0]).toContain('Here "today" could be');
     expect(said("now", "if(to < today, 1, 0)")).toEqual([]);
   });
+  it("knows which day a stay ends on, said or from the rule that keeps two apart", () => {
+    const stays = (from: string, more: string) =>
+      compileSources([
+        {
+          space: "rooms",
+          body: `
+space: rooms
+name: Rooms
+kinds:
+  stays:
+    title: t
+    fields: { t: { type: text }, from: { type: date${from} }, to: { type: date }, at: { type: date, time: true } }
+${more}
+`,
+        },
+      ]);
+    const until = (from: string, more = "") => stays(from, more).c.kinds.stays?.fields.from?.until;
+    expect(until("")).toBeUndefined();
+    expect(until(", until: to")).toBe("to");
+    expect(until("", `    apart: { by: [t], from: from, to: "to + 1" }`)).toBe("to");
+    expect(stays(", until: at", "").problems[0]?.message).toContain("without a time");
+  });
   it("refuses names every object has, like any other unknown name", () => {
     for (const name of ["constructor", "toString", "valueOf", "__proto__"]) {
       const odd = Object.fromEntries([[name, "x"]]);
@@ -1242,4 +1366,112 @@ kinds:
     expect(both(c, { at: "2026-12-22" }, { at: "2026-12-22T18:00" }), on).toBe(true);
     expect(both(c, { at: "2026-12-22" }, { at: "2026-12-23" }), on).toBe(taken);
   }
+});
+
+describe("words with a shape of their own where the company is", () => {
+  const c = company(`space: sites
+name: Sites
+kinds:
+  sites:
+    fields:
+      at: { type: text, as: place }
+      others: { type: text, as: place, many: true }
+      tax: { type: text, as: tax_number }
+      bank: { type: text, as: bank_code }
+      post: { type: text, as: postcode }
+      any: { type: text }
+    values:
+      state: "state_of(at)"
+      tax_state: "state_of(tax)"
+      any_state: "state_of(any)"
+      away: "if(not blank(at) and blank(state_of(at)), 'yes', 'no')"
+`);
+  const within = (country: string | null): State => ({
+    ...empty(c, TODAY),
+    company: { country },
+  });
+  const kept = (field: string, given: unknown, country: string | null = "IN") => {
+    const a = decide(c, within(country), owner, [add("sites", { [field]: given })]);
+    return "no" in a ? a.no : saved(a).by.sites![0]!.f[field];
+  };
+
+  it("keeps a place by its one name, however it was written", () => {
+    for (const text of [
+      "Karnataka",
+      " karnataka ",
+      "KARNATAKA",
+      "29",
+      "29-Karnataka",
+      "Karnataka (29)",
+      "KA",
+    ])
+      expect(kept("at", text), text).toBe("Karnataka");
+    expect(kept("at", "Orissa")).toBe("Odisha");
+    expect(kept("at", "Jammu & Kashmir")).toBe("Jammu and Kashmir");
+    expect(kept("at", "UAE")).toBe("United Arab Emirates");
+    expect(kept("at", "united states of america")).toBe("United States");
+    expect(kept("others", ["goa", "Kerala"])).toEqual(["Goa", "Kerala"]);
+    expect(kept("at", "Upstairs", "GB")).toBe("Upstairs");
+    expect(kept("at", "Upstairs", null)).toBe("Upstairs");
+  });
+
+  it("refuses a misspelt place and names the ones it could be", () => {
+    expect(kept("at", "Karnatka")).toBe(
+      'There is no place called "Karnatka". Did you mean Karnataka?',
+    );
+    // A state's own code is read at home, though a country abroad shares it.
+    expect(kept("at", "GA")).toBe("Goa");
+    expect(kept("others", ["Goa", "Karnatka"])).toContain("Karnataka");
+  });
+
+  it("checks a number against the shape it has in the company's country, and no other", () => {
+    expect(kept("tax", "29ABCDE1234F1Z5")).toBe("29ABCDE1234F1Z5");
+    expect(kept("tax", " 29 abcde1234f1z5 ")).toBe("29ABCDE1234F1Z5");
+    expect(kept("tax", "29ABCDE1234F1Z")).toBe(
+      "That isn't a GSTIN. It has 15 letters and digits, like 29ABCDE1234F1Z5.",
+    );
+    expect(kept("tax", "GB 123 4567 89", "GB")).toBe("GB 123 4567 89");
+    expect(kept("tax", "anything", null)).toBe("anything");
+    expect(kept("bank", "hdfc0001234")).toBe("HDFC0001234");
+    expect(kept("bank", "HDFC1234")).toMatch(/^That isn't an IFSC\./);
+    expect(kept("post", "560 001")).toBe("560001");
+    expect(kept("post", "056001")).toMatch(/^That isn't a PIN code\./);
+  });
+
+  it("reads the state a place or a number is in, the same in both readers", () => {
+    const s = within("IN");
+    const one = (given: Record<string, unknown>) => {
+      const after = saved(decide(c, s, owner, [add("sites", given)]));
+      const r = after.by.sites![0]!;
+      const { values } = c.kinds.sites!;
+      return Object.fromEntries(
+        Object.values(values).map((v) => [v.name, run(cx(c, after, "rhea"), v.node, r)]),
+      );
+    };
+    expect(one({ at: "Karnataka", tax: "27ABCDE1234F1Z5" })).toEqual({
+      state: "Karnataka",
+      tax_state: "Maharashtra",
+      any_state: null,
+      away: "no",
+    });
+    expect(one({ at: "Japan", any: "29ABCDE1234F1Z5" })).toMatchObject({
+      state: null,
+      any_state: "Karnataka",
+      away: "yes",
+    });
+    // Two digits at the front of some other number say nothing.
+    expect(one({ any: "12-3456789" })).toMatchObject({ any_state: null, away: "no" });
+  });
+
+  it("takes only words in state_of", () => {
+    expect(
+      said(`space: a
+name: A
+kinds:
+  k:
+    fields: { n: { type: number }, t: { type: text, as: plaice } }
+    values: { s: "state_of(n)" }
+`),
+    ).toMatch(/state_of|as "plaice"/);
+  });
 });

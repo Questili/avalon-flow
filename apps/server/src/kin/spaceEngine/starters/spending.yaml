@@ -192,7 +192,7 @@ kinds:
       a_year: "if(stage = 'active' and not blank(cycle), round(amount * times_a_year / days_a_week), 0)"
       a_month: "if(stage = 'active' and not blank(cycle), round(amount * times_a_year / (12 * days_a_week)), 0)"
       next_charge: "if(stage = 'active', amount, 0)"
-      renewing: "if(stage = 'active' and not blank(renews) and renews >= today and renews <= today + 30, 'yes', 'no')"
+      renewing: "if(stage = 'active' and not blank(renews) and renews <= today + 30, 'yes', 'no')"
     done: "stage = 'cancelled'"
     waits: { on: "if(blank(used_by), added_by, used_by)", by: renews, say: "Subscription renewing" }
 figures:
@@ -213,10 +213,10 @@ automations:
     tell: [me, used_by]
     say: "Keep it, or cancel it before it charges again?"
 roles:
-  books:
+  bookkeeper:
     expenses: { see: "hidden = 'no'", do: [] }
     money_out: { see: "hidden = 'no'", do: [add, reverse] }
-  payer:
+  team:
     expenses:
       {
         see: "funded_by = me and hidden = 'no'",
@@ -236,7 +236,7 @@ roles:
           ],
         in_full: [owed_back, status],
       }
-  money_reader:
+  project_lead:
     expenses:
       {
         see: "hidden = 'no' and theirs = 'yes'",
@@ -807,7 +807,7 @@ examples:
           expect:
             { a.hidden: "yes", b.hidden: "yes", c.hidden: "yes", d.hidden: "no", e.hidden: "no" },
         }
-  - say: A plan that renewed yesterday, one with no day and one you cancelled aren't about to renew.
+  - say: A plan that was due yesterday still has to be paid, so it counts with the ones about to renew. One with no day and one you cancelled don't.
     today: 2026-12-22
     me: rhea
     steps:
@@ -831,7 +831,7 @@ examples:
       - {
           expect:
             {
-              past.renewing: "no",
+              past.renewing: "yes",
               free.renewing: "no",
               gone.renewing: "no",
               soon.renewing: "yes",

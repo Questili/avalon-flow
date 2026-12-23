@@ -12,6 +12,8 @@ const AS_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {
   phone: ["phone", "phone number", "mobile", "telephone", "tel", "cell", "phones"],
   address: ["address", "street address", "billing address", "postal address"],
   web: ["website", "web", "url", "link", "site"],
+  place: ["state", "state name", "state code"],
+  postcode: ["postcode", "postal code", "zip", "zip code", "pin", "pin code", "pincode"],
 };
 
 /** What a sheet calls a value of this kind when it says no more; taken only where one field fits. */
@@ -135,13 +137,29 @@ export const transferFields = (
 const isMultiTarget = (field: KinEngineTransferField) =>
   field.kind === "texts" || field.kind === "people" || field.kind === "links";
 
-/** Guesses column mappings purely from a kind's field names, labels, `as` hints and link targets. */
+/** Rows enough to tell what a column holds, and how many of them have to fit. */
+const LOOKED_AT = 50;
+const FITS_ENOUGH = 0.8;
+/** Fields that hold the same sort of thing, so what is in a column can't tell one from another. */
+const familyOf = ({ name, kind }: KinEngineTransferField) =>
+  kind === "date" || kind === "datetime"
+    ? "date"
+    : kind === "number" || kind === "money"
+      ? "amount"
+      : kind === "person" || kind === "people"
+        ? "person"
+        : kind === "choice" || kind === "yesno"
+          ? name
+          : undefined;
+
+/** Guesses column mappings from a kind's own words, then from what is in the columns left over. */
 export const guessColumns = (
   headers: ReadonlyArray<string>,
   rows: ReadonlyArray<{ readonly cells: ReadonlyArray<string> }>,
   fields: ReadonlyArray<KinEngineTransferField>,
   c: C,
   kindName: string,
+  fits: (field: KinEngineTransferField, cell: string, header: string) => boolean,
 ): ReadonlyArray<KinEngineTransferColumn> => {
   const kind = c.kinds[kindName];
   const taken = new Set<string>();
@@ -243,6 +261,45 @@ export const guessColumns = (
     guessed[index] = true;
     taken.add(only.name);
   });
+
+  // What is in a column says what it is, where as many columns fit as fields are still needed.
+  const heldIn = headers.map((_, index) =>
+    rows.slice(0, LOOKED_AT).flatMap((row) => row.cells[index]?.trim() || []),
+  );
+  const holds = (field: KinEngineTransferField, index: number) => {
+    const cells = heldIn[index]!;
+    return (
+      cells.length > 0 &&
+      cells.filter((cell) => fits(field, cell, headers[index]!)).length >=
+        cells.length * FITS_ENOUGH
+    );
+  };
+  const left = fields.filter((field) => !taken.has(field.name) && !targets.includes(field.name));
+  /** Text written one way, such as an email address, tells itself apart too. */
+  const familyIn = (field: KinEngineTransferField) => {
+    const as = field.kind === "text" ? kind?.fields[field.name]?.d.as : undefined;
+    return as === undefined || as === "phone" || fits(field, "x", "") ? familyOf(field) : as;
+  };
+  for (const [family, some] of Map.groupBy(left, familyIn)) {
+    if (family === undefined) continue;
+    const needed = some.filter((field) => field.need && !field.hasStart);
+    const want = needed.length > 0 ? needed : some;
+    const others = left.filter((field) => familyIn(field) !== family);
+    const found = headers.flatMap((_, index) =>
+      targets[index] === "skip" &&
+      want.every((field) => holds(field, index)) &&
+      !others.some((field) => familyIn(field) !== undefined && holds(field, index))
+        ? [index]
+        : [],
+    );
+    // Two days are read in the order the Space asks for them; two amounts could be either.
+    if (found.length !== want.length || (want.length > 1 && family !== "date")) continue;
+    for (const [at, index] of found.entries()) {
+      targets[index] = want[at]!.name;
+      guessed[index] = true;
+      taken.add(want[at]!.name);
+    }
+  }
 
   return headers.map((header, index) => ({
     index,

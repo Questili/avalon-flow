@@ -11,7 +11,7 @@ import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import { vi } from "vite-plus/test";
 
-import { readStatementFile, TOO_LARGE } from "./statementFiles.ts";
+import { readSheetFile, readStatementFile, TOO_LARGE } from "./statementFiles.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
 import { READER_LIMITS, readerEnv, readIsolated, runReader } from "./statementReader.ts";
 import { checkBalances, currencyIn, parseAmount, parseDay, readTable } from "./statementTable.ts";
@@ -89,7 +89,11 @@ const xlsxSheets = (sheets: ReadonlyArray<SheetRows>) => {
   return workbook(sheets.map(markup), strings);
 };
 /** An XLSX whose sheets hold this `sheetData` markup as it is. */
-const workbook = (cells: string | ReadonlyArray<string>, strings: ReadonlyArray<string> = []) => {
+const workbook = (
+  cells: string | ReadonlyArray<string>,
+  strings: ReadonlyArray<string> = [],
+  more: Readonly<Record<string, string>> = {},
+) => {
   const ns = "http://schemas.openxmlformats.org";
   const sheets = typeof cells === "string" ? [cells] : cells;
   const each = (part: (sheet: string, n: number) => string) =>
@@ -106,6 +110,7 @@ const workbook = (cells: string | ReadonlyArray<string>, strings: ReadonlyArray<
       ]),
     ),
     "xl/sharedStrings.xml": `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="${ns}/spreadsheetml/2006/main" count="${strings.length}" uniqueCount="${strings.length}">${strings.map((one) => `<si><t>${one.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</t></si>`).join("")}</sst>`,
+    ...more,
   });
 };
 
@@ -1613,5 +1618,37 @@ describe("statement files", () => {
       readTable([[{ text: "Hello" }]], { currency: "INR", dateOrder: "dmy" })._tag,
       "no_table",
     );
+  });
+
+  it("reads any other workbook as its own rows, with days and percentages as they show", async () => {
+    const styles = `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="[$-409]d&quot; of &quot;mmm\\-yy;@"/></numFmts><cellStyleXfs count="1"><xf numFmtId="14"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="10"/><xf numFmtId="22"/></cellXfs></styleSheet>`;
+    const text = (ref: string, value: string) =>
+      `<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
+    const book = workbook(
+      [
+        `<row r="1">${text("A1", "Leave balances")}</row><row r="2"/><row r="3">${text("A3", "Who")}${text("B3", "From")}${text("D3", "Rate")}${text("E3", "Days")}${text("F3", "Paid")}${text("G3", "Seen")}</row><row r="4">${text("A4", "Zoya")}<c r="B4" s="1"><v>46023</v></c><c r="D4" s="2"><v>0.18</v></c><c r="E4"><v>1234.0999999999999</v></c><c r="F4" t="b"><v>1</v></c><c r="G4" s="3"><v>46023.5</v></c></row>`,
+        `<row r="1">${text("A1", "Name")}</row><row r="2">${text("A2", "Tile Works")}</row>`,
+      ],
+      [],
+      { "xl/styles.xml": styles },
+    );
+    const sheets = ["Sheet1", "Sheet2"];
+    assert.deepStrictEqual(await readSheetFile(book), {
+      _tag: "sheet",
+      sheet: "Sheet1",
+      sheets,
+      rows: [
+        ["Who", "From", "Rate", "Days", "Paid", "Seen"],
+        ["Zoya", "2026-01-01", "18%", "1234.1", "Yes", "2026-01-01 12:00"],
+      ],
+    });
+    assert.deepStrictEqual(await readSheetFile(book, undefined, { sheet: "Sheet2" }), {
+      _tag: "sheet",
+      sheet: "Sheet2",
+      sheets,
+      rows: [["Name"], ["Tile Works"]],
+    });
+    // A bank's own file still proves itself, and is read as a statement.
+    assert.strictEqual((await readSheetFile(fixture("invented-account.xls")))._tag, "read");
   });
 });

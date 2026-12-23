@@ -11,7 +11,8 @@ type Shape =
   | "formula"
   | "names"
   | "options"
-  | { map: Shape }
+  /** Names people chose, each holding the same; `beside` are our own words among them. */
+  | { map: Shape; beside?: Record<string, Shape> }
   | { list: Shape }
   | { keys: Record<string, Shape>; need?: string[] }
   | { either: Shape[]; say: string }
@@ -49,6 +50,7 @@ const FIELD: Shape = {
     places: "number",
     as: "text",
     lasts: "formula",
+    until: "text",
     currency: "text",
     pattern: "text",
     at: "text",
@@ -101,13 +103,27 @@ const WORKED: Shape = {
   ],
   say: "a formula, or `is` with `words`, `unit` or `late`",
 };
-const lineKeys = { show: "text", words: WORDS, called: "text" } as const;
+const lineKeys = { show: "text", words: WORDS, called: "text", as: "text" } as const;
 const lines = (more: Record<string, Shape> = {}): Shape => ({
   list: {
     either: ["text", { keys: { ...lineKeys, ...more }, need: ["show"] }],
     say: "a name, or `show` with what is said beside it",
   },
 });
+const TOTAL = { at: "text", less: "flag", big: "flag" } as const;
+const TOTALS: Shape = {
+  list: {
+    either: [
+      "text",
+      { keys: { ...lineKeys, ...TOTAL }, need: ["show"] },
+      {
+        keys: { each: "text", by: "text", show: lines(TOTAL), none: lines(TOTAL) },
+        need: ["each", "by", "show"],
+      },
+    ],
+    say: "a name, `show` with what is said beside it, or `each` list with `by` and `show`",
+  },
+};
 const PRINT: Shape = {
   keys: {
     words: WORDS,
@@ -122,7 +138,7 @@ const PRINT: Shape = {
         need: ["list", "show"],
       },
     },
-    totals: lines({ at: "text", less: "flag", big: "flag" }),
+    totals: TOTALS,
     in_words: "names",
     notes: lines(),
     company: "names",
@@ -261,11 +277,13 @@ const DEF: Shape = {
     figures: { map: WORKED },
     roles: {
       map: {
+        beside: { also: "names" },
         map: {
           keys: {
             see: "formula",
             show: { either: ["text", "names"], say: "`all`, or a list of names" },
             in_full: "names",
+            fixed: "names",
             do: "names",
           },
           need: ["see"],
@@ -339,7 +357,8 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
   if (!isMap(x)) return say("This needs names with values under it.");
   if ("map" in shape) {
     for (const [k, v] of Object.entries(x))
-      if (!(v === null && typeof shape.map === "object" && !("need" in shape.map)))
+      if (shape.beside && Object.hasOwn(shape.beside, k)) look(v, shape.beside[k]!, under(k), out);
+      else if (!(v === null && typeof shape.map === "object" && !("need" in shape.map)))
         look(v, shape.map, under(k), out);
     return;
   }

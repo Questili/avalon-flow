@@ -1,4 +1,5 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinActLeads, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
   kinPageTabs,
@@ -517,18 +518,26 @@ function EngineRecordPage(props: {
   const prints = host.made === true || !host.online ? [] : (page.about?.prints ?? []);
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const run = (one: KinEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
-  const { main } = look.can;
+  const first = look.can.main;
+  const leads =
+    first !== null &&
+    kinActLeads(
+      first,
+      stages.map((one) => one.id),
+      page.about?.stage,
+    );
+  const main = leads ? first : null;
   const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
   const more = look.can.more.filter((one) => one.id !== "edit");
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
-  // One or two moves with no main one stand as buttons; with none, the menu sits by the name.
-  const spread = main === null && more.length <= 2;
-  const bare = host.made === true || (main === null && more.length === 0);
+  const beside = [...(first === null || leads ? [] : [first]), ...kinActsBeside(more)];
+  // With no move to make, the menu sits by the name.
+  const bare = host.made === true || (first === null && more.every((one) => one.id === "reverse"));
   const menu = (
     <EngineMore
       title={title}
-      can={spread ? [] : more}
+      can={more.filter((one) => !beside.includes(one))}
       row={row ?? null}
       disabled={disabled}
       size="icon-sm"
@@ -594,19 +603,17 @@ function EngineRecordPage(props: {
                 {main.label}
               </Button>
             )}
-            {spread
-              ? more.map((one) => (
-                  <Button
-                    key={`${one.kind}:${one.id}`}
-                    size="sm"
-                    variant="outline"
-                    disabled={disabled}
-                    onClick={() => run(one)}
-                  >
-                    {one.label}
-                  </Button>
-                ))
-              : null}
+            {beside.map((one) => (
+              <Button
+                key={`${one.kind}:${one.id}`}
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => run(one)}
+              >
+                {one.label}
+              </Button>
+            ))}
             {menu}
           </div>
         )}

@@ -1,11 +1,17 @@
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinListControls, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
+import { kinCellText } from "@t3tools/client-runtime/kin/engine/cells";
+import {
+  kinBoardLane,
+  kinViewControls,
+  type KinViewQuery,
+} from "@t3tools/client-runtime/kin/engine/lists";
 import type {
   KinListLook,
   KinListView,
   KinTabsLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import type { KinEngineColumn } from "@t3tools/contracts";
+import { kinWorkDueLabel } from "@t3tools/client-runtime/kin/kinWork";
+import type { KinEngineColumn, KinEngineSavedView } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
@@ -27,12 +33,14 @@ import { KinTabChips } from "../components/KinTabChips";
 import { useKinTextGrows } from "../components/kinTextGrows";
 import {
   engineClearSort,
+  engineDayAfter,
   engineFilterChoices,
   engineFilterOf,
-  engineSortableColumns,
+  engineGrouped,
   engineSorted,
   engineToggled,
   engineWithFilter,
+  type EngineFilter,
 } from "./engineQuery";
 import type { EngineListState } from "./EngineLists";
 
@@ -43,9 +51,6 @@ const VIEW_ICONS: Record<KinListView, string> = {
   board: "square.grid.2x2",
   calendar: "calendar.badge.clock",
 };
-const DAY_MS = 86_400_000;
-const shift = (day: string, by: number) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY_MS).toISOString().slice(0, 10);
 
 interface Choosing {
   readonly item: AppBarMenuItem;
@@ -57,66 +62,214 @@ interface Choosing {
 function filterItem(input: {
   readonly column: KinEngineColumn;
   readonly list: KinListLook;
-  readonly query: KinListQuery;
+  readonly query: KinViewQuery;
+  readonly people: ReadonlyMap<string, string>;
+  readonly currency: string;
+  readonly now: Date;
+  readonly zone: string | null;
   readonly today: string;
   readonly gt: ReturnType<typeof useGT>;
-  readonly onChange: (query: KinListQuery) => void;
-}): Choosing | null {
+  readonly onChange: (query: KinViewQuery) => void;
+  readonly onAsk: (column: KinEngineColumn) => void;
+}): Choosing {
   const { column, gt, query, today, onChange } = input;
-  const { name, label } = column;
+  const { name, label, type } = column;
   const held = engineFilterOf(query, name);
+  const id = `filter:${name}`;
+  const put = (filter: Omit<EngineFilter, "name"> | null) =>
+    onChange(engineWithFilter(query, name, filter));
   const choices = engineFilterChoices(
     column,
     input.list.block.rows,
     { yes: gt`Yes`, no: gt`No` },
     held?.is?.filter((one): one is string => one !== null),
+    input.people,
   );
-  if (choices === null) return null;
-  const id = `filter:${name}`;
-  if (choices.kind === "values") {
-    const on = held?.is ?? [];
-    const picked = choices.of.filter((one) => on.includes(one.id));
-    return {
-      on: picked.length === 0 ? null : `${label}: ${picked.map((one) => one.label).join(", ")}`,
-      item: {
-        id,
-        title: label,
-        items: choices.of.map((one) => ({
-          id: `${id}:${one.id}`,
-          title: one.label,
-          selected: on.includes(one.id),
-          onPress: () => onChange(engineToggled(query, name, one.id)),
-        })),
-      },
-    };
-  }
-  const spans = [
-    { id: "past", title: gt`Before today`, before: today },
-    { id: "today", title: gt`Today`, from: today, before: shift(today, 1) },
-    { id: "week", title: gt`Next 7 days`, from: today, before: shift(today, 7) },
-    { id: "month", title: gt`Next 30 days`, from: today, before: shift(today, 30) },
+  const values = choices?.kind === "values" ? choices.of : [];
+  const spans =
+    choices?.kind === "days"
+      ? [
+          { id: "past", title: gt`Before today`, before: today },
+          { id: "today", title: gt`Today`, from: today, before: engineDayAfter(today, 1) },
+          { id: "week", title: gt`Next 7 days`, from: today, before: engineDayAfter(today, 7) },
+          { id: "month", title: gt`Next 30 days`, from: today, before: engineDayAfter(today, 30) },
+          {
+            id: "last",
+            title: gt`Last 14 days`,
+            from: engineDayAfter(today, -14),
+            before: engineDayAfter(today, 1),
+          },
+        ]
+      : [];
+  const span =
+    held?.from === undefined && held?.before === undefined
+      ? undefined
+      : spans.find((one) => one.from === held.from && one.before === held.before);
+  const dated = held?.from !== undefined || held?.before !== undefined;
+  const ranged = held?.min !== undefined || held?.max !== undefined;
+  const ask =
+    type._tag === "date"
+      ? { title: gt`Other days…`, selected: dated && span === undefined }
+      : type._tag === "money" || type._tag === "number"
+        ? { title: gt`From and to…`, selected: ranged }
+        : type._tag === "text"
+          ? { title: gt`Contains…`, selected: held?.contains !== undefined }
+          : null;
+  const blanks = [
+    { id: "blank", title: gt`Blank`, blank: true },
+    { id: "filled", title: gt`Not blank`, blank: false },
   ];
-  const span = spans.find((one) => one.from === held?.from && one.before === held?.before);
+  const day = (value: string) => kinWorkDueLabel(value, input.now, input.zone);
+  const size = (value: number) =>
+    type._tag === "money"
+      ? (kinCellText(
+          { _tag: "money" },
+          {
+            _tag: "money",
+            amounts: [{ minor: value, currency: held?.currency ?? input.currency }],
+          },
+          { now: input.now.getTime() },
+        ) ?? String(value))
+      : String(value);
+  const words = (filter: EngineFilter): string => {
+    if (filter.blank !== undefined) return filter.blank ? gt`Blank` : gt`Not blank`;
+    if (filter.contains !== undefined) return gt`contains “${{ text: filter.contains }}”`;
+    if (span !== undefined) return span.title;
+    const { from, before, min, max } = filter;
+    if (from !== undefined && before !== undefined)
+      return gt`${{ from: day(from) }} to ${{ to: day(engineDayAfter(before, -1)) }}`;
+    if (from !== undefined) return gt`from ${{ from: day(from) }}`;
+    if (before !== undefined) return gt`until ${{ to: day(engineDayAfter(before, -1)) }}`;
+    if (min !== undefined && max !== undefined)
+      return gt`${{ from: size(min) }} to ${{ to: size(max) }}`;
+    if (min !== undefined) return gt`${{ from: size(min) }} or more`;
+    if (max !== undefined) return gt`${{ to: size(max) }} or less`;
+    return (filter.is ?? [])
+      .map((value) =>
+        value === null ? gt`Blank` : (values.find((one) => one.id === value)?.label ?? value),
+      )
+      .join(", ");
+  };
   return {
-    on: held === undefined ? null : `${label}: ${span?.title ?? held.from ?? ""}`,
+    on: held === undefined ? null : `${label}: ${words(held)}`,
     item: {
       id,
       title: label,
-      items: spans.map((one) => ({
-        id: `${id}:${one.id}`,
-        title: one.title,
-        selected: one === span,
-        onPress: () =>
-          onChange(
-            engineWithFilter(
-              query,
-              name,
+      items: [
+        ...values.map((one) => ({
+          id: `${id}:${one.id}`,
+          title: one.label,
+          selected: held?.is?.includes(one.id) === true,
+          onPress: () => onChange(engineToggled(query, name, one.id)),
+        })),
+        ...spans.map((one) => ({
+          id: `${id}:${one.id}`,
+          title: one.title,
+          selected: one === span,
+          onPress: () =>
+            put(
               one === span ? null : { ...(one.from ? { from: one.from } : {}), before: one.before },
             ),
-          ),
-      })),
+        })),
+        ...(ask === null ? [] : [{ id: `${id}:ask`, ...ask, onPress: () => input.onAsk(column) }]),
+        {
+          id: `${id}:blanks`,
+          inline: true,
+          items: blanks.map((one) => ({
+            id: `${id}:${one.id}`,
+            title: one.title,
+            selected: held?.blank === one.blank,
+            onPress: () => put(held?.blank === one.blank ? null : { blank: one.blank }),
+          })),
+        },
+      ],
     },
   };
+}
+
+/** What a list asks for that a menu can't hold. */
+export type EngineListAsk =
+  | { readonly kind: "filter"; readonly column: KinEngineColumn }
+  /** Names a new view, or changes `view`. */
+  | { readonly kind: "view"; readonly view: KinEngineSavedView | null };
+
+/** The views kept for this list, and keeping how it looks now as one. */
+function savedItems(input: {
+  readonly label: string;
+  readonly state: EngineListState;
+  readonly gt: ReturnType<typeof useGT>;
+  readonly onAsk: (ask: EngineListAsk) => void;
+}): ReadonlyArray<AppBarMenuItem> {
+  const { gt, state } = input;
+  const { activeView: active, saved } = state;
+  const pick = (views: ReadonlyArray<KinEngineSavedView>, icon: string) =>
+    views.map((one) => ({
+      id: `saved:${one.id}`,
+      title: one.name,
+      icon,
+      selected: one.id === active?.id,
+      onPress: () => state.applyView(one),
+    }));
+  const mine = pick(
+    saved.filter((one) => !one.shared),
+    "star",
+  );
+  const shared = pick(
+    saved.filter((one) => one.shared),
+    "person.2",
+  );
+  const group = (id: string, title: string, items: ReadonlyArray<AppBarMenuItem>) =>
+    items.length === 0 ? [] : [{ id, title, inline: true, items }];
+  return [
+    ...(saved.length === 0
+      ? []
+      : [
+          {
+            id: "saved:none",
+            title: input.label,
+            selected: active === null,
+            onPress: () => state.applyView(null),
+          },
+        ]),
+    ...group("saved:shared", gt`For everyone`, shared),
+    ...group("saved:mine", gt`Just for me`, mine),
+    {
+      id: "saved:acts",
+      inline: true,
+      items: [
+        ...(active?.canEdit === true && state.dirty
+          ? [
+              {
+                id: "saved:update",
+                title: gt`Save changes to “${{ name: active.name }}”`,
+                onPress: () =>
+                  void state.saveView({ id: active.id, name: active.name, shared: active.shared }),
+              },
+            ]
+          : []),
+        {
+          id: "saved:new",
+          title: gt`Save current view…`,
+          onPress: () => input.onAsk({ kind: "view", view: null }),
+        },
+        ...(active?.canEdit === true
+          ? [
+              {
+                id: "saved:edit",
+                title: gt`Edit “${{ name: active.name }}”…`,
+                onPress: () => input.onAsk({ kind: "view", view: active }),
+              },
+              {
+                id: "saved:remove",
+                title: gt`Remove “${{ name: active.name }}”`,
+                destructive: true,
+                onPress: () => void state.deleteView(active.id),
+              },
+            ]
+          : []),
+      ],
+    },
+  ];
 }
 
 /** A list's name and total, one button for how to look at it, and what is switched on. */
@@ -126,7 +279,10 @@ export function EngineListHead(props: {
   readonly tabs: KinTabsLook | null;
   readonly onTab: (place: string, list: string) => void;
   readonly state: EngineListState;
-  readonly onView: (view: KinListView) => void;
+  readonly people: ReadonlyMap<string, string>;
+  /** What an amount is typed in. */
+  readonly currency: string;
+  readonly onAsk: (ask: EngineListAsk) => void;
   readonly now: Date;
   readonly zone: string | null;
   readonly today: string;
@@ -141,9 +297,13 @@ export function EngineListHead(props: {
   const { list, state, tabs, today } = props;
   const { block } = list;
   const { query, setQuery: change } = state;
-  const controls = kinListControls(block);
-  const sortable = engineSortableColumns(controls.sort);
-  const changed = Boolean(query.filters?.length) || query.sort !== undefined;
+  const controls = kinViewControls(block);
+  const sortable = controls.sort;
+  const changed =
+    Boolean(query.filters?.length) ||
+    query.sort !== undefined ||
+    query.group !== undefined ||
+    state.saved.length > 0;
   const narrows =
     props.fixed !== true &&
     (changed || list.count >= (props.onRecord === true ? WORTH_NARROWING : 2));
@@ -176,10 +336,51 @@ export function EngineListHead(props: {
     }));
   });
   const filters = narrows
-    ? controls.filter.flatMap(
-        (column) => filterItem({ column, list, query, today, gt, onChange: change }) ?? [],
+    ? controls.filter.map((column) =>
+        filterItem({
+          column,
+          list,
+          query,
+          people: props.people,
+          currency: props.currency,
+          now: props.now,
+          zone: props.zone,
+          today,
+          gt,
+          onChange: change,
+          onAsk: (one) => props.onAsk({ kind: "filter", column: one }),
+        }),
       )
     : [];
+  const board = list.view === "board";
+  // A calendar is already by day, and a board's lanes have to be something a card can move along.
+  const groups =
+    list.view === "calendar"
+      ? []
+      : controls.group.filter(
+          (column) => !board || kinBoardLane(block, column.name, undefined) !== undefined,
+        );
+  const groupItems = [
+    {
+      id: "group:usual",
+      title: block.by === undefined ? gt`No groups` : gt`Usual groups`,
+      group: undefined,
+    },
+    ...(board || block.by === undefined
+      ? []
+      : [{ id: "group:none", title: gt`No groups`, group: null }]),
+    ...groups.map((column) => ({
+      id: `group:${column.name}`,
+      title: column.label,
+      group: column.name,
+    })),
+  ].map(({ group, ...item }) => ({
+    ...item,
+    selected: query.group === group,
+    onPress: () => change(engineGrouped(query, group)),
+  }));
+  const grouped =
+    query.group === null ? null : groups.find((column) => column.name === query.group);
   const items: ReadonlyArray<AppBarMenuItem> = [
     ...(list.views.length > 1
       ? [
@@ -191,19 +392,39 @@ export function EngineListHead(props: {
               title: names[view],
               icon: VIEW_ICONS[view],
               selected: view === list.view,
-              onPress: () => props.onView(view),
+              onPress: () => state.setView(view),
             })),
           },
         ]
       : []),
     ...(filters.length > 0
-      ? [{ id: "filters", inline: true, items: filters.map((one) => one.item) }]
+      ? [
+          {
+            id: "filters",
+            title: gt`Filter by`,
+            icon: "line.3.horizontal.decrease",
+            items: filters.map((one) => one.item),
+          },
+        ]
       : []),
     ...(narrows && sortItems.length > 0
       ? [{ id: "sort", title: gt`Sort by`, icon: "arrow.up.arrow.down", items: sortItems }]
       : []),
+    ...(narrows && groups.length > 0
+      ? [{ id: "group", title: gt`Group by`, icon: "list.bullet.indent", items: groupItems }]
+      : []),
+    ...(narrows && state.live
+      ? [
+          {
+            id: "saved",
+            title: gt`Saved views`,
+            icon: "star",
+            items: savedItems({ label: list.label, state, gt, onAsk: props.onAsk }),
+          },
+        ]
+      : []),
   ];
-  const chosen = [
+  const narrowings = [
     ...filters.flatMap(({ item, on }) =>
       on === null
         ? []
@@ -224,7 +445,29 @@ export function EngineListHead(props: {
             off: () => change(engineClearSort(query)),
           },
         ]),
+    ...(grouped === undefined || (grouped === null && board)
+      ? []
+      : [
+          {
+            id: "grouped",
+            label: grouped === null ? gt`No groups` : gt`By ${{ field: grouped.label }}`,
+            off: () => change(engineGrouped(query, undefined)),
+          },
+        ]),
   ];
+  const { activeView } = state;
+  // An unchanged view's name already says what it narrows to.
+  const chosen =
+    activeView === null
+      ? narrowings
+      : [
+          {
+            id: "saved",
+            label: state.dirty ? gt`${{ view: activeView.name }}, changed` : activeView.name,
+            off: () => state.applyView(null),
+          },
+          ...(state.dirty ? narrowings : []),
+        ];
   const home = list.from === null || list.from === list.label ? null : list.from;
   // The tab above already says its name and count.
   const title =
@@ -330,6 +573,9 @@ export function EngineListHead(props: {
           onPress={state.showNew}
         />
       ) : null}
+      {state.saveProblem === null ? null : (
+        <Notice tone="danger" message={state.saveProblem} onDismiss={state.clearSaveProblem} />
+      )}
       {state.failed === null ? null : (
         <Notice
           message={state.failed.problem}

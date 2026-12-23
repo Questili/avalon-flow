@@ -66,6 +66,10 @@ export function kinEngineWhen(value: string, context: KinLookContext): string {
   return time === null ? day : resolver(context)(COPY.dayAt(day, time));
 }
 
+/** "days" as one of them. A unit is written in the plural; one that is an abbreviation stays as it is. */
+const singular = (unit: string) =>
+  /^\p{L}{2,}[^su\P{L}]s$/u.test(unit) ? unit.replace(/(?<=x|ch|sh|ss)es$|s$/, "") : unit;
+
 function numberText(
   value: number,
   type: Extract<KinEngineValueType, { readonly _tag: "number" }>,
@@ -75,11 +79,11 @@ function numberText(
     type.places === undefined
       ? kinSpaceAmount(value, null, localeOf(context))
       : new Intl.NumberFormat(localeOf(context), {
-          minimumFractionDigits: type.places,
           maximumFractionDigits: type.places,
         }).format(value);
   if (type.unit === undefined) return text;
-  return type.unit === "%" ? `${text}%` : `${text} ${type.unit}`;
+  if (type.unit === "%") return `${text}%`;
+  return `${text} ${value === 1 ? singular(type.unit) : type.unit}`;
 }
 
 /** Each currency as its own text; amounts in two currencies are never added up. */
@@ -134,7 +138,16 @@ export function kinCellRole(type: KinEngineValueType): KinCellRole {
     case "date":
       return type.time ? "time" : "date";
     case "text":
-      return type.long ? "longText" : (type.as ?? "text");
+      if (type.long) return "longText";
+      switch (type.as) {
+        case "phone":
+        case "email":
+        case "address":
+        case "web":
+          return type.as;
+        default:
+          return "text";
+      }
     default:
       return type._tag;
   }

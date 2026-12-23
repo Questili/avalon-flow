@@ -1,4 +1,4 @@
-import type { KinEngineListInput, KinOrgId } from "@t3tools/contracts";
+import type { KinEngineListInput, KinEngineUnseenInput, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
 import * as Stream from "effect/Stream";
@@ -38,6 +38,10 @@ export function makeKinEngineClient<R, ER>(
     }),
   );
 
+  const readUnseen = kinGuardedRead(
+    createKinRpcCommand(runtime, { label: "kin:engine:unseen:read", tag: "kin.engine.unseen" }),
+  );
+
   return {
     engineList: createKinRpcCommand<R, ER, "kin.engine.list", KinEngineListInput>(runtime, {
       label: "kin:engine:list",
@@ -73,6 +77,15 @@ export function makeKinEngineClient<R, ER>(
     enginePublish: createKinRpcCommand(runtime, {
       label: "kin:engine:publish",
       tag: "kin.engine.publish",
+    }),
+    engineUnseen: createKinQueryAtomFamily(runtime, {
+      label: "kin:engine:unseen",
+      execute: ({
+        viewer: _viewer,
+        ...input
+      }: KinEngineUnseenInput & { readonly viewer: KinEngineDraftAsk["viewer"] }) =>
+        readUnseen(input),
+      staleTimeMs: FRESH_MS,
     }),
     /** Never sent twice by itself: `makeKinEngineTap` keeps one `requestId` for a retry. */
     engineAct: createKinRpcCommand(runtime, { label: "kin:engine:act", tag: "kin.engine.act" }),
