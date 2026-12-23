@@ -132,4 +132,13 @@ export const ensureTriggerTables = Effect.fn("SpaceTriggers.ensureTables")(funct
     ON kin_engine_trigger_fires (org_id, trigger_id, at DESC)`;
   yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_trigger_fires_event
     ON kin_engine_trigger_fires (org_id, event_id) WHERE event_id IS NOT NULL`;
+
+  // What a waiting wake is about. Its words are written when it runs, for whoever reads them then.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_trigger_wakes (
+    org_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    trigger_id TEXT NOT NULL,
+    facts_json TEXT NOT NULL,
+    PRIMARY KEY (org_id, event_id)
+  ) STRICT, WITHOUT ROWID`;
 });

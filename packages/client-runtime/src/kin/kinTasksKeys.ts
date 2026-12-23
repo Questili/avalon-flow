@@ -65,7 +65,7 @@ export const KIN_TASKS_KEYS_COPY = {
   labelHint: "A short name, such as the computer or tool, so you know which key is which.",
   labelMissing: "Give the key a short name.",
   reachTitle: "What can it do?",
-  answerCards: msg("Let this agent confirm or dismiss cards for me"),
+  answerCards: msg("Let this agent answer questions for me"),
   reachFixed: "You can't change this later. To change it, make a new key.",
   create: "Make key",
   makeFailed: "Couldn't make the key.",
@@ -132,7 +132,7 @@ export function kinTasksKeyRows(
     sessionId: key.sessionId,
     label: key.label,
     line: [
-      ...(key.answerCards ? [resolve(msg("can answer cards"))] : []),
+      ...(key.answerCards ? [resolve(msg("can answer questions"))] : []),
       `Made ${formatKinTime(new Date(key.createdAt), now)}`,
       expiresText(new Date(key.expiresAt), now),
       key.lastUsedAt === null

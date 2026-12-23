@@ -31,10 +31,10 @@ import { scheduledRunValid } from "../scheduled/personalTools.ts";
 import {
   closedToTeammates,
   mailboxPerson,
-  readingPerson,
   ownMailboxesOutOfTurn,
   ownMailboxOutOfTurn,
   turnMailboxes,
+  workingFor,
 } from "../connections/turnMailbox.ts";
 import { resolveConnection } from "../connections/ConnectionRows.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
@@ -182,7 +182,7 @@ const readsRuleMailbox: Condition = Effect.fnUntraced(function* (turn, args) {
 
 /** One person asked in this turn, or it is theirs alone, in their own direct chat. */
 const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
-  return (yield* chatAsker(turn)) !== null || (yield* readingPerson(turn)) !== null;
+  return (yield* chatAsker(turn)) !== null || (yield* workingFor(turn)) !== null;
 });
 
 /** The turn answers in the company chat: what it makes is shared with the whole team. */
