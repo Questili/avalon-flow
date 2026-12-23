@@ -28,6 +28,7 @@ export const toastKinUndo = (input: {
     type: "success",
     timeout: input.timeout,
     title: input.title,
+    data: { actionVariant: "outline" },
     ...(undo === null
       ? {}
       : {

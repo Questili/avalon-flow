@@ -21,7 +21,6 @@ import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { readCatalog } from "../store/catalog.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
-import type { Cmd } from "../types.ts";
 import { seenChanges, underOf, type SeenChange } from "./changes.ts";
 import { requestKey } from "../store/requestKey.ts";
 import {
@@ -31,7 +30,8 @@ import {
   type HistoryLookup,
   type UndoPlan,
 } from "./describe.ts";
-import { whoMay, whyNot } from "./whyNot.ts";
+import { ownersOf } from "../service/pickNone.ts";
+import { whyNot } from "./whyNot.ts";
 
 const WrittenJson = Schema.fromJsonString(
   Schema.Array(
@@ -67,20 +67,12 @@ const refusalReasonOf = (rule: string): UndoRefusalReason => {
   }
 };
 
-/** What an Undo's commands do, as rights name it. */
-const actsOf = (commands: ReadonlyArray<Cmd>) =>
-  commands.slice(0, 1).map((command) => (command.do === "move" ? command.by : command.do));
-
-/** A plan's own reason, with who may do it when this person may not. */
+/** A plan's own reason, with who can when this person may not. */
 const refusedWords = Effect.fnUntraced(function* (
   one: SpaceAsker,
-  viewer: Viewer,
-  about: Held["row"],
   plan: Extract<UndoPlan, { readonly ok: false }>,
 ) {
-  return plan.acts === undefined
-    ? plan.say
-    : `${plan.say} ${yield* whoMay(one, viewer.c, about.id, plan.acts)} can.`;
+  return plan.ownerCan ? `${plan.say} ${yield* ownersOf(one)} can.` : plan.say;
 });
 
 type Line = SeenChange & { readonly entry: KinEngineHistoryEntry };
@@ -207,7 +199,7 @@ export const makeSpaceHistory = () => {
     if (input.before === undefined) {
       const nowMs = yield* Clock.currentTimeMillis;
       const plan = planUndo({ c: company.c, who: one.who, row: about, latest, nowMs });
-      const paused = isPausedFor(company, about.kind);
+      const paused = isPausedFor(company, one.who, about.kind);
       if (plan.ok) {
         if (paused !== undefined) {
           undo = {
@@ -230,7 +222,7 @@ export const makeSpaceHistory = () => {
                   seq: plan.seq,
                   until: plan.until,
                   allowed: false,
-                  why: yield* whyNot(one, viewer, about, actsOf(plan.commands), dry),
+                  why: yield* whyNot(one, viewer, about, dry),
                 };
         }
       } else if (plan.isMine && plan.withinWindow) {
@@ -238,7 +230,7 @@ export const makeSpaceHistory = () => {
           seq: plan.seq,
           until: plan.until,
           allowed: false,
-          why: yield* refusedWords(one, viewer, about, plan),
+          why: yield* refusedWords(one, plan),
         };
       }
     }
@@ -298,7 +290,7 @@ export const makeSpaceHistory = () => {
     if (before !== undefined) return before;
 
     const { company, viewer, about, latest } = found;
-    const paused = isPausedFor(company, about.kind);
+    const paused = isPausedFor(company, one.who, about.kind);
     if (paused !== undefined) {
       return {
         _tag: "refused",
@@ -320,7 +312,7 @@ export const makeSpaceHistory = () => {
       return {
         _tag: "refused",
         reason: plan.reason,
-        say: yield* refusedWords(one, viewer, about, plan),
+        say: yield* refusedWords(one, plan),
       } satisfies KinEngineUndoResult;
 
     const outcome = yield* one.store.act(one.org, one.who, {
@@ -338,7 +330,7 @@ export const makeSpaceHistory = () => {
     return {
       _tag: "refused",
       reason: "ask" in outcome ? "rule" : refusalReasonOf(outcome.rule),
-      say: yield* whyNot(one, viewer, about, actsOf(plan.commands), outcome),
+      say: yield* whyNot(one, viewer, about, outcome),
     } satisfies KinEngineUndoResult;
   });
 

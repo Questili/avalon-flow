@@ -13,7 +13,10 @@ type Turn = { readonly orgId: string; readonly agentId: string; readonly wakeupI
  * Whom a wake acts for, while its trigger is on and they are still in that chat: whoever gave the
  * agent something, else the owner who made the trigger.
  */
-const makerNow = Effect.fn("SpaceTriggers.makerNow")(function* (orgId: string, eventId: string) {
+export const makerNow = Effect.fn("SpaceTriggers.makerNow")(function* (
+  orgId: string,
+  eventId: string,
+) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ maker: string; gave: 0 | 1 }>`SELECT p.person_id AS maker,
       json_extract(t.action_json, '$._tag') = 'tell_them' AS gave
@@ -33,9 +36,20 @@ const makerNow = Effect.fn("SpaceTriggers.makerNow")(function* (orgId: string, e
   return (yield* ownerLevel(orgId as KinOrgId, maker)) ? maker : undefined;
 });
 
-/** Whether a wake waiting to start is still wanted: its trigger may be off or its maker gone by now. */
-export const stillWanted = (orgId: KinOrgId, eventId: string) =>
-  Effect.map(makerNow(orgId, eventId), (maker) => maker !== undefined);
+/** Whether someone's giving the agent a record is among what woke this turn. */
+export const wokenByGiving = Effect.fn("SpaceTriggers.wokenByGiving")(function* (turn: Turn) {
+  const sql = yield* SqlClient.SqlClient;
+  const woke = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
+    WHERE org_id = ${turn.orgId} AND agent_id = ${turn.agentId} AND wakeup_id = ${turn.wakeupId}
+      AND dedupe_key GLOB ${`${TRIGGER_WAKE}*`}`;
+  // The tables below are there only once a Space has woken someone.
+  if (woke.length === 0) return false;
+  const given = yield* sql`SELECT 1 FROM kin_engine_trigger_fires f
+    JOIN kin_engine_triggers t ON t.org_id = f.org_id AND t.trigger_id = f.trigger_id
+    WHERE f.org_id = ${turn.orgId} AND f.event_id IN ${sql.in(woke.map((one) => one.eventId))}
+      AND json_extract(t.action_json, '$._tag') = 'tell_them' LIMIT 1`;
+  return given.length > 0;
+});
 
 /**
  * The one person whose own triggers, or what they gave it, alone woke this turn. It reads Spaces as

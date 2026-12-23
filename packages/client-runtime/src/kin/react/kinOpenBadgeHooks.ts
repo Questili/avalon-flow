@@ -13,12 +13,12 @@ const noStreamedAtom: Atom.Atom<boolean | null> = Atom.make(false);
 const noOpenAtom: Atom.Atom<AsyncResult.AsyncResult<KinOpenRead, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
-/** What waits on the viewer, for the badges and Waiting on you. */
+/** What waits on the viewer, for the badges and Home. */
 export function makeKinOpenBadgeHooks<R, ER>(app: KinHookApp<R, ER>) {
   const { kinClient } = app;
 
   /**
-   * What is open for the viewer, the one list every badge and Waiting on you reads: one
+   * What is open for the viewer, the one list every badge and Home reads: one
    * subscription per person and org, shared. Null until read.
    */
   function useKinOpen(target: KinScreenTarget | null): KinOpenRead | null | undefined {

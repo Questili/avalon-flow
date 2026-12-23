@@ -117,6 +117,8 @@ describe("spaceLook", () => {
     expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["shop", "shops"]))).toBe(
       "shelves",
     );
+    // What is made up of rows waits for what those rows name.
+    expect(first({ ...add("hires"), holds: ["items"] }, add("items"))).toBe("items");
     // Two that ask for each other still leave one to start with.
     expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["item", "items"]))).toBe(
       "shelves",
@@ -133,13 +135,46 @@ describe("spaceLook", () => {
   it("doesn't repeat the page's own record or a value every row shares", () => {
     const [packages, visits] = listsOf("clinicPatient");
     expect(rowsOf(packages)).toEqual([
-      "Physiotherapy | 3 of 6 sessions left | 1 Mar 2027 | ₹4,500",
-      "Speech | 0 of 10 sessions left | 30 Sept | ₹0",
+      "Physiotherapy | 3 of 6 sessions left | Ends 1 Mar 2027 | ₹4,500",
+      "Speech | 0 of 10 sessions left | Ends 30 Sept | ₹0",
     ]);
     expect(rowsOf(visits)?.[0]).toBe("Today, 11:00 | Dr Asha Rao");
     const [day] = listsOf("clinicDay");
     expect(day!.same.map((one) => one.text)).toEqual(["Booked"]);
     expect(day!.columns.map((one) => one.name)).not.toContain("stage");
+  });
+
+  it("says what a row's day is, drops the day it began, and draws no bar while nothing is used", () => {
+    const [packages] = listsOf("clinicPatient");
+    const { block } = packages!;
+    const [first] = block.rows;
+    const rowWith = (cells: object) =>
+      kinListLook(
+        {
+          ...block,
+          facts: { ...block.facts, due: "expires" },
+          columns: [
+            ...block.columns.filter((one) => one.name !== "owed"),
+            {
+              ...block.columns.find((one) => one.name === "expires")!,
+              name: "began",
+              label: "Began",
+            },
+          ],
+          rows: [{ ...first!, cells: { ...first!.cells, ...cells } }],
+          count: 1,
+        },
+        context,
+      );
+    const whole = rowWith({
+      left: 6,
+      began: KIN_ENGINE_SAMPLE_TODAY,
+      expires: KIN_ENGINE_SAMPLE_TODAY,
+    });
+    expect(rowsOf(whole)?.[0]).toContain("Ends today");
+    expect(rowsOf(whole)?.[0]).not.toContain("Began");
+    expect(whole.rows[0]!.lead).toEqual({ _tag: "none" });
+    expect(rowsOf(rowWith({ left: 1, sessions: 1 }))?.[0]).not.toContain("1 session");
   });
 
   it("finishes a task with its circle and folds the finished stages", () => {

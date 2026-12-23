@@ -36,9 +36,8 @@ import { kinBriefHead } from "./kinMessagePage.ts";
 import { KIN_TYPING_TTL_MS } from "./kinSeenBy.ts";
 
 export const KIN_CACHED_MESSAGE_LIMIT = 50;
-export const KIN_WAITING_TITLE = "Waiting on you";
 
-// Chat list + Waiting on you
+// Chat list + Home
 
 export const KinInboxState = Schema.Struct({
   chats: Schema.Array(KinChatSummary),
@@ -276,7 +275,7 @@ export interface KinInboxView {
   readonly rows: ReadonlyArray<KinInboxRow>;
   /** Chats per fold. */
   readonly folds: Readonly<Record<KinInboxFold, number>>;
-  /** Waiting on you, oldest first: the viewer's own, never someone else's. */
+  /** What needs the viewer on Home, oldest first: the viewer's own, never someone else's. */
   readonly waiting: ReadonlyArray<KinWaitingItem>;
   /** What waits on others the viewer may see, one group per person (`waitsFor`). */
   readonly waitsFor: ReadonlyArray<KinWaitsForGroup>;

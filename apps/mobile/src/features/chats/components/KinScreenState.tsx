@@ -10,6 +10,7 @@ import {
 } from "../kinOnlyCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { useKinSlowRefresh } from "@t3tools/client-runtime/kin/react/useKinSlowRefresh";
 import { useGT, useMessages, type M } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -400,7 +401,8 @@ export function KinInboxNotice(props: {
   readonly className?: string;
 }) {
   const { status, reconnect } = useKinReconnect(props.state.environmentId);
-  const notice = kinInboxNotice(props.state, status, (date) => formatKinTime(date));
+  const slow = useKinSlowRefresh(props.state.connected && !props.state.inbox.live);
+  const notice = kinInboxNotice(props.state, slow, status, (date) => formatKinTime(date));
   if (notice === null) return <KinStandInNotice className={props.className} />;
   return (
     <View className={props.className}>

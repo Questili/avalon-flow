@@ -40,7 +40,6 @@ export type KinSettingsPage =
   | "appearance"
   | "team"
   | "agents"
-  | "check-ins"
   | "connections"
   | "memory"
   | "rules"
@@ -54,7 +53,6 @@ const KIN_SETTINGS_PAGES: ReadonlyArray<KinSettingsPage> = [
   "appearance",
   "team",
   "agents",
-  "check-ins",
   "connections",
   "memory",
   "rules",
@@ -69,7 +67,6 @@ export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>>
   appearance: "Appearance",
   team: "Team",
   agents: "Agents",
-  "check-ins": "Check-ins",
   connections: "Connections",
   memory: "Memory",
   rules: KIN_RULES_COPY.title,
@@ -95,7 +92,7 @@ const KIN_SETTINGS_HUB_PAGES: Readonly<Record<KinSettingsHub, ReadonlyArray<KinS
   profile: ["profile", "appearance"],
   notifications: ["notifications"],
   team: ["team"],
-  agents: ["agents", "check-ins", "memory"],
+  agents: ["agents", "memory"],
   workspace: ["company", "rules"],
   connections: ["connections"],
   activity: ["host"],
@@ -191,7 +188,7 @@ export function kinSettingsGroups(input: {
       kinSettingsGroup("company", [
         ...(input.team === true ? (["team"] as const) : []),
         ...(input.company === true ? (["company", "host"] as const) : []),
-        ...(input.agents === true ? (["agents", "check-ins"] as const) : []),
+        ...(input.agents === true ? (["agents"] as const) : []),
         ...(input.rules === true ? (["rules"] as const) : []),
         "connections",
       ]),
@@ -201,7 +198,6 @@ export function kinSettingsGroups(input: {
     kinSettingsGroup("company", [
       "team",
       "agents",
-      "check-ins",
       ...(input.rules === true ? (["rules"] as const) : []),
       "memory",
       "company",
@@ -369,8 +365,8 @@ const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
   {
     id: "team",
     section: "teamAgents",
-    title: msg("Team & agents"),
-    pages: ["team", "agents", "check-ins"],
+    title: msg("People and agents"),
+    pages: ["team", "agents"],
   },
   {
     id: "rules",
@@ -381,7 +377,7 @@ const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
   {
     id: "workspace",
     section: "workspace",
-    title: msg("Workspace"),
+    title: msg("Company"),
     pages: ["company", "rules"],
   },
   {
@@ -467,7 +463,7 @@ export function kinSettingsPageOf(
 /** Where an old app Settings address for a Kin page now lives in Kin's Settings. */
 export const KIN_SETTINGS_MOVED: Readonly<Record<string, KinSettingsPage>> = {
   company: "company",
-  "check-ins": "check-ins",
+  "check-ins": "profile",
   "kin-connections": "connections",
   approvals: "profile",
 };

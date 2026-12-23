@@ -5,9 +5,6 @@ import {
   type KinOpenRead,
 } from "@t3tools/contracts";
 
-import { KIN_WAITING_TITLE } from "../kinInboxModel.ts";
-import type { KinWaitingBannerView } from "../kinScreenState.ts";
-
 const EMPTY_ITEMS: ReadonlyArray<KinEngineWaitItem> = [];
 const EMPTY_BATCHES: ReadonlyArray<KinOpenBillBatch> = [];
 const EMPTY_BY_SPACE: Readonly<Record<string, number>> = {};
@@ -146,24 +143,4 @@ export function kinSpaceWaitRows(
       ? [{ _tag: "rest", key, count: total - ALIKE_FIRST, spaceName: item.spaceName }]
       : [];
   });
-}
-
-/** Folds live Space waits into the Chats-home Waiting on you banner count and summary. */
-export function kinWaitingBannerWithSpaces(
-  banner: KinWaitingBannerView | null,
-  spaceWaits: number,
-): KinWaitingBannerView | null {
-  if (spaceWaits <= 0) return banner;
-  const part = `${spaceWaits} in Spaces`;
-  if (banner === null)
-    return {
-      count: spaceWaits,
-      summary: part,
-      accessibilityLabel: `${KIN_WAITING_TITLE}, ${part}`,
-    };
-  return {
-    count: banner.count + spaceWaits,
-    summary: banner.summary === "" ? part : `${banner.summary} · ${part}`,
-    accessibilityLabel: `${banner.accessibilityLabel}. ${part}`,
-  };
 }

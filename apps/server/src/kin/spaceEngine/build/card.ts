@@ -24,6 +24,7 @@ import {
   moveWord,
   oneOf,
   roleWord,
+  stageWord,
   typeOf,
   wordCount,
 } from "./words.ts";
@@ -47,17 +48,26 @@ type Said = {
   readonly look: ReadonlyArray<Say>;
 };
 export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
-export type Side = { readonly c: C; readonly def: Def };
+export type Side = {
+  readonly c: C;
+  readonly def: Def;
+  /** Every Space there is on this side, whether or not it keeps records of its own. */
+  readonly spaces: ReadonlySet<string>;
+};
+export const sideOf = (c: C, sources: ReadonlyArray<{ readonly space: string }>): Side => ({
+  c,
+  def: c.def,
+  spaces: new Set(sources.map((one) => one.space)),
+});
 /** How a line names what the definition leaves open: the company's currency and its agent. */
 export type Naming = { readonly home: string; readonly agent?: string | undefined };
 
 // A day has no zone: noon UTC names the same day everywhere.
-const UTC_TEXT = { zone: "UTC", locale: KIN_TEXT_LOCALE };
-const dayText = (day: string) => formatKinWhen(Date.parse(`${day}T12:00:00Z`), "dayYear", UTC_TEXT);
-const momentText = (at: string) =>
-  at.length > 10
-    ? formatKinWhen(Date.parse(`${at.slice(0, 16)}Z`), "dateTimeYear", UTC_TEXT)
-    : dayText(at);
+const dayText = (day: string) =>
+  formatKinWhen(Date.parse(`${day}T12:00:00Z`), "dayYear", {
+    zone: "UTC",
+    locale: KIN_TEXT_LOCALE,
+  });
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 /** What a role gives on a kind, all its grants together. */
@@ -403,13 +413,15 @@ function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
 }
 
 const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks", "tick"]);
+/** What these hold goes by names its author chose, and a field may well be called "name". */
+const OF_NAMES = new Set(["kinds", "fields", "values", "stages", "moves", "rules", "sets", "with"]);
 /** A definition's part as what it does: without its labels, and with its keys in one order. */
 const doing = (value: unknown, own: ReadonlySet<string> = WORDS_ONLY): string =>
-  JSON.stringify(value ?? null, (_key, one: unknown) =>
+  JSON.stringify(value ?? null, (at, one: unknown) =>
     typeof one === "object" && one !== null && !Array.isArray(one)
       ? Object.fromEntries(
           Object.entries(one)
-            .filter(([key]) => !own.has(key))
+            .filter(([key]) => OF_NAMES.has(at) || !own.has(key))
             .sort(([a], [b]) => a.localeCompare(b)),
         )
       : one,
@@ -424,11 +436,34 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     const now = after.def.kinds[kind];
     if (now === undefined) continue;
     const many = manyOf(after.def, kind);
-    const untapped = Object.entries(was.moves ?? {})
-      .filter(([move, one]) => one.tap && now.moves?.[move] && !now.moves[move].tap)
-      .map(([move]) => moveWord(after.def, kind, move));
-    if (untapped.length) say(`An agent may now do this without a person: ${listed(untapped)}.`);
+    const unposted = was.posted === true && !now.posted;
+    const untapped = Object.entries(was.fields).flatMap(([name, field]) =>
+      field.tap && now.fields[name] && !now.fields[name].tap ? [name] : [],
+    );
+    const alone = [
+      ...Object.entries(was.moves ?? {})
+        .filter(([move, one]) => one.tap && now.moves?.[move] && !now.moves[move].tap)
+        .map(([move]) => moveWord(after.def, kind, move)),
+      ...(untapped.length
+        ? [`set ${listed(untapped.map((name) => fieldWord(after.def, kind, name)))} on ${many}`]
+        : []),
+      // Money that is posted waits for a person each time it is added.
+      ...(unposted && Object.values(before.c.kinds[kind]!.fields).some(({ ty }) => ty.t === "money")
+        ? [`add ${many}`]
+        : []),
+    ];
+    if (alone.length) say(`An agent may now do this without a person: ${listed(alone)}.`);
     const stays = (stage: string) => now.stages?.[stage] !== undefined;
+    const unlocked = Object.entries(was.stages ?? {}).flatMap(([stage, one]) =>
+      one?.locks && stays(stage) && !now.stages![stage]?.locks ? [stage] : [],
+    );
+    const loose = [
+      ...(unposted ? [many] : []),
+      ...(unlocked.length
+        ? [`${many} at ${listed(unlocked.map((stage) => stageWord(after.def, kind, stage)))}`]
+        : []),
+    ];
+    if (loose.length) say(`${capital(listed(loose))} can now be changed or removed.`);
     const steps = [...new Set([...Object.keys(was.moves ?? {}), ...Object.keys(now.moves ?? {})])]
       .filter((move) => {
         const [had, has] = [was.moves?.[move], now.moves?.[move]];
@@ -449,7 +484,11 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     if (steps.length)
       say(`Changes how ${many} move: ${listed(steps)}.`, `Changes how ${many} move.`);
     const fields = Object.entries(was.fields)
-      .filter(([name, field]) => now.fields[name] && doing(field) !== doing(now.fields[name]))
+      .filter(([name, field]) => {
+        const has = now.fields[name];
+        const { tap: _, ...rest } = field;
+        return has && doing(untapped.includes(name) ? rest : field) !== doing(has);
+      })
       .map(([name]) => fieldWord(after.def, kind, name));
     if (fields.length)
       say(
@@ -476,9 +515,18 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
       say(
         `Hides ${many} from anyone who can't open their ${listed(follows.map((link) => fieldWord(after.def, kind, link)))}.`,
       );
-    const both = Object.keys(was.stages ?? {}).filter(stays);
+    const both = Object.keys(was.stages ?? {}).filter(
+      (stage) => stays(stage) && !unlocked.includes(stage),
+    );
     const rest = ({ currency, posted, prints, repeats, same, stages }: typeof was) =>
-      doing({ currency, posted, prints, repeats, same, locks: both.map((one) => stages?.[one]) });
+      doing({
+        currency,
+        posted: unposted || posted,
+        prints,
+        repeats,
+        same,
+        locks: both.map((one) => stages?.[one]),
+      });
     if (rest(was) !== rest(now)) say(`Changes how ${many} are kept.`);
   }
   return out;
@@ -527,13 +575,12 @@ function itselfOf(before: Side | undefined, after: Side, naming: Naming): Readon
           },
         ];
   // A Space that is new says all it does by itself below these lines.
-  const old = new Set(Object.values(before.c.kinds).map((kind) => kind.space));
   return [
     ...group(
       "New by itself",
       "Adds",
       after,
-      [...has.values()].filter((one) => !had.has(key(one)) && old.has(one.space)),
+      [...has.values()].filter((one) => !had.has(key(one)) && before.spaces.has(one.space)),
     ),
     ...group(
       "Different by itself",
@@ -633,7 +680,7 @@ function fitted(groups: ReadonlyArray<ReadonlyArray<Say>>, words = WORDS): Reado
 const fits = (lines: ReadonlyArray<string>, words = WORDS) =>
   lines.length <= LINES && total(lines) <= words;
 
-/** Every role on its own line; past the limit, the rest are named and the draft shows the detail. */
+/** Every role on its own line; past the limit, all are named and the draft shows the detail. */
 function accessCard(
   access: ReadonlyArray<Access>,
   people: ReadonlyArray<Say>,
@@ -645,7 +692,7 @@ function accessCard(
   if (fits(lines, ACCESS_WORDS)) return lines;
   const who = access.map((say) => say.who ?? say.short);
   return [
-    `${who.length} roles will see or do more: ${listed(who.slice(0, 8))}.`,
+    `${who.length} roles will see or do more: ${listed(who)}.`,
     ...(people.length ? [oneLine(people, "short")] : []),
   ];
 }
@@ -711,6 +758,26 @@ type Asking = {
   readonly facts: number;
   /** The story's own sentence says the answer, so the question leaves that sentence out. */
   readonly told: boolean;
+  /** Which of the stories it is from, in the order they were written. The owner's own comes first. */
+  readonly story: number;
+};
+type Story = NonNullable<Def["examples"]>[number];
+
+/** Written by the check, to be pasted: its records are named by the counter, and no owner has read it. */
+const isCheckers = ({ say, steps }: Story) => {
+  const added = steps.flatMap(stepsIn).filter((step) => typeof step.add === "string");
+  return (
+    /^Settles [\w.]+$|^\w+ at \w+ is (?:not )?finished$/.test(say.trim()) ||
+    (added.length > 0 &&
+      added.every((step) => new RegExp(`^${String(step.add)}_\\d+$`).test(String(step.as))))
+  );
+};
+/** It is about records of another Space, which this one only reads. */
+const isElsewhere = (def: Def, { steps }: Story) => {
+  const added = steps
+    .flatMap(stepsIn)
+    .flatMap((step) => (typeof step.add === "string" ? [step.add] : []));
+  return !added.some((kind) => Object.hasOwn(def.kinds, kind));
 };
 
 const numbersIn = (text: string) =>
@@ -723,8 +790,9 @@ const writtenIn = (home: string) => (value: number, money: boolean) =>
 function askings(
   def: Def,
   c: C,
-  example: NonNullable<Def["examples"]>[number],
+  example: Story,
   written: ReturnType<typeof writtenIn>,
+  story: number,
 ) {
   const out: Asking[] = [];
   const steps = example.steps.flatMap(stepsIn);
@@ -732,7 +800,11 @@ function askings(
   if (steps.some((step) => treeOf(step.with).currency !== undefined)) return out;
   const made = new Map<string, { kind: string; with: Record<string, unknown> }>();
   const numbers = new Set<number>();
-  const facts: string[] = [];
+  const facts: string[] = Object.entries(treeOf(example.company)).map(
+    ([name, value]) => `The company's ${name.replaceAll("_", " ")}: ${[value].flat().join(", ")}.`,
+  );
+  const momentText = (value: string) =>
+    `${dayText(value.slice(0, 10))}${value.length > 10 ? ` at ${value.slice(11, 16)}` : ""}`;
   // Whether something is late, or falls in this month, can't be told without the story's own day.
   let dated = false;
   const nameOf = (as: string): string => {
@@ -749,16 +821,27 @@ function askings(
   for (const step of steps) {
     if (step.day !== undefined) {
       dated = true;
-      facts.push(`It is now ${dayText(String(step.day).slice(0, 10))}.`);
+      facts.push(`It is now ${momentText(String(step.day))}.`);
       continue;
     }
     const given = treeOf(step.with);
-    // On a move, `as` names the record it makes, not the one that moves.
-    const as = String(step.move ?? step.as ?? step.edit ?? step.reverse ?? "");
+    // On a move, `as` names what comes of it and not the record it is about.
+    const as = String(
+      step.add === undefined ? (step.edit ?? step.move ?? step.reverse ?? "") : (step.as ?? ""),
+    );
     if (typeof step.add === "string") made.set(as, { kind: step.add, with: { ...given } });
     const kind = made.get(as)?.kind;
     if (kind !== undefined) {
-      const said = Object.entries(given).flatMap(([name, value]) => {
+      // What the app fills in on its own is told too, or nobody could work the answer out.
+      const begun =
+        step.add === undefined
+          ? []
+          : Object.values(c.kinds[kind]?.fields ?? {}).flatMap(({ name, ty, start }) =>
+              start?.op === "lit" && start.v !== 0 && ty.t === "num" && !(name in given)
+                ? [[name, start.v] as const]
+                : [],
+            );
+      const said = [...Object.entries(given), ...begun].flatMap(([name, value]) => {
         const type = typeOf(c, kind, name)?.t;
         const word = fieldWord(c.def, kind, name);
         if (value === null) return [`${word} cleared`];
@@ -766,7 +849,13 @@ function askings(
           return [`${word} ${capital(String(value))}`];
         if (typeof value === "string" && made.has(value) && !c.kinds[kind]?.title.includes(name)) {
           const title = nameOf(value);
-          return title.startsWith("the ") ? [] : [`${word} ${title}`];
+          return [`${word} ${title}`];
+        }
+        if (Array.isArray(value)) {
+          const all = value.map((one) =>
+            made.has(String(one)) ? nameOf(String(one)) : capital(String(one)),
+          );
+          return type === "files" || all.length === 0 ? [] : [`${word} ${listed(all)}`];
         }
         if (type === "date") dated = true;
         if (typeof value !== "number")
@@ -780,6 +869,10 @@ function askings(
           ? [`${word} ${written(value, type === "money")}`]
           : [];
       });
+      if (step.move !== undefined && step.as !== undefined) {
+        const into = c.kinds[kind]?.makes[String(step.by)]?.kind ?? kind;
+        made.set(String(step.as), { kind: into, with: into === kind ? made.get(as)!.with : {} });
+      }
       if (step.move !== undefined)
         facts.push(
           `${capital(nameOf(as))}: ${[moveWord(c.def, kind, String(step.by)), ...said].join(", ")}.`,
@@ -790,12 +883,6 @@ function askings(
         const what = `New ${oneOf(c.def, kind)}${title.startsWith("the ") ? "" : ` “${title}”`}`;
         facts.push(`${[what, ...said].join(", ")}.`);
       } else if (said.length) facts.push(`${capital(nameOf(as))}: ${said.join(", ")}.`);
-      const makes = step.move === undefined ? undefined : c.kinds[kind]?.makes[String(step.by)];
-      if (makes !== undefined && step.as !== undefined)
-        made.set(String(step.as), {
-          kind: makes.kind,
-          with: makes.link === undefined ? {} : { [makes.link]: as },
-        });
     }
     for (const [name, value] of Object.entries(treeOf(step.expect))) {
       if (typeof value !== "number") continue;
@@ -828,6 +915,7 @@ function askings(
         numbers: [...numbers],
         facts: facts.length,
         told,
+        story,
       });
     }
   }
@@ -838,9 +926,8 @@ function askings(
 const FEW_FACTS = 5;
 
 /**
- * One example as a question that doesn't say what this Space answers. Money comes first, then a
- * number that isn't simply one of those given, then the shortest story. Nobody is asked about an
- * amount below zero, about nothing at all, or to follow a long story, while there is anything else to ask.
+ * One example as a question that doesn't say what this Space answers, from the owner's own story: the first
+ * written, unless only the check's or another Space's are left. An amount above zero and few facts come first.
  */
 export function questionOf(def: Def, c: C, home: string): Question | undefined {
   const written = writtenIn(home);
@@ -849,19 +936,23 @@ export function questionOf(def: Def, c: C, home: string): Question | undefined {
     one.value === 0 ? 1 : 0,
     one.facts > FEW_FACTS ? 1 : 0,
     one.value < 0 ? 1 : 0,
+    one.story,
     one.money ? 0 : 1,
     one.numbers.includes(one.value) ? 1 : 0,
     one.told ? 1 : 0,
     one.facts,
   ];
-  const [best] = (def.examples ?? [])
-    .flatMap((example) => askings(def, c, example, written))
-    .toSorted((a, b) => {
-      const mine = rank(a);
-      const theirs = rank(b);
-      const at = mine.findIndex((value, index) => value !== theirs[index]);
-      return at === -1 ? 0 : mine[at]! - theirs[at]!;
-    });
+  const all = def.examples ?? [];
+  const own = all.filter((one) => !isCheckers(one) && !isElsewhere(def, one));
+  const askedOf = (some: ReadonlyArray<Story>) =>
+    some.flatMap((example, story) => askings(def, c, example, written, story));
+  const asked = askedOf(own);
+  const [best] = (asked.length > 0 ? asked : askedOf(all)).toSorted((a, b) => {
+    const mine = rank(a);
+    const theirs = rank(b);
+    const at = mine.findIndex((value, index) => value !== theirs[index]);
+    return at === -1 ? 0 : mine[at]! - theirs[at]!;
+  });
   if (best === undefined) return undefined;
   const { value, money } = best;
   // Numbers from the story first: the mistakes people make are adding or missing one of them.

@@ -5,6 +5,7 @@ import {
   kinViewControls,
   type KinViewQuery,
 } from "@t3tools/client-runtime/kin/engine/lists";
+import { KIN_COLUMN_COPY, kinColumnFields } from "@t3tools/client-runtime/kin/engine/column";
 import { KIN_MANY_COPY } from "@t3tools/client-runtime/kin/engine/many";
 import type {
   KinListLook,
@@ -292,6 +293,8 @@ export function EngineListHead(props: {
   readonly onAsk: (ask: EngineListAsk) => void;
   /** Chooses several of its records, to change them together. */
   readonly onSelect: (() => void) | undefined;
+  /** Types one field down the list, a value on each record. */
+  readonly onFill: ((field: string) => void) | undefined;
   readonly now: Date;
   readonly zone: string | null;
   readonly today: string;
@@ -391,6 +394,29 @@ export function EngineListHead(props: {
   }));
   const grouped =
     query.group === null ? null : groups.find((column) => column.name === query.group);
+  const { onFill } = props;
+  const fills = (onFill === undefined ? [] : kinColumnFields(block, list.titleColumn)).map(
+    (column) => ({
+      id: `fill:${column.name}`,
+      title: column.label,
+      onPress: () => onFill?.(column.name),
+    }),
+  );
+  const [fill, ...others] = fills;
+  // One field is named right in the menu; several wait behind one item.
+  const fillItems: ReadonlyArray<AppBarMenuItem> =
+    fill === undefined
+      ? []
+      : others.length === 0
+        ? [{ ...fill, title: m(KIN_COLUMN_COPY.fillInOne(fill.title)), icon: "square.and.pencil" }]
+        : [
+            {
+              id: "fill",
+              title: m(KIN_COLUMN_COPY.fillIn),
+              icon: "square.and.pencil",
+              items: fills,
+            },
+          ];
   const items: ReadonlyArray<AppBarMenuItem> = [
     ...(list.views.length > 1
       ? [
@@ -446,6 +472,7 @@ export function EngineListHead(props: {
                 icon: "checkmark.circle",
                 onPress: props.onSelect,
               },
+              ...fillItems,
             ],
           },
         ]),
@@ -499,7 +526,9 @@ export function EngineListHead(props: {
   const title =
     tabs === null ? [list.label, home].filter(Boolean).join(" · ") : (home ?? list.label);
   const detail =
-    tabs === null ? [String(list.count), list.total].filter(Boolean).join(" · ") : list.total;
+    tabs === null && list.count > 0
+      ? [String(list.count), list.total].filter(Boolean).join(" · ")
+      : list.total;
   const { on } = block;
   const from = on === undefined ? undefined : engineFilterOf(query, on)?.from;
   // Beside tabs, a line that would only repeat the open one is left out.
@@ -537,7 +566,7 @@ export function EngineListHead(props: {
               label={gt`Lists here`}
               tabs={tabs.lists.map((one) => ({
                 id: one.id,
-                label: `${one.label} · ${one.count}`,
+                label: one.count === 0 ? one.label : `${one.label} · ${one.count}`,
                 selected: one.id === list.id,
                 onPress: () => props.onTab(tabs.id, one.id),
               }))}

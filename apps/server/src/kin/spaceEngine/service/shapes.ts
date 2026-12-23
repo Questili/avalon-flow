@@ -23,6 +23,7 @@ import {
   takenBy,
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
+import { restsOn } from "../world.ts";
 import type { Rights } from "./rights.ts";
 import type { CompanyDetailName } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
@@ -388,6 +389,37 @@ const askedFirst = (kind: CKind) => {
   };
 };
 
+/**
+ * What the rows a record is made up of need to be there first, or undefined when it says all it has
+ * to by itself. A row counts when it can't do without another record or an amount: an order's
+ * items, not a task's steps.
+ */
+const heldBy = ({ c, rights }: Asking, kindName: string): ReadonlyArray<string> | undefined => {
+  const rows = Object.values(c.kinds)
+    .filter((kind) => kind.part?.to === kindName && rights.may(kind.name, "add"))
+    .map((kind) =>
+      Object.values(kind.fields).filter(
+        (field) =>
+          field.d.need === true &&
+          field.name !== kind.part?.field &&
+          ["link", "links", "money", "num"].includes(field.ty.t),
+      ),
+    )
+    .filter((needs) => needs.length > 0);
+  if (rows.length === 0) return undefined;
+  return [
+    ...new Set(
+      rows
+        .flat()
+        .flatMap(({ ty }) =>
+          (ty.t === "link" || ty.t === "links") && ty.to !== ANY && ty.to !== kindName
+            ? [ty.to]
+            : [],
+        ),
+    ),
+  ];
+};
+
 export const addDoable = (
   asking: Asking,
   kindName: string,
@@ -470,7 +502,15 @@ export const addDoable = (
       more: true,
     });
   const label = kindWords(kindName, kind.d as never).add;
-  return { id: "add", kind: kindName, label, asks, confirm: false };
+  const holds = heldBy(asking, kindName);
+  return {
+    id: "add",
+    kind: kindName,
+    label,
+    asks,
+    confirm: false,
+    ...(holds === undefined ? {} : { holds }),
+  };
 };
 
 /** Shortest sequence of one-tap moves this person may run from `start` back to each stage in `targets`. */
@@ -523,26 +563,33 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
   const adds = move.makes?.kind;
   // It would always be refused: what it adds isn't this person's to add.
   if (adds !== undefined && !asking.rights.may(adds, "add")) return;
+  const each = kind.makes[id]?.each !== undefined;
   const removes = adds !== undefined && asking.rights.may(adds, "reverse");
   const stays = move.from.every((stage) => stage === move.to);
   const backs = Object.entries(kind.d.moves ?? {}).filter(
     ([other, one]) =>
-      move.to !== "previous" &&
-      one.from.includes(move.to) &&
-      (one.to === "previous" || move.from.includes(one.to)) &&
+      (move.to === "previous" || one.from.includes(move.to)) &&
+      (one.to === "previous" ? other !== id : move.from.includes(one.to)) &&
       asking.rights.may(kind.name, other),
   );
   const paths =
-    move.tap === true || (adds !== undefined && !removes) || move.to === "previous"
+    (adds === undefined ? move.tap === true : !removes) || move.to === "previous"
       ? {}
       : backPaths(asking, kind, move.to, move.from);
   const direct = Object.entries(paths).flatMap(([stage, path]) =>
     path.length === 1 && path[0] !== undefined ? ([[stage, path[0]]] as const) : [],
   );
   const multi = Object.entries(paths).filter(([, path]) => path.length > 1);
-  // Undo also removes what it added, so it needs a way back from wherever it was.
-  const undoes =
-    removes && (stays || move.from.every((stage) => stage === move.to || paths[stage]));
+  // What it added can be removed, and the step itself be taken back or taken again. The host takes
+  // one for each of many back itself, by a single move.
+  const final =
+    adds === undefined
+      ? backs.length === 0 && multi.length === 0
+      : !removes ||
+        (!stays &&
+          (each
+            ? !move.from.every((stage) => stage === move.to || paths[stage]?.length === 1)
+            : backs.length === 0 && multi.length === 0));
   return {
     id,
     kind: kind.name,
@@ -552,11 +599,13 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       const isNeeded = move.asks?.includes(name) === true;
       return formField(asking, kind.name, name, isNeeded, startsWith(begin(field), asking), null);
     }),
-    confirm:
-      move.tap === true ||
-      (adds !== undefined ? !undoes : backs.length === 0 && multi.length === 0),
+    confirm: final || (adds === undefined && move.tap === true),
+    ...(final ? { final } : {}),
     ...(move.to === "previous" ? {} : { to: move.to }),
-    ...(adds === undefined || !asking.rights.opens(adds) ? {} : { makes: adds }),
+    ...(adds === undefined || each || !asking.rights.opens(adds) ? {} : { makes: adds }),
+    ...(adds === undefined || !each
+      ? {}
+      : { adds: { what: kindWords(adds, asking.c.kinds[adds]!.d as never).many.toLowerCase() } }),
     ...(direct.length === 0 ? {} : { back: Object.fromEntries(direct) }),
     ...(multi.length === 0 ? {} : { backSteps: Object.fromEntries(multi) }),
   };
@@ -617,7 +666,14 @@ export const recordDoables = (
       confirm: false,
     });
   if ((kind.d.posted || options.own) && rights.may(kindName, "reverse"))
-    can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
+    can.push({
+      id: "reverse",
+      kind: kindName,
+      label: `Remove ${one}`,
+      asks: [],
+      confirm: true,
+      final: true,
+    });
   return can;
 };
 
@@ -682,8 +738,7 @@ const refusedNow = (
   );
 };
 
-const readsCompany = (one: Node) =>
-  one.op === "company" || one.op === "workdays" || one.op === "add_workdays";
+const readsCompany = (one: Node) => one.op === "company" || restsOn(one);
 /** The books' own currency and the company's details aren't on a row, so nothing is guessed from them. */
 const asksCompany = (node: Node) => {
   let found = false;
@@ -848,7 +903,12 @@ export const answering = (c: C, row: RawRow, me: string, now: string) => {
   at.memo.set(record, worked);
   return (node: Node) => (knownFrom(c, row, node) ? run(at, node, record) : undefined);
 };
-export const standing = (c: C, row: RawRow, me: string, now: string) => {
+export const standing = (
+  c: C,
+  row: RawRow,
+  me: string,
+  now: string,
+): { readonly done?: boolean; readonly late?: boolean } => {
   const kind = c.kinds[row.kind]!;
   if (kind.done === undefined) return {};
   const answer = answering(c, row, me, now);

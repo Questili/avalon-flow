@@ -24,6 +24,8 @@ export const fieldWord = (def: Def, kind: string, field: string) =>
   lower(saidOf(def.kinds[kind]?.fields?.[field] ?? def.kinds[kind]?.values?.[field], "one", field));
 export const moveWord = (def: Def, kind: string, move: string) =>
   lower(saidOf(def.kinds[kind]?.moves?.[move], "one", move));
+export const stageWord = (def: Def, kind: string, stage: string) =>
+  lower(saidOf(def.kinds[kind]?.stages?.[stage], "one", stage));
 /** What people call a figure in a definition not read yet. */
 export const figureSaid = (def: Def, figure: string) =>
   capital(saidOf(def.figures?.[figure], "one", figure));

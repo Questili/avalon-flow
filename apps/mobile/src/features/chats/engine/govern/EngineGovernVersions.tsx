@@ -3,7 +3,6 @@ import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
-import { AppText as Text } from "../../../../components/ui/AppText";
 import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
@@ -17,7 +16,6 @@ import { engineLocale } from "../enginePage";
 import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
 import {
   governBlocked,
-  governBulletLines,
   governGoBackOutcome,
   governIsDraftClash,
   governVersionRowState,
@@ -82,21 +80,13 @@ export function EngineGovernVersions(props: {
     openDraft(space, outcome.draftId, "push");
   };
 
-  const askGoBack = (one: KinEngineVersion, forceReplace = false) => {
-    const replacing = forceReplace || waits;
-    const bullets = [
-      gt`Today's records are kept. If some don't fit that version, you're told which before anything changes.`,
-      gt`No version is lost, so you can come forward again.`,
-      ...(replacing ? [gt`The draft that is waiting now will be replaced.`] : []),
-    ];
+  const askGoBack = (one: KinEngineVersion, replacing = waits) => {
+    if (!replacing) return void runGoBack(one.version, false);
     void Dialog.confirm({
       title: gt`Go back to version ${{ version: one.version }}?`,
-      message: governBulletLines(
-        gt`This makes a draft of it. Everyone keeps using version ${{ live: live?.version ?? 0 }} until the draft is checked and you put it live.`,
-        bullets,
-      ),
+      message: gt`The draft that is waiting now will be replaced.`,
       confirmText: gt`Make the draft`,
-      onConfirm: () => void runGoBack(one.version, replacing),
+      onConfirm: () => void runGoBack(one.version, true),
     });
   };
 
@@ -162,11 +152,6 @@ export function EngineGovernVersions(props: {
             }}
           />
         ))
-      )}
-      {all.length > 1 ? null : (
-        <Text textRole="footnote" className="px-2 text-foreground-muted">
-          {gt`When this Space changes, you can come back here to undo it.`}
-        </Text>
       )}
     </>
   );

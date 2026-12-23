@@ -539,7 +539,7 @@ function GroupForm(props: {
           {problem?.field === null ? <ErrorBanner message={problem.text} /> : null}
           {allowed ? null : (
             <Text textRole="footnote" className="px-2 text-foreground-muted">
-              This phone isn't allowed to change groups on this server.
+              This phone isn't allowed to change groups.
             </Text>
           )}
           {creating ? (

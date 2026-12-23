@@ -12,7 +12,7 @@ import * as Stream from "effect/Stream";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { curAt, decide, empty, eyes, find, run, view, type Rec, type State } from "../engine.ts";
 import { ANY, type C, type T } from "../lang.ts";
-import type { Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
+import type { Ahead, Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
 import { withReadSession } from "./readSession.ts";
 
@@ -204,6 +204,125 @@ const DEPOT: Source = {
     },
   }),
 };
+/** Rounds that give a turn to each member still in, and copy the lines still wanted. */
+const TURNS: Source = {
+  space: "turns",
+  version: 1,
+  body: JSON.stringify({
+    space: "turns",
+    name: "Turns",
+    kinds: {
+      crew: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          lead: { type: "person", start: "me" },
+          n: { type: "number", places: 0, need: true },
+          is_in: { type: "choice", of: ["yes", "no"], need: true },
+        },
+        values: { taken: "sum(turns.n)" },
+        rules: { few: { say: "Too many.", is: "taken <= 9" } },
+      },
+      rounds: {
+        fields: { on: { type: "date", need: true } },
+        stages: { open: {}, over: {} },
+        values: { due: "count(turns)" },
+        moves: {
+          give: {
+            from: ["open"],
+            to: "open",
+            makes: {
+              kind: "turns",
+              link: "round",
+              once: true,
+              each: { who: "crew" },
+              where: "is_in = 'yes' and taken <= 7",
+              with: { n: "n", on: "this.on" },
+            },
+          },
+          copy: {
+            from: ["open"],
+            to: "over",
+            makes: {
+              kind: "sheets",
+              link: "round",
+              parts: { from: "lines", to: "marks", where: "n > 1", with: { n: "n" } },
+            },
+          },
+        },
+      },
+      lines: {
+        fields: {
+          round: { type: "link", to: "rounds", part: true, need: true },
+          n: { type: "number", places: 0, need: true },
+        },
+      },
+      sheets: { fields: { round: { type: "link", to: "rounds" } } },
+      marks: {
+        fields: {
+          sheet: { type: "link", to: "sheets", part: true, need: true },
+          n: { type: "number", places: 0, need: true },
+        },
+      },
+      turns: {
+        fields: {
+          who: { type: "link", to: "crew", need: true },
+          round: { type: "link", to: "rounds" },
+          n: { type: "number", places: 0, need: true },
+          on: { type: "date", need: true },
+        },
+      },
+    },
+    roles: {
+      lead: {
+        crew: { see: "lead = me", do: ["add"] },
+        rounds: { see: "all", do: ["add", "give"] },
+        turns: { see: "who.lead = me", do: ["add"] },
+      },
+    },
+  }),
+};
+/** Dues that payments settle, so what one kind adds brings the next of another, up to a ceiling. */
+const DUES: Source = {
+  space: "dues",
+  version: 1,
+  body: JSON.stringify({
+    space: "dues",
+    name: "Dues",
+    kinds: {
+      members: {
+        title: "name",
+        fields: { name: { type: "text", need: true } },
+        values: { open: "count(dues where n_paid = 0)" },
+        rules: { few: { say: "Too many open.", is: "open <= 3" } },
+      },
+      dues: {
+        fields: {
+          member: { type: "link", to: "members", need: true },
+          n: { type: "number", places: 0, need: true },
+          on: { type: "date", need: true },
+          every: { type: "choice", of: ["week", "month"] },
+        },
+        values: { n_paid: "sum(paid.n)" },
+        repeats: { every: "every", on: "on", when: "n_paid >= n" },
+      },
+      paid: {
+        posted: true,
+        fields: {
+          due: { type: "link", to: "dues", need: true },
+          n: { type: "number", places: 0, need: true },
+        },
+      },
+    },
+    roles: {
+      desk: {
+        members: { see: "all" },
+        dues: { see: "all", do: ["add"] },
+        paid: { see: "all", do: ["add", "reverse"] },
+      },
+    },
+  }),
+};
 /** Hires that stay paid, whole and few once they are settled, whoever changes what that stands on. */
 const HIRES: Source = {
   space: "hires",
@@ -287,6 +406,8 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   desk: [DESK],
   depot: [DEPOT],
   hires: [HIRES],
+  dues: [DUES],
+  turns: [TURNS],
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),
@@ -575,12 +696,14 @@ it.effect.each(Object.entries(COMPANIES))(
         const expected =
           "ok" in want
             ? {
-                wrote: want.wrote.map(({ id, kind, rev }) => ({
-                  id,
-                  kind,
-                  rev,
-                  ...(id === want.names.new ? { as: "new" } : {}),
-                })),
+                wrote: want.wrote
+                  .filter(({ id, rev }) => find(state, id)?.rev !== rev)
+                  .map(({ id, kind, rev }) => ({
+                    id,
+                    kind,
+                    rev,
+                    ...(id === want.names.new ? { as: "new" } : {}),
+                  })),
               }
             : said;
         assert.deepStrictEqual(shape(got), expected, `step ${step}: ${JSON.stringify(commands)}`);
@@ -1771,10 +1894,11 @@ roles:
 `,
     });
     let n = 0;
-    const add = (codes: ReadonlyArray<string | null>, who = owner) =>
+    const add = (codes: ReadonlyArray<string | null>, who = owner, dry = false) =>
       store.act("org", who, {
         requestId: `r${(n += 1)}`,
         via: "app",
+        dry,
         commands: codes.map((_, at) => ({
           do: "add",
           kind: "slips",
@@ -1809,11 +1933,21 @@ roles:
       "2026/007",
       "2026/008",
     ]);
+    // A pattern may hold any sign at all, and be longer than a number people type.
+    const long = "\uE001 \uE002 ".padEnd(60, "Branch ");
+    yield* published(store, "org", [slips(`${long}{0}`, 4)]);
+    assert.deepStrictEqual(yield* given([`${long}40`, null]), [`${long}40`, `${long}41`]);
 
-    // Whoever can't open the one that has it learns only that a rule stands in the way.
+    // Whoever can't open the one that has it can't try for it: only a save is refused, as a whole.
     const clerk: Who = { id: "ana", owner: false, roles: ["slips/clerk"] };
-    const hidden = yield* add(["OLD 13"], clerk);
-    assert.deepInclude(hidden, { rule: "hidden", field: "code" });
+    assert.property(yield* add(["OLD 13"], clerk, true), "ok");
+    const refused = yield* add(["Free 1", "OLD 13", "Free 2"], clerk);
+    assert.deepStrictEqual(refused, {
+      step: 0,
+      rule: "hidden",
+      no: "A number here is already on a record you can't open, so nothing was saved. Ask an owner to do this.",
+    });
+    assert.strictEqual((yield* store.list("org", clerk, { kind: "slips" }))?.count, 0);
     assert.deepInclude(yield* add(["old 13"]), { rule: "serial", fix: ["slips:4"] });
 
     // A removed one gives its number up, so it can't come back beside whoever has it now.
@@ -1826,4 +1960,59 @@ roles:
     });
     assert.deepStrictEqual("stayed" in back && back.stayed, [{ id: "slips:4", why: "rule" }]);
   }).pipe(Effect.provide(memory)),
+);
+
+it.effect(
+  "a decision made ahead stands only for who asked, what they asked, the minute and the company as it was",
+  () =>
+    Effect.gen(function* () {
+      let now = NOW;
+      let rate = 5;
+      const store = yield* makeSqlSpaceStore({
+        moment: () => Effect.sync(() => now),
+        company: () => Effect.sync(() => ({ tax_rate: rate })),
+      });
+      yield* published(store, "org", [
+        {
+          space: "bids",
+          version: 1,
+          body: `
+space: bids
+name: Bids
+kinds:
+  bids:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      until: { type: date, time: true, need: true }
+      rate: { type: number, places: 2, auto: true, start: company.tax_rate }
+    only_if: { say: Bidding is over., is: until >= now }
+roles:
+  guest: { bids: { see: all, show: all } }
+`,
+        },
+      ]);
+      const bid = (name: string): ReadonlyArray<Cmd> => [
+        { do: "add", kind: "bids", with: { name, until: NOW } },
+      ];
+      let n = 0;
+      const act = (who: Who, commands: ReadonlyArray<Cmd>, ahead: Ahead) =>
+        store.act("org", who, { requestId: `r${(n += 1)}`, via: "app", commands, ahead });
+      const [first, second] = [bid("First"), bid("Second")];
+
+      const early = yield* store.ahead("org", owner, first);
+      rate = 18;
+      const [added] = wrote(yield* act(owner, first, early));
+      assert.strictEqual((yield* store.record("org", owner, added!.id))?.cells.rate, 18);
+
+      const mine = yield* store.ahead("org", owner, second);
+      const guest: Who = { id: "ana", owner: false, roles: ["bids/guest"] };
+      assert.deepInclude(yield* act(guest, second, mine), { rule: "role" });
+      const [other] = wrote(yield* act(owner, bid("Third"), mine));
+      assert.strictEqual((yield* store.record("org", owner, other!.id))?.cells.name, "Third");
+
+      const late = yield* store.ahead("org", owner, second);
+      now = `${NOW.slice(0, 14)}59`;
+      assert.deepInclude(yield* act(owner, second, late), { rule: "only_if" });
+    }).pipe(Effect.provide(memory)),
 );

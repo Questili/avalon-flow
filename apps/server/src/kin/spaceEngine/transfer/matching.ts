@@ -6,6 +6,7 @@ import type { C, CKind } from "../lang.ts";
 import { alikeText } from "../reader.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
+import { openViewer } from "../store/viewer.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { isTooLong } from "./csv.ts";
 
@@ -122,8 +123,8 @@ export const currenciesAlong = Effect.fn("SpaceTransfer.currencies")(function* (
 });
 
 /**
- * Which of these numbers records here already have, and whether this person can open one that does.
- * They are looked up together: told one by one, a file imported twice would take the engine minutes.
+ * Which of these numbers records here already have, of those that show this person theirs. They are
+ * looked up together: told one by one, a file imported twice would take the engine minutes.
  */
 export const numbersHere = Effect.fn("SpaceTransfer.numbers")(function* (
   asker: SpaceAsker,
@@ -131,25 +132,19 @@ export const numbersHere = Effect.fn("SpaceTransfer.numbers")(function* (
   field: string,
   numbers: ReadonlyArray<string>,
 ) {
-  const table = (yield* readCatalog(asker.orgId)).get(kindName);
-  const column = table?.live.get(field);
-  if (!table || !column || numbers.length === 0) return new Map<string, boolean>();
-  const sql = yield* SqlClient.SqlClient;
-  const at = `t.${columnOf(column.field)}`;
+  const viewer = yield* openViewer(asker, yield* asker.store.company(asker.org));
+  const q = viewer.query();
+  const a = q.alias();
+  const gate = viewer.gate(q, kindName, a, field, true);
+  if (gate === false || numbers.length === 0) return new Set<string>();
   const wanted = new Set(numbers.map(alikeText));
-  const held = (yield* sql.unsafe<{ id: string; text: string }>(
-    `SELECT i.id, ${at} AS text FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
-     WHERE ${at} IS NOT NULL AND t.gone_at IS NULL`,
-  )).flatMap(({ id, text }) => {
-    const alike = alikeText(text);
-    return wanted.has(alike) ? [{ id, alike }] : [];
-  });
-  const open = yield* asker.store.titles(
-    asker.org,
-    asker.who,
-    held.map((one) => one.id),
+  const at = `${a}.${viewer.names.column(kindName, field)}`;
+  const held = yield* viewer.run<{ text: string }>(
+    q.done(`SELECT ${at} AS text FROM ${viewer.names.table(kindName)} ${a}
+      WHERE ${at} IS NOT NULL AND ${viewer.seen(q, kindName, a, true)}
+        ${gate === undefined ? "" : `AND ${gate}`}`),
   );
-  return new Map(held.map(({ id, alike }) => [alike, open.has(id)]));
+  return new Set(held.map(({ text }) => alikeText(text)).filter((alike) => wanted.has(alike)));
 });
 
 const EASY = ["link", "text", "date", "person", "choice"];

@@ -84,24 +84,16 @@ export function EngineGovernStatus(props: {
 
   const askPause = () => {
     clear();
-    void Dialog.confirm(
-      paused
-        ? {
-            title: gt`Turn ${{ name: spaceName }} back on?`,
-            message: gt`People can change its records again.`,
-            confirmText: gt({ context: "button, turns a paused Space on" })`Turn on`,
-            onConfirm: () => void runPause(false),
-          }
-        : {
-            title: gt`Pause ${{ name: spaceName }}?`,
-            message: withParts(
-              gt`People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.`,
-              stay,
-            ),
-            confirmText: gt({ context: "button, pauses a Space" })`Pause`,
-            onConfirm: () => void runPause(true),
-          },
-    );
+    if (paused) return void runPause(false);
+    void Dialog.confirm({
+      title: gt`Pause ${{ name: spaceName }}?`,
+      message: withParts(
+        gt`People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.`,
+        stay,
+      ),
+      confirmText: gt({ context: "button, pauses a Space" })`Pause`,
+      onConfirm: () => void runPause(true),
+    });
   };
 
   const askArchive = () => {
@@ -126,11 +118,9 @@ export function EngineGovernStatus(props: {
       <ListSection>
         <ListRowLayout
           label={paused ? gt`It is paused` : gt`It is on`}
-          description={
-            paused
-              ? gt`People can read it, but nothing in it can be changed.`
-              : gt`Pause it to stop every change while people can still read it.`
-          }
+          {...(paused
+            ? { description: gt`People can read it, but nothing in it can be changed.` }
+            : {})}
         />
         <ListActionRow
           icon={paused ? "play" : "pause"}
@@ -142,13 +132,6 @@ export function EngineGovernStatus(props: {
         />
       </ListSection>
       <ListSection title={gt({ context: "heading, putting a Space away" })`Archive`}>
-        <ListRowLayout
-          label={stays === undefined ? gt`Put this Space away` : gt`Can't be archived right now`}
-          description={
-            stays ??
-            gt`Take it out of everyone's way. Everything in it is kept, and you can bring it back.`
-          }
-        />
         {stays === undefined ? (
           <ListActionRow
             icon="archivebox"
@@ -158,7 +141,9 @@ export function EngineGovernStatus(props: {
             loading={busy && pending === "archive"}
             onPress={askArchive}
           />
-        ) : null}
+        ) : (
+          <ListRowLayout label={gt`Can't be archived right now`} description={stays} />
+        )}
       </ListSection>
       <EngineDone
         target={target}

@@ -21,6 +21,7 @@ import { outsideTriage } from "../lead/outsideTriage.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { helperAsker, KinResearchHelper } from "../lead/helperTurn.ts";
 import { holds } from "../people/handoverRows.ts";
+import { wokenByGiving } from "../spaceEngine/triggers/wake.ts";
 import {
   connectionAllowsTeammates,
   liveConnections,
@@ -35,12 +36,12 @@ type Turn = {
 };
 
 /**
- * The one person a turn is for, when it may use their own mailbox: everyone who reads or asked
- * is that one person, and every chat it answers or was asked from is their own direct chat with
- * this agent. A turn that gains a reader loses it at the next call; an aborted turn has none.
- * An owner-level person's turn must also be owner-only, as their company mailbox needs.
+ * The one person a turn is for: everyone who reads or asked is that one person, and every chat it
+ * answers or was asked from is their own direct chat with this agent. A turn that gains a reader
+ * loses it at the next call; an aborted turn has none. An owner-level person's turn must also be
+ * owner-only, as their company mailbox needs.
  */
-export const mailboxPerson = Effect.fn("KinConnections.mailboxPerson")(function* (turn: Turn) {
+export const aloneWith = Effect.fn("KinConnections.aloneWith")(function* (turn: Turn) {
   if (yield* aborted(turn)) return null;
   const behind = yield* peopleBehind(turn);
   if (behind === undefined) return null;
@@ -71,12 +72,20 @@ export const mailboxPerson = Effect.fn("KinConnections.mailboxPerson")(function*
 });
 
 /**
- * The person whose own mailboxes a turn reads (`turnMailboxes`): `mailboxPerson`'s, or, across
- * their own direct chats with several live agents (a batch, or a pass-on for them), only when they
- * themselves asked in it. A pulse or finished task there with nobody asking reads none.
+ * `aloneWith`, when the turn may also use what is that person's own: their mailbox, connections and
+ * keys. Giving the agent a record in a Space asks for that record alone, so it opens none of them.
  */
-export const readingPerson = Effect.fn("KinConnections.readingPerson")(function* (turn: Turn) {
-  const own = yield* mailboxPerson(turn);
+export const mailboxPerson = Effect.fn("KinConnections.mailboxPerson")(function* (turn: Turn) {
+  return (yield* wokenByGiving(turn)) ? null : yield* aloneWith(turn);
+});
+
+/**
+ * The person a turn works for: `aloneWith`'s, or, across their own direct chats with several live
+ * agents (a batch, or a pass-on for them), only when they themselves asked in it. A pulse or
+ * finished task there with nobody asking works for nobody.
+ */
+export const workingFor = Effect.fn("KinConnections.workingFor")(function* (turn: Turn) {
+  const own = yield* aloneWith(turn);
   if (own !== null || (yield* aborted(turn))) return own;
   const behind = yield* peopleBehind(turn);
   if (behind === undefined) return null;
@@ -95,6 +104,11 @@ export const readingPerson = Effect.fn("KinConnections.readingPerson")(function*
     AND chat_id IN ${sql.in(behind.chats)} AND kind = 'direct' AND archived_at IS NULL
     AND direct_key IN ${sql.in(agents.map((row) => directKey(person, KinAgentId.make(row.agentId))))}`;
   return chats.length === behind.chats.length ? person : null;
+});
+
+/** The person whose own mailboxes a turn reads (`turnMailboxes`), as `mailboxPerson` limits it. */
+export const readingPerson = Effect.fn("KinConnections.readingPerson")(function* (turn: Turn) {
+  return (yield* wokenByGiving(turn)) ? null : yield* workingFor(turn);
 });
 
 /**

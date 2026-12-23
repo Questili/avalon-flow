@@ -1445,14 +1445,16 @@ export function KinPendingBubble(props: {
     if (ok) AccessibilityInfo.announceForAccessibility(m(KIN_OUTBOX_STATUS.copied));
     else Dialog.alert(gt`Couldn't copy the text.`);
   };
-  const remove = () =>
+  const remove = () => {
+    if (edit !== null && refs.length === 0) return props.onDiscard(true);
     Dialog.confirm({
       title: gt`Delete this message?`,
       message: failed ? gt`It was never sent.` : gt`It hasn't been sent yet.`,
       confirmText: gt`Delete`,
       destructive: true,
-      onConfirm: () => props.onDiscard(edit !== null && refs.length === 0),
+      onConfirm: () => props.onDiscard(false),
     });
+  };
   const actions = [
     ...(edit === null ? [] : [{ id: "edit", title: gt`Edit` }]),
     ...(hasBody && (editable || queued) ? [{ id: "copy", title: m(KIN_OUTBOX_STATUS.copy) }] : []),

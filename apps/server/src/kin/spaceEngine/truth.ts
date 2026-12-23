@@ -83,6 +83,8 @@ export const spelled = (node: Node, behind: (value: Value) => Node): Node => {
       case "days":
       case "workdays":
       case "add_workdays":
+      case "workhours":
+      case "add_workhours":
         return { ...node, a: go(node.a), b: go(node.b) };
       case "not":
       case "round":

@@ -82,6 +82,12 @@ function changes(n: Node): Array<{ now: Node; say: string }> {
     }
     case "add_workdays":
       return [became({ ...n, op: "bin", o: "+" })];
+    case "add_workhours": {
+      const hours = { ...n.b, ty: { ...n.b.ty, unit: "hours" } } as Node;
+      return [became({ ...n, op: "bin", o: "+", b: hours })];
+    }
+    case "workhours":
+      return [became({ ...n, a: n.b, b: n.a })];
     case "agg": {
       const out = n.where && !accepts(n.where) ? [became({ ...n, where: undefined })] : [];
       if (n.from && n.to) out.push(became({ ...n, from: undefined, to: undefined }));

@@ -1,8 +1,10 @@
 import {
+  formatKinWhen,
   KIN_MOST_HOLIDAYS,
   type KinCompanyProfile,
   type KinCompanyProfileSetInput,
   type KinHoliday,
+  type KinOpenHours,
   type KinOrgId,
 } from "@t3tools/contracts";
 import { msg, type M } from "gt-i18n";
@@ -14,9 +16,7 @@ import { kinRateDay } from "./kinCurrency.ts";
 /** Which days the company works: its days off each week and its holidays, in Company details. */
 export const KIN_WORKDAYS = {
   title: msg("Working days"),
-  detail: msg(
-    "Spaces leave these days out when they count working days, as for time off or a reply due in two days.",
-  ),
+  detail: msg("Left out when a Space counts working days."),
   off: msg("Days off each week"),
   noneOff: msg("None"),
   holidays: msg("Holidays"),
@@ -28,16 +28,26 @@ export const KIN_WORKDAYS = {
   past: msg("After the last holiday listed, only the days off each week are left out."),
   later: msg("Days already saved on a record stay as they are. What a Space works out changes."),
   noDayLeft: msg("Leave at least one day to work."),
+  hours: msg("Opening hours"),
+  opens: msg("Opens"),
+  closes: msg("Closes"),
+  backwards: msg("Closing has to be later than opening."),
 };
 
 export interface KinWorkdaysDraft {
   readonly daysOff: ReadonlyArray<number>;
   /** One holiday a line, as typed or pasted. */
   readonly holidays: string;
+  /** "09:00" */
+  readonly from: string;
+  readonly to: string;
 }
+/** What Spaces count with until an owner says. */
+const USUAL_HOURS: KinOpenHours = { from: "09:00", to: "17:00" };
 export const kinWorkdaysDraftOf = (profile: KinCompanyProfile): KinWorkdaysDraft => ({
   daysOff: [...(profile.daysOff ?? [0, 6])].sort((a, b) => a - b),
   holidays: (profile.holidays ?? []).map(({ day, name }) => `${day} ${name}`).join("\n"),
+  ...(profile.openHours ?? USUAL_HOURS),
 });
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
@@ -145,9 +155,13 @@ export function kinWorkdaysInput(
   | { readonly ok: false; readonly problem: string } {
   if (draft.daysOff.length === KIN_WEEKDAYS.length)
     return { ok: false, problem: m(KIN_WORKDAYS.noDayLeft) };
+  const openHours = { from: draft.from, to: draft.to };
+  if (openHours.from >= openHours.to || openHours.from === "")
+    return { ok: false, problem: m(KIN_WORKDAYS.backwards) };
   const read = kinHolidaysRead(draft.holidays, m);
   if (!read.ok) return read;
   const change = {
+    ...(same(openHours, profile.openHours ?? USUAL_HOURS) ? {} : { openHours }),
     ...(same(draft.daysOff, kinWorkdaysDraftOf(profile).daysOff) ? {} : { daysOff: draft.daysOff }),
     ...(same(read.holidays, profile.holidays ?? []) ? {} : { holidays: read.holidays }),
   };
@@ -157,8 +171,12 @@ export function kinWorkdaysInput(
   };
 }
 
-/** The two lines to read: "Saturday, Sunday", and how far the holidays go. */
-export function kinWorkdaysRead(profile: KinCompanyProfile, now: Date, m: M) {
+/** A time of day as this reader's clock writes it: "9:00 am". */
+export const kinClockText = (time: string, locale: string | undefined) =>
+  formatKinWhen(Date.parse(`2000-01-01T${time}Z`), "time", { zone: "UTC", locale });
+
+/** The lines to read: "Saturday, Sunday", when it is open, and how far the holidays go. */
+export function kinWorkdaysRead(profile: KinCompanyProfile, now: Date, m: M, locale: string) {
   const today = kinBillSenderToday(now);
   const off = KIN_WEEKDAYS.filter(({ day }) => (profile.daysOff ?? [0, 6]).includes(day));
   const holidays = profile.holidays ?? [];
@@ -168,7 +186,9 @@ export function kinWorkdaysRead(profile: KinCompanyProfile, now: Date, m: M) {
     count === 1
       ? m(msg`1 listed, on ${{ day }}.`)
       : m(msg`${{ count }} listed, the last on ${{ day }}.`);
+  const { from, to } = profile.openHours ?? USUAL_HOURS;
   return {
+    hours: m(msg`${{ from: kinClockText(from, locale) }} to ${{ to: kinClockText(to, locale) }}`),
     off: off.length === 0 ? m(KIN_WORKDAYS.noneOff) : off.map(({ long }) => long).join(", "),
     holidays:
       last === undefined

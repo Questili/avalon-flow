@@ -11,14 +11,24 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { accessSql, isOwnerLevelSql } from "../../people/KinAccess.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
-import { decide, empty, eyes, find, kindOfId, run, type Rec, type State } from "../engine.ts";
+import {
+  decide,
+  empty,
+  eyes,
+  find,
+  follow,
+  kindOfId,
+  run,
+  type Rec,
+  type State,
+} from "../engine.ts";
 import type { C, Node } from "../lang.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords, partLabel, readable } from "../service/words.ts";
-import { fieldFor, topKind, type Eyes } from "../sight.ts";
+import { allReads, fieldFor, topKind, type Eyes } from "../sight.ts";
 import { Query } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
 import { Loader } from "../store/load.ts";
@@ -260,6 +270,16 @@ function describeMeMatch(
   return undefined;
 }
 
+/** Whether all that a `see` goes by on this record is shown to whoever asks. */
+const isPlainTo = (caller: Eyes, state: State, rec: Rec, see: Node): boolean => {
+  const reads = allReads(caller.c, see, rec.kind);
+  const view = caller.over(reads);
+  if (!view?.see) return view !== undefined;
+  const met = new Set([rec.id]);
+  for (const read of reads) follow(state, rec, read.steps, met);
+  return [...met].every((id) => view.see!(find(state, id)!));
+};
+
 const whyPersonSees = (
   company: {
     readonly c: C;
@@ -295,7 +315,11 @@ const whyPersonSees = (
       if (specific) return specific;
     }
   }
-  const first = matchingRoles[0];
+  // A role is named only when what it goes by here is theirs to know, or the name would tell it.
+  const callerEyes = eyes(c, state, caller);
+  const first = matchingRoles.find(
+    ({ grant: { see } }) => !see || isPlainTo(callerEyes, state, rec, see),
+  );
   if (first) {
     // Named as the role they were given, not a part it brings.
     const given =
@@ -416,7 +440,7 @@ export const previewSightChange = Effect.fn("SpaceLive.sightChange")(function* (
     return { loses: [], gains: [], refused: "This looks the same as one that is already there." };
   }
   for (const { kind } of answer.wrote) {
-    const paused = isPausedFor(company, kind);
+    const paused = isPausedFor(company, asker.who, kind);
     if (paused !== undefined)
       return {
         loses: [],

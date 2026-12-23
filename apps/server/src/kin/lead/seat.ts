@@ -11,7 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { cutLine } from "../text.ts";
 import { characterForTurn, characters, colleagueLine } from "./characters.ts";
 import { instructionsForTurn, instructionsOf } from "./agentInstructions.ts";
-import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { aloneWith } from "../connections/turnMailbox.ts";
 import { validZone } from "../triggers/quietHold.ts";
 import { stillAway, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
@@ -120,7 +120,7 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
   const alone =
     input.wakeupId === undefined
       ? null
-      : yield* mailboxPerson({ orgId, agentId, wakeupId: input.wakeupId });
+      : yield* aloneWith({ orgId, agentId, wakeupId: input.wakeupId });
   const mine = alone === null ? undefined : yield* instructionsOf(orgId, agentId, alone);
   const [them] =
     mine === undefined

@@ -134,7 +134,7 @@ export function useEngineManageMenuItems(
       }),
     );
   const titles = {
-    people: gt`Who can open it`,
+    people: gt({ context: "tab, who can open a Space" })`People`,
     icon: gt`Change the icon`,
     manage: gt`Manage this Space`,
   };

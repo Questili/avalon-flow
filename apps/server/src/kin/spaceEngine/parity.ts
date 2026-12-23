@@ -92,6 +92,12 @@ export function madeUp(c: C, seed: number, today: string): State {
             year_start_month: 4,
             days_off: one<ReadonlyArray<Weekday>>([["sat", "sun"], ["sun"], ["fri", "sat"], []]),
             holidays: several(DAYS),
+            hours: one([
+              undefined,
+              ["09:30", "18:00"],
+              ["00:00", "23:59"],
+              ["10:30", "10:31"],
+            ] as const),
           },
         }),
   };

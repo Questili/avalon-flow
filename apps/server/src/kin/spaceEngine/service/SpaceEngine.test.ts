@@ -734,6 +734,69 @@ it.effect(
     }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("says who got to a record first, only to someone who may know it", () =>
+  Effect.gen(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    const problems = (show: string) => `space: desk
+name: Desk
+kinds:
+  problems:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      with: { type: person, words: Looked after by }
+    stages: { new: {}, taken: { words: Being worked on } }
+    moves:
+      take: { from: [new], to: taken, sets: { with: me } }
+roles:
+  helper: { problems: { see: all, show: [${show}], do: [take] } }
+`;
+    const publish = Effect.fnUntraced(function* (show: string, version: number) {
+      const { definition, sources: live } = yield* store.company(orgId);
+      const desk = { space: "desk", version, body: problems(show) };
+      const others = live.filter((one) => one.space !== "desk");
+      const done = yield* store.publish(orgId, {
+        sources: [...others, desk],
+        over: definition,
+        checkId: "desk",
+        by: "rhea",
+      });
+      assert.isTrue(done.ok, JSON.stringify(done));
+    });
+    yield* seed;
+    yield* publish("what, stage, with", 1);
+    for (const person of ["dev", "nita"])
+      yield* store.setRoles(orgId, { space: "desk", person, roles: ["helper"], by: "rhea" });
+    const id = idOf(
+      yield* act("rhea", [{ do: "add", kind: "problems", as: "p", with: { what: "No sound" } }]),
+      "p",
+    );
+    const take = (rev?: number): KinEngineCommand => ({
+      do: "move",
+      id,
+      by: "take",
+      ...(rev === undefined ? {} : { rev }),
+    });
+    assert.strictEqual((yield* act("dev", [take(1)]))._tag, "done");
+    const second = yield* act("nita", [take()]);
+    // The hour is told in the company's zone, which is this computer's until one is set.
+    assert.match(
+      second._tag === "refused" ? second.say : "",
+      /^It is at “Being worked on” now: Dev moved it there at \d\d:\d\d\. Looked after by: Dev\.$/u,
+    );
+    assert.propertyVal(
+      yield* act("nita", [take(1)]),
+      "say",
+      "Dev changed this since you opened it. It is at “Being worked on” now. Looked after by: Dev.",
+    );
+    assert.include(JSON.stringify(yield* act("dev", [take()])), "now: you moved it there");
+    // Shown neither the step nor whom it is with, Nita hears no more than before.
+    yield* publish("what", 2);
+    for (const rev of [undefined, 1])
+      assert.notMatch(JSON.stringify(yield* act("nita", [take(rev)])), /Dev|worked/);
+  }).pipe(Effect.provide(STORES.database)),
+);
+
 it.effect("names only who is in the company, and lets who left go back where they were", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -749,6 +812,15 @@ it.effect("names only who is in the company, and lets who left go back where the
     assert.deepInclude(yield* give(other, "nita"), no);
     assert.strictEqual((yield* give(id, "dev"))._tag, "done");
     assert.strictEqual((yield* give(id, "nita"))._tag, "done");
+    // What another field holds or held is never answered, whole or in part.
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* store.setRoles(orgId, { space: "tasks", person: "dev", roles: ["team"], by: "rhea" });
+    yield* act("rhea", [{ do: "edit", id: other, with: { promised_in: "Quietly 942" } }]);
+    for (const guess of ["Quietly 942", "Quietly", "nita"])
+      assert.deepInclude(
+        yield* act("dev", [{ do: "edit", id: other, with: { waiting_on: guess } }]),
+        no,
+      );
   }).pipe(Effect.provide(STORES.database)),
 );
 

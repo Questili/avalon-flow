@@ -9,6 +9,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import { sweepDone } from "./done.ts";
 import { sweepReminders } from "./remind.ts";
 import { reachable } from "./tell.ts";
+import { sweepRounds } from "./rounds.ts";
 
 export interface SweepSummary {
   readonly reminded: number;
@@ -22,10 +23,15 @@ export const sweepOrg = Effect.fn("SpaceWaits.sweepOrg")(function* (
 ) {
   const at = nowOverride ?? (yield* Clock.currentTimeMillis);
   const zone = yield* ownerZone(orgId);
+  const companyMoment = timeIn(at, zone).slice(0, 16);
+  // First, so whoever a new one waits on hears of it in the same look.
+  yield* sweepRounds(orgId, zone, companyMoment).pipe(
+    Effect.catch((error) => Effect.logWarning("Repeating records weren't added", { orgId, error })),
+  );
   const input = {
     orgId,
     at,
-    companyMoment: timeIn(at, zone).slice(0, 16),
+    companyMoment,
     people: yield* reachable(orgId, zone),
   };
   const doneNotified = yield* sweepDone(input);

@@ -36,7 +36,6 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
-import { KinSkeletonStatus, KinWorkRowSkeletons } from "../components/KinSkeletons";
 import {
   KinWorkFrame,
   KinWorkTextField,
@@ -304,8 +303,8 @@ function Import(props: {
                 ? gt`Checking every row again…`
                 : review.check.ready
                   ? coming !== null && coming.each.length > 1
-                    ? gt`This adds ${{ added: said(coming) }}, together or not at all.`
-                    : gt`They are added together, or not at all.`
+                    ? gt`This adds ${{ added: said(coming) }}.`
+                    : null
                   : gt`Nothing is added until every row fits or is skipped.`}
             </Text>
           </View>
@@ -362,6 +361,7 @@ function Import(props: {
           space={space.space}
           kind={picked}
           changes={importing.changes}
+          besides={applied?.batch}
           calls={calls}
           online={online}
           zone={zone}
@@ -408,7 +408,7 @@ function Choose(props: {
         onPress={() => void pick()}
       />
       <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {gt`Excel, CSV, or a bank statement as a PDF. One row should name the columns. Up to ${{ count: most }} rows at a time. Nothing is added until you say so.`}
+        {gt`Excel, CSV, or a bank statement as a PDF. First row names the columns. Up to ${{ count: most }} rows.`}
       </Text>
       <ListSection>
         {pasting ? (
@@ -499,6 +499,7 @@ function Runs(props: {
   readonly space: string;
   readonly kind: string;
   readonly changes: number;
+  readonly besides: string | undefined;
   readonly calls: Pick<KinImportCalls, "runs">;
   readonly online: boolean;
   readonly zone: string | null;
@@ -510,13 +511,7 @@ function Runs(props: {
   const locale = engineLocale(useLocale());
   const { disabled, online } = props;
   const { earlier, problem, reading, retry, runs } = useKinImportRuns(props);
-  if (runs === null && problem === null)
-    return online ? (
-      <KinSkeletonStatus label={gt`Loading`}>
-        <KinWorkRowSkeletons />
-      </KinSkeletonStatus>
-    ) : null;
-  if (runs?.length === 0 && problem === null) return null;
+  if (problem === null && (runs === null || (runs.length === 0 && earlier === null))) return null;
   return (
     <ListSection title={gt`Earlier imports`}>
       {(runs ?? []).map((run) => {

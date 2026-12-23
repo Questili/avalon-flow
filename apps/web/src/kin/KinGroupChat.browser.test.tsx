@@ -347,6 +347,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 
 import "~/index.css";
 import { render } from "../../test/render";
+import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinChatView } from "./KinChatView";
 import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
@@ -370,7 +371,9 @@ function setup(ownerLevel = true) {
 const screen = (chatId: string) =>
   render(
     <AppAtomRegistryProvider>
-      <KinChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
+      <SidebarProvider>
+        <KinChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
+      </SidebarProvider>
     </AppAtomRegistryProvider>,
   );
 

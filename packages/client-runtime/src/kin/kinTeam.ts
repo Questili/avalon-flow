@@ -1031,7 +1031,6 @@ export function kinTeamSearch<R extends Pick<KinTeammate, "name" | "roles" | "li
 
 /** Settings → Team, the page and its list, in the owner's words. */
 export const KIN_TEAM_PAGE = {
-  purpose: "The people in your company, and the agents everyone can use.",
   talkTo: "Agents everyone can use",
   people: "People",
   teamAgentDetail: "The agent everyone on your team can chat with",

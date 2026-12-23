@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { KinNoChat } from "../kin/KinPage";
+import { KinHome } from "../kin/KinPage";
 import { validatedSearch } from "../kin/kinPlaceSearch";
 
 export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/")({
@@ -11,5 +11,5 @@ export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/")({
       ...(typeof raw.settings === "string" ? { settings: raw.settings } : {}),
       ...(typeof raw.at === "string" ? { at: raw.at } : {}),
     }),
-  component: KinNoChat,
+  component: KinHome,
 });

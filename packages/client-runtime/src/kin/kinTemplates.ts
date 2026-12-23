@@ -12,7 +12,6 @@ import { kinWorkActorName, type KinWorkNames } from "./kinWork.ts";
 
 /** Web Settings: one row per template, each opening what can be done with it. */
 export const KIN_TEMPLATES_SETTINGS = {
-  detail: "How Avalon Flow makes your documents.",
   open: (title: string) => `Open template: ${title}`,
   done: "Done",
   privateLabel: "Keep what it makes private",

@@ -16,27 +16,14 @@ import { msg } from "gt-i18n";
 
 import { kinIsDirectChatWith } from "./kinPeopleChat.ts";
 
-export type KinSetupStepId = "company" | "ai-account" | "chief-chat" | "teammate" | "connection";
-
-export type KinSetupStepAction =
-  | "settings:company"
-  | "settings:providers"
-  | "open:chief"
-  | "settings:team"
-  | "settings:connections";
+export type KinSetupStepAction = "open:chief" | "settings:team" | "settings:connections";
 
 export interface KinSetupStep {
-  readonly id: KinSetupStepId;
   readonly title: string;
   readonly detail: string;
-  /** What the step still needs before it can work, shown under it. */
-  readonly note?: string;
   readonly done: boolean;
   readonly action: KinSetupStepAction;
   readonly actionLabel: string;
-  /** True when the step can be reopened cleanly even after completion (e.g. walkthrough). */
-  readonly resumable?: boolean;
-  readonly resumeLabel?: string;
 }
 
 export interface KinOwnerSetupChecklist {
@@ -47,20 +34,9 @@ export interface KinOwnerSetupChecklist {
 }
 
 export interface KinOwnerSetupSignals {
-  readonly companyReady: boolean;
-  readonly aiSignedIn: boolean;
-  /** The host hasn't said yet whether an account is signed in, so nothing claims none is. */
-  readonly aiChecking?: boolean;
   readonly chiefChatted: boolean;
   readonly teammateInvited: boolean;
   readonly connectionAdded: boolean;
-  /** False when no Chief of staff agent exists yet; never substitute a random specialist. */
-  readonly hasChief?: boolean;
-  /**
-   * False on surfaces that cannot open host provider sign-in directly. The host tells a chat-only
-   * session of no accounts at all, so there `aiSignedIn: false` means unknown, not signed out.
-   */
-  readonly canManageProviders?: boolean;
 }
 
 export interface KinTeammateWelcomeAction {
@@ -71,14 +47,11 @@ export interface KinTeammateWelcomeAction {
 
 export const KIN_ONBOARDING_COPY = {
   ownerTitle: msg("Set up your workspace"),
-  ownerSubtitle: msg("Finish these steps to get your team and agents running smoothly."),
-  ownerAllDone: msg("Your workspace is all set up."),
   chiefWalkthroughPrompt: msg(
     "Let's do the 90-second company walkthrough: ask me about our company, what we sell, our team, and our tools like you're a new hire.",
   ),
   chiefStarterPrompt: msg("Give me a quick overview of how you can help run our company here."),
   hideFromHome: msg("Hide"),
-  reopenInGuides: msg("You can reopen this anytime in Guides."),
   openGuides: msg("Open Guides"),
   teammateTitle: msg("Welcome to Avalon Flow"),
   teammateSubtitle: msg(
@@ -86,12 +59,6 @@ export const KIN_ONBOARDING_COPY = {
   ),
   teammateDismiss: msg("Got it"),
   stepDoneLabel: msg("Done"),
-  resumeLabel: msg("Resume"),
-  connectAiFirst: msg("Your Chief of staff can't reply until an AI account is connected."),
-  connectAi: msg("Connect AI account"),
-  connectAiOnComputer: msg(
-    "If your Chief of staff doesn't reply, sign in to an AI account on your computer, in Settings → Team & agents → AI accounts.",
-  ),
   progress: (completed: number, total: number) => `${completed} / ${total}`,
 } as const;
 
@@ -142,58 +109,15 @@ export function kinHasActiveConnection(
 }
 
 export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerSetupChecklist {
-  const hasChief = signals.hasChief !== false;
-  const needsAi = !signals.aiSignedIn && signals.aiChecking !== true;
-  const connectFirst = needsAi && signals.canManageProviders !== false;
-  const chiefNote = connectFirst
-    ? KIN_ONBOARDING_COPY.connectAiFirst
-    : needsAi && !signals.chiefChatted
-      ? KIN_ONBOARDING_COPY.connectAiOnComputer
-      : null;
   const steps: KinSetupStep[] = [
     {
-      id: "company",
-      title: msg("Company name & country"),
-      detail: msg("Sets your currency, timezone, and workspace identity."),
-      done: signals.companyReady,
-      action: "settings:company",
-      actionLabel: msg("Set up"),
-    },
-    ...(signals.canManageProviders === false
-      ? []
-      : [
-          {
-            id: "ai-account" as const,
-            title: msg("Sign in to an AI account"),
-            detail: msg("Powers your Chief of staff and specialist agents."),
-            done: signals.aiSignedIn,
-            action: "settings:providers" as const,
-            actionLabel: msg("Connect"),
-          },
-        ]),
-    {
-      id: "chief-chat",
-      title: msg("90-second company walkthrough"),
+      title: msg("Message Chief of staff"),
       detail: msg("Tell me about your company like you'd tell a new hire"),
-      ...(chiefNote === null ? {} : { note: chiefNote }),
       done: signals.chiefChatted,
-      action: connectFirst ? "settings:providers" : "open:chief",
-      actionLabel: connectFirst
-        ? KIN_ONBOARDING_COPY.connectAi
-        : hasChief
-          ? msg("Start walkthrough")
-          : msg("Create Chief of staff"),
-      ...(hasChief
-        ? {
-            resumable: true,
-            resumeLabel: connectFirst
-              ? KIN_ONBOARDING_COPY.connectAi
-              : KIN_ONBOARDING_COPY.resumeLabel,
-          }
-        : {}),
+      action: "open:chief",
+      actionLabel: msg("Start walkthrough"),
     },
     {
-      id: "teammate",
       title: msg("Invite a teammate"),
       detail: msg("Share chats and Spaces with only the access each person needs."),
       done: signals.teammateInvited,
@@ -201,7 +125,6 @@ export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerS
       actionLabel: msg("Invite"),
     },
     {
-      id: "connection",
       title: msg("Connect mail or GitHub"),
       detail: msg("Let agents read incoming mail, spot bills, and help in repos."),
       done: signals.connectionAdded,

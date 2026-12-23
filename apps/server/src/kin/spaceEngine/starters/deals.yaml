@@ -75,7 +75,12 @@ kinds:
     waits:
       expected: { on: keeper, by: expected, say: "Deal expected to close" }
       quiet: { on: keeper, while: "quiet = 'yes'", say: "Deal quiet for 14 days" }
-      no_step: { on: keeper, while: "next_steps = 0", say: "Add a next step" }
+      no_step:
+        {
+          on: keeper,
+          while: "next_steps = 0 and days(added_at, today) >= 1",
+          say: "Add a next step",
+        }
   concerns:
     title: about
     words: { one: Concern, many: Concerns, add: Add concern }

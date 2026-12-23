@@ -143,12 +143,24 @@ export const KinEngineDoable = Schema.Struct({
   kind: Name,
   label: Words,
   asks: Schema.Array(KinEngineFormField),
-  /** Can't be undone by the same person, so the app asks first. */
+  /** The app asks first. */
   confirm: Schema.Boolean,
+  /** Nothing this person may do takes it back, so the question says so. */
+  final: Schema.optional(Schema.Boolean),
+  /**
+   * On an add, when a new one is made up of rows added on its own page, so that page is what comes
+   * next: the kinds those rows need there first.
+   */
+  holds: Schema.optional(Schema.Array(Name)),
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
   /** The kind a move also adds one of, when this person may open it. */
   makes: Schema.optional(Name),
+  /**
+   * It adds one for each of a list: "fees". On the record's own page also how many it would add now
+   * for this person, and then `what` is "95 fees".
+   */
+  adds: Schema.optional(Schema.Struct({ what: Words, count: Schema.optional(NonNegativeInt) })),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
@@ -286,7 +298,7 @@ export const KinEngineCard = Schema.Struct({
       one: Words,
       many: Words,
       stages: Schema.Array(Step),
-      /** This person may add records of it. */
+      /** This person may bring rows of it into this Space. */
       add: Schema.optional(Schema.Boolean),
     }),
   ),
@@ -381,7 +393,7 @@ export type KinEngineUnseen = typeof KinEngineUnseen.Type;
  * What an app sends for a field: text, number, yes/no, or several texts or ids. An amount goes with
  * the currency the person saw, and is refused if the record keeps another.
  */
-const Sent = Schema.NullOr(
+export const KinEngineSentField = Schema.NullOr(
   Schema.Union([
     Schema.String,
     Schema.Number,
@@ -390,7 +402,7 @@ const Sent = Schema.NullOr(
     Schema.Struct({ minor: Schema.Int, currency: Schema.String }),
   ]),
 );
-export const KinEngineSentFields = Schema.Record(Schema.String, Sent);
+export const KinEngineSentFields = Schema.Record(Schema.String, KinEngineSentField);
 export const KinEngineCommand = Schema.Union([
   Schema.Struct({
     do: Schema.Literal("add"),

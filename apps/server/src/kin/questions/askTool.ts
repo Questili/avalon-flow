@@ -190,7 +190,7 @@ export const askReceipt = (opened: Receipt): typeof AskResult.Type => {
   const where = inGroup
     ? opened.where.chatName
     : owners
-      ? "Waiting on you"
+      ? "the owners' Home"
       : to + "'s chat with you";
   return {
     askId: opened.askId,
@@ -298,7 +298,7 @@ const closeAsk = Effect.fn("KinAskTool.close")(function* (
     where: inGroup
       ? row.chatName
       : row.recipient === "owner_level"
-        ? "Waiting on you"
+        ? "the owners' Home"
         : row.personName + "'s chat with you",
     buttons: [],
     note:

@@ -24,15 +24,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { sha256Hex } from "../../shortHash.ts";
-import { kindOfId } from "../engine.ts";
+import { kindOfId, knows } from "../engine.ts";
 import type { C } from "../lang.ts";
-import { kindCountLabel, whoFor } from "../service/chatRefs.ts";
+import { whoFor } from "../service/chatRefs.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import { recordDoables } from "../service/shapes.ts";
 import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
-import { kindWords } from "../service/words.ts";
+import { kindCountLabel, kindWords } from "../service/words.ts";
 import { settledAs } from "../settled.ts";
 import { openViewer } from "../store/viewer.ts";
 import type { Company, Refusal } from "../types.ts";
@@ -123,7 +123,7 @@ const make = Effect.gen(function* () {
     }
     const ids = [...new Set(pick.ids)];
     const [kind, other] = [...new Set(ids.map(kindOfId))];
-    if (kind === undefined || other !== undefined || company.c.kinds[kind] === undefined)
+    if (kind === undefined || other !== undefined || !knows(company.c, asker.who, kind))
       return yield* notFound;
     const known = new Map<string, Picked>();
     for (const { row } of yield* (yield* openViewer(asker, company)).rows(kind, { ids }))
@@ -143,7 +143,7 @@ const make = Effect.gen(function* () {
   /** What this person may ask of a field, before any record is looked at. */
   const askable = (c: C, change: KinEngineManyChange, picked: ReadonlyArray<Picked>) => {
     if (change._tag === "give" || change._tag === "remove") return undefined;
-    const names = Object.keys(change.with ?? {});
+    const names = change._tag === "column" ? [change.field] : Object.keys(change.with ?? {});
     if (change._tag === "set" && names.length !== 1) return "Change one thing at a time.";
     const kind = c.kinds[picked[0]?.kind ?? ""];
     return names.some((name) => ["file", "files"].includes(kind?.fields[name]?.ty.t ?? ""))
@@ -174,13 +174,19 @@ const make = Effect.gen(function* () {
     const { c } = company;
     if ((change._tag === "give") !== (pick._tag === "person"))
       return yield* invalid("Choose the records in their list to change them this way.");
+    if (change._tag === "column") {
+      const typed = new Set(change.values.map((one) => one.id));
+      const asked = pick._tag === "some" ? new Set(pick.ids) : undefined;
+      if (typed.size !== change.values.length || asked?.symmetricDifference(typed).size !== 0)
+        return yield* invalid("Send one value for each of the records you chose.");
+    }
     const { picked, from } = yield* chosen(asker, company, pick);
     const no = askable(c, change, picked);
     if (no !== undefined) return yield* invalid(no);
     const to = yield* receiver(asker, change, from);
     const paused = new Map<string, Refusal>();
     for (const { kind } of picked) {
-      const name = paused.has(kind) ? undefined : isPausedFor(company, kind);
+      const name = paused.has(kind) ? undefined : isPausedFor(company, asker.who, kind);
       if (name !== undefined)
         paused.set(kind, { no: `${name} is paused.`, rule: "paused", step: 0 });
     }
@@ -221,16 +227,16 @@ const make = Effect.gen(function* () {
   ) {
     const { c } = company;
     const kind = going[0]?.kind;
+    const rights = rightsOf(c, asker.who);
     if (kind === undefined || change._tag !== "move") {
-      const why = kind === undefined ? undefined : noUndo(c, kind, change, new Set(), () => true);
+      const why = kind && noUndo(c, kind, change, new Set(), rights.may);
       return why === undefined ? { can: true } : { can: false, why };
     }
-    const rights = rightsOf(c, asker.who);
     const rows = yield* (yield* openViewer(asker, company)).rows(kind, {
       ids: going.map((one) => one.id),
     });
     const stages = new Set(rows.flatMap(({ row }) => row.stage ?? []));
-    const why = noUndo(c, kind, change, stages, (move) => rights.may(kind, move));
+    const why = noUndo(c, kind, change, stages, rights.may);
     return why === undefined ? { can: true } : { can: false, why };
   });
 
@@ -240,7 +246,12 @@ const make = Effect.gen(function* () {
       const planned = yield* plan(asker, input);
       const { going, picked, sifted, to } = planned;
       const { c } = planned.company;
-      const stays = staysFor(c, planned.turned);
+      // Each value typed down a list stays in its own box, so each that can't be saved is named.
+      const stays = staysFor(
+        c,
+        planned.turned,
+        input.change._tag === "column" ? planned.turned.length : undefined,
+      );
       const titles = yield* asker.store.titles(
         asker.org,
         asker.who,
@@ -362,7 +373,7 @@ const make = Effect.gen(function* () {
         );
       };
       const can =
-        isPausedFor(company, kindName) === undefined
+        isPausedFor(company, asker.who, kindName) === undefined
           ? recordDoables(
               {
                 c,

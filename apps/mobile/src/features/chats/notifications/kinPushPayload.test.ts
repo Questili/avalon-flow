@@ -123,13 +123,9 @@ describe("kinNotificationRoute", () => {
       },
       `${chatLink}?message=msg-1`,
     ],
+    ["several things told at once, to Home", { ...bell, landing: { _tag: "bell" } }, bell.deepLink],
     [
-      "several things the bell told, to the bell",
-      { ...bell, landing: { _tag: "bell" } },
-      bell.deepLink,
-    ],
-    [
-      "one record the bell told of, over the bell",
+      "one record told of, over Home",
       {
         ...bell,
         landing: {
@@ -140,7 +136,7 @@ describe("kinNotificationRoute", () => {
       [bell.deepLink, "/kin/env-1/kin-default/engine/clinic/records/rec-7"],
     ],
     [
-      "a device warning, to that person's devices over the bell",
+      "a device warning, to that person's devices over Home",
       {
         ...bell,
         landing: { _tag: "bell", to: { _tag: "device", personId: "zoya", deviceId: "d-1" } },
@@ -148,17 +144,17 @@ describe("kinNotificationRoute", () => {
       [bell.deepLink, "/kin/env-1/kin-default/people/zoya/devices"],
     ],
     [
-      "a Space the bell told of, over the bell",
+      "a Space told of, over Home",
       { ...bell, landing: { _tag: "bell", to: { _tag: "space", space: "stock" } } },
       [bell.deepLink, "/kin/env-1/kin-default/engine/stock"],
     ],
     [
-      "a bell destination this build can't read, to the bell",
+      "a destination this build can't read, to Home",
       { ...bell, landing: { _tag: "bell", to: { _tag: "person", personId: ".." } } },
       bell.deepLink,
     ],
     [
-      "a Waiting on you push",
+      "an older push for what waits",
       { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/waiting" },
       "/kin/env-1/kin-default/waiting",
     ],

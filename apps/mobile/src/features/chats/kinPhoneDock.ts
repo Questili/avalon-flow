@@ -13,7 +13,7 @@ import { isEngineIcon } from "./engine/engineIcon";
 /** A Space tab on the phone dock, keyed by the place's id: a Space by itself, or what holds it. */
 export type KinPhoneSpaceTab = `engine:${string}`;
 
-/** Every tab the phone dock can hold: Chats, Files, Waiting, and the person's chosen Spaces. */
+/** Every tab the phone dock can hold: Home (`waiting`), Chats, Files, and the person's chosen Spaces. */
 export type KinPhoneDockTab = "chats" | "files" | "waiting" | KinPhoneSpaceTab;
 
 /** The icon of each Space on the dock, by tab. One that has none is left out. */
@@ -57,7 +57,7 @@ export interface KinPhoneDockLayout<Card extends KinPhoneSpaceCard = KinPhoneSpa
 }
 
 /**
- * Builds the phone dock: Chats, Files, Waiting, then up to two of the person's chosen Spaces.
+ * Builds the phone dock: Home, Chats, Files, then up to two of the person's chosen Spaces.
  * Without a saved choice, the first two of `start` stand in; any Space the host no longer lists
  * leaves the dock at once. A chosen Space that went inside another shows as the one that
  * holds it, and as itself again when it comes out.
@@ -85,9 +85,9 @@ export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
   }
   const pinnedSet = new Set(pinnedSpaces);
   const tabs: KinPhoneDockTab[] = [
+    "waiting",
     "chats",
     ...(input.files === false ? [] : (["files"] as const)),
-    "waiting",
     ...pinnedSpaces.map(kinPhoneSpaceTab),
   ];
   const titles: Record<string, string> = {};
@@ -178,12 +178,13 @@ export function kinPhoneDockActiveReplace<T extends { readonly space: string }>(
 }
 
 /**
- * Badges on the phone dock: unread messages on Chats, items waiting on you on Waiting, and what
- * waits anywhere in each Space's tab.
+ * Badges on the phone dock: unread messages on Chats, how many need the person on Home (else a dot,
+ * an empty badge, for news), and what waits anywhere in each Space's tab.
  */
 export function kinPhoneDockBadges(input: {
   readonly unread: string | null;
   readonly waitingCount: number;
+  readonly news?: boolean;
   readonly spaceCounts?: Readonly<Record<string, number>>;
   readonly places?: readonly KinSpacePlace<KinPhoneSpaceCard>[];
 }): Partial<Readonly<Record<KinPhoneDockTab, string>>> {
@@ -191,6 +192,7 @@ export function kinPhoneDockBadges(input: {
   if (input.unread !== null && input.unread !== "") next.chats = input.unread;
   const waiting = kinAttentionBadge(input.waitingCount);
   if (waiting !== null) next.waiting = waiting;
+  else if (input.news === true) next.waiting = "";
   for (const place of input.places ?? []) {
     const badge = kinAttentionBadge(kinPlaceCount(place, input.spaceCounts ?? {}));
     if (badge !== null) next[kinPhoneSpaceTab(place.space)] = badge;
@@ -266,11 +268,11 @@ export function kinPhoneCachedDockKey(snapshot: KinPhoneCachedDock | null | unde
   });
 }
 
-const DEFAULT_COLD_TABS: readonly KinPhoneDockTab[] = ["chats", "files", "waiting"];
+const DEFAULT_COLD_TABS: readonly KinPhoneDockTab[] = ["waiting", "chats", "files"];
 
 /**
  * Resolves the phone dock to draw right now: the live engine dock once answered, otherwise the
- * cached dynamic dock (never legacy built-ins), or Chats, Files, and Waiting on a fresh install.
+ * cached dynamic dock (never legacy built-ins), or Home, Chats and Files on a fresh install.
  */
 export function kinPhoneColdOpenDock(input: {
   readonly live: KinPhoneCachedDock | null;

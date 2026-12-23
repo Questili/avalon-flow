@@ -282,7 +282,7 @@ it.effect("shows a running Settings check-in to company owners", () =>
     ])
       assert.include(yield* Effect.flip(refused), {
         reason: "not_allowed",
-        message: "Turn check-ins off or on, or run one now, in Settings → Check-ins.",
+        message: "Turn check-ins off or on, or run one now, in Scheduled.",
       });
     assert.strictEqual((yield* service.get(member, key(id)).pipe(Effect.flip)).reason, "not_found");
     yield* sql`UPDATE kin_events SET state = 'queued' WHERE event_id = 'studio-pulse'`;

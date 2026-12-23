@@ -9,6 +9,7 @@ import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
 import { kinBadgeCount, selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { kinAccessEndedCopy } from "@t3tools/client-runtime/kin/kinJoin";
 import { kinDockBack, kinDockSelection } from "@t3tools/client-runtime/kin/kinNavigation";
+import { useKinBellUnread } from "@t3tools/client-runtime/kin/react/useKinBell";
 import { KIN_RECOVERY_COPY } from "@t3tools/client-runtime/kin/kinRecovery";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
@@ -63,7 +64,7 @@ import {
 } from "./kinPhoneDock";
 import { KinWaitingScreen } from "./KinWaitingScreen";
 import { useKinAccessEnded, useKinAppShell, useKinRevoked } from "./state/kinChatOnly";
-import { kinClient } from "./state/kinClient";
+import { kinBell, kinClient } from "./state/kinClient";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinHost } from "./state/useKinHost";
 import { useKinInbox } from "./state/useKinInbox";
@@ -81,7 +82,7 @@ const noCachedDockAtom = Atom.make<AsyncResult.AsyncResult<KinPhoneCachedDock | 
 );
 
 /**
- * Kin as the whole app: Chats, Files, Waiting, and the person's chosen Spaces on the dock, with
+ * Kin as the whole app: Home, Chats, Files, and the person's chosen Spaces on the dock, with
  * every other Space one tap away in the Spaces sheet.
  */
 export function KinHomeScreen(props: {
@@ -150,7 +151,7 @@ export function KinHomeScreen(props: {
 }
 
 /**
- * The dock for a signed-in company: Chats, Files, Waiting, and the person's chosen Spaces.
+ * The dock for a signed-in company: Home, Chats, Files, and the person's chosen Spaces.
  * Until the host answers on a cold start, the last live dock cached on this phone stands in.
  */
 function KinHomeWithSpaces(props: {
@@ -377,9 +378,11 @@ function KinHomeTabs(props: {
   );
 }
 
-/** Badges for Chats, Waiting and each Space's tab. Chats and Waiting are kept offline per host. */
+/** Badges for Home, Chats and each Space's tab. Home and Chats are kept offline per host. */
 function useKinDockBadges(target: KinWorkTarget | null, places: ReadonlyArray<KinSpacePlace>) {
   const spaceCounts = kinOpenSpaceCounts(useKinOpen(target));
+  const mayRead = useAtomValue(kinBell.listRead.permissionAtom(target?.environmentId ?? null));
+  const news = useKinBellUnread(kinBell, mayRead ? target : null) > 0;
   const { host, state } = useKinInbox();
   const known =
     state._tag === "ready"
@@ -403,6 +406,7 @@ function useKinDockBadges(target: KinWorkTarget | null, places: ReadonlyArray<Ki
     unread: counts === null ? null : kinAttentionBadge(counts.unread),
     waitingCount:
       (counts?.waiting ?? 0) + Object.values(spaceCounts).reduce((sum, count) => sum + count, 0),
+    news,
     spaceCounts,
     places,
   });
@@ -477,20 +481,15 @@ function KinWelcome() {
                   onPress={() => navigation.navigate("KinJoin")}
                 />
                 <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Use the invite link or QR code your team sent you.`}
+                  {gt`Use the invite your team sent you.`}
                 </Text>
               </View>
-              <View className="gap-1.5">
-                <Button
-                  tone="secondary"
-                  fullWidth
-                  label={m(CONNECT_TO_TEAM)}
-                  onPress={() => navigation.navigate("ConnectionsNew")}
-                />
-                <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Scan or enter a pairing code from your team's host.`}
-                </Text>
-              </View>
+              <Button
+                tone="secondary"
+                fullWidth
+                label={m(CONNECT_TO_TEAM)}
+                onPress={() => navigation.navigate("ConnectionsNew")}
+              />
             </View>
             <View className="pt-1">
               <Button

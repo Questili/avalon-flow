@@ -1,4 +1,4 @@
-import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActIdle, type KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import {
   kinFormCommand,
   kinMadeBy,
@@ -7,6 +7,7 @@ import {
   kinUndo,
   type KinRefusal,
 } from "@t3tools/client-runtime/kin/engine/forms";
+import { makeKinStepSend, type KinStepUndo } from "@t3tools/client-runtime/kin/engine/many";
 import type {
   KinAttachment,
   KinEngineColumn,
@@ -16,12 +17,14 @@ import type {
   KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import { randomUUID } from "../../lib/utils";
 import { KinSettingsDialog } from "../settings/KinSettingsControls";
 import { closeKinUndo, toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
+import { manyCalls, stepNow } from "./engineManyCalls";
 
 const UNDO_FOR = 10_000;
 
@@ -41,6 +44,8 @@ export function useEngineActs(input: {
   readonly page: KinEnginePageView;
   /** The record this page is about, whose currency a new record's amounts are read in. */
   readonly about: KinEngineRow | undefined;
+  /** A record was added. */
+  readonly onLanded: (made: { readonly id: string; readonly kind: string }) => void;
 }) {
   const { host } = input;
   const gt = useGT();
@@ -59,6 +64,27 @@ export function useEngineActs(input: {
       document.querySelector<HTMLElement>(`[data-kin-row="${CSS.escape(id)}"]`)?.focus();
     });
   const { page } = input;
+  const stageOf = (row: KinEngineRow) => {
+    const stood =
+      (page.about?.row.id === row.id ? page.about.stage : undefined) ??
+      row.stage ??
+      row.cells.stage;
+    return typeof stood === "string" ? stood : undefined;
+  };
+  const { environmentId, orgId } = host.target;
+  const [takeStep] = useState(() =>
+    makeKinStepSend({ calls: manyCalls(environmentId), orgId, newId: randomUUID }),
+  );
+  const stepUndo = useRef<KinStepUndo | null>(null);
+  /** Sends what a person does. A step that adds many keeps the one way back for all of them. */
+  const act: EngineHost["act"] = async (commands, uploads) => {
+    const [command] = commands;
+    if (command?.do !== "move" || !host.online) return host.act(commands, uploads);
+    const { answer, undo } = await takeStep(command);
+    stepUndo.current = undo;
+    if (answer._tag === "done") host.saved?.();
+    return answer;
+  };
   /** Says what became of the record, with the way back where there is one. */
   const saved = (
     answer: KinEngineAnswer,
@@ -69,35 +95,42 @@ export function useEngineActs(input: {
     const [command, another] = commands;
     if (answer._tag !== "done") return;
     if (command === undefined || another !== undefined) return;
-    const back = async (undo: ReadonlyArray<KinEngineCommand>) => {
-      const said = await host.act(undo);
-      return said._tag === "refused" || said._tag === "unsent" ? said.say : null;
-    };
-    const stood =
-      row === undefined
-        ? undefined
-        : ((page.about?.row.id === row.id ? page.about.stage : undefined) ??
-          row.stage ??
-          row.cells.stage);
-    const added = kinMadeBy(ran, answer, typeof stood === "string" ? stood : undefined);
-    const alone = added?.alone === true ? added : undefined;
-    if (command.do === "add" || alone !== undefined) {
-      const made =
-        command.do === "add" ? answer.wrote.find((one) => one.kind === command.kind) : alone;
-      if (made === undefined) return;
-      if (alone !== undefined) host.open(alone);
-      toastKinUndo({
+    if (ran?.adds !== undefined) {
+      const undo = stepUndo.current;
+      return toastKinUndo({
         title: gt`Added`,
         timeout: UNDO_FOR,
         undone: gt`Removed`,
         undo:
-          ran?.confirm === true && alone !== undefined
-            ? null
-            : async () => {
-                const said = await back([{ do: "reverse", id: made.id }]);
-                if (said === null) host.leave?.(made.id);
-                return said;
-              },
+          undo &&
+          (async () => {
+            const said = await undo();
+            host.saved?.();
+            return said;
+          }),
+      });
+    }
+    const back = async (undo: ReadonlyArray<KinEngineCommand>) => {
+      const said = await host.act(undo);
+      return said._tag === "refused" || said._tag === "unsent" ? said.say : null;
+    };
+    const stood = row === undefined ? undefined : stageOf(row);
+    const added = kinMadeBy(ran, answer, stood);
+    if (added?.alone === true) return host.open(added);
+    if (command.do === "add") {
+      const made = answer.wrote.find((one) => one.kind === command.kind);
+      if (made === undefined) return;
+      input.onLanded(made);
+      if (ran?.holds !== undefined) return host.open(made);
+      toastKinUndo({
+        title: gt`Added`,
+        timeout: UNDO_FOR,
+        undone: gt`Removed`,
+        undo: async () => {
+          const said = await back([{ do: "reverse", id: made.id }]);
+          if (said === null) host.leave?.(made.id);
+          return said;
+        },
       });
       return;
     }
@@ -136,6 +169,8 @@ export function useEngineActs(input: {
         : page.space.kinds
             .find((one) => one.kind === row.kind)
             ?.stages.find((one) => one.id === move.to)?.label;
+    // The page shows what it holds now, so with no way back there is nothing to say.
+    if (undo === null && stage === undefined) return;
     toastKinUndo({
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
       timeout: UNDO_FOR,
@@ -153,7 +188,7 @@ export function useEngineActs(input: {
     uploads?: ReadonlyArray<KinAttachment>,
   ) => {
     setBusy(row.id);
-    const answer = await host.act(commands, uploads);
+    const answer = await (ran?.adds === undefined ? host.act : act)(commands, uploads);
     setBusy(null);
     saved(answer, commands, row, ran);
     if (answer._tag === "refused")
@@ -166,21 +201,34 @@ export function useEngineActs(input: {
     closeKinUndo();
     setAsking(next);
   };
-  const run = (can: KinEngineDoable, row: KinEngineRow | undefined): Promise<boolean> => {
+  const run = async (can: KinEngineDoable, row: KinEngineRow | undefined): Promise<boolean> => {
+    if (can.adds !== undefined && can.adds.count === undefined && row !== undefined) {
+      setBusy(row.id);
+      const now = await stepNow(
+        environmentId,
+        { orgId, space: input.space, record: row.id },
+        can.id,
+        m,
+      );
+      setBusy(null);
+      if (now.ok) ask({ can: now.can, row });
+      else toastKinDone("", now.problem);
+      return now.ok;
+    }
     if (can.id === "edit" && can.asks.length === 0 && row !== undefined) {
       const asks = input
         .columns(row.kind)
         .filter((one) => one.editable && !one.worked)
         .map((one) => ({ name: one.name, label: one.label, type: one.type, need: false }));
       ask({ can: { ...can, asks }, row });
-      return Promise.resolve(true);
+      return true;
     }
     if (row !== undefined && !can.confirm && can.asks.length === 0 && can.id !== "add") {
       const made = kinFormCommand(can, {}, row);
       if (made.ok && made.command !== null) return send([made.command], row, can);
     }
     ask({ can, row });
-    return Promise.resolve(true);
+    return true;
   };
   const dialog = (
     <>
@@ -189,7 +237,8 @@ export function useEngineActs(input: {
           key={`${asking.can.id}:${asking.row?.id ?? ""}`}
           can={asking.can}
           row={asking.row}
-          host={host}
+          host={asking.can.adds === undefined ? host : { ...host, act }}
+          idle={asking.row !== undefined && kinActIdle(asking.can, stageOf(asking.row))}
           space={input.space}
           about={input.about}
           currency={kinRowCurrency(asking.row ?? input.about) ?? host.currency}

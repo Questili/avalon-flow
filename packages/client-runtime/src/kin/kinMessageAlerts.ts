@@ -116,8 +116,6 @@ export const kinDesktopNoticeDestination = ({ data }: KinDesktopNotice) => {
  */
 export const KIN_MESSAGE_ALERTS = {
   title: "Notifications",
-  purpose:
-    "How Avalon Flow alerts you here, and when it keeps quiet. Your phone's alerts are set on the phone.",
   label: "Message alerts",
   detail: "On this computer, when Avalon Flow isn't in front",
   needsSecure:
