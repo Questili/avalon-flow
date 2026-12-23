@@ -1,6 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useAtomValue } from "@effect/atom-react";
+import { createFileRoute, redirect, useLocation } from "@tanstack/react-router";
 
+import { kinLeftChatAtom } from "../kin/kinLeftChat";
 import { KinChatView } from "../kin/KinChatView";
 import { KinChatWithPanel } from "../kin/KinSidePanel";
 import { KIN_OLD_PAGES, kinOldAddress, validatedSearch } from "../kin/kinPlaceSearch";
@@ -8,6 +10,8 @@ import { KIN_OLD_PAGES, kinOldAddress, validatedSearch } from "../kin/kinPlaceSe
 function KinChatRoute() {
   const { environmentId, orgId, chatId } = Route.useParams();
   const { message } = Route.useSearch();
+  const left = useAtomValue(kinLeftChatAtom);
+  const entry = useLocation({ select: ({ state }) => state.__TSR_key });
   return (
     <KinChatWithPanel environmentId={environmentId as EnvironmentId} orgId={orgId}>
       <KinChatView
@@ -16,7 +20,7 @@ function KinChatRoute() {
         environmentId={environmentId as EnvironmentId}
         orgId={orgId}
         chatId={chatId}
-        message={message}
+        message={left !== null && left.entry === entry ? left.message : message}
       />
     </KinChatWithPanel>
   );
