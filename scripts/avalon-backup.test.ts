@@ -66,7 +66,7 @@ ls -A "$HOME/backup" "$HOME/backup/avalon-2020-01-02/userdata"
 mkdir "$HOME/backup/avalon-2020-01-01"
 backup
 ls -A "$HOME/backup"`);
-    // With no copy it can read as good, it removes none.
+    // It removes only what is older than a good copy, so with no good one it removes none.
     expect(
       out.map((line) => line.replace(/^.*(?=\/backup.*:$)/, "<home>")),
       said,
@@ -74,6 +74,7 @@ ls -A "$HOME/backup"`);
       "status 1",
       "<home>/backup:",
       "avalon-2020-01-02",
+      "avalon-2020-01-03",
       "",
       "<home>/backup/avalon-2020-01-02/userdata:",
       "environment-id",
@@ -81,6 +82,7 @@ ls -A "$HOME/backup"`);
       "status 1",
       "avalon-2020-01-01",
       "avalon-2020-01-02",
+      "avalon-2020-01-03",
     ]);
     expect(said).toContain("backup does not contain an Avalon Flow database.");
   });

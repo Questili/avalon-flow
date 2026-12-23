@@ -557,7 +557,9 @@ rm "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
 backup "newer copies lack files"
 restores "$BACKUP/avalon-2020-01-01" "the kept copy"
 
+rm -r "$BACKUP"/avalon-2020-01-0[23]
 cp -a "$WHOLE" "$BACKUP/avalon-2020-01-02"
+chmod u-w "$BACKUP/avalon-2020-01-01/userdata/kin"
 rm "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
 backup "newer copy is whole"
 restores "$BACKUP/avalon-2020-01-02" "the kept copy"
@@ -605,10 +607,20 @@ cp -a "$WHOLE" "$BACKUP/avalon-2020-01-01"
 sqlite3 "$DB" "CREATE TABLE child (up TEXT REFERENCES avalon_records(record_id)); INSERT INTO child VALUES ('gone');"
 backup "restore would refuse today's"
 grep -o "restore.sh won't take it: [^.]*" "$HOME/said"
+# A run that crashed while swapping left today's good copy under its other name.
+rm -r "$BACKUP_DIR_PATH"
+cp -a "$WHOLE" "$BACKUP_DIR_PATH.previous"
+backup "and once more"
+restores "$BACKUP_DIR_PATH" "today's copy from before the crash"
+
+mv "$HOME/.t3/userdata/settings.json" "$HOME/settings.json" 2>/dev/null || echo '{}' >"$HOME/settings.json"
+ln -s "$HOME/settings.json" "$HOME/.t3/userdata/settings.json"
+backup "settings live elsewhere"
+grep -o "restore.sh won't take the new copy: [^ ]* [^ ]* [^ ]* [^ ]* [^ ]*json" "$HOME/said"
 `);
       expect(status, said).toBe(0);
       expect(out, said).toEqual([
-        "newer copies lack files: status 1, avalon-2020-01-01 ",
+        "newer copies lack files: status 1, avalon-2020-01-01 avalon-2020-01-02 avalon-2020-01-03 ",
         "the kept copy restores",
         "newer copy is whole: status 1, avalon-2020-01-02 ",
         "the kept copy restores",
@@ -624,6 +636,10 @@ grep -o "restore.sh won't take it: [^.]*" "$HOME/said"
         "files can't be listed: status 1, avalon-2020-01-01 avalon-2020-01-02 ",
         "restore would refuse today's: status 1, avalon-2020-01-01 avalon-<today> ",
         "restore.sh won't take it: its database has rows that point at rows that aren't there",
+        "and once more: status 1, avalon-<today> ",
+        "today's copy from before the crash restores",
+        "settings live elsewhere: status 1, avalon-<today> ",
+        "restore.sh won't take the new copy: it holds a link: ./settings.json",
       ]);
     },
   );

@@ -36,8 +36,12 @@ done
 
 STATUS=""
 ERROR=""
+# Why no expired copy was removed. A full volume then fails with nothing better to say.
+STAYED=""
 STAGE=""
 die() { ERROR="$*"; echo "backup.sh: $*" >&2; exit 1; }
+# A folder without write permission would keep what is in it.
+remove() { chmod -R u+rwX "$1" 2>/dev/null || true; rm -rf "$1"; }
 
 # record <exit code>: the outcome as JSON, keeping the last good time across failures.
 record() {
@@ -48,7 +52,7 @@ record() {
     last_good="$now"
   else
     last_good="$(sed -n 's/.*"lastGoodAt":\([0-9][0-9]*\).*/\1/p' "$STATUS" 2>/dev/null || true)"
-    [ -n "$ERROR" ] || ERROR="backup.sh exited with status $code."
+    [ -n "$ERROR" ] || ERROR="backup.sh exited with status $code.${STAYED:+ $STAYED}"
   fi
   error="${ERROR//\\/\\\\}"
   error="${error//\"/\\\"}"
@@ -63,8 +67,10 @@ record() {
 DONE=0
 finish() {
   local code=$?
+  # Asked to stop again, it still cleans up and says how it went.
+  trap '' TERM INT HUP
   if [ "$code" -eq 0 ] && [ "$DONE" -eq 0 ]; then code=1; ERROR="${ERROR:-the backup was stopped before it finished.}"; fi
-  if [ -n "$STAGE" ]; then rm -rf "$STAGE" || true; fi
+  if [ -n "$STAGE" ]; then remove "$STAGE" || true; fi
   record "$code"
 }
 trap finish EXIT
@@ -145,9 +151,10 @@ files_whole() (
 refused_for() (
   cd "$1" 2>/dev/null || { echo "it has no userdata"; exit 0; }
   if [ ! -s statev2.sqlite ] || ! is_avalon "$2"; then echo "it holds no Avalon Flow database"; exit 0; fi
-  odd="$(find . ! -type f ! -type d -print -quit)" && [ -z "$odd" ] || { echo "it holds a link: $odd"; exit 0; }
+  odd="$(find . ! -type f ! -type d -print -quit)" || { echo "its files can't all be read"; exit 0; }
+  [ -z "$odd" ] || { echo "it holds a link: $odd"; exit 0; }
   uuid='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
-  id="$(cat environment-id 2>/dev/null)" && [[ "$id" =~ $uuid ]] && [ "$(wc -l <environment-id)" -le 1 ] ||
+  id="$(tr -d '\r' <environment-id 2>/dev/null)" && [[ "$id" =~ $uuid ]] && [ "$(wc -l <environment-id)" -le 1 ] ||
     { echo "its environment-id is missing or damaged"; exit 0; }
   sound="$(sqlite3 -readonly "$2" 'PRAGMA integrity_check;' 2>/dev/null)" && [ "$sound" = ok ] ||
     { echo "its database is damaged"; exit 0; }
@@ -163,9 +170,10 @@ good_copy() {
 }
 
 # Removes copies past KEEP_DAYS by the date in the name (copied files keep their source mtimes),
-# but never the newest one that can be restored. With no such copy, it removes none.
+# but only ones older than the newest that can be restored. With no such copy, it removes none.
+# A newer copy that failed its check stays too: the check itself may have been what failed.
 prune_expired() {
-  local cutoff item name newest="" copies=() expired=()
+  local cutoff item name old newest="" copies=() expired=0
   # GNU date on the host; BSD date on macOS.
   cutoff="$(date -d "-$((KEEP_DAYS - 1)) days" +%F 2>/dev/null || date -v "-$((KEEP_DAYS - 1))d" +%F)"
   while IFS= read -r item; do
@@ -173,28 +181,35 @@ prune_expired() {
     copies+=("$item")
     name="$(basename "$item")"
     name="${name#avalon-}"
-    if [[ "${name:0:10}" < "$cutoff" ]]; then expired+=("$item"); fi
+    if [[ "${name:0:10}" < "$cutoff" ]]; then expired=1; fi
   done < <(printf '%s\n' "$DEST"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]* | LC_ALL=C sort -r)
   # Checking a copy reads all of it, so look only when something could go.
-  [ "${#expired[@]}" -gt 0 ] || return 0
+  [ "$expired" -eq 1 ] || return 0
   for item in "${copies[@]}"; do
-    if good_copy "$item"; then newest="$item"; break; fi
+    if [ -z "$newest" ]; then
+      if good_copy "$item"; then newest="$item"; fi
+      continue
+    fi
+    name="$(basename "$item")"
+    name="${name#avalon-}"
+    [[ "${name:0:10}" < "$cutoff" ]] || continue
+    # Under a hidden name first, so a stop halfway never leaves part of a copy that looks whole.
+    old="$DEST/.$(basename "$item").old"
+    { remove "$old" && mv "$item" "$old" && remove "$old"; } ||
+      echo "backup.sh: couldn't remove the expired copy $item." >&2
   done
   if [ -z "$newest" ]; then
-    echo "backup.sh: no copy in $DEST can be restored, so the expired ones stay." >&2
-    return 0
+    STAYED="No copy in $DEST can be restored, so the expired ones stay. If the volume is full, move one off it by hand."
+    echo "backup.sh: $STAYED" >&2
   fi
-  for item in "${expired[@]}"; do
-    if [ "$item" != "$newest" ]; then
-      rm -rf "$item" || echo "backup.sh: couldn't remove the expired copy $item." >&2
-    fi
-  done
 }
 
 umask 077
 DAY="$(date +%F)"
 NAME="avalon-$DAY"
-find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '.avalon-*' -mmin +1440 -exec rm -rf {} +
+while IFS= read -r left; do
+  remove "$left" || echo "backup.sh: couldn't remove $left, left by a stopped run." >&2
+done < <(find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '.avalon-*' -mmin +1440)
 prune_expired
 STAGE="$(mktemp -d "$DEST/.$NAME.XXXXXX")"
 
@@ -223,9 +238,15 @@ is_avalon "$snapshot" ||
     --exclude='./statev2.sqlite.failed-*' \
     -cf - . || [ $? -eq 1 ]
 } | tar -C "$STAGE/$NAME/userdata" -xpf -
+# So the links below can be taken out, and the copy itself later.
+chmod -R u+rwX "$STAGE"
 
-# The server links its AI accounts' folders again when it starts, and restore.sh takes no links.
-find "$STAGE/$NAME/userdata" ! -type f ! -type d -printf 'Left out the link userdata/%P\n' -delete
+# The server links its AI accounts' folders again when it starts, and restore.sh takes no links. Any
+# other link stands for files this copy doesn't have, so it stays and refused_for names it. What is
+# neither a file, a folder nor a link holds nothing to keep.
+find "$STAGE/$NAME/userdata" ! -type f ! -type d \
+  \( ! -type l -o -path "$STAGE/$NAME/userdata/providers/*" \) \
+  -printf 'Left out userdata/%P\n' -delete
 
 # Trash expiry or erasure can race the archive. Check the snapshot's content-addressed files
 # and memory against the staged bytes, not the live store, before replacing the last good run.
@@ -235,6 +256,9 @@ if [ -f "$BASE/service.env" ]; then
   cp -p "$BASE/service.env" "$STAGE/$NAME/service.env"
 fi
 
+PREVIOUS="$DEST/$NAME.previous"
+# A run stopped between the two moves below left today's copy under its other name.
+if [ ! -e "$DEST/$NAME" ] && [ -e "$PREVIOUS" ]; then mv -T "$PREVIOUS" "$DEST/$NAME"; fi
 REFUSED="$(refused_for "$STAGE/$NAME/userdata" statev2.sqlite)"
 [ -z "$REFUSED" ] || [ ! -e "$DEST/$NAME" ] ||
   die "restore.sh won't take the new copy: $REFUSED. Today's earlier one stays."
@@ -243,7 +267,6 @@ chmod -R go-rwx "$STAGE"
 sync -f "$STAGE"
 # Today's earlier copy steps aside under a name prune_expired and people can see, so stopping at any
 # point here leaves a whole copy.
-PREVIOUS="$DEST/$NAME.previous"
 if [ -e "$DEST/$NAME" ]; then
   [ ! -e "$PREVIOUS" ] || mv -T "$PREVIOUS" "$STAGE/older"
   mv -T "$DEST/$NAME" "$PREVIOUS"
