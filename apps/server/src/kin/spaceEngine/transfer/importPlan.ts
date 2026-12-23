@@ -47,6 +47,7 @@ import {
   type Named,
 } from "./matching.ts";
 import { choiceIn, choicesOf, readCell, splitMany, type Unfit } from "./readCell.ts";
+import { guessLinks } from "./guessLinks.ts";
 import { fieldOf, guessTargets, inSide, sidesOf, splitTarget, type Side } from "./sides.ts";
 
 /** How many of each are listed at once. The check says how many more there are. */
@@ -186,7 +187,13 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
   const { country, team, people, fitsIn } = yield* cellFits(asker, c, home);
   const peopleNames = new Map(team.map((one) => [one.id, one.name]));
-  const guessed = guessTargets(
+  const names = new Map<string, ReadonlyArray<Named>>();
+  const namesOf = Effect.fnUntraced(function* (name: string) {
+    let had = names.get(name);
+    if (!had) names.set(name, (had = yield* loadNames(asker, c, name, peopleNames)));
+    return had;
+  });
+  const guess = guessTargets(
     csv.headers,
     csv.rows,
     { kind: input.kind, fields: ownFields },
@@ -194,6 +201,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     c,
     fitsIn,
   );
+  const guessed = input.mapping ? guess : yield* guessLinks(guess, csv.rows, ownFields, namesOf);
   const targets = csv.headers.map((_, index) => {
     const chosen =
       input.mapping?.columns[index] ?? (input.mapping ? "skip" : guessed[index]!.target);
@@ -238,16 +246,13 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         side.fields.some(({ name }) => saidIn(one, name) !== "") ? [side.kind] : [],
       ),
     );
+  const named = ownTitle !== undefined && mapped(ownTitle);
   const { headOf, clashes, skipped } =
-    usedSides.length === 0
+    usedSides.length === 0 || (numbered < 0 && !named)
       ? { headOf: new Map<number, number>(), clashes: [], skipped: new Set(input.skipRows) }
       : groupRows(rows, {
           key: (one) =>
-            numbered >= 0
-              ? (one.cells[numbered] ?? "").trim()
-              : ownTitle !== undefined && mapped(ownTitle)
-                ? saidIn(one, ownTitle)
-                : "",
+            numbered >= 0 ? (one.cells[numbered] ?? "").trim() : saidIn(one, ownTitle!),
           text: saidIn,
           fields: ownFields.flatMap(({ name }) => (mapped(name) ? [name] : [])),
           hasBeside: (one) => holdsOf(one).size > 0,
@@ -386,7 +391,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const finderOf = Effect.fnUntraced(function* (name: string) {
     let finder = finders.get(name);
     if (!finder) {
-      finder = nameFinder(yield* loadNames(asker, c, name, peopleNames), effort);
+      finder = nameFinder(yield* namesOf(name), effort);
       finders.set(name, finder);
     }
     return finder;
@@ -738,10 +743,10 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       notSameAs: notSame.get(at.row) ?? [],
     })),
   );
-  const named = yield* titled(judged.turned.flatMap((one) => ("ask" in one ? one.ask : [])));
+  const known = yield* titled(judged.turned.flatMap((one) => ("ask" in one ? one.ask : [])));
   for (const one of judged.turned) {
     const at = readings[(one.side ?? one.row).row - 1]!;
-    if ("ask" in one) askAbout(at, "Looks like a record already here.", named(one.ask), false);
+    if ("ask" in one) askAbout(at, "Looks like a record already here.", known(one.ask), false);
     else {
       const { no } = one.no;
       const field = one.side && one.no.field ? inSide(one.side.kind, one.no.field) : one.no.field;
@@ -771,21 +776,16 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       : [`Left out above the column names: ${csv.above.join("; ").slice(0, 200)}`]),
     ...(csv.left ?? [])
       .slice(0, ROWS_NAMED)
-      .map(
-        ({ line, text }) => `Left out line ${line}, which is no ${oneWord}: ${cutText(text, 80)}`,
-      ),
+      .map(({ text, what }) => `Left out ${what}: ${cutText(text, 80)}`),
     ...((csv.left?.length ?? 0) > ROWS_NAMED
       ? [`Left out ${csv.left!.length - ROWS_NAMED} more lines like these.`]
       : []),
     ...(joined.length === 0
       ? []
       : [
-          `${rowsNamed(joined)} ${joined.length === 1 ? "says" : "say"} more about a ${oneWord} above, so ${joined.length === 1 ? "it is" : "they are"} added to that one.`,
+          `${rowsNamed(joined)} ${joined.length === 1 ? "is" : "are"} about the same ${oneWord} as a row above, so ${joined.length === 1 ? "it is" : "they are"} joined to it.`,
         ]),
-    ...unnamed.map(
-      (side) =>
-        `Where no ${side.one.toLowerCase()} is named, ${side.one.toLowerCase()} and ${oneWord} go by the same name.`,
-    ),
+    ...unnamed.map((side) => `${side.many} with no name here take the name of their ${oneWord}.`),
     ...(days.some(lacksYear) ? [`Dates with no year are read as ${year}.`] : []),
     ...(judged.done
       ? []

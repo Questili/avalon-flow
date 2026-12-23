@@ -1,3 +1,4 @@
+import { KIN_IMPORT_FILE } from "@t3tools/client-runtime/kin/engine/importFile";
 import {
   kinImportCanBlank,
   kinImportRowsNamed,
@@ -15,7 +16,7 @@ import {
   type KinEngineTransferPreviewRow,
   type KinEngineTransferRowProblem,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
@@ -359,8 +360,12 @@ function LinkAsk(props: {
 
 function LookAlikes({ answers, busy, check, onAnswer, onSkip }: SkipProps) {
   const gt = useGT();
+  const m = useMessages();
   const { lookAlikes, lookAlikeRows } = check.asks;
   if (lookAlikes.length === 0) return null;
+  const joining = lookAlikes.flatMap((one) => (one.joins === undefined ? [] : [one.row]));
+  const join = (rows: ReadonlyArray<number>) =>
+    onAnswer({ joinRows: kinImportWithRows(answers.joinRows, rows) });
   const keep = (rows: ReadonlyArray<number>) =>
     onAnswer({ keepBoth: kinImportWithRows(answers.keepBoth, rows) });
   return (
@@ -368,6 +373,14 @@ function LookAlikes({ answers, busy, check, onAnswer, onSkip }: SkipProps) {
       <GroupHeading title={gt`These may be here already`} detail={String(lookAlikeRows.length)} />
       {lookAlikeRows.length < 2 ? null : (
         <ListSection>
+          {joining.length < 2 ? null : (
+            <ListActionRow
+              tone="accent"
+              label={m(KIN_IMPORT_FILE.joinAll)}
+              disabled={busy}
+              onPress={() => join(joining)}
+            />
+          )}
           {lookAlikes.every((one) => one.uniqueBlock) ? null : (
             <ListActionRow
               tone="accent"
@@ -390,6 +403,7 @@ function LookAlikes({ answers, busy, check, onAnswer, onSkip }: SkipProps) {
             key={one.row}
             one={one}
             busy={busy}
+            onJoin={() => join([one.row])}
             onKeep={() => keep([one.row])}
             onSkip={() => onSkip([one.row])}
           />
@@ -402,10 +416,12 @@ function LookAlikes({ answers, busy, check, onAnswer, onSkip }: SkipProps) {
 function LookAlike(props: {
   readonly one: KinEngineTransferLookAlike;
   readonly busy: boolean;
+  readonly onJoin: () => void;
   readonly onKeep: () => void;
   readonly onSkip: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { busy, one } = props;
   const like = one.existing.map((held) => held.title).join(", ");
   return (
@@ -414,6 +430,14 @@ function LookAlike(props: {
         label={one.incoming}
         description={like === "" ? one.reason : `${one.reason} (${like})`}
       />
+      {one.joins === undefined ? null : (
+        <ListActionRow
+          tone="accent"
+          label={m(KIN_IMPORT_FILE.joins(one.joins))}
+          disabled={busy}
+          onPress={props.onJoin}
+        />
+      )}
       {one.uniqueBlock ? null : (
         <ListActionRow
           tone="accent"
@@ -558,7 +582,11 @@ function Preview({ check }: { readonly check: KinEngineTransferCheck }) {
           <ListRowLayout
             key={row.row}
             label={title?.[1] ?? gt`Row ${{ row: row.row }}`}
-            detail={words[row.status]}
+            detail={
+              row.status === "ok" && row.joins !== undefined
+                ? gt`With row ${{ row: row.joins }}`
+                : words[row.status]
+            }
             {...(rest.length === 0
               ? {}
               : {

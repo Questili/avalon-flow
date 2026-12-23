@@ -1,5 +1,7 @@
 import {
   KIN_IMPORT_FILE,
+  kinImportLeftOut,
+  kinImportSums,
   type KinImportGiven,
 } from "@t3tools/client-runtime/kin/engine/importFile";
 import { useKinImport, type KinImportCalls } from "@t3tools/client-runtime/kin/engine/importing";
@@ -68,6 +70,12 @@ export function EngineImportPanel(props: {
   const [asking, setAsking] = useState<{ readonly batch: string; readonly label: string } | null>(
     null,
   );
+  const list = new Intl.ListFormat(useLocale());
+  const said = (sums: ReturnType<typeof kinImportSums>) =>
+    list.format(sums.each.map(({ count, label }) => m(KIN_IMPORT_FILE.sum(count, label))));
+  const coming =
+    review === null ? null : kinImportSums({ ...review.check, added: review.check.willAdd });
+  const leftOut = review === null ? [] : kinImportLeftOut(review.check);
   const { paused } = space;
   const kindName = kinds.find((one) => one.kind === picked)?.many ?? "";
 
@@ -97,8 +105,8 @@ export function EngineImportPanel(props: {
           <SpaceHeading title={gt`Import finished`} />
           <p className="text-sm text-muted-foreground">
             {applied.skipped > 0
-              ? gt`Added ${{ added: applied.added }} to ${{ kind: applied.kindLabel }} and skipped ${{ skipped: applied.skipped }}.`
-              : gt`Added ${{ added: applied.added }} to ${{ kind: applied.kindLabel }}.`}
+              ? gt`Added ${{ added: said(kinImportSums(applied)) }}. Skipped ${{ skipped: applied.skipped }}.`
+              : gt`Added ${{ added: said(kinImportSums(applied)) }}.`}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -236,11 +244,28 @@ export function EngineImportPanel(props: {
             onAnswer={(change) => void importing.answer(change)}
           />
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <p className="text-xs text-muted-foreground">
-              {review.check.ready
-                ? gt`They are added together, or not at all.`
-                : gt`Nothing is added until every row fits or is skipped.`}
-            </p>
+            <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1 text-xs text-muted-foreground wrap-anywhere">
+              {leftOut.length === 0 ? null : (
+                <p className="font-medium text-foreground" data-engine-import-left-out>
+                  {m(
+                    KIN_IMPORT_FILE.leftOut(
+                      list.format(
+                        leftOut.map((one) => one.header || m(KIN_IMPORT_FILE.column(one.number))),
+                      ),
+                      leftOut.length,
+                    ),
+                  )}
+                </p>
+              )}
+              {review.check.ready && coming !== null && coming.each.length > 1 ? (
+                <p>{gt`This adds ${{ added: said(coming) }}.`}</p>
+              ) : null}
+              <p>
+                {review.check.ready
+                  ? gt`They are added together, or not at all.`
+                  : gt`Nothing is added until every row fits or is skipped.`}
+              </p>
+            </div>
             <Button
               disabled={!review.check.ready || blocked}
               aria-busy={busy === "importing"}
@@ -252,11 +277,11 @@ export function EngineImportPanel(props: {
                 ? gt`Importing…`
                 : busy === "checking"
                   ? gt`Checking…`
-                  : !review.check.ready
+                  : !review.check.ready || coming === null
                     ? gt`Import`
-                    : review.check.willAdd === 1
+                    : coming.total === 1
                       ? gt`Import 1 record`
-                      : gt`Import ${{ count: review.check.willAdd }} records`}
+                      : gt`Import ${{ count: coming.total }} records`}
             </Button>
           </div>
         </div>

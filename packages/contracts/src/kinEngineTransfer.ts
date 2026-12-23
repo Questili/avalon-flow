@@ -257,6 +257,20 @@ export const KinEngineTransferApplied = Schema.Struct({
 });
 export type KinEngineTransferApplied = typeof KinEngineTransferApplied.Type;
 
+/** A file whose rows could go to any kind of any Space. */
+export const KinEngineTransferFitInput = Schema.Struct({
+  orgId: KinOrgId,
+  name: Text,
+  data: Schema.String.check(Schema.isMaxLength(Math.ceil(KIN_IMPORT_MAX_FILE_BYTES / 3) * 4 + 4)),
+});
+export type KinEngineTransferFitInput = typeof KinEngineTransferFitInput.Type;
+
+/** The one or two kinds its columns and what is in them suit best; none when nothing stands out. */
+export const KinEngineTransferFit = Schema.Struct({
+  best: Schema.Array(Schema.Struct({ space: Name, kind: Name })),
+});
+export type KinEngineTransferFit = typeof KinEngineTransferFit.Type;
+
 export const KinEngineTransferRun = Schema.Struct({
   batch: BatchId,
   space: Name,
@@ -371,6 +385,11 @@ export const KinEngineTransferRpcs = [
     success: KinEngineTransferApplied,
     error,
   }),
+  Rpc.make("kin.engine.transfer.fit", {
+    payload: KinEngineTransferFitInput,
+    success: KinEngineTransferFit,
+    error,
+  }),
   Rpc.make("kin.engine.transfer.runs", {
     payload: KinEngineTransferRunsInput,
     success: KinEngineTransferRunsPage,
@@ -391,6 +410,7 @@ export const KinEngineTransferRpcs = [
 export const KIN_ENGINE_TRANSFER_RPC_SCOPES = {
   "kin.engine.transfer.check": AuthKinChatScope,
   "kin.engine.transfer.apply": AuthKinChatScope,
+  "kin.engine.transfer.fit": AuthKinChatScope,
   "kin.engine.transfer.runs": AuthKinChatScope,
   "kin.engine.transfer.undo": AuthKinChatScope,
   "kin.engine.transfer.export": AuthKinChatScope,

@@ -47,17 +47,14 @@ export const shownNumber = (value: number, code: string, from1904: boolean) => {
 };
 
 /**
- * A sheet's rows from the one that names its columns: a title or a logo's empty rows above it, and
- * columns with nothing in them, are left out.
+ * A sheet's rows without its empty ones and its empty columns. Lines above the column names stay, so
+ * whoever reads the table can say they were left out. In a narrow sheet a title fills one cell of two.
  */
 export const sheetRows = (lines: ReadonlyArray<ReadonlyArray<string>>) => {
   const rows = lines.filter((line) => line.some((cell) => cell !== ""));
   const filled = (row: ReadonlyArray<string>) => row.filter((cell) => cell !== "").length;
   const widest = rows.reduce((most, row) => Math.max(most, filled(row)), 0);
-  const start = rows.findIndex(
-    (row) => filled(row) * 2 >= widest && filled(row) >= Math.min(2, widest),
-  );
-  const table = start === -1 ? [] : rows.slice(start);
+  const table = widest === 2 ? rows.slice(rows.findIndex((row) => filled(row) === 2)) : rows;
   const width = table.reduce((most, row) => Math.max(most, row.length), 0);
   const columns = Array.from({ length: width }, (_, at) => at).filter((at) =>
     table.some((row) => (row[at] ?? "") !== ""),

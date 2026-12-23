@@ -6,6 +6,8 @@ import {
 } from "@t3tools/client-runtime/kin/engine/importing";
 import {
   KIN_IMPORT_FILE,
+  kinImportLeftOut,
+  kinImportSums,
   type KinImportGiven,
 } from "@t3tools/client-runtime/kin/engine/importFile";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -130,6 +132,12 @@ function Import(props: {
   });
   const { applied, blocked, book, busy, kinds, locked, picked, problem, review, undone } =
     importing;
+  const list = new Intl.ListFormat(engineLocale(useLocale()));
+  const said = (sums: ReturnType<typeof kinImportSums>) =>
+    list.format(sums.each.map(({ count, label }) => m(KIN_IMPORT_FILE.sum(count, label))));
+  const coming =
+    review === null ? null : kinImportSums({ ...review.check, added: review.check.willAdd });
+  const leftOut = review === null ? [] : kinImportLeftOut(review.check);
   // Nothing is saved until the last tap, so leaving a file half settled asks first.
   useKinAskBeforeDiscard(review !== null);
 
@@ -182,7 +190,7 @@ function Import(props: {
         <ListSection title={gt`Import finished`}>
           <ListRowLayout
             icon="checkmark.circle"
-            label={gt`Added ${{ added: applied.added }} to ${{ kind: applied.kindLabel }}`}
+            label={gt`Added ${{ added: said(kinImportSums(applied)) }}`}
             {...(applied.skipped > 0
               ? { description: gt`Skipped ${{ skipped: applied.skipped }}` }
               : {})}
@@ -253,15 +261,27 @@ function Import(props: {
             onAnswer={(change) => void importing.answer(change)}
           />
           <View className="gap-2">
+            {leftOut.length === 0 ? null : (
+              <Text textRole="footnote" className="px-2 text-foreground">
+                {m(
+                  KIN_IMPORT_FILE.leftOut(
+                    list.format(
+                      leftOut.map((one) => one.header || m(KIN_IMPORT_FILE.column(one.number))),
+                    ),
+                    leftOut.length,
+                  ),
+                )}
+              </Text>
+            )}
             <Button
               fullWidth
               tone="primary"
               label={
-                !review.check.ready
+                !review.check.ready || coming === null
                   ? gt`Import`
-                  : review.check.willAdd === 1
+                  : coming.total === 1
                     ? gt`Import 1 record`
-                    : gt`Import ${{ count: review.check.willAdd }} records`
+                    : gt`Import ${{ count: coming.total }} records`
               }
               loading={busy === "importing" || busy === "checking"}
               disabled={!review.check.ready || blocked}
@@ -271,7 +291,9 @@ function Import(props: {
               {busy === "checking"
                 ? gt`Checking every row again…`
                 : review.check.ready
-                  ? gt`They are added together, or not at all.`
+                  ? coming !== null && coming.each.length > 1
+                    ? gt`This adds ${{ added: said(coming) }}, together or not at all.`
+                    : gt`They are added together, or not at all.`
                   : gt`Nothing is added until every row fits or is skipped.`}
             </Text>
           </View>
@@ -500,7 +522,7 @@ function Runs(props: {
               icon="doc.text"
               label={label}
               description={[
-                gt`${{ added: run.added }} added by ${{ name: run.byName }}, ${{ when }}`,
+                gt`${{ added: kinImportSums(run).total }} added by ${{ name: run.byName }}, ${{ when }}`,
                 ...(run.undone === null
                   ? []
                   : [

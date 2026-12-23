@@ -1,4 +1,4 @@
-import type { KinEngineCard } from "@t3tools/contracts";
+import type { KinEngineCard, KinEngineTransferCheck } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
 import { kinImportKinds } from "./transfer.ts";
@@ -11,6 +11,15 @@ export const KIN_IMPORT_FILE = {
   loadFailed: msg("Couldn't load your Spaces"),
   readFailed: msg("Couldn't open that file."),
   use: (name: string) => msg`Check ${{ name }}`,
+  best: msg("Best match"),
+  looking: msg("Looking at its columns…"),
+  unsure: msg("Nothing stands out. Choose where its rows go."),
+  sum: (count: number, kind: string) => msg`${{ count }} to ${{ kind }}`,
+  leftOut: (columns: string, count: number) =>
+    count === 1 ? msg`${{ columns }} is left out.` : msg`${{ columns }} are left out.`,
+  column: (number: number) => msg`Column ${{ number }}`,
+  joins: (row: number) => msg`Same one as row ${{ row }}`,
+  joinAll: msg("All are the same ones"),
   open: (space: string) => msg`Open ${{ space }}`,
 } as const;
 
@@ -44,6 +53,24 @@ export function kinImportFileName(file: {
     ? null
     : `${file.name}.${ending}`;
 }
+
+/** The columns with something in them that go nowhere, each by its name or its place in the file. */
+export const kinImportLeftOut = (check: Pick<KinEngineTransferCheck, "columns">) =>
+  check.columns.flatMap(({ header, index, sample, target }) =>
+    target === "skip" && sample !== "" ? [{ header, number: index + 1 }] : [],
+  );
+/** How many go to each kind: the one asked for, then what comes in beside it. */
+export const kinImportSums = (of: {
+  readonly added: number;
+  readonly kindLabel: string;
+  readonly beside?: KinEngineTransferCheck["beside"];
+}) => {
+  const each = [
+    { count: of.added, label: of.kindLabel },
+    ...(of.beside ?? []).filter((one) => one.count > 0),
+  ];
+  return { each, total: each.reduce((all, one) => all + one.count, 0) };
+};
 
 /** Every Space this person may add records to, and each kind of record there. */
 export const kinImportPlaces = (spaces: ReadonlyArray<KinEngineCard>) =>

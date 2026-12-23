@@ -85,7 +85,7 @@ export const sidesOf = (
   });
 
 /** What a sheet calls the firm a person is at, when the plain "Name" beside it is the person's. */
-const FIRM = ["company", "company name", "organisation", "organization", "firm", "business"];
+export const FIRM = ["company", "company name", "organisation", "organization", "firm", "business"];
 
 /**
  * Matches a sheet's columns to the fields of its record, then those left over to one record beside
@@ -129,14 +129,16 @@ export const guessTargets = (
     const name = own.findIndex((one) => one.target === ownTitle && fold(one.header) === "name");
     const swaps =
       reach.length > 0 && side.title !== undefined && !has(side.title) && firm >= 0 && name >= 0;
+    const names = reach.length > 0 && firm >= 0 && !own.some((one) => one.target === ownTitle);
     if (swaps) targets[name] = side.title!;
-    // "Description" may have gone to the notes of the record, where a line has no other name.
+    // "Description" may have gone to the record itself, where a line has no other name.
     const title = bare.find((field) => field.name === c.kinds[side.kind]?.d.title);
     const found = targets.filter((one) => one !== "skip").length;
     const named = own.findIndex(
       (one) =>
         TITLE_WORDS.includes(fold(one.header)) &&
-        c.kinds[about.kind]?.fields[one.target]?.d.long === true,
+        one.target !== ownTitle &&
+        c.kinds[about.kind]?.fields[one.target]?.ty.t === "text",
     );
     const lends = title?.need === true && !has(title.name) && found >= 2 && named >= 0;
     if (lends) targets[named] = title.name;
@@ -152,7 +154,12 @@ export const guessTargets = (
       side.title !== undefined && about.fields.some((field) => field.name === ownTitle);
     const nameless = title?.need === true && !has(title.name) && !borrows;
     const sure = lacks.length === 0 && anchored && count > (nameless ? 1 : 0);
-    return { side, targets, firm: swaps ? firm : -1, count: sure ? count : 0 };
+    return {
+      side,
+      targets,
+      firm: (swaps || names) && about.fields.some((one) => one.name === ownTitle) ? firm : -1,
+      count: sure ? count : 0,
+    };
   });
   const [best, next] = tried.toSorted((a, b) => b.count - a.count);
   if (best === undefined || best.count === 0 || best.count === next?.count) return own;

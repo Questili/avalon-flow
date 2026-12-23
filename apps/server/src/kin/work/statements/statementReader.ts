@@ -115,6 +115,12 @@ const Outcome = Schema.Union([
     rows: Schema.Array(Schema.Array(Schema.String)).check(Schema.isMaxLength(20_000)),
     sheet: Schema.NullOr(Short),
     sheets: Schema.Array(Short).check(Schema.isMaxLength(500)),
+    tabs: Schema.Array(
+      Schema.Struct({
+        name: Short,
+        rows: Schema.Array(Schema.Array(Schema.String)).check(Schema.isMaxLength(40)),
+      }),
+    ).check(Schema.isMaxLength(500)),
   }),
   Schema.TaggedStruct("needs_password", {}),
   Schema.TaggedStruct("wrong_password", {}),

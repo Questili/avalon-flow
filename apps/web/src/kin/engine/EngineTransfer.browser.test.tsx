@@ -1,3 +1,4 @@
+import { kinImportPlaces } from "@t3tools/client-runtime/kin/engine/importFile";
 import type { KinImportCalls } from "@t3tools/client-runtime/kin/engine/importing";
 import type { KinMailActs } from "@t3tools/client-runtime/kin/engine/mailPlan";
 import type { KinSavedFile } from "@t3tools/client-runtime/kin/engine/transfer";
@@ -26,6 +27,7 @@ import { render } from "../../../test/render";
 import { Menu, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { EngineExportPanel } from "./EngineExport";
 import { EngineImportPanel } from "./EngineImport";
+import { EngineImportPlaces } from "./EngineImportFile";
 import { EngineMailFeeds } from "./EngineManageMail";
 import { EngineTransferItems } from "./EngineTransferMenu";
 
@@ -89,6 +91,7 @@ function directory() {
             : { _tag: "password", wrong: said !== null },
       };
     },
+    fit: async () => ({ ok: true, value: { best: [] } }),
     check: async (input) => {
       checks.push(input);
       const fixed = input.edits?.["2"]?.email === "ben@lumen.test";
@@ -258,6 +261,112 @@ describe("a Space's import and export", () => {
     await screen.getByRole("button", { name: "Show earlier" }).click();
     await expect.element(screen.getByText("last-year.csv")).toBeVisible();
     expect(host.asked.at(-1)).toBe("older");
+  });
+
+  it("says what comes in beside each record and what is left out, and joins rows that are one", async () => {
+    await page.viewport(390, 844);
+    const host = directory();
+    const checks: Array<KinEngineTransferCheckInput> = [];
+    const calls: KinImportCalls = {
+      ...host.calls,
+      check: async (input) => {
+        checks.push(input);
+        const answer = await host.calls.check({
+          ...input,
+          keepBoth: [1],
+          edits: { "2": { email: "ben@lumen.test" } },
+        });
+        if (!answer.ok) return answer;
+        const joined = input.joinRows?.includes(2) === true;
+        return {
+          ok: true,
+          value: {
+            ...answer.value,
+            fields: [
+              ...answer.value.fields,
+              {
+                name: "people.mail",
+                label: "Person's emails",
+                kind: "texts",
+                need: false,
+                hasStart: false,
+              },
+            ],
+            columns: [
+              { index: 0, header: "Name", sample: "Orbit", target: "name", guessed: true },
+              {
+                index: 1,
+                header: "Mail",
+                sample: "a@o.test",
+                target: "people.mail",
+                guessed: true,
+              },
+              { index: 2, header: "City", sample: "Pune", target: "skip", guessed: false },
+              { index: 3, header: "", sample: "x", target: "skip", guessed: false },
+              { index: 4, header: "Fax", sample: "", target: "skip", guessed: false },
+            ],
+            ready: joined,
+            willAdd: 1,
+            beside: [{ kind: "people", label: "People", count: 2 }],
+            asks: {
+              ...answer.value.asks,
+              lookAlikes: joined
+                ? []
+                : [
+                    {
+                      row: 2,
+                      line: 3,
+                      reason: "Row 1 looks like the same one, but Notes differ.",
+                      incoming: "Orbit",
+                      existing: [],
+                      uniqueBlock: false,
+                      joins: 1,
+                    },
+                  ],
+              lookAlikeRows: joined ? [] : [2],
+            },
+          },
+        };
+      },
+    };
+    await using screen = await render(
+      <div className="bg-background p-4 text-foreground">
+        <EngineImportPanel target={target} space={space} online calls={calls} />
+      </div>,
+    );
+    await screen.getByRole("button", { name: "Paste rows" }).click();
+    await screen.getByRole("textbox", { name: /Paste cells/ }).fill("Name\tMail\nOrbit\ta@o.test");
+    await screen.getByRole("button", { name: "Check rows" }).click();
+    await expect.element(screen.getByText("City and Column 4 are left out.")).toBeVisible();
+    await expect
+      .element(screen.getByRole("combobox", { name: "Where Mail goes" }))
+      .toHaveTextContent("Person's emails");
+    await screen.getByRole("button", { name: "Same one as row 1" }).click();
+    await expect.element(screen.getByText("This adds 1 to Entries and 2 to People.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Import 3 records" })).toBeEnabled();
+    expect(checks.at(-1)?.joinRows).toEqual([2]);
+  });
+
+  it("offers the likeliest places first, and says when nothing stands out", async () => {
+    await page.viewport(390, 844);
+    const picked: Array<string> = [];
+    const places = kinImportPlaces([space]);
+    const list = (best: ReadonlyArray<{ space: string; kind: string }> | null) => (
+      <div className="bg-background p-4 text-foreground">
+        <EngineImportPlaces
+          places={places}
+          best={best}
+          onPick={(at, kind) => picked.push(`${at.space}:${kind}`)}
+        />
+      </div>
+    );
+    await using screen = await render(list(null));
+    await expect.element(screen.getByText("Looking at its columns…")).toBeVisible();
+    await screen.rerender(list([{ space: "directory", kind: "entries" }]));
+    await screen.getByRole("button", { name: "Entries · Directory" }).click();
+    expect(picked).toEqual(["directory:entries"]);
+    await screen.rerender(list([]));
+    await expect.element(screen.getByText(/Nothing stands out/)).toBeVisible();
   });
 
   it("maps a sender's mail, turns on only what was tried, and lets an owner settle what waits", async () => {

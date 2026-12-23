@@ -24,6 +24,7 @@ import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { escapeCsvCell } from "./csv.ts";
 import { exportTransfer } from "./exportCsv.ts";
+import { bestTab } from "./fit.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
 import * as SpaceTransfer from "./SpaceTransfer.ts";
 
@@ -813,7 +814,7 @@ describe("SpaceTransfer", () => {
           "contacts.emails",
           "address",
         ]);
-        assert.include(asked.notices.join(), "Rows 2, 3 say more about a client above");
+        assert.include(asked.notices.join(), "Rows 2, 3 are about the same client as a row above");
         assert.deepStrictEqual(asked.problems, []);
         assert.deepStrictEqual(
           asked.asks.lookAlikes.map((one) => [one.row, one.joins]),
@@ -880,7 +881,7 @@ describe("SpaceTransfer", () => {
         "lines.qty",
         "lines.rate",
       ]);
-      assert.include(checked.notices.join(), "Left out line 5");
+      assert.include(checked.notices.join(), "Left out a total: Total 6");
       // A bare $ names no currency, so the one it was read as is shown.
       assert.isTrue(checked.asks.currency);
       const mapping = { ...checked.mapping, currency: "USD" };
@@ -910,6 +911,64 @@ describe("SpaceTransfer", () => {
       const undone = yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
       assert.deepStrictEqual([undone.removed, undone.left], [5, 0]);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "a file is offered the kind it suits, and a workbook the sheet that suits the kind",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const best = (who: string, name: string, text: string) =>
+          Effect.map(
+            transfer.fit(as(who), { orgId, name, data: Buffer.from(text).toString("base64") }),
+            (one) => one.best.map(({ kind }) => kind),
+          );
+        const clients = "Client,Email,Phone,City\nAster Foods,ana@aster.test,98765 43210,Pune";
+        const tasks = "Task,Assigned to,Deadline\nShip header,Dev,12 Dec 2026\nCall Orbit,Rhea,";
+        const spent = "Date,Particulars,Category,Amount\n2026-12-01,Taxi,Travel,1250";
+        assert.deepStrictEqual(yield* best("rhea", "list.csv", clients), ["clients"]);
+        assert.deepStrictEqual(yield* best("rhea", "sheet.csv", tasks), ["tasks"]);
+        assert.deepStrictEqual(yield* best("rhea", "sheet.csv", spent), ["expenses"]);
+        for (const unsure of ["a,b,c\nq,w,e\nr,t,y", "Name\nPune\nDelhi", "Step,What\n1,Open it"])
+          assert.deepStrictEqual(yield* best("rhea", "sheet.csv", unsure), [], unsure);
+        // What someone can't add to is never offered.
+        assert.deepStrictEqual(yield* best("dev", "sheet.csv", spent), []);
+
+        const asker = yield* engine.asker(as("rhea"), orgId);
+        const tabs = [
+          { name: "READ ME", rows: [["How to use this"], ["One row a client"], ["Send it back"]] },
+          {
+            name: "Lists",
+            rows: [
+              ["Source", "City"],
+              ["Referral", "Pune"],
+              ["Website", "Delhi"],
+            ],
+          },
+          { name: "Sheet3", rows: clients.split("\n").map((line) => line.split(",")) },
+          { name: "Sheet4", rows: tasks.split("\n").map((line) => line.split(",")) },
+        ];
+        const tab = (space: string, kind: string) => bestTab(asker, { space, kind }, tabs);
+        assert.strictEqual(yield* tab("clients", "clients"), "Sheet3");
+        assert.strictEqual(yield* tab("tasks", "tasks"), "Sheet4");
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "a column of ticks is no field's by itself, and names of records are their link's",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const ticks = yield* checkPaste("rhea", "clients", "clients", "Name\tVisited\nAster\t✓");
+        assert.deepStrictEqual(ticks.mapping.columns, ["name", "skip"]);
+        const ticked = yield* checkPaste("rhea", "clients", "clients", "Name\tProspect\nAster\t✓");
+        assert.isTrue(ticked.ready, JSON.stringify(ticked.problems));
+        const party = "Subject\tParty\nSigns\tOrbit Dental\nCards\tLumen Grove";
+        const linked = yield* checkPaste("rhea", "invoices", "invoices", party);
+        assert.deepStrictEqual(linked.mapping.columns, ["what", "client"]);
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a file or a list too large is said so or brought whole, never cut", () =>

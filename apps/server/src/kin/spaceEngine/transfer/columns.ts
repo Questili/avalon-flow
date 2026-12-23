@@ -37,6 +37,13 @@ const PLAIN_WORDS: Partial<Record<KinEngineTransferField["kind"], ReadonlyArray<
   person: ["person", "owner", "who", "assignee", "assigned to"],
   number: ["number", "quantity", "qty", "count"],
 };
+/** Words sheets use for one another, whatever the field itself is called. */
+const SAME_WORDS = [
+  ["due", "due date", "due by", "due on", "deadline"],
+  ["quantity", "qty"],
+  ["role", "designation", "job title", "position"],
+  ["rate", "unit price", "price"],
+];
 export const TITLE_WORDS = [
   "name",
   "title",
@@ -173,14 +180,15 @@ const isMultiTarget = (field: KinEngineTransferField) =>
 const LOOKED_AT = 50;
 const FITS_ENOUGH = 0.8;
 /** Fields that hold the same sort of thing, so what is in a column can't tell one from another. */
-const familyOf = ({ name, kind }: KinEngineTransferField) =>
+const familyOf = ({ name, kind, choices }: KinEngineTransferField) =>
   kind === "date" || kind === "datetime"
     ? "date"
     : kind === "number" || kind === "money"
       ? "amount"
       : kind === "person" || kind === "people"
         ? "person"
-        : kind === "choice" || kind === "yesno"
+        : // A column of yes and no says nothing of what it is about.
+          kind === "choice" && !(choices ?? []).some((one) => fold(one.label) === "yes")
           ? name
           : undefined;
 
@@ -217,6 +225,8 @@ export const guessColumns = (
       words.add(fold(kw.one));
       words.add(fold(field.linkKind));
     }
+    for (const alike of SAME_WORDS)
+      if (alike.includes(fold(field.label))) for (const word of alike) words.add(word);
     words.delete("");
     return { field, words };
   });
@@ -269,7 +279,8 @@ export const guessColumns = (
   headers.forEach((header, index) => {
     if (targets[index] !== "skip") return;
     const folded = fold(header);
-    if (folded === "") return;
+    // One letter begins too many words to mean any.
+    if (folded.length < 2) return;
     const remaining = fields
       .filter((field) => isMultiTarget(field) || !taken.has(field.name))
       .filter((field) => couldHold(field, index))
@@ -298,16 +309,32 @@ export const guessColumns = (
 
   const own = kindWords(kindName, (kind?.d ?? {}) as { words?: unknown });
   const ownWords = new Set(["of", "the", ...fold(`${own.one} ${own.many}`).split(" ")]);
+  // Where a record is only numbered, the one text it can't be without is what people call it by.
+  const texts = fields.filter((field) => field.kind === "text" && field.need && !field.hasStart);
+  const called = fields.some((field) => field.name === kind?.d.title)
+    ? kind?.d.title
+    : texts.length === 1
+      ? texts[0]!.name
+      : undefined;
   // Last, a plain word such as "Amount", where only one field left could hold it.
   headers.forEach((header, index) => {
     if (targets[index] !== "skip") return;
     const folded = fold(header);
     const left = fields.filter((field) => !isMultiTarget(field) && !taken.has(field.name));
-    const title = left.find((field) => field.name === kind?.d.title);
+    const title = left.find((field) => field.name === called);
+    // A plain "Date" is the day it happened, where the Space offers today for one of them.
+    const usual =
+      folded === "date"
+        ? Object.values(kind?.fields ?? {}).filter(
+            ({ d, ty }) => ty.t === "date" && !d.auto && /^(?:today|now)$/.test(String(d.suggest)),
+          )
+        : [];
     const alike = left.filter((field) =>
-      kind?.fields[field.name]?.d.long === true
-        ? LONG_WORDS.includes(folded)
-        : PLAIN_WORDS[field.kind]?.includes(folded) === true,
+      usual.length === 1
+        ? field.name === usual[0]!.name
+        : kind?.fields[field.name]?.d.long === true
+          ? LONG_WORDS.includes(folded)
+          : PLAIN_WORDS[field.kind]?.includes(folded) === true,
     );
     const only =
       alike.length > 1

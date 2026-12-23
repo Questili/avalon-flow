@@ -10,7 +10,11 @@ export type Csv = {
   /** Lines above the column names: a title, a day, who made it. */
   readonly above?: ReadonlyArray<string>;
   /** Lines under them that hold no record: a total, what follows it, the column names again. */
-  readonly left?: ReadonlyArray<{ readonly line: number; readonly text: string }>;
+  readonly left?: ReadonlyArray<{
+    readonly line: number;
+    readonly what: "a total" | "the column names again" | "a note under the total";
+    readonly text: string;
+  }>;
 };
 
 const LOOKED_AT = 15;
@@ -96,7 +100,7 @@ const recordsIn = (rows: ReadonlyArray<CsvRow>, heads: ReadonlyArray<CsvRow>) =>
   const widest = rows.reduce((most, row) => Math.max(most, filled(row)), 0);
   const named = new Set(heads.map((row) => fold(textOf(row))));
   const kept: Array<CsvRow> = [];
-  const left: Array<CsvRow> = [];
+  const left: Array<NonNullable<Csv["left"]>[number]> = [];
   let ended = false;
   for (const [index, row] of rows.entries()) {
     const first = row.cells.findIndex((cell) => cell.trim() !== "");
@@ -105,12 +109,14 @@ const recordsIn = (rows: ReadonlyArray<CsvRow>, heads: ReadonlyArray<CsvRow>) =>
       TOTAL.test(fold(at(row, first))) &&
       (filled(row) < widest || addsUp(row, kept, first + 1));
     const unnamed = index === rows.length - 1 && first > 0 && addsUp(row, kept, first);
-    if (total || unnamed || named.has(fold(textOf(row)))) {
-      left.push(row);
+    const again = named.has(fold(textOf(row)));
+    // What stands by itself under a total signs the sheet off.
+    if (total || unnamed || again || (ended && widest >= 3 && filled(row) === 1)) {
+      const what =
+        total || unnamed ? "a total" : again ? "the column names again" : "a note under the total";
+      left.push({ line: row.line, what, text: textOf(row) });
       ended ||= total;
-    } // What stands by itself under a total signs the sheet off.
-    else if (ended && widest >= 3 && filled(row) === 1) left.push(row);
-    else {
+    } else {
       kept.push(row);
       ended = false;
     }
@@ -145,8 +151,6 @@ export const tableOf = (records: ReadonlyArray<CsvRow>): Csv | undefined => {
     headers,
     rows: kept,
     ...(over.length > 0 ? { above: over } : {}),
-    ...(left.length > 0
-      ? { left: left.map((row) => ({ line: row.line, text: textOf(row) })) }
-      : {}),
+    ...(left.length > 0 ? { left } : {}),
   };
 };

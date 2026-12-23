@@ -58,6 +58,7 @@ export const groupRows = (
       }),
     );
     const key = fold(how.key(one)) || how.key(one);
+    // The whole record left blank, as merged cells leave it, is the one above.
     if (key === "" && said.size === 0 && last !== undefined && how.hasBeside(one)) {
       headOf.set(row, last.head);
       if (last.skipped) skipped.add(row);
