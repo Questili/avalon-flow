@@ -59,7 +59,7 @@ const fitter = Effect.fn("SpaceTransfer.fitter")(function* (asker: SpaceAsker) {
   const score = Effect.fnUntraced(function* (at: (typeof places)[number], sheet: Sheet) {
     const { headers } = sheet.table;
     const rows = sheet.table.rows.slice(0, LOOKED_AT);
-    const fields = transferFields(c, rights, at.kind);
+    const fields = transferFields(c, rights, at.kind, true);
     const sides = sidesOf(c, rights, at.kinds, at.kind);
     const all = [...fields, ...sides.flatMap((side) => side.fields)];
     const columns = guessTargets(headers, rows, { kind: at.kind, fields }, sides, c, fitsIn);

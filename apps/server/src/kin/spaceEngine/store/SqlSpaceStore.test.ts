@@ -1752,3 +1752,78 @@ it.effect(
       assert.deepStrictEqual(row, { changed: NOW, since: NOW });
     }).pipe(Effect.provide(onDisk)),
 );
+it.effect("counts on after numbers that came in, in any pattern, and never gives one twice", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const slips = (pattern: string, version: number): Source => ({
+      space: "slips",
+      version,
+      body: `space: slips
+name: Slips
+kinds:
+  slips:
+    title: code
+    fields:
+      code: { type: serial, pattern: "${pattern}" }
+      who: { type: person }
+roles:
+  clerk: { slips: { see: who = me, show: all, do: [add] } }
+`,
+    });
+    let n = 0;
+    const add = (codes: ReadonlyArray<string | null>, who = owner) =>
+      store.act("org", who, {
+        requestId: `r${(n += 1)}`,
+        via: "app",
+        commands: codes.map((_, at) => ({
+          do: "add",
+          kind: "slips",
+          as: `s${at}`,
+          with: { who: who.id },
+        })),
+        numbers: Object.fromEntries(
+          codes.flatMap((code, at) => (code === null ? [] : [[`s${at}`, { code }]])),
+        ),
+      });
+    const given = Effect.fnUntraced(function* (codes: ReadonlyArray<string | null>) {
+      const ids = wrote(yield* add(codes)).map((one) => one.id);
+      return yield* Effect.forEach(ids, (id) =>
+        Effect.map(store.record("org", owner, id), (row) => row?.cells.code),
+      );
+    });
+    yield* published(store, "org", [slips("S-{year}-{0000}", 1)]);
+    // The app's own number beside one that comes in is past it, whichever row is first.
+    assert.deepStrictEqual(yield* given([null, "s-2026-12", "S-2025-0900", "Old 13"]), [
+      "S-2026-0013",
+      "s-2026-12",
+      "S-2025-0900",
+      "Old 13",
+    ]);
+    assert.deepStrictEqual(yield* given([null]), ["S-2026-0014"]);
+    // One that didn't fit then may fit a later pattern.
+    yield* published(store, "org", [slips("Old {0}", 2)]);
+    assert.deepStrictEqual(yield* given([null]), ["Old 15"]);
+    yield* published(store, "org", [slips("{company_year}/{000}", 3)]);
+    assert.deepStrictEqual(yield* given(["2025/300", "2026/007", null]), [
+      "2025/300",
+      "2026/007",
+      "2026/008",
+    ]);
+
+    // Whoever can't open the one that has it learns only that a rule stands in the way.
+    const clerk: Who = { id: "ana", owner: false, roles: ["slips/clerk"] };
+    const hidden = yield* add(["OLD 13"], clerk);
+    assert.deepInclude(hidden, { rule: "hidden", field: "code" });
+    assert.deepInclude(yield* add(["old 13"]), { rule: "serial", fix: ["slips:4"] });
+
+    // A removed one gives its number up, so it can't come back beside whoever has it now.
+    const reverse = { via: "undo", records: [{ id: "slips:4", rev: 1 }] };
+    yield* store.takeBack("org", owner, reverse);
+    assert.deepStrictEqual(yield* given(["Old 13"]), ["Old 13"]);
+    const back = yield* store.putBack("org", owner, {
+      via: "undo",
+      records: [{ id: "slips:4", rev: 2 }],
+    });
+    assert.deepStrictEqual("stayed" in back && back.stayed, [{ id: "slips:4", why: "rule" }]);
+  }).pipe(Effect.provide(memory)),
+);

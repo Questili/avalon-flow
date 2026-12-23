@@ -142,6 +142,7 @@ import {
   KinRecordKey,
   type KinSendTry,
   type KinWidget,
+  formatKinWhen,
 } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { KinMarkdown } from "./KinMarkdown";
@@ -1462,7 +1463,7 @@ function KinChoiceCard(props: {
               </p>
               {phase === "open" || props.closedAt === null ? null : (
                 <time className="text-xs text-muted-foreground" dateTime={props.closedAt}>
-                  {new Date(props.closedAt).toLocaleString()}
+                  {formatKinWhen(new Date(props.closedAt), "dayTime")}
                 </time>
               )}
             </>

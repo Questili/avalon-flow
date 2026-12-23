@@ -3,6 +3,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { C } from "../lang.ts";
 import { alikeText, type Rec } from "../reader.ts";
+import { WITH_NUMBER } from "../serials.ts";
 import type { Raw } from "../types.ts";
 import {
   alikeColumn,
@@ -131,6 +132,8 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
     readonly definition: number;
     readonly by: string;
     readonly via: string;
+    /** Those added with a number they already had. */
+    readonly numbered?: ReadonlySet<string> | undefined;
     readonly at: number;
     /** The row of every record the change read. New ones are added here. */
     readonly rids: Map<string, number>;
@@ -253,7 +256,7 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
       now.rev,
       about.at,
       about.by,
-      about.via,
+      about.numbered?.has(now.id) ? about.via + WITH_NUMBER : about.via,
       !was ? "add" : now.undone ? "reverse" : now.stage !== was.stage ? "move" : "edit",
       about.definition,
       said[at]!.was,

@@ -2,7 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import type { Cmd, Refusal } from "../types.ts";
+import type { Cmd, Numbers, Refusal } from "../types.ts";
 
 /** A record of another kind that a row holds beside its own. */
 export type PlannedSide = {
@@ -18,7 +18,9 @@ export type Planned = {
   readonly row: number;
   readonly line: number;
   readonly values: Readonly<Record<string, unknown>>;
-  readonly move?: string;
+  /** Those it already had. */
+  readonly numbers: Readonly<Record<string, string>>;
+  readonly moves: ReadonlyArray<string>;
   /** Added with it, before it moves on: what is locked takes no more. */
   readonly sides: ReadonlyArray<PlannedSide>;
   /** Add it whatever it looks like. */
@@ -36,6 +38,7 @@ const LONGEST_MS = 8_000;
 
 export const commandsFor = (kind: string, rows: ReadonlyArray<Planned>) => {
   const commands: Array<Cmd> = [];
+  const numbers: Record<string, Readonly<Record<string, string>>> = {};
   const rowAt: Array<{ readonly row: Planned; readonly side?: PlannedSide }> = [];
   for (const row of rows) {
     commands.push({
@@ -46,6 +49,7 @@ export const commandsFor = (kind: string, rows: ReadonlyArray<Planned>) => {
       ...(row.notSameAs.length === 0 ? {} : { notSameAs: row.notSameAs }),
     });
     rowAt.push({ row });
+    if (Object.keys(row.numbers).length > 0) numbers[`r${row.row}`] = row.numbers;
     for (const side of row.sides) {
       commands.push({
         do: "add",
@@ -55,11 +59,12 @@ export const commandsFor = (kind: string, rows: ReadonlyArray<Planned>) => {
       });
       rowAt.push({ row, side });
     }
-    if (row.move === undefined) continue;
-    commands.push({ do: "move", id: `$r${row.row}`, by: row.move });
-    rowAt.push({ row });
+    for (const by of row.moves) {
+      commands.push({ do: "move", id: `$r${row.row}`, by });
+      rowAt.push({ row });
+    }
   }
-  return { commands, rowAt };
+  return { commands, numbers: numbers satisfies Numbers, rowAt };
 };
 
 /**
@@ -82,11 +87,12 @@ export const judgeRows = Effect.fn("SpaceTransfer.judge")(function* (
   const look = Effect.fnUntraced(function* (rows: ReadonlyArray<Planned>) {
     let trying = rows;
     while (trying.length > 0) {
-      const { commands, rowAt } = commandsFor(kind, trying);
+      const { commands, numbers, rowAt } = commandsFor(kind, trying);
       const answer = yield* asker.store.act(asker.org, asker.who, {
         requestId: "transfer-check",
         via: "import-check",
         commands,
+        numbers,
         dry: true,
       });
       if ("ok" in answer) return;
