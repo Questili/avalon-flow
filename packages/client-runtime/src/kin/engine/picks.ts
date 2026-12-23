@@ -2,12 +2,15 @@ import type {
   KinEngineActResult,
   KinEngineCommand,
   KinEngineDoable,
+  KinEngineFormField,
   KinEngineListBlock,
+  KinEngineListInput,
   KinEngineRow,
 } from "@t3tools/contracts";
 import { mSource, type M } from "gt-i18n";
 
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
+import type { KinEngineDraft } from "./forms.ts";
 import type { KinCellPart } from "./lookTypes.ts";
 
 /** Adding a record of the kind a field points at, from the list it is chosen in. */
@@ -60,6 +63,44 @@ export function kinPicked(block: KinEngineListBlock): KinPicked {
     more: block.next !== undefined,
     add: can === undefined ? null : { can, title: title?.name ?? null },
     none: block.empty,
+  };
+}
+
+/** Records other fields of the form already point at, such as the customer a problem is for. */
+export type KinPickNear = ReadonlyArray<{ readonly kind: string; readonly id: string }>;
+export const kinPickNear = (
+  asks: ReadonlyArray<KinEngineFormField>,
+  draft: KinEngineDraft,
+  field: string,
+): KinPickNear =>
+  asks.flatMap(({ name, type }) => {
+    const held = draft[name];
+    if (name === field || type._tag !== "link" || typeof held !== "object") return [];
+    return held.flatMap(({ id }) => (id === null ? [] : [{ kind: type.kind, id }]));
+  });
+
+type Read = { readonly ok: true; readonly value: KinEngineListBlock } | { readonly ok: false };
+/** What there is to choose, those that go with what the form already holds first. */
+export async function kinPickRead(
+  ask: (more: Pick<KinEngineListInput, "filters">) => Promise<Read>,
+  near: KinPickNear,
+): Promise<Read> {
+  const all = await ask({});
+  if (!all.ok) return all;
+  const filters = all.value.columns.flatMap(({ name, type }) => {
+    const is = near.flatMap((one) =>
+      type._tag === "link" && type.kind === one.kind ? [one.id] : [],
+    );
+    return is.length === 0 ? [] : [{ name, is }];
+  });
+  if (filters.length === 0) return all;
+  const theirs = await ask({ filters });
+  if (!theirs.ok) return all;
+  const { rows } = theirs.value;
+  const first = new Set(rows.map((one) => one.id));
+  return {
+    ok: true,
+    value: { ...all.value, rows: [...rows, ...all.value.rows.filter((one) => !first.has(one.id))] },
   };
 }
 

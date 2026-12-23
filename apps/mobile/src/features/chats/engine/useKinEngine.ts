@@ -3,7 +3,7 @@ import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
 import { kinPickedPart, kinUploadPart } from "@t3tools/client-runtime/kin/engine/files";
 import { makeKinEngineViewsHooks } from "@t3tools/client-runtime/kin/engine/views";
 import { kinMadeBy } from "@t3tools/client-runtime/kin/engine/forms";
-import { kinPicked } from "@t3tools/client-runtime/kin/engine/picks";
+import { kinPicked, kinPickRead } from "@t3tools/client-runtime/kin/engine/picks";
 import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
@@ -68,7 +68,7 @@ export function useKinEngineSpaceOf(target: KinWorkTarget, space: string) {
 export function useKinEngineChoices(target: KinWorkTarget, space: string): EngineChoices {
   const { environmentId, orgId } = target;
   const { people } = useKinWorkDirectory(target, true);
-  return async (field, text) => {
+  return async (field, text, near = []) => {
     if (field.type._tag === "person") {
       const words = text.toLocaleLowerCase();
       if (people == null) return null;
@@ -80,21 +80,26 @@ export function useKinEngineChoices(target: KinWorkTarget, space: string): Engin
     }
     if (field.type._tag !== "link") return null;
     const { kind } = field.type;
-    const found = await kinListSend({
-      online: () => kinHostConnected(environmentId),
-      send: () =>
-        runKinCommand(registry, listRead, {
-          environmentId,
-          input: {
-            orgId,
-            space,
-            screen: "home",
-            // Every record of a kind this person may open, whichever Space shows it.
-            block: `pick.${kind}`,
-            ...(text === "" ? {} : { search: text }),
-          },
+    const found = await kinPickRead(
+      (more) =>
+        kinListSend({
+          online: () => kinHostConnected(environmentId),
+          send: () =>
+            runKinCommand(registry, listRead, {
+              environmentId,
+              input: {
+                orgId,
+                space,
+                screen: "home",
+                // Every record of a kind this person may open, whichever Space shows it.
+                block: `pick.${kind}`,
+                ...(text === "" ? {} : { search: text }),
+                ...more,
+              },
+            }),
         }),
-    });
+      near,
+    );
     if (!found.ok) return null;
     const { options, add, none } = kinPicked(found.value);
     return { options: options.map(({ name, ...one }) => ({ ...one, text: name })), add, none };

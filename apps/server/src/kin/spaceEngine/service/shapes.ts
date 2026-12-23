@@ -797,16 +797,24 @@ export const standing = (c: C, row: RawRow, me: string, now: string) => {
   const finished = answer(kind.done);
   if (finished === undefined) return {};
   const done = finished === true;
+  const marks = Object.values(kind.values).filter(
+    (value) => value.late !== undefined && row.cells[value.name] !== undefined,
+  );
+  // A definition that says when it is late counts by that, so a passed day can't say otherwise.
+  const timed = marks.some(({ node }) =>
+    allReads(c, node, kind.name).some(
+      (read) => read.steps.length === 0 && typeIn(kind, read.name)?.t === "date",
+    ),
+  );
   const late =
     !done &&
-    (Object.values(kind.values).some(
-      (value) => value.late !== undefined && saysLate(value.late, row.cells[value.name] ?? null),
-    ) ||
-      kind.waits.some((wait) => {
-        if (wait.until === undefined) return false;
-        if (wait.while !== undefined && answer(wait.while) !== true) return false;
-        const due = answer(wait.until);
-        return typeof due === "string" && due < now.slice(0, due.length);
-      }));
+    (marks.some((value) => saysLate(value.late, row.cells[value.name]!)) ||
+      (!timed &&
+        kind.waits.some((wait) => {
+          if (wait.until === undefined) return false;
+          if (wait.while !== undefined && answer(wait.while) !== true) return false;
+          const due = answer(wait.until);
+          return typeof due === "string" && due < now.slice(0, due.length);
+        })));
   return { done, ...(late ? { late } : {}) };
 };

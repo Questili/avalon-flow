@@ -5,6 +5,7 @@ import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/en
 import {
   kinPickAddLabel,
   type KinPickAdd,
+  type KinPickNear,
   type KinPickOption,
 } from "@t3tools/client-runtime/kin/engine/picks";
 import { kinAmountTyped } from "@t3tools/client-runtime/kin/kinSpaceFields";
@@ -44,6 +45,8 @@ export interface EngineFound {
 export type EngineChoices = (
   field: KinEngineFormField,
   text: string,
+  /** What the form's other fields point at: what goes with it comes first. */
+  near?: KinPickNear,
 ) => Promise<EngineFound | null>;
 
 /** A person or record, or several: the row says what's picked, and a tap unfolds search under it. */

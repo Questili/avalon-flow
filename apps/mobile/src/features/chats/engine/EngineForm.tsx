@@ -7,6 +7,7 @@ import {
   kinRefusal,
   type KinEngineDraft,
 } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinPickNear } from "@t3tools/client-runtime/kin/engine/picks";
 import type { KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineDoable, KinEngineFormField, KinEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -202,7 +203,9 @@ export function EngineForm(props: EngineFormProps) {
           leads && index === 0 && (lead === "text" || lead === "number" || lead === "money")
         }
         context={context}
-        choices={props.choices}
+        choices={(asked, words) =>
+          props.choices(asked, words, kinPickNear(doable.asks, draft, asked.name))
+        }
         files={props.files}
         uploadFile={props.uploadFile}
         alone={alone}

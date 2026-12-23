@@ -15,6 +15,7 @@ import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import {
   kinPickAdded,
   kinPickAddForm,
+  kinPickNear,
   type KinPickAdd,
 } from "@t3tools/client-runtime/kin/engine/picks";
 import type {
@@ -220,6 +221,7 @@ export function EngineFormDialog(props: {
             target={host.target}
             space={props.space}
             saves={host.saves}
+            near={kinPickNear(can.asks, draft, field.name)}
             onAdd={(add, words) => setAdding({ field, add, can: kinPickAddForm(add, words) })}
             onChange={(next) => put(field.name, next)}
           />

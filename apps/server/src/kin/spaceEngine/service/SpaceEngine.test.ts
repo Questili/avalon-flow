@@ -752,6 +752,49 @@ it.effect("names only who is in the company, and lets who left go back where the
   }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect(
+  "a row is late when its definition says so, not when the day it is asked by has passed",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { definition } = yield* store.company(orgId);
+      const body = `space: desk
+name: Desk
+kinds:
+  asks:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      who: { type: person, need: true, start: me }
+      by: { type: date, need: true }
+    stages: { open: {}, closed: {} }
+    moves: { close: { from: [open], to: closed } }
+    values: { overdue: { is: "if(by + 7 < today, 'yes', 'no')", late: true } }
+    done: "stage = 'closed'"
+    waits: { on: who, by: by, while: "stage = 'open'", say: Answer }
+`;
+      const published = yield* store.publish(orgId, {
+        sources: [...sources, { space: "desk", version: 1, body }],
+        over: definition,
+        checkId: "desk",
+        by: "rhea",
+      });
+      assert.isTrue(published.ok);
+      const ask = (as: string, by: string) => ({
+        do: "add" as const,
+        kind: "asks",
+        as,
+        with: { what: as, by },
+      });
+      const added = yield* act("rhea", [ask("lately", "2026-12-20"), ask("ages", "2026-11-01")]);
+      const late = yield* Effect.forEach(["lately", "ages"], (name) =>
+        Effect.map(page("rhea", "desk", idOf(added, name)), (one) => one.about?.row.late),
+      );
+      assert.deepEqual(late, [undefined, true]);
+    }).pipe(Effect.provide(STORES.database)),
+);
+
 it.effect("shows how much is left only of what other records use up", () =>
   Effect.gen(function* () {
     yield* seed;

@@ -1,7 +1,11 @@
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
-import { kinPickAddLabel, type KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
+import {
+  kinPickAddLabel,
+  type KinPickAdd,
+  type KinPickNear,
+} from "@t3tools/client-runtime/kin/engine/picks";
 import { KIN_PICKER_COPY } from "@t3tools/client-runtime/kin/kinWorkList";
 import { kinPlacesLike } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -38,6 +42,7 @@ interface RecordPicks extends Picks {
   readonly target: KinWorkTarget;
   readonly space: string;
   readonly kind: string;
+  readonly near: KinPickNear;
   /** How often something was saved from here, so one just added is there to choose. */
   readonly saves: number;
   /** Opens the kind's own form, with what was typed as its name. */
@@ -55,12 +60,12 @@ export function RecordPicker(props: RecordPicks) {
 }
 
 function LiveRecordPicker(props: RecordPicks) {
-  const { target, space, kind, saves, ...picks } = props;
-  return <Picker {...picks} {...useKinEngineOptions(target, space, kind, saves)} />;
+  const { target, space, kind, saves, near, ...picks } = props;
+  return <Picker {...picks} {...useKinEngineOptions(target, space, kind, saves, near)} />;
 }
 
 function DraftRecordPicker(props: RecordPicks & { readonly scope: DraftPickerScope }) {
-  const { target, space, kind, saves: _saves, scope, ...picks } = props;
+  const { target, space, kind, saves: _saves, near: _near, scope, ...picks } = props;
   const found = useKinEngineDraftTryOptions(target, {
     draftId: scope.draftId,
     space,
