@@ -51,7 +51,7 @@ export const amountsShown = (c: C, kinds: ReadonlySet<string>): Shown =>
     ]),
   );
 
-const counted = (c: C, kind: string, count: number) =>
+export const counted = (c: C, kind: string, count: number) =>
   `${count} ${count === 1 ? oneOf(c.def, kind) : manyOf(c.def, kind)}`;
 const andMore = (names: ReadonlyArray<string>, most: number) =>
   names.length <= most

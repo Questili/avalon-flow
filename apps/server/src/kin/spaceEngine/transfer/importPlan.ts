@@ -126,7 +126,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
       headers: source.headers,
       rows: source.rows.map((cells, at) => ({ cells, line: at + 1 })),
     };
-    return { csv, fileName: source.name ?? "Rows from a chat", upload: undefined };
+    return { csv, fileName: source.name ?? FROM_CHAT, upload: undefined };
   }
   let bytes: Uint8Array;
   let upload: KinImportUpload | undefined;
@@ -1199,6 +1199,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   };
   return { check, commands, numbers: brought, fileName, upload, kindLabel, rows: csv.rows };
 });
+
+/** What rows an agent sent are called where a file's name would be. */
+export const FROM_CHAT = "Rows from a chat";
 
 export const ABOVE_NAMES = "Left out above the column names";
 export const IMPORT_CHANGED =

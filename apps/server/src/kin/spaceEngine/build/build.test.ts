@@ -56,10 +56,8 @@ import { compile } from "../lang.ts";
 import { parse, Problem } from "../parse.ts";
 import { iconOf } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
-import { askerIn } from "../service/SpaceEngine.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
-import { undoTransferBatch } from "../transfer/batches.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { CATALOGUE, runTap } from "../../widgets/actionCatalogue.ts";
 import type { ImportPlan, SpaceActPlan } from "../../widgets/cardPlans.ts";
@@ -70,6 +68,7 @@ import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { cardLines, sideOf } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
+import { definitionRead } from "./body.ts";
 import { importFromCard } from "./importCard.ts";
 import * as Tools from "./tools.ts";
 import { readWhole } from "./whole.ts";
@@ -2595,6 +2594,20 @@ const importing = Effect.fnUntraced(function* (
   return { kept, on, tapOn, count, asRhea: yield* kept.who(orgId, { id: rhea, owner: true }) };
 });
 
+it("a long definition is read by its parts, a short one whole", () => {
+  const long = starterSources().find((one) => one.space === "invoices")!.body;
+  const parts = definitionRead(long);
+  assert.isTrue("definition" in parts && parts.definition.length < 5_000);
+  assert.include(JSON.stringify(parts), "kinds.invoices.moves");
+  const some = definitionRead(long, ["kinds.invoices.fields.number", "roles.bookkeeper"]);
+  assert.match(JSON.stringify(some), /# kinds\.invoices\.fields\.number.*type: serial.*# roles\./);
+  assert.include(definitionRead(long, ["kinds.invoices.fieldz"]), {
+    missing:
+      "There is nothing at kinds.invoices.fieldz. There: title, words, currency, asks, fields, stages, moves, values, rules, done, waits, repeats, prints.",
+  });
+  assert.deepStrictEqual(definitionRead("space: a\nname: A"), { definition: "space: a\nname: A" });
+});
+
 const REGISTER = {
   kind: "invoices",
   columns: [
@@ -2730,12 +2743,17 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     // The tap again adds nothing, and one take-back leaves nothing.
     assert.isTrue("refused" in (yield* tapOn(rhea)));
     assert.strictEqual(yield* count, live);
-    const sql = yield* SqlClient.SqlClient;
-    const [batch] = yield* sql<{ id: string }>`SELECT substr(request_id, 15) AS id
-      FROM kin_engine_requests WHERE request_id LIKE 'transfer-meta:%'`;
-    const asker = yield* askerIn(kept, [{ _tag: "person", orgId, personId: rhea }], orgId);
-    const undone = yield* undoTransferBatch(asker, { orgId, batch: batch!.id });
-    assert.deepStrictEqual([undone.removed, undone.left], [live, 0]);
+    const back = yield* callOn(on, "space_import", { undo: 1 });
+    assert.strictEqual(
+      back.json.card,
+      "Take back 7 invoices, 5 clients and 4 payments?\n",
+      back.text,
+    );
+    assert.strictEqual(yield* count, live);
+    assert.deepStrictEqual(yield* tapOn(rhea), {
+      title: "Taken back",
+      text: "Nothing of it is left.",
+    });
     for (const kind of ["invoices", "payments", "clients"])
       assert.strictEqual((yield* kept.list(orgId, asRhea, { kind, size: 1 }))?.count, 0, kind);
 
@@ -2758,6 +2776,30 @@ it.effect("an agent brings in a register with one card, and one take-back remove
       again.json.problems[0],
       'Rows 1 ("NL/26-27/041"), 2 ("NL/26-27/042"), 3 ("NL/26-27/043"), 4 ("NL/26-27/044"), 5 ("NL/26-27/045") and 7 ("NL/26-27/046"), number: This number is already used.',
     );
+
+    // What was used since stays and is named, and a card that no longer fits takes nothing back.
+    const part = yield* callOn(on, "space_import", { undo: 1 });
+    assert.deepStrictEqual(
+      part.json.card?.split("\n"),
+      [
+        "Take back 6 invoices, 4 clients and 4 payments?",
+        "Stays: NL/26-27/047. It is locked.",
+        "Stays: Orbit Dental. Another record links to it.",
+      ],
+      part.text,
+    );
+    const teen = (yield* kept.list(orgId, asRhea, { kind: "clients" }))!.rows.find(
+      (row) => row.cells.name === "Studio Teen",
+    )!;
+    const edited = yield* kept.act(orgId, asRhea, {
+      requestId: "edited",
+      via: "rpc",
+      commands: [{ do: "edit", id: teen.id, with: { name: "Studio Teen LLP" } }],
+    });
+    assert.isTrue("ok" in edited, JSON.stringify(edited));
+    const before = yield* count;
+    assert.include(yield* tapOn(rhea), { title: "Nothing was taken back", refused: true });
+    assert.strictEqual(yield* count, before);
   }).pipe(Effect.provide(layer)),
 );
 

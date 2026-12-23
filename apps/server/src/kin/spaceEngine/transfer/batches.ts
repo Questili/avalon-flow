@@ -174,16 +174,28 @@ export const listTransferRuns = Effect.fn("SpaceTransfer.runs")(function* (
   };
 });
 
-/**
- * Takes an import back through the engine: each record that can still go goes, the others stay with
- * their reason. Asked again, it takes what can go by then, so nothing it left is left for good.
- */
-export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
+/** The last imports this person made that something is left of, newest first. */
+export const lastBatches = Effect.fn("SpaceTransfer.last")(function* (
   asker: SpaceAsker,
-  input: KinEngineTransferUndoInput,
+  count: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const batch = yield* readBatch(asker, input.batch);
+  const rows = yield* sql<{
+    batch: string;
+  }>`SELECT substr(m.request_id, ${ADDED.length + 1}) AS batch
+    FROM kin_engine_requests m LEFT JOIN kin_engine_requests u ON u.org_id = m.org_id
+      AND u.request_id = ${UNDONE} || substr(m.request_id, ${ADDED.length + 1})
+    WHERE m.org_id = ${asker.orgId}
+      AND m.request_id >= ${ADDED} AND m.request_id < ${`${ADDED.slice(0, -1)};`}
+      AND json_extract(m.asked, '$.by') = ${asker.person.personId}
+      AND (u.asked IS NULL OR json_extract(u.asked, '$.left') > 0)
+    ORDER BY m.at DESC, m.seq DESC LIMIT ${count}`;
+  return rows.map((row) => row.batch);
+});
+
+/** The import, if this person may take it back now. */
+const undoable = Effect.fn("SpaceTransfer.undoable")(function* (asker: SpaceAsker, id: string) {
+  const batch = yield* readBatch(asker, id);
   if (batch === undefined) return yield* notFound;
   const company = yield* asker.store.company(asker.org);
   if (!asker.who.owner) {
@@ -197,7 +209,57 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
   const paused = isPausedFor(company, asker.who, batch.kind);
   if (paused !== undefined)
     return yield* invalid(`${paused} is paused, so this can't be undone right now.`);
+  return { batch, kind };
+});
 
+const keptOf = Effect.fnUntraced(function* (
+  asker: SpaceAsker,
+  stayed: ReadonlyArray<Stayed>,
+  untitled: string,
+) {
+  const titles = yield* asker.store.titles(
+    asker.org,
+    asker.who,
+    stayed.map((one) => one.id),
+  );
+  return stayed.map(({ id, why }) => ({
+    id,
+    title: titles.get(id) || untitled,
+    reason: SAY[why],
+  }));
+});
+
+/** What taking these imports back would remove and leave now. Changes nothing. */
+export const previewUndo = Effect.fn("SpaceTransfer.previewUndo")(function* (
+  asker: SpaceAsker,
+  ids: ReadonlyArray<string>,
+) {
+  const all = yield* Effect.forEach(ids, (id) => undoable(asker, id));
+  const took = yield* asker.store.takeBack(asker.org, asker.who, {
+    via: "dry",
+    records: all.flatMap(({ batch }) => batch.records),
+    dry: true,
+  });
+  if ("no" in took) return yield* invalid(took.no);
+  return {
+    gone: took.gone,
+    hidden: took.hidden,
+    kept: yield* keptOf(asker, took.stayed, "One"),
+    kinds: [...new Set(all.map(({ batch }) => batch.kind))],
+    files: [...new Set(all.flatMap(({ batch }) => batch.file ?? []))],
+  };
+});
+
+/**
+ * Takes an import back through the engine: each record that can still go goes, the others stay with
+ * their reason. Asked again, it takes what can go by then, so nothing it left is left for good.
+ */
+export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
+  asker: SpaceAsker,
+  input: KinEngineTransferUndoInput,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { batch, kind } = yield* undoable(asker, input.batch);
   const answer = yield* sql.withTransaction(
     Effect.gen(function* () {
       const took = yield* asker.store.takeBack(asker.org, asker.who, {
@@ -221,11 +283,6 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
       return { ...took, left };
     }),
   );
-  const titles = yield* asker.store.titles(
-    asker.org,
-    asker.who,
-    answer.stayed.map((one) => one.id),
-  );
   const { one, many } = kindWords(batch.kind, kind.d as { words?: unknown });
   return {
     batch: input.batch,
@@ -234,10 +291,6 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
     kindLabel: many,
     removed: answer.gone.length,
     left: answer.left,
-    kept: answer.stayed.map(({ id, why }) => ({
-      id,
-      title: titles.get(id) || one,
-      reason: SAY[why],
-    })),
+    kept: yield* keptOf(asker, answer.stayed, one),
   };
 });

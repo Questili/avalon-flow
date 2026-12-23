@@ -57,7 +57,7 @@ import type {
   Who,
 } from "../types.ts";
 import { filesGiven, fromChat, resolveSpaceFiles } from "./agentFiles.ts";
-import { treeOf } from "./body.ts";
+import { definitionRead, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { cardText } from "./can.ts";
 import { peopleIn } from "./layer.ts";
@@ -98,6 +98,9 @@ const SpaceId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/)).
 export const SpaceMapInput = Schema.Struct({
   space: Schema.optional(SpaceId).annotate({
     description: "Only this Space, with its definition (a draft's, when it has one).",
+  }),
+  at: Schema.optional(Schema.Array(Schema.String).check(Schema.isMaxLength(20))).annotate({
+    description: 'Only these parts: ["kinds.loans.fields"].',
   }),
 });
 const MapKind = Schema.Struct({
@@ -251,7 +254,7 @@ export const SpaceFindInput = Schema.Struct({
   kind: Schema.optional(Schema.String).annotate({ description: "Kind from space_map." }),
   id: Schema.optional(Schema.String).annotate({ description: "One record by id." }),
   history: Schema.optional(Schema.Boolean).annotate({
-    description: "With id: include change history.",
+    description: "With id.",
   }),
   search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
   is: Schema.optional(
@@ -266,7 +269,7 @@ export const SpaceFindInput = Schema.Struct({
   }),
   from: Schema.optional(Schema.String).annotate({ description: "From 2026-12-01." }),
   before: Schema.optional(Schema.String).annotate({ description: "Before 2027-01-01." }),
-  by: Schema.optional(Schema.Literal("month")).annotate({ description: 'Figure by "month".' }),
+  by: Schema.optional(Schema.Literal("month")),
 });
 const FoundRow = Schema.Struct({
   id: Schema.String,
@@ -617,6 +620,15 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
       }`,
     );
   }
+  const read = definitionRead(definition, input.at);
+  if ("missing" in read) return yield* invalid(read.missing);
+  if (input.at !== undefined)
+    return {
+      spaces: [],
+      links: [],
+      definition: read.definition,
+      ...(draft === undefined ? {} : { rev: draft.rev }),
+    };
   const held = live === undefined ? undefined : yield* build.people(asker, { space: input.space });
   const roles = held?.roles
     .filter((one) => one.in.some((part) => part.space === input.space))
@@ -640,7 +652,7 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
     draftView?.checking === true ? ("checking" as const) : draftView?.report?.result;
   return {
     ...map,
-    definition,
+    definition: read.definition,
     ...(draft === undefined ? {} : { rev: draft.rev }),
     ...(checkStatus === undefined ? {} : { checkStatus }),
     ...(roles?.length ? { roles } : {}),
@@ -1488,7 +1500,7 @@ const shared = {
 export const spaceMapTool = Tool.make("space_map", {
   ...shared,
   description:
-    "What this company keeps in its Spaces: kinds, fields, links and figures. Start here to find, change or build. With space, also its whole definition.",
+    "What this company keeps in its Spaces: kinds, fields, links and figures. Start here to find, change or build.",
   parameters: SpaceMapInput,
   success: SpaceMapResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

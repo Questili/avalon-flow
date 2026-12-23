@@ -1,5 +1,15 @@
 import type { KinEngineProblemLine } from "@t3tools/contracts";
-import { isMap, isSeq, LineCounter, parseDocument, visit, type Document } from "yaml";
+import {
+  Document,
+  isMap,
+  isNode,
+  isPair,
+  isSeq,
+  LineCounter,
+  parseDocument,
+  visit,
+  type YAMLMap,
+} from "yaml";
 
 import type { Def } from "../lang.ts";
 import { shapeProblems } from "../shape.ts";
@@ -151,4 +161,67 @@ export function patchBody(
   const left = starred(doc, lineCounter);
   if (left.length) return { body, problems: [...problems, ...left] };
   return { body: doc.toString({ lineWidth: 0 }), problems };
+}
+
+/** Longer than this, a definition is read by its parts. */
+const WHOLE = 30_000;
+/** A part longer than this is listed by the parts inside it. */
+const PART = 8_000;
+const NAMED = 60;
+
+/** The parts of a long text: where each is, how long, and what it holds. */
+const listParts = (map: YAMLMap, under: string): ReadonlyArray<string> =>
+  map.items.flatMap((item) => {
+    const path = `${under}${String(item.key)}`;
+    const node = item.value;
+    const long = isNode(node) && node.range ? node.range[1] - node.range[0] : 0;
+    if (!isMap(node)) return [`${path} (${long})`];
+    if (long > PART && node.items.some((one) => isPair(one) && isMap(one.value)))
+      return listParts(node, `${path}.`);
+    const names = node.items.map((one) => String(one.key));
+    return [
+      `${path} (${long}): ${names.slice(0, NAMED).join(", ")}${names.length > NAMED ? ", …" : ""}`,
+    ];
+  });
+
+/**
+ * What a reader of a definition gets: all of it, the parts asked for, or, where all of it would
+ * crowd out everything else, a list of its parts to ask for.
+ */
+export function definitionRead(
+  body: string,
+  at?: ReadonlyArray<string>,
+): { readonly definition: string } | { readonly missing: string } {
+  if (at === undefined && body.length <= WHOLE) return { definition: body };
+  let doc: ReturnType<typeof parseDocument>;
+  try {
+    doc = parseDocument(short(body));
+  } catch {
+    return { definition: body };
+  }
+  // A draft that can't be read yet has no parts, and whoever mends it needs its text.
+  if (doc.errors.length || !isMap(doc.contents)) return { definition: body };
+  if (at === undefined)
+    return {
+      definition: [
+        `# ${body.length} characters, so these are its parts and how long each is. Read those you need with at.`,
+        ...listParts(doc.contents, ""),
+      ].join("\n"),
+    };
+  const parts: string[] = [];
+  for (const path of at) {
+    const steps = stepsOf(path);
+    const node = doc.getIn(steps, true);
+    if (node === undefined) {
+      const parent = doc.getIn(steps.slice(0, -1));
+      const there = isMap(parent)
+        ? parent.items.map((item) => String(item.key)).slice(0, NAMED)
+        : [];
+      return {
+        missing: `There is nothing at ${path}.${there.length ? ` There: ${there.join(", ")}.` : ""}`,
+      };
+    }
+    parts.push(`# ${path}\n${new Document(node).toString({ lineWidth: 0 }).trimEnd()}`);
+  }
+  return { definition: parts.join("\n") };
 }

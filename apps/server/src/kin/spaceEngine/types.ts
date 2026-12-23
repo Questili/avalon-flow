@@ -387,7 +387,12 @@ export interface SpaceStore {
   readonly takeBack: (
     org: string,
     who: Who,
-    ask: { readonly via: string; readonly records: ReadonlyArray<AddedRecord> },
+    ask: {
+      readonly via: string;
+      readonly records: ReadonlyArray<AddedRecord>;
+      /** Only says what would go. */
+      readonly dry?: boolean | undefined;
+    },
   ) => Io<
     | {
         readonly gone: ReadonlyArray<string>;

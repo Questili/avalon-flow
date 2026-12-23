@@ -7,24 +7,29 @@ import { cutText } from "../../text.ts";
 import type { Lead } from "../../work/leadWork.ts";
 import type { C } from "../lang.ts";
 import { near } from "../parse.ts";
+import { kindOfId } from "../reader.ts";
 import { isIdHere } from "./records.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
-import { askerIn } from "../service/SpaceEngine.ts";
-import { type ImportInput, planImport } from "../transfer/importPlan.ts";
+import { askerIn, type SpaceAsker } from "../service/SpaceEngine.ts";
+import { lastBatches, previewUndo } from "../transfer/batches.ts";
+import { FROM_CHAT, type ImportInput, planImport } from "../transfer/importPlan.ts";
 import { splitTarget } from "../transfer/sides.ts";
-import { postImportCard } from "./importCard.ts";
+import { postImportCard, undoPrint } from "./importCard.ts";
 import { readImportFile } from "./importFile.ts";
-import { amountsShown, importProblems, importWords } from "./importWords.ts";
+import { amountsShown, counted, importProblems, importWords } from "./importWords.ts";
 import { markShown } from "./outside.ts";
 import type { SpaceTurn } from "./tools.ts";
+import { listed } from "./words.ts";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const Cell = Schema.NullOr(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]));
 const Rows = Schema.Array(Schema.Int.check(Schema.isGreaterThan(0)));
 
 export const SpaceImportInput = Schema.Struct({
-  kind: Schema.String.annotate({ description: "What each row is, from space_map." }),
+  kind: Schema.optional(Schema.String).annotate({
+    description: "What each row is, from space_map.",
+  }),
   columns: Schema.optional(Schema.Array(Schema.String).check(Schema.isMaxLength(100))).annotate({
     description:
       "One field per column, \"\" for one to leave out. stage: its step then. payments.amount: a field of a record that belongs to the row's. client.phone: a field of a linked record, added when it isn't here. With file, leave out to have them guessed.",
@@ -54,6 +59,10 @@ export const SpaceImportInput = Schema.Struct({
   decimal: Schema.optional(Schema.Literals([".", ","])),
   note: Schema.optional(Schema.String).annotate({
     description: "For the card: what you left out or settled yourself, and why.",
+  }),
+  undo: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 }))).annotate({
+    description:
+      "Alone, to take back what they brought in as if it never was: how many of their last imports.",
   }),
   more: Schema.optional(Schema.Literal(true)).annotate({
     description: "They asked for more once these are in: the tap wakes you.",
@@ -115,6 +124,54 @@ const unfit = (
   });
 };
 
+const STAYS_SAID = 5;
+/** One card to take back the person's last imports, each record exactly as it was added. */
+const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
+  lead: Lead,
+  asker: SpaceAsker,
+  c: C,
+  count: number,
+  more: boolean,
+) {
+  const batches = yield* lastBatches(asker, count);
+  if (batches.length === 0)
+    return yield* invalid(
+      "This person has brought nothing in that is still here. What someone else did is under Import in its Space.",
+    );
+  const { gone, kept, hidden, ...from } = yield* previewUndo(asker, batches);
+  const stays = [
+    ...kept.slice(0, STAYS_SAID).map((one) => `Stays: ${one.title}. ${one.reason}`),
+    ...(kept.length > STAYS_SAID ? [`${kept.length - STAYS_SAID} more stay.`] : []),
+    ...(hidden > 0 ? [`${hidden} you can't open stay.`] : []),
+  ];
+  if (gone.length === 0)
+    return yield* invalid(
+      `None of it can be taken back now, so there is no card. ${stays.join(" ")}`,
+    );
+  const files = from.files.filter((file) => file !== FROM_CHAT);
+  const byKind = Map.groupBy(gone, kindOfId);
+  const kinds = [...new Set([...from.kinds, ...byKind.keys()])].flatMap((kind) => {
+    const ids = byKind.get(kind);
+    return ids === undefined ? [] : [counted(c, kind, ids.length)];
+  });
+  const question = `Take back ${listed(kinds)}?`;
+  const detail = [...(files.length === 0 ? [] : [`From ${listed(files)}.`]), ...stays].join("\n");
+  yield* postImportCard(lead, asker.orgId, {
+    question,
+    detail,
+    button: "Take back",
+    fingerprint: undoPrint({ gone, kept, hidden }),
+    more,
+    undo: batches,
+  });
+  return {
+    ok: true as const,
+    waiting: true as const,
+    card: `${question}\n${detail}`,
+    say: "Nothing goes until they tap. If the card holds too much or too little, send another undo and it takes this one's place. Don't repeat the card.",
+  };
+});
+
 /**
  * Checks rows, or a file's, as the Import page does, and puts all of them on one card. Saves
  * nothing: an import brings numbers and past steps with it, which only a person's tap may set.
@@ -128,12 +185,15 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   const { store } = turn.build;
   if ((yield* turnChat(lead)) === undefined)
     return yield* invalid("There is no chat here to put the card in. Nothing was added.");
-  if ((input.rows === undefined) === (input.file === undefined))
+  if (input.undo === undefined && (input.rows === undefined) === (input.file === undefined))
     return yield* invalid("Send rows with their columns, or name a file.");
   const company = yield* store.company(orgId);
   const { c } = company;
   const personId = KinPersonId.make(turn.asker.personId);
   const asker = yield* askerIn(store, [{ _tag: "person", orgId, personId }], orgId);
+  if (input.undo !== undefined)
+    return yield* runUndo(lead, asker, c, input.undo, input.more === true);
+  if (input.kind === undefined) return yield* invalid("Say which kind each row is in kind.");
   const rights = rightsOf(c, asker.who);
   const kind = yield* kindFor(c, rights.opens, input.kind);
   const read =

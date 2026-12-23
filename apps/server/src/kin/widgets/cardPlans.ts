@@ -470,6 +470,8 @@ const ImportPlan = Schema.Struct({
   ask: Schema.String,
   /** What they came to when the card was made: a tap that comes to anything else adds nothing. */
   fingerprint: Schema.String,
+  /** The imports to take back, newest first, instead of adding any. */
+  undo: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Its agent has more to do once they are in, so the tap wakes it. */
   more: Schema.optionalKey(Schema.Literal(true)),
 });

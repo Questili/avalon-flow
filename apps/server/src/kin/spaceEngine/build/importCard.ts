@@ -29,6 +29,7 @@ import {
   readyImport,
   saveImport,
 } from "../transfer/importPlan.ts";
+import { previewUndo, undoTransferBatch } from "../transfer/batches.ts";
 import { resolveSpaceStore } from "./actCard.ts";
 import { type CardFile, isFileAsItWas } from "./importFile.ts";
 
@@ -119,6 +120,20 @@ const olderOf = Effect.fn("SpaceImportCard.older")(function* (
   return older;
 });
 
+/** Open cards in this chat that take imports back: a newer one says it all again. */
+const olderUndos = Effect.fn("SpaceImportCard.olderUndos")(function* (
+  orgId: KinOrgId,
+  chatId: KinChatId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const open = yield* sql<{ id: string }>`SELECT DISTINCT p.widget_id AS id
+    FROM kin_card_plans p JOIN kin_widgets w USING (org_id, chat_id, widget_id)
+    WHERE p.org_id = ${orgId} AND p.chat_id = ${chatId} AND w.closed_at IS NULL
+      AND json_extract(p.plan_json, '$.kind') = 'space_import'
+      AND json_extract(p.plan_json, '$.undo') IS NOT NULL`;
+  return open.map((one) => one.id);
+});
+
 /** Puts one card in the chat for all of it, its button sealed to exactly what was checked. */
 export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
   lead: Lead,
@@ -129,17 +144,19 @@ export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
     readonly button: string;
     readonly fingerprint: string;
     readonly more: boolean;
-    readonly sealed: SealedImport;
-  },
+  } & ({ readonly sealed: SealedImport } | { readonly undo: ReadonlyArray<string> }),
 ) {
   const chat = yield* turnChat(lead);
   if (chat === undefined) return yield* invalid("There is no chat here to put the card in.");
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* KinLevelGate;
   const chatId = KinChatId.make(chat.chatId);
-  const { sealed, fingerprint } = card;
-  const ask = shortHash(toJson([lead.wakeupId, sealed.personId, fingerprint]), 24);
-  const older = yield* olderOf(orgId, chatId, sealed);
+  const { fingerprint } = card;
+  const sealed = "sealed" in card ? card.sealed : undefined;
+  const ask = shortHash(toJson([lead.wakeupId, sealed?.personId ?? "undo", fingerprint]), 24);
+  const older = yield* sealed === undefined
+    ? olderUndos(orgId, chatId)
+    : olderOf(orgId, chatId, sealed);
   const posted = yield* gate.ask(
     { ...lead, wakeupId: KinWakeupId.make(lead.wakeupId) },
     {
@@ -158,7 +175,8 @@ export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
         yield* sql`DELETE FROM kin_engine_requests WHERE org_id = ${orgId}
           AND request_id >= ${ASKED} AND request_id < ${`${ASKED.slice(0, -1)};`}
           AND at < ${now - KEPT_MS}`;
-        yield* sql`INSERT INTO kin_engine_requests (org_id, request_id, asked, seq, wrote, at)
+        if (sealed !== undefined)
+          yield* sql`INSERT INTO kin_engine_requests (org_id, request_id, asked, seq, wrote, at)
           VALUES (${orgId}, ${ASKED + ask}, ${encoded(sealed)}, 0, '[]', ${now})
           ON CONFLICT (org_id, request_id) DO NOTHING`;
         yield* sealPlans({
@@ -173,6 +191,7 @@ export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
                 kind: "space_import",
                 ask,
                 fingerprint,
+                ...("undo" in card ? { undo: card.undo } : {}),
                 ...(card.more ? { more: true as const } : {}),
               },
             },
@@ -189,7 +208,59 @@ type Tap = {
   readonly personId: KinPersonId;
   readonly widgetId: string;
 };
-const nothing = (text: string) => ({ title: "Nothing was added", text, refused: true as const });
+
+/** What taking these back comes to: a tap that would come to anything else does nothing. */
+export const undoPrint = ({
+  gone,
+  kept,
+  hidden,
+}: Pick<Effect.Success<ReturnType<typeof previewUndo>>, "gone" | "kept" | "hidden">) =>
+  shortHash(toJson([gone.toSorted(), kept.map(({ id }) => id).toSorted(), hidden]), 24);
+
+type Answered = {
+  readonly title: string;
+  readonly text: string;
+  readonly space?: string;
+  readonly refused?: true;
+};
+
+const undoFromCard = Effect.fn("SpaceImportCard.undo")(function* (
+  { orgId, personId }: Tap,
+  plan: ImportPlan & { readonly undo: ReadonlyArray<string> },
+) {
+  const kept = (text: string): Answered => ({
+    title: "Nothing was taken back",
+    text,
+    refused: true,
+  });
+  const store = yield* resolveSpaceStore;
+  const asker = yield* askerIn(store, [{ _tag: "person", orgId, personId }], orgId);
+  return yield* Effect.gen(function* () {
+    if (undoPrint(yield* previewUndo(asker, plan.undo)) !== plan.fingerprint)
+      return kept("Something here changed after this card. Ask again for one that fits.");
+    // What came in later may lean on what came before it, so it goes first.
+    const done = yield* Effect.forEach(plan.undo, (batch) =>
+      undoTransferBatch(asker, { orgId, batch }),
+    );
+    const left = done.reduce((all, one) => all + one.left, 0);
+    const answer: Answered = {
+      title: "Taken back",
+      text: left === 0 ? "Nothing of it is left." : `${left} stayed.`,
+    };
+    return answer;
+  }).pipe(
+    settled,
+    Effect.catchTags({
+      KinChatError: (error) => Effect.succeed(kept(cutText(error.message, 500))),
+    }),
+  );
+});
+
+const nothing = (text: string): Answered => ({
+  title: "Nothing was added",
+  text,
+  refused: true,
+});
 const GONE = "This was already added, or a newer card took its place.";
 
 /**
@@ -202,6 +273,8 @@ export const importAhead = Effect.fn("SpaceImportCard.ahead")(function* (
   plan: ImportPlan,
 ) {
   const { orgId, personId } = tap;
+  // Taking back is quick, and its tap checks it again itself.
+  if (plan.undo !== undefined) return undefined;
   const found = (no: string) => ({ tap, plan, found: { no: nothing(no) } });
   const sealed = yield* sealedAs(orgId, plan.ask);
   if (sealed === undefined) return found(GONE);
@@ -234,7 +307,7 @@ export const importAhead = Effect.fn("SpaceImportCard.ahead")(function* (
     }),
   );
 });
-type Held = Effect.Success<ReturnType<typeof importAhead>>;
+type Held = NonNullable<Effect.Success<ReturnType<typeof importAhead>>>;
 
 const isHeld = (held: unknown, tap: Tap, plan: ImportPlan): held is Held =>
   typeof held === "object" &&
@@ -249,9 +322,12 @@ export const importFromCard = Effect.fn("SpaceImportCard.add")(function* (
   tap: Tap,
   plan: ImportPlan,
 ) {
+  if (plan.undo !== undefined) return yield* undoFromCard(tap, { ...plan, undo: plan.undo });
   const sql = yield* SqlClient.SqlClient;
   const held = yield* TapAhead;
-  const { found } = isHeld(held, tap, plan) ? held : yield* importAhead(tap, plan);
+  const ahead = isHeld(held, tap, plan) ? held : yield* importAhead(tap, plan);
+  if (ahead === undefined) return nothing(GONE);
+  const { found } = ahead;
   if ("no" in found) return found.no;
   const { asker, sealed, ready } = found;
   if ("applied" in ready) return nothing(GONE);
@@ -260,7 +336,7 @@ export const importFromCard = Effect.fn("SpaceImportCard.add")(function* (
       () => sql`DELETE FROM kin_engine_requests WHERE org_id = ${tap.orgId}
         AND request_id = ${ASKED + plan.ask}`,
     ),
-    Effect.map(({ space }) => ({
+    Effect.map(({ space }): Answered => ({
       title: sealed.title,
       text: sealed.text,
       // While its agent carries on here, whoever tapped stays to see it finish.

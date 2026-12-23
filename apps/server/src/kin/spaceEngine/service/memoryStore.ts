@@ -399,7 +399,7 @@ export const makeMemoryStore = (options: {
     if (ask.records.some(({ id }) => room.paused.has(c.kinds[kindOfId(id)]?.space ?? "")))
       return { no: "This Space is paused." };
     const answer = put(c, room.state, who, ask.records);
-    if (answer.wrote.length > 0) yield* write(room, answer, who, ask.via);
+    if (answer.wrote.length > 0 && ask.dry !== true) yield* write(room, answer, who, ask.via);
     return {
       gone: answer.wrote.map((rec) => rec.id),
       stayed: answer.stayed,

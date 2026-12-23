@@ -917,7 +917,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             );
         const state = yield* loadedState(org, live.c, loader);
         const answer = put(live.c, state, who, ask.records);
-        if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, ask);
+        if (answer.wrote.length > 0 && ask.dry !== true)
+          yield* write(org, live, loader, state, answer, who, ask);
         return {
           gone: answer.wrote.map((rec) => rec.id),
           stayed: answer.stayed,
