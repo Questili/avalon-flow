@@ -35,10 +35,11 @@ import {
 } from "./reader.ts";
 import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
+import { countedPast, countOf, isYearly, patternOf, readNumber, written } from "./serials.ts";
 import { allReads, canHave, eyes, grantsOf, maySet, shows, topKind, type Eyes } from "./sight.ts";
 import { partLabel } from "./service/words.ts";
 import { readText } from "./textShapes.ts";
-import type { Cmd, Refusal, Who } from "./types.ts";
+import type { Cmd, Numbers, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
 export * from "./sight.ts";
@@ -47,6 +48,8 @@ export { follow, PLAIN, type Check } from "./refuse.ts";
 export type { Cmd, Who } from "./types.ts";
 
 export const NONE = "Not found.";
+export const NUMBER_USED = "This number is already used.";
+const APP_GIVES = "The app gives this number.";
 /** `names` holds the ids of records a command named with `as`. */
 export type Answer =
   | { ok: true; state: State; wrote: Rec[]; names: Record<string, string> }
@@ -241,8 +244,17 @@ export const put = (s: State, r: Rec, fresh: boolean): State => ({
   },
   n: fresh ? { ...s.n, [r.kind]: (s.n[r.kind] ?? 0) + 1 } : s.n,
 });
-/** Gives the numbers the app counts out itself, on adding or at the move that asks for one. */
-const serials = (k: CKind, s: State, r: Rec, at: string | undefined): [State, Rec] => {
+/**
+ * Gives the numbers the app counts out itself, on adding or at the move that asks for one. A number the
+ * record `had` already is given then too, so nothing else can tell the two apart.
+ */
+const serials = (
+  k: CKind,
+  s: State,
+  r: Rec,
+  at: string | undefined,
+  had: Readonly<Record<string, string>>,
+): [State, Rec] => {
   const due = Object.values(k.fields).filter(
     (f) => f.d.type === "serial" && f.d.at === at && r.f[f.name] == null,
   );
@@ -250,15 +262,16 @@ const serials = (k: CKind, s: State, r: Rec, at: string | undefined): [State, Re
   const n = { ...s.n };
   const f = { ...r.f };
   for (const { name, d } of due) {
-    const pattern = d.pattern ?? "{0}";
-    const cy = pattern.includes("{company_year}") ? companyYearOf(s.today, s.company) : undefined;
-    const key = cy !== undefined ? `${k.name}.${name}.${cy}` : `${k.name}.${name}`;
-    const next = (n[key] ?? 0) + 1;
-    n[key] = next;
-    f[name] = pattern
-      .replace("{company_year}", cy ?? "")
-      .replace("{year}", s.today.slice(0, 4))
-      .replace(/\{(0+)\}/, (_, zeros: string) => String(next).padStart(zeros.length, "0"));
+    if (had[name] !== undefined) {
+      f[name] = had[name];
+      continue;
+    }
+    const pattern = patternOf(d);
+    const companyYear = isYearly(pattern) ? companyYearOf(s.today, s.company) : undefined;
+    const count = countOf(k.name, name, companyYear);
+    const next = (n[count] ?? 0) + 1;
+    n[count] = next;
+    f[name] = written(pattern, next, { today: s.today, companyYear });
   }
   return [
     { ...s, n },
@@ -382,6 +395,7 @@ const spoken = (cmd: Cmd): readonly [Cmd, ReadonlyArray<readonly [string, string
 type No = { no: string; rule: string; field?: string; fix?: string[] };
 type Drafted = { s1: State; was?: Rec; now: Rec; see: Eyes["see"]; act: string };
 const none = new Set<string>();
+const NO_NUMBERS: Readonly<Record<string, string>> = {};
 
 /** Whether this is theirs and just as they added it. Anyone who isn't an owner may remove only that. */
 export const isAsAdded = (
@@ -496,6 +510,7 @@ export const isKept = (k: CKind, f: Field): boolean =>
 /**
  * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
  * `kept` what a new one takes over from a saved record: it fitted there, so it isn't asked again. `byMove`: a move makes it.
+ * `had` holds the numbers it brings.
  */
 export function draft(
   c: C,
@@ -505,6 +520,7 @@ export function draft(
   made: ReadonlySet<string> = none,
   kept: Rec["f"] = {},
   byMove = false,
+  had = NO_NUMBERS,
 ): Drafted | No {
   const no = (text: string, rule: string, field?: string): No => ({
     no: text,
@@ -535,7 +551,7 @@ export function draft(
   for (const [f, v] of Object.entries(vals)) {
     const bad = fits(k, s, f, v, may);
     if (bad) return no(bad, bad === NONE ? "not found" : "type", f);
-    if (k.fields[f]!.d.type === "serial") return no("The app gives this number.", "serial", f);
+    if (k.fields[f]!.d.type === "serial") return no(APP_GIVES, "serial", f);
   }
   const locked = (r: Rec | undefined): No | undefined => {
     const by = lockedBy(c, s, r);
@@ -572,7 +588,7 @@ export function draft(
       now.anchorDay = dayOfMonth(now.f[k.repeat.on] as string);
     const held = k.part && locked(find(s, now.f[k.part.field]));
     if (held) return held;
-    [s1, now] = serials(k, s1, now, undefined);
+    [s1, now] = serials(k, s1, now, undefined, had);
   } else if (cmd.do === "reverse") {
     if (was!.undone) return no("This is already removed.", "reversed");
     if (!k.d.posted) {
@@ -630,7 +646,7 @@ export function draft(
         !e.through(was!).some((g) => shows(c, g, kind, f));
       for (const f of m.asks ?? [])
         if (now.f[f] == null || (!who.owner && isUnknown(f))) return no(fillIn(k, f), "needs", f);
-      [s1, now] = serials(k, s1, now, cmd.by);
+      [s1, now] = serials(k, s1, now, cmd.by, had);
     }
     if (
       k.repeat?.every &&
@@ -710,12 +726,91 @@ function named(c: C, cmd: Cmd, names: Record<string, string>): Cmd | No {
 }
 const refusal = (step: number, no: No & { at?: string; step?: number }) => ({ step, ...no });
 
+type Brought = {
+  readonly step: number;
+  readonly kind: CKind;
+  readonly numbers: Readonly<Record<string, string>>;
+};
+/**
+ * The numbers a request brings, by the name of the record each is for, and the state with every count
+ * past them before the first one is given, so none the app gives beside them is the same.
+ */
+function bringing(
+  c: C,
+  state: State,
+  who: Who,
+  cmds: ReadonlyArray<Cmd>,
+  numbers: Numbers | undefined,
+): { readonly s: State; readonly brought: ReadonlyMap<string, Brought> } | Answer {
+  const brought = new Map<string, Brought>();
+  if (numbers === undefined) return { s: state, brought };
+  const counted: Array<{ kind: string; field: string; pattern: string; text: string }> = [];
+  for (const [step, cmd] of cmds.entries()) {
+    const sent = cmd.do === "add" && cmd.as !== undefined ? numbers[cmd.as] : undefined;
+    if (cmd.do !== "add" || sent === undefined) continue;
+    const kind = c.kinds[cmd.kind];
+    if (!kind) return refusal(step, { no: NONE, rule: "not found" });
+    const kept: Record<string, string> = {};
+    for (const [field, text] of Object.entries(sent)) {
+      const d = kind.fields[field]?.d;
+      if (d?.type !== "serial" || !canHave(c, who, kind.name, field))
+        return refusal(step, { no: "You can't change that here.", rule: "role", field });
+      const pattern = patternOf(d);
+      const read = readNumber(pattern, text);
+      if ("say" in read) return refusal(step, { no: read.say, rule: "type", field });
+      kept[field] = read.value;
+      counted.push({ kind: kind.name, field, pattern, text: read.value });
+    }
+    brought.set(cmd.as!, { step, kind, numbers: kept });
+  }
+  return { s: { ...state, n: countedPast(state.n, counted, state.today) }, brought };
+}
+/** The first record of these that has a number somebody else has too, with who. */
+export const sharesNumber = (
+  s: State,
+  recs: ReadonlyArray<{
+    readonly rec: Rec;
+    readonly kind: CKind;
+    readonly fields: Iterable<string>;
+  }>,
+) => {
+  const held = new Map<string, Map<Cell | undefined, Rec[]>>();
+  for (const { rec, kind, fields } of recs)
+    for (const field of fields) {
+      const key = `${kind.name}.${field}`;
+      let by = held.get(key);
+      if (by === undefined) {
+        held.set(key, (by = new Map()));
+        for (const other of s.by[kind.name]!) {
+          if (other.undone || other.f[field] == null) continue;
+          const alike = compared(kind, other.f, field);
+          const had = by.get(alike);
+          if (had) had.push(other);
+          else by.set(alike, [other]);
+        }
+      }
+      const other = by.get(compared(kind, rec.f, field))?.find((one) => one.id !== rec.id);
+      if (other !== undefined) return { rec, field, other };
+    }
+  return undefined;
+};
+
 /**
  * All of a request or none of it. Each command sees the ones before it. Every rule is asked once, at
  * the end, about every record the request touched, so two halves that are only right together can be saved.
  */
-export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): Answer {
-  let s = state;
+export function decide(
+  c: C,
+  state: State,
+  who: Who,
+  cmds: ReadonlyArray<Cmd>,
+  numbers?: Numbers,
+): Answer {
+  const bring = bringing(c, state, who, cmds, numbers);
+  if (!("s" in bring)) return bring;
+  let { s } = bring;
+  const { brought } = bring;
+  const broughtBy = new Map<string, Brought>();
   const names: Record<string, string> = {};
   const made = new Set<string>();
   const autoMade = new Set<string>();
@@ -732,9 +827,11 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       if (r && r.rev !== cmd.rev && (!e.see || e.see(r)))
         return refusal(step, { no: "This changed since you opened it.", rule: "rev" });
     }
-    const d = draft(c, s, who, cmd, made);
+    const its = cmd.do === "add" ? brought.get(cmd.as ?? "") : broughtBy.get(cmd.id);
+    const d = draft(c, s, who, cmd, made, {}, false, its?.numbers);
     if ("no" in d) return refusal(step, d);
     const { was, now, see } = d;
+    if (its) broughtBy.set(now.id, its);
     const k = c.kinds[now.kind]!;
     for (const [field, currency] of said) {
       const ty = k.fields[field]!.ty;
@@ -968,6 +1065,31 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
     }
   }
   const e = eyes(c, s, who);
+  for (const [id, { step, numbers: had }] of broughtBy) {
+    const field = Object.keys(had).find((name) => find(s, id)!.f[name] !== had[name]);
+    if (field !== undefined) return refusal(step, { no: APP_GIVES, rule: "serial", field });
+  }
+  const shared = sharesNumber(
+    s,
+    // Of two that came with the same one, the later is told.
+    [...broughtBy].toReversed().map(([id, { kind, numbers: had }]) => ({
+      rec: find(s, id)!,
+      kind,
+      fields: Object.keys(had),
+    })),
+  );
+  if (shared) {
+    const { rec, field, other } = shared;
+    const { step } = broughtBy.get(rec.id)!;
+    return made.has(other.id) || !e.see || e.see(other)
+      ? refusal(step, {
+          no: NUMBER_USED,
+          rule: "serial",
+          field,
+          ...(made.has(other.id) ? {} : { fix: [other.id] }),
+        })
+      : refusal(step, { no: PLAIN, rule: "hidden", field });
+  }
   if (!who.owner)
     for (const id of made) {
       if (autoMade.has(id)) continue;

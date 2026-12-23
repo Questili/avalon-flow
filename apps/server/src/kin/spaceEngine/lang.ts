@@ -9,6 +9,7 @@ import {
 } from "./companyDetails.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { checkPrints, printsOf, type PrintDef } from "./prints/words.ts";
+import { isCounted, patternOf } from "./serials.ts";
 import { shapeProblems } from "./shape.ts";
 import { takesProblems } from "./takes.ts";
 import { TEXT_SHAPES } from "./textShapes.ts";
@@ -577,6 +578,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           );
         return { t: d.many ? "texts" : "text" };
       case "serial":
+        if (!isCounted(patternOf(d)))
+          throw new Problem(
+            place,
+            "Every number would be the same. Say where the count goes, as in INV-{000}.",
+          );
         return { t: "text" };
       case "number": {
         const places = d.places ?? PLACES;

@@ -1,16 +1,17 @@
 // putBack(): the other way from takeBack(). Which removed records can be here again, and why each of
 // the others stays gone. Pure and in memory.
-import { affected, find, lockedBy } from "../engine.ts";
+import { affected, find, lockedBy, sharesNumber } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { cx, momentOf, type Rec, type State } from "../reader.ts";
+import { numberFields } from "../serials.ts";
 import { eyes } from "../sight.ts";
 import type { TakenBack } from "../takeBack.ts";
 import type { AddedRecord, Stayed, Who } from "../types.ts";
 
 /**
  * A record comes back only as it was removed: nobody touched it since, everything it links to is
- * here, what it belongs to isn't locked, and every rule holds with it. It comes with its own parts
- * or not at all. A posted record that was reversed is never brought back: that is a new one.
+ * here, what it belongs to isn't locked, no other has its number, and every rule holds with it. It
+ * comes with its own parts or not at all. A posted record that was reversed is never brought back: that is a new one.
  */
 export function putBack(
   c: C,
@@ -75,6 +76,11 @@ export function putBack(
       if (!links.every(isHere)) keep.set(id, "linked");
       else if (up !== undefined && !back.has(up) && lockedBy(c, after, find(after, up)))
         keep.set(id, "locked");
+      else {
+        const kind = c.kinds[now.kind]!;
+        const fields = numberFields(kind).map(({ name }) => name);
+        if (sharesNumber(after, [{ rec: now, kind, fields }])) keep.set(id, "rule");
+      }
     }
     if (keep.size === 0) {
       const x = cx(c, after, who.id);

@@ -3,6 +3,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { fold, matchName, type NameMatch } from "../../work/nameMatch.ts";
 import type { C, CKind } from "../lang.ts";
+import { alikeText } from "../reader.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import type { Raw, RawRow } from "../types.ts";
@@ -117,6 +118,37 @@ export const currenciesAlong = Effect.fn("SpaceTransfer.currencies")(function* (
   );
   for (const { id, cur } of rows) out.set(id, cur);
   return out;
+});
+
+/**
+ * Which of these numbers records here already have, and whether this person can open one that does.
+ * They are looked up together: told one by one, a file imported twice would take the engine minutes.
+ */
+export const numbersHere = Effect.fn("SpaceTransfer.numbers")(function* (
+  asker: SpaceAsker,
+  kindName: string,
+  field: string,
+  numbers: ReadonlyArray<string>,
+) {
+  const table = (yield* readCatalog(asker.orgId)).get(kindName);
+  const column = table?.live.get(field);
+  if (!table || !column || numbers.length === 0) return new Map<string, boolean>();
+  const sql = yield* SqlClient.SqlClient;
+  const at = `t.${columnOf(column.field)}`;
+  const wanted = new Set(numbers.map(alikeText));
+  const held = (yield* sql.unsafe<{ id: string; text: string }>(
+    `SELECT i.id, ${at} AS text FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
+     WHERE ${at} IS NOT NULL AND t.gone_at IS NULL`,
+  )).flatMap(({ id, text }) => {
+    const alike = alikeText(text);
+    return wanted.has(alike) ? [{ id, alike }] : [];
+  });
+  const open = yield* asker.store.titles(
+    asker.org,
+    asker.who,
+    held.map((one) => one.id),
+  );
+  return new Map(held.map(({ id, alike }) => [alike, open.has(id)]));
 });
 
 const EASY = ["link", "text", "date", "person", "choice"];

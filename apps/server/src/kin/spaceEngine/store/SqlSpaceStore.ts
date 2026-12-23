@@ -25,6 +25,7 @@ import {
 } from "../engine.ts";
 import { filesIn, peopleIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
+import { countedPast, numberFields, patternOf, WITH_NUMBER } from "../serials.ts";
 import { hasYetToMove } from "../movein/schema.ts";
 import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
@@ -45,6 +46,7 @@ import type {
   ListAsk,
   Misfit,
   Moving,
+  Numbers,
   Outcome,
   Raw,
   Refusal,
@@ -640,7 +642,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     before: State,
     after: { readonly state: State; readonly wrote: ReadonlyArray<Rec> },
     who: Who,
-    { via, outside }: { readonly via: string; readonly outside?: string | undefined },
+    {
+      via,
+      outside,
+      numbered,
+    }: {
+      readonly via: string;
+      readonly outside?: string | undefined;
+      /** Those added with a number they already had. */
+      readonly numbered?: ReadonlySet<string>;
+    },
   ) {
     const at = yield* Clock.currentTimeMillis;
     for (const [name, n] of Object.entries(after.state.n))
@@ -672,7 +683,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       const [row] = yield* sql<{ seq: number }>`INSERT INTO kin_engine_changes
           (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
         VALUES (${org}, ${live.catalog.get(now.kind)!.kind}, ${saved.rid}, ${now.rev}, ${at},
-          ${who.id}, ${via}, ${op}, ${live.definition}, ${saved.was}, ${saved.became})
+          ${who.id}, ${numbered?.has(now.id) ? via + WITH_NUMBER : via}, ${op}, ${live.definition},
+          ${saved.was}, ${saved.became})
         RETURNING seq`;
       seq = row!.seq;
       wrote.push({ rec: now, seq, became: saved.became });
@@ -691,6 +703,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     live: Live,
     who: Who,
     commands: ReadonlyArray<Cmd>,
+    numbers?: Numbers,
   ) {
     const { c, catalog, paused } = live;
     const asKind = new Map<string, string>();
@@ -716,10 +729,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     }
 
     const loader = new Loader(sql, org, c, catalog, who);
-    yield* Effect.gen(() => loader.load(commands));
+    yield* Effect.gen(() => loader.load(commands, numbers));
     const state = yield* loadedState(org, c, loader);
 
-    const answer = decide(c, state, who, commands);
+    const answer = decide(c, state, who, commands, numbers);
     if ("ask" in answer) return answer satisfies Outcome;
     if ("no" in answer) {
       const { at: _, ...no } = answer;
@@ -743,7 +756,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       sql.withTransaction(
         Effect.gen(function* () {
           const live = yield* liveOf(org);
-          const asked = fingerprint([who.id, ask.commands]);
+          const asked = fingerprint([who.id, ask.commands, ...(ask.numbers ? [ask.numbers] : [])]);
           const key = requestKey(who.id, ask.via, ask.requestId);
           const [before] = ask.dry
             ? []
@@ -763,7 +776,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               step: 0,
             } satisfies Outcome;
 
-          const decided = yield* deciding(org, live, who, ask.commands);
+          const decided = yield* deciding(org, live, who, ask.commands, ask.numbers);
           if (!("answer" in decided)) return decided;
           const { loader, state, answer } = decided;
           const shut = yield* shutFile(org, live, who, ask.commands, ask.newFiles);
@@ -799,7 +812,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             return { ok: true, seq: last!.seq, wrote, repeat: false, would } satisfies Outcome;
           }
 
-          const { seq, at } = yield* write(org, live, loader, state, answer, who, ask);
+          const numbered = new Set(
+            Object.keys(ask.numbers ?? {}).flatMap((as) => answer.names[as] ?? []),
+          );
+          const { seq, at } = yield* write(org, live, loader, state, answer, who, {
+            ...ask,
+            numbered,
+          });
           yield* sql`INSERT INTO kin_engine_requests (org_id, request_id, asked, seq, wrote, at)
           VALUES (${org}, ${key}, ${asked}, ${seq}, ${asJson(wrote)}, ${at})`;
           return { ok: true, seq, wrote, repeat: false } satisfies Outcome;
@@ -854,6 +873,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const linking = yield* provide(linkingTo(org, live.catalog, ids));
         yield* Effect.gen(() => loader.ensure([...ids, ...linking]));
         yield* Effect.gen(() => loader.load(ids.map((id) => ({ do: "reverse", id }))));
+        // One that comes back may find its number taken.
+        for (const id of ids) {
+          const rec = loader.recs.get(id)?.rec;
+          if (!rec?.undone) continue;
+          for (const { name } of numberFields(live.c.kinds[rec.kind]!))
+            if (typeof rec.f[name] === "string")
+              yield* Effect.gen(() => loader.numbered(rec.kind, name, [rec.f[name] as string]));
+        }
         const state = yield* loadedState(org, live.c, loader);
         const answer = put(live.c, state, who, ask.records);
         if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, ask);
@@ -890,6 +917,36 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         (org_id, definition) VALUES (${org}, 1)
       ON CONFLICT (org_id) DO UPDATE SET definition = definition + 1 RETURNING definition`;
     return row!.definition;
+  });
+
+  /**
+   * Moves every count past the numbers there already are. A record can have come with one that only a
+   * new pattern would write, and a field that was typed can become one the app counts.
+   */
+  const countOn = Effect.fn("SpaceStore.countOn")(function* (org: string, c: C, today: string) {
+    const catalog = yield* provide(readCatalog(org));
+    const counters = yield* sql<{ name: string; n: number }>`SELECT name, n
+      FROM kin_engine_counters WHERE org_id = ${org}`;
+    const had = Object.fromEntries(counters.map((one) => [one.name, one.n]));
+    let now: Record<string, number> = had;
+    for (const kind of Object.values(c.kinds))
+      for (const field of numberFields(kind)) {
+        const table = catalog.get(kind.name)!;
+        const at = columnOf(table.live.get(field.name)!.field);
+        const rows = yield* sql.unsafe<{ text: string }>(
+          `SELECT ${at} AS text FROM ${tableOf(table.kind)} WHERE ${at} IS NOT NULL`,
+        );
+        const own = { kind: kind.name, field: field.name, pattern: patternOf(field.d) };
+        now = countedPast(
+          now,
+          rows.map(({ text }) => ({ ...own, text })),
+          today,
+        );
+      }
+    for (const [name, n] of Object.entries(now))
+      if (n !== had[name])
+        yield* sql`INSERT INTO kin_engine_counters (org_id, name, n) VALUES (${org}, ${name}, ${n})
+          ON CONFLICT (org_id, name) DO UPDATE SET n = excluded.n`;
   });
 
   /** Every Space ever published, at its newest version. */
@@ -1061,6 +1118,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           }
           const moment = yield* options.moment(org);
           yield* provide(fitTables(org, c, { by: ask.by, moment, definition }));
+          yield* countOn(org, c, moment.slice(0, 10));
           for (const { space, version, body } of ask.sources) {
             yield* sql`INSERT INTO kin_engine_versions
                 (org_id, space, version, body, check_id, by_id, why, at)

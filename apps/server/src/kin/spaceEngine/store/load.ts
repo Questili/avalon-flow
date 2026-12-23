@@ -13,7 +13,7 @@ import {
   type Rec,
 } from "../engine.ts";
 import { ANY, type C, type Field, type Node, type Read, type Step, whoSet } from "../lang.ts";
-import type { Cmd, Raw, Who } from "../types.ts";
+import type { Cmd, Numbers, Raw, Who } from "../types.ts";
 import {
   alikeColumn,
   alikeFields,
@@ -313,6 +313,23 @@ export class Loader {
     else yield* this.#fetch(kind, conditions.join(" AND "), values);
   }
 
+  /** Every record here with one of these numbers. They are compared here, as SQLite can't. */
+  *numbered(kind: string, field: string, texts: Iterable<string>): Reads<void> {
+    const wanted = new Set([...texts].map(alikeText));
+    const table = this.catalog.get(kind);
+    const column = table?.live.get(field);
+    if (!table || !column || wanted.size === 0 || this.#whole.has(kind)) return;
+    const at = columnOf(column.field);
+    const rows = yield* this.sql.unsafe<Record<string, unknown>>(
+      `SELECT rid, ${at} AS text FROM ${tableOf(table.kind)} WHERE ${at} IS NOT NULL AND gone_at IS NULL`,
+    );
+    const rids = rows.flatMap(({ rid, text }) =>
+      wanted.has(alikeText(String(text))) ? [rid as number] : [],
+    );
+    if (rids.length > 0)
+      yield* this.#fetch(kind, "t.rid IN (SELECT value FROM json_each(?))", [JSON.stringify(rids)]);
+  }
+
   /** What a formula could put in this link. */
   *#fills(ids: Ids, node: Node, kind: string, field: Field): Reads<Set<string>> {
     const out = new Set<string>();
@@ -413,7 +430,7 @@ export class Loader {
     return [...commands, ...parts];
   }
 
-  *load(asked: ReadonlyArray<Cmd>): Reads<void> {
+  *load(asked: ReadonlyArray<Cmd>, numbers: Numbers = {}): Reads<void> {
     const { c } = this;
     const commands = yield* this.#removed(asked);
     const as = new Map<string, string>();
@@ -597,6 +614,17 @@ export class Loader {
           yield* this.#sight(allOf);
         }
       } else yield* this.#follow(ids, check.reads);
+    }
+    const brought = new Map<string, Array<string>>();
+    for (const cmd of asked)
+      if (cmd.do === "add")
+        for (const [field, text] of Object.entries(numbers[cmd.as ?? ""] ?? {})) {
+          const key = `${cmd.kind}.${field}`;
+          brought.set(key, [...(brought.get(key) ?? []), text]);
+        }
+    for (const [key, texts] of brought) {
+      const [kind, field] = key.split(".") as [string, string];
+      yield* this.numbered(kind, field, texts);
     }
     // A refusal names only records the asker can open, so that has to be known for each of them.
     if (!this.who.owner) yield* this.#sight([...this.recs.keys()]);

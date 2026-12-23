@@ -488,7 +488,7 @@ export const makeMemoryStore = (options: {
             return Effect.succeed(paused);
           }
         }
-        const answer = decide(room.company.c, room.state, who, ask.commands);
+        const answer = decide(room.company.c, room.state, who, ask.commands, ask.numbers);
         if (!("ok" in answer)) {
           const { at: _, ...said } = { at: undefined, ...answer };
           return Effect.succeed(said as Outcome);

@@ -29,6 +29,11 @@ hold the message it came in.
    For a company in India, a state can be written by its name or its code. One that can't be matched
    is listed with the nearest names.
 
+Old invoices, quotes and the like keep the numbers they had: match that column to **Number**. A row with a
+number comes in as already issued or sent, so it needs what that step asks for, such as the day it was
+issued. The next number the app gives comes after the highest one you bring in. Leave the column out
+and the rows come in as drafts.
+
 Nothing is added until every row fits or is skipped. Then all the rows go in together.
 
 Link two lists by bringing in the one that is linked to first. For example, bring in clients before
