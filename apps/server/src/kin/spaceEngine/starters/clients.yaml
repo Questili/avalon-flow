@@ -274,7 +274,7 @@ screens:
         words: Invoices,
         list: invoices,
         show: [number, what, status, due_on, total, owed],
-        sort: due,
+        sort: due_on,
         total: owed,
       }
     people: { words: Contacts, list: contacts, show: [name, job, emails, phones, billing] }
