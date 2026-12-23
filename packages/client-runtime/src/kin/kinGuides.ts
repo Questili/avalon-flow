@@ -13,13 +13,9 @@ export type KinGuideActionTarget =
   | "settings:rules"
   | "settings:check-ins"
   | "settings:connections"
-  | "settings:sections"
   | "settings:team"
   | "settings:notifications"
-  | "settings:providers"
-  | "place:tasks"
-  | "place:money"
-  | "place:clients";
+  | "settings:providers";
 
 export interface KinGuidePrompt {
   readonly id: string;
@@ -249,14 +245,12 @@ export function kinGuideTopicById(id: string | null | undefined): KinGuideTopic 
 export function kinGuideTopicsForRole(input: {
   readonly ownerLevel: boolean;
   readonly computer?: boolean;
-  readonly seesClients?: boolean;
 }): readonly KinGuideTopic[] {
   return KIN_GUIDE_TOPICS.map((topic) => ({
     ...topic,
     actions: topic.actions.filter((action) => {
       if (action.ownerOnly && !input.ownerLevel) return false;
       if (action.target === "settings:providers" && input.computer === false) return false;
-      if (action.target === "place:clients" && input.seesClients === false) return false;
       return true;
     }),
     prompts: topic.prompts.filter((prompt) => !prompt.ownerOnly || input.ownerLevel),

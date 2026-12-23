@@ -32,7 +32,7 @@ import { KinScrollView } from "./components/KinScrollView";
 import { KinGetHelp } from "./KinGetHelp";
 import { kinGuideTeamRoute } from "./kinGuideRoutes";
 import { KinOwnerSetupChecklist } from "./KinOnboardingCard";
-import { useKinOwnerLevel, useKinSeesClients } from "./state/kinChatOnly";
+import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { useKinInbox } from "./state/useKinInbox";
 import { useKinOpenAgentChat } from "./state/useKinOpenChat";
@@ -65,7 +65,6 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
       : noSessionAtom,
   );
   const ownerLevel = useKinOwnerLevel(environmentId, session);
-  const seesClients = useKinSeesClients(environmentId);
   const canManageProviders =
     session !== null && sessionGrantsScope(session, AuthProvidersManageScope);
 
@@ -76,7 +75,6 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
   const topics = kinGuideTopicsForRole({
     ownerLevel,
     computer: canManageProviders,
-    seesClients: ownerLevel || seesClients === true,
   });
   const topic = topics.find((item) => item.id === selectedId) ?? topics[0]!;
 
@@ -97,11 +95,6 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
         return;
       case "settings:providers":
         navigation.navigate("SettingsProviderAccounts");
-        return;
-      case "place:tasks":
-      case "place:money":
-      case "place:clients":
-        if (target !== null) navigation.navigate("KinAllSpaces", target);
         return;
       default: {
         const screen = kinGuideTeamRoute(actionTarget, ownerLevel);

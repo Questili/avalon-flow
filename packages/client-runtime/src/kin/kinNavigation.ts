@@ -1,13 +1,11 @@
 /**
- * Kin's navigation, one model for web and phone: the five destinations, and what Settings (the
+ * Kin's navigation, one model for web and phone: the phone's tabs, and what Settings (the
  * gear on Chats) holds for each person.
  */
 
 import { msg } from "gt-i18n";
 
 import { KIN_RULES_COPY } from "./kinRules.ts";
-
-export type KinDestination = "chats" | "tasks" | "money" | "clients" | "files";
 
 /** Places the host has answered it won't show this viewer, which a grant can't tell apart. */
 export interface KinPlacesRefused {
@@ -20,7 +18,7 @@ export interface KinPlacesRefused {
  * (`leave`: to Chats, for good); a place not known yet shows Chats meanwhile and comes back, and a
  * place appearing never opens itself.
  */
-export function kinDockSelection<Tab extends string = KinDestination>(input: {
+export function kinDockSelection<Tab extends string>(input: {
   readonly held: Tab;
   readonly tabs: ReadonlyArray<Tab>;
   readonly known: boolean;
@@ -65,7 +63,7 @@ const KIN_SETTINGS_PAGES: ReadonlyArray<KinSettingsPage> = [
   "guides",
 ];
 
-export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage | "deals", string>> = {
+export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>> = {
   profile: "Profile",
   notifications: "Notifications",
   appearance: "Appearance",
@@ -73,7 +71,6 @@ export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage | "deals"
   agents: "Agents",
   "check-ins": "Check-ins",
   connections: "Connections",
-  deals: "Prospects",
   memory: "Memory",
   rules: KIN_RULES_COPY.title,
   company: "Company details",
