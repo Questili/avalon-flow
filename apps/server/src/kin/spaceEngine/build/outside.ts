@@ -9,7 +9,6 @@ import {
   markOutside,
   outsideSource,
   outsideStamp,
-  stampEvent,
   stampEvents,
   stampReads,
 } from "../../lead/OutsideContent.ts";
@@ -21,6 +20,7 @@ import type { Catalog } from "../store/catalog.ts";
 import type { SpaceStore, Who } from "../types.ts";
 
 const idsJson = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const readStamps = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const readValues = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
@@ -49,16 +49,25 @@ const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
   const found = yield* sql<{ id: string; key: string; stamp: string }>`
     SELECT one.value AS id, o.event_id AS "key", o.outside_from AS stamp
     FROM json_each(${idsJson([...new Set(ids)])}) one
-    JOIN kin_event_outside o ON o.org_id = ${orgId}
+    CROSS JOIN kin_event_outside o ON o.org_id = ${orgId}
       AND o.event_id >= 'space-change:' || one.value || ':'
       AND o.event_id < 'space-change:' || one.value || ';'
     ORDER BY one.key, o.event_id`;
   const marks: Array<Mark> = [];
-  for (const [id, some] of Map.groupBy(found, (one) => one.id)) {
-    const rows = yield* sql<{ seq: number; became: string }>`SELECT c.seq, c.became
-      FROM kin_engine_changes c JOIN kin_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
-      WHERE i.org_id = ${orgId} AND i.id = ${id} AND c.seq < ${before} ORDER BY c.seq`;
-    const changes = rows.map((row) => ({ seq: row.seq, became: readValues(row.became) }));
+  if (found.length === 0) return marks;
+  const stamped = Map.groupBy(found, (one) => one.id);
+  // From the few records asked about to their own changes, never through all of history.
+  const rows = yield* sql<{ id: string; seq: number; became: string }>`SELECT i.id, c.seq, c.became
+    FROM json_each(${idsJson([...stamped.keys()])}) one
+    CROSS JOIN kin_engine_ids i ON i.org_id = ${orgId} AND i.id = one.value
+    CROSS JOIN kin_engine_changes c ON c.rid = i.rid AND +c.org_id = i.org_id
+    WHERE c.seq < ${before} ORDER BY c.seq`;
+  const logged = Map.groupBy(rows, (row) => row.id);
+  for (const [id, some] of stamped) {
+    const changes = (logged.get(id) ?? []).map((row) => ({
+      seq: row.seq,
+      became: readValues(row.became),
+    }));
     for (const { key, stamp } of some) {
       const [seq, only] = key.slice(changeKey(id, 0).length - 1).split(":");
       const at = changes.findIndex((change) => change.seq === Number(seq));
@@ -147,20 +156,37 @@ export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
     [...from.map(({ rec }) => rec.id), ...said.flatMap(({ id }) => (read.has(id) ? [id] : []))],
     first.seq,
   );
+  if (marks.length === 0) return;
+  // Every row of an import can repeat a word of every row of the last one, so each is looked up.
+  const placed = marks.map((mark, at) => ({ ...mark, at }));
+  const inPlace = Map.groupBy(placed, (mark) => `${mark.id} ${mark.field}`);
+  const inWords = new Map<string, Map<string, number>>();
+  for (const { at, stamp, standing, value } of placed)
+    if (standing)
+      for (const word of wordsIn(value)) {
+        const stamps = inWords.get(word) ?? new Map<string, number>();
+        inWords.set(word, stamps);
+        if (!stamps.has(stamp)) stamps.set(stamp, at);
+      }
+  const sealed = new Map<string, Array<string>>();
   for (const { id, seq, field, value, words } of said) {
-    const kept = marks.filter((mark) => {
-      if (mark.id === id && mark.field === field && same(mark.value, value)) return true;
-      return mark.standing && wordsIn(mark.value).some((one) => words.includes(one));
-    });
-    if (kept.length > 0)
-      yield* stampEvent(
-        orgId,
-        changeKey(id, seq, field),
-        outsideSource(
-          kept[0]!.stamp,
-          kept.flatMap((mark) => stampReads(mark.stamp)),
-        ),
-      );
+    const kept = new Map<string, number>();
+    const keep = (stamp: string, at: number) =>
+      kept.set(stamp, Math.min(at, kept.get(stamp) ?? at));
+    for (const mark of inPlace.get(`${id} ${field}`) ?? [])
+      if (same(mark.value, value)) keep(mark.stamp, mark.at);
+    for (const word of words) for (const [stamp, at] of inWords.get(word) ?? []) keep(stamp, at);
+    if (kept.size === 0) continue;
+    // The oldest mark leads, as they were found.
+    const stamps = [...kept].toSorted(([, a], [, b]) => a - b).map(([stamp]) => stamp);
+    const key = idsJson(stamps);
+    const events = sealed.get(key) ?? [];
+    sealed.set(key, events);
+    events.push(changeKey(id, seq, field));
+  }
+  for (const [key, events] of sealed) {
+    const stamps = readStamps(key);
+    yield* stampEvents(orgId, events, outsideSource(stamps[0]!, stamps.flatMap(stampReads)));
   }
 });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
