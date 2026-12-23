@@ -79,7 +79,6 @@ import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { answerChoice } from "./cardAnswers.ts";
 
-// Invented: Ambermill's owner Rhea cancels a mail card in chat.
 const orgId = KinOrgId.make("ambermill");
 const rhea = KinPersonId.make("ambermill-rhea");
 

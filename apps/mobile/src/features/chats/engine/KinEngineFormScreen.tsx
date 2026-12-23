@@ -67,7 +67,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   useHardwareBack(busy, () => true);
   const home = useKinHomeCurrency(target);
   const { zone } = useKinWorkZone(target);
-  const { send } = useKinEngineSend(target, params.space);
+  const { send, sayAdded } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
   const uploads = useKinEngineUploads(target);
@@ -90,6 +90,9 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       uploadFile={uploads.upload}
       send={async (commands, before, files) => {
         const said = await send(commands, before, files);
+        const [added, another] = commands;
+        if (into === undefined && added?.do === "add" && another === undefined)
+          sayAdded(added, said);
         if (said._tag === "done" && into !== undefined)
           give(kinPickAdded(into.add, said, commands, m));
         return said;

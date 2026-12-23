@@ -307,7 +307,9 @@ export const SpaceDoInput = Schema.Struct({
         with: Schema.optional(Given),
       }),
       Schema.Struct({
-        do: Schema.Literal("reverse"),
+        do: Schema.Literal("reverse").annotate({
+          description: "Removes a record and its parts. Refused while anything else links to it.",
+        }),
         id: Schema.String,
       }),
     ]),
@@ -425,7 +427,7 @@ export const mapOf = (company: Company, rights: Rights, only?: string) => {
           links.push(`${kind}.${field.name} → ${field.ty.to}`);
       const acts = held.d.posted
         ? ["add", "reverse"]
-        : ["add", "edit", ...Object.keys(held.d.moves ?? {})];
+        : ["add", "edit", ...Object.keys(held.d.moves ?? {}), "reverse"];
       const allowedActs = acts.filter((act) => rights.may(kind, act));
       const moveNotes = Object.fromEntries(
         Object.entries(held.d.moves ?? {})

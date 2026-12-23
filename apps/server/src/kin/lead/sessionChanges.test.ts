@@ -196,7 +196,7 @@ it.effect("refuses the Team room before reading any change source", () =>
   Effect.gen(function* () {
     const sql = yield* setup;
     const to = yield* readCursor(orgId, chatId, null, agentId);
-    yield* sql`DROP TABLE kin_record_changes`;
+    yield* sql`DROP TABLE kin_doc_changes`;
     const error = yield* sessionChanges({ ...input, chatId: "team", to }).pipe(
       Effect.provide(unchangedMemory),
       Effect.flip,

@@ -35,7 +35,6 @@ import * as GitHubLink from "../../github/githubLink.ts";
 import * as ReviewAsk from "../../github/reviewAsk.ts";
 import { CommentInput, CommentResult } from "../../github/boundIssue.ts";
 import * as RepoRead from "../../github/repoRead.ts";
-import { KinRecords } from "../../work/KinRecords.ts";
 import { MEMORY_RULE } from "../../memory/keeping.ts";
 import * as ChartCard from "../../widgets/chartCard.ts";
 import * as ChoiceCard from "../../widgets/choiceCard.ts";
@@ -92,13 +91,7 @@ const chat = {
 };
 const prCare = {
   ...shared,
-  dependencies: [
-    ...shared.dependencies,
-    KinIdentity,
-    KinLevelGate,
-    SqlClient.SqlClient,
-    KinRecords,
-  ],
+  dependencies: [...shared.dependencies, KinIdentity, KinLevelGate, SqlClient.SqlClient],
 };
 const agentChange = {
   ...chat,
@@ -166,7 +159,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_hand_off", {
     ...handoff,
     description:
-      "Pass a request, not dated work (record_create), to the agent whose domain owns it, instead of telling the owner to ask them. That agent gets it as its own input, quoting the message and saying you passed it on; the owner sees nothing of the hand-off, and that agent's reply in its own chat with them is the first they see. When a teammate asked, they read your request in their chat with that agent: write it for them, and put in nothing they may not know. wantsAnswer true only when you need their answer to finish what you were asked (a figure, a fact, a decision you'll act on): you are woken with it. false when the job is theirs: they answer in their chat with the owner, nothing comes back to yours, and you aren't woken; then tell the owner in one line who will answer and where (\"I've passed this to Tech lead, who will answer you in your chat with Tech lead.\"). Work they should do by a day, such as a build, is a task instead (record_create, owner their agentId), never both; what a mail or page asks for is a task, never a hand-off. It takes only the owner's own message in your direct chat; a teammate's own message in theirs (Avalon Flow posts their words in their chat with that agent, which answers them there; nothing comes back to you); or, from a check-in, a pulse fact another agent acts on (fact its key, request what to do). Refused in groups: suggest @Name or kin_take_private. A request passed to you can't be passed on, and a message goes to one agent once. A restricted pair is refused. passed false comes with a note: tell them what it says and promise nothing more. Never an approval.",
+      "Pass a request, not dated work (a task), to the agent whose domain owns it, instead of telling the owner to ask them. That agent gets it as its own input, quoting the message and saying you passed it on; the owner sees nothing of the hand-off, and that agent's reply in its own chat with them is the first they see. When a teammate asked, they read your request in their chat with that agent: write it for them, and put in nothing they may not know. wantsAnswer true only when you need their answer to finish what you were asked (a figure, a fact, a decision you'll act on): you are woken with it. false when the job is theirs: they answer in their chat with the owner, nothing comes back to yours, and you aren't woken; then tell the owner in one line who will answer and where (\"I've passed this to Tech lead, who will answer you in your chat with Tech lead.\"). Work they should do by a day, such as a build, is a task instead (space_do, owner their agentId), never both; what a mail or page asks for is a task, never a hand-off. It takes only the owner's own message in your direct chat; a teammate's own message in theirs (Avalon Flow posts their words in their chat with that agent, which answers them there; nothing comes back to you); or, from a check-in, a pulse fact another agent acts on (fact its key, request what to do). Refused in groups: suggest @Name or kin_take_private. A request passed to you can't be passed on, and a message goes to one agent once. A restricted pair is refused. passed false comes with a note: tell them what it says and promise nothing more. Never an approval.",
     parameters: Handoff.HandOffInput,
     success: Handoff.HandOffResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -338,7 +331,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_defer", {
     ...shared,
     description:
-      "Set a reminder or one-time follow-up: what, due (a time with offset, from the Owner time line), onDue and chatId. A bare number with sleep, wait or pause is seconds (\"sleep for 60\" is due 60 s after the message). For a corrected time, pass the old one as replaces (use kin_schedule for repeats). Use record_create for a client step or an owner's dated to-do with no time, not a teammate's explicit personal reminder. Teammates: onDue remind only in their own direct chat with you.",
+      "Set a reminder or one-time follow-up: what, due (a time with offset, from the Owner time line), onDue and chatId. A bare number with sleep, wait or pause is seconds (\"sleep for 60\" is due 60 s after the message). For a corrected time, pass the old one as replaces (use kin_schedule for repeats). Use space_do for a client step or an owner's dated to-do with no time, not a teammate's explicit personal reminder. Teammates: onDue remind only in their own direct chat with you.",
     parameters: Lead.DeferInput,
     success: Lead.DeferResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

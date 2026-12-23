@@ -98,5 +98,10 @@ export function engineConfirmed(
   onConfirm: () => void,
 ) {
   if (!doable.confirm) return onConfirm();
-  void Dialog.confirm({ ...words, confirmText: doable.label, onConfirm });
+  void Dialog.confirm({
+    ...words,
+    confirmText: doable.label,
+    destructive: doable.id === "reverse",
+    onConfirm,
+  });
 }

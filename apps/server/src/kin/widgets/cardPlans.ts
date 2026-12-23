@@ -29,8 +29,6 @@ const MAIL_ACTIONS = {
  * and none carries a draw, so no agent's ask can carry one.
  */
 export const KIN_CARD_ACTIONS = {
-  "money.bank_alert_record": "bank_alert_record",
-  "money.bank_alert_dismiss": "bank_alert_dismiss",
   "bills.sender": "bill_sender",
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
@@ -54,8 +52,6 @@ export type ActionName = keyof typeof ASK_ACTIONS;
 export const CARD_HANDOVERS = {
   bill_duplicate: "books",
   bill_sender: "books",
-  bank_alert_record: "books",
-  bank_alert_dismiss: "books",
   leaver: "people",
   connection_note_apply: "connections",
   connection_note_keep: "connections",
@@ -72,8 +68,7 @@ export const cardHandover = (plans: ReadonlyArray<CardPlan>) => {
 };
 
 /** Plans that move or record company money: always asked privately of an owner-level decider. */
-export const isMoneyAskPlan = (plan: CardPlan) =>
-  plan.kind === "bill_duplicate" || plan.kind === "bank_alert_record";
+export const isMoneyAskPlan = (plan: CardPlan) => plan.kind === "bill_duplicate";
 
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
@@ -354,32 +349,6 @@ const RuleHeldPlan = Schema.Struct({
 });
 export type RuleHeldPlan = typeof RuleHeldPlan.Type;
 export const isRuleHeld = Schema.is(RuleHeldPlan);
-/**
- * A bank alert set aside (`work/statements/bankAlertCard.ts`): Record writes the figures it read
- * as the bank's entry; Dismiss records nothing.
- */
-const BankAlertPlan = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("bank_alert_dismiss"), alertId: Schema.String }),
-  Schema.Struct({
-    kind: Schema.Literal("bank_alert_record"),
-    alertId: Schema.String,
-    address: Schema.String,
-    bankName: Schema.String,
-    alert: Schema.Struct({
-      direction: Schema.Literals(["debit", "credit"]),
-      amountMinor: Schema.Number,
-      currency: Schema.String,
-      account: Schema.String,
-      date: Schema.String,
-      reference: Schema.String,
-      counterparty: Schema.NullOr(Schema.String),
-      balanceMinor: Schema.NullOr(Schema.Number),
-      sentAt: Schema.Number,
-    }),
-  }),
-]);
-export type BankAlertPlan = typeof BankAlertPlan.Type;
-export const isBankAlertPlan = Schema.is(BankAlertPlan);
 const SpaceActRaw = Schema.Union([
   Schema.String,
   Schema.Number,
@@ -494,7 +463,6 @@ export type SpaceWhichPlan = typeof SpaceWhichPlan.Type;
 
 export const CardPlan = Schema.Union([
   RuleHeldPlan,
-  BankAlertPlan,
   FilingPlan,
   Schema.Struct({
     kind: Schema.Literal("agent_create"),
@@ -528,14 +496,6 @@ export const CardPlan = Schema.Union([
         do: Schema.Literals(["take_out", "pause", "resume", "archive", "bring_back"]),
       }),
     ]),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("space_archive"),
-    personId: KinPersonId,
-    space: Schema.String,
-    name: Schema.String,
-    rev: Schema.Number,
-    archived: Schema.Boolean,
   }),
   SpaceActPlan,
   SpaceWhichPlan,
@@ -602,23 +562,6 @@ export const sealPlans = Effect.fn("KinCardPlans.seal")(function* (input: {
       VALUES (${input.orgId}, ${input.widgetId}, ${one.optionId}, ${input.chatId},
         ${yield* encodePlan(one.plan).pipe(Effect.orDie)}, ${input.now})
       ON CONFLICT (org_id, widget_id, option_id) DO NOTHING`;
-});
-
-// A newer request supersedes every older one, even if the newer card was declined or dismissed.
-export const archiveCards = Effect.fn("KinCardPlans.archiveCards")(function* (
-  orgId: KinOrgId,
-  chatId: string,
-  space: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{
-    id: KinWidgetId;
-    closed: number;
-  }>`SELECT p.widget_id AS id,w.closed_at IS NOT NULL AS closed
-    FROM kin_card_plans p JOIN kin_widgets w USING(org_id,chat_id,widget_id)
-    JOIN kin_messages m ON m.org_id=w.org_id AND m.chat_id=w.chat_id AND m.message_id=w.message_id
-    WHERE p.org_id=${orgId} AND p.chat_id=${chatId} AND json_extract(p.plan_json,'$.kind')='space_archive'
-      AND json_extract(p.plan_json,'$.space')=${space} ORDER BY m.seq DESC`;
 });
 
 /** The plan an option runs, and the message of the tap that ran it; undefined for a plain option. */

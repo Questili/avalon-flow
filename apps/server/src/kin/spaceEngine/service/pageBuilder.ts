@@ -16,7 +16,7 @@ import { addDate, nextMonth } from "../engine.ts";
 import { ANY, type CList, type T } from "../lang.ts";
 import type { Company, ListAnswer, ListAsk, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
-import { printOptionsOf } from "../prints/layout.ts";
+import { printOptionsOf } from "../prints/words.ts";
 import { rightsOf } from "./rights.ts";
 import {
   addDoable,
@@ -585,6 +585,7 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
     .filter((button) => button.startsWith("add "))
     .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
   const own = recordDoables(asking, about.kind, {
+    own: true,
     first: buttons,
     edits: Object.keys(kind.fields).filter((name) => rights.reads(about.kind, name)),
     row: about,
@@ -601,7 +602,7 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
         (a, b) => place(a) - place(b),
       );
   const facts = factsOf(c, rights, about.kind);
-  const prints = printOptionsOf(kind);
+  const prints = printOptionsOf(kind, rights);
   return {
     row: rowView(room, about, factCells(facts), can, lookup),
     ...(about.stage === null || !rights.reads(about.kind, "stage") ? {} : { stage: about.stage }),

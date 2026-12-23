@@ -45,7 +45,6 @@ import { isWaitFact, waitOfFact } from "../spaceEngine/waits/facts.ts";
 import { agentQuietUntil } from "../triggers/quietHold.ts";
 import { postCountryAsk } from "../work/countryAsk.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { alertsOnMail } from "../work/statements/alertMail.ts";
 import { handledOf, storedRows, type StoredRow } from "./factState.ts";
 import {
   asideOf,
@@ -67,7 +66,7 @@ import { morningPages, pageMinuteSince } from "./personMorning.ts";
 import { iso, type SenseContext, type SensedFact } from "./senses/shared.ts";
 import { skippedBillSenses } from "./senses/skippedBills.ts";
 import { systemSenses } from "./senses/system.ts";
-import { DAY_MS } from "./thresholds.ts";
+import { DAY_MS } from "../durations.ts";
 import { agentParty, checkInHandling, markTold, untold } from "./told.ts";
 
 /** How long "I've got it" with no date holds a fact. */
@@ -978,7 +977,7 @@ export const layer = Layer.effectDiscard(
     const connections = yield* Effect.serviceOption(KinConnections);
     const outside = Option.isNone(connections)
       ? noOutside
-      : fromConnections(connections.value, sql, yield* alertsOnMail(connections.value));
+      : fromConnections(connections.value, sql);
     const polled = new Map<string, number>();
     yield* ticks.register(
       "kin-pulse-outside",

@@ -33,11 +33,9 @@ import {
   isProfilePlan,
   isQuiet,
   isRuleHeld,
-  isBankAlertPlan,
   isStalePlan,
 } from "../widgets/cardPlans.ts";
 import { manageFromCard, publishFromCard } from "../spaceEngine/build/chatCard.ts";
-import { KinRecords } from "./KinRecords.ts";
 import { iso } from "../dayText.ts";
 
 export const runFilingChoice = Effect.fn("KinCardAnswers.filing")(function* (
@@ -117,7 +115,6 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
       return undefined;
     }
     const done = yield* CardActions.run(input, input.plan, {
-      records: yield* KinRecords,
       chat: yield* KinChatService,
     });
     // A connection's Confirm moved its proposal to sending, or stale: the send runs once it commits.
@@ -148,14 +145,12 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     (input.plan !== undefined &&
       (isQuiet(input.plan) ||
         isRuleHeld(input.plan) ||
-        isBankAlertPlan(input.plan) ||
         isCharacterPlan(input.plan) ||
         isProfilePlan(input.plan) ||
         isConnectionNotePlan(input.plan) ||
         isPrivateShare(input.plan)))
   )
     return yield* CardActions.run(input, input.plan, {
-      records: yield* KinRecords,
       chat: yield* KinChatService,
     });
   // The option's sealed action runs here, as this tap, before anything the card answers.
@@ -163,7 +158,6 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.plan === undefined
       ? undefined
       : yield* CardActions.run(input, input.plan, {
-          records: yield* KinRecords,
           chat: yield* KinChatService,
         });
   // An agent's open question on this card is answered: its default is never taken.

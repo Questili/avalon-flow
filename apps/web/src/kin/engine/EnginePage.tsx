@@ -130,6 +130,7 @@ export function EnginePage(props: {
 }
 
 function PageGap(props: { readonly state: EnginePageState; readonly pane?: boolean }) {
+  const gt = useGT();
   const m = useMessages();
   const { state } = props;
   if (state._tag === "failed")
@@ -146,8 +147,12 @@ function PageGap(props: { readonly state: EnginePageState; readonly pane?: boole
   if (state._tag === "gone")
     return (
       <KinWorkNotice
-        title={m(KIN_SPACE_COPY.noAccessTitle)}
-        detail={m(KIN_SPACE_COPY.goneDetail)}
+        title={props.pane === true ? gt`This isn't here any more` : m(KIN_SPACE_COPY.noAccessTitle)}
+        detail={
+          props.pane === true
+            ? gt`It was removed, or it's no longer shared with you.`
+            : m(KIN_SPACE_COPY.goneDetail)
+        }
       />
     );
   return props.pane === true ? (

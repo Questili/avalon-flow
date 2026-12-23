@@ -271,10 +271,16 @@ export const kindCarriesMoney = (cKind: CKind): boolean =>
   Object.values(cKind.values).some((value) => value.node.ty.t === "money");
 
 /**
- * The amount this record's own page puts first, under its name there. One that is nothing is passed
- * over: a draft owes nothing yet, and still has its total.
+ * The amount that stands out where this is printed (`printed`), or the one its own page puts first,
+ * under its name there. One that is nothing is passed over: a draft owes nothing yet, and still
+ * has its total.
  */
-export const leadingAmount = (c: C, cKind: CKind, row: Pick<RawRow, "cells" | "currency">) => {
+export const leadingAmount = (
+  c: C,
+  cKind: CKind,
+  row: Pick<RawRow, "cells" | "currency">,
+  printed: string | undefined,
+) => {
   const page = Object.values(c.def.screens ?? {}).find((screen) => screen?.of === cKind.name);
   const named = (key: "lead" | "record") =>
     Object.values(page ?? {}).flatMap((block) => {
@@ -284,6 +290,7 @@ export const leadingAmount = (c: C, cKind: CKind, row: Pick<RawRow, "cells" | "c
   const { currency } = row;
   if (currency === null) return undefined;
   for (const name of [
+    ...(printed === undefined ? [] : [printed]),
     ...named("lead"),
     ...named("record"),
     ...Object.keys(cKind.values),

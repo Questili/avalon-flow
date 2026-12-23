@@ -111,7 +111,6 @@ import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { docOpen } from "../docs/access.ts";
-import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import * as ConnectionSecrets from "./ConnectionSecrets.ts";
 import { DRAFT_NOTICES, LEFT_DRAFT, MAYBE_DRAFT, UNSEEN_DRAFT } from "./MailProvider.ts";
@@ -350,9 +349,6 @@ const keptAsks = (cards: Array<Card>) =>
   );
 const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Array<Card> = []) =>
   ArrivalFeed.layer.pipe(
-    Layer.provideMerge(
-      Layer.succeed(BankAlertReader.BankAlertReader, BankAlertReader.unavailableReader),
-    ),
     Layer.provideMerge(Layer.mergeAll(Connections.layer, KinRecords.layer, SpaceRecords.layer)),
     Layer.provideMerge(gate),
     Layer.provideMerge(gatedSecrets(gates)),

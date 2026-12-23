@@ -319,7 +319,6 @@ import {
 import { choiceExpired } from "../widgets/choiceCard.ts";
 import * as Docs from "../docs/docs.ts";
 import { attachmentFileExtension, createDeterministicAttachmentId } from "../../attachmentStore.ts";
-import { KinRecords, layer as recordsLayer } from "../work/KinRecords.ts";
 import { readCallArguments } from "./callArguments.ts";
 import { KinGitHubLogin } from "./GitHubLogin.ts";
 import { textLocale } from "../work/companyProfile.ts";
@@ -1549,7 +1548,6 @@ const make = Effect.gen(function* () {
     Config.withDefault(DEFAULT_SIGN_IN_ADDRESS),
   );
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
-  const records = yield* KinRecords;
   // GitHub is the owner's own host login (GitHubLogin.ts), not a gateway connection.
   const githubLogin = yield* Effect.serviceOption(KinGitHubLogin);
   const githubAccount = Option.isSome(githubLogin)
@@ -5364,8 +5362,6 @@ const make = Effect.gen(function* () {
     // under From mail as any other, and their own, keyed to them, opens for them while they hold it.
     const held = row.personId == null && !asker.company;
     const mine = held ? keyOf([asker.person]) : origin;
-    const docServices = <A, E>(effect: Effect.Effect<A, E, KinRecords | SqlClient.SqlClient>) =>
-      effect.pipe(provideSql, Effect.provideService(KinRecords, records));
     const answer = (doc: Docs.Written) =>
       new McpSchema.CallToolResult({
         content: [
@@ -5376,7 +5372,7 @@ const make = Effect.gen(function* () {
         ],
       });
     const mark = shown(turn, row.connectionId, { k: "service", label: row.label });
-    const saved = (key: string) => docServices(Docs.savedFile(orgId, key));
+    const saved = (key: string) => provideSql(Docs.savedFile(orgId, key));
     const existing = yield* saved(mine);
     if (existing !== undefined) return answer(existing);
 
@@ -5426,7 +5422,7 @@ const make = Effect.gen(function* () {
           { base, storedId }: { readonly base: string; readonly storedId: string },
           heldBy: boolean,
         ) {
-          const written = yield* docServices(
+          const written = yield* provideSql(
             Docs.fileVersion(
               orgId,
               {
@@ -9459,4 +9455,4 @@ const make = Effect.gen(function* () {
 
 /** Needs the guarded gateway and the secret store; built inside Kin's own layers. */
 // Records are built once per layer graph (by reference), so this is the server's own instance.
-export const layer = Layer.effect(KinConnections, make).pipe(Layer.provide(recordsLayer));
+export const layer = Layer.effect(KinConnections, make);

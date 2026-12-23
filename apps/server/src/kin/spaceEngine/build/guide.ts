@@ -88,6 +88,22 @@ Fields (under kinds.<k>.fields)
 How it looks
   values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", late: true}} # late: true shows it in red when it says yes, or when a number is above 0; late: [overdue] for some choices. Figures take the same.
 
+Printed pages (kinds.<k>.prints): [] for none, a list of names to lay a page out from the record's screen, or a map when a page goes to someone outside
+  prints:
+    invoice:
+      heading: document                                 # a text value, when the page isn't always called the same. words: gives a fixed name
+      stamps: {void: Void}                              # written across the page at that stage
+      to: {words: Billed to, name: billed_name, show: [billed_address]}
+      dates: [{show: issued, words: Date}, due]
+      facts: [place]
+      lists: {items: {list: lines, show: [what, qty, rate, amount], none: {what: what, amount: total}}} # the first is above the totals. none: one row from the record when there are no lines
+      totals: [net, {show: tax, called: company.tax_name, at: tax_rate}, {show: total, big: true}, {show: received, less: true}, {show: owed, big: true}] # in this order. at: the rate beside the name; big: stands out
+      in_words: [total]
+      notes: [notes]
+      company: [address, tax_number, state, bank, upi, signature] # from Company details; name and logo are always there
+      foot: Thank you.
+  Only names go here: work anything out in values. Empty lines and zero amounts are left out. Only someone who may read everything a page names is offered it.
+
 Stages, posted facts, rules and overlaps (under kinds.<k>)
   stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
   moves:
@@ -155,7 +171,8 @@ Formulas
   sum(lines.amount by tax_rate as round(amount * tax_rate / 100)) # worked out once per tax_rate, then added
   currency = the record's code: "where currency = this.currency" keeps a sum in one currency; "currency = advance.currency and amount <= advance.amount" compares two.
   today, now (due < now fits dates and timestamps), me, added_by, added_at, changed_at, stage_since.
-  company.state, .country, .tax_registered, .tax_rate, .year_start, .year_end, .three_months_ago, .last_month_end, .home_currency, .name.
+  company.state, .country, .tax_registered, .tax_rate, .year_start, .year_end, .three_months_ago, .last_month_end, .home_currency, .name,
+    .tax_number, .tax_id_name (GSTIN, VAT number), .tax_name (GST, VAT), .state_tax_name (SGST; blank where a tax isn't split by state), .tax_code (its usual HSN or SAC), .export_undertaking. Any may be blank.
   One hop through a link (item.name). Blank != 0. Different currencies never add.
   Money formulas only use 0 or another money field (no non-zero money literals; store thresholds/fees as a money field on a record).
 

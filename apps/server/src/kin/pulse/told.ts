@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { dayIn } from "../work/money.ts";
 import { isDeclineKey } from "./declines.ts";
 import { isLeftKey, LEFT, settleLeft } from "./leftForCheckIn.ts";
-import { HOUR_MS, DAY_MS } from "./thresholds.ts";
+import { HOUR_MS, DAY_MS } from "../durations.ts";
 
 const MAX_FAILED_ATTEMPTS = 3;
 

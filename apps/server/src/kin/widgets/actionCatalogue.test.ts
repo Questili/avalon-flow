@@ -26,7 +26,6 @@ import { systemWho } from "../spaceEngine/service/chatRefs.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { addClients, publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { actCardVia } from "../spaceEngine/build/actCard.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as Bills from "../bills/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
@@ -119,25 +118,8 @@ const agentCtx = (env: Env) =>
 /** The host seals Kin's own cards' plans: it hands each one in whole. */
 const hostCtx: PrepareCtx = { by: "host", orgId };
 
-const bankAlert = Effect.fn("test.bankAlert")(function* (env: Env) {
-  const alertId = "alert-1";
-  const input = { plan: { kind: "bank_alert_dismiss" as const, alertId } };
-  yield* env.sql`INSERT INTO kin_bank_alerts (org_id, alert_id, connection_id, thread_id, outcome, seen_at)
-    VALUES (${orgId}, ${alertId}, 'box', 'thread', 'unparsed', ${started})`;
-  const mark = (value: string | null) => env.sql`UPDATE kin_bank_alerts SET reference = ${value}
-    WHERE org_id = ${orgId} AND alert_id = ${alertId}`;
-  const ready = { input, ctx: hostCtx };
-  return {
-    ready,
-    change: mark("dismissed"),
-    again: mark(null).pipe(Effect.as(ready)),
-    witness: env.sql`SELECT outcome, reference FROM kin_bank_alerts WHERE org_id = ${orgId} AND alert_id = ${alertId}`,
-  };
-});
-
 /** Kin's own cards' actions, each sealed by the host from its card's record. */
 const KIN_CARD_FIXTURES = {
-  "money.bank_alert_dismiss": bankAlert,
   "bills.duplicate": Effect.fn("test.duplicate")(function* (env: Env) {
     const { card, next } = yield* possibleBill(env);
     const sealed = yield* planFor({
@@ -359,8 +341,8 @@ const connectionsStub = Layer.unwrap(
   ),
 );
 
-/** Left out here: a feed's question needs its feed, and a bank alert still writes the old list. */
-const ELSEWHERE = { "space.which": "SpaceFeeds.test.ts", "money.bank_alert_record": "none" };
+/** Left out here: a feed's question needs its feed. */
+const ELSEWHERE = { "space.which": "SpaceFeeds.test.ts" };
 
 const FIXTURES = {
   ...KIN_CARD_FIXTURES,
@@ -418,7 +400,6 @@ kinds:
 /** Meera's tap, as the co-owner, on a card in Rhea's chat. */
 const tapCtx = (env: Env, widget: KinWidget, plan: CardPlan): TapCtx => ({
   tap: { orgId, widget, personId: meera.personId, memberId: undefined, now: started },
-  records: env.records,
   chat: env.chat,
   owner: true,
   draws: "draw" in plan ? [plan.draw] : [],
@@ -559,8 +540,6 @@ it("each action names its handover, owner level or the turn’s people", () => {
       [...CATALOGUE].map(([name, entry]) => [name, [entry.tapper, entry.protected]]),
     ),
     {
-      "money.bank_alert_record": ["books", true],
-      "money.bank_alert_dismiss": ["books", true],
       "bills.sender": ["books", false],
       "bills.duplicate": ["books", true],
       "people.leaver": ["people", true],
@@ -864,7 +843,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const seeded = yield* seed();
-      const { asks, chat, records } = seeded;
+      const { asks, chat } = seeded;
       const store = yield* SpaceRecords.SpaceRecords;
       const services = yield* Effect.context<
         | SpaceRecords.SpaceRecords
@@ -874,7 +853,6 @@ it.effect(
         | KinChatHub
         | KinChatRepository
         | KinChatService
-        | KinRecords
       >();
       // Bind choice answers with SpaceRecords in scope, matching kin/layer.ts.
       yield* chat.attachChoiceAnswers((input) =>
@@ -889,7 +867,6 @@ it.effect(
                   memberId: input.memberId,
                   now: input.now,
                 },
-                records,
                 chat,
                 owner: input.personId === rhea.personId || input.personId === meera.personId,
                 draws: "draw" in plan ? [plan.draw] : [],

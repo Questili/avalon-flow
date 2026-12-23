@@ -11,7 +11,7 @@ import {
   unreadableSenderCheckMailboxes,
 } from "../../arrivals/senderCheckHealth.ts";
 import { heldWork } from "../../lead/KinBudget.ts";
-import { DAY_MS } from "../thresholds.ts";
+import { DAY_MS } from "../../durations.ts";
 import { agentOrOwner, iso, type SenseContext, type SensedFact } from "./shared.ts";
 
 const GAP_SHOWN_MS = 7 * DAY_MS;

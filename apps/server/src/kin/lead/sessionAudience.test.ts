@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { KinOrgId } from "@t3tools/contracts";
+import { KinOrgId, KinPersonId } from "@t3tools/contracts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -7,13 +7,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { publishStarters, worksInTasks } from "../spaceEngine/tasks.testkit.ts";
 import { sessionAudience } from "./sessionAudience.ts";
 
 const orgId = KinOrgId.make("org");
 const created = "2026-01-01T00:00:00.000Z";
 
-// A chat of `members` teammates who see money, a team list, and a list with Money on whose
-// entries none of them sees, both shown as sections.
+// A chat of the owner and `members` teammates who work in Tasks.
 const seed = (members: number) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -32,22 +32,10 @@ const seed = (members: number) =>
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES (${`mate-member-${i}`}, ${orgId}, 'chat', 'person', ${`mate-${i}`}, 'member', ${created})`;
     }
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, definition_json, created_at)
-      VALUES (${orgId}, 'rentals', 'Rentals', 'REN', 0, '{"sensitive":false}', 0),
-        (${orgId}, 'bookings', 'Bookings', 'BK', 0, '{"sensitive":false,"team":true,"teamSince":0}', 0)`;
-    yield* scopesNamed(orgId);
-    yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
-      VALUES (${orgId}, ${JSON.stringify([
-        { id: "list:rentals", on: true, dock: false },
-        { id: "list:bookings", on: true, dock: false },
-      ])}, 1, 'owner', 0)`;
-    yield* scopesNamed(orgId);
-    for (let i = 0; i < 20; i++)
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-          created_at, updated_at, created_by_kind, created_by_id, origin_key)
-        VALUES (${orgId}, ${`rental-${i}`}, 'rentals', ${`REN-${i}`}, 'Flat', 'person', 'owner', 0, 0,
-          'person', 'owner', ${`rental-${i}`})`;
-    yield* scopesNamed(orgId);
+    const owner = KinPersonId.make("owner");
+    yield* publishStarters(orgId, owner);
+    for (let i = 0; i < members; i++)
+      yield* worksInTasks(orgId, KinPersonId.make(`mate-${i}`), owner);
   });
 
 const statementsFor = (members: number) =>
@@ -63,11 +51,11 @@ const statementsFor = (members: number) =>
     return yield* Ref.get(ran);
   }).pipe(Effect.provide(makeMigratedSqliteLayer()));
 
-it.effect("a chat wake reads list sections once for all its members", () =>
+it.effect("a chat wake reads the company's Spaces once for all its members", () =>
   Effect.gen(function* () {
     const few = yield* statementsFor(1);
     const many = yield* statementsFor(4);
-    // What still costs one read per member is their link-access stamp, nothing of the sections.
-    assert.strictEqual(many - few, 3);
+    // Each member still costs five short reads: owner level, roles, the Spaces' version, the stamp.
+    assert.strictEqual(many - few, 15);
   }),
 );

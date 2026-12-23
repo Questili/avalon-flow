@@ -101,7 +101,7 @@ describe("KinRefreshHub", () => {
   );
 
   it.effect(
-    "tells a teammate only about their own lead list, people, the time zone, the lists she sees, the stop switch, the chart rule moving and what needs attention, never the owner's reads",
+    "tells a teammate only about their own lead list, people, the time zone, the stop switch, the chart rule moving and what needs attention, never the owner's reads",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -168,15 +168,6 @@ describe("KinRefreshHub", () => {
           leads: start.leads,
         });
         assert.deepInclude(yield* Queue.take(ownerSees), { leads: (start.leads ?? 0) + 1 });
-        // A list definition she sees no entry of, such as a money list the owner renamed.
-        yield* sql.withTransaction(
-          (yield* RefreshHub.KinRefreshObserver).touch(me.orgId, "workLists"),
-        );
-        yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
-        assert.deepInclude(yield* Queue.take(ownerSees), {
-          workLists: (start.workLists ?? 0) + 1,
-        });
-
         // The owner restricts Priya from Finance: her chat with it closes and her list changed, so
         // hers is the next thing she hears.
         yield* Provision.disallow({
@@ -539,7 +530,7 @@ describe("KinRefreshHub", () => {
       kin_trigger_settings: ["triggers/routines.ts"],
       kin_visual_hosts: ["chat/KinVisualHosts.ts"],
       kin_visual_seal: ["chat/KinVisualHosts.ts"],
-      kin_money_budgets: ["work/budgets.ts"],
+      kin_money_budgets: [],
       // The host's clear of every chat marks reads in flight unreadable with the server stopped.
       kin_bill_reads: ["bills/bills.ts", "chat/clearAllChats.ts"],
       kin_github_watch: ["github/GitHubWatch.ts"],
@@ -552,52 +543,26 @@ describe("KinRefreshHub", () => {
       kin_budget_limits: ["lead/KinBudget.ts"],
       // Pause and resume touch `stop`. The heartbeat and pending offline notices have no stop state.
       kin_org_state: ["lead/KinStop.ts", "host/offlineCatchUp.ts"],
-      // A zone change renames due-keyed facts; KinRoutines.configure touches pulse (pinned below).
-      // An invoice choice marks the fact of a credit its own transaction explains, which no read senses.
       // A stale card's close clears its fact's `woke_at`, which only the next Pulse pass reads.
-      kin_pulse_facts: [
-        "pulse/KinPulse.ts",
-        "pulse/retell.ts",
-        "work/allDayZone.ts",
-        "work/statements/invoiceCredits.ts",
-      ],
+      kin_pulse_facts: ["pulse/KinPulse.ts", "pulse/retell.ts"],
       kin_pulse_snoozes: ["pulse/KinPulse.ts", "pulse/holds.ts"],
-      // Lists read only rows a company defined (`built_in = 0`). The deals files write the built-in
-      // deals row's stages and pipeline flag, and KinRecords a built-in row and the next number,
-      // which no list read selects. The bank list's mark moves `workLists` as it is set.
+      // The old lists are frozen; what still writes them moves `workLists` as it does.
       kin_registers: [
-        "spaces/KinSpaces.ts",
         "work/registers.ts",
         "work/statements/bankList.ts",
-        "work/ownerMoney.ts",
         "work/companyProfile.ts",
-        "work/importUndo.ts",
         "work/deals.ts",
-        "work/dealStages.ts",
         "work/KinRecords.ts",
       ],
-      // Cash and the outlook read statements once `read`. The other writers set them unreadable,
-      // scanned, a draft or its proof rounds, none of which those reads show.
-      kin_bank_statements: [
-        "work/statements/statementReview.ts",
-        "work/statements/statementApply.ts",
-        "work/ownerStatements.ts",
-        "work/leadStatements.ts",
-        "work/statements/statementReading.ts",
-      ],
-      kin_bank_statement_entries: [
-        "work/statements/statementReview.ts",
-        "work/statements/statementApply.ts",
-        // A zone change moves undo days; KinRoutines.configure touches moneyStatements (below).
-        "work/allDayZone.ts",
-      ],
-      // An import's and an undo's own row: each chunk moves `imports`, as does each run's end.
-      kin_import_runs: ["work/KinImport.ts", "work/importUndo.ts"],
+      // Frozen by the move: nothing may write these.
+      kin_bank_statements: [],
+      kin_bank_statement_entries: [],
+      kin_import_runs: [],
       // A key's last use, written as the key is admitted, shows at the next read.
       kin_tasks_keys: ["tasksKey/TasksKeys.ts", "people/KinPeople.ts", "auth/linkedDevices.ts"],
       kin_company_shell: ["shell/KinShell.ts"],
-      kin_space_editors: ["spaces/editors.ts"],
-      kin_chat_promises: ["work/chatPromises.ts"],
+      kin_space_editors: [],
+      kin_chat_promises: [],
     };
     const write = new RegExp(
       `(?:INSERT INTO|UPDATE|DELETE FROM)\\s+(${Object.keys(writers).join("|")})\\b`,
@@ -605,13 +570,14 @@ describe("KinRefreshHub", () => {
     );
     const found: Array<string> = [];
     for (const file of NodeFS.readdirSync(root, { recursive: true, encoding: "utf8" })) {
-      if (!file.endsWith(".ts") || /\.test\.ts$|\.testkit\.ts$|migrations\//.test(file)) continue;
+      // The one-time move writes with no screen open.
+      if (!file.endsWith(".ts") || /\.test\.ts$|\.testkit\.ts$|migrations\/|movein\//.test(file))
+        continue;
       for (const match of NodeFS.readFileSync(NodePath.join(root, file), "utf8").matchAll(write))
         if (!writers[match[1]!]!.includes(file)) found.push(`${file}: ${match[1]}`);
     }
     assert.deepStrictEqual(found, []);
     const routines = NodeFS.readFileSync(NodePath.join(root, "triggers/routines.ts"), "utf8");
-    assert.include(routines, "keepAllDayDays(settings.orgId, before, settings.timeZone)");
     for (const topic of ["pulse", "moneyStatements"])
       assert.include(routines, `refresh.touch(settings.orgId, "${topic}")`);
     const briefs = NodeFS.readFileSync(NodePath.join(root, "pulse/checkIns.ts"), "utf8");

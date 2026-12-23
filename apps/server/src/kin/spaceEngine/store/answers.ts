@@ -30,7 +30,12 @@ export const toRow = (
       stage: typeof cells.stage === "string" ? cells.stage : null,
       currency: c.kinds[kind]!.cur === "home" ? null : (row.cur as string),
       cells,
-      ...(who.owner ? {} : { through: asked.roles.filter((_, at) => row[`r${at}`] === 1) }),
+      ...(who.owner
+        ? {}
+        : {
+            through: asked.roles.filter((_, at) => row[`r${at}`] === 1),
+            asAdded: row.as_added === 1,
+          }),
     },
   };
 };

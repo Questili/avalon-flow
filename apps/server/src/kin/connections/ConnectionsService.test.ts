@@ -3711,7 +3711,7 @@ describe("KinConnections sending", () => {
           attachments: [
             {
               name: "INV-26-27-001.pdf",
-              label: "Invoice INV/69-70/001 · Owed ₹1,18,000.00",
+              label: "Invoice INV/69-70/001 · Total ₹1,18,000.00",
               bytes: PDF(1).length,
               // The company has no bank details: the card says the invoice can't say how to pay.
               bankMissing: true,

@@ -15,7 +15,6 @@ import { runHandover } from "../people/handoverCard.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { runAnswered } from "../questions/openQuestions.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import {
   type ActionTap as CatalogueTap,
   NOTHING_DONE,
@@ -42,7 +41,6 @@ const decodeChoiceState = Schema.decodeUnknownOption(KinChoiceCardState);
 
 export type ActionTap = CatalogueTap;
 type RunDeps = {
-  readonly records: KinRecords["Service"];
   readonly chat: Pick<
     KinChatService["Service"],
     "closeReplaced" | "reopenClosed" | "notice" | "setDocCardChangesFirst" | "setDocCardChanged"
@@ -113,7 +111,6 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   if (plan.kind === "let_talk") return yield* runRoute(tap, plan);
   if (plan.kind === "filing") return yield* notAllowed("Answer on the Files card.");
   if (plan.kind === "agent_create") return yield* notAllowed("Answer on the new agent card.");
-  if (plan.kind === "space_archive") return yield* notAllowed("Answer on the archive card.");
   if (plan.kind === "space_publish") return yield* notAllowed("Answer on the publish card.");
   if (plan.kind === "space_manage") return yield* notAllowed("Answer on the Space's own card.");
   if (plan.kind === "mail_rule") return yield* notAllowed("Answer the mail rule on its own card.");
@@ -144,7 +141,6 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   );
   return yield* runTap(entry, plan, {
     tap,
-    records: deps.records,
     chat: deps.chat,
     owner: yield* ownerLevel(tap.orgId, tap.personId),
     draws:
