@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/kin/engine/rolePeople";
 import type { KinEngineRoleNeed } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
+import type { ReactNode } from "react";
 
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
@@ -22,10 +23,13 @@ export function EngineRoleNeeds(props: {
   readonly picks: KinNeedPicks;
   readonly disabled: boolean;
   readonly onPick: (space: string, role: string | null) => void;
+  /** Gives what is picked, where nothing around it does. Kept above the words, which can be long. */
+  readonly action?: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
-  return props.needs.map((need) => {
+  return props.needs.map((need, at) => {
+    const action = at === props.needs.length - 1 ? props.action : null;
     const picked = kinNeedPick(need, props.picks);
     return (
       <ListSection
@@ -48,6 +52,7 @@ export function EngineRoleNeeds(props: {
             onValueChange={(on) => props.onPick(need.space, on ? one.role : null)}
           />
         ))}
+        {action}
         {picked === undefined ? null : <EngineRoleLines lines={picked.says} />}
       </ListSection>
     );

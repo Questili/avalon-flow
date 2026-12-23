@@ -391,19 +391,15 @@ function KinTeammateDetails(props: {
           </Menu>
         </ListSection>
       ) : null}
+      {personId !== null && page.canSee && teammate.places !== null ? (
+        <EnginePersonSpaces target={props.target} person={personId} name={teammate.name} />
+      ) : null}
       {personId !== null &&
       ((page.canSee && teammate.places !== null) ||
         (page.folds.includes("reach") && !teammate.removed)) ? (
         <KinPageFold title={gt`Custom access`} summary={null}>
           {page.canSee && teammate.places !== null ? (
-            <>
-              <KinTeammatePlaces
-                target={props.target}
-                personId={personId}
-                places={teammate.places}
-              />
-              <EnginePersonSpaces target={props.target} person={personId} name={teammate.name} />
-            </>
+            <KinTeammatePlaces target={props.target} personId={personId} places={teammate.places} />
           ) : null}
           {page.folds.includes("reach") && !teammate.removed ? (
             <KinPersonReachSections

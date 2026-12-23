@@ -11,7 +11,7 @@ import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
-import { Button } from "../../../../components/ui/Button";
+import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRow } from "../../../../components/ui/ListRow";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
@@ -156,25 +156,27 @@ function PersonRole(props: {
         picks={picks}
         disabled={props.disabled}
         onPick={(space, one) => setPicks((was) => ({ ...was, [space]: one }))}
+        action={
+          has && fixes.length === 0 ? null : (
+            <ListActionRow
+              icon="plus"
+              tone="accent"
+              label={
+                has || fixes.length === 0
+                  ? gt({ context: "button, gives someone a role" })`Give role`
+                  : fixes.length === 1
+                    ? gt({ context: "button, gives someone two roles" })`Give both`
+                    : gt({ context: "button, gives someone several roles" })`Give all`
+              }
+              disabled={props.disabled}
+              onPress={() => {
+                setAsking(false);
+                props.onChange([...(has ? [] : kinRoleChanges(role, person, true)), ...fixes]);
+              }}
+            />
+          )
+        }
       />
-      {needs.length === 0 || (has && fixes.length === 0) ? null : (
-        <Button
-          fullWidth
-          tone="secondary"
-          label={
-            has || fixes.length === 0
-              ? gt({ context: "button, gives someone a role" })`Give role`
-              : fixes.length === 1
-                ? gt({ context: "button, gives someone two roles" })`Give both`
-                : gt({ context: "button, gives someone several roles" })`Give all`
-          }
-          disabled={props.disabled}
-          onPress={() => {
-            setAsking(false);
-            props.onChange([...(has ? [] : kinRoleChanges(role, person, true)), ...fixes]);
-          }}
-        />
-      )}
       {needs.length === 0 ? null : (
         <ListSection title={role.name}>
           <EngineRoleSays role={role} />

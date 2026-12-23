@@ -298,28 +298,32 @@ export function EngineGovernPeople(props: {
         >
           <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
             {picking.chosen === null ? (
-              <View className="gap-5">
-                <ListSection title={gt`In ${{ space: spaceName }}, this role:`}>
-                  <EngineRoleSays role={picking.role} whole />
-                </ListSection>
-                <KinPeoplePicker
-                  choices={kinPeoplePickerChoices(
-                    pickLeft.map((one) => ({ who: principal(one.id), name: one.name })),
-                  )}
-                  me={null}
-                  agentLine={null}
-                  picked={[]}
-                  disabled={blocked}
-                  onPress={(row) => {
-                    const who = pickLeft.find(
-                      (one) => kinWorkPrincipalKey(principal(one.id)) === row.key,
-                    );
-                    if (who !== undefined) setPicking({ ...picking, chosen: { who } });
-                  }}
-                />
-              </View>
+              <KinPeoplePicker
+                choices={kinPeoplePickerChoices(
+                  pickLeft.map((one) => ({ who: principal(one.id), name: one.name })),
+                )}
+                me={null}
+                agentLine={null}
+                picked={[]}
+                disabled={blocked}
+                onPress={(row) => {
+                  const who = pickLeft.find(
+                    (one) => kinWorkPrincipalKey(principal(one.id)) === row.key,
+                  );
+                  if (who !== undefined) setPicking({ ...picking, chosen: { who } });
+                }}
+              />
             ) : (
               <View className="gap-5">
+                <EngineRoleNeeds
+                  needs={needs}
+                  name={picking.chosen.who?.name ?? null}
+                  picks={picking.needPicks}
+                  disabled={blocked}
+                  onPick={(space, role) =>
+                    setPicking({ ...picking, needPicks: { ...picking.needPicks, [space]: role } })
+                  }
+                />
                 {picking.chosen.fix === true ? null : (
                   <ListSection
                     title={gt`In ${{ space: spaceName }}, this role:`}
@@ -350,37 +354,30 @@ export function EngineGovernPeople(props: {
                     <EngineRoleSays role={picking.role} whole />
                   </ListSection>
                 )}
-                <EngineRoleNeeds
-                  needs={needs}
-                  name={picking.chosen.who?.name ?? null}
-                  picks={picking.needPicks}
-                  disabled={blocked}
-                  onPick={(space, role) =>
-                    setPicking({ ...picking, needPicks: { ...picking.needPicks, [space]: role } })
-                  }
-                />
-                <View className="gap-3">
-                  <Button
-                    fullWidth
-                    tone="primary"
-                    label={giveLabel(picking)}
-                    disabled={blocked || (picking.chosen.fix === true && besides.length === 0)}
-                    loading={busy}
-                    onPress={() => void confirmGive(picking)}
-                  />
-                  {picking.chosen.who === null || picking.chosen.fix === true ? null : (
-                    <Button
-                      fullWidth
-                      tone="secondary"
-                      label={gt`Pick someone else`}
-                      disabled={busy}
-                      onPress={() => setPicking({ ...picking, chosen: null, needPicks: {} })}
-                    />
-                  )}
-                </View>
               </View>
             )}
           </SheetScrollView>
+          {picking.chosen === null ? null : (
+            <View className="gap-2 border-t border-border bg-sheet px-4 pb-safe-offset-3 pt-3">
+              <Button
+                fullWidth
+                tone="primary"
+                label={giveLabel(picking)}
+                disabled={blocked || (picking.chosen.fix === true && besides.length === 0)}
+                loading={busy}
+                onPress={() => void confirmGive(picking)}
+              />
+              {picking.chosen.who === null || picking.chosen.fix === true ? null : (
+                <Button
+                  fullWidth
+                  tone="secondary"
+                  label={gt`Pick someone else`}
+                  disabled={busy}
+                  onPress={() => setPicking({ ...picking, chosen: null, needPicks: {} })}
+                />
+              )}
+            </View>
+          )}
         </Sheet>
       )}
     </>

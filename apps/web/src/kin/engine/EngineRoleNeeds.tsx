@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/kin/engine/rolePeople";
 import type { KinEngineRoleNeed } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
+import type { ReactNode } from "react";
 
 import { Toggle } from "../../components/ui/toggle";
 import { EngineRoleLines } from "./EngineRoleSays";
@@ -20,10 +21,13 @@ export function EngineRoleNeeds(props: {
   readonly picks: KinNeedPicks;
   readonly disabled: boolean;
   readonly onPick: (space: string, role: string | null) => void;
+  /** Gives what is picked, where nothing around it does. Kept above the words, which can be long. */
+  readonly action?: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
-  return props.needs.map((need) => {
+  return props.needs.map((need, at) => {
+    const action = at === props.needs.length - 1 ? props.action : null;
     const picked = kinNeedPick(need, props.picks);
     return (
       <div
@@ -57,9 +61,10 @@ export function EngineRoleNeeds(props: {
                 </Toggle>
               ))}
             </div>
-            {picked === undefined ? null : <EngineRoleLines lines={picked.says} />}
           </>
         )}
+        {action}
+        {picked === undefined ? null : <EngineRoleLines lines={picked.says} />}
       </div>
     );
   });
