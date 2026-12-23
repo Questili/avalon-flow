@@ -164,6 +164,7 @@ refused_for() (
 
 # good_copy <copy>: true when restore.sh would accept it.
 good_copy() {
+  [ ! -L "$1" ] && [ ! -L "$1/userdata" ] || return 1
   # Immutable: a finished copy has no write-ahead log, and reading it must not add one.
   local db='file:statev2.sqlite?immutable=1' why
   why="$(refused_for "$1/userdata" "$db")" && [ -z "$why" ] && files_whole "$1/userdata" "$db"
@@ -174,6 +175,7 @@ good_copy() {
 # A newer copy that failed its check stays too: the check itself may have been what failed.
 prune_expired() {
   local cutoff item name old newest="" copies=() expired=0
+  STAYED=""
   # GNU date on the host; BSD date on macOS.
   cutoff="$(date -d "-$((KEEP_DAYS - 1)) days" +%F 2>/dev/null || date -v "-$((KEEP_DAYS - 1))d" +%F)"
   while IFS= read -r item; do
@@ -187,21 +189,21 @@ prune_expired() {
   [ "$expired" -eq 1 ] || return 0
   for item in "${copies[@]}"; do
     if [ -z "$newest" ]; then
-      if good_copy "$item"; then newest="$item"; fi
-      continue
+      if good_copy "$item"; then newest="$item"; continue; fi
     fi
     name="$(basename "$item")"
     name="${name#avalon-}"
     [[ "${name:0:10}" < "$cutoff" ]] || continue
+    if [ -z "$newest" ]; then
+      STAYED="Expired copies that can't be restored stay until a newer one can be. If the volume is full, move one off it by hand."
+      continue
+    fi
     # Under a hidden name first, so a stop halfway never leaves part of a copy that looks whole.
     old="$DEST/.$(basename "$item").old"
     { remove "$old" && mv "$item" "$old" && remove "$old"; } ||
       echo "backup.sh: couldn't remove the expired copy $item." >&2
   done
-  if [ -z "$newest" ]; then
-    STAYED="No copy in $DEST can be restored, so the expired ones stay. If the volume is full, move one off it by hand."
-    echo "backup.sh: $STAYED" >&2
-  fi
+  [ -z "$STAYED" ] || echo "backup.sh: $STAYED" >&2
 }
 
 umask 077
@@ -241,11 +243,11 @@ is_avalon "$snapshot" ||
 # So the links below can be taken out, and the copy itself later.
 chmod -R u+rwX "$STAGE"
 
-# The server links its AI accounts' folders again when it starts, and restore.sh takes no links. Any
-# other link stands for files this copy doesn't have, so it stays and refused_for names it. What is
-# neither a file, a folder nor a link holds nothing to keep.
+# restore.sh takes no links. The server makes its own under providers/ again, and deep down they come
+# from what agents install in their folders. One near the top stands for files this copy doesn't have,
+# such as an attachments folder moved to another disk, so it stays and refused_for names it.
 find "$STAGE/$NAME/userdata" ! -type f ! -type d \
-  \( ! -type l -o -path "$STAGE/$NAME/userdata/providers/*" \) \
+  \( ! -type l -o -path "$STAGE/$NAME/userdata/providers/*" -o -path "$STAGE/$NAME/userdata/*/*/*" \) \
   -printf 'Left out userdata/%P\n' -delete
 
 # Trash expiry or erasure can race the archive. Check the snapshot's content-addressed files
@@ -257,8 +259,11 @@ if [ -f "$BASE/service.env" ]; then
 fi
 
 PREVIOUS="$DEST/$NAME.previous"
-# A run stopped between the two moves below left today's copy under its other name.
-if [ ! -e "$DEST/$NAME" ] && [ -e "$PREVIOUS" ]; then mv -T "$PREVIOUS" "$DEST/$NAME"; fi
+# A run stopped during the moves below left today's earlier copy under its other name.
+if [ -e "$PREVIOUS" ] && { [ ! -e "$DEST/$NAME" ] || { good_copy "$PREVIOUS" && ! good_copy "$DEST/$NAME"; }; }; then
+  [ ! -e "$DEST/$NAME" ] || mv -T "$DEST/$NAME" "$STAGE/damaged"
+  mv -T "$PREVIOUS" "$DEST/$NAME"
+fi
 REFUSED="$(refused_for "$STAGE/$NAME/userdata" statev2.sqlite)"
 [ -z "$REFUSED" ] || [ ! -e "$DEST/$NAME" ] ||
   die "restore.sh won't take the new copy: $REFUSED. Today's earlier one stays."

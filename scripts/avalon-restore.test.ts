@@ -588,6 +588,9 @@ grep -q "\"ok\":false,\"lastGoodAt\":$good,.*stopped before it finished" "$STATU
 # The server links extra AI accounts' folders inside userdata.
 mkdir -p "$HOME/.t3/userdata/providers/codex/two/shadow"
 ln -s "$HOME/.codex/sessions" "$HOME/.t3/userdata/providers/codex/two/shadow/sessions"
+# And an agent's own folder can hold them.
+mkdir -p "$HOME/.t3/userdata/kin/org-1/memory-read-lead1/v/lib"
+ln -s lib "$HOME/.t3/userdata/kin/org-1/memory-read-lead1/v/lib64"
 backup "fourth run"
 restores "$BACKUP_DIR_PATH" "today's new copy"
 
