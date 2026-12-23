@@ -366,7 +366,7 @@ it("edits amounts in major units, opens a linked target and keeps reverse totals
   await expect.element(screen.getByText("EUR €74")).toBeVisible();
   await expect.element(screen.getByText("GBP £25")).toBeVisible();
   const charge = screen.getByRole("textbox", { name: "Repair charge" });
-  await expect.element(charge).toHaveValue("EUR 12.45");
+  await expect.element(charge).toHaveValue("€12.45");
   await userEvent.fill(charge, "GBP 54.21");
   await userEvent.click(
     screen.getByRole("button", { name: "North Manufacturing and Distribution" }),

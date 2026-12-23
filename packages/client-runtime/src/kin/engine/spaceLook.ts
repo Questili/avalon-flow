@@ -664,18 +664,20 @@ export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext):
       : figure.type;
   const text = kinCellText(type, figure.value, context);
   const amounts = kinAmountTexts(figure.value, context);
+  // Split by month and drawn as one number, it is the sum of all of them.
+  const inAll = figure.period ?? (figure.parts ? resolver(context)(COPY.inAll) : null);
   return {
     name: figure.name,
     label: figure.label,
     text,
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
-    period: figure.period ?? null,
+    period: inAll,
     from: figure.from ?? null,
     late: figure.late === true,
     spoken: [
       figure.from,
       figure.label,
-      figure.period,
+      inAll,
       text ?? resolver(context)(COPY.none),
       figure.late ? resolver(context)(COPY.late) : undefined,
     ]
@@ -819,7 +821,7 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
     ...about.row,
     cells: Object.assign({}, ...own.map((one) => one.row.cells), about.row.cells),
   };
-  const { isLate } = lateness(columns, row);
+  const { isLate, saysSo } = lateness(columns, row);
   const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
   const key = page.blocks.flatMap((block) => {
     if (block._tag !== "record" || block.lead === undefined) return [];
@@ -827,7 +829,10 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
     return block.lead.flatMap((name) => cells.find((one) => one.name === name) ?? []);
   });
   // "Overdue" says more than the step it was worked out from, so it takes that step's place.
-  const status = key.find((one) => one.column.type._tag === "choice");
+  const status = key.find(
+    (one) => one.column.type._tag === "choice" && (saysSo.has(one.name) ? isLate : !isYesNo(one)),
+  );
+  const word = status && isYesNo(status) ? status.label : status?.text;
   const levelled =
     facts?.level === undefined || key.length > 0
       ? NO_LEAD
@@ -847,11 +852,11 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
           context,
         );
   const lead: KinRowLead =
-    status?.text == null || stands._tag !== "stage"
+    word == null || stands._tag !== "stage"
       ? stands
       : {
           ...stands,
-          text: status.text,
+          text: word,
           tone: isLate ? "late" : stands.tone,
         };
   const due = facts?.due === undefined ? null : row.cells[facts.due];
@@ -860,7 +865,11 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
   if (lead._tag === "none" && !isLate && key.length === 0) return null;
   return {
     lead,
-    key: key.filter((one) => one !== status || lead._tag !== "stage"),
+    key: key.filter(
+      (one) =>
+        (one !== status || lead._tag !== "stage") &&
+        !(isYesNo(one) && saysNothing(one, row.cells[one.name])),
+    ),
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
     late: !isLate ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
   };

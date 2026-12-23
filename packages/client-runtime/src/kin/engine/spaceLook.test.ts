@@ -225,6 +225,42 @@ describe("spaceLook", () => {
     ]);
   });
 
+  it("heads a late record with what is late, never with Yes", () => {
+    const page = KIN_ENGINE_SAMPLES.invoiceRecord;
+    const head = (value: string) =>
+      spaceLook(
+        {
+          ...page,
+          blocks: page.blocks.map((one) =>
+            one._tag === "record"
+              ? {
+                  ...one,
+                  lead: ["behind"],
+                  columns: [
+                    {
+                      name: "behind",
+                      label: "Overdue",
+                      type: {
+                        _tag: "choice" as const,
+                        of: ["yes", "no"].map((id) => ({ id, label: id })),
+                      },
+                      worked: true,
+                      editable: false,
+                      late: ["yes"],
+                    },
+                  ],
+                  row: { ...one.row, cells: { ...one.row.cells, behind: value } },
+                }
+              : one,
+          ),
+        },
+        context,
+      ).head;
+    expect(head("yes")).toMatchObject({ text: "Overdue", key: [] });
+    expect(head("no")?.text).not.toBe("no");
+    expect(head("no")?.key).toEqual([]);
+  });
+
   it("ends a row with the amount it has when the list's own amount is blank", () => {
     const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const money = { type: { _tag: "money" }, worked: false } as const;

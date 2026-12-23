@@ -1,8 +1,13 @@
-import type { KinSpaceActions, KinSpaceField, KinSpaceView } from "@t3tools/contracts";
+import {
+  KIN_CURRENCY_CODES,
+  type KinSpaceActions,
+  type KinSpaceField,
+  type KinSpaceView,
+} from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
-import { spaceFileChanges, spaceFileEdit, kinSpaceDraft } from "./kinSpaceFields.ts";
+import { spaceFileChanges, spaceFileEdit, kinSpaceDraft, kinSpaceEdit } from "./kinSpaceFields.ts";
 import { spaceAddPlan, spaceAddValues } from "./kinSpaceAdd.ts";
 
 type Item = KinSpaceActions["items"][number];
@@ -158,6 +163,16 @@ describe("spaceAddPlan", () => {
     expect(spaceFileChanges(files)).toEqual({ files: { photo: ["proof"] } });
     expect(spaceFileEdit("photo", [])).toEqual({ values: {}, files: { photo: null } });
     expect(kinSpaceDraft(fields[4]!, "2026-12-11T23:30:00Z", "Asia/Tokyo")).toBe("2026-12-12");
+  });
+  it("shows an amount to change as it reads everywhere, and takes it back as it was", () => {
+    const charge = { name: "charge", label: "Charge", kind: "money", writes: true } as const;
+    expect(kinSpaceDraft(charge, { minor: 900000, currency: "INR" })).toBe("₹9,000");
+    for (const currency of KIN_CURRENCY_CODES) {
+      const money = { minor: 123456789, currency };
+      expect(kinSpaceEdit(charge, kinSpaceDraft(charge, money), currency)).toEqual({
+        charge: money,
+      });
+    }
   });
   it("keeps a team list's starting status as a preset and checks each typed value", () => {
     expect(spaceAddPlan(view, item({ list: "list:leads" }))).toEqual({

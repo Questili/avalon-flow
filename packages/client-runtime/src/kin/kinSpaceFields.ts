@@ -1,6 +1,7 @@
 import {
   isCalendarDay,
   kinSpaceValueKey,
+  formatKinMoney,
   parseKinMoney,
   type KinSpaceField,
   type KinSpaceList,
@@ -8,7 +9,6 @@ import {
   type KinSpaceValue,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { kinMoneyDraft } from "./kinLists.ts";
 import { kinLocalDay } from "./kinWorkClients.ts";
 
 export const kinSpaceClearable = (list: KinSpaceList, name: string) =>
@@ -20,7 +20,8 @@ export function kinSpaceDraft(
   value: KinSpaceValue | undefined,
   zone?: string,
 ) {
-  if (value && typeof value === "object" && "minor" in value) return kinMoneyDraft(value, "");
+  if (value && typeof value === "object" && "minor" in value)
+    return formatKinMoney(value.minor, value.currency);
   if (
     field.kind === "date" &&
     typeof value === "string" &&
