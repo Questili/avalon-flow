@@ -19,13 +19,9 @@ type Role = keyof (typeof KIN_PLACES)[number]["roles"];
 
 const RECORD_STEPS: Readonly<Record<string, string>> = {
   chat: "a chat",
-  "?client": "a client",
-  "?task": "a task",
-  "?list": "a list",
   "?doc": "a doc",
   "?folder": "a folder",
   "?file": "a file",
-  "?project": "a project",
 };
 
 export const placeWords = (steps: ReadonlyArray<string>) =>
@@ -236,7 +232,7 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
   if (place.id === "recovery-code" && words?.includes("password"))
     return "Avalon Flow has no passwords. You get back in with a linked device or a recovery code under Settings › Profile › Your devices (teammates without a linked device ask the owner or a co-owner for a new link).";
   if (place.id === "bottom-bar")
-    return `${placeWords(place.web)} › … beside the Space › Pin, Unpin, Move up or Move down`;
+    return `${placeWords(place.web)} › … beside the Space › Move up, Move down or Hide for me`;
   const adding = opensForm(action);
   const last = place.web.at(-1);
   const steps =
@@ -245,13 +241,9 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
       : place.web;
   const path = placeWords(steps);
   if (place.id === "space-archive")
-    return (
-      path +
-      (restoring(action)
-        ? " › Archived › the Space › Restore space"
-        : " › the Space › Archive space") +
-      " (under Team layout for a team Space, for owners and co-owners)"
-    );
+    return restoring(action)
+      ? `${path} › Archived › the Space › Bring it back`
+      : `${path} › the Space › … › Pause or archive`;
   if (place.id !== "check-ins" || adding) return path;
   if (action === "pause") return `${path}. Use the check-in's Turn off switch.`;
   if (action === "set") return `${path}. Open the check-in to edit it; its switch is Turn off.`;
@@ -260,31 +252,15 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
 
 function phonePlace(place: Place, action: string | undefined) {
   if (place.id === "space-archive")
-    return (
-      "On the phone, open Settings › Spaces" +
-      (restoring(action) ? " › Archived" : "") +
-      " › the Space › More."
-    );
+    return restoring(action)
+      ? "On the phone, open Settings › Spaces › Archived › the Space."
+      : "On the phone, open the Space, then its menu.";
   if (place.id === "linked-devices")
     return `On the phone: Settings › This phone › Your devices${opensForm(action) ? " › Link a device" : ""}.`;
-  if (place.id === "bottom-bar") return "On the phone, open Settings › Bottom bar.";
+  if (place.id === "bottom-bar") return "On the phone, open Settings › Spaces.";
   if (place.web[0] === "settings" && place.id !== "owner-linked-devices")
     return "On the phone, Settings is the gear on Chats.";
 }
-
-// Screens whose records moved to Spaces: nobody is sent to them.
-const MOVED_PLACES: ReadonlySet<string> = new Set([
-  "deals",
-  "deal",
-  "deal-form",
-  "deal-edit",
-  "deal-concerns",
-  "deal-concern-deals",
-  "space-prospects",
-  "deal-stages",
-]);
-const reachOf = (place: Place, role: Role) =>
-  MOVED_PLACES.has(place.id) ? undefined : place.roles[role];
 
 export function findPlaces(
   about: string,
@@ -300,8 +276,7 @@ export function findPlaces(
   const intent = [...new Set(words)].toSorted().join(" ");
   const action = words.find((word) => ACTIONS.has(word));
   const candidates = (intent === "" ? [] : (placesByIntent.get(intent) ?? [])).flatMap((place) => {
-    const own = reachOf(place, role);
-    if (own === undefined) return [];
+    const own = place.roles[role];
     const ownerOnly = own === "none";
     const reach = ownerOnly ? place.roles.owner : own;
     if (reach !== "both" && reach !== "web") return [];
@@ -471,7 +446,7 @@ function nearPlaces(about: string, role: Role) {
   const action = wordsOf(about).find((word) => ACTIONS.has(word));
   return nearPhrases
     .flatMap(({ place, phrases, destructive }, order) => {
-      const reach = reachOf(place, role);
+      const reach = place.roles[role];
       if (reach !== "both" && reach !== "web") return [];
       let best = { words: 0, actions: 0, fit: 0 };
       for (const phrase of phrases) {

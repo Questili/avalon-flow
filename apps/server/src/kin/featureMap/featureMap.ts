@@ -10,13 +10,13 @@ import { TASKS_KEY_TOOLS } from "../tasksKey/mcp.ts";
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "..", "..", "..", "..", "..");
 const FEATURE_MAP_PATH = NodePath.join(import.meta.dirname, "feature-map.yaml");
 
-export const DOCK_TABS = ["chats", "tasks", "money", "clients", "files"] as const;
+export const DOCK_TABS = ["chats", "spaces", "files"] as const;
 const ROLES = ["owner", "co_owner", "lead", "member"] as const;
 const REACH = ["both", "web", "phone", "none"] as const;
 /** Steps inside a screen that add no depth: a menu, a card in a chat, a section of a page. */
 const INLINE = ["menu", "card", "section", "button"] as const;
-/** Web panes that open over the place as a sheet; `?open` is Search or New task. */
-const SHEET_PANES = new Set(["task", "history", "open"]);
+/** Web panes that open over the place as a sheet. */
+const SHEET_PANES = new Set(["history"]);
 
 const SURFACES = ["web", "phone"] as const;
 /** Where a surface's own tests live. Desktop wraps the web app, so it is not a surface here. */
@@ -140,7 +140,7 @@ export function readInventory(root = REPO_ROOT): Inventory {
   };
   const validator = block(
     "apps/web/src/kin/kinPlaceSearch.ts",
-    "export function validateKinPlaceSearch",
+    "export function validateKinFilesSearch",
     "\n}",
   );
   const webParams = new Set(

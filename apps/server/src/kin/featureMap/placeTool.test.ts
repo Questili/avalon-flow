@@ -55,16 +55,12 @@ describe("kin_place", () => {
 
   it.each([
     ["make a new agent", "agent-create", "New › New agent"],
-    ["get rid of the Sales section", "sections-settings", "Settings › Sections"],
     ["change my name", "profile", "Settings › Profile"],
     [
       "turn on github reviews",
       "github-review-settings",
       "Settings › Connections › GitHub › Repos Avalon Flow watches",
     ],
-    ["remove a section", "sections-settings", "Settings › Sections"],
-    ["rename a section", "sections-settings", "Settings › Sections"],
-    ["turn off the Money section", "sections-settings", "Settings › Sections"],
     ["set the country", "company", "Settings › Company details"],
     ["change the country", "company", "Settings › Company details"],
     [
@@ -72,12 +68,7 @@ describe("kin_place", () => {
       "connection-service-add",
       "Settings › Connections › Other services › Add service",
     ],
-    ["add bills", "bills-add", "Money › Add › Scan bills"],
-    [
-      "change who can see a list",
-      "list-settings",
-      "Lists › a list › List settings › The team works on this list",
-    ],
+    ["add bills", "bills-add", "a chat › Attach files"],
     [
       "turn a check-in off",
       "check-ins",
@@ -146,10 +137,13 @@ describe("kin_place", () => {
   });
 
   it.each([
-    ["hand a task back", "task-hand-back"],
-    ["watched numbers", "watched-numbers"],
-  ])("does not point to a place the owner cannot reach (%s)", (about, id) => {
-    expect(findPlaces(about, "owner").matches.map((match) => match.id)).not.toContain(id);
+    "hand a task back",
+    "watched numbers",
+    "new invoice",
+    "turn off the Money section",
+    "where are our exchange rates?",
+  ])("names no screen from before Spaces (%s)", (about) => {
+    expect(findPlaces(about, "owner").matches).toEqual([]);
   });
 
   it("does not speak generic paths as directions", () => {
@@ -348,18 +342,7 @@ describe("kin_place", () => {
       else existing.push(place);
     }
   }
-  const LEGACY_GENERIC_PATHS = new Set([
-    "",
-    "Chats",
-    "a chat",
-    "a client",
-    "a task",
-    "a list",
-    "a doc",
-    "a folder",
-    "a file",
-    "a project",
-  ]);
+  const LEGACY_GENERIC_PATHS = new Set(["", "Chats", "a chat", "a doc", "a folder", "a file"]);
   const legacyMatchIds = (about: string, role: "owner" | "co_owner" | "lead" | "member") => {
     if (
       /\bdismiss(?:ed|ing)?\b/i.test(about) ||
@@ -382,7 +365,6 @@ describe("kin_place", () => {
   };
 
   it("preserves every phrasing that matched on main across the YAML and existing test table", () => {
-    // A screen whose records moved to Spaces is no longer found, even by its own name.
     const yamlPhrases = KIN_PLACES.filter(
       ({ name }) => findPlaces(name, "owner").matches.length > 0,
     ).flatMap((place) => [place.name, ...("synonyms" in place ? place.synonyms : [])]);
@@ -395,17 +377,12 @@ describe("kin_place", () => {
       "add a person",
       "invite someone",
       "make a new agent",
-      "get rid of the Sales section",
       "change my name",
       "turn on github reviews",
-      "remove a section",
-      "rename a section",
-      "turn off the Money section",
       "set the country",
       "change the country",
       "connect stripe",
       "add bills",
-      "change who can see a list",
       "turn a check-in off",
       "pause the afternoon check-in",
       "change the check-in",
@@ -515,12 +492,6 @@ describe("kin_place", () => {
     ],
     ["where are our standing rules?", "standing-rules", "Settings › Standing rules"],
     [
-      "where are the bank alert addresses?",
-      "bank-alert-addresses",
-      "Settings › Connections › What agents do with company mail",
-    ],
-    ["where are our exchange rates?", "rates", "Money"],
-    [
       "where are our billing senders?",
       "billing-senders",
       "Settings › Connections › What agents do with company mail",
@@ -540,11 +511,7 @@ describe("kin_place", () => {
     ["how do I delete a doc?", "doc-delete", "Files › View"],
     ["where are a doc's versions?", "doc-history", "Files › a doc › History"],
     ["where is the recovery code?", "recovery-code", "Settings › Profile › Your devices"],
-    [
-      "a space restore please",
-      "space-archive",
-      "Spaces › Archived › the Space › Restore space (under Team layout for a team Space, for owners and co-owners)",
-    ],
+    ["a space restore please", "space-archive", "Spaces › Archived › the Space › Bring it back"],
     [
       "check-in edit",
       "check-ins",
@@ -707,12 +674,12 @@ describe("kin_place", () => {
     }
   });
 
-  it.each([
-    ["how do I add a client", "client-form"],
-    ["delete a reminder", "scheduled"],
-  ])("still lists a near place an ask plainly names (%s)", (about, id) => {
-    expect(firstPlace(about, "owner")).toBe(id);
-  });
+  it.each([["delete a reminder", "scheduled"]])(
+    "still lists a near place an ask plainly names (%s)",
+    (about, id) => {
+      expect(firstPlace(about, "owner")).toBe(id);
+    },
+  );
 
   it("answers an exact match exactly as findPlaces does", () => {
     for (const place of KIN_PLACES)

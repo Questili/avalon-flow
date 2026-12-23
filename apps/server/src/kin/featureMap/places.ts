@@ -575,7 +575,7 @@ export const KIN_PLACES = [
       "section:Memory"
     ],
     "phone": [
-      "tab:chats",
+      "SettingsKin",
       "KinMemory"
     ],
     "roles": {
@@ -584,7 +584,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "On the phone it opens from More on Tasks and from a link in a chat; Settings says memory is set up on the computer.",
+    "note": "On the phone it opens from Settings and from a link in a chat.",
     "form": false
   },
   {
@@ -600,7 +600,7 @@ export const KIN_PLACES = [
       "button:Pause"
     ],
     "phone": [
-      "tab:tasks",
+      "SettingsKin",
       "KinScheduled",
       "KinScheduledItem"
     ],
@@ -610,7 +610,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. On the phone it opens from More on Tasks, with Pause, Resume and Delete.",
+    "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. On the phone it opens from Settings, with Pause, Resume and Delete.",
     "form": false
   },
   {
@@ -637,181 +637,14 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "tasks",
-    "name": "Tasks, with what needs you first",
-    "web": [
-      "tasks"
-    ],
-    "phone": [
-      "tab:tasks"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A member sees what they hold, made, gave or kept to themselves, their projects' tasks and what is shared with the whole team. Mine | Team sits at the top: Mine reads Waiting on you (due within the week, late, or asking them), No date, Waiting on others and Coming up; Team is everyone's they see, by person or another grouping. One Filter holds Open or Done, Only show, whose tasks, client and project, with \"Showing N of M\" and Reset, and the applied filter reads as one chip such as \"Late · 3 of 12\"; a row leads with who has it, agents by name, except on the reader's own Tasks for their own, and leaves out what its heading or every row already says. On the web the open task's row leaves its question to the task beside it.",
-    "form": false
-  },
-  {
     "id": "pulse",
     "name": "Needs attention (the pulse)",
     "web": [
-      "tasks",
-      "section:Needs attention"
-    ],
-    "phone": [
-      "tab:tasks",
-      "section:Needs attention"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Money facts reach only the owner level. Tasks shows the block only to the owner level, never empty and never with a task On me holds; a lead or member gets their own late, due-today and stuck tasks marked at the top of On me, which the Tasks badge counts.",
-    "form": false
-  },
-  {
-    "id": "task-new",
-    "name": "New task",
-    "web": [
-      "tasks",
-      "?open",
-      "dialog:New task"
-    ],
-    "phone": [
-      "tab:tasks",
-      "KinWorkNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "It asks what, who (supporting multiple assignees directly) and when; repeats, client, project and notes wait under More. Give it to lets you pick one or more people right at the top on both web and phone. The web Due is a date button with a calendar. Teammates can add a task in any project they are on.",
-    "form": true
-  },
-  {
-    "id": "task",
-    "name": "A task, its status, due date and notes",
-    "web": [
-      "tasks",
-      "?task"
-    ],
-    "phone": [
-      "tab:tasks",
-      "KinWorkItem"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "It opens short: who has it and the due date sit on the card, one tap each, and the status chip at the top is the one status control. Urgent, repeats, who can see it, who asked and the rest wait behind one More row. Give, hand back, take back and drop are in the page's menu (web) and ••• (phone). Each shows only where the host takes it from that person. Steps (checklist lines, never tasks) show open ones first, then Show N more and one \"N done\" row that opens in place; all steps ticked leaves it open. There are no task codes.",
-    "form": true
-  },
-  {
-    "id": "task-assign",
-    "name": "Give a task to someone, or take it back",
-    "web": [
-      "tasks",
-      "?task",
-      "menu:Give it to"
-    ],
-    "phone": [
-      "tab:tasks",
-      "KinWorkItem",
-      "KinWorkAssign"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "task-hand-back",
-    "name": "Hand a task back",
-    "web": [
-      "tasks",
-      "?task",
-      "button:Hand back"
-    ],
-    "phone": [
-      "tab:tasks",
-      "KinWorkItem",
-      "KinWorkHandBack"
-    ],
-    "roles": {
-      "owner": "none",
-      "co_owner": "none",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "It goes back to whoever gave it: the person who asked the agent for it, or the agent when it gave it on its own.",
-    "form": true
-  },
-  {
-    "id": "task-comment",
-    "name": "Discuss a task, with files",
-    "web": [
-      "tasks",
-      "?task",
-      "section:Discuss"
-    ],
-    "phone": [
-      "tab:tasks",
-      "KinWorkItem",
-      "section:Discuss"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Discuss opens a direct chat for two, a task discussion for a group. Existing groups keep their history. Picking someone never grants task access.",
-    "form": false
-  },
-  {
-    "id": "task-private",
-    "name": "Private, a task kept to its people",
-    "web": [
-      "tasks",
-      "?task",
-      "menu:Who can see this"
-    ],
-    "phone": [
-      "tab:tasks",
-      "KinWorkItem",
-      "menu:Who can see this"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Anyone on a task's project, its lead or not, may mark it Private and undo their own mark; one line under it says who still sees it. Sharing with the team is owner-level.",
-    "form": true
-  },
-  {
-    "id": "work-links",
-    "name": "Tasks, Money, Clients or Files opened from the coding app",
-    "web": [
-      "work"
+      "waiting"
     ],
     "phone": [
       "tab:chats",
-      "KinWork"
+      "KinWaiting"
     ],
     "roles": {
       "owner": "both",
@@ -819,252 +652,28 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Web `work` is the old link, redirected to its place; phone pushes a place outside the dock.",
+    "note": "What needs someone, from every Space they can open, on the Waiting page and in the check-ins. A figure from a Space someone can't open never reaches them.",
     "form": false
-  },
-  {
-    "id": "money",
-    "name": "Money, owed, overdue, cash and outlook",
-    "web": [
-      "money"
-    ],
-    "phone": [
-      "tab:money"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A member, a project's lead too, reaches it read-only once the owner turns on Can see Money on their teammate sheet, and then sees only what is shared with the team and the quotes and invoices of projects they are on; without it, no amount. Leading a project opens no Money.",
-    "form": false
-  },
-  {
-    "id": "money-pages",
-    "name": "Money's pages behind its home, the bank, this month, the outlook, set-up and a figure's entries",
-    "web": [
-      "money",
-      "?money"
-    ],
-    "phone": [
-      "tab:money",
-      "KinMoneyPage"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "The phone and the web open each as its own page from a row on Money's home. Who sees which figure follows Money: the entries behind the bank and partner figures reach the owner and a co-owner only.",
-    "form": false
-  },
-  {
-    "id": "list-entries",
-    "name": "A list's entries, invoices, expenses, quotes and custom lists",
-    "web": [
-      "money",
-      "?list"
-    ],
-    "phone": [
-      "tab:money",
-      "KinList"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": false
-  },
-  {
-    "id": "shared-list-entry",
-    "name": "Add an entry in a team list",
-    "web": [
-      "lists",
-      "?list",
-      "dialog:Add entry"
-    ],
-    "phone": [
-      "tab:tasks",
-      "KinLists",
-      "KinList",
-      "KinListEntryNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Only for custom lists shared with the team. The host decides which entries, fields and status changes the viewer can see and edit.",
-    "form": true
-  },
-  {
-    "id": "shared-list-edit",
-    "name": "Change an entry in a team list",
-    "web": [
-      "lists",
-      "?list",
-      "?task"
-    ],
-    "phone": [
-      "tab:tasks",
-      "KinLists",
-      "KinList",
-      "KinWorkItem",
-      "KinEntryEdit"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "entry-edit",
-    "name": "Change a list entry",
-    "web": [
-      "money",
-      "?list",
-      "?task"
-    ],
-    "phone": [
-      "tab:money",
-      "KinList",
-      "KinWorkItem",
-      "KinEntryEdit"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "payment",
-    "name": "Record a payment",
-    "web": [
-      "money",
-      "?list",
-      "?task",
-      "section:Record payment"
-    ],
-    "phone": [
-      "tab:money",
-      "KinList",
-      "KinWorkItem",
-      "KinPayment"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Record payment is an invoice's one main button and the only way to mark it paid; it starts at what is still owed. A draft invoice takes no payment until it is issued, and says what Issue does.",
-    "form": true
   },
   {
     "id": "make-document",
-    "name": "Make an invoice, quote or receipt PDF",
+    "name": "Make a PDF from a record",
     "web": [
-      "money",
-      "?list",
-      "?task",
-      "menu:More",
-      "button:Make its PDF"
+      "home",
+      "section:Spaces"
     ],
     "phone": [
-      "tab:money",
-      "KinList",
-      "KinWorkItem",
-      "menu:More",
-      "button:Make its PDF"
+      "KinEngine",
+      "KinEngineRecord"
     ],
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "none",
-      "member": "none"
+      "lead": "both",
+      "member": "both"
     },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "receipt",
-    "name": "An advance receipt",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:New receipt"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "KinReceiptNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "invoice-by-hand",
-    "name": "An invoice typed by hand",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:New invoice"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "KinInvoiceNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Also from the Invoices list and a client's More menu. Saved as a Draft, made with its lines, and opened on its page, where Issue numbers it.",
-    "form": true
-  },
-  {
-    "id": "expense-by-hand",
-    "name": "An expense typed by hand",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:New expense"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "KinExpenseNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Also from the Expenses list. The first one makes the Expenses list.",
-    "form": true
+    "note": "A Space that prints its records has the button on the record, for whoever may open it.",
+    "form": false
   },
   {
     "id": "bills-add",
@@ -1074,14 +683,13 @@ export const KIN_PLACES = [
       "Scan bills"
     ],
     "web": [
-      "money",
-      "menu:Add",
-      "button:Scan bills"
+      "chat",
+      "button:Attach files"
     ],
     "phone": [
-      "tab:money",
-      "menu:Add",
-      "KinChat"
+      "tab:chats",
+      "KinChat",
+      "button:Attach"
     ],
     "roles": {
       "owner": "both",
@@ -1089,7 +697,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Add › Scan bills (and Scan bills on an empty Scanned bills page) opens the chat with the agent that reads bills (Finance, else the Chief of staff) with \"Bills to add\" in its box; the phone opens its photo picker, and the web says to attach the bills with the paperclip; nothing goes until the person sends it. A photo or PDF shared into Avalon Flow from another app lands in the same box. Photos that together pass a message's image cap are re-encoded before they upload. Each bill Avalon Flow reads becomes a suggested expense with its file, and the batch's card keeps every bill that read cleanly in one tap.",
+    "note": "Attach them in the chat with the agent that reads bills (Finance, else the Chief of staff) and ask to add them. A photo or PDF shared into the phone app offers Bills too.",
     "form": false
   },
   {
@@ -1101,12 +709,11 @@ export const KIN_PLACES = [
       "Scanned bills"
     ],
     "web": [
-      "money",
-      "?bills"
+      "bills"
     ],
     "phone": [
-      "tab:money",
-      "KinList",
+      "tab:chats",
+      "KinChat",
       "KinBills"
     ],
     "roles": {
@@ -1115,20 +722,19 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Reached from Expenses' Scanned bills row and the batch's card in chat. Enter by hand opens New expense with the bill's file and everything read. Read the unread again asks for every bill reading again can change. A bill that came by mail says from which address and the day it arrived.",
+    "note": "Reached from the batch's card in chat. A kept bill is a record in the Space that takes bills. Read the unread again asks for every bill reading again can change. A bill that came by mail says from whom and when, never its subject or body.",
     "form": false
   },
   {
     "id": "bills-fix",
     "name": "Fix and keep a bill Avalon Flow couldn't read cleanly",
     "web": [
-      "money",
-      "?bills",
+      "bills",
       "dialog:Fix and keep"
     ],
     "phone": [
-      "tab:money",
-      "KinList",
+      "tab:chats",
+      "KinChat",
       "KinBills",
       "KinBillFix"
     ],
@@ -1138,145 +744,19 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Opens with every figure that was read, marks the missing ones as needed, and keeps the bill as an expense with the person's own figures. If the figures match an expense, the bill is shown as a duplicate instead. Add anyway remains a separate choice.",
+    "note": "Opens with every figure that was read, marks the missing ones as needed, and keeps the bill with the person's own figures. If they match one already kept, the bill is shown as a duplicate instead. Add anyway remains a separate choice.",
     "form": true
-  },
-  {
-    "id": "receipt-apply",
-    "name": "Set a receipt against an invoice",
-    "web": [
-      "money",
-      "section:Receipts",
-      "dialog:Set against invoice"
-    ],
-    "phone": [
-      "tab:money",
-      "section:Receipts",
-      "KinReceiptApply"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "budget",
-    "name": "A spending budget",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:Set a budget"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "KinBudget"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "goal",
-    "name": "A goal",
-    "web": [
-      "money",
-      "menu:Add",
-      "sheet:Goal"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "KinGoalForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "subscriptions",
-    "name": "Subscriptions",
-    "web": [
-      "money",
-      "?subscriptions"
-    ],
-    "phone": [
-      "tab:money",
-      "KinSubscriptions"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": false
-  },
-  {
-    "id": "rates",
-    "name": "Exchange rates",
-    "web": [
-      "money",
-      "dialog:Exchange rates"
-    ],
-    "phone": [
-      "tab:money",
-      "section:Rates",
-      "KinRates"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "dates",
-    "name": "All dates, renewals and dues",
-    "web": [
-      "money",
-      "?dates"
-    ],
-    "phone": [
-      "tab:money",
-      "KinDates"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": false
   },
   {
     "id": "search",
     "name": "Search everything",
     "web": [
-      "money",
-      "?open"
+      "home",
+      "button:Search"
     ],
     "phone": [
-      "tab:money",
+      "tab:chats",
+      "button:Search everywhere",
       "KinSearch"
     ],
     "roles": {
@@ -1285,462 +765,8 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The web has Search on every place's header. On the phone, Money has it; Tasks, Clients and Files search from their own bar, and the Tasks bar also finds clients, projects and docs, which is how a member searches everything there.",
+    "note": "Finds records in every Space the person can open, docs and chats. On the phone, type in the search on Chats, then tap Search everywhere under what it found.",
     "form": false
-  },
-  {
-    "id": "clients",
-    "name": "Clients and their projects",
-    "web": [
-      "clients"
-    ],
-    "phone": [
-      "tab:clients"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A member reaches Clients only with the Clients place on. On the phone a Mine / Everyone switch sits on the tab with each side's count, opening on Mine when it holds something. Each row leads with one fact: overdue money in red, a month without contact in amber, a late next step in red. The search box says how many clients it covers.",
-    "form": false
-  },
-  {
-    "id": "space-prospects",
-    "name": "Prospects, where work someone may buy is followed up",
-    "web": [
-      "home",
-      "button:Prospects"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Prospects",
-      "KinSpace"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Opens from the dock at /space/prospects. It shows each person only what their role in the Space opens. On the phone Clients opens it even when it is not pinned.",
-    "form": false
-  },
-  {
-    "id": "client",
-    "name": "A client",
-    "web": [
-      "clients",
-      "?client"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinClient"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Amounts, contacts and history are owner-level. Someone who can't open it is told so. It opens short: who to call with Call and Email, what they owe to whoever sees Money, one Next list of both sides (five, then All N open tasks), a few projects (five on the web, three on the phone), then one counted row each for Contacts, Deals, Invoices and quotes, Files and Last contact. On the phone adding sits under the bar's Add and Edit under More.",
-    "form": false
-  },
-  {
-    "id": "client-form",
-    "name": "Add or change a client",
-    "web": [
-      "clients",
-      "menu:Add",
-      "dialog:Add client"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinClientForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "A new client asks for its name, type and main contact; came from, tags, terms, address, tax and who sees it wait behind More details. Who sees it is the \"Visible to the team\" switch, off for a private client.",
-    "form": true
-  },
-  {
-    "id": "contact",
-    "name": "A client's contacts",
-    "web": [
-      "clients",
-      "?client",
-      "sheet:Contacts",
-      "dialog:Add contact"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinClient",
-      "menu:Add",
-      "KinContactForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "log-contact",
-    "name": "Log a call or meeting with a client",
-    "web": [
-      "clients",
-      "?client",
-      "dialog:Log contact"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinClient",
-      "menu:Add",
-      "KinTouchForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "A teammate's turn logs contact only with a client they all see; a private one answers as none.",
-    "form": true
-  },
-  {
-    "id": "project",
-    "name": "A project, its tasks, milestones and lead",
-    "web": [
-      "clients",
-      "?project"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinProject"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Its people list its tasks as they see them; a task marked Private stays out. Anyone on it, its lead or not, can edit its details and pin a note; its notes, price and terms need Can see Money. The lead is a label for who is asked first. Money and access controls stay with the owner level.",
-    "form": false
-  },
-  {
-    "id": "deals",
-    "name": "Deals, by the company's stages",
-    "web": [
-      "clients",
-      "button:Deals"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Deals"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A member reaches Deals only with the Clients place on, and sees every deal but those marked private and those under a private client. The web shows a board with Won and Lost at its end; at phone width and on the phone, a list by stage. Totals stay per currency. The phone's Mine / Everyone switch is on the tab, as on Clients.",
-    "form": false
-  },
-  {
-    "id": "deal-concerns",
-    "name": "What we hear, the concerns raised on deals",
-    "web": [
-      "clients",
-      "button:Deals",
-      "section:What we hear"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Deals",
-      "section:What we hear"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Agents put each worry a prospect raised on its deal as a short label with the words heard; the deal shows them under Concerns raised. What we hear counts, on the server, how many deals raised each and how many of those are open, won and lost, over the deals the reader sees.",
-    "form": false
-  },
-  {
-    "id": "deal-concern-deals",
-    "name": "The deals a concern was raised on",
-    "web": [
-      "clients",
-      "button:Deals",
-      "section:What we hear"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Deals",
-      "KinDealsConcern"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A row of What we hear opens the deals that raised it, each with its client and its stage or Won or Lost, under the same who-sees-what and whose filter as the count; one opens its page.",
-    "form": false
-  },
-  {
-    "id": "deal",
-    "name": "A deal",
-    "web": [
-      "clients",
-      "button:Deals",
-      "?task"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinDeal"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Moves through the stages, wins (a prospect becomes a client) or loses with a reason, and reopens. Whoever looks after it moves it and hands it from Looked after by to someone who still sees it; a quote of its client is linked from a picker. Only the owner level marks it private.",
-    "form": false
-  },
-  {
-    "id": "deal-form",
-    "name": "Add a deal",
-    "web": [
-      "clients",
-      "button:Deals",
-      "dialog:New deal"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinDealNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A new deal names its first next step, or says there is none yet.",
-    "form": true
-  },
-  {
-    "id": "import-file",
-    "name": "Bring clients, contacts and deals in from a file",
-    "web": [
-      "clients",
-      "menu:Add",
-      "?open"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Import a file",
-      "KinImport"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "A CSV from a spreadsheet or another CRM: Avalon Flow proposes where each column goes, matches clients by contact email, web domain, then name, and asks about close names and unknown stages before anything is written. Earlier imports are listed with Undo. Also in the command palette, and on the host as `kin import`.",
-    "form": false
-  },
-  {
-    "id": "deal-edit",
-    "name": "Edit a deal",
-    "web": [
-      "clients",
-      "button:Deals",
-      "?task",
-      "dialog:Edit"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinDeal",
-      "KinDealEdit"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Title, value, expected day, came from and the quote, from a picker of its client's quotes; the client stays. Web and phone send the same change.",
-    "form": true
-  },
-  {
-    "id": "deal-stages",
-    "name": "The company's deal stages",
-    "web": [
-      "settings",
-      "section:Prospects"
-    ],
-    "phone": [
-      "KinDealStages"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Owners and Prospects editors can add, rename and reorder pipeline stages under Settings › Spaces › Prospects. On a phone, editors also open Prospects, Team layout, then Stages. Only owners remove stages, reassign open deals or set reminder timing.",
-    "form": false
-  },
-  {
-    "id": "deals-switch",
-    "name": "Prospects switch, the switch that hides Prospects and deals everywhere",
-    "web": [
-      "settings",
-      "section:Spaces"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinSections"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Off hides Prospects, the sales pipeline, deal stages on client and project pages, New deal, deal search hits, nudges, the Monday pipeline and deal tools for everyone; nothing is deleted, and on restores it. A deal still opens by its link, saying Prospects is turned off. The server also honours Clients (including Projects), Money, and Invoices and quotes. Clients can have a company name; Invoices and quotes requires Clients and behaves as off with Money off. Bank-alert intake keeps running with Money off, without telling anyone.",
-    "form": false
-  },
-  {
-    "id": "sections-settings",
-    "name": "Switch off or remove sections such as Clients, Prospects, Money, and Invoices and quotes; rename Clients",
-    "synonyms": [
-      "Remove a section",
-      "Remove the Sales section",
-      "Remove the Archive section",
-      "Rename a section",
-      "Turn off a section",
-      "Turn off the Money section"
-    ],
-    "web": [
-      "settings",
-      "section:Sections"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinSections"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "One row per section with its switch; a section another holds off says why and cannot be switched there. Clients takes the company's own name and singular, and Use Avalon Flow's name puts it back. Every place, picker, fold, search box and palette row follows the same shell for everyone; a record of an off section still opens, with one line. On the phone, Bottom bar in Settings controls the tab order without changing who can open a section.",
-    "form": false
-  },
-  {
-    "id": "project-people",
-    "name": "Who is on a project",
-    "web": [
-      "clients",
-      "?project",
-      "sheet:Add people"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinProject",
-      "KinProjectPeople"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "The owner, a co-owner or anyone on it puts people and agents on it and takes them off; also from a teammate's sheet and when making a project. The person is told once, with a link; taken off, its tasks leave their list at once.",
-    "form": true
-  },
-  {
-    "id": "project-form",
-    "name": "Add or change a project",
-    "web": [
-      "clients",
-      "menu:Add",
-      "dialog:Add project"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinProjectForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "milestone",
-    "name": "Add a milestone",
-    "web": [
-      "clients",
-      "?project",
-      "section:More",
-      "dialog:Add milestone"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinProject",
-      "section:More",
-      "KinMilestoneForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Members see the milestones; only those who can add one are told to.",
-    "form": true
-  },
-  {
-    "id": "project-lead",
-    "name": "Change a project's lead",
-    "web": [
-      "clients",
-      "?project",
-      "sheet:Project lead"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinProject",
-      "KinProjectLead"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
   },
   {
     "id": "docs",
@@ -1780,25 +806,6 @@ export const KIN_PLACES = [
       "member": "both"
     },
     "note": "An upload or an agent's file opens in place with Download (Share or save on the phone) and Versions. Bring this back undoes the latest save for 30 days. A doc keeps History instead.",
-    "form": false
-  },
-  {
-    "id": "lists",
-    "name": "Lists, everything the agents keep track of",
-    "web": [
-      "lists"
-    ],
-    "phone": [
-      "tab:tasks",
-      "KinLists"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "On the web Lists is in the sidebar; on the phone under More on Tasks. Without Money a person sees only the lists the company shares with the team.",
     "form": false
   },
   {
@@ -1928,7 +935,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "file-share-in",
-    "name": "A file shared into Avalon Flow from another app goes to Files, a chat, Bills or client import",
+    "name": "A file shared into Avalon Flow from another app goes to Files, a chat or Bills",
     "web": [],
     "phone": [
       "KinSharedFile",
@@ -1940,27 +947,7 @@ export const KIN_PLACES = [
       "lead": "phone",
       "member": "phone"
     },
-    "note": "Any file can be saved to a folder the person may change (Unfiled first) or sent to a chat they can post in, where it waits in the message box. Bills is offered for photos and PDFs, client import for spreadsheets.",
-    "form": true
-  },
-  {
-    "id": "list-new",
-    "name": "Make a new list without asking an agent",
-    "web": [
-      "lists",
-      "dialog:New list"
-    ],
-    "phone": [
-      "KinLists",
-      "KinListNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's list_define does. Anyone can start or edit a team list; money columns, private lists, sharing toggles and archiving a list with entries stay owner-level. The tap is the agreement, so no proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show as it says them.",
+    "note": "Any file can be saved to a folder the person may change (Unfiled first) or sent to a chat they can post in, where it waits in the message box. Bills is offered for photos and PDFs.",
     "form": true
   },
   {
@@ -1983,32 +970,6 @@ export const KIN_PLACES = [
     },
     "note": "A draft an agent files is its own doc, under its client or project, and its own card with Copy text. In a teammate's own chat the card's Send to (kin.docs.sendUp) raises the owner's Approve / Changes first card once; a post says when no account there is connected.",
     "form": false
-  },
-  {
-    "id": "list-settings",
-    "name": "List settings, set who can see a list",
-    "synonyms": [
-      "Change who can see a list"
-    ],
-    "web": [
-      "lists",
-      "?list",
-      "dialog:List settings",
-      "button:The team works on this list"
-    ],
-    "phone": [
-      "KinLists",
-      "KinList",
-      "KinListSettings"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Avalon Flow's own money lists (invoices, expenses, receipts, quotes) are set up on the web only.",
-    "form": true
   },
   {
     "id": "kin-settings",
@@ -2055,6 +1016,33 @@ export const KIN_PLACES = [
     },
     "note": "The phone reads one screen (legal name and address, tax, bank, time zone, Stop all agents) and takes the phone's country in one tap while a new company has none; editing, brand, templates and the data export are on the computer.",
     "form": true
+  },
+  {
+    "id": "working-days",
+    "name": "The days and hours the company works, and its holidays",
+    "synonyms": [
+      "Working days",
+      "Working hours",
+      "Holidays",
+      "Add a holiday"
+    ],
+    "web": [
+      "settings",
+      "section:Company details"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinCompany",
+      "KinWorkdaysForm"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Dates counted in working days skip the days off and the holidays.",
+    "form": false
   },
   {
     "id": "company-export",
@@ -2105,29 +1093,6 @@ export const KIN_PLACES = [
     },
     "note": "",
     "form": false
-  },
-  {
-    "id": "bank-alert-addresses",
-    "name": "Bank alert addresses",
-    "web": [
-      "settings",
-      "section:Connections",
-      "section:What agents do with company mail",
-      "dialog:Add bank alert address"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinCompany",
-      "KinBankSenderAdd"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Lists, with the count in the heading, every bank alert address Avalon Flow counts, is waiting on the owner for in chat, or declined, with its bank, approved account endings, recorded and held counts, and who decided and when. The owner or a co-owner can add an address by hand or remove a counted one, and Approve or Decline a waiting one here as on the owner's card in chat; Approve counts the account endings its alerts named. Teammates do not see the section.",
-    "form": true
   },
   {
     "id": "billing-senders",
@@ -2233,7 +1198,7 @@ export const KIN_PLACES = [
       "sheet:Add check-in"
     ],
     "phone": [
-      "tab:tasks",
+      "SettingsKin",
       "KinScheduled",
       "KinScheduledItem",
       "KinCheckInForm"
@@ -2244,7 +1209,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet. On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now always runs the saved check-in. On the phone open Scheduled from More in Tasks (or Settings without Tasks), then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours someone set waits for their end.",
+    "note": "Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet. On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now always runs the saved check-in. On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours someone set waits for their end.",
     "form": true
   },
   {
@@ -2260,7 +1225,7 @@ export const KIN_PLACES = [
       "dialog:Morning check-in"
     ],
     "phone": [
-      "tab:tasks",
+      "SettingsKin",
       "KinScheduled",
       "KinScheduledItem",
       "KinBriefForm"
@@ -2783,7 +1748,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "bottom-bar",
-    "name": "Choose and reorder the tabs between Chats and Files",
+    "name": "Choose which Spaces sit between Chats and Files",
     "synonyms": [
       "Pin",
       "Pin Space",
@@ -2800,8 +1765,7 @@ export const KIN_PLACES = [
     ],
     "phone": [
       "SettingsKin",
-      "KinBarPlaces",
-      "KinBar"
+      "KinAllSpaces"
     ],
     "roles": {
       "owner": "both",
@@ -2809,7 +1773,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Each person can follow the team default or save their own order. Owners and co-owners can change the team default.",
+    "note": "On the web each person orders and hides Spaces in their own sidebar. On the phone each person pins up to two.",
     "form": false
   },
   {
@@ -2891,6 +1855,31 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "space-history",
+    "name": "What happened in a Space or on a record",
+    "synonyms": [
+      "Space history",
+      "Record history"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "KinEngine",
+      "KinEngineRecord",
+      "KinEngineHistory"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Shows each person only what they may see on the record.",
+    "form": false
+  },
+  {
     "id": "spaces-off-bar",
     "name": "Open a Space that is not pinned",
     "synonyms": [
@@ -2910,56 +1899,31 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Tasks, Projects, Clients, Money and Prospects are Spaces. Owners can start another team Space. Owners and editors change shared fields, steps and layouts; personal views stay separate. A layout never grants access or changes notification or delegation rules.",
+    "note": "Everything the company tracks is a Space, made by asking an agent. The list has the ones the person has a role in, and for owners the drafts and the archived ones.",
     "form": false
   },
   {
-    "id": "space-record-actions",
-    "name": "Review and run a register action",
+    "id": "space-import",
+    "name": "Bring records into a Space from a file",
+    "synonyms": [
+      "Import a file",
+      "Import a CSV",
+      "Import a spreadsheet",
+      "Export a list"
+    ],
     "web": [
       "home",
       "section:Spaces",
-      "dialog:Review changes"
+      "button:Import"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinBarPlaces",
-      "KinSpace"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "web",
+      "member": "web"
     },
-    "note": "Only actions offered on the open record are available. Held changes require the same person's confirmation.",
-    "form": false
-  },
-  {
-    "id": "space-record-children",
-    "name": "Add, change or remove a record's child rows",
-    "synonyms": [
-      "Line items",
-      "Child table",
-      "Related rows",
-      "Load more rows"
-    ],
-    "web": [
-      "home",
-      "section:Spaces"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinBarPlaces",
-      "KinSpace"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A child table pages past its first rows. Add, edit and remove appear only where the host allows them for this reader, and a row changed meanwhile is reloaded before trying again.",
+    "note": "In a Space's menu, for whoever its rules let import. Avalon Flow proposes where each column goes and says what it will add before anything is written. Export is beside it.",
     "form": false
   },
   {
@@ -2978,16 +1942,16 @@ export const KIN_PLACES = [
     ],
     "phone": [
       "SettingsKin",
-      "KinBarPlaces",
-      "KinSpace"
+      "KinAllSpaces",
+      "KinEngineManage"
     ],
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "lead": "none",
+      "member": "none"
     },
-    "note": "For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.",
+    "note": "Its records, versions and roles are kept, and an owner or co-owner can bring it back.",
     "form": false
   },
   {
