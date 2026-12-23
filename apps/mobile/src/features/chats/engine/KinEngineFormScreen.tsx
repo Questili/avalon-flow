@@ -13,7 +13,7 @@ import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useKinAskBeforeDiscard } from "../components/KinWorkPieces";
 import { useKinPreventRemove } from "../kinFormNavigation";
-import { NO_LINK, targetOf } from "../KinWorkFormScreens";
+import { NO_LINK, targetOf } from "../components/KinFormShell";
 import { useKinCompanyCountry, useKinHomeCurrency } from "../state/useKinMoney";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";

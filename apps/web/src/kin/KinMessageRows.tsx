@@ -85,7 +85,8 @@ import { kinClient } from "./kinClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinMessageAttachments } from "./KinMessageAttachments";
 import { KinLinkedMarkdown, KinMessagePage } from "./KinMessagePage";
-import { KIN_PLACE_PATH, KIN_SPACE_PATH, kinChatRecordPlace, kinRecordPlace } from "./kinPlaces";
+import { KIN_ENGINE_PATH, KIN_FILES_PATH } from "./kinPlaceSearch";
+import { kinChatRecordPlace } from "./kinPlaces";
 import { useKinChatOpen } from "./KinSidePanel";
 import { KinTurnReceipt } from "./KinTurnReceipt";
 
@@ -201,32 +202,21 @@ function KinDocRefs(props: {
     <div className="flex max-w-[85%] flex-wrap gap-1">
       {props.refs.map((ref) => {
         const label = kinDocRefLabel(ref, m);
-        const openLabel = gt`Open ${{ label }}`;
-        // Files is a place of its own, not a Space.
-        if (ref._tag === "space" && ref.space !== "files")
-          return (
-            <Link
-              key={`space:${ref.space}:${ref.page ?? ""}`}
-              to={KIN_SPACE_PATH}
-              params={{ ...params, space: ref.space }}
-              aria-label={openLabel}
-              className={link}
-            >
-              <KinDocRefMark label={label} />
-            </Link>
-          );
         const [key, place] =
-          ref._tag === "space"
-            ? [
-                `space:${ref.space}:${ref.page ?? ""}`,
-                { to: KIN_PLACE_PATH.files, params: {}, search: {} },
-              ]
-            : ref._tag === "record"
-              ? [`record:${ref.key}`, kinChatRecordPlace(ref)]
+          ref._tag === "record"
+            ? [`record:${ref.key}`, kinChatRecordPlace(ref)]
+            : ref._tag === "space"
+              ? [
+                  `space:${ref.space}:${ref.page ?? ""}`,
+                  // Files is a place of its own, not a Space.
+                  ref.space === "files"
+                    ? { to: KIN_FILES_PATH, params: {}, search: {} }
+                    : { to: KIN_ENGINE_PATH, params: { space: ref.space }, search: {} },
+                ]
               : [
                   `${ref.key}:${ref.section ?? ""}`,
                   {
-                    to: KIN_PLACE_PATH.files,
+                    to: KIN_FILES_PATH,
                     params: {},
                     search: {
                       doc: ref.key,
@@ -234,14 +224,13 @@ function KinDocRefs(props: {
                     },
                   },
                 ];
-        if (place === null) return <KinDocRefMark key={key} label={label} />;
         return (
           <Link
             key={key}
             to={place.to}
             params={{ ...params, ...place.params }}
             search={place.search}
-            aria-label={openLabel}
+            aria-label={gt`Open ${{ label }}`}
             className={link}
           >
             <KinDocRefMark label={label} />
@@ -288,7 +277,6 @@ export function KinMessageRow(props: {
   readonly onReply?: (() => void) | null;
   /** A long brief was folded back: the feed brings its top into view. */
   readonly onJumpToStart?: () => void;
-  readonly onUiReply?: ((text: string) => void) | undefined;
 }) {
   const { row, onReact } = props;
   const m = useMessages();
@@ -345,7 +333,6 @@ export function KinMessageRow(props: {
     props.group === undefined ? (
       <KinCard
         widget={props.widget}
-        onUiReply={props.onUiReply}
         environmentId={props.environmentId}
         orgId={props.orgId}
         viewerPersonId={props.viewerPersonId}
@@ -434,8 +421,6 @@ export function KinMessageRow(props: {
                 links={message.links}
                 embeds={message.embeds}
                 ui={message.ui}
-                uiTarget={{ chatId: message.chatId, messageId: message.messageId }}
-                onUiReply={props.onUiReply}
                 label={label}
                 head={kinPageHead(message, props.firstName ?? null)}
                 foot={hasCard ? card : null}
@@ -797,12 +782,12 @@ type Assignment = {
 
 function KinAssignmentLink(props: Assignment & { readonly children: string }) {
   const { target, environmentId, orgId } = props;
-  const place = kinRecordPlace(target);
+  const place = kinChatRecordPlace(target);
   const open = useKinChatOpen(props);
   return (
     <Link
       to={place.to}
-      params={{ environmentId, orgId }}
+      params={{ environmentId, orgId, ...place.params }}
       search={place.search}
       preload={false}
       title={target.label}

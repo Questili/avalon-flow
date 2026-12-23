@@ -26,12 +26,12 @@ import { kinWhatWeSellAnswer } from "../kinSetUp.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { createKinPagedList, mapPage } from "../kinWorkList.ts";
 import type { KinHookApp, KinUseOpenChat } from "./kinHookApp.ts";
-import { kinSchedule, type KinWorkHooks } from "./kinWorkHooks.ts";
+import { kinSchedule, type KinPeopleHooks } from "./kinPeopleHooks.ts";
 
 /** The app's own hooks and Files client Docs' hooks read through. */
 export interface KinDocsUses {
   readonly useKinOpenChat: KinUseOpenChat;
-  readonly useKinPagedList: KinWorkHooks["useKinPagedList"];
+  readonly useKinPagedList: KinPeopleHooks["useKinPagedList"];
   /** A doc lives in Files: Files' change key says when an open one may have changed. */
   readonly files: KinFilesClient;
 }
@@ -43,8 +43,6 @@ const noList: Atom.Atom<AsyncResult.AsyncResult<KinFilesListResult, unknown>> = 
 const noDocAtom: Atom.Atom<AsyncResult.AsyncResult<KinDocDetail, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
-
-const NO_WORDS = { text: "" };
 
 /** One doc, its history, What we sell and search, on one app's client. */
 export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUses) {
@@ -157,16 +155,12 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
     key: KinRecordKey,
     seq: number | null,
   ) {
-    return useKinPagedList<typeof NO_WORDS, KinDocVersion>(
-      NO_WORDS,
+    return useKinPagedList<KinDocVersion>(
       (onChange) =>
         createKinPagedList({
-          initial: NO_WORDS,
-          sameFilter: () => true,
           idOf: (version) => String(version.version),
           onChange,
-          schedule: kinSchedule,
-          read: async (_filter, page) =>
+          read: async (page) =>
             mapPage(
               await runKinCommand(registry, kinClient.docHistory, {
                 environmentId,

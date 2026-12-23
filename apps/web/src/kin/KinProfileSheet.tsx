@@ -1,5 +1,5 @@
 import { useMessages } from "gt-react";
-import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_DAY_LABELS,
@@ -14,7 +14,6 @@ import {
   kinProfileChanges,
   kinProfileDraft,
   kinProfileOffersMessage,
-  kinProfileShowsTasks,
   kinQuietLine,
   kinQuietSource,
   type KinProfileDraft,
@@ -31,7 +30,6 @@ import type {
   KinPersonProfile,
 } from "@t3tools/contracts";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
-import { KIN_PERSON_TASKS } from "@t3tools/client-runtime/kin/kinTasksList";
 import { MessageSquareIcon } from "lucide-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -67,8 +65,6 @@ import { useKinOwnerLevelKnown } from "./useKinOwnerLevel";
 import { KIN_DIALOG_PARTS, KIN_SHEET_PARTS } from "./kinOverlayParts";
 import { KinMyDevices } from "./KinDevices";
 import { KinRecoveryCode } from "./KinRecoveryCode";
-import { KinPersonTasks } from "./KinPersonTasks";
-import { KIN_PLACE_PATH } from "./kinPlaces";
 import { kinClient } from "./kinClient";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom } from "./kinLeadForm";
@@ -193,9 +189,7 @@ function KinProfileSheet(props: {
 }) {
   const { environmentId, orgId, personId } = props.target;
   const profile = useKinProfileOf(environmentId, orgId, personId);
-  const navigate = useNavigate();
   const Parts = props.inDialog ? KIN_DIALOG_PARTS : KIN_SHEET_PARTS;
-  const params = { environmentId, orgId };
   return (
     <Parts.Root
       open
@@ -217,24 +211,6 @@ function KinProfileSheet(props: {
         </Parts.Header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
           <KinProfileBody {...props.target} />
-          {/* Over Settings, the Team page behind it already lists what they hold. Leaving the
-              sheet's address closes it. */}
-          {profile.profile === null ||
-          !kinProfileShowsTasks({ mine: profile.mine, overTheirTasks: props.inDialog }) ? null : (
-            <Field label={KIN_PERSON_TASKS.title}>
-              <KinPersonTasks
-                environmentId={environmentId}
-                orgId={orgId}
-                personId={personId}
-                onOpenTask={(task) =>
-                  void navigate({ to: KIN_PLACE_PATH.tasks, params, search: { task } })
-                }
-                onSeeAll={() =>
-                  void navigate({ to: KIN_PLACE_PATH.tasks, params, search: { person: personId } })
-                }
-              />
-            </Field>
-          )}
         </div>
       </Parts.Popup>
     </Parts.Root>
@@ -418,15 +394,6 @@ function KinGithubProfileSection(props: {
         {...(mine ? { searchId: "kin-github-username" } : {})}
       />
     </KinSettingsSection>
-  );
-}
-
-function Field(props: { readonly label: string; readonly children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{props.label}</h3>
-      {props.children}
-    </section>
   );
 }
 

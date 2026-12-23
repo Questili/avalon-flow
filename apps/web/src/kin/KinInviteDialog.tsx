@@ -51,7 +51,6 @@ import { useKinFormDiscard } from "./KinFormDiscard";
 import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinPublicUrl } from "./useKinOwnerLevel";
-import { useKinSectionNamed } from "./useKinShell";
 
 /** What the dialog is showing: the name form, or a link the host just made. */
 export type KinInviteDialogState =
@@ -74,7 +73,6 @@ export function KinInviteDialog(props: {
   readonly onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const named = useKinSectionNamed(props.environmentId);
   // Only the name form asks before closing; once the link is made there is nothing left to lose.
   const [typed, setTyped] = useState(false);
   const { close, ask } = useKinFormDiscard(props.state.stage === "name" && typed, props.onClose);
@@ -94,7 +92,6 @@ export function KinInviteDialog(props: {
             actions={props.actions}
             list={props.list}
             onMade={props.onMade}
-            named={named}
             onTyped={setTyped}
             onClose={close}
           />
@@ -123,11 +120,11 @@ function NameForm(props: {
   readonly actions: KinTeamActions;
   readonly list: KinTeamList;
   readonly onMade: (invite: KinMadeInvite) => void;
-  readonly named: (text: string) => string;
   /** Whether what is typed would be lost on closing (`kinInviteTyped`), told as it changes. */
   readonly onTyped: (typed: boolean) => void;
   readonly onClose: () => void;
 }) {
+  const m = useMessages();
   const { busy } = props;
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -215,7 +212,7 @@ function NameForm(props: {
             >
               <span className="shrink-0 text-foreground">{GROUPS.more}</span>
               <span className="min-w-0 truncate text-muted-foreground">
-                {props.named(GROUPS.seesDefault(sees))}
+                {GROUPS.seesDefault(sees)}
               </span>
               <ChevronDownIcon
                 aria-hidden
@@ -233,10 +230,8 @@ function NameForm(props: {
                 return (
                   <div key={entry.place} className="flex items-start justify-between gap-3">
                     <label htmlFor={id} className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-sm text-foreground">{props.named(entry.label)}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {props.named(entry.detail)}
-                      </span>
+                      <span className="text-sm text-foreground">{m(entry.label)}</span>
+                      <span className="text-xs text-muted-foreground">{m(entry.detail)}</span>
                     </label>
                     <Switch
                       id={id}

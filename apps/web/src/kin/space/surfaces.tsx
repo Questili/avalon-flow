@@ -53,19 +53,6 @@ export function SpaceNote(props: {
   );
 }
 
-/**
- * One row of a raised group that a virtual list draws row by row: the group's sides, a hairline
- * between rows, and its rounded top or bottom where the row opens or closes the group.
- */
-export function spaceSegment(first: boolean, last: boolean) {
-  return cn(
-    "border-x border-border dark:border-foreground/10",
-    SPACE_FILL,
-    first ? "rounded-t-xl border-t" : "border-t border-t-border/70 dark:border-t-foreground/[0.08]",
-    last && "rounded-b-xl border-b shadow-xs/5",
-  );
-}
-
 /** A group's title over its raised rows: the space's block title, its count in a pill. */
 export function SpaceHeading(props: {
   readonly title: React.ReactNode;

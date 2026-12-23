@@ -2,7 +2,7 @@ import type { KinEngineRoleLine } from "@t3tools/contracts";
 
 import type { C, CGrant, Node } from "../lang.ts";
 import { heldIn } from "../roles.ts";
-import { allReads } from "../sight.ts";
+import { allReads, maySet } from "../sight.ts";
 import { covers, isYesNo, NAMES_THEM, orElse, whichOf, type Which } from "./ruleWords.ts";
 import {
   capital,
@@ -230,12 +230,21 @@ const sayKind = (
       !held.some((one) => shows(one.grant, name)) &&
       !(asked.has(name) && isYesNo(typeOf(c, kind, name))),
   );
+  // What they see, may change the rest of, and can't change: the plainest way two roles differ.
   const acting = held.filter((one) => one.grant.do.has("edit"));
-  const fixed = [...new Set(acting.flatMap((one) => [...one.grant.fixed]))].filter((name) =>
-    acting.every((one) => one.grant.fixed.has(name) || !shows(one.grant, name)),
-  );
-  if (fixed.length)
-    more.push(`Can't change ${listed(fixed.map((name) => fieldWord(def, kind, name)))}.`);
+  const fixed = acting.length
+    ? Object.values(c.kinds[kind]!.fields)
+        .filter(
+          ({ name, d }) =>
+            !d.auto &&
+            d.type !== "serial" &&
+            !hidden.includes(name) &&
+            !acting.some((one) => maySet(c, one.grant, kind, name)),
+        )
+        .map(({ name }) => fieldWord(def, kind, name))
+    : [];
+  if (fixed.length > 0 && fixed.length < NAMED) can.push(`Can't change ${either(fixed)}`);
+  else if (fixed.length > 0) more.push(`Can't change ${either(fixed)}.`);
   const full = [...new Set(held.flatMap((one) => [...one.grant.full]))];
   return {
     sees: `${sees}.`,

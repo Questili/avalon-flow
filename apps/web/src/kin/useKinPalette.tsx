@@ -11,6 +11,7 @@ import {
   KIN_SETTINGS_PAGE_TITLES,
   kinSettingsGroups,
 } from "@t3tools/client-runtime/kin/kinNavigation";
+import { KinDocSectionId, KinRecordKey } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -39,7 +40,7 @@ import { isInKinDesktopWindow } from "./kinDesktopWindow";
 import { kinListShownAt, kinReturnHref } from "./kinListSwitch";
 import { kinNewLeadTarget, noKinLeadPermissionAtom, openKinLeadForm } from "./KinNewLeadButton";
 import { useKinChatRows, useKinCreateRows, useKinPlaceRows } from "./kinPaletteRows";
-import { kinSearchHitPlace } from "./kinPlaces";
+import { KIN_FILES_PATH } from "./kinPlaceSearch";
 import { kinOwnerLevelHereAtom } from "./kinPlacesAtom";
 import { openKinSettings } from "./kinSettingsAddress";
 import { kinSettingFound } from "./kinSettingsSearch";
@@ -96,11 +97,6 @@ export function useKinPalette(input: {
       ? noKinLeadPermissionAtom
       : kinClient.memorySaveRules.permissionAtom(kinNewLead.environmentId),
   );
-  const canOpenKinWork = useAtomValue(
-    kinNewLead === null
-      ? noKinLeadPermissionAtom
-      : kinClient.workRead.permissionAtom(kinNewLead.environmentId),
-  );
   const canManageKinTeam = useAtomValue(
     kinNewLead === null
       ? noKinLeadPermissionAtom
@@ -119,7 +115,6 @@ export function useKinPalette(input: {
       company,
       computer: false,
       notifications: true,
-      deals: false,
       agents: canCreateKinLead,
       rules: canEditKinRules,
       team: canManageKinTeam,
@@ -132,11 +127,11 @@ export function useKinPalette(input: {
   );
   const openKinAgentPage = useOpenKinAgentPage();
   const { hits: kinHits, messages: kinMessages } = useKinPaletteHits(
-    canOpenKinWork ? kinNewLead : null,
+    kinNewLead,
     kinPaletteQuery(input.query),
   );
   const kinEnginePalette = useKinEnginePalette({
-    target: canOpenKinWork ? kinNewLead : null,
+    target: kinNewLead,
     pathname: input.pathname,
     query: kinPaletteQuery(input.query),
     enabled: kinNewLead !== null,
@@ -257,14 +252,13 @@ export function useKinPalette(input: {
   }
 
   const kinNarrow = kinHits.length >= KIN_SEARCH_LIMIT ? KIN_SEARCH.narrow(KIN_SEARCH_LIMIT) : null;
-  // Built-in Docs (Files) and Memory stay here; legacy hard-coded work/money hits do not.
+  // Records come from their Spaces, in `kinEnginePalette`.
   const kinItems = (inView: boolean): CommandPaletteActionItem[] =>
     kinNewLead === null || inView
       ? []
       : kinHits.flatMap((raw) => {
           const hit = kinSearchHit(raw, null);
-          const place = kinSearchHitPlace(hit);
-          if (hit.kind !== "docs" && place !== null) return [];
+          if (hit.kind !== "docs" && hit.kind !== "memory") return [];
           const Icon = hit.kind === "docs" ? FileTextIcon : BrainIcon;
           return [
             {
@@ -283,12 +277,17 @@ export function useKinPalette(input: {
                 .join(" · "),
               icon: <Icon className={ITEM_ICON_CLASS} />,
               run: async () => {
-                if (place === null) openKinSettings(router.history, "memory", hit.title);
+                if (hit.kind === "memory") openKinSettings(router.history, "memory", hit.title);
                 else
                   await navigate({
-                    to: place.to,
+                    to: KIN_FILES_PATH,
                     params: { environmentId: kinNewLead.environmentId, orgId: kinNewLead.orgId },
-                    search: place.search,
+                    search: {
+                      doc: KinRecordKey.make(hit.key),
+                      ...(hit.section === null
+                        ? {}
+                        : { section: KinDocSectionId.make(hit.section.id) }),
+                    },
                   });
               },
             },

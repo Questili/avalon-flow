@@ -13,7 +13,7 @@ import { kinListSend } from "../kinLists.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import type { KinHookApp } from "../react/kinHookApp.ts";
-import { kinSchedule } from "../react/kinWorkHooks.ts";
+import { kinSchedule } from "../react/kinPeopleHooks.ts";
 import { kinEngineMoment } from "./cells.ts";
 import type { KinLookContext } from "./lookTypes.ts";
 

@@ -5,7 +5,8 @@ import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useFloatingWorkspaceTabs } from "../../layout/workspace/useSystemWorkspaceTabBar";
 import { workspaceDockBottomClearance } from "../../layout/workspace/workspace-tabs-state";
 import { kinDockShownBadges } from "../kinBar";
-import type { KinAnyDockTab, KinDockProps } from "./KinDock";
+import type { KinPhoneDockTab } from "../kinPhoneDock";
+import type { KinDockProps } from "./KinDock";
 import {
   kinDockNativeSymbols,
   kinDockNativeTab,
@@ -34,7 +35,7 @@ const NativeSidebarTabBar = requireNativeView<
  * The workspace's floating dock, over the foot of the tab: always T3's native bar, so its glass
  * stays whatever a person pins. Kin names the symbol of each place the bar has no icon for.
  */
-export function KinDock<Tab extends string = KinAnyDockTab>(props: KinDockProps<Tab>) {
+export function KinDock<Tab extends string = KinPhoneDockTab>(props: KinDockProps<Tab>) {
   const m = useMessages();
   const compact = useFloatingWorkspaceTabs();
   const titles = kinDockNativeTitles(props.titles, m);

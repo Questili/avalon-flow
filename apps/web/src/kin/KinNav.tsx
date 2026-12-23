@@ -20,6 +20,7 @@ import {
   type LucideIcon,
   MessagesSquareIcon,
   PlusIcon,
+  SearchIcon,
 } from "lucide-react";
 import { type KeyboardEvent, type ReactElement, useId, useState } from "react";
 
@@ -34,6 +35,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "../components/ui/sidebar";
+import { openCommandPalette } from "../commandPaletteBus";
 import { cn } from "../lib/utils";
 import { EngineArchivedSpaces } from "./engine/EngineArchived";
 import { EnginePlaceItems } from "./engine/EnginePlace";
@@ -45,7 +47,6 @@ import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
 import { useKinNewSpaceAsk } from "./kinNavSpaces";
 import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
-import { useKinDestinations } from "./useKinDestinations";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { kinScheduled } from "./useKinScheduled";
@@ -71,7 +72,7 @@ interface KinNavRow {
 }
 
 /**
- * Avalon Flow's sidebar navigation: Chats, Files, Waiting on you, then the company's own Spaces in
+ * Avalon Flow's sidebar navigation: Search, Chats, Files, Waiting on you, then the company's own Spaces in
  * the person's order with "+", followed by utilities. T3's coding threads are not offered here.
  */
 export function KinNav() {
@@ -84,7 +85,6 @@ function KinNavList(props: KinWorkTarget) {
   const { environmentId, orgId } = props;
   const gt = useGT();
   const m = useMessages();
-  const places = useKinDestinations(props);
   const unreadCount = useAtomValue(kinInboxUnreadAtom(environmentId));
   const waitingCount = useAtomValue(kinInboxWaitingCountAtom(environmentId));
   const spaceWaits = useKinOpenSpaceWaits(props);
@@ -97,7 +97,7 @@ function KinNavList(props: KinWorkTarget) {
 
   const isHome =
     pathname === "/kin" || pathname === "/kin/" || /^\/kin\/[^/]+\/[^/]+\/?$/.test(pathname);
-  const isFiles = /^\/kin\/[^/]+\/[^/]+\/(?:files|docs)(?:$|[/?#])/.test(pathname);
+  const isFiles = /^\/kin\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
   const isWaiting = /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
   const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
 
@@ -166,11 +166,16 @@ function KinNavList(props: KinWorkTarget) {
         }),
   };
 
-  const top: ReadonlyArray<KinNavRow> = [
-    chatsRow,
-    ...(places.destinations.includes("files") ? [filesRow] : []),
-    waitingRow,
-  ];
+  const searchRow: KinNavRow = {
+    id: "search",
+    icon: SearchIcon,
+    name: gt({ context: "sidebar, opens the search box" })`Search`,
+    active: false,
+    link: <button type="button" onClick={() => openCommandPalette()} />,
+    data: { "data-kin-search": "" },
+  };
+
+  const top: ReadonlyArray<KinNavRow> = [searchRow, chatsRow, filesRow, waitingRow];
 
   const ordered = orderEngineSpaces(kinSpacePlaces(engine.spaces), navPrefs.prefs);
 

@@ -1,5 +1,3 @@
-import { kinChatAgreementCandidate } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
-import { KinChatPromises } from "./KinChatPromises";
 import { getMessages, msg, useLocale, useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
@@ -12,7 +10,6 @@ import {
   kinReadsEarlierAtTop,
   type KinChatRow,
 } from "@t3tools/client-runtime/kin/kinChatScreen";
-import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { kinAccessEndedCopy } from "@t3tools/client-runtime/kin/kinJoin";
@@ -1804,7 +1801,6 @@ function KinChatFeed(props: {
               ? () => composerRef.current?.reply(kinReplyTarget(message, authorOf(item)))
               : null
           }
-          onUiReply={canReply ? (text) => void composerRef.current?.restore(text) : undefined}
           onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           onOpenReceipt={() => setReceiptFor(message.messageId)}
           onLinkPress={onLinkPress}
@@ -1831,15 +1827,6 @@ function KinChatFeed(props: {
                 },
               })}
         />
-        {kinChatAgreementCandidate(message, props.viewer.personId) ? (
-          <KinChatPromises
-            key={message.messageId}
-            environmentId={props.environmentId}
-            orgId={message.orgId}
-            result="open"
-            messageId={message.messageId}
-          />
-        ) : null}
       </>
     );
   };
@@ -1886,12 +1873,11 @@ function KinChatFeed(props: {
                   }
             }
             onOpen={(open) => {
-              const target = { environmentId: props.environmentId, orgId: props.orgId };
-              if (open.kind === "project")
-                navigation.navigate("KinProject", { ...target, project: open.key });
-              else if (kinIsDealKey(open.key))
-                navigation.navigate("KinDeal", { ...target, deal: open.key });
-              else navigation.navigate("KinWorkItem", { ...target, task: open.key });
+              navigation.navigate("KinRecordLanding", {
+                environmentId: props.environmentId,
+                orgId: props.orgId,
+                key: open.key,
+              });
             }}
           />
         );

@@ -23,7 +23,7 @@ import { KinSkeletonStatus, KinWorkRowSkeletons } from "../components/KinSkeleto
 import { KinWorkFrame, KinWorkTextField } from "../components/KinWorkPieces";
 import { useKinListPull } from "../components/useKinListPull";
 import { kinHaptics } from "../kinHaptics";
-import { targetOf } from "../KinWorkFormScreens";
+import { targetOf } from "../components/KinFormShell";
 import { retryKinAccess } from "../state/kinClient";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";

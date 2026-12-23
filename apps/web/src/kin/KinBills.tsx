@@ -2,7 +2,6 @@ import { useGT, useMessages } from "gt-react";
 import {
   KIN_BILLS,
   kinBillBatchSentence,
-  kinBillExpenseStart,
   kinBillFixStart,
   kinBillName,
   kinBillReviewCounts,
@@ -14,19 +13,14 @@ import {
   type KinBillTone,
 } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinCategoryLabel } from "@t3tools/client-runtime/kin/kinLists";
-import { kinExpenseChoices } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { kinWorkRefused } from "@t3tools/client-runtime/kin/kinWork";
-import {
-  KIN_DEFAULT_HOME_CURRENCY,
-  type KinBillRow,
-  type KinFileRef,
-  type KinRecordKey,
-} from "@t3tools/contracts";
-import { ChevronRightIcon, FileIcon } from "lucide-react";
+import { KIN_DEFAULT_HOME_CURRENCY, type KinFileRef } from "@t3tools/contracts";
+import { ArrowLeftIcon, ChevronRightIcon, FileIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
+import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
+import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import {
   ExpandedImageDialogHost,
   openExpandedImagePreview,
@@ -35,8 +29,8 @@ import { AttachmentImage } from "../components/media/AttachmentImage";
 import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
-import { OPENS } from "./KinBillsLink";
-import { KinBillFixDialog, KinNewExpenseDialog } from "./KinMoneyForms";
+import { KinBillFixDialog } from "./KinBillFix";
+import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import {
   useKinBillActions,
@@ -47,27 +41,50 @@ import {
 } from "./useKinBills";
 import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
 import { useNowMinuteMs } from "./useKinClock";
-import { kinListsOf, useKinHomeCurrency, useKinLists } from "./useKinMoney";
+import { useKinHomeCurrency } from "./useKinCompany";
 import type { KinWorkTarget } from "./useKinWork";
 
-/** Under Money: every batch, newest first, or one batch's bills to review. */
+const OPENS =
+  "rounded-md outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
+
+/** Every batch of scanned bills, newest first, or one batch's bills to review. */
 export function KinBillsPage(
   props: KinWorkTarget & {
     readonly batchId: string | null;
-    readonly onOpenKey: (key: KinRecordKey) => void;
-    readonly onOpenBatch: (batchId: string) => void;
+    readonly onOpenRecord: (record: string) => void;
+    readonly onOpenBatch: (batchId: string | null) => void;
   },
 ) {
+  const gt = useGT();
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pt-4">
-        {props.batchId === null ? (
-          <KinBillBatches {...props} />
-        ) : (
-          <KinBillBatchReview key={props.batchId} {...props} batchId={props.batchId} />
+    <>
+      <WorkspacePageHeader electron={hasDesktopWindowChrome}>
+        {props.batchId === null ? null : (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Back to ${{ place: KIN_BILLS.scanned }}`}
+            onClick={() => props.onOpenBatch(null)}
+          >
+            <ArrowLeftIcon />
+          </Button>
         )}
+        <WorkspaceBreadcrumb ariaLabel={KIN_BILLS.scanned}>
+          <WorkspaceBreadcrumbItem current>
+            <h1 className="truncate">{KIN_BILLS.scanned}</h1>
+          </WorkspaceBreadcrumbItem>
+        </WorkspaceBreadcrumb>
+      </WorkspacePageHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pt-4">
+          {props.batchId === null ? (
+            <KinBillBatches {...props} />
+          ) : (
+            <KinBillBatchReview key={props.batchId} {...props} batchId={props.batchId} />
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -155,22 +172,19 @@ function ScanBills(props: KinWorkTarget) {
 function KinBillBatchReview(
   props: KinWorkTarget & {
     readonly batchId: string;
-    readonly onOpenKey: (key: KinRecordKey) => void;
+    readonly onOpenRecord: (record: string) => void;
     readonly onOpenBatch: (batchId: string) => void;
   },
 ) {
   const { environmentId } = props;
   const { state, rows, batch, refresh } = useKinBillBatch(props, props.batchId);
   const actions = useKinBillActions(props, props.batchId, refresh);
-  const lists = useKinLists(props, { enabled: true });
-  const expenses = kinListsOf(lists).find((one) => one.list === "expenses") ?? null;
   const home = useKinHomeCurrency(props) ?? KIN_DEFAULT_HOME_CURRENCY;
   const now = new Date(useNowMinuteMs());
-  const [byHand, setByHand] = useState<KinBillRow | null>(null);
   const [fixing, setFixing] = useState<string | null>(null);
   const skipped = actions.kept?.skipped;
   const views = kinBillRowViews(rows, {
-    categoryLabel: (category) => kinCategoryLabel(category, expenses),
+    categoryLabel: (category) => category,
     ...(skipped === undefined ? {} : { skipped }),
   });
   const resource = (file: KinFileRef) => ({
@@ -206,19 +220,14 @@ function KinBillBatchReview(
   const unread = kinBillsUnreadAgain(views);
   const run = (view: KinBillRowView, action: KinBillAction) => {
     switch (action) {
-      case "keep":
-      case "drop":
       case "addAnyway":
       case "dismiss":
       case "readAgain":
         return void actions.act(view, action);
-      case "edit":
       case "openExpense":
-        return view.expense === null ? undefined : props.onOpenKey(view.expense.key);
+        return view.expense === null ? undefined : props.onOpenRecord(view.expense.key);
       case "openDuplicate":
-        return view.duplicateOf === null ? undefined : props.onOpenKey(view.duplicateOf);
-      case "byHand":
-        return setByHand(view.row);
+        return view.duplicateOf === null ? undefined : props.onOpenRecord(view.duplicateOf);
       case "fix":
         return setFixing(view.key);
     }
@@ -286,24 +295,17 @@ function KinBillBatchReview(
         ))}
       </ul>
       <ExpandedImageDialogHost threadKey={previewKey} />
-      {byHand === null ? null : (
-        <KinNewExpenseDialog
-          {...props}
-          start={{
-            draft: kinBillExpenseStart(byHand, home, expenses?.categories ?? []),
-            receipt: { ...byHand.file, name: kinBillName(byHand) },
-          }}
-          onClose={() => setByHand(null)}
-        />
-      )}
       {fixView === undefined ? null : (
         <KinBillFixDialog
           {...props}
           view={fixView}
           src={pictures[fixAt] ?? null}
           original={originals[fixAt] ?? null}
-          start={kinBillFixStart(fixView.row, home, expenses?.categories ?? [])}
-          categories={kinExpenseChoices(expenses).categories}
+          start={kinBillFixStart(
+            fixView.row,
+            home,
+            fixView.row.read.category === undefined ? [] : [fixView.row.read.category.trim()],
+          )}
           home={home}
           onClose={() => {
             setFixing(null);
@@ -322,16 +324,7 @@ const TONE: Record<KinBillTone, string> = {
   done: "text-success-foreground",
 };
 
-const CHANGES: ReadonlySet<KinBillAction> = new Set([
-  "keep",
-  "drop",
-  "addAnyway",
-  "dismiss",
-  "byHand",
-  "readAgain",
-  "edit",
-  "fix",
-]);
+const CHANGES: ReadonlySet<KinBillAction> = new Set(["addAnyway", "dismiss", "readAgain", "fix"]);
 
 /** One bill: its file, what was read in fixed places, its state and its taps. */
 const BillRow = memo(function BillRow(props: {
@@ -433,11 +426,7 @@ const BillRow = memo(function BillRow(props: {
               <Button
                 key={action}
                 size="xs"
-                variant={
-                  action === "keep" || action === "addAnyway" || action === "fix"
-                    ? "outline"
-                    : "ghost"
-                }
+                variant={action === "addAnyway" || action === "fix" ? "outline" : "ghost"}
                 disabled={props.busy && CHANGES.has(action)}
                 aria-label={`${label}: ${view.name}`}
                 onClick={() => props.onAction(view, action)}

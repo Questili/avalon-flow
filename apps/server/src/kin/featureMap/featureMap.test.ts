@@ -36,9 +36,9 @@ describe("Kin feature map", () => {
   const base: Feature = {
     id: "tasks-assign",
     name: "Give a task to someone",
-    tab: "tasks",
+    tab: "files",
     web: ["tasks", "?task", "sheet:Give it to"],
-    phone: ["tab:tasks", "KinWorkItem", "KinWorkAssign"],
+    phone: ["tab:files", "KinWorkItem", "KinWorkAssign"],
     roles: { owner: "both", co_owner: "both", lead: "both", member: "none" },
     form: true,
     tools: ["record_assign", "record_get"],
@@ -67,14 +67,14 @@ describe("Kin feature map", () => {
   it.each([
     [{ tools: ["record_get"] }, 'agent tool "record_assign" is in no feature'],
     [{ proof: ["gone.ts"] }, "proof file gone.ts is missing"],
-    [{ phone: ["tab:tasks", "KinWorkItem"] }, 'phone screen "KinWorkAssign" is in no feature'],
+    [{ phone: ["tab:files", "KinWorkItem"] }, 'phone screen "KinWorkAssign" is in no feature'],
     [
-      { phone: ["tab:tasks", "KinWorkItem", "KinWorkAssign", "KinNope"] },
+      { phone: ["tab:files", "KinWorkItem", "KinWorkAssign", "KinNope"] },
       'no phone screen "KinNope"',
     ],
     [{ web: ["tasks", "?list"] }, "a form that is not a sheet"],
     [
-      { phone: ["tab:tasks", "KinWorkItem", "KinWorkAssign", "KinWork"] },
+      { phone: ["tab:files", "KinWorkItem", "KinWorkAssign", "KinWork"] },
       "opens a page from a sheet",
     ],
     [{ web: ["tasks", "?task", "sheet:A", "sheet:B", "sheet:C"] }, "4 levels deep (at most 3)"],

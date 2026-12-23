@@ -82,11 +82,6 @@ const changedBy = (recipe: KinRecipe, names: KinWorkNames) =>
       ? kinWorkActorName({ _tag: "agent", agentId: recipe.changedBy.agentId }, names)
       : kinWorkActorName({ _tag: "person", personId: recipe.changedBy.personId }, names);
 
-/** The template a list's documents are made with: its default, else the first there is. */
-export const kinDefaultTemplate = <T extends Pick<KinRecipe, "default">>(
-  templates: ReadonlyArray<T>,
-): T | null => templates.find((one) => one.default === true) ?? templates[0] ?? null;
-
 /** Templates by what they make, invoices first, each with who changed it last and when. */
 export function kinTemplateGroups(
   recipes: ReadonlyArray<KinRecipe>,
@@ -213,7 +208,3 @@ export function kinDocLabelAction(doc: {
         detail: "Only owners will be able to read it, and agents only in your own chats.",
       };
 }
-
-/** Whether the notes were ever changed, so cleared notes still offer their earlier versions. */
-export const kinHasNotesHistory = (item: Pick<KinRecordDetail, "changes">) =>
-  item.changes.some((change) => change.fields.some((field) => field.field === "notes"));

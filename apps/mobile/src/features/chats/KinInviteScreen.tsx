@@ -33,7 +33,6 @@ import { KinScrollView } from "./components/KinScrollView";
 import { KinInviteLink } from "./components/KinInviteLink";
 import { kinClient } from "./state/kinClient";
 import { useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
-import { useKinSectionNamed } from "./state/useKinShell";
 import {
   KinFoldSection,
   KinGateView,
@@ -79,7 +78,6 @@ function KinInviteForm(target: KinTeamTarget) {
   const nameField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const { allowed, gate, actions, list, edits, workspaceName, inviterName } = useKinTeam(target);
-  const named = useKinSectionNamed(target.environmentId);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -188,18 +186,15 @@ function KinInviteForm(target: KinTeamTarget) {
               </ListSection>
               {match === null ? null : <Notice message={match} />}
               {mayChooseSees ? (
-                <KinFoldSection
-                  title={KIN_TEAM_COPY.canSee}
-                  summary={named(GROUPS.seesDefault(sees))}
-                >
+                <KinFoldSection title={KIN_TEAM_COPY.canSee} summary={GROUPS.seesDefault(sees)}>
                   {KIN_PLACE_SWITCHES.map((entry, index) => (
                     <View
                       key={entry.place}
                       className={index === 0 ? undefined : "border-t border-border-subtle"}
                     >
                       <KinWorkToggleRow
-                        label={named(entry.label)}
-                        description={named(entry.detail)}
+                        label={entry.label}
+                        description={entry.detail}
                         value={sees[entry.place]}
                         disabled={saving}
                         onValueChange={(on) => setSees((held) => ({ ...held, [entry.place]: on }))}

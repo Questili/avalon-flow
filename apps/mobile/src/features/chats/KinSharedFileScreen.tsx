@@ -57,7 +57,7 @@ export function KinSharedFileScreen({ route }: StaticScreenProps<KinSharedFilePa
         />
       </KinWorkFrame>
     );
-  const handOn = (screen: "KinFileMove" | "KinBillsAdd" | "KinImport", params: object) => {
+  const handOn = (screen: "KinFileMove" | "KinBillsAdd", params: object) => {
     handedOn();
     navigation.dispatch(StackActions.replace(screen, params));
   };
@@ -77,7 +77,7 @@ function KinSharedFileOffers(props: {
   readonly orgId: KinOrgId;
   readonly shared: { readonly uri: string; readonly name: string; readonly mimeType: string };
   readonly onClose: () => void;
-  readonly onHandOn: (screen: "KinFileMove" | "KinBillsAdd" | "KinImport", params: object) => void;
+  readonly onHandOn: (screen: "KinFileMove" | "KinBillsAdd", params: object) => void;
 }) {
   const navigation = useNavigation();
   const m = useMessages();
@@ -132,15 +132,6 @@ function KinSharedFileOffers(props: {
             icon="doc.text"
             label={m(KIN_SHARED_FILE.scanBills)}
             onPress={() => props.onHandOn("KinBillsAdd", { ...base, ...sharedParams })}
-          />
-        ) : null}
-        {offers.includes("KinImport") ? (
-          <ListRow
-            icon="doc.text"
-            label={m(KIN_SHARED_FILE.importClients)}
-            onPress={() =>
-              props.onHandOn("KinImport", { ...base, file: shared.uri, fileName: shared.name })
-            }
           />
         ) : null}
       </ListSection>

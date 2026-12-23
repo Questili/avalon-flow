@@ -4,7 +4,7 @@ import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { kinDockShownBadges, kinPhoneDockSymbol } from "../kinBar";
 import type { KinPhoneDockIcons } from "../kinPhoneDock";
-import type { KinAnyDockTab } from "./KinDock";
+import type { KinPhoneDockTab } from "../kinPhoneDock";
 import { kinDockNativeTab } from "./kinDockTitles";
 
 export interface KinDockBarColors {
@@ -20,7 +20,7 @@ export interface KinDockBarColors {
  * Android's dock drawn with the app's own symbols, for what its native bar can't draw: each
  * Space's icon, and badges. iOS's native bar draws both itself.
  */
-export function KinDockBar<Tab extends string = KinAnyDockTab>(props: {
+export function KinDockBar<Tab extends string = KinPhoneDockTab>(props: {
   readonly tabs: ReadonlyArray<Tab>;
   readonly selectedTab: Tab;
   readonly onSelect: (tab: Tab) => void;

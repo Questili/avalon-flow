@@ -1,9 +1,8 @@
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinPlaceParts, type KinSpacePlace } from "@t3tools/client-runtime/kin/engine/places";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
 import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, View } from "react-native";
@@ -26,13 +25,15 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinPlainSheet } from "./components/KinPlainSheet";
 import { KinScrollView } from "./components/KinScrollView";
-import { KinWorkLoading } from "./components/KinWorkPieces";
+import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
+import { NO_LINK, targetOf } from "./components/KinFormShell";
 import { useKinListPull } from "./components/useKinListPull";
 import {
   KIN_PHONE_DOCK_MAX_SPACES,
   kinPhoneDockActiveReplace,
   kinPhoneSpaceTab,
 } from "./kinPhoneDock";
+import { readKinIsHome } from "./state/kinHome";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { engineIcon } from "./engine/engineIcon";
 import { EngineArchivedSpaces } from "./engine/govern/EngineArchived";
@@ -42,8 +43,8 @@ import { useKinPhoneDock } from "./state/useKinPhoneDock";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 export type KinAllSpacesParams = {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
+  readonly environmentId: string;
+  readonly orgId: string;
 };
 
 /**
@@ -51,16 +52,25 @@ export type KinAllSpacesParams = {
  * for the phone's dock and drafts for owners.
  */
 export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesParams>) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const target = targetOf(route.params);
+  return target === null ? (
+    <KinWorkFrame title={gt`Spaces`} onClose={() => navigation.goBack()}>
+      {NO_LINK}
+    </KinWorkFrame>
+  ) : (
+    <KinAllSpaces target={target} />
+  );
+}
+
+function KinAllSpaces({ target }: { readonly target: KinWorkTarget }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const insets = useSafeAreaInsets();
   const rippleStyle = useResolveClassNames("bg-subtle-strong");
-  const target: KinWorkTarget = {
-    environmentId: route.params.environmentId,
-    orgId: route.params.orgId,
-  };
   const dock = useKinPhoneDock(target);
   const pull = useKinListPull(false, dock.refresh);
   const [replaceTarget, setReplaceTarget] = useState<KinSpacePlace | null>(null);
@@ -76,14 +86,16 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
     spaces: dock.places,
   });
 
-  const openPinned = (card: KinSpacePlace) => {
-    appAtomRegistry.set(kinHomeTabAtom, { tab: kinPhoneSpaceTab(card.space) });
-    navigation.goBack();
-  };
-
   const openSpace = (card: KinSpacePlace) => {
     navigation.goBack();
     navigation.navigate("KinEngine", { ...target, space: card.opens });
+  };
+
+  /** Its tab on Kin's home, with every page above it closed; its page where there is no bar. */
+  const openPinned = (card: KinSpacePlace) => {
+    if (!readKinIsHome()) return openSpace(card);
+    appAtomRegistry.set(kinHomeTabAtom, { tab: kinPhoneSpaceTab(card.space) });
+    navigation.dispatch(StackActions.popToTop());
   };
 
   const chief = useEngineAskChief(target);
@@ -146,7 +158,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
           ) : (
             <>
               <Text textRole="footnote" className="px-1 text-foreground-muted">
-                {gt`Pin up to ${{ count: KIN_PHONE_DOCK_MAX_SPACES }} spaces to your bottom bar. Everything else stays one tap away here.`}
+                {gt`Pin up to ${{ count: KIN_PHONE_DOCK_MAX_SPACES }} Spaces to your bottom bar. Everything else stays one tap away here.`}
               </Text>
 
               {pinnedCards.length > 0 ? (

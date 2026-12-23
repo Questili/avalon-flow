@@ -9,7 +9,7 @@ import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListRow } from "../../../../components/ui/ListRow";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { KinWorkFrame } from "../../components/KinWorkPieces";
-import { targetOf } from "../../KinWorkFormScreens";
+import { targetOf } from "../../components/KinFormShell";
 import { useKinHostAt } from "../../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../../state/useKinWork";
 import { engineIcon } from "../engineIcon";

@@ -12,7 +12,7 @@ import { useId, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 
-import { RecordProperties } from "../space/RecordBlock";
+import { RecordProperties } from "../space/RecordProperties";
 import { SpaceHeading } from "../space/surfaces";
 import { ENGINE_LIST, engineField, type useEngineKit } from "./engineDrawn";
 import { EngineFileRow } from "./EngineFileRow";

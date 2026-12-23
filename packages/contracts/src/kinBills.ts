@@ -23,7 +23,7 @@ export type KinBillRecordId = typeof KinBillRecordId.Type;
 /**
  * Bills in bulk: an owner-level person's bill photos and PDFs, each read once in a quiet turn and
  * made one suggested expense with its file. Nothing counts in Money until kept; keeping, editing
- * and dropping one is `kin.work.confirm`, `update` and `decline` on its expense.
+ * and dropping one happen on its record in the Space it is filed in.
  */
 
 export const KIN_BILL_BATCH_CARD = "bill_batch";

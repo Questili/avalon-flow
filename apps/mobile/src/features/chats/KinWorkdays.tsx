@@ -29,7 +29,7 @@ import {
   KinWorkTextField,
   useKinAskBeforeDiscard,
 } from "./components/KinWorkPieces";
-import { FormMessage, FormShell, NO_LINK, targetOf } from "./KinWorkFormScreens";
+import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/KinFormShell";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import { useKinCompanyProfile } from "./state/useKinMoney";
@@ -162,7 +162,7 @@ function WorkdaysForm(
       submit={KIN_COMPANY.save}
       saving={saving}
       canSave
-      problem={problem === null ? null : { kind: "failed", text: problem }}
+      problem={problem}
       onSave={() => void save()}
     >
       <ListSection title={m(KIN_WORKDAYS.off)}>

@@ -589,12 +589,17 @@ export function draft(
       now = { ...now, anchorDay: typeof rv === "string" ? dayOfMonth(rv) : undefined };
     }
   }
-  const isEmpty = ({ d, name }: Field) => {
-    const v = now.f[name];
-    return (
-      (d.need || d.need_at?.includes(now.stage)) && (v == null || (Array.isArray(v) && !v.length))
-    );
-  };
+  const isBlank = (v: Cell | undefined) => v == null || (Array.isArray(v) && !v.length);
+  // What became needed after this was saved takes its fixed start, as a new one would. A locked
+  // record can't be given one, so it goes on without.
+  const isShut = was !== undefined && lockedBy(c, s, was) !== undefined;
+  if (was && !isShut && cmd.do !== "reverse")
+    for (const f of Object.values(k.fields))
+      if (f.d.need && f.start?.op === "lit" && isBlank(was.f[f.name]) && !(f.name in vals))
+        now.f[f.name] = run(cx(c, s, who.id), f.start, now);
+  const isEmpty = ({ d, name }: Field) =>
+    isBlank(now.f[name]) &&
+    ((d.need && !(isShut && isBlank(was!.f[name]))) || d.need_at?.includes(now.stage));
   // One they can fill in comes first. One they aren't shown is never named.
   const empties = Object.values(k.fields).filter(isEmpty);
   const known = empties.find((f) => canHave(c, who, kind, f.name));

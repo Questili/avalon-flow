@@ -1,8 +1,8 @@
-import type { kinBankSenderAddressSegments } from "@t3tools/client-runtime/kin/kinBankSenders";
+import type { kinSenderAddressSegments } from "@t3tools/client-runtime/kin/kinSenderAddress";
 
 /** A sender's address whole, its domain stronger, breaking only after an @ or a dot. */
 export function KinSenderAddress(props: {
-  readonly segments: ReturnType<typeof kinBankSenderAddressSegments>;
+  readonly segments: ReturnType<typeof kinSenderAddressSegments>;
 }) {
   return (
     <span>

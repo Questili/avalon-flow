@@ -891,7 +891,9 @@ describe("a role that brings another", () => {
     expect(edit(own, { size: "small" })).toHaveProperty("ok");
     expect(edit(own, { due: "2026-12-30" })).toMatchObject({ rule: "role", field: "due" });
     expect(edit([...own, "planner"], { due: TODAY })).toHaveProperty("ok");
-    expect(roleSays(held, "desk", "team")[0]!.more).toEqual(["Can't change due."]);
+    expect(roleSays(held, "desk", "team")[0]!.more).toEqual([
+      "Can't change looked after by, helpers, due or owners only.",
+    ]);
     const wrong = DESK.replace("show: all, do: [edit]", "show: all, fixed: [duo], do: [edit]");
     expect(said(wrong)).toContain('planner is shown no field "duo" of jobs to keep as it is.');
   });
@@ -908,7 +910,7 @@ describe("a role that brings another", () => {
       {
         of: "Jobs",
         sees: "Those looked after by them, or with them in helpers, except any marked “owners only”.",
-        can: "Add. Edit and use “mark done”, except on those that are only with them in helpers.",
+        can: "Add. Edit and use “mark done”, except on those that are only with them in helpers. Can't change looked after by, helpers or owners only.",
         hides: "All amounts, asked by, code and phone",
         hidden: ["Price", "Cost", "Asked by", "Code", "Phone"],
       },
@@ -920,11 +922,14 @@ describe("a role that brings another", () => {
   });
   it("says a long rule in few words, and the whole of it behind the line", () => {
     const all = withHeldRoles(compileSources(starters.map(starter)).c);
-    for (const role of ["team", "sales"]) {
+    for (const [role, fixed] of [
+      ["team", "shared with the team, client or deal"],
+      ["sales", "shared with the team or deal"],
+    ] as const) {
       const [line] = roleSays(all, "tasks", role);
       expect(line).toMatchObject({
         sees: "Those that name them, whose project they are part of, or marked “shared with the team”. Not every one marked private.",
-        can: "Add. Edit and take most steps on only some of those.",
+        can: `Add. Edit and take most steps on only some of those. Can't change ${fixed}.`,
       });
       expect(line!.more![0]).toContain("Sees: Those assigned to them, with them,");
     }
@@ -1196,6 +1201,41 @@ roles:
     expect(edit("clerk")).toMatchObject({ rule: "hidden" });
     expect(JSON.stringify(edit("clerk"))).not.toContain("USD");
   });
+  it("lets a record saved before a field was needed go on, locked or not", () => {
+    const body = (more: string) => `space: bills
+name: Bills
+kinds:
+  bills:
+    title: what
+    fields:
+      what: { type: text, need: true }${more}
+    stages: { draft: {}, sent: { locks: true }, void: { locks: true } }
+    moves:
+      send: { from: [draft], to: sent }
+      cancel: { from: [sent], to: void }
+`;
+    const old = company(body(""));
+    const s = saved(
+      decide(old, empty(old, TODAY), owner, [
+        add("bills", { what: "First" }),
+        add("bills", { what: "Second" }),
+        { do: "move", id: "bills:1", by: "send" },
+      ]),
+    );
+    const now = company(
+      body(`
+      taxed: { type: choice, of: ["yes", "no"], need: true, start: "'no'" }
+      buyer: { type: text, need: true }`),
+    );
+    const ask = (cmd: Cmd) => decide(now, s, owner, [cmd]);
+    // Nobody can fill in a locked one, so nothing is asked of it.
+    expect(ask({ do: "move", id: "bills:1", by: "cancel" })).toMatchObject({ ok: true });
+    expect(ask({ do: "edit", id: "bills:2", with: { what: "Two" } })).toMatchObject({
+      no: "Fill in buyer first.",
+    });
+    const edited = saved(ask({ do: "edit", id: "bills:2", with: { buyer: "Orbit" } }));
+    expect(edited.by.bills!.find((one) => one.id === "bills:2")!.f).toMatchObject({ taxed: "no" });
+  });
   it("lets one save use several roles, each for its own fields and only where it opens the record", () => {
     const c = company(`space: jobs
 name: Jobs
@@ -1393,6 +1433,23 @@ kinds:
 });
 
 describe("what a definition says about how it looks", () => {
+  it("takes a field that goes with some choices of another, and says what is wrong with one", () => {
+    const body = (applies: string, more = "") => `space: visits
+name: Visits
+kinds:
+  visits:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      how: { type: choice, of: [call, meeting], start: "'call'" }
+      place: { type: text, applies: ${applies}${more} }
+`;
+    const { place } = company(body("{ how: [meeting] }")).kinds.visits!.fields;
+    expect(place!.applies).toEqual([{ field: "how", is: ["meeting"] }]);
+    expect(said(body("{ how: [meting] }"))).toContain('"how" has no choice "meting"');
+    expect(said(body("{ what: [x] }"))).toContain("goes by another field that is a choice");
+    expect(said(body("{ how: [meeting] }", ", need: true"))).toContain("can't go with `need`");
+  });
   const body = `space: desk
 name: Desk
 kinds:

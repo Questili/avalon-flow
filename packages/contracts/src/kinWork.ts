@@ -11,14 +11,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { KinMonth } from "./kinChart.ts";
-import {
-  kinEntityId,
-  KIN_PAGE_CAP,
-  KinNextPageCursor,
-  KinPageInputFields,
-  KinRequestId,
-  KinWorkPageFields,
-} from "./kinSchemas.ts";
+import { kinEntityId, KIN_PAGE_CAP, KinPageInputFields, KinWorkPageFields } from "./kinSchemas.ts";
 import {
   KinRecordName,
   KinAgentId,
@@ -40,7 +33,6 @@ import {
   KinDay,
   KinFieldValue,
   KinFileRef,
-  KinListFieldKey,
   KinListId,
   KinMoney,
   KinMoneyTotals,
@@ -158,14 +150,14 @@ export const KinRecordCan = Schema.Struct({
   /** Mark it private; take the mark off. */
   mark: Schema.Boolean,
   unmark: Schema.Boolean,
-  /** Share it with the whole team or take that back (`kin.work.share`). */
+  /** Share it with the whole team or take that back. */
   share: Schema.Boolean,
   /** Keep or decline an agent's suggestion. */
   confirm: Schema.Boolean,
   /** Set how a task repeats, or turn it off; absent from older hosts. */
   repeat: Schema.optional(Schema.Boolean),
   undoPromise: Schema.optional(Schema.Literal(true)),
-  /** Add or remove its web links (`kin.work.linkAdd`); absent from older hosts. */
+  /** Add or remove its web links; absent from older hosts. */
   links: Schema.optional(Schema.Boolean),
 });
 export type KinRecordCan = typeof KinRecordCan.Type;
@@ -200,10 +192,6 @@ export type KinWorkStepCount = typeof KinWorkStepCount.Type;
 
 /** How many people and agents may be on a task besides its holder. */
 export const KIN_WORK_ALSO_ON_MAX = 10;
-/** Who else is on a task: never its holder, each once. The holder still answers for it. */
-export const KinWorkAlsoOn = Schema.Array(KinWorkPrincipal).check(
-  Schema.isMaxLength(KIN_WORK_ALSO_ON_MAX),
-);
 
 /** Who is in (or would be in) a task's discussion chat. */
 export const KinTaskDiscussionMember = Schema.Struct({
@@ -233,7 +221,7 @@ export const KinTaskDiscussion = Schema.Struct({
       codingAgent: Schema.optional(Schema.String),
     }),
   ),
-  /** Active chat members (or task people before open). Sent on task detail (`kin.work.get`), omitted on list rows. */
+  /** Active chat members (or task people before open). Sent on task detail, omitted on list rows. */
   members: Schema.optional(Schema.Array(KinTaskDiscussionMember)),
 });
 export type KinTaskDiscussion = typeof KinTaskDiscussion.Type;
@@ -274,7 +262,7 @@ export const KinRecord = Schema.Struct({
   repo: Schema.optional(KinRepoName),
   /** True when its project or client is labelled sensitive, whatever its own label says. */
   sensitiveInherited: Schema.optional(Schema.Literal(true)),
-  /** The owner shared it with the team (`kin.work.share`). */
+  /** The owner shared it with the team. */
   shared: Schema.optional(Schema.Literal(true)),
   // Defined lists, such as expenses (slice 5); absent on Work and the light CRM.
   /** The defined list it is in. */
@@ -429,12 +417,8 @@ export const KIN_DISMISSED_FIELD = "kin:dismissed";
  * waited on is done, which put it back to open: the card's id in `to`.
  */
 export const KIN_WAITED_DONE_FIELD = "kin:waited";
-/** The field a hand-over carries for someone who left the team: `person:<id>` in `from`. */
-export const KIN_LEFT_FIELD = "kin:left";
 /** The field a deal's hand-over carries for each next step that went with it: the step's key in `to`. */
 export const KIN_DEAL_STEP_FIELD = "kin:step";
-
-export const KIN_RECORD_COMMENT_MAX = 4_000;
 /**
  * A note on an entry from anyone who sees it, a person or an agent. It never changes the entry.
  * A removed one keeps its place with no words or files.
@@ -840,32 +824,6 @@ export const KinWorkListResult = Schema.Struct({
 });
 export type KinWorkListResult = typeof KinWorkListResult.Type;
 
-/** The reader asks whoever holds a task they asked for where it stands: once a day per task. */
-export const KinWorkNudgeInput = Schema.Struct({ orgId: KinOrgId, key: KinRecordKey });
-export type KinWorkNudgeInput = typeof KinWorkNudgeInput.Type;
-export const KinWorkNudgeResult = Schema.Struct({
-  key: KinRecordKey,
-  nudgedAt: IsoDateTime,
-  /** It had already gone today; nothing more was sent. */
-  already: Schema.Boolean,
-});
-export type KinWorkNudgeResult = typeof KinWorkNudgeResult.Type;
-
-/** By key, or by record id as a `record` link names it. */
-export const KinWorkGetInput = Schema.Union([
-  Schema.Struct({
-    orgId: KinOrgId,
-    key: KinRecordKey,
-    changesBeforeSeq: Schema.optional(NonNegativeInt),
-  }),
-  Schema.Struct({
-    orgId: KinOrgId,
-    recordId: KinRecordId,
-    changesBeforeSeq: Schema.optional(NonNegativeInt),
-  }),
-]);
-export type KinWorkGetInput = typeof KinWorkGetInput.Type;
-
 export const KinWorkLookedInput = Schema.Struct({
   orgId: KinOrgId,
   recordId: KinRecordId,
@@ -895,262 +853,6 @@ const KinProjectCounts = {
   /** `null` once the project is done or dropped. */
   health: Schema.NullOr(KinProjectHealth),
 };
-
-/** Counts for the pinned row and the Work screen's people and leads section; under 2 KB. */
-const KinWorkCounts = {
-  open: NonNegativeInt,
-  doing: NonNegativeInt,
-  waiting: NonNegativeInt,
-  late: NonNegativeInt,
-  dueThisWeek: NonNegativeInt,
-};
-export const KinWorkSummaryInput = Schema.Struct({ orgId: KinOrgId });
-export type KinWorkSummaryInput = typeof KinWorkSummaryInput.Type;
-export const KinWorkSummary = Schema.Struct({
-  ...KinWorkCounts,
-  /** Done or dropped, ever. */
-  closed: Schema.optional(NonNegativeInt),
-  /** Every owner with an open entry, most open first. */
-  owners: Schema.Array(Schema.Struct({ owner: KinWorkPrincipal, ...KinWorkCounts })),
-  /** Active clients and vendors with open entries, most open first, at most 20. */
-  parties: Schema.optional(Schema.Array(Schema.Struct({ party: KinRecordRef, ...KinPartyCounts }))),
-  /** Active projects, late first, then at risk, then soonest target, at most 20. */
-  projects: Schema.optional(
-    Schema.Array(Schema.Struct({ project: KinRecordRef, ...KinProjectCounts })),
-  ),
-  seq: NonNegativeInt,
-  asOf: IsoDateTime,
-});
-export type KinWorkSummary = typeof KinWorkSummary.Type;
-
-/**
- * Live updates without lists on the socket: the latest change number now, then again after each
- * change. A client with a list, entry or count open refetches it, debounced. Numbers are the
- * viewer's own: a teammate's count only changes to tasks they could see, so compare a number only
- * with others from the same session (summary, list, entry and these events share one count).
- */
-export const KinWorkSubscribeInput = Schema.Struct({
-  orgId: KinOrgId,
-  /**
-   * Send each change as the entry itself, as this viewer's `kin.work.list` shows it (`upsert`,
-   * `removed`), and the counts that moved (`counts`), in place of `changed`. An older host ignores it.
-   */
-  acceptRows: Schema.optional(Schema.Boolean),
-  /** With `acceptRows`: the `seq` of the last `counts` or `synchronized` held, to resume after it. */
-  afterSeq: Schema.optional(NonNegativeInt),
-  /** That number was a teammate's own (its event said `team`), not the company's. */
-  afterTeam: Schema.optional(Schema.Boolean),
-});
-export type KinWorkSubscribeInput = typeof KinWorkSubscribeInput.Type;
-const KinWorkOwnerCounts = Schema.Struct({ owner: KinWorkPrincipal, ...KinWorkCounts });
-export const KinWorkEvent = Schema.Union([
-  Schema.TaggedStruct("changed", {
-    seq: NonNegativeInt,
-    /** The entry that changed; absent on the first event, which is only the latest number. */
-    key: Schema.optional(KinRecordKey),
-    /** The entry's list, so a client reads again only what that list can change. */
-    list: Schema.optional(KinListId),
-  }),
-  // `acceptRows` only, numbered as `changed` is: a teammate's numbers count only what they see.
-  /** The entry as the viewer's list read shows it now; `fresh` when they could not see it before. */
-  Schema.TaggedStruct("upsert", {
-    seq: NonNegativeInt,
-    list: KinListId,
-    record: KinRecordCompact,
-    fresh: Schema.optional(Schema.Literal(true)),
-  }),
-  /** An entry the viewer held is gone from their sight; never sent for one they never saw. */
-  Schema.TaggedStruct("removed", {
-    seq: NonNegativeInt,
-    key: KinRecordKey,
-    list: Schema.optional(KinListId),
-  }),
-  /**
-   * The counts as `kin.work.summary` answers them at `seq`: the totals always, and of the rest only
-   * what moved since the last `counts` (`kinApplyWorkCounts`), all of it with `whole`.
-   */
-  Schema.TaggedStruct("counts", {
-    seq: NonNegativeInt,
-    /** `seq` is the viewer's own number, a teammate's; absent for the company's. */
-    team: Schema.optional(Schema.Literal(true)),
-    asOf: IsoDateTime,
-    ...KinWorkCounts,
-    closed: Schema.optional(NonNegativeInt),
-    whole: Schema.optional(Schema.Literal(true)),
-    owners: Schema.optional(Schema.Array(KinWorkOwnerCounts)),
-    ownersGone: Schema.optional(Schema.Array(KinWorkPrincipal)),
-    parties: KinWorkSummary.fields.parties,
-    projects: KinWorkSummary.fields.projects,
-  }),
-  /** Everything up to `seq` was sent and the counts held are current: the cursor to resume from. */
-  Schema.TaggedStruct("synchronized", {
-    seq: NonNegativeInt,
-    team: Schema.optional(Schema.Literal(true)),
-  }),
-  /**
-   * The gap can't be replayed, or what this viewer may see changed shape: drop every held row and
-   * read again. `seq` starts a new numbering, and may be lower than the last.
-   */
-  Schema.TaggedStruct("snapshot-required", {
-    seq: NonNegativeInt,
-    team: Schema.optional(Schema.Literal(true)),
-  }),
-]);
-export type KinWorkEvent = typeof KinWorkEvent.Type;
-
-/** The owner's "New": a short form. Long text belongs in chat. */
-export const KinWorkCreateInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** A milestone in its project or a team list entry. Default is a Work entry. */
-  list: Schema.optional(KinListId),
-  fields: Schema.optional(
-    Schema.Record(KinListFieldKey, Schema.NullOr(KinFieldValue)).check(Schema.isMaxProperties(20)),
-  ),
-  title: KinTrimmedText.check(Schema.isMaxLength(280)),
-  /** Defaults to the owner. A lead given work this way is woken to do it. */
-  owner: Schema.optional(KinWorkPrincipal),
-  dueAt: Schema.optional(IsoDateTime),
-  dueAllDay: Schema.optional(Schema.Boolean),
-  notes: Schema.optional(KinText.check(Schema.isMaxLength(4_000))),
-  category: Schema.optional(KinRecordCategory),
-  /** A client's or vendor's key: makes it an obligation between us and them. */
-  party: Schema.optional(KinRecordKey),
-  /** A project's key. With no `party`, the entry takes the project's client. */
-  project: Schema.optional(KinRecordKey),
-  /** `theirs` when the client owes it and the owner is whoever chases. Default `ours`. */
-  side: Schema.optional(KinRecordSide),
-  repo: Schema.optional(KinRepoName),
-  /** A task that comes back: when it closes, the next one is made from its due date. */
-  repeat: Schema.optional(KinRepeatRule),
-  /** A deal's key: the entry sits on that deal, and takes its client when `party` is absent. */
-  deal: Schema.optional(KinRecordKey),
-  /** Where a promise was made, in the person's own words ("At the site visit"). */
-  from: Schema.optional(KinTrimmedText),
-  /** A task's steps, in order, none ticked. */
-  steps: Schema.optional(
-    Schema.Array(KinWorkStepTitle).check(Schema.isMaxLength(KIN_WORK_STEPS_MAX)),
-  ),
-  urgent: Schema.optional(Schema.Boolean),
-  /** A task's people and agents besides its holder. */
-  alsoOn: Schema.optional(KinWorkAlsoOn),
-  /** A retry with the same id returns the same entry. */
-  clientRequestId: KinRequestId,
-});
-export type KinWorkCreateInput = typeof KinWorkCreateInput.Type;
-
-/**
- * The owner gives an open entry to a lead or a person; given to a lead, it is an instruction to do
- * it. `null` takes it back: every entry has one owner, so it returns to the owner. A lead that
- * loses an open entry is told, in a turn only the owner reads.
- */
-export const KinWorkAssignInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  to: Schema.NullOr(KinWorkPrincipal),
-  /** The revision the owner saw; a different current one is refused as a conflict. */
-  rev: Schema.optional(NonNegativeInt),
-});
-export type KinWorkAssignInput = typeof KinWorkAssignInput.Type;
-
-/**
- * The owner's edit: only the fields given change, each logged. A stale `rev` is a conflict unless
- * the entry already holds every value given, so a retry succeeds. Closing an entry a lead holds
- * tells that lead to stop; reopening one gives it back to the lead to do.
- */
-export const KinWorkUpdateInput = Schema.Struct({
-  mistaken: Schema.optional(Schema.Literal(true)),
-  /** Changing an existing link requires naming the one being replaced. */
-  milestoneLink: Schema.optional(
-    Schema.Struct({ from: Schema.NullOr(KinRecordKey), to: Schema.NullOr(KinRecordKey) }),
-  ),
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  rev: NonNegativeInt,
-  title: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(280))),
-  notes: Schema.optional(KinText.check(Schema.isMaxLength(4_000))),
-  /** `null` clears it. A `YYYY-MM-DD` day with `dueAllDay` is that day in the owner's zone. */
-  dueAt: Schema.optional(Schema.NullOr(IsoDateTime)),
-  dueAllDay: Schema.optional(Schema.Boolean),
-  state: Schema.optional(KinRecordState),
-  /** Who it waits on, while `waiting`; ignored in any other state. */
-  waitingOn: Schema.optional(Schema.NullOr(KinWorkPrincipal)),
-  category: Schema.optional(Schema.NullOr(KinRecordCategory)),
-  /** Keys; `null` clears. A new project with no `party` given brings the project's client. */
-  party: Schema.optional(Schema.NullOr(KinRecordKey)),
-  project: Schema.optional(Schema.NullOr(KinRecordKey)),
-  side: Schema.optional(KinRecordSide),
-  repo: Schema.optional(Schema.NullOr(KinRepoName)),
-  /** The entry's own label; only the owner lowers one. */
-  sensitive: Schema.optional(Schema.Boolean),
-  /** Lists with money and dates. `null` clears; the currency is the amount's own. */
-  amount: Schema.optional(Schema.NullOr(KinSignedMoney)),
-  /**
-   * A form that can ask sends false: an amount far above its list is refused with the error's
-   * `farAbove` for the person to confirm, and true saves it. Left out, nothing is asked.
-   */
-  amountConfirmed: Schema.optional(Schema.Boolean),
-  dateAt: Schema.optional(Schema.NullOr(IsoDateTime)),
-  dateAllDay: Schema.optional(Schema.Boolean),
-  repeat: Schema.optional(Schema.NullOr(KinRepeatRule)),
-  /** A task's whole checklist, in order; `[]` takes every step off. */
-  steps: Schema.optional(KinWorkSteps),
-  /** Marks a task urgent, or takes the mark off. */
-  urgent: Schema.optional(Schema.Boolean),
-  /** A task's whole list of people and agents besides its holder; `[]` takes everyone off. */
-  alsoOn: Schema.optional(KinWorkAlsoOn),
-  // Defined lists only.
-  /** One of the list's own categories; `null` clears it. */
-  listCategory: Schema.optional(Schema.NullOr(KinTrimmedText.check(Schema.isMaxLength(60)))),
-  /**
-   * The list's own fields by key, as stored and as its definition types them: text, a choice, a
-   * `YYYY-MM-DD` day, `person:<id>` or `agent:<id>`, a client's or project's record id, an amount,
-   * or the ids of files from `kin.work.files`. `null` clears one. Checked as an agent's are.
-   */
-  fields: Schema.optional(
-    Schema.Record(KinListFieldKey, Schema.NullOr(KinFieldValue)).check(Schema.isMaxProperties(20)),
-  ),
-});
-export type KinWorkUpdateInput = typeof KinWorkUpdateInput.Type;
-
-/**
- * Ticks one of a task's steps, or unticks it, by whoever may change the task. `title` is the step's
- * words as the screen showed them: steps changed since are a conflict. Ticked already, a retry
- * changes nothing; no revision is needed, so two people ticking two steps both land.
- */
-export const KinWorkTickStepInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  index: NonNegativeInt,
-  title: KinWorkStepTitle,
-  done: Schema.Boolean,
-});
-export type KinWorkTickStepInput = typeof KinWorkTickStepInput.Type;
-
-/**
- * The owner shares tasks with the team (`shared: true`) or takes them back. Every task that
- * existed before teammates could read Work is the owner's alone until he shares it.
- */
-export const KinWorkShareInput = Schema.Struct({
-  orgId: KinOrgId,
-  keys: Schema.Array(KinRecordKey).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
-  shared: Schema.Boolean,
-});
-export type KinWorkShareInput = typeof KinWorkShareInput.Type;
-export const KinWorkShareResult = Schema.Struct({ records: Schema.Array(KinRecord) });
-export type KinWorkShareResult = typeof KinWorkShareResult.Type;
-
-/**
- * Whoever holds an open task gives it back to whoever gave it to them, an agent or a person, with
- * an optional word on why. The agent that gave it is woken to give it to someone else.
- */
-export const KinWorkHandBackInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  note: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(280))),
-});
-export type KinWorkHandBackInput = typeof KinWorkHandBackInput.Type;
-export const KinWorkHandBackResult = Schema.Struct({ key: KinRecordKey, to: KinWorkPrincipal });
-export type KinWorkHandBackResult = typeof KinWorkHandBackResult.Type;
 
 /** Older clients only understand task groups and the solo picker. */
 export const KinWorkDiscussInput = Schema.Struct({
@@ -1183,63 +885,6 @@ export const KinWorkDiscussResult = Schema.Union([
   }),
 ]);
 export type KinWorkDiscussResult = typeof KinWorkDiscussResult.Type;
-
-const KIN_RECORD_URL_MAX = 2_000;
-/** "Add a link" on an entry: a web page, kept as a `url` link that relates to it. */
-export const KinWorkLinkAddInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  url: TrimmedNonEmptyString.check(Schema.isMaxLength(KIN_RECORD_URL_MAX)),
-  /** What the link reads as; the address itself when absent. */
-  name: Schema.optional(KinText.check(Schema.isMaxLength(200))),
-});
-export type KinWorkLinkAddInput = typeof KinWorkLinkAddInput.Type;
-/** Takes a `url` link off an entry; one already gone answers as removed. */
-export const KinWorkLinkRemoveInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  url: TrimmedNonEmptyString.check(Schema.isMaxLength(KIN_RECORD_URL_MAX)),
-});
-export type KinWorkLinkRemoveInput = typeof KinWorkLinkRemoveInput.Type;
-/** Sets a project's note for every task; empty words clear it. */
-export const KinProjectNoteInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  clientRequestId: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
-  body: KinText.check(Schema.isMaxLength(KIN_RECORD_COMMENT_MAX)),
-});
-export type KinProjectNoteInput = typeof KinProjectNoteInput.Type;
-export const KinProjectNoteResult = Schema.Struct({ note: Schema.NullOr(KinProjectNote) });
-export type KinProjectNoteResult = typeof KinProjectNoteResult.Type;
-
-/**
- * Every open task `from` holds goes to `to`, each recorded as one reassignment, and each person
- * told once. `keys` limits it to those (Undo gives back exactly what moved); `dryRun` only counts.
- * Anyone for their own tasks; the owner level for anyone's, an agent's included.
- */
-export const KinWorkHandOverInput = Schema.Struct({
-  orgId: KinOrgId,
-  from: KinWorkPrincipal,
-  to: KinWorkPrincipal,
-  keys: Schema.optional(Schema.Array(KinRecordKey).check(Schema.isMaxLength(500))),
-  dryRun: Schema.optional(Schema.Boolean),
-});
-export type KinWorkHandOverInput = typeof KinWorkHandOverInput.Type;
-export const KinWorkHandOverResult = Schema.Struct({
-  /** What moved, or with `dryRun` what would. */
-  keys: Schema.Array(KinRecordKey),
-  /** Tasks that stayed: the write refused them for this caller. */
-  kept: NonNegativeInt,
-});
-export type KinWorkHandOverResult = typeof KinWorkHandOverResult.Type;
-
-/** Keep a lead's suggested entry (`confirm`), or decline it, which drops it. */
-export const KinWorkConfirmInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  rev: NonNegativeInt,
-});
-export type KinWorkConfirmInput = typeof KinWorkConfirmInput.Type;
 
 // The light CRM. A client page and a project page each come whole from one call: no joins or
 // arithmetic on the client. Everything is computed on read from entries and their change logs.
@@ -1295,22 +940,14 @@ export const KIN_SENSITIVE_FIELDS = {
 } as const;
 const SensitiveFields = Schema.Array(TrimmedNonEmptyString);
 const Name = KinTrimmedText.check(Schema.isMaxLength(200));
-const Notes = KinText.check(Schema.isMaxLength(4_000));
-const ShortText = KinTrimmedText.check(Schema.isMaxLength(200));
 /** How many emails, and how many phones, one contact takes. */
 export const KIN_CONTACT_DETAILS_MAX = 8;
 export const KIN_CONTACT_EMAIL_ERROR = "Enter an email like name@example.com.";
 export const kinEmailOk = (email: string) => /^[^\s<>@,;"]+@[^\s<>@,;"]+$/.test(email);
-/** Every one, main first, trimmed with blanks and repeats dropped; it wins over `email` or `phone`. */
-const ContactDetails = Schema.Array(KinText.check(Schema.isMaxLength(200))).check(
-  Schema.isMaxLength(50),
-);
 /** Every one, main first; read `email` or `phone` from an older host that sends none. */
 const ContactDetailsRead = Schema.Array(KinTrimmedText).pipe(
   Schema.withDecodingDefaultKey(Effect.succeed([])),
 );
-const Address = KinTrimmedText.check(Schema.isMaxLength(500));
-const PlaceOfSupply = KinTrimmedText.check(Schema.isMaxLength(60));
 /** Where a client or prospect came from, in the company's own words. */
 const Source = KinTrimmedText.check(Schema.isMaxLength(120));
 /** A client's own words for it, the company's to choose. */
@@ -1320,11 +957,6 @@ export const KIN_TAGS_MAX = 20;
 const Tags = Schema.Array(KinPartyTag).check(Schema.isMaxLength(KIN_TAGS_MAX));
 /** A `source` naming a campaign: `campaign:<its project's key>`. */
 export const KIN_CAMPAIGN_SOURCE = "campaign:";
-/** By key, or by record id as a `party` or `project` ref names it. */
-const KinRecordLookup = Schema.Union([
-  Schema.Struct({ orgId: KinOrgId, key: KinRecordKey }),
-  Schema.Struct({ orgId: KinOrgId, recordId: KinRecordId }),
-]);
 
 /** One row of the clients directory and the Work screen's clients section. */
 export const KinPartyRow = Schema.Struct({
@@ -1510,19 +1142,12 @@ export const KinWorkHistoryItem = Schema.Struct({
 });
 export type KinWorkHistoryItem = typeof KinWorkHistoryItem.Type;
 
-/** At most `KIN_RECORDS_PAGE_CAP` of a longer set, with the full count. */
-const Capped = <S extends Schema.Top>(item: S) =>
-  Schema.Struct({ records: Schema.Array(item), total: NonNegativeInt });
-
 /** Who a blocked entry waits on: a person or lead, or the client when nobody on our side is named. */
 export const KinBlockedOn = Schema.Union([
   ...KinWorkPrincipal.members,
   Schema.TaggedStruct("party", KinRecordRef.fields),
 ]);
 export type KinBlockedOn = typeof KinBlockedOn.Type;
-
-export const KinPartyPageInput = KinRecordLookup;
-export type KinPartyPageInput = typeof KinPartyPageInput.Type;
 /** What someone logged by hand or a lead was told of. */
 export const KinTouchKind = Schema.Literals(["call", "meeting", "email", "message", "other"]);
 export type KinTouchKind = typeof KinTouchKind.Type;
@@ -1547,68 +1172,6 @@ export const KinClientTouch = Schema.Struct({
   number: Schema.optional(TrimmedNonEmptyString),
 });
 export type KinClientTouch = typeof KinClientTouch.Type;
-
-/**
- * What the reader may do on a client page, decided by the checks its writes run. `edit`: name,
- * notes, came from, tags, prospect or client, and contacts. `owner`: terms, tax, who looks after
- * it, its billing contact, Keep private and closing it. Absent from hosts before prospects: the owner level does all.
- */
-export const KinPartyCan = Schema.Struct({
-  edit: Schema.Boolean,
-  log: Schema.Boolean,
-  owner: Schema.Boolean,
-  /** Adding and editing its contacts, which looking after an open deal there also gives; absent, as `edit`. */
-  contacts: Schema.optional(Schema.Boolean),
-});
-export type KinPartyCan = typeof KinPartyCan.Type;
-
-/** The client page. `weOwe` is soonest due first; `theyOwe` is overdue first, then soonest. */
-export const KinPartyPage = Schema.Struct({
-  credit: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ key: KinRecordKey, amount: KinMoney, receivedOn: KinDay })),
-  ),
-  party: KinPartyDetail,
-  /** Active first, then by name. */
-  contacts: Schema.Array(KinContact),
-  /** How many contacts this reader sees; sent only when that is more than `contacts` holds. */
-  contactsTotal: Schema.optional(NonNegativeInt),
-  /** Open first, then by target date. */
-  projects: Schema.Array(KinProjectRow),
-  /** How many projects this reader sees; sent only when that is more than `projects` holds. */
-  projectsTotal: Schema.optional(NonNegativeInt),
-  weOwe: Capped(KinRecord),
-  theyOwe: Capped(KinRecord),
-  /** Newest first, a few; absent from hosts before contact logs. */
-  touches: Schema.optional(Schema.Array(KinClientTouch)),
-  /** How many contacts this reader's log holds; sent only when that is more than `touches` holds. */
-  touchesTotal: Schema.optional(NonNegativeInt),
-  /** Recent visible invoices, quotes and payments, outside the personal contact log. */
-  recentActivity: Schema.optional(Schema.Array(KinClientTouch)),
-  can: Schema.optional(KinPartyCan),
-  /**
-   * The soonest renewal among its open projects the reader sees, with the last day to give notice
-   * (`renewsOn` less the project's `noticeDays`); `soon` within the renewal heads-up days.
-   */
-  contract: Schema.optional(
-    Schema.Struct({
-      project: KinRecordKey,
-      renewsOn: KinDay,
-      noticeBy: Schema.optional(KinDay),
-      soon: Schema.optional(Schema.Literal(true)),
-    }),
-  ),
-  /**
-   * To the owner level while it isn't private: who sees it now and wouldn't once kept private,
-   * by name. Absent otherwise and from older hosts.
-   */
-  privateHides: Schema.optional(Schema.Array(Schema.String)),
-  seq: NonNegativeInt,
-  asOf: IsoDateTime,
-});
-export type KinPartyPage = typeof KinPartyPage.Type;
-
-export const KinProjectPageInput = KinRecordLookup;
-export type KinProjectPageInput = typeof KinProjectPageInput.Type;
 /** A milestone with its tasks' progress. `atRisk`: due within a week with late or later work. */
 export const KinMilestone = Schema.Struct({
   ...KinRecordRef.fields,
@@ -1667,7 +1230,6 @@ export const KinCampaignResults = Schema.Struct({
 });
 export type KinCampaignResults = typeof KinCampaignResults.Type;
 
-/** The project page. Its full entry list is `kin.work.list` with `project`. */
 export const KinProjectPage = Schema.Struct({
   project: KinProjectDetail,
   counts: Schema.Struct({
@@ -1734,404 +1296,18 @@ export const KinProjectPage = Schema.Struct({
   asOf: IsoDateTime,
 });
 export type KinProjectPage = typeof KinProjectPage.Type;
-
-/** A client's or project's history, newest first, a page at a time. */
-export const KinWorkHistoryInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  ...KinPageInputFields,
-});
-export type KinWorkHistoryInput = typeof KinWorkHistoryInput.Type;
-export const KinWorkHistory = Schema.Struct({
-  items: Schema.Array(KinWorkHistoryItem),
-  nextCursor: KinNextPageCursor,
-  seq: NonNegativeInt,
-});
-export type KinWorkHistory = typeof KinWorkHistory.Type;
-
-/** The clients directory, by name. Active only unless `active: false` asks for the closed. */
-export const KinPartiesInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** `client` lists clients alone, without prospects. */
-  kind: Schema.optional(KinPartyKind),
-  /** Only prospects. */
-  prospect: Schema.optional(Schema.Literal(true)),
-  /** Leaves prospects out, as Clients does by default; a host before it lists them too. */
-  withoutProspects: Schema.optional(Schema.Literal(true)),
-  /** Only those this person or agent looks after. */
-  owner: Schema.optional(KinWorkPrincipal),
-  active: Schema.optional(Schema.Boolean),
-  /** Case-insensitive match on the name. */
-  text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-  /** Only those that came from here: the stored `source`, such as `campaign:P-3`. */
-  source: Schema.optional(Source),
-  /** Only those carrying this tag, themselves or on one of their contacts. */
-  tag: Schema.optional(KinPartyTag),
-  ...KinPageInputFields,
-});
-export type KinPartiesInput = typeof KinPartiesInput.Type;
-export const KinPartiesResult = Schema.Struct({
-  parties: Schema.Array(KinPartyRow),
-  ...KinWorkPageFields,
-});
-export type KinPartiesResult = typeof KinPartiesResult.Type;
-
-/** Projects, soonest target first. Open only unless `state` says otherwise. */
-export const KinProjectsInput = Schema.Struct({
-  orgId: KinOrgId,
-  forTask: Schema.optional(Schema.Literal(true)),
-  party: Schema.optional(KinRecordKey),
-  state: Schema.optional(KinProjectState),
-  text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-  /** Only the projects this person leads or is on. */
-  person: Schema.optional(KinPersonId),
-  /** Only campaigns. */
-  campaign: Schema.optional(Schema.Literal(true)),
-  ...KinPageInputFields,
-});
-export type KinProjectsInput = typeof KinProjectsInput.Type;
-export const KinProjectsResult = Schema.Struct({
-  projects: Schema.Array(KinProjectRow),
-  ...KinWorkPageFields,
-});
-export type KinProjectsResult = typeof KinProjectsResult.Type;
-
-/** The first person to reach there, saved with it as a contact or neither is. */
-export const KinPartyFirstContact = Schema.Struct({
-  name: Name,
-  role: Schema.optional(ShortText),
-  email: Schema.optional(ShortText),
-  phone: Schema.optional(ShortText),
-  emails: Schema.optional(ContactDetails),
-  phones: Schema.optional(ContactDetails),
-});
-export type KinPartyFirstContact = typeof KinPartyFirstContact.Type;
-/** A shared client name needs confirmation against the key in the duplicate warning. */
-export const KinPartyCreateInput = Schema.Struct({
-  orgId: KinOrgId,
-  name: Name,
-  nickname: Schema.optional(Name),
-  distinctFrom: Schema.optional(KinRecordKey),
-  kind: Schema.optional(KinPartyKind),
-  /** A prospect: a client we haven't sold to yet. */
-  prospect: Schema.optional(Schema.Boolean),
-  source: Schema.optional(Source),
-  tags: Schema.optional(Tags),
-  /** Defaults to the owner. Looking after a client is not an instruction to a lead. */
-  owner: Schema.optional(KinWorkPrincipal),
-  notes: Schema.optional(Notes),
-  terms: Schema.optional(Notes),
-  address: Schema.optional(Address),
-  gstin: Schema.optional(KinGstin),
-  accountsForTax: Schema.optional(Schema.Boolean),
-  taxNumber: Schema.optional(Schema.NullOr(KinTrimmedText.check(Schema.isMaxLength(100)))),
-  /** A state from `KIN_GST_STATES`, or a country for an export. */
-  placeOfSupply: Schema.optional(PlaceOfSupply),
-  /** Labels everything pointing at it sensitive too. */
-  sensitive: Schema.optional(Schema.Boolean),
-  contact: Schema.optional(KinPartyFirstContact),
-  clientRequestId: KinRequestId,
-});
-export type KinPartyCreateInput = typeof KinPartyCreateInput.Type;
-/**
- * Only the fields given change, each logged. `active: false` closes it, which is refused while
- * open entries or projects point at it; `active: true` reopens it. Nothing is ever deleted.
- */
-export const KinPartyUpdateInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  rev: NonNegativeInt,
-  name: Schema.optional(Name),
-  nickname: Schema.optional(Schema.NullOr(Name)),
-  distinctFrom: Schema.optional(KinRecordKey),
-  kind: Schema.optional(KinPartyKind),
-  /** `true` makes a client a prospect, `false` a prospect a client; both are logged. */
-  prospect: Schema.optional(Schema.Boolean),
-  /** `null` clears. */
-  source: Schema.optional(Schema.NullOr(Source)),
-  /** The whole list; empty clears it. */
-  tags: Schema.optional(Tags),
-  owner: Schema.optional(KinWorkPrincipal),
-  notes: Schema.optional(Notes),
-  /** `null` clears. */
-  terms: Schema.optional(Schema.NullOr(Notes)),
-  /** `null` clears. */
-  address: Schema.optional(Schema.NullOr(Address)),
-  /** `null` clears these two. */
-  gstin: Schema.optional(Schema.NullOr(KinGstin)),
-  accountsForTax: Schema.optional(Schema.Boolean),
-  taxNumber: Schema.optional(Schema.NullOr(KinTrimmedText.check(Schema.isMaxLength(100)))),
-  placeOfSupply: Schema.optional(Schema.NullOr(PlaceOfSupply)),
-  sensitive: Schema.optional(Schema.Boolean),
-  active: Schema.optional(Schema.Boolean),
-});
-export type KinPartyUpdateInput = typeof KinPartyUpdateInput.Type;
-
-export const KinContactCreateInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** The client's or vendor's key. */
-  party: KinRecordKey,
-  name: Name,
-  role: Schema.optional(ShortText),
-  email: Schema.optional(ShortText),
-  phone: Schema.optional(ShortText),
-  emails: Schema.optional(ContactDetails),
-  phones: Schema.optional(ContactDetails),
-  tags: Schema.optional(Tags),
-  /** Makes them the client's billing contact, in place of any other. Owner level only. */
-  billing: Schema.optional(Schema.Boolean),
-  notes: Schema.optional(Notes),
-  sensitive: Schema.optional(Schema.Boolean),
-  clientRequestId: KinRequestId,
-});
-export type KinContactCreateInput = typeof KinContactCreateInput.Type;
-export const KinTouchLogInput = Schema.Struct({
-  orgId: KinOrgId,
-  party: KinRecordKey,
-  kind: KinTouchKind,
-  /** When it happened; now if left out. */
-  at: Schema.optional(IsoDateTime),
-  note: Schema.optional(Notes),
-  /** The follow-up it leaves: a task we owe them, held by whoever logs it, made in the same step. */
-  next: Schema.optional(
-    Schema.Struct({
-      title: KinTrimmedText.check(Schema.isMaxLength(280)),
-      dueAt: Schema.optional(IsoDateTime),
-      dueAllDay: Schema.optional(Schema.Boolean),
-    }),
-  ),
-  clientRequestId: KinRequestId,
-});
-export type KinTouchLogInput = typeof KinTouchLogInput.Type;
-export const KinTouchRemoveInput = Schema.Struct({
-  orgId: KinOrgId,
-  touchId: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
-});
-export type KinTouchRemoveInput = typeof KinTouchRemoveInput.Type;
-export const KinTouchRemoveResult = Schema.Struct({ removed: Schema.Boolean });
-export type KinTouchRemoveResult = typeof KinTouchRemoveResult.Type;
-export const KinContactUpdateInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  rev: NonNegativeInt,
-  /** Moves the contact to another client. */
-  party: Schema.optional(KinRecordKey),
-  name: Schema.optional(Name),
-  /** `null` clears these three. */
-  role: Schema.optional(Schema.NullOr(ShortText)),
-  email: Schema.optional(Schema.NullOr(ShortText)),
-  phone: Schema.optional(Schema.NullOr(ShortText)),
-  /** The whole list, main first; empty clears it. */
-  emails: Schema.optional(ContactDetails),
-  phones: Schema.optional(ContactDetails),
-  /** The whole list; empty clears it. */
-  tags: Schema.optional(Tags),
-  /** `true` makes them the client's billing contact in place of any other; `false` clears it. Owner level only. */
-  billing: Schema.optional(Schema.Boolean),
-  notes: Schema.optional(Notes),
-  sensitive: Schema.optional(Schema.Boolean),
-  active: Schema.optional(Schema.Boolean),
-});
-export type KinContactUpdateInput = typeof KinContactUpdateInput.Type;
-
-export const KinNoticeDays = Schema.Int.check(
-  Schema.isGreaterThanOrEqualTo(1),
-  Schema.isLessThanOrEqualTo(730),
-);
-export const KinProjectCreateInput = Schema.Struct({
-  orgId: KinOrgId,
-  name: Name,
-  party: Schema.optional(KinRecordKey),
-  /** Who leads it; defaults to the owner. Leading a project is not an instruction to a lead. */
-  owner: Schema.optional(KinWorkPrincipal),
-  /** A `YYYY-MM-DD` day with `targetAllDay` is that day in the owner's zone. */
-  targetAt: Schema.optional(IsoDateTime),
-  targetAllDay: Schema.optional(Schema.Boolean),
-  repos: Schema.optional(Schema.Array(KinRepoName).check(Schema.isMaxLength(20))),
-  billing: Schema.optional(Schema.NullOr(KinProjectBilling)),
-  ...HourlyTerms,
-  /** `null` clears. */
-  value: Schema.optional(Schema.NullOr(KinMoney)),
-  startsOn: Schema.optional(Schema.NullOr(KinDay)),
-  renewsOn: Schema.optional(Schema.NullOr(KinDay)),
-  /** Days of notice before `renewsOn`, 1 to 730; `null` clears. */
-  noticeDays: Schema.optional(Schema.NullOr(KinNoticeDays)),
-  members: Schema.optional(Schema.Array(KinWorkPrincipal).check(Schema.isMaxLength(50))),
-  /** A campaign, with the tag its audience carries. */
-  campaign: Schema.optional(Schema.Boolean),
-  audience: Schema.optional(Schema.NullOr(KinPartyTag)),
-  notes: Schema.optional(Notes),
-  sensitive: Schema.optional(Schema.Boolean),
-  clientRequestId: KinRequestId,
-});
-export type KinProjectCreateInput = typeof KinProjectCreateInput.Type;
-/** Done or dropped is refused while open entries point at it; `open` reopens it. */
-export const KinProjectUpdateInput = Schema.Struct({
-  /** Confirm this remaining amount only if the host still calculates the same balance. */
-  confirmHourly: Schema.optional(KinMoney),
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  rev: NonNegativeInt,
-  name: Schema.optional(Name),
-  /** `null` clears. Its entries keep the client they have. */
-  party: Schema.optional(Schema.NullOr(KinRecordKey)),
-  owner: Schema.optional(KinWorkPrincipal),
-  targetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
-  targetAllDay: Schema.optional(Schema.Boolean),
-  repos: Schema.optional(Schema.Array(KinRepoName).check(Schema.isMaxLength(20))),
-  billing: Schema.optional(Schema.NullOr(KinProjectBilling)),
-  ...HourlyTerms,
-  /** `null` clears. */
-  value: Schema.optional(Schema.NullOr(KinMoney)),
-  startsOn: Schema.optional(Schema.NullOr(KinDay)),
-  renewsOn: Schema.optional(Schema.NullOr(KinDay)),
-  /** Days of notice before `renewsOn`, 1 to 730; `null` clears. */
-  noticeDays: Schema.optional(Schema.NullOr(KinNoticeDays)),
-  members: Schema.optional(Schema.Array(KinWorkPrincipal).check(Schema.isMaxLength(50))),
-  /** `false` makes a campaign an ordinary project again; its audience stays for when it returns. */
-  campaign: Schema.optional(Schema.Boolean),
-  /** `null` clears. */
-  audience: Schema.optional(Schema.NullOr(KinPartyTag)),
-  notes: Schema.optional(Notes),
-  sensitive: Schema.optional(Schema.Boolean),
-  state: Schema.optional(KinProjectState),
-});
-export type KinProjectUpdateInput = typeof KinProjectUpdateInput.Type;
-/** Puts people and agents on a project or takes them off: its owner, a co-owner or its lead. */
-export const KinProjectPeopleInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  add: Schema.optional(Schema.Array(KinWorkPrincipal).check(Schema.isMaxLength(50))),
-  remove: Schema.optional(Schema.Array(KinWorkPrincipal).check(Schema.isMaxLength(50))),
-});
-export type KinProjectPeopleInput = typeof KinProjectPeopleInput.Type;
-export const KinProjectPeopleResult = Schema.Struct({
-  key: KinRecordKey,
-  rev: NonNegativeInt,
-  members: Schema.Array(KinWorkPrincipal),
-});
-export type KinProjectPeopleResult = typeof KinProjectPeopleResult.Type;
-
-const ChatPromiseState = Schema.Literals(["open", "done", "dropped", "mistake"]);
-export const KinChatPromise = Schema.Struct({
-  chatId: KinChatId,
-  messageId: KinMessageId,
-  index: NonNegativeInt,
-  title: KinTrimmedText.check(Schema.isMaxLength(280)),
-  state: ChatPromiseState,
-  rev: NonNegativeInt,
-});
-export type KinChatPromise = typeof KinChatPromise.Type;
-export const KIN_CHAT_PROMISE_BATCH = 32;
-export const KinChatPromisesInput = Schema.Struct({
-  additional: Schema.optional(
-    Schema.Array(KinMessageId).check(Schema.isMaxLength(KIN_CHAT_PROMISE_BATCH - 1)),
-  ),
-  orgId: KinOrgId,
-  messageId: Schema.optional(KinMessageId),
-  result: Schema.Literals(["open", "both", "done", "dropped", "mistake"]),
-  before: Schema.optional(NonNegativeInt),
-});
-export type KinChatPromisesInput = typeof KinChatPromisesInput.Type;
-const ChatPromisePage = {
-  promises: Schema.Array(KinChatPromise),
-  next: Schema.optional(NonNegativeInt),
-};
-export const KinChatPromisesResult = Schema.Struct({
-  ...ChatPromisePage,
-  additional: Schema.optional(Schema.Array(Schema.Struct(ChatPromisePage))),
-});
-export const KinChangeChatPromiseInput = Schema.Struct({
-  orgId: KinOrgId,
-  messageId: KinMessageId,
-  index: NonNegativeInt,
-  rev: NonNegativeInt,
-  title: KinChatPromise.fields.title,
-  state: ChatPromiseState,
-});
-export type KinChangeChatPromiseInput = typeof KinChangeChatPromiseInput.Type;
 export const KIN_WORK_WS_METHODS = {
-  chatPromises: "kin.work.chatPromises",
-  changeChatPromise: "kin.work.changeChatPromise",
-  summary: "kin.work.summary",
-  list: "kin.work.list",
-  get: "kin.work.get",
   looked: "kin.work.looked",
-  subscribe: "kin.work.subscribe",
-  create: "kin.work.create",
-  assign: "kin.work.assign",
-  handBack: "kin.work.handBack",
-  nudge: "kin.work.nudge",
-  handOver: "kin.work.handOver",
-  update: "kin.work.update",
-  tickStep: "kin.work.tickStep",
-  confirm: "kin.work.confirm",
-  decline: "kin.work.decline",
-  share: "kin.work.share",
-  parties: "kin.work.parties",
-  party: "kin.work.party",
-  projects: "kin.work.projects",
-  project: "kin.work.project",
-  history: "kin.work.history",
-  createParty: "kin.work.createParty",
-  updateParty: "kin.work.updateParty",
-  createContact: "kin.work.createContact",
-  updateContact: "kin.work.updateContact",
-  createProject: "kin.work.createProject",
-  updateProject: "kin.work.updateProject",
-  projectPeople: "kin.work.projectPeople",
-  logTouch: "kin.work.logTouch",
-  removeTouch: "kin.work.removeTouch",
   discuss: "kin.work.discuss",
-  linkAdd: "kin.work.linkAdd",
-  linkRemove: "kin.work.linkRemove",
-  projectNote: "kin.work.projectNote",
 } as const;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 // Tasks reach a teammate's session too, and the server shows them only their view of them
 // (`teamView.ts`); clients, projects, confirming and sharing are the owner's.
 export const KinWorkRpcs = [
-  Rpc.make(KIN_WORK_WS_METHODS.summary, {
-    payload: KinWorkSummaryInput,
-    success: KinWorkSummary,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.list, {
-    payload: KinWorkListInput,
-    success: KinWorkListResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.get, { payload: KinWorkGetInput, success: KinRecordDetail, error }),
   Rpc.make(KIN_WORK_WS_METHODS.looked, {
     payload: KinWorkLookedInput,
     success: Schema.Struct({}),
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.subscribe, {
-    payload: KinWorkSubscribeInput,
-    success: KinWorkEvent,
-    error,
-    stream: true,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.create, {
-    payload: KinWorkCreateInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.assign, {
-    payload: KinWorkAssignInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.handBack, {
-    payload: KinWorkHandBackInput,
-    success: KinWorkHandBackResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.nudge, {
-    payload: KinWorkNudgeInput,
-    success: KinWorkNudgeResult,
     error,
   }),
   Rpc.make(KIN_WORK_WS_METHODS.discuss, {
@@ -2139,168 +1315,9 @@ export const KinWorkRpcs = [
     success: KinWorkDiscussResult,
     error,
   }),
-  Rpc.make(KIN_WORK_WS_METHODS.linkAdd, {
-    payload: KinWorkLinkAddInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.linkRemove, {
-    payload: KinWorkLinkRemoveInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.projectNote, {
-    payload: KinProjectNoteInput,
-    success: KinProjectNoteResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.handOver, {
-    payload: KinWorkHandOverInput,
-    success: KinWorkHandOverResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.update, {
-    payload: KinWorkUpdateInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.chatPromises, {
-    payload: KinChatPromisesInput,
-    success: KinChatPromisesResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.changeChatPromise, {
-    payload: KinChangeChatPromiseInput,
-    success: Schema.Void,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.tickStep, {
-    payload: KinWorkTickStepInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.confirm, {
-    payload: KinWorkConfirmInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.share, {
-    payload: KinWorkShareInput,
-    success: KinWorkShareResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.decline, {
-    payload: KinWorkConfirmInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.parties, {
-    payload: KinPartiesInput,
-    success: KinPartiesResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.party, { payload: KinPartyPageInput, success: KinPartyPage, error }),
-  Rpc.make(KIN_WORK_WS_METHODS.projects, {
-    payload: KinProjectsInput,
-    success: KinProjectsResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.project, {
-    payload: KinProjectPageInput,
-    success: KinProjectPage,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.history, {
-    payload: KinWorkHistoryInput,
-    success: KinWorkHistory,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.createParty, {
-    payload: KinPartyCreateInput,
-    success: KinPartyDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.updateParty, {
-    payload: KinPartyUpdateInput,
-    success: KinPartyDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.createContact, {
-    payload: KinContactCreateInput,
-    success: KinContact,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.updateContact, {
-    payload: KinContactUpdateInput,
-    success: KinContact,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.createProject, {
-    payload: KinProjectCreateInput,
-    success: KinProjectDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.updateProject, {
-    payload: KinProjectUpdateInput,
-    success: KinProjectDetail,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.projectPeople, {
-    payload: KinProjectPeopleInput,
-    success: KinProjectPeopleResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.logTouch, {
-    payload: KinTouchLogInput,
-    success: KinClientTouch,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.removeTouch, {
-    payload: KinTouchRemoveInput,
-    success: KinTouchRemoveResult,
-    error,
-  }),
 ] as const;
 
 export const KIN_WORK_RPC_SCOPES = {
-  // A teammate's session reaches tasks; the service shows them their view and changes only theirs.
-  [KIN_WORK_WS_METHODS.summary]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.list]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.get]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.looked]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.subscribe]: AuthKinChatScope,
-  // Giving a lead work wakes it as a message to it does: a teammate's runs as theirs, within
-  // their daily turns, in their own chat with it (`KinRecords.teammateWake`).
-  [KIN_WORK_WS_METHODS.create]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.assign]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.handBack]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.nudge]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.handOver]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.discuss]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.linkAdd]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.linkRemove]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.projectNote]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.update]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.chatPromises]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.changeChatPromise]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.tickStep]: AuthKinChatScope,
-  // Keeping a lead's suggestion makes it the owner's word; only he does that, or shares.
-  [KIN_WORK_WS_METHODS.confirm]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.decline]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.share]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.parties]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.party]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.projects]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.project]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.history]: AuthKinChatScope,
-  // Writes like the entry edits beside them; none of these starts agent work.
-  [KIN_WORK_WS_METHODS.createParty]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.updateParty]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.createContact]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.updateContact]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.createProject]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.updateProject]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.projectPeople]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.logTouch]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.removeTouch]: AuthKinChatScope,
 } as const;

@@ -16,7 +16,14 @@ kinds:
     fields:
       what: { words: Task, type: text, need: true }
       type: { words: Kind, type: choice, of: [task, issue, promise, meeting], start: "'task'" }
-      side: { words: Who owes it, type: choice, of: [ours, theirs], start: "'ours'" }
+      side:
+        {
+          words: Who owes it,
+          type: choice,
+          of: [ours, theirs],
+          start: "'ours'",
+          applies: { type: [promise] },
+        }
       owner: { words: Assigned to, type: person, agents: true, need: true, start: "me" }
       asked_by: { words: Asked by, type: person, auto: true, start: "me" }
       given_by: { words: Given by, type: person, auto: true }
@@ -26,15 +33,15 @@ kinds:
       notes: { words: Notes, type: text, long: true }
       why: { words: Why, type: text }
       promised_in: { words: Promised in, type: text, auto: true }
-      promised_to: { words: Promised to, type: person }
+      promised_to: { words: Promised to, type: person, applies: { type: [promise] } }
       size: { words: Size, type: choice, of: [S, M, L] }
       waiting_on: { words: Waiting on, type: person, agents: true }
       repo: { words: Repository, type: text }
       web_links: { words: Links, type: text, many: true, as: web }
       related: { words: Related tasks, type: link, to: tasks, many: true }
-      ends: { words: Ends, type: date, time: true }
-      place: { words: Where, type: text }
-      attending: { words: Who attends, type: person, many: true }
+      ends: { words: Ends, type: date, time: true, applies: { type: [meeting] } }
+      place: { words: Where, type: text, applies: { type: [meeting] } }
+      attending: { words: Who attends, type: person, many: true, applies: { type: [meeting] } }
       repeat_every:
         { words: Repeats every, type: choice, of: [week, 2 weeks, month, quarter, year] }
       suggested: { words: Suggested, type: choice, of: ["yes", "no"], auto: true, start: "'no'" }
@@ -321,7 +328,7 @@ screens:
         words: Mine,
         list: tasks,
         where: "owner = me and finished = 'no' and suggested = 'no'",
-        show: [what, due, project, steps_left, urgent],
+        show: [what, due, client, project, steps_left, urgent],
         as: [rows, board, calendar],
         by: stage,
         on: due,
@@ -333,7 +340,7 @@ screens:
         words: Team,
         list: tasks,
         where: "finished = 'no' and suggested = 'no'",
-        show: [what, owner, stage, due, project],
+        show: [what, owner, stage, due, client, project],
         as: [rows, board, table, calendar],
         by: stage,
         on: due,

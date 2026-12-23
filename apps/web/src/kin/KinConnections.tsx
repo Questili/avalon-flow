@@ -1,7 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { KIN_BANK_SENDERS as BANK } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_BILL_SENDERS as BILLS } from "@t3tools/client-runtime/kin/kinBillSenders";
 import {
   KIN_CONNECTIONS_COPY as COPY,
@@ -85,12 +84,7 @@ import { useKinFormDiscard } from "./KinFormDiscard";
 import { KinVisualHosts } from "./KinVisualHosts";
 import { kinClient } from "./kinClient";
 import { kinSettingsAtIn, kinSettingsFindIn } from "./kinSettingsAddress";
-import { KinBankSendersSection } from "./settings/KinBankSendersSection";
 import { KinBillSendersSection } from "./settings/KinBillSendersSection";
-import {
-  KinStatementPasswordsSection,
-  useKinStatementPasswords,
-} from "./settings/KinStatementPasswordsSection";
 import { KinMailRulePage, KinMailRulesBlock } from "./settings/KinMailRules";
 import { KinMailRuleNew } from "./settings/KinMailRuleNew";
 import {
@@ -105,7 +99,7 @@ import {
 } from "./settings/KinSettingsLayout";
 import { KinSettingsSubpage } from "./settings/KinSettingsSubpage";
 import { useKinHost, useKinHostAt } from "./useKinHost";
-import { useKinBankSenders, useKinBillSenders } from "./useKinMoney";
+import { useKinBillSenders } from "./useKinCompany";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
 /** The drill-in that replaces the list: one connection's page, or GitHub's. */
@@ -118,9 +112,7 @@ type Open =
     }
   | { readonly kind: "github" }
   | { readonly kind: "mailRules" }
-  | { readonly kind: "bank" }
   | { readonly kind: "bills" }
-  | { readonly kind: "statements" }
   | {
       readonly kind: "rule";
       readonly id: string;
@@ -205,15 +197,12 @@ function ConnectionsBody(
       ? { kind: "connection", id: named }
       : searched === "kin-mail-rules"
         ? { kind: "mailRules" }
-        : searched === "kin-bank-senders"
-          ? { kind: "bank" }
-          : searched === "kin-bill-senders"
-            ? { kind: "bills" }
-            : null,
+        : searched === "kin-bill-senders"
+          ? { kind: "bills" }
+          : null,
   );
   const isCompanySearch =
     searched === "kin-mail-rules" ||
-    searched === "kin-bank-senders" ||
     searched === "kin-bill-senders" ||
     searched === "kin-connections";
   const [tab, setTab] = useState<ConnectionsTab>("company");
@@ -335,22 +324,6 @@ function ConnectionsBody(
               setOpen({ kind: "rule", id: connectionId, ruleId, removed, fromAll: true })
             }
           />
-        </KinSettingsPage>
-      </KinSettingsSubpage>
-    );
-  if (open?.kind === "bank")
-    return (
-      <KinSettingsSubpage title={BANK.title} backTo={m(COPY.title)} onBack={back}>
-        <KinSettingsPage>
-          <KinBankSendersSection environmentId={environmentId} orgId={orgId} />
-        </KinSettingsPage>
-      </KinSettingsSubpage>
-    );
-  if (open?.kind === "statements")
-    return (
-      <KinSettingsSubpage title={gt`Statement passwords`} backTo={m(COPY.title)} onBack={back}>
-        <KinSettingsPage>
-          <KinStatementPasswordsSection environmentId={environmentId} orgId={orgId} />
         </KinSettingsPage>
       </KinSettingsSubpage>
     );
@@ -605,20 +578,17 @@ function ConnectionsBody(
 }
 
 /**
- * Mail rules, bank alert addresses and billing senders, one row each with what it means and how
+ * Mail rules and billing senders, one row each with what it means and how
  * many wait for an answer. Each shows to whoever its own list shows to, and opens that list.
  */
 function MailWorkSection(
   props: Target & {
-    readonly onOpen: (kind: "mailRules" | "bank" | "bills" | "statements") => void;
+    readonly onOpen: (kind: "mailRules" | "bills") => void;
   },
 ) {
-  const gt = useGT();
   const m = useMessages();
   const { environmentId, orgId } = props;
-  const statements = useKinStatementPasswords(props);
   const rulesPermission = useAtomValue(kinClient.mailRulesList.permissionStateAtom(environmentId));
-  const bankPermission = useAtomValue(kinClient.bankSendersList.permissionStateAtom(environmentId));
   const billPermission = useAtomValue(kinClient.billSendersList.permissionStateAtom(environmentId));
   const rules = kinMailRulesRead(
     rulesPermission,
@@ -628,7 +598,6 @@ function MailWorkSection(
         : KIN_MAIL_RULES_IDLE,
     ),
   );
-  const bank = useKinBankSenders(props, bankPermission === "granted").state;
   const bills = useKinBillSenders(props, billPermission === "granted").state;
   const rows = [
     {
@@ -642,16 +611,6 @@ function MailWorkSection(
       ),
     },
     {
-      kind: "bank" as const,
-      shown: bankPermission !== "refused" && bank._tag !== "refused",
-      title: BANK.title,
-      detail: m(LIST.bankDetail),
-      waiting: kinWaitingCount(
-        bank._tag === "ready" ? bank.value.rows : null,
-        (row) => row.state === "waiting",
-      ),
-    },
-    {
       kind: "bills" as const,
       shown: billPermission !== "refused" && bills._tag !== "refused",
       title: BILLS.title,
@@ -660,13 +619,6 @@ function MailWorkSection(
         bills._tag === "ready" ? bills.value.rows : null,
         (row) => row.state === "waiting",
       ),
-    },
-    {
-      kind: "statements" as const,
-      shown: !statements.hidden,
-      title: gt`Statement passwords`,
-      detail: gt`Saved for locked bank statements`,
-      waiting: null,
     },
   ].filter((row) => row.shown);
   if (rows.length === 0) return null;

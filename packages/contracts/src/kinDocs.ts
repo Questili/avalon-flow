@@ -538,15 +538,6 @@ export const KinRecipeLabelInput = Schema.Struct({
 });
 export type KinRecipeLabelInput = typeof KinRecipeLabelInput.Type;
 
-/** Makes the recipe the one its list uses unless another is picked. */
-export const KinRecipeDefaultInput = KinRecipeUndoInput;
-export type KinRecipeDefaultInput = typeof KinRecipeDefaultInput.Type;
-export const KinRecipeDefaultResult = Schema.Struct({
-  list: TrimmedNonEmptyString,
-  recipe: TrimmedNonEmptyString,
-});
-export type KinRecipeDefaultResult = typeof KinRecipeDefaultResult.Type;
-
 /** The money lists one search box looks through, by the rules the Money place reads them. */
 export const KIN_MONEY_SEARCH_KINDS = ["invoices", "quotes", "expenses", "receipts"] as const;
 /**
@@ -728,7 +719,6 @@ const KIN_DOCS_WS_METHODS = {
   label: "kin.docs.label",
   clearRecipeLabel: "kin.docs.clearRecipeLabel",
   labelRecipe: "kin.docs.labelRecipe",
-  setDefaultRecipe: "kin.docs.setDefaultRecipe",
   startWhatWeSell: "kin.docs.startWhatWeSell",
   editSection: "kin.docs.editSection",
   readers: "kin.docs.readers",
@@ -782,11 +772,6 @@ export const KinDocsRpcs = [
     success: KinRecipeClearLabelResult,
     error,
   }),
-  Rpc.make(KIN_DOCS_WS_METHODS.setDefaultRecipe, {
-    payload: KinRecipeDefaultInput,
-    success: KinRecipeDefaultResult,
-    error,
-  }),
   Rpc.make(KIN_DOCS_WS_METHODS.startWhatWeSell, {
     payload: KinDocStartWhatWeSellInput,
     success: KinDocDetail,
@@ -824,8 +809,6 @@ export const KIN_DOCS_RPC_SCOPES = {
   [KIN_DOCS_WS_METHODS.label]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.clearRecipeLabel]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.labelRecipe]: AuthKinChatScope,
-  // Which recipe makes a list's documents, as undoing a recipe's change is.
-  [KIN_DOCS_WS_METHODS.setDefaultRecipe]: AuthKinChatScope,
   // Writes Kin's outline once, as restore writes a version; it starts no agent work.
   [KIN_DOCS_WS_METHODS.startWhatWeSell]: AuthKinChatScope,
   // Writes a version, as restore does; it starts no agent work.

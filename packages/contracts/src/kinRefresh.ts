@@ -10,8 +10,8 @@ import { NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 
 /**
- * What a Kin read is about, for refreshing it. Records and docs have their own change numbers on
- * `kin.work.subscribe` and `kin.files.subscribe`; these cover the reads those don't.
+ * What a Kin read is about, for refreshing it. Records and files have their own live reads,
+ * `kin.engine.live` and `kin.files.subscribe`; these cover the rest.
  */
 export const KIN_REFRESH_TOPICS = [
   "company",
@@ -60,7 +60,7 @@ export const KinRefreshes = Schema.Struct({
   budget: Schema.optional(NonNegativeInt),
   /** A list's definition: made, renamed, archived, its fields or numbering. Absent from older hosts. */
   workLists: Schema.optional(NonNegativeInt),
-  /** Imports and undos of a file going on and done (`kin.import.runs`). Absent from older hosts. */
+  /** Imports and undos of a file going on and done. Absent from older hosts. */
   imports: Schema.optional(NonNegativeInt),
   /** The company stop switch (`kin.org.get`), for every member. Absent from older hosts. */
   stop: Schema.optional(NonNegativeInt),
@@ -85,7 +85,7 @@ export const KinRefreshes = Schema.Struct({
 });
 export type KinRefreshes = typeof KinRefreshes.Type;
 
-/** `pulse`: `kin.pulse.subscribe`; `money`: `kin.money.subscribe`; `open`: `kin.open.subscribe`. */
+/** `pulse`: `kin.pulse.subscribe`; `open`: `kin.open.subscribe`. */
 export const KIN_STREAMS = ["pulse", "money", "open"] as const;
 
 export const KinRefreshesSubscribeInput = Schema.Struct({ orgId: KinOrgId });

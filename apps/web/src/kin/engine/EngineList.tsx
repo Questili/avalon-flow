@@ -20,7 +20,7 @@ import { ListBoard } from "../space/ListBoard";
 import { ListCalendar } from "../space/ListCalendar";
 import { ListRows } from "../space/ListRows";
 import { ListTable } from "../space/ListTable";
-import { ViewSwitch } from "../space/ListTools";
+import { ViewSwitch } from "../space/ViewSwitch";
 import { Amount } from "../space/values";
 import { EngineMore } from "./EngineBlocks";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";

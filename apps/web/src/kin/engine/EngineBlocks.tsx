@@ -47,7 +47,7 @@ export function EngineFigures(props: { readonly look: KinFiguresLook }) {
               }
               none={m(KIN_SPACE_COPY.none)}
               numbers={one.each.length === 0 ? null : one.each}
-              note={one.period ?? undefined}
+              note={[one.period, one.partly].filter(Boolean).join(" · ") || undefined}
               framed={false}
               late={one.late}
               compact={chips}

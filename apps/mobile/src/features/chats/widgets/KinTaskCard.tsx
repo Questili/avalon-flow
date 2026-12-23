@@ -113,7 +113,7 @@ export function KinTaskDetails({
         <View className="flex-row">
           <Chip
             label={key}
-            onPress={() => open("KinWorkItem", { environmentId, orgId: task.orgId, task: key })}
+            onPress={() => open("KinRecordLanding", { environmentId, orgId: task.orgId, key })}
           />
         </View>
       )}
