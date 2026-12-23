@@ -13,6 +13,7 @@ import {
   type KinBillBatchCardView,
 } from "@t3tools/client-runtime/kin/kinBills";
 import {
+  KIN_OPEN_RECORD,
   KIN_CARD_RECEIPT_COPY,
   KIN_MISSING_CARD_TEXT,
   KIN_OWNER_CHECK_COPY,
@@ -487,8 +488,6 @@ type TaskCardProps = {
   readonly task: KinTaskCardView;
   readonly readOnly: boolean;
 };
-
-const KIN_OPEN_RECORD = msg("Open its record");
 
 export function KinTaskDetails({ task, environmentId, readOnly }: TaskCardProps) {
   const m = useMessages();

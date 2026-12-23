@@ -81,11 +81,11 @@ const task = (id: string, status: string, model: string | null) =>
   });
 
 describe("grouped cards", () => {
-  it("shows progress and a Work link without offering controls to a read-only viewer", async () => {
+  it("shows progress and a link to its record without offering controls to a read-only viewer", async () => {
     const active = card("task:march", "task", {
       ...(task("march", "working", null).state as object),
-      workKey: "W-12",
-      workRecordId: "rec-12",
+      workKey: "tasks:12",
+      workRecordId: "tasks:12",
       progress: "Checking the March totals against the ledger.",
     });
     await using screen = await render(
@@ -98,8 +98,8 @@ describe("grouped cards", () => {
       />,
     );
     await expect
-      .element(screen.getByRole("link", { name: "W-12" }))
-      .toHaveAttribute("href", "/kin/env-1/org-1/tasks?task=W-12");
+      .element(screen.getByRole("link", { name: "Open its record" }))
+      .toHaveAttribute("href", "/kin/env-1/org-1/record/tasks%3A12");
     await expect
       .element(screen.getByText("Checking the March totals against the ledger."))
       .toBeVisible();
