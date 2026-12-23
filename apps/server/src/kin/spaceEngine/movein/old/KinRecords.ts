@@ -62,7 +62,6 @@ import {
 import {
   changeStampKey,
   codingAgentSource,
-  firstOutsideChange,
   followsOutsideRead,
   clearLabelledItemReads,
   isDirectPersonHandEdit,
@@ -74,6 +73,7 @@ import {
   stampedTextSurvives,
   turnAllTypedByPerson,
 } from "../../../lead/OutsideContent.ts";
+import { firstOutsideChange } from "./outsideChange.ts";
 import { companyMoney, countryFirst, homeCurrency } from "../../../work/companyProfile.ts";
 import { keysOfSearch } from "../../../docs/search.ts";
 import { indexRecord, indexRecords } from "./searchIndex.ts";
