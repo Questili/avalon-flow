@@ -305,6 +305,35 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         assert.isTrue(lists.every((one) => one._tag === "list" && one.facts?.tick === undefined));
       }).pipe(Effect.provide(layer)),
   );
+  it.effect("a total says when some of it is hidden, and is left out when all of it is", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      for (const [space, role] of [
+        ["clients", "sales"],
+        ["deals", "sales"],
+      ] as const)
+        yield* store.setRoles(orgId, { space, person: "nita", roles: [role], by: "rhea" });
+      const openValue = (name: string) =>
+        Effect.map(page(name, "deals"), (view) => {
+          const one = view.blocks
+            .flatMap((block) => (block._tag === "figures" ? block.items : []))
+            .find((figure) => figure.name === "open_value");
+          return one && [one.value, one.partly];
+        });
+      const inr = (minor: number) => ({
+        _tag: "money" as const,
+        amounts: [{ minor, currency: "INR" }],
+      });
+      assert.isUndefined(yield* openValue("nita"));
+      const added = yield* act("nita", [
+        { do: "add", kind: "deals", as: "deal", with: { name: "Website", client, value: 50_000 } },
+      ]);
+      assert.isString(idOf(added, "deal"));
+      assert.deepEqual(yield* openValue("nita"), [inr(50_000), true]);
+      assert.deepEqual(yield* openValue("rhea"), [inr(12_395_678), undefined]);
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect("saves a client, project and task together, or nothing", () =>
     Effect.gen(function* () {
       const { client } = yield* seed;

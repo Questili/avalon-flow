@@ -1,4 +1,6 @@
 // Who may see and do what. A person may hold several roles: each gives its own records, fields and actions.
+import * as Equal from "effect/Equal";
+
 import {
   fieldNode,
   inside,
@@ -109,6 +111,16 @@ function narrowed(
 /** May this person be shown a formula's answer at all? */
 export const mayRead = (c: C, who: Asker, node: Node, kind: string): boolean =>
   who.owner || !!lensOf(c, who, node, kind);
+/** Whether they open records that this formula leaves out, since no role shows them what it reads there. */
+export const leavesOut = (c: C, who: Asker, node: Node): boolean =>
+  !who.owner &&
+  [...(lensOf(c, who, node, "") ?? [])].some(([top, giving]) =>
+    grantsOf(c, who, top).some(
+      (grant) =>
+        !giving.includes(grant) &&
+        !giving.some((one) => !one.see || (grant.see && Equal.equals(one.see, grant.see))),
+    ),
+  );
 /** Whether some role of theirs gives this formula a value worked out over everything. */
 export function standsOnFull(c: C, who: Asker, node: Node, kind: string): boolean {
   if (who.owner) return true;

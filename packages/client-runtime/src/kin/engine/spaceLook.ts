@@ -657,12 +657,14 @@ export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext):
       : figure.type;
   const text = kinCellText(type, figure.value, context);
   const amounts = kinAmountTexts(figure.value, context);
+  const partly = figure.partly ? resolver(context)(COPY.someHidden) : null;
   return {
     name: figure.name,
     label: figure.label,
     text,
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
     period: figure.period ?? null,
+    partly,
     from: figure.from ?? null,
     late: figure.late === true,
     spoken: [
@@ -670,6 +672,7 @@ export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext):
       figure.label,
       figure.period,
       text ?? resolver(context)(COPY.none),
+      partly ?? undefined,
       figure.late ? resolver(context)(COPY.late) : undefined,
     ]
       .filter((one) => one !== undefined)

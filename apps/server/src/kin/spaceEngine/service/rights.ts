@@ -1,5 +1,6 @@
 import { canHave, grantsOf, listOpen, maySet, mayRead, topKind } from "../engine.ts";
 import type { C, CGrant, CList } from "../lang.ts";
+import { leavesOut } from "../sight.ts";
 import type { RawRow, Who } from "../types.ts";
 
 /** What one person's roles let them read and do, before any one record is looked at. */
@@ -47,6 +48,7 @@ export const rightsOf = (c: C, who: Who) => {
       const figure = c.figures[name];
       return figure !== undefined && mayRead(c, who, figure.node, "");
     },
+    leavesOut: (name: string) => leavesOut(c, who, c.figures[name]!.node),
   };
 };
 export type Rights = ReturnType<typeof rightsOf>;

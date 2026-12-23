@@ -56,7 +56,8 @@ export function EngineFigures(props: { readonly figures: KinFiguresLook }) {
                   figure.period?.toLocaleLowerCase(),
                 ]
                   .filter(Boolean)
-                  .join(" ")}
+                  .join(" ")
+                  .concat(figure.partly === null ? "" : ` · ${figure.partly}`)}
                 value={figure.each.length > 1 ? figure.each.join("\n") : (figure.text ?? "–")}
                 spoken={figure.spoken}
                 late={figure.late}

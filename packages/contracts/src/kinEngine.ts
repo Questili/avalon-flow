@@ -199,6 +199,8 @@ export const KinEngineFigure = Schema.Struct({
   parts: Schema.optional(Schema.Array(Schema.Struct({ key: Schema.String, value: KinEngineCell }))),
   /** It counts something late, and there is some now. */
   late: Schema.optional(Schema.Boolean),
+  /** This person opens records it leaves out: what it adds up is hidden from them there. */
+  partly: Schema.optional(Schema.Boolean),
 });
 export type KinEngineFigure = typeof KinEngineFigure.Type;
 

@@ -11,6 +11,7 @@ export const KIN_ENGINE_COPY = {
   tomorrow: msg("Tomorrow"),
   yesterday: msg("Yesterday"),
   late: msg({ context: "a task or record whose day has passed" })`Late`,
+  someHidden: msg("Some hidden"),
   done: msg("Finished"),
   notDone: msg("Not finished"),
   justNow: msg("Just now"),
