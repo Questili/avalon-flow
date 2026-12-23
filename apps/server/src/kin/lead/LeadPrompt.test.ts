@@ -185,7 +185,7 @@ const headerTold = (built: BuildInput) => (text: string) =>
     if (lane.mode === "reply") return expect(text).not.toContain("This turn was started by ");
     if (lane.voice !== "send" || lane.quiet === true) return;
     expect(text).toContain("This turn was started by ");
-    expect(text).toContain("unless you send it with kin_send");
+    expect(text).toContain("Only kin_send reaches anyone");
     const mustSend = built.events.some(
       (event) =>
         (event._tag === "deferral.due" && event.subject.type === "reminder") ||
@@ -5286,7 +5286,6 @@ it("the instructions tell no agent to write a marker word", () => {
 it("the instructions send a triggered turn's words only through kin_send", () => {
   expect(instructions).toMatch(/kin_send for triggers/);
   expect(instructions).toMatch(/kin_skip only if no answer is owed/);
-  expect(instructions).toMatch(/Text after send doesn't post/);
   expect(instructions).toMatch(/Scheduled run:.*skip/);
   expect(instructions).not.toMatch(
     /Your plain text is posted to the chat on the "Your reply goes to" line;/,

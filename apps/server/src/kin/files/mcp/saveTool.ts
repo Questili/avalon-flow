@@ -94,7 +94,7 @@ export const KinFilesSaveToolkit = Toolkit.make(
     failure: Schema.Union([KinChatError, OrchestratorMcpFailure]),
     failureMode: "return",
     description:
-      "Save .txt, .md or plain PDF in client or project Files with target {parentId, name}, or directly on a task with target {task, name} (visible to everyone who sees the task), or on a Space's record with target {record, field, name} (a file field from space_map). To revise, pass target {id, revision} from files_read: it saves a new version of that file, and the earlier one stays in its history. A name already used there by a file saves over it the same way. Pass the file contents in text, not a path. This never sends or issues.",
+      "Save .txt, .md or plain PDF: in client or project Files with target {parentId, name}; on a task with target {task, name} (everyone who sees the task sees it); or on a Space's record with target {record, field, name} (a file field from space_map). To revise, target {id, revision} from files_read, or the same name: it saves a new version and keeps the earlier one. Pass the contents in text, not a path. This never sends or issues.",
     parameters: SaveInput,
     success: SaveResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

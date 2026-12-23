@@ -511,7 +511,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.isTrue(saved.json.ok, saved.text);
     const visit = saved.json.saved[1];
     // It is hers and she has no role that opens it: saved, and the agent can tell the owner.
-    assert.include(saved.json.note, `Zoya can't open ${visit.id}. It is saved`);
+    assert.include(saved.json.note, `Zoya can't open ${visit.id}. Say so`);
 
     // The same call sent twice is one act; the same words after the record moved on are a new one.
     const say = (why: string) =>

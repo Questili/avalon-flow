@@ -79,18 +79,17 @@ import { TurnEvent } from "../lead/eventIds.ts";
 
 /** The doc tools' inputs, results and the one call each makes. Model-facing text is in `mcp/docTools.ts`. */
 
-const Key = KinRecordKey.annotate({ description: "The doc's key, such as D-4." });
-const Summary = KinToolText(
-  200,
-  'One line saying what changed, for the reader: "Moved launch to 14 Dec".',
-).check(Schema.isPattern(/^[^\n]*$/));
+const Key = KinRecordKey;
+const Summary = KinToolText(200, 'What changed, for the reader: "Moved launch to 14 Dec".').check(
+  Schema.isPattern(/^[^\n]*$/),
+);
 const Body = Schema.String.check(Schema.isMaxLength(DOC_BODY_MAX));
 const Text = Schema.String.check(Schema.isMaxLength(50_000));
 const Title = KinToolText(200);
 const Section = KinDocSectionId.annotate({ description: "A section id from the outline." });
 const SourceEvent = TurnEvent;
 const Card = Schema.optional(Schema.Boolean).annotate({
-  description: "Also show the doc in this chat as a card the owner can open.",
+  description: "Also show the doc here as a card.",
 });
 
 const OutlineEntry = Schema.Struct({
@@ -103,7 +102,7 @@ const OutlineEntry = Schema.Struct({
 const Marks = { sensitive: Schema.optional(Schema.Literal(true)) };
 const Kind = KinDocKind;
 const Company = Schema.Boolean.annotate({
-  description: "true: the company's own (playbooks, policies, plans), not a client's.",
+  description: "true: the company's own, not a client's.",
 });
 /** Where the doc is filed, for the result: a client and project, the company, or nowhere yet. */
 const Filed = {
@@ -117,19 +116,17 @@ export const CreateInput = Schema.Struct({
   title: Title,
   body: Body,
   summary: Schema.optional(Summary),
-  owner: Schema.optional(
-    KinToolText(120, "Who keeps it current, named as a task's owner is (default you)."),
-  ),
+  owner: Schema.optional(KinToolText(120, "As a task's owner is named (default you).")),
   kind: Schema.optional(Kind),
   client: Schema.optional(Client),
   project: Schema.optional(Project),
   company: Schema.optional(Company),
   sensitive: Schema.optional(Schema.Literal(true)),
   links: Schema.optional(Schema.Array(KinRecordName).check(Schema.isMaxLength(20))).annotate({
-    description: "Records, by id or exact name, or docs by key, to link it to.",
+    description: "Records (id or exact name) or docs (key).",
   }),
   card: Schema.optional(Schema.Boolean).annotate({
-    description: "Shows the doc here as a card; false only for one nobody here asked for.",
+    description: "false only for one nobody here asked for.",
   }),
   whatWeSell: Schema.optional(Schema.Literal(true)),
   draft: Schema.optional(
@@ -142,8 +139,7 @@ export const CreateInput = Schema.Struct({
       }),
     }),
   ).annotate({
-    description:
-      "A draft has its own card with Copy text. Only a teammate's own card has Send to the named approver. An owner or co-owner can use the draft without sending it for approval.",
+    description: "Its card has Copy text; a teammate's also has Send to the named approver.",
   }),
 });
 export const WriteResult = Schema.Struct({
@@ -161,8 +157,7 @@ export const WriteResult = Schema.Struct({
 export const ReadInput = Schema.Struct({
   key: Key,
   sections: Schema.optional(Schema.Array(Section).check(Schema.isMaxLength(20))).annotate({
-    description:
-      "Section ids to read in full; leave out to get the outline (and a short doc whole).",
+    description: "Section ids to read in full.",
   }),
   version: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 });
@@ -202,7 +197,7 @@ const Operation = Schema.Union([
   Schema.Struct({
     op: Schema.Literal("replace_section"),
     section: Section,
-    hash: Schema.String.annotate({ description: "The section's hash from the outline you read." }),
+    hash: Schema.String,
     text: Text.annotate({
       description:
         "Its new text. Without a heading line the heading stays; empty removes the section.",
@@ -212,7 +207,7 @@ const Operation = Schema.Union([
   Schema.Struct({ op: Schema.Literal("append"), text: Text }),
   Schema.Struct({
     op: Schema.Literal("replace_phrase"),
-    find: KinToolText(2_000, "Exact text that appears once in the doc."),
+    find: KinToolText(2_000, "Exact text that appears once."),
     replace: Schema.String.check(Schema.isMaxLength(2_000)),
   }),
   Schema.Struct({ op: Schema.Literal("retitle"), title: Title }),
@@ -227,9 +222,7 @@ export const EditInput = Schema.Struct({
 export const RewriteInput = Schema.Struct({
   key: Key,
   sourceEventId: SourceEvent,
-  baseVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
-    description: "The version you read.",
-  }),
+  baseVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   body: Body,
   summary: Summary,
   card: Card,
@@ -259,7 +252,7 @@ export const LinkInput = Schema.Struct({
   key: Key,
   sourceEventId: SourceEvent,
   to: Schema.Array(KinRecordName).check(Schema.isMinLength(1), Schema.isMaxLength(20)).annotate({
-    description: "Records, by id (tasks:12) or exact name, or other docs by key (D-3).",
+    description: "Records (tasks:12 or exact name) or docs (D-3).",
   }),
 });
 export const LinkResult = Schema.Struct({
@@ -320,12 +313,8 @@ export const HistoryResult = Schema.Struct({
 export const RestoreInput = Schema.Struct({
   key: Key,
   sourceEventId: SourceEvent,
-  version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
-    description: "The version to bring back.",
-  }),
-  latest: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
-    description: "The latest version, from doc_history.",
-  }),
+  version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  latest: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   card: Card,
 });
 

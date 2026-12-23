@@ -44,7 +44,7 @@ export const PeopleUpdateInput = Schema.Struct({
   talkStyle,
   instructions: Schema.optional(Schema.String).annotate({
     description:
-      'What they want from you alone from now on ("answer me in Hindi"), said in their own chat: the whole text, kept lines included; "" forgets them. Never your character.',
+      'What they want from you alone from now on ("answer me in Hindi"): the whole text, kept lines included; "" forgets them. Never your character.',
   }),
 });
 export type PeopleUpdateInput = typeof PeopleUpdateInput.Type;

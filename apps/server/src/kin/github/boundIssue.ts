@@ -66,7 +66,7 @@ const commentNext = (outside: boolean) =>
     : "Posted on the issue. Avalon Flow tells the owner itself when you set owner: end with kin_skip.";
 
 export const CommentInput = Schema.Struct({
-  body: Schema.String.annotate({ description: "Body in plain words." }),
+  body: Schema.String,
   owner: Schema.optional(
     Schema.Literals(["security", "data_loss", "decision", "rule"]).annotate({
       description: "Only when the issue needs the owner.",
