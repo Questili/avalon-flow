@@ -29,16 +29,6 @@
     "fault": "apps/server/src/kin/work/statements/bankAlerts.ts:takeAlerts",
     "note": "Verified Gmail bank alert passes DMARC but without a live small model is recorded as unparsed and silently set aside with nobody told."
   },
-  "bank.chat.payment_record_card": {
-    "branch": "fix/kin-bank-alert-turn-posts-its-card",
-    "fault": "apps/server/src/kin/lead/OutsideContent.ts:OUTSIDE_TOOLS",
-    "note": "After mail_read_thread on a bank alert, payment_record is refused by OUTSIDE_REFUSAL instead of posting a Confirm card."
-  },
-  "own.charges_owed_back": {
-    "branch": "fix/kin-own-mailbox-charges-owed-back",
-    "fault": "apps/server/src/kin/work/leadBills.ts:runAdd, apps/server/src/kin/connections/privateTurn.ts:privateRefusal",
-    "note": "Reading a personal receipt in an own mailbox has no working path to record an expense owed back (no expenses list in seed, bills_add requires chat upload)."
-  },
   "automation.own.mailbox_rule_and_watch": {
     "branch": "unassigned (own-mailbox automations)",
     "fault": "apps/server/src/kin/arrivals/ruleAccess.ts:companyRuleMailbox, apps/server/src/kin/arrivals/ArrivalFeed.ts:watched",

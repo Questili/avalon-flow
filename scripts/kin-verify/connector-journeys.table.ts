@@ -318,10 +318,9 @@ export const JOURNEY_CELLS: ReadonlyArray<JourneyCell> = [
     id: "bank.chat.payment_record_card",
     row: "Bank credit mail in Finance chat",
     column: "Own chat (Chief & Finance)",
-    action: "Reading bank alert then calling payment_record posts Confirm card",
+    action: "Reading a bank alert, then recording the payment, posts a Confirm card",
     fixtureChecked: "partial (auth: yes; body: no, synthetic)",
-    desired:
-      "payment_record posts a Confirm card after mail_read_thread instead of OUTSIDE_REFUSAL",
+    desired: "The payment waits for a tap on its card, since the turn read mail",
     probe: { kind: "bank_chat_payment_card" },
   },
   {
