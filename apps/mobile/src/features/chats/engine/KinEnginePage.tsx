@@ -55,6 +55,7 @@ import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppBar } from "../components/KinAppBar";
+import { KinSkeletonStatus, KinWorkRowSkeletons } from "../components/KinSkeletons";
 import { KinTabChips } from "../components/KinTabChips";
 import { KinKeyboardRoom } from "../components/KinKeyboardRoom";
 import { useKinBottomInset } from "../components/KinScrollView";
@@ -531,7 +532,10 @@ function Page(
           <EngineListHead
             list={item.list}
             tabs={item.tabs}
-            onTab={(place, list) => setTabs((all) => ({ ...all, [place]: list }))}
+            onTab={(place, list) => {
+              lists.get(list)?.open();
+              setTabs((all) => ({ ...all, [place]: list }));
+            }}
             state={state}
             people={props.people}
             picked={linked(state)}
@@ -579,7 +583,22 @@ function Page(
         );
       case "empty": {
         const state = lists.get(item.list.id);
-        if (state === undefined || state.loading) return null;
+        if (state === undefined) return null;
+        if (state.failed !== null)
+          return (
+            <Notice
+              message={state.failed.problem}
+              {...(state.failed.retry
+                ? { action: { label: m(KIN_RETRY), onPress: state.retry } }
+                : {})}
+            />
+          );
+        if (state.loading)
+          return item.list.block.later === true ? (
+            <KinSkeletonStatus label={gt`Loading`}>
+              <KinWorkRowSkeletons />
+            </KinSkeletonStatus>
+          ) : null;
         const { query } = state;
         const narrowed = Boolean(query.search) || Boolean(query.filters?.length);
         return narrowed ? (

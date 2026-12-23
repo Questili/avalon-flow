@@ -129,7 +129,7 @@ const readList = Effect.fnUntraced(function* (
     const open = yield* room.store.titles(room.org, room.who, wanted);
     if (wanted.some((id) => !open.has(id))) return;
   }
-  const group = changes.group ?? (views.includes("board") ? by : undefined);
+  const group = changes.group ?? (views.includes("board") && !spec.later ? by : undefined);
   const answer: ListAnswer | undefined = yield* room.store.list(room.org, room.who, {
     kind: spec.kind,
     ...(spec.list === undefined ? {} : { list: spec.list.id }),
@@ -139,7 +139,7 @@ const readList = Effect.fnUntraced(function* (
     ...(changes.sort === undefined ? {} : { sort: changes.sort }),
     ...(group === undefined ? {} : { group }),
     ...(changes.cursor === undefined ? {} : { cursor: changes.cursor }),
-    size: spec.size,
+    size: spec.later ? 0 : spec.size,
   } satisfies ListAsk);
   if (answer === undefined) return;
   return listBlock(room, spec, about, { show, views, by, on, group }, answer);
@@ -327,8 +327,19 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     room.c.kinds[spec.kind]!.waits.length > 0 &&
     !(spec.list && isPast(room.c, spec.list)) &&
     (about !== undefined || spec === lead);
+  // The tab that opens is the first of its place, or when that is empty the next that holds something.
+  const filled = new Set<string>();
+  const placeOf = (spec: ListSpec) => spec.insteadOf ?? spec.id;
+  const firstOf = (spec: ListSpec) => Number(spec.id !== placeOf(spec));
+  const reads = new Map<ListSpec, Effect.Success<ReturnType<typeof readList>>>();
+  for (const spec of specs.toSorted((a, b) => firstOf(a) - firstOf(b))) {
+    const later = input.oneTab === true && filled.has(placeOf(spec));
+    const read = yield* readList(room, later ? { ...spec, later } : spec, about);
+    reads.set(spec, read);
+    if (read !== undefined && read.count > 0) filled.add(placeOf(spec));
+  }
   for (const spec of [...specs, ...linked]) {
-    const read = yield* readList(room, spec, about);
+    const read = reads.has(spec) ? reads.get(spec) : yield* readList(room, spec, about);
     // A list the engine added says nothing while it is empty.
     if (read === undefined || (spec.auto === true && read.count === 0)) continue;
     seen ||= read.count > 0;

@@ -232,7 +232,7 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
           })),
         }
       : {}),
-    ...(rows.length > start + size ? { next: String(start + size) } : {}),
+    ...(size > 0 && rows.length > start + size ? { next: String(start + size) } : {}),
   };
 };
 const linksTo = (value: Raw, id: string) =>

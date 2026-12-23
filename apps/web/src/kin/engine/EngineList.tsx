@@ -36,6 +36,7 @@ import { ViewSwitch } from "../space/ViewSwitch";
 import { Amount } from "../space/values";
 import { EngineMore } from "./EngineBlocks";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
+import { SpaceRowSkeletons } from "../space/surfaces";
 import { EngineViewsMenu } from "./EngineViewsBar";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
@@ -241,7 +242,8 @@ export function EngineList(props: {
       block.count > (props.about === undefined ? GLANCE.page : GLANCE.record));
   const total =
     shape === "table" || look.total === null || props.said.has(look.total) ? null : look.total;
-  const empty = look.rows.length === 0 && !narrowed && failed === null;
+  const coming = block.later === true && failed === null;
+  const empty = look.rows.length === 0 && !narrowed && !coming && failed === null;
   // On a record's page an empty list is one line, so the record's own fields stay in sight.
   const quiet = empty && props.about !== undefined && tabs === undefined;
   // With nothing in it and its one way in already on the page, it has nothing to say there.
@@ -444,6 +446,8 @@ export function EngineList(props: {
             </Button>
           ) : null}
         </div>
+      ) : coming ? (
+        <SpaceRowSkeletons rows={Math.min(count, 5)} />
       ) : quiet ? null : look.rows.length === 0 ? (
         <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
           <p>{narrowed ? gt`No ${views.many} match.` : look.empty}</p>

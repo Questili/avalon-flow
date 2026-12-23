@@ -254,6 +254,8 @@ export const KinEngineListBlock = Schema.TaggedStruct("list", {
    * search, in the order they arrive. When that block isn't on the page, the first of these leads.
    */
   insteadOf: Schema.optional(BlockId),
+  /** It stands behind another tab, so only its count was read: ask for its rows when it is opened. */
+  later: Schema.optional(Schema.Literal(true)),
 });
 export type KinEngineListBlock = typeof KinEngineListBlock.Type;
 export const KinEngineBlockView = Schema.Union([
@@ -331,6 +333,8 @@ export const KinEnginePageInput = Schema.Struct({
   space: Name,
   screen: Schema.optional(Name),
   record: Schema.optional(RecordId),
+  /** Asks for the rows of a tab when it is opened, so the others come with their count (`later`). */
+  oneTab: Schema.optional(Schema.Boolean),
 });
 export type KinEnginePageInput = typeof KinEnginePageInput.Type;
 

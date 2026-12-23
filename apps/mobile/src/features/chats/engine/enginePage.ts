@@ -190,8 +190,8 @@ export function enginePageItems(
   const head: ReadonlyArray<EngineItem> =
     record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
   const isEmpty = (list: KinListLook) =>
-    list.rows.length === 0 && !searching && reader.narrowed?.(list.id) !== true;
-  const holds = look.blocks.some((one) => one._tag === "list" && one.rows.length > 0);
+    list.count === 0 && !searching && reader.narrowed?.(list.id) !== true;
+  const holds = look.blocks.some((one) => one._tag === "list" && one.count > 0);
   const begins: KinEngineDoable[] = [];
   const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
     const tabs = place._tag === "tabs" ? place : null;
@@ -203,7 +203,7 @@ export function enginePageItems(
         : place;
     if (block._tag !== "list")
       return [{ kind: "block", id: block.id, at: look.blocks.indexOf(block) }];
-    if (searching && (tabs?.lists ?? [block]).every((one) => one.rows.length === 0)) return [];
+    if (searching && (tabs?.lists ?? [block]).every((one) => one.count === 0)) return [];
     // The page's own buttons already hold most adds; one only this list offers sits under it.
     const add =
       block.add === null || engineActs(look.can).some((one) => sameAct(one, block.add!))
