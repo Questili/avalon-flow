@@ -26,6 +26,16 @@ export const spaceFolder = Effect.fn("SpaceFiles.folder")(function* (
   return yield* own.chainOf(orgId, id);
 });
 
+type OldFile = {
+  id: string;
+  kind: string;
+  name: string | null;
+  page: string | null;
+  title: string | null;
+  mimeType: string | null;
+  mailed: number;
+};
+
 /**
  * Files what records brought with them from before Spaces, which they still call by its old id.
  * One that can't be filed is counted and tried again at the next sweep.
@@ -33,17 +43,9 @@ export const spaceFolder = Effect.fn("SpaceFiles.folder")(function* (
 export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   let failed = 0;
-  for (let after = ""; ;) {
+  const oldAfter = (after: string) =>
     // oxlint-disable-next-line t3code/kin-file-reads -- Kin's own filing: ids no file in Files stands for yet, shown to no one.
-    const old = yield* sql<{
-      id: string;
-      kind: string;
-      name: string | null;
-      page: string | null;
-      title: string | null;
-      mimeType: string | null;
-      mailed: number;
-    }>`SELECT h.file_id AS id, MIN(k.name) AS kind,
+    sql<OldFile>`SELECT h.file_id AS id, MIN(k.name) AS kind,
         COALESCE(
           (SELECT b.name FROM kin_bill_reads b WHERE b.org_id = h.org_id AND b.attachment_id = h.file_id),
           (SELECT p.name FROM kin_kept_files p WHERE p.org_id = h.org_id AND p.attachment_id = h.file_id),
@@ -79,8 +81,8 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
         AND NOT EXISTS (SELECT 1 FROM kin_files f
           WHERE f.org_id = h.org_id AND f.source_key = ${FROM_ATTACHMENT} || h.file_id)
       GROUP BY h.file_id ORDER BY h.file_id LIMIT 200`;
-    if (old.length === 0) return failed;
-    after = old.at(-1)!.id;
+  let old = yield* oldAfter("");
+  while (old.length > 0) {
     const company = yield* (yield* spaceStore()).company(orgId);
     for (const { id, kind, name, page, title, mimeType, mailed } of old) {
       const path = resolveAttachmentPathById({
@@ -120,5 +122,7 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
         );
       if (!filed) failed += 1;
     }
+    old = yield* oldAfter(old.at(-1)!.id);
   }
+  return failed;
 });

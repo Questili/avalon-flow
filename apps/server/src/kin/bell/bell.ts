@@ -312,7 +312,8 @@ export const readBell = Effect.fn("KinBell.read")(function* (
   let next: number | undefined;
   let unread = 0;
   // Rows that no longer stand are passed over, so a page is only short at the end.
-  for (let first = true; ; first = false) {
+  let first = true;
+  do {
     const rows = yield* sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM kin_bell
       WHERE org_id = ${orgId} AND person_id = ${personId} AND replaced = 0 AND seq < ${from}
       ORDER BY seq DESC LIMIT ${PAGE}`;
@@ -325,8 +326,8 @@ export const readBell = Effect.fn("KinBell.read")(function* (
     }
     from = rows.at(-1)?.seq ?? 0;
     next = rows.length < PAGE ? undefined : from;
-    if (next === undefined || items.length >= PAGE) break;
-  }
+    first = false;
+  } while (next !== undefined && items.length < PAGE);
   return { items, unread, ...(next === undefined ? {} : { next }) } satisfies KinBellPage;
 });
 

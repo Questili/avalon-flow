@@ -84,7 +84,9 @@ type Room = {
   readonly against: ReadonlyArray<Source>;
 };
 const freeName = (name: string, taken: ReadonlySet<string>) => {
-  for (let n = 2; ; n++) if (!taken.has(`${name}_${n}`)) return `${name}_${n}`;
+  let n = 2;
+  while (taken.has(`${name}_${n}`)) n++;
+  return `${name}_${n}`;
 };
 
 /**

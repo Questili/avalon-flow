@@ -164,17 +164,19 @@ function* sift(
     }
     waiting = left.map((one) => one.at);
   }
-  for (let tries = 0; ; tries += 1) {
-    const answer = yield* settled(goes, same, stays);
-    if ("goes" in answer) return answer;
+  let answer = yield* settled(goes, same, stays);
+  for (let tries = 0; !("goes" in answer); tries += 1) {
+    const refusal = answer;
     if (tries < APART) {
-      stays.push(answer);
-      goes = goes.filter((at) => at !== answer.at);
+      stays.push(refusal);
+      goes = goes.filter((at) => at !== refusal.at);
     } else {
-      stays.push(...goes.map((at) => ({ at, no: answer.no })));
+      stays.push(...goes.map((at) => ({ at, no: refusal.no })));
       goes = [];
     }
+    answer = yield* settled(goes, same, stays);
   }
+  return answer;
 }
 const ALIKE: Refusal = { no: "A similar record already exists.", rule: "same", step: 0 };
 

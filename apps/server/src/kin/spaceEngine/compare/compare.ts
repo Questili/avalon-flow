@@ -567,7 +567,8 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
   const listed = rows.every((row) => row.registerId !== "deals" || row.partyId !== null);
   for (const state of listed ? (["open", "won", "lost"] as const) : []) {
     let offset = 0;
-    for (;;) {
+    let isFull: boolean;
+    do {
       // Someone without Clients is refused the list: today they can open no deal, which is an answer.
       const page = yield* Deals.deals(identity, { orgId, state, offset, limit: 50 }).pipe(
         Effect.catchIf(
@@ -588,9 +589,9 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
           concerns: one.concerns?.map((concern) => concern.label),
           private: yes(one.sensitive),
         });
-      if (page.deals.length < 50) break;
+      isFull = page.deals.length >= 50;
       offset += page.deals.length;
-    }
+    } while (isFull);
   }
   return {
     answers,

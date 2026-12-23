@@ -234,8 +234,9 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
     }> = [];
     const touched = new Set<string>();
     let below = Number.MAX_SAFE_INTEGER;
-    while (true) {
-      const rawRows = yield* sql<ChangeRow>`
+    let isMore = true;
+    while (isMore) {
+      const rawRows: ReadonlyArray<ChangeRow> = yield* sql<ChangeRow>`
       SELECT c.seq, c.kind, k.name AS "kindName", c.rid, i.id, c.at,
         c.by_id AS "by", c.via, c.op, c.was, c.became
       FROM kin_engine_changes c
@@ -320,8 +321,8 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
         }
       }
       for (const { row } of visibleEvents) touched.add(row.id);
-      if (rawRows.length < PAGE || touched.size > CAP) break;
-      below = rawRows.at(-1)!.seq;
+      isMore = rawRows.length >= PAGE && touched.size <= CAP;
+      below = rawRows.at(-1)?.seq ?? below;
     }
 
     // Deduplicate per record for `added` vs `changed` counts, keeping newest change first for items.

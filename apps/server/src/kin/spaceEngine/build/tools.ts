@@ -1293,16 +1293,15 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
   const once = Effect.fnUntraced(function* <E, R>(
     act: (ask: Parameters<typeof store.act>[2]) => Effect.Effect<Outcome, E, R>,
   ) {
-    for (let again = 0; ; again++) {
-      const saved = yield* act({
-        requestId: again === 0 ? requestId : `${requestId}:${again}`,
-        via: call.via,
-        commands,
-      });
-      if (!("ok" in saved) || !saved.repeat || !mayRunAgain) return saved;
+    let saved = yield* act({ requestId, via: call.via, commands });
+    let again = 0;
+    while ("ok" in saved && saved.repeat && mayRunAgain) {
       const now = yield* Effect.forEach(saved.wrote, ({ id }) => store.record(orgId, who, id));
-      if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) return saved;
+      if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) break;
+      again += 1;
+      saved = yield* act({ requestId: `${requestId}:${again}`, via: call.via, commands });
     }
+    return saved;
   });
   const { lead } = call;
   const saving =

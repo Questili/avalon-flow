@@ -149,9 +149,8 @@ export const judgeRows = Effect.fn("SpaceTransfer.judge")(function* (
   };
   let looks = 0;
   let apart = false;
-  while (true) {
-    const hit = yield* look(left());
-    if (hit === undefined) return { rows: left(), turned: [...turned.values()], done: true };
+  let hit = yield* look(left());
+  while (hit !== undefined) {
     turn(hit);
     looks += 1;
     if (looks >= ONE_BY_ONE && !apart) {
@@ -169,5 +168,7 @@ export const judgeRows = Effect.fn("SpaceTransfer.judge")(function* (
       }
     }
     if (!(yield* inTime)) return { rows: left(), turned: [...turned.values()], done: false };
+    hit = yield* look(left());
   }
+  return { rows: left(), turned: [...turned.values()], done: true };
 });

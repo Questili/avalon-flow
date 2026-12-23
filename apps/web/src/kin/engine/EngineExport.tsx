@@ -5,6 +5,7 @@ import {
   type KinSavedFile,
 } from "@t3tools/client-runtime/kin/engine/transfer";
 import type { KinEngineCard, KinEngineTransferExport } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useGT } from "gt-react";
 import { DownloadIcon } from "lucide-react";
 import { useState } from "react";
@@ -36,7 +37,7 @@ function download(file: KinSavedFile) {
   document.body.append(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  scheduleKinBounded({ delayMs: 10_000, maxRuns: 1 }, () => URL.revokeObjectURL(url));
 }
 
 /** Takes out a list as it is on screen, one kind of record, or everything this person can open here. */

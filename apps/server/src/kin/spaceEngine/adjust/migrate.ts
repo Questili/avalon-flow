@@ -96,7 +96,7 @@ const allMatchingRows = Effect.fn("SpaceAdjust.matchingRows")(function* (
 ): Effect.fn.Return<ReadonlyArray<RawRow>, SqlError> {
   const out: Array<RawRow> = [];
   let cursor: string | undefined;
-  for (;;) {
+  do {
     const page = yield* store.list(orgId, who, {
       kind,
       filters: [{ name: field, is: [value] }],
@@ -105,9 +105,8 @@ const allMatchingRows = Effect.fn("SpaceAdjust.matchingRows")(function* (
     });
     if (page === undefined || page.rows.length === 0) break;
     out.push(...page.rows);
-    if (page.next === undefined) break;
     cursor = page.next;
-  }
+  } while (cursor !== undefined);
   return out;
 });
 

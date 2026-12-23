@@ -340,7 +340,9 @@ export function makeKinManySend(input: {
     const key = JSON.stringify([pick, change]);
     const failed = (answer: { readonly problem: string; readonly unanswered?: boolean }) =>
       ({ ok: false, problem: answer.problem, unanswered: answer.unanswered === true }) as const;
-    for (let look = 1; ; look += 1) {
+    let refused: { readonly problem: string; readonly unanswered?: boolean };
+    let looks = 0;
+    do {
       let held = unanswered?.key === key ? unanswered : null;
       unanswered = null;
       if (held === null) {
@@ -359,8 +361,10 @@ export function makeKinManySend(input: {
       });
       if (answer.ok) return { ok: true, check, saved: kinManySavedAs(calls, orgId, answer.value) };
       if (answer.unanswered === true) unanswered = held;
-      if (answer.unanswered === true || look === LOOKS) return failed(answer);
-    }
+      refused = answer;
+      looks += 1;
+    } while (refused.unanswered !== true && looks < LOOKS);
+    return failed(refused);
   };
 }
 

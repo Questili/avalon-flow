@@ -569,19 +569,14 @@ const everything = Effect.fn(function* (
   size = 200,
 ) {
   const rows: Array<RawRow> = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = yield* store.list(org, who, {
-      kind,
-      size,
-      ...(list === undefined ? {} : { list }),
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    if (!page) return undefined;
+  const ask = { kind, size, ...(list === undefined ? {} : { list }) };
+  let page = yield* store.list(org, who, ask);
+  while (page) {
     rows.push(...page.rows);
-    cursor = page.next;
-    if (cursor === undefined) return { ...page, rows };
+    if (page.next === undefined) return { ...page, rows };
+    page = yield* store.list(org, who, { ...ask, cursor: page.next });
   }
+  return undefined;
 });
 
 /** Every record, list and figure this person has, from SQL and from the in-memory reader. */

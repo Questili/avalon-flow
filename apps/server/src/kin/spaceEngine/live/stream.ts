@@ -242,12 +242,18 @@ const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(fun
   const affected: Array<string> = [];
   for (const childKind of childKinds) {
     const climbs = reaches(climbsFrom(c, childKind, who.roles), parentKind);
-    let after = 0;
-    while (true) {
-      const below = yield* recordsBelow(catalog, childKind, climbs, parentRids, {
-        after,
-        size: PAGE,
-      });
+    let after: number | undefined = 0;
+    while (after !== undefined) {
+      const below: Effect.Success<ReturnType<typeof recordsBelow>> = yield* recordsBelow(
+        catalog,
+        childKind,
+        climbs,
+        parentRids,
+        {
+          after,
+          size: PAGE,
+        },
+      );
       if (below.length === 0) break;
       const asked = new Query(c, names, who, moment, codes, facts).records(
         childKind,
@@ -284,8 +290,7 @@ const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(fun
         affected.push(childKind);
         break;
       }
-      if (below.length < PAGE) break;
-      after = below.at(-1)!.rid;
+      after = below.length < PAGE ? undefined : below.at(-1)!.rid;
     }
   }
   return affected;
@@ -592,17 +597,20 @@ const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (
   const kinds = new Set<string>();
   const records = new Set<string>();
   let definition = false;
-  let after = afterSeq;
-  while (true) {
-    const rows = yield* burstCache.read(params.asker.org, after, params.upToSeq);
+  let after: number | undefined = afterSeq;
+  while (after !== undefined) {
+    const rows: Effect.Success<ReturnType<BurstCache["read"]>> = yield* burstCache.read(
+      params.asker.org,
+      after,
+      params.upToSeq,
+    );
     const event = yield* evaluatePage({ ...params, rows });
     if (event?._tag === "changed") {
       definition ||= event.definition;
       for (const kind of event.kinds) kinds.add(kind);
       for (const id of event.records) if (records.size < MAX_RECORDS_NAMED) records.add(id);
     }
-    if (rows.length < PAGE) break;
-    after = rows.at(-1)!.seq;
+    after = rows.length < PAGE ? undefined : rows.at(-1)!.seq;
   }
   if (!definition && kinds.size === 0) return null;
   return {
