@@ -39,6 +39,7 @@ import { makeKinChatHandlers } from "./chat/rpcHandlers.ts";
 import { makeKinConnectionHandlers } from "./connections/rpcHandlers.ts";
 import { makeKinOutsideMediaHandlers } from "./media/rpcHandlers.ts";
 import { makeKinMemoryHandlers } from "./memory/rpcHandlers.ts";
+import { KinDevClock } from "./DevClock.ts";
 import { KinServer, type Services } from "./KinServer.ts";
 import { accessOf } from "./people/KinAccess.ts";
 import { heldHandovers } from "./people/handoverRows.ts";
@@ -188,11 +189,20 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
   const sessions = yield* Effect.serviceOption(SessionStore);
   const decisionModel = yield* Effect.serviceOption(KinDecisionModel);
   const services = Option.flatMap(kin, (kin) => kin.services);
+  const onKinClock = <S extends object>(handlers: S): S =>
+    Option.match(services, {
+      onNone: () => handlers,
+      onSome: (context) =>
+        Option.match(Context.getOption(context, KinDevClock), {
+          onNone: () => handlers,
+          onSome: (clock) => clock.onKinClock(handlers),
+        }),
+    });
   const touchMemberSession = makeMemberSessionTouch(session, Option.getOrUndefined(sessions));
   const handlers = group.of({
     ...(yield* makeKinPeopleHandlers(session)),
-    ...(yield* makeKinEngineHandlers(session)),
-    ...(yield* makeKinEngineLiveHandlers(session)),
+    ...onKinClock(yield* makeKinEngineHandlers(session)),
+    ...onKinClock(yield* makeKinEngineLiveHandlers(session)),
     ...(yield* makeKinCompanySettingsHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),
     ...(yield* makeKinChatHandlers(session)),
