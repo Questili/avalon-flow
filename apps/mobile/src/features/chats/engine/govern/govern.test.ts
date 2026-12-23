@@ -51,6 +51,8 @@ describe("phone govern design system and platform icons", () => {
       /\bbg-(?!screen\b)/,
       /#[0-9a-f]{3,8}["'\s;]|\b(rgba?|hsla?|oklch)\(/i,
       /\b(StyleSheet|fontSize|fontFamily|fontWeight|borderRadius|boxShadow|elevation|backgroundColor)\b/,
+      // Hermes has none of these, so a screen that calls one crashes on a phone only.
+      /\bIntl\.(ListFormat|RelativeTimeFormat|Segmenter)\b/,
     ];
     const androidSymbols = NodeFS.readFileSync(
       NodePath.resolve(root, "../../../../components/ui/AppSymbol.android.tsx"),

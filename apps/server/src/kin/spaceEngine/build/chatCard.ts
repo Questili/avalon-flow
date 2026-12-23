@@ -227,6 +227,7 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
             card.asks === undefined
               ? "Open it from Spaces."
               : "Only owners can open it now. To give it to people, open it, then Who can open it.",
+          ...(card.asks === undefined ? {} : { unheld: card.asks }),
         }
       : { title: "Noted", text: "One more card to read, then it goes live." };
   }).pipe(

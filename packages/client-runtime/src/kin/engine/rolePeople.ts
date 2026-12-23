@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import type { M } from "gt-i18n";
 
+import { formatConjunctionList } from "../../listFormat.ts";
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
 
 /** The versions whose words were on screen, sent back so nobody gives what they didn't read. */
@@ -142,3 +143,18 @@ export const kinRolePickChanges = (
       ),
     ];
   });
+
+/** Whoever was picked, by name: "Dev and Zoya"; null for everyone. */
+export const kinPickedNames = (
+  read: KinEnginePeople,
+  who: ReadonlyArray<string | null>,
+  locale: string,
+  resolve: M,
+) =>
+  who.includes(null)
+    ? null
+    : formatConjunctionList(
+        read.team.filter((one) => who.includes(one.id)).map((one) => one.name),
+        locale,
+        resolve,
+      );

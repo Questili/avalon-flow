@@ -609,7 +609,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           !state.company.sources.some((one) => one.space === space) &&
           offeredIn(defs.get(space) ?? {}).length > 0,
       );
-    const held = namedHolders(yield* store.held(orgId), yield* deps.people(orgId));
+    const people = yield* deps.people(orgId);
+    if (!people.some((one) => one.here && !one.owner)) return [];
+    const held = namedHolders(yield* store.held(orgId), people);
     return fresh.filter((space) => !held.some((one) => one.space === space));
   });
 

@@ -153,8 +153,12 @@ settings, what it does by itself, records from mail, versions, and pause or arch
 - **Links never grant access**, and counts and totals cover only what you can open unless an owner
   approved a specific value in full on the publish card.
 
-When a new Space goes live, you are asked once who should have it: tap **Everyone** or some names
-under a role, or **Only owners for now**.
+When a new Space goes live, you are asked once who should have it, in the chat or on the draft where
+you published it: tap **Everyone** or some names under a role, or **Only owners for now**.
+
+Some records follow others, such as a visit its project, and stay hidden from anyone who can't open
+those. If a role would show someone nothing for that reason, you are told before you give it, and
+**Give both** adds the role that opens the rest.
 
 To change it later, open **⋯ → Who can open it**, read what the role lets people see and do, and
 choose **Give to everyone**, **Give to someone** or **×** beside a name. **Everyone** is the whole
