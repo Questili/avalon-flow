@@ -5,6 +5,7 @@ import * as OwnMessages from "../../chat/ownMessages.ts";
 import { readablePrivately } from "../../connections/privateCarry.ts";
 import { ownerLevelPeople } from "../../people/KinAccess.ts";
 import { openAskLines } from "../../questions/KinAsks.ts";
+import { openCardLines } from "../../spaceEngine/build/ownCards.ts";
 import {
   OPEN_QUESTION_HEADINGS,
   askedForSection,
@@ -115,11 +116,14 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
       const askLines =
         ctx.input.lane === undefined
           ? []
-          : yield* openAskLines({
-              orgId: ctx.orgId,
-              agentId: ctx.agentId,
-              chatId: ctx.input.lane.chatId,
-            }).pipe(
+          : yield* Effect.forEach([openAskLines, openCardLines], (read) =>
+              read({
+                orgId: ctx.orgId,
+                agentId: ctx.agentId,
+                chatId: ctx.input.lane!.chatId,
+              }),
+            ).pipe(
+              Effect.map((read) => read.flat()),
               Effect.provideService(SqlClient.SqlClient, ctx.sql),
               Effect.orElseSucceed(() => []),
             );

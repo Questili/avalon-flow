@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { SHARED_REFUSAL, aborted, peopleBehind } from "../lead/Audience.ts";
+import { SHARED_REFUSAL, aborted, peopleBehind, turnChat } from "../lead/Audience.ts";
 import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import * as Handovers from "../people/KinHandovers.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -42,15 +42,20 @@ import * as Operations from "../operations/Operations.ts";
 
 const isAuthError = Schema.is(EnvironmentAuthorizationError);
 import {
+  agentDisplayName,
   checkActPlan,
   prepareActCard,
   resolveSpaceStore,
   runActPlan,
   SpaceActInput,
 } from "../spaceEngine/build/actCard.ts";
+import { askedBuildWords } from "../spaceEngine/build/askedBuild.ts";
 import { filesGiven } from "../spaceEngine/build/agentFiles.ts";
 import { commandsOf } from "../spaceEngine/build/records.ts";
 import { runWhich, whichWaits } from "../spaceEngine/feeds/which.ts";
+import { outlinesFor } from "../spaceEngine/service/compose.ts";
+import { isOwnChat } from "../spaceEngine/service/ownAmounts.ts";
+import { cutText } from "../text.ts";
 import {
   ASK_ACTIONS,
   CARD_HANDOVERS,
@@ -66,6 +71,7 @@ import {
   type RelayPlan,
   type MailPlan,
   type SpaceActPlan,
+  type SpaceBuildPlan,
   type SpaceWhichPlan,
   markStalePlan,
 } from "./cardPlans.ts";
@@ -782,6 +788,7 @@ const spaceActEntry = define({
       input.commands,
     );
     const { commands } = yield* commandsOf(store, orgId, who, company, given.commands);
+    const chat = yield* turnChat(ctx.lead);
     const prepared = yield* prepareActCard({
       orgId,
       askerId,
@@ -789,6 +796,7 @@ const spaceActEntry = define({
       draw: ctx.turn.drawn,
       commands,
       files: given.files,
+      ownChat: chat !== undefined && (yield* isOwnChat(orgId, chat.chatId)),
     });
     return {
       plan: prepared.plan,
@@ -825,12 +833,72 @@ const spaceActEntry = define({
   }),
 });
 
+const SpaceBuildInput = Schema.Struct({
+  space: Schema.String,
+  places: Schema.Array(Schema.String),
+  button: Schema.String,
+});
+const spaceBuildEntry = define({
+  name: "space.build",
+  kind: "space_build",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "agent",
+  input: SpaceBuildInput,
+  shown: (plan: SpaceBuildPlan) => ({ button: plan.button, line: plan.line }),
+  prepare: Effect.fn("KinActionCatalogue.prepareSpaceBuild")(function* (
+    input: typeof SpaceBuildInput.Type,
+    ctx: AgentCtx,
+  ) {
+    const { orgId, agentId } = ctx.lead;
+    const store = yield* resolveSpaceStore;
+    const company = yield* store.company(orgId);
+    const name = outlinesFor(company).find((one) => one.space === input.space)?.name;
+    const whole = input.places.find(
+      (place) => name !== undefined && company.c.kinds[place.replace(/^kinds\./, "")] !== undefined,
+    );
+    if (whole !== undefined)
+      return yield* refuse(`${whole} is already there: name the new part of it.`);
+    const words = askedBuildWords(company.c, input.places);
+    const agent = yield* agentDisplayName(orgId, agentId);
+    const line = cutText(
+      `${agent} drafts only this${name === undefined ? "" : ` in ${name}`}: ${words}. You publish it on the next card.`,
+      200,
+    );
+    const plan: SpaceBuildPlan = {
+      kind: "space_build",
+      ...input,
+      line,
+      draw: ctx.turn.drawn,
+    };
+    return { plan, button: input.button, line };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkSpaceBuild")(function* (
+    plan: SpaceBuildPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner) return yield* notAllowed("Only an owner can have a Space changed.");
+    const [lead] = ctx.draws;
+    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    if (why !== undefined || lead?.agentId !== plan.draw.agentId)
+      return yield* stale(why ?? "another agent asked for it");
+  }),
+  run: Effect.fn("KinActionCatalogue.runSpaceBuild")(function* (plan: SpaceBuildPlan, ctx: TapCtx) {
+    const agent = yield* agentDisplayName(ctx.tap.orgId, plan.draw.agentId);
+    return {
+      title: "You said yes",
+      text: `${agent} is drafting it. Nothing changes until you tap Update on the next card.`,
+    } satisfies KinChoiceOutcome;
+  }),
+});
+
 const ENTRIES = [
   ...KIN_CARD_ENTRIES,
   mailEntry("mail.read", "mail_read"),
   mailSendEntry,
   mailCancelEntry,
   spaceActEntry,
+  spaceBuildEntry,
 ] as const;
 
 type Entry = (typeof ENTRIES)[number];
