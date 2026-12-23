@@ -47,6 +47,7 @@ export const postCard = Effect.fn("SpacePublishCard.post")(function* (
   orgId: KinOrgId,
   { draftId, checkId, name, backTo, isNew }: KinEnginePublishCard,
   detail: string,
+  more = false,
 ) {
   const chat = yield* turnChat(lead);
   if (chat === undefined) return;
@@ -80,7 +81,12 @@ export const postCard = Effect.fn("SpacePublishCard.post")(function* (
           chatId,
           widgetId: KinWidgetId.make(widget.widgetId),
           now,
-          plans: [{ optionId: "option-1", plan: { kind: "space_publish", draftId, checkId } }],
+          plans: [
+            {
+              optionId: "option-1",
+              plan: { kind: "space_publish", draftId, checkId, ...(more ? { more } : {}) },
+            },
+          ],
         }),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
   );

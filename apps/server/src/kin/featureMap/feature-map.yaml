@@ -1510,7 +1510,7 @@ features:
       ]
     tab: spaces
     web: [home, "section:Spaces"]
-    phone: [KinEngine, KinEngineRecord, KinEngineForm]
+    phone: [KinEngine, KinEngineRecord, KinEngineForm, KinEngineColumn]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: A Space shows each person the records their role in it opens, and offers only what that role may do.
     tools: [space_map, space_find, space_do]

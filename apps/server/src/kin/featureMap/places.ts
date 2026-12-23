@@ -36,31 +36,6 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "bell",
-    "name": "Notifications, a list of what the app told you, each opening what it is about",
-    "synonyms": [
-      "Reminders",
-      "Alerts",
-      "What is due or late"
-    ],
-    "web": [
-      "home",
-      "button:Notifications"
-    ],
-    "phone": [
-      "tab:chats",
-      "KinBell"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "The one place for what the app tells one person: given, due or late records, automations, follow-ups, devices and access. Each line is worked out for its reader when read, and leaves when its record is done or no longer theirs to see. Pushes about it come from here.",
-    "form": false
-  },
-  {
     "id": "chat-agent",
     "name": "Talk to an agent",
     "web": [
@@ -1832,7 +1807,8 @@ export const KIN_PLACES = [
     "phone": [
       "KinEngine",
       "KinEngineRecord",
-      "KinEngineForm"
+      "KinEngineForm",
+      "KinEngineColumn"
     ],
     "roles": {
       "owner": "both",

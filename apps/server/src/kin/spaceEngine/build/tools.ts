@@ -197,6 +197,9 @@ export const SpacePublishAskInput = Schema.Struct({
     description:
       "Who gets which role in the same tap, once an owner said who should have it. Everyone is the whole team, now and later. Without it only owners open a new Space.",
   }),
+  more: Schema.optional(Schema.Literal(true)).annotate({
+    description: "They also asked for something that needs it live: the tap wakes you to do it.",
+  }),
 });
 export const SpacePublishAskResult = Schema.Struct({
   asked: Schema.Literal(true),
@@ -875,11 +878,11 @@ const runPublishAsk = Effect.fnUntraced(function* (
   );
   const { card, brief } = yield* build.askToPublish(asker, input.space, gives);
   const detail = cardText(brief, card);
-  yield* postCard(lead, orgId, card, detail);
+  yield* postCard(lead, orgId, card, detail, input.more);
   return {
     asked: true as const,
     card: detail.split("\n"),
-    next: "The card is in this chat. Nothing is live until an owner taps it. Don't repeat it.",
+    next: `The card is in this chat. Nothing is live until an owner taps it${input.more ? ", which wakes you to do the rest" : ""}. Don't repeat it.`,
   };
 });
 

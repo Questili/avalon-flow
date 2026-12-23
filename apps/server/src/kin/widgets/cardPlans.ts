@@ -479,6 +479,8 @@ export const CardPlan = Schema.Union([
     kind: Schema.Literal("space_publish"),
     draftId: Schema.String,
     checkId: Schema.String,
+    /** Its agent has more to do once it is live, so the tap wakes it. */
+    more: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     kind: Schema.Literal("space_manage"),
