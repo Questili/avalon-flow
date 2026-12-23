@@ -225,6 +225,7 @@ roles:
             shared,
             private,
             marked_by,
+            taken_out_by,
             handed_back_by,
             handed_back_on,
             client,
