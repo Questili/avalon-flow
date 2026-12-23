@@ -165,17 +165,37 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
   const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
 
-  const guessed = guessColumns(csv.headers, csv.rows, fields, c, input.kind);
+  const team = yield* loadPeople(asker.orgId);
+  const peopleNames = new Map(team.map((one) => [one.id, one.name]));
+  const people = nameFinder(team, { left: Number.POSITIVE_INFINITY, missed: false });
+  const fits = (field: KinEngineTransferField, cell: string, header: string) =>
+    (["dmy", "mdy"] as const).some(
+      (dateFormat) =>
+        !(
+          "say" in
+          readCell(kind, field, cell, {
+            header,
+            people,
+            kept: undefined,
+            currency: undefined,
+            home,
+            decimalMark: undefined,
+            dateFormat,
+          })
+        ),
+    );
+  const guessed = guessColumns(csv.headers, csv.rows, fields, c, input.kind, fits);
   const targets = csv.headers.map((_, index) => {
     const chosen =
       input.mapping?.columns[index] ?? (input.mapping ? "skip" : guessed[index]!.target);
     return fieldByName.has(chosen) ? chosen : "skip";
   });
-  const { currency: asked, decimalMark, dateFormat: givenDates } = input.mapping ?? {};
+  const { currency: asked, decimalMark, dateFormat: givenDates, same } = input.mapping ?? {};
   const columnsFor = new Map<string, Array<number>>();
   for (const [index, target] of targets.entries())
     columnsFor.set(target, [...(columnsFor.get(target) ?? []), index]);
   const mapped = (name: string) => name !== "skip" && columnsFor.has(name);
+  const headerOf = (name: string) => csv.headers[columnsFor.get(name)?.[0] ?? -1] ?? "";
   const edits = input.edits ?? {};
   const textOf = (row: number, cells: ReadonlyArray<string>, name: string) => {
     const edited = edits[String(row)]?.[name];
@@ -184,7 +204,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       .map((index) => (cells[index] ?? "").trim())
       .filter((one) => one !== "");
     const many = ["texts", "people", "links"].includes(fieldByName.get(name)?.kind ?? "");
-    return many ? held.join("; ") : (held[0] ?? "");
+    return many ? held.join("; ") : (held[0] ?? same?.[name]?.trim() ?? "");
   };
 
   const problems: Array<KinEngineTransferRowProblem> = [];
@@ -213,19 +233,31 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     return { row, line, cells, values: {}, state: skip.has(row) ? "skipped" : "ok" };
   });
   const reading = readings.filter((one) => one.state !== "skipped");
+  /** Asked for once, before any row is. */
+  const settledByRow = new Set(
+    [...Object.values(edits), ...Object.values(input.links ?? {})].flatMap((row) =>
+      Object.keys(row),
+    ),
+  );
+  const nowhere = new Set(
+    fields.flatMap(({ name, need, hasStart }) =>
+      need && !hasStart && !mapped(name) && !settledByRow.has(name) && !same?.[name]?.trim()
+        ? [name]
+        : [],
+    ),
+  );
   /** This field's words on each row that has any. A blank one that is needed is a problem. */
   const filled = function* (field: KinEngineTransferField) {
     for (const at of reading) {
       const raw = textOf(at.row, at.cells, field.name);
       if (raw !== "") yield [at, raw] as const;
-      else if (field.need && !field.hasStart)
+      else if (nowhere.has(field.name)) {
+        if (at.state === "ok") at.state = "ask";
+      } else if (field.need && !field.hasStart)
         refuse(at, field.name, "", { say: `Fill in ${field.label.toLowerCase()} first.` });
     }
   };
 
-  const team = yield* loadPeople(asker.orgId);
-  const peopleNames = new Map(team.map((one) => [one.id, one.name]));
-  const people = nameFinder(team, { left: Number.POSITIVE_INFINITY, missed: false });
   const effort: Effort = { left: COMPARED, missed: false };
   const finders = new Map<string, ReturnType<typeof nameFinder<Named>>>();
   const finderOf = Effect.fnUntraced(function* (name: string) {
@@ -345,7 +377,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     for (const [at, raw] of filled(field)) {
       yield* turn;
       if (field.name === "stage") {
-        const stage = choiceIn(field, raw);
+        const stage = choiceIn(field, raw, headerOf(field.name));
         if (stage === undefined) refuse(at, field.name, raw, choicesOf(field));
         else if (stage.id !== kind.stages[0]) {
           const move = moveInto(kind, stage.id, (one) => rights.may(input.kind, one));
@@ -372,6 +404,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       const kept = type.t === "money" ? keptIn.get(type.cur)?.(at) : undefined;
       const said = at.values.currency;
       const read = readCell(kind, field, raw, {
+        header: headerOf(field.name),
         people,
         kept: mine && typeof said === "string" ? said : kept,
         currency: asked,
@@ -569,6 +602,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     ...(asked !== undefined || assumed ? { currency: asked ?? home } : {}),
     ...(decimalMark === undefined ? {} : { decimalMark }),
     ...(givenDates === undefined ? {} : { dateFormat: givenDates }),
+    ...(same === undefined ? {} : { same }),
   };
   const { commands } = commandsFor(input.kind, judged.rows);
   const previewed = fields
@@ -592,6 +626,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     willAdd: judged.rows.length,
     skippedCount: skip.size,
     asks: {
+      ...(nowhere.size === 0 ? {} : { fields: [...nowhere] }),
       ...(asksDates ? { dateFormat: true, dateExamples: [...dates.examples] } : {}),
       ...(assumed ? { currency: true } : {}),
       ...(asksMark ? { decimalMark: true } : {}),

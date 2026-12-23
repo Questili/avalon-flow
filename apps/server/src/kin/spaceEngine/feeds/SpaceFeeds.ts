@@ -289,6 +289,11 @@ const make = Effect.gen(function* () {
           say:
             problem.value === "" ? problem.say : `“${capText(problem.value, 60)}”: ${problem.say}`,
         });
+    for (const field of check.asks.fields ?? []) {
+      const label = labels.get(field) ?? field;
+      if (lenient || !missed.has(field))
+        problems.push({ field, label, say: `Fill in ${label.toLowerCase()} first.` });
+    }
     if (check.asks.dateFormat === true)
       problems.push({ say: "Say whether dates are written day first or month first." });
     // The import goes on asking after an answer, so a person can still change it. A plan has answered.
@@ -999,6 +1004,7 @@ const make = Effect.gen(function* () {
         Buffer.from(input.data, "base64"),
         yield* homeCurrency(input.orgId),
         input.password,
+        input.sheet,
       );
     },
     settled,
