@@ -75,7 +75,6 @@ function numberText(
     type.places === undefined
       ? kinSpaceAmount(value, null, localeOf(context))
       : new Intl.NumberFormat(localeOf(context), {
-          minimumFractionDigits: type.places,
           maximumFractionDigits: type.places,
         }).format(value);
   if (type.unit === undefined) return text;
