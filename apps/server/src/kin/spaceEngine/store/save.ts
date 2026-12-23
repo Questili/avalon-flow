@@ -2,9 +2,11 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { C } from "../lang.ts";
-import type { Rec } from "../reader.ts";
+import { alikeText, type Rec } from "../reader.ts";
 import type { Raw } from "../types.ts";
 import {
+  alikeColumn,
+  alikeFields,
   columnOf,
   tableOf,
   toColumn,
@@ -184,6 +186,19 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
     const name = tableOf(table.kind);
     const fresh = all.filter((one) => one.was === undefined);
     const every = [...table.live.values()];
+    // A text no two may share is also kept as it is compared.
+    const alike = alikeFields(c.kinds[table.name]!);
+    const comparedIn = (columns: ReadonlyArray<Column>) =>
+      columns.filter((column) => alike.has(column.name));
+    const alikeOf = ({ now }: Changed, columns: ReadonlyArray<Column>) =>
+      comparedIn(columns).map(({ name }) => {
+        const text = now.f[name];
+        return typeof text === "string" ? alikeText(text) : null;
+      });
+    const namesOf = (columns: ReadonlyArray<Column>) => [
+      ...columns.map((column) => columnOf(column.field)),
+      ...comparedIn(columns).map((column) => alikeColumn(column.field)),
+    ];
     yield* overRows(
       fresh.map((one) => [
         one.rid,
@@ -192,18 +207,24 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
         one.now.at,
         ...factsOf(one),
         ...cellsOf(one, every),
+        ...alikeOf(one, every),
       ]),
       (values) =>
-        `INSERT INTO ${name} (${["rid", "cur", "added_by", "added_at", ...FACTS, ...every.map((column) => columnOf(column.field))].join(", ")}) VALUES ${values}`,
+        `INSERT INTO ${name} (${["rid", "cur", "added_by", "added_at", ...FACTS, ...namesOf(every)].join(", ")}) VALUES ${values}`,
     );
     // Only what changed is written, so records whose same fields changed go together.
     const edited = all.filter((one) => one.was !== undefined);
-    const alike = Map.groupBy(edited, (one) => one.columns.map((column) => column.field).join());
-    for (const group of alike.values()) {
+    const groups = Map.groupBy(edited, (one) => one.columns.map((column) => column.field).join());
+    for (const group of groups.values()) {
       const { columns } = group[0]!;
-      const set = [...FACTS, ...columns.map((column) => columnOf(column.field))];
+      const set = [...FACTS, ...namesOf(columns)];
       yield* overRows(
-        group.map((one) => [one.rid, ...factsOf(one), ...cellsOf(one, columns)]),
+        group.map((one) => [
+          one.rid,
+          ...factsOf(one),
+          ...cellsOf(one, columns),
+          ...alikeOf(one, columns),
+        ]),
         (values) =>
           `UPDATE ${name} SET ${set
             .map((column, at) => `${column} = v.column${at + 2}`)

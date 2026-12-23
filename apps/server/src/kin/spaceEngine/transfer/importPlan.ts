@@ -26,11 +26,12 @@ import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/im
 import { isCurrency } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
-import { cx, empty, run, type Rec } from "../engine.ts";
+import { compared, cx, empty, run, type Rec } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { ownTitle } from "../service/shapes.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import { besideIn, readBatch, rememberBatch } from "./batches.ts";
 import { cellFits } from "./cellFits.ts";
@@ -190,7 +191,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const names = new Map<string, ReadonlyArray<Named>>();
   const namesOf = Effect.fnUntraced(function* (name: string) {
     let had = names.get(name);
-    if (!had) names.set(name, (had = yield* loadNames(asker, c, name, peopleNames)));
+    if (!had) names.set(name, (had = yield* loadNames(asker, c, name)));
     return had;
   });
   const guess = guessTargets(
@@ -233,7 +234,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const isOwn = (name: string) => splitTarget(name).side === undefined;
 
   // A record said over several rows, with something beside it on each, is one record.
-  const ownTitle = kind.d.title;
+  const [nameField] = kind.title;
+  const nameIn = (one: GroupRow) =>
+    kind.title.flatMap((name) => saidIn(one, name) || []).join(" · ");
   const numbered = csv.headers.findIndex(
     (header, index) =>
       targets[index] === "skip" &&
@@ -246,13 +249,12 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         side.fields.some(({ name }) => saidIn(one, name) !== "") ? [side.kind] : [],
       ),
     );
-  const named = ownTitle !== undefined && mapped(ownTitle);
+  const named = nameField !== undefined && mapped(nameField);
   const { headOf, clashes, skipped } =
     usedSides.length === 0 || (numbered < 0 && !named)
       ? { headOf: new Map<number, number>(), clashes: [], skipped: new Set(input.skipRows) }
       : groupRows(rows, {
-          key: (one) =>
-            numbered >= 0 ? (one.cells[numbered] ?? "").trim() : saidIn(one, ownTitle!),
+          key: (one) => (numbered >= 0 ? (one.cells[numbered] ?? "").trim() : nameIn(one)),
           text: saidIn,
           fields: ownFields.flatMap(({ name }) => (mapped(name) ? [name] : [])),
           hasBeside: (one) => holdsOf(one).size > 0,
@@ -277,7 +279,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       const side = splitTarget(name);
       // Its own name is the one thing taken from the record it stands beside.
       return text === "" && borrowed.has(name) && at.holds.has(side.side!)
-        ? textOf(at, ownTitle!)
+        ? textOf(at, nameField!)
         : text;
     }
     const head = headFor(at);
@@ -288,7 +290,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     return first ?? same?.[name]?.trim() ?? "";
   };
   const borrowed = new Set(
-    ownTitle !== undefined && (mapped(ownTitle) || same?.[ownTitle]?.trim())
+    nameField !== undefined && (mapped(nameField) || same?.[nameField]?.trim())
       ? usedSides.flatMap((side) =>
           side.title === undefined ? [] : [inSide(side.kind, side.title)],
         )
@@ -344,7 +346,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         clash.field === undefined
           ? `Row ${clash.head} says exactly the same.`
           : `Row ${clash.head} looks like the same one, but ${label} is "${clash.there}" there and "${clash.here}" here.`,
-      incoming: (ownTitle && saidIn(at, ownTitle)) || `Row ${at.row}`,
+      incoming: nameIn(at) || `Row ${at.row}`,
       existing: [],
       uniqueBlock: false,
       ...(clash.field === undefined ? {} : { joins: clash.head }),
@@ -602,12 +604,12 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     uniqueBlock: boolean,
   ) => {
     at.state = "ask";
-    const title = kind.d.title === undefined ? undefined : at.values[kind.d.title];
+    const title = ownTitle(kind, at.values);
     lookAlikes.push({
       row: at.row,
       line: at.line,
       reason,
-      incoming: typeof title === "string" && title !== "" ? title : `Row ${at.row}`,
+      incoming: title || `Row ${at.row}`,
       existing: existing.slice(0, 5),
       uniqueBlock,
     });
@@ -659,7 +661,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     const first = new Map<string, number>();
     for (const { at, f } of rows) {
       const here = clashing(f);
-      const key = keyOf(by.map((one) => f[one]));
+      const key = keyOf(by.map((one) => compared(kind, f, one)));
       const before = first.get(key);
       if (here.length > 0) askAbout(at, say, named(here), true);
       else if (before !== undefined)
@@ -695,13 +697,16 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         askAbout(at, `Matches row ${before} in this same import.`, [], false);
     }
   }
-  const { title } = kind.d;
-  if (title !== undefined && mapped(title) && kind.fields[title]?.ty.t === "text") {
+  const { title } = kind;
+  if (
+    title.length > 0 &&
+    title.every((name) => mapped(name) && kind.fields[name]?.ty.t === "text")
+  ) {
     const finder = yield* finderOf(input.kind);
     for (const at of open()) {
       yield* turn;
-      const words = at.values[title];
-      if (typeof words !== "string" || keep.has(at.row)) continue;
+      const words = ownTitle(kind, at.values);
+      if (words === "" || keep.has(at.row)) continue;
       const match = finder.match(words);
       const near = (
         match._tag === "found" ? [match.item] : match._tag === "ambiguous" ? match.items : []

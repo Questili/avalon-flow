@@ -201,7 +201,11 @@ function PrintSheetBody(props: {
 
   return (
     <Sheet title={option.label} onClose={onClose} dismissDisabled={mailing}>
-      <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
+      <SheetScrollView
+        keyboardShouldPersistTaps="always"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={SHEET_CONTENT}
+      >
         {state._tag === "loading" ? (
           <View className="flex-row items-center gap-3 py-4">
             <AppActivityIndicator />

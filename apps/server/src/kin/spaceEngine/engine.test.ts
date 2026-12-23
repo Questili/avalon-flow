@@ -937,6 +937,94 @@ describe("a role that brings another", () => {
   });
 });
 
+const CREW = `
+space: crew
+name: Crew
+kinds:
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      by: { type: person, need: true, start: me }
+      fee: { type: money, need: true }
+      note: { type: text }
+      told: { type: money }
+    stages: { open: {}, done: {} }
+    moves: { finish: { from: [open], to: done, sets: { told: fee } } }
+figures: { fees: "sum(jobs.fee)", jobs: "count(jobs)" }
+roles:
+  crew:
+    jobs:
+      - { see: all, show: [name, by, stage] }
+      - { see: "by = me", show: all, do: [add, edit, finish] }
+`;
+describe("a role with more on its own records", () => {
+  const c = company(CREW);
+  const zoya = person("crew");
+  const s = world(c, [
+    add("jobs", { name: "Mine", by: "zoya", fee: 5 }),
+    add("jobs", { name: "Theirs", by: "dev", fee: 700 }),
+  ]);
+  it("shows and does each only where that grant opens the record", () => {
+    const v = view(c, s, zoya);
+    expect(v.records.jobs!.map((r) => [r.name, r.fee])).toEqual([
+      ["Mine", 5],
+      ["Theirs", undefined],
+    ]);
+    // A sum of what they aren't shown on every record stands on the ones where they are.
+    expect(v.figures).toEqual({ crew__fees: 5, crew__jobs: 2 });
+    const edit = (id: string, sent: Record<string, unknown>): Cmd => ({
+      do: "edit",
+      id,
+      with: sent,
+    });
+    expect(decide(c, s, zoya, [edit("jobs:1", { note: "x" })])).toHaveProperty("ok");
+    expect(decide(c, s, zoya, [edit("jobs:2", { note: "x" })])).toMatchObject({ rule: "role" });
+    expect(decide(c, s, zoya, [{ do: "move", id: "jobs:2", by: "finish" }])).toMatchObject({
+      rule: "role",
+    });
+    // Only the owner hands one over. Its fee goes with it, and nobody takes it back by themselves.
+    expect(decide(c, s, zoya, [edit("jobs:1", { by: "dev" })])).toMatchObject({ field: "by" });
+    const given = saved(decide(c, s, owner, [edit("jobs:1", { by: "dev" })]));
+    expect(view(c, given, zoya).records.jobs!.map((r) => r.fee)).toEqual([undefined, undefined]);
+    expect(decide(c, s, zoya, [edit("jobs:2", { by: "zoya" })])).toMatchObject({ rule: "role" });
+    expect(decide(c, given, zoya, [edit("jobs:1", { by: "zoya" })])).toMatchObject({
+      rule: "role",
+    });
+  });
+  it("is proven, and refused where one grant would tell what another hides", () => {
+    const proof = (body: string) => {
+      const made = company(body);
+      return proveRole(made, "crew", checksOf(made).when).holes.map((hole) => hole.at);
+    };
+    expect(proof(CREW)).toEqual([]);
+    // Now they may finish anyone's, which copies its fee to where they see it.
+    const leaky = CREW.replace(
+      "show: [name, by, stage] }",
+      "show: [name, by, stage, told], do: [finish] }",
+    );
+    expect(proof(leaky)).toEqual(["roles.crew.jobs.told"]);
+  });
+  it("says so in one line, and says where a list of them is wrong", () => {
+    const [line] = roleSays(withHeldRoles(c), "crew", "crew");
+    expect(line).toMatchObject({
+      sees: "All of them.",
+      can: expect.stringContaining("see fee, note and told on those by them"),
+    });
+    const wrong = (from: string, to: string) => said(CREW.replace(from, to));
+    expect(wrong("- { see: all,", "- { ")).toContain("roles.crew.jobs.1: Say which ones they open");
+    expect(wrong("[name, by, stage] }", "[nme] }")).toContain(
+      'roles.crew.jobs.1.show: jobs has no "nme".',
+    );
+    expect(wrong("do: [add, edit, finish] }", "do: [send] }")).toContain(
+      'roles.crew.jobs.2.do: jobs has nothing called "send".',
+    );
+    expect(said(CREW.replace(/jobs:\n +- .*\n +- .*\n$/, "jobs: []\n"))).toContain(
+      "roles.crew.jobs: Say which jobs they open, or leave jobs out.",
+    );
+  });
+});
+
 const PEOPLE = `
 space: people
 name: People
@@ -988,6 +1076,87 @@ describe("what a person is told", () => {
       rule: "hidden",
       step: 0,
     });
+  });
+});
+
+describe("a rule that stays true at a stage", () => {
+  const hires = (always: string, more = "") => `
+space: hires
+name: Hires
+kinds:
+  hires:
+    title: name
+    fields: { name: { type: text }, fee: { type: money, need: true }, on: { type: date }, by: { type: person } }
+    stages: { open: {}, settled: { always: ${always} }, shut: {} }
+    moves:
+      settle: { from: [open], to: settled }
+      shut: { from: [open], to: shut }
+    values: { owed: "fee - sum(money.amount)", late: "on < today" }
+${more}
+  money: { posted: true, fields: { hire: { type: link, to: hires, need: true }, amount: { type: money, need: true } } }
+roles:
+  till: { money: { see: all, do: [add, reverse] } }
+`;
+  const paid = `{ say: "It isn't paid.", is: "owed = 0" }`;
+  const settled = (c: C) =>
+    world(c, [
+      add("hires", { name: "Marquee", fee: 900 }, "h"),
+      add("money", { hire: "$h", amount: 900 }),
+      { do: "move", id: "$h", by: "settle" },
+    ]);
+  const back: Cmd = { do: "reverse", id: "money:1" };
+
+  it("refuses any change that would break it, and asks nothing at another stage", () => {
+    const c = company(hires(paid));
+    const s = settled(c);
+    const no = { no: "It isn't paid.", rule: "settled" };
+    expect(decide(c, s, owner, [back])).toMatchObject(no);
+    expect(decide(c, s, owner, [{ do: "edit", id: "hires:1", with: { fee: 901 } }])).toMatchObject(
+      no,
+    );
+    expect(decide(c, s, owner, [add("money", { hire: "hires:1", amount: 5 })])).toMatchObject(no);
+    const two = [add("hires", { fee: 5 }, "h"), { do: "move", id: "$h", by: "settle" } as const];
+    expect(decide(c, s, owner, two)).toMatchObject(no);
+    // Only the end counts: the money may change hands inside one request.
+    const swap = [back, add("money", { hire: "hires:1", amount: 900 })];
+    expect(decide(c, s, owner, swap)).toMatchObject({ ok: true });
+    expect(
+      decide(c, s, owner, [add("hires", { fee: 5 }, "h"), { do: "move", id: "$h", by: "shut" }]),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("tells a person it is hidden from nothing, or only its words when it says tell", () => {
+    const till = person("till");
+    const quiet = company(hires(paid));
+    expect(decide(quiet, settled(quiet), till, [back])).toEqual({
+      no: "A rule in this Space doesn't allow this.",
+      rule: "hidden",
+      step: 0,
+    });
+    const told = company(hires(paid.replace("}", ", tell: true }")));
+    expect(decide(told, settled(told), till, [back])).toEqual({
+      no: "It isn't paid.",
+      rule: "hidden",
+      step: 0,
+    });
+    expect(roleNotes(told, "till", proveRole(told, "till", checksOf(told).when)).join()).toContain(
+      "told why",
+    );
+  });
+
+  it("goes by nothing that can change without a save", () => {
+    const always = (is: string) => said(hires(`{ say: "No.", is: "${is}" }`));
+    const outside = (what: string) =>
+      `kinds.hires.stages.settled.always: This has to stay true whatever changes, but it goes by ${what}, and nothing asks it again when that changes.`;
+    expect(always("on > today")).toContain("kinds.hires.stages.settled.always");
+    expect(always("late")).toContain("kinds.hires.stages.settled.always");
+    expect(always("by = me")).toContain(outside("who is making a change (`me`)"));
+    expect(always("blank(company.state)")).toContain(outside("`company.state`"));
+    expect(always("workdays(on, on) > 0")).toContain("whatever changes, but it goes by");
+    expect(always("owed")).toContain("kinds.hires.stages.settled.always");
+    expect(said(hires(paid, `    rules: { settled: { say: "x", is: "fee > 0" } }`))).toContain(
+      "Another rule of",
+    );
   });
 });
 

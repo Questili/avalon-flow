@@ -296,7 +296,7 @@ function readWho(
       throw new Problem(at, `Nobody here is called "${who}".`, near(who, ["me", ...roles]));
     const node = figures[figureKey(when.figure)]?.node;
     for (const kind of node === undefined ? [] : aggregates(node))
-      if (!role.some((grants) => grants.get(kind)?.see === "all"))
+      if (!role.some((grants) => [grants.get(kind) ?? []].flat().some(({ see }) => see === "all")))
         throw new Problem(
           at,
           `${who} can't open all the ${kind} "${when.figure}" adds up, so they can't be told what it comes to.`,

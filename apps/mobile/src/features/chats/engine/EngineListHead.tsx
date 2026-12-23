@@ -50,7 +50,7 @@ import type { EngineListState } from "./EngineLists";
 const WORTH_NARROWING = 6;
 const VIEW_ICONS: Record<KinListView, string> = {
   rows: "list.bullet",
-  board: "square.grid.2x2",
+  board: "rectangle.split.3x1",
   calendar: "calendar.badge.clock",
 };
 

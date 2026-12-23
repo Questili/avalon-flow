@@ -305,6 +305,7 @@ export function EngineFormField(props: {
                     ? gt`Any time`
                     : (kinEngineTime(`${day}T${time}`, context) ?? undefined)
                 }
+                is24Hour={kinEngineTime(`${day}T13:00`, context)?.includes("13")}
                 disabled={disabled}
                 onPick={(next) => onChange(`${day}T${next}`)}
               />

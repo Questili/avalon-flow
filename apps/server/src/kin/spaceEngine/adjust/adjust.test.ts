@@ -781,7 +781,8 @@ const sqlHarness = Effect.fn("adjust.sqlHarness")(function* (
   });
   return { store, build, asks, checked };
 });
-const actsOf = (def: Def, role: string) => def.roles?.[role]?.papers?.do ?? [];
+const actsOf = (def: Def, role: string) =>
+  [def.roles?.[role]?.papers ?? []].flat().flatMap((grant) => grant.do ?? []);
 const WITHOUT_PROPOSAL = ["new", "in_talks", "deciding", "won", "lost"].map((id) => ({
   id,
   label: readable(id),

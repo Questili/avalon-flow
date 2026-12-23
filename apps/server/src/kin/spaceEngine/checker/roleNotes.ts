@@ -1,4 +1,5 @@
 // roleNotes.ts: what a role is shown that rests on something it can't open. Not wrong, but worth an owner's knowing.
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 
 import type { C, Node, Read } from "../lang.ts";
@@ -9,7 +10,8 @@ import { withAlso, withHeldRoles } from "../roles.ts";
 import {
   allReads,
   directReads,
-  grantOf,
+  givenBy,
+  grantsBy,
   listOpen,
   maySet,
   standsOnFull,
@@ -23,7 +25,7 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
   const out = new Set<string>();
   const notice = (say: string) => out.add(say);
   const who: Who = { id: "ana", owner: false, roles: [role] };
-  const own = Object.entries(c.roles[role]!);
+  const own = givenBy(c, role);
   const unshown = [...proof.unshown].filter((at) => !live?.proof.unshown.has(at));
   // That something links to a record is all a refused removal can say, in any Space. It isn't news.
   const rests = [...proof.rests].filter(
@@ -45,14 +47,17 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
       const h = named(c, role, some);
       if (h)
         notice(
-          `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ. To show them the same figure as an owner, put ${f} in roles.${role}.${k}.in_full`,
+          `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ. To show them the same figure as an owner, put ${f} in ${g.at}.in_full`,
         );
     }
   for (const [k, g] of own) {
-    const { title } = c.kinds[k]!.d;
-    if (title && g.show && !g.show.has(title))
+    // Another of the role's grants on the same records, or on all of them, may show it.
+    const shown = c.roles[role]![k]!.filter((one) => !one.see || Equal.equals(one.see, g.see));
+    const { title } = c.kinds[k]!;
+    const isNamed = title.some((name) => shown.some(({ show }) => !show || show.has(name)));
+    if (title.length > 0 && !isNamed)
       notice(
-        `${role} will see ${k} and not what each is called, so every one reads the same. Unless that is meant, add ${title} to roles.${role}.${k}.show`,
+        `${role} will see ${k} and not what each is called, so every one reads the same. Unless that is meant, add ${title.join(" and ")} to ${g.at}.show`,
       );
   }
   for (const [k, from] of proof.access)
@@ -65,13 +70,14 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
     for (const [move, mk] of Object.entries(c.kinds[k]!.makes)) {
       const into = c.kinds[mk.kind]!;
       if (!g.do.has(move) || into.part) continue;
-      const given = grantOf(c, role, mk.kind);
+      const given = grantsBy(c, role, mk.kind);
       const isFilled = (f: string) =>
-        !!into.fields[f]!.d.auto || (!!given && maySet(c, given, mk.kind, f));
+        !!into.fields[f]!.d.auto ||
+        given.some((one) => one.do.has("add") && maySet(c, one, mk.kind, f));
       const kept = [...mk.with.map(({ name }) => name), ...(mk.link ? [mk.link] : [])].filter(
         (f) => !isFilled(f),
       );
-      if (!given?.do.has("add"))
+      if (!given.some((one) => one.do.has("add")))
         notice(
           `${role} is given ${k}.${move} but it always refuses them: it makes ${mk.kind}, which they may not add. Put add in roles.${role}.${mk.kind}.do, or take ${move} away`,
         );
@@ -84,6 +90,8 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
     notice(
       `A refusal can tell ${role} one yes or no about fields they aren't shown: ${unshown.join(", ")}`,
     );
+  for (const rule of toldBy(c, proof.rests))
+    notice(`${role} is told why by ${rule} even when it is about records they can't open`);
   if (rests.length)
     notice(
       `A refusal can tell ${role} one yes or no about records they can't open: ${rests.join(", ")}`,
@@ -121,7 +129,7 @@ export function needNotes(bare: C): string[] {
       ].join(", and ");
       const says = `By itself ${role} shows ${shows}: they follow ${on}, and ${role} doesn't open ${on}.`;
       if (keeper === space)
-        return `${says} Open them to it too: {"set": {"roles.${role}.${on}": {"see": "all", "show": ["${c.kinds[on]!.d.title ?? "name"}"], "do": []}}}.`;
+        return `${says} Open them to it too: {"set": {"roles.${role}.${on}": {"see": "all", "show": ["${(c.kinds[on]!.title.length ? c.kinds[on]!.title : ["name"]).join(`", "`)}"], "do": []}}}.`;
       const held = withAlso(c, [one]);
       const fits = chosen.filter(
         (other) =>
@@ -155,6 +163,23 @@ const stays = (c: C, held: ReadonlyArray<string>, kind: string) => {
 };
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
+/** The rules among these that `tell` everyone they stop, as `kind.rule`. */
+const toldBy = (c: C, rests: ReadonlySet<string>) => [
+  ...new Set(
+    Object.values(c.kinds).flatMap((k) =>
+      [
+        ...k.rules,
+        ...Object.values(k.only).flat(),
+        ...(k.unique ? [{ name: "unique", tell: k.unique.tell }] : []),
+        ...(k.apart ? [{ name: "apart", tell: k.apart.tell }] : []),
+      ].flatMap(({ name, tell }) => {
+        const at = `${k.name}.${name}`;
+        return tell && rests.has(at) ? [at] : [];
+      }),
+    ),
+  ),
+];
+
 /** What a formula reads: `whole` through a value this role is shown worked out over everything. */
 function readsOf(c: C, role: string, n: Node, k: string): { whole: Read[]; some: Read[] } {
   const whole: Read[] = [];
@@ -162,7 +187,7 @@ function readsOf(c: C, role: string, n: Node, k: string): { whole: Read[]; some:
   for (const r of directReads(c, n, k)) {
     const value = c.kinds[r.kind]?.values[r.name];
     if (!value) some.push(r);
-    else if (grantOf(c, role, r.kind)?.full.has(r.name))
+    else if (grantsBy(c, role, r.kind).some((g) => g.full.has(r.name)))
       whole.push(...allReads(c, value.node, r.kind));
     else {
       const under = readsOf(c, role, value.node, r.kind);
@@ -183,9 +208,7 @@ function named(c: C, role: string, from: ReadonlyArray<Read>) {
         .filter(
           (r) =>
             r.kind &&
-            (!grantOf(c, role, r.kind) ||
-              grantOf(c, role, r.kind)!.see ||
-              (grantOf(c, role, r.kind)!.show && !grantOf(c, role, r.kind)!.show!.has(r.name))),
+            !grantsBy(c, role, r.kind).some((g) => !g.see && (!g.show || g.show.has(r.name))),
         )
         .map((r) => r.kind),
     ),

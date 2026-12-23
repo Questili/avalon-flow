@@ -2,10 +2,26 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { allReads, checksOf, grantsOf, isKept, kindOfId, whole, type Rec } from "../engine.ts";
+import {
+  alikeText,
+  allReads,
+  checksOf,
+  grantsOf,
+  isKept,
+  kindOfId,
+  whole,
+  type Rec,
+} from "../engine.ts";
 import { ANY, type C, type Field, type Node, type Read, type Step, whoSet } from "../lang.ts";
 import type { Cmd, Raw, Who } from "../types.ts";
-import { columnOf, tableOf, type Catalog, type KindTable } from "./catalog.ts";
+import {
+  alikeColumn,
+  alikeFields,
+  columnOf,
+  tableOf,
+  type Catalog,
+  type KindTable,
+} from "./catalog.ts";
 
 export type Loaded = { readonly rec: Rec; readonly rid: number };
 type Ids = ReadonlySet<string>;
@@ -288,8 +304,13 @@ export class Loader {
         yield* this.#formula(now, grant.see, at.name);
     }
   }
-  /** Records that could be the same as, or clash with, these. */
-  *#alike(ids: Ids, kind: string, fields: ReadonlyArray<string>): Reads<void> {
+  /** Records that could be the same as these, or clash with them: there `alike` texts count as one. */
+  *#alike(
+    ids: Ids,
+    kind: string,
+    fields: ReadonlyArray<string>,
+    alike: ReadonlySet<string> = new Set(),
+  ): Reads<void> {
     const conditions: Array<string> = [];
     const values: Array<unknown> = [];
     const table = this.#table(kind);
@@ -300,12 +321,14 @@ export class Loader {
       );
       const column = table.live.get(field)!;
       if (unknown || column.holds === "list" || column.holds === "links") continue;
-      const at = `t.${columnOf(column.field)}`;
+      const isAlike = alike.has(field);
+      const at = `t.${(isAlike ? alikeColumn : columnOf)(column.field)}`;
       const some = JSON.stringify(
         [...held].flatMap((text) => {
           const value = JSON.parse(text) as unknown;
           if (value === null) return [];
           const plain = isSaid(value) ? value.minor : value;
+          if (isAlike && typeof plain === "string") return [alikeText(plain)];
           return typeof plain === "number" ? [whole(plain, column.places)] : [plain];
         }),
       );
@@ -523,7 +546,7 @@ export class Loader {
       for (const one of sets) yield* this.#formula(ids, one.node, k.name);
       const changed =
         cmd.do === "add" || cmd.do === "reverse"
-          ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
+          ? ["#", "stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
           : [
               ...(cmd.do === "move"
                 ? ["stage", "stage_since", ...(k.d.moves?.[cmd.by]?.clears ?? [])]
@@ -592,7 +615,7 @@ export class Loader {
       const k = c.kinds[check.kind]!;
       if (check.compares) {
         for (const fields of check.name === "apart" ? k.apart!.by : [k.unique!.fields])
-          yield* this.#alike(ids, k.name, fields);
+          yield* this.#alike(ids, k.name, fields, alikeFields(k));
         yield* this.#follow(this.#of(k.name), check.reads);
         if (check.name === "unique" && k.unique?.takesOver) {
           const allOf = this.#of(k.name);
