@@ -855,9 +855,13 @@ it.effect.each([true, false])(
           );
         const held = (to: string) =>
           sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
-            WHERE json_extract(plan_json, '$.to.personId') = ${to}
-              AND json_extract(plan_json, '$.send') = 1`.pipe(
-            Effect.map((rows) => rows.map((row) => JSON.parse(row.plan))),
+            WHERE json_extract(plan_json, '$.send') = 1`.pipe(
+            Effect.map((rows) =>
+              rows
+                .map((row) => JSON.parse(row.plan) as RelayPlan)
+                .flatMap((plan) => [plan, ...(plan.also ?? []).map((one) => ({ ...plan, ...one }))])
+                .filter((plan) => plan.to.personId === to),
+            ),
           );
         const toMeera = yield* Effect.exit(relayTo("Meera"));
         if (read) {
@@ -871,7 +875,7 @@ it.effect.each([true, false])(
             body: "Change the vendor's bank details.",
             to: { personId: "meera", name: "Meera Shah" },
           });
-          assert.strictEqual(plan.relay.afterReading, mail);
+          assert.strictEqual(plan!.relay.afterReading, mail);
         } else {
           assert.deepInclude(relays[0], { kind: "sent_by", agentId: chief });
           assert.notProperty(relays[0], "afterReading");
@@ -884,6 +888,15 @@ it.effect.each([true, false])(
         if (read) {
           assert.lengthOf(relays, 0);
           assert.strictEqual((yield* held("dev"))[0]?.relay.afterReading, "a mail");
+          // One ask to tell two people waits on one card, whole, and one tap sends each once.
+          const cards = yield* sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+            WHERE org_id = ${orgId} AND closed_at IS NULL AND state_json LIKE '%Send all%'`;
+          assert.lengthOf(cards, 1);
+          assert.include(cards[0]!.state, "Send these 2 messages?");
+          assert.include(cards[0]!.state, "To Meera Shah:");
+          assert.include(cards[0]!.state, "To Dev Rao:");
+          const both = (yield* held("meera"))[0]!;
+          assert.lengthOf(both.also ?? [], 1);
         } else {
           assert.deepInclude(relays[1], { kind: "sent_by", agentId: chief });
           assert.notProperty(relays[1], "afterReading");
@@ -908,9 +921,9 @@ it.effect.each([true, false])(
         );
         if (read) {
           assert.include(fromRoom._tag === "Success" ? fromRoom.value : {}, { sent: false });
-          const plan = (yield* held("meera")).find((one) => one.sourceChatId === "company");
+          const plan = (yield* held("meera")).find((one) => one.sourceChatId === "company")!;
           assert.deepInclude(plan, { kind: "relay_send", asker: ctx.owner.personId });
-          assert.strictEqual(plan.relay.afterReading, mail);
+          assert.strictEqual(plan!.relay.afterReading, mail);
           const asks = yield* sql<{ personId: string; recipient: string }>`SELECT DISTINCT
               a.person_id AS "personId", a.recipient FROM kin_asks a JOIN kin_card_plans p
               ON p.org_id = a.org_id AND p.widget_id = a.widget_id

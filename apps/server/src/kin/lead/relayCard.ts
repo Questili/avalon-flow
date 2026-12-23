@@ -1,5 +1,6 @@
 import {
   KinAgentId,
+  type KinAskId,
   KinChatError,
   KinChatId,
   type KinMessageRelay,
@@ -16,13 +17,34 @@ import { queuePersonPush } from "../push/personPost.ts";
 import { holdLine } from "../triggers/quietHold.ts";
 import * as Reach from "./Reach.ts";
 import { cutText } from "../text.ts";
-import type { RelayPlan } from "../widgets/cardPlans.ts";
+import { plansOf, type RelayPlan } from "../widgets/cardPlans.ts";
+
+/** Every message on this card, each as a plan of its own. */
+const eachOf = (plan: RelayPlan): ReadonlyArray<RelayPlan> => {
+  const { also, ...first } = plan;
+  const { waits: _waits, checkIn: _checkIn, ...shared } = first;
+  return [first, ...(also ?? []).map((one) => ({ ...shared, ...one }))];
+};
 
 /** A held relay's buttons. The card asks "Send this to Rhea?", so no line repeats it under them. */
 export const relayShown = (plan: RelayPlan) => ({
-  button: plan.send ? "Send" : "Don't send",
+  button: plan.send ? (plan.also === undefined ? "Send" : "Send all") : "Don't send",
   line: "",
 });
+
+/** What a tap on it did, for its receipt. */
+export const relayDone = (plan: RelayPlan) => {
+  const each = eachOf(plan);
+  const names = namesOf(each);
+  if (!plan.send) return { title: "Not sent", text: `Nothing was sent to ${names}.` };
+  return each.every((one) => one.checkIn !== undefined)
+    ? { title: "Left for check-in", text: `Left for ${names}'s next check-in.` }
+    : { title: "Sent", text: `Sent to ${names}.` };
+};
+const namesOf = (each: ReadonlyArray<RelayPlan>) => {
+  const names = each.map((one) => one.to.name);
+  return names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+};
 
 /** The turn's receipt for a held relay; a Send tap moves it `tapped`, then `sent` with its words. */
 const receiptKey = (plan: RelayPlan) => `relay:card:${plan.messageId}`;
@@ -44,11 +66,17 @@ export const claimRelay = Effect.fn("KinRelayCard.claim")(function* (
   plan: RelayPlan,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const claimed = yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key,
-      request_hash)
-    VALUES (${orgId}, ${plan.wakeupId}, ${receiptKey(plan)}, ${plan.send ? "tapped" : "declined"})
-    ON CONFLICT DO NOTHING RETURNING call_key`;
-  return claimed.length > 0;
+  let isFirst = true;
+  for (const [at, one] of eachOf(plan).entries()) {
+    const claimed = yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key,
+        request_hash)
+      VALUES (${orgId}, ${one.wakeupId}, ${receiptKey(one)}, ${one.send ? "tapped" : "declined"})
+      ON CONFLICT DO NOTHING RETURNING call_key`;
+    // The card is answered once, by whoever claims its first message.
+    if (at === 0) isFirst = claimed.length > 0;
+    if (!isFirst) return false;
+  }
+  return isFirst;
 });
 
 /** Why the words may not go to `to` now, or undefined: checked at the tap. */
@@ -56,6 +84,13 @@ export const relayBlocked = Effect.fn("KinRelayCard.blocked")(function* (
   orgId: KinOrgId,
   plan: RelayPlan,
 ) {
+  for (const one of eachOf(plan)) {
+    const why = yield* blocked(orgId, one);
+    if (why !== undefined) return why;
+  }
+  return undefined;
+});
+const blocked = Effect.fnUntraced(function* (orgId: KinOrgId, plan: RelayPlan) {
   const reach = yield* Reach.mayReach(
     orgId,
     Reach.person(KinPersonId.make(plan.to.personId)),
@@ -69,72 +104,126 @@ export const relayBlocked = Effect.fn("KinRelayCard.blocked")(function* (
 /** Starts the key of a held relay's card: `KinAsks` lets the agent that wrote the words take it back. */
 export const RELAY_CARD = "kin-relay-card:";
 
-const relayQuestion = (name: string) => cutText(`Send this to ${name}?`, 240);
+const relayQuestion = (each: ReadonlyArray<{ readonly to: { readonly name: string } }>) =>
+  each.length === 1
+    ? cutText(`Send this to ${each[0]!.to.name}?`, 240)
+    : `Send these ${each.length} messages?`;
+/** Past this many a card is long to read whole, so the next message starts another. */
+const ON_ONE_CARD = 10;
 
 /** `kin_relay`'s note while its words wait on the asking person's card. */
-export const RELAY_WAITING = (name: string, files: boolean) =>
-  `Nothing was sent yet: the words wait on a card for the person you're acting for, and go to ${name} only on their tap.${files ? " Files don't go from that card; they can share them from Files." : ""} Don't send it another way. Say in one sentence that it waits for their tap. To take it back: kin_ask close "${relayQuestion(name)}".`;
+export const RELAY_WAITING = (name: string, files: boolean, question: string) =>
+  `Nothing was sent yet: the words wait on a card for the person you're acting for, and go to ${name} only on their tap.${files ? " Files don't go from that card; they can share them from Files." : ""} Don't send it another way. Say in one sentence that it waits for their tap. To take it back: kin_ask close "${question}".`;
 
 type Lead = { readonly orgId: KinOrgId; readonly agentId: string; readonly wakeupId: string };
 
-/** The relay on a card for whoever the turn acted for: who it goes to, and its exact words. */
-export const holdRelay = Effect.fn("KinRelayCard.hold")(function* (
-  lead: Lead,
-  input: Omit<RelayPlan, "kind" | "send" | "agentId" | "wakeupId">,
-) {
-  const plans = [true, false].map((send): RelayPlan => ({
-    kind: "relay_send",
-    send,
-    agentId: lead.agentId,
-    wakeupId: lead.wakeupId,
-    ...input,
-  }));
-  const parts = [
-    input.body,
-    ...(input.checkIn === undefined
-      ? []
-      : [`It reaches them at their next check-in (${input.checkIn.when}).`]),
-  ];
-  const labels = plans.map((plan) => relayShown(plan).button);
+/** The same turn's card for the same person, still waiting: one ask to tell five people is one tap. */
+const openCard = Effect.fn("KinRelayCard.open")(function* (lead: Lead, asker: string | null) {
+  const sql = yield* SqlClient.SqlClient;
+  const [open] = yield* sql<{ askId: KinAskId; widgetId: string; revision: number }>`
+    SELECT a.ask_id AS "askId", w.widget_id AS "widgetId", w.revision FROM kin_card_plans p
+    JOIN kin_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id
+    JOIN kin_asks a ON a.org_id = p.org_id AND a.widget_id = p.widget_id
+    WHERE p.org_id = ${lead.orgId} AND a.ending IS NULL AND w.closed_at IS NULL
+      AND p.option_id = 'option-1' AND json_extract(p.plan_json, '$.kind') = 'relay_send'
+      AND json_extract(p.plan_json, '$.wakeupId') = ${lead.wakeupId}
+      AND json_extract(p.plan_json, '$.asker') IS ${asker}
+    ORDER BY a.serial DESC LIMIT 1`;
+  if (open === undefined) return undefined;
+  const plan = (yield* plansOf(lead.orgId, open.widgetId)).get("option-1");
+  return plan?.kind === "relay_send" ? { ...open, plan } : undefined;
+});
+
+/**
+ * The relay on a card for whoever the turn acted for: who it goes to, and its exact words. Another
+ * of the same turn's joins it. Returns what the card asks.
+ */
+export const holdRelay = (lead: Lead, input: HeldInput) =>
+  SqlClient.SqlClient.pipe(Effect.flatMap((sql) => sql.withTransaction(hold(lead, input))));
+type HeldInput = Omit<RelayPlan, "kind" | "send" | "agentId" | "wakeupId" | "also">;
+const hold = Effect.fn("KinRelayCard.hold")(function* (lead: Lead, input: HeldInput) {
   const chat = yield* Effect.serviceOption(KinChatService);
   if (Option.isNone(chat))
     return yield* new KinChatError({
       reason: "unavailable",
       message: "Avalon Flow couldn't show the message for a tap. Nothing was sent.",
     });
-  yield* chat.value.openHostAsk({
-    source: "host",
-    orgId: lead.orgId,
-    agentId: KinAgentId.make(lead.agentId),
-    to: input.asker === null ? { level: "owner" } : KinPersonId.make(input.asker),
-    about: [input.messageId],
-    clientId: `${RELAY_CARD}${input.messageId}`,
-    render: () => ({
-      question: relayQuestion(input.to.name),
-      detail: parts.join("\n\n"),
-      // Shown whole, as plain text.
-      blocks: {
-        v: 1,
-        show: parts.map((text) => ({
-          type: "text" as const,
-          text,
-          fallback: cutText(text, 600),
-        })),
-        ask: [],
-        buttons: labels.map((label, i) => ({
-          id: `option-${i + 1}`,
-          label,
-          does: "answer" as const,
-        })),
-      },
-      options: labels.map((label) => ({ label, kind: undefined })),
-      plans: plans.map((plan) => ({
-        plan,
-        label: relayShown(plan).button,
-        line: relayShown(plan).line,
-      })),
-    }),
+  const mine = {
+    kind: "relay_send" as const,
+    agentId: lead.agentId,
+    wakeupId: lead.wakeupId,
+    ...input,
+  };
+  const open = yield* openCard(lead, input.asker);
+  const others = open === undefined ? [] : eachOf(open.plan);
+  const same = others.find((one) => one.messageId === input.messageId);
+  if (same?.body === input.body) return relayQuestion(others);
+  // Other words for someone already on it are another message, with a card of its own.
+  const joins = open !== undefined && same === undefined && others.length < ON_ONE_CARD;
+  const { to, chatId, messageId, body, relay, waits, checkIn } = input;
+  const added = {
+    to,
+    chatId,
+    messageId,
+    body,
+    relay,
+    ...(waits === undefined ? {} : { waits }),
+    ...(checkIn === undefined ? {} : { checkIn }),
+  };
+  const plans = [true, false].map((send): RelayPlan =>
+    joins ? { ...open.plan, send, also: [...(open.plan.also ?? []), added] } : { ...mine, send },
+  );
+  const each = eachOf(plans[0]!);
+  const question = relayQuestion(each);
+  const parts = each.flatMap((one) => {
+    const later =
+      one.checkIn === undefined
+        ? []
+        : [`It reaches them at their next check-in (${one.checkIn.when}).`];
+    return each.length === 1
+      ? [one.body, ...later]
+      : [[`To ${one.to.name}:`, one.body, ...later].join("\n")];
   });
+  const shown = plans.map((plan) => ({ plan, ...relayShown(plan) }));
+  const render = () => ({
+    question,
+    detail: parts.join("\n\n"),
+    // Shown whole, as plain text.
+    blocks: {
+      v: 1 as const,
+      show: parts.map((text) => ({
+        type: "text" as const,
+        text,
+        fallback: cutText(text, 600),
+      })),
+      ask: [],
+      buttons: shown.map(({ button }, i) => ({
+        id: `option-${i + 1}`,
+        label: button,
+        does: "answer" as const,
+      })),
+    },
+    options: shown.map(({ button }) => ({ label: button, kind: undefined })),
+    plans: shown.map(({ plan, button, line }) => ({ plan, label: button, line })),
+  });
+  if (joins)
+    yield* chat.value.reviseHostAsk({
+      orgId: lead.orgId,
+      askId: open.askId,
+      expectedRevision: open.revision,
+      render,
+    });
+  else
+    yield* chat.value.openHostAsk({
+      source: "host",
+      orgId: lead.orgId,
+      agentId: KinAgentId.make(lead.agentId),
+      to: input.asker === null ? { level: "owner" } : KinPersonId.make(input.asker),
+      about: [input.messageId],
+      clientId: `${RELAY_CARD}${input.messageId}`,
+      render,
+    });
+  return question;
 });
 
 /**
@@ -142,7 +231,13 @@ export const holdRelay = Effect.fn("KinRelayCard.hold")(function* (
  * `sent` commits with the words, so a failure leaves the relay `tapped`, never sent with nothing.
  */
 export const sendHeldRelay = (orgId: KinOrgId, plan: RelayPlan) =>
-  SqlClient.SqlClient.pipe(Effect.flatMap((sql) => sql.withTransaction(send(orgId, plan))));
+  SqlClient.SqlClient.pipe(
+    Effect.flatMap((sql) =>
+      sql.withTransaction(
+        Effect.forEach(eachOf(plan), (one) => send(orgId, one), { discard: true }),
+      ),
+    ),
+  );
 
 const send = Effect.fn("KinRelayCard.send")(function* (orgId: KinOrgId, plan: RelayPlan) {
   if (!plan.send) return;

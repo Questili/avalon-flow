@@ -32,7 +32,7 @@ import {
   serviceReachShown,
   runHandover,
 } from "../people/handoverCard.ts";
-import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
+import { claimRelay, relayBlocked, relayDone, relayShown, relayWaits } from "../lead/relayCard.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { TapHandover } from "../work/tapHandover.ts";
@@ -428,14 +428,7 @@ const relayEntry = define({
   run: Effect.fn("KinActionCatalogue.runRelay")(function* (plan: RelayPlan, ctx: TapCtx) {
     if (!(yield* claimRelay(ctx.tap.orgId, plan)))
       return nothingDone("this message was already answered");
-    return plan.send
-      ? plan.checkIn !== undefined
-        ? {
-            title: "Left for check-in",
-            text: `Left for ${plan.to.name}'s next check-in.`,
-          }
-        : { title: "Sent", text: `Sent to ${plan.to.name}.` }
-      : { title: "Not sent", text: `Nothing was sent to ${plan.to.name}.` };
+    return relayDone(plan);
   }),
 });
 
