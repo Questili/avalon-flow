@@ -20,7 +20,7 @@ import { KinRequestId } from "./kinSchemas.ts";
  */
 
 /** Every row is tried on every rule at once, holding the company's records meanwhile: ten seconds' worth. */
-export const KIN_ENGINE_TRANSFER_MAX_ROWS = 5_000;
+export const KIN_ENGINE_TRANSFER_MAX_ROWS = 20_000;
 
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = KinTrimmedText;
@@ -325,6 +325,8 @@ export type KinEngineTransferRunsInput = typeof KinEngineTransferRunsInput.Type;
 export const KinEngineTransferRunsPage = Schema.Struct({
   runs: Schema.Array(KinEngineTransferRun),
   next: Schema.optional(Schema.String),
+  /** This person's own imports into it still being added: each file's name, null for pasted rows. */
+  running: Schema.optional(Schema.Array(Schema.NullOr(Words))),
 });
 export type KinEngineTransferRunsPage = typeof KinEngineTransferRunsPage.Type;
 

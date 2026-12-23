@@ -153,7 +153,7 @@ function Import(props: {
     review === null ? null : kinImportSums({ ...review.check, added: review.check.willAdd });
   const leftOut = review === null ? [] : kinImportLeftOut(review.check);
   // Nothing is saved until the last tap, so leaving a file half settled asks first.
-  useKinAskBeforeDiscard(review !== null);
+  useKinAskBeforeDiscard(review !== null && busy !== "importing");
 
   const apply = async () => {
     if (await importing.apply()) kinHaptics.success();
@@ -298,13 +298,15 @@ function Import(props: {
               onPress={() => void apply()}
             />
             <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {busy === "checking"
-                ? gt`Checking every row again…`
-                : review.check.ready
-                  ? coming !== null && coming.each.length > 1
-                    ? gt`This adds ${{ added: said(coming) }}.`
-                    : null
-                  : m(KIN_ENGINE_IMPORT_COPY.addsWhenReady)}
+              {busy === "importing"
+                ? m(KIN_ENGINE_IMPORT_COPY.goesOn)
+                : busy === "checking"
+                  ? gt`Checking every row again…`
+                  : review.check.ready
+                    ? coming !== null && coming.each.length > 1
+                      ? gt`This adds ${{ added: said(coming) }}.`
+                      : null
+                    : m(KIN_ENGINE_IMPORT_COPY.addsWhenReady)}
             </Text>
           </View>
         </>
@@ -511,10 +513,18 @@ function Runs(props: {
   const m = useMessages();
   const locale = engineLocale(useLocale());
   const { disabled, online } = props;
-  const { earlier, problem, reading, retry, runs } = useKinImportRuns(props);
-  if (problem === null && (runs === null || (runs.length === 0 && earlier === null))) return null;
+  const { earlier, problem, reading, retry, running, runs } = useKinImportRuns(props);
+  const none = runs === null || (runs.length === 0 && earlier === null && running.length === 0);
+  if (problem === null && none) return null;
   return (
     <ListSection title={gt`Earlier imports`}>
+      {running.map((file) => (
+        <ListRowLayout
+          key={file ?? ""}
+          icon="clock"
+          label={m(KIN_ENGINE_IMPORT_COPY.stillAdding(file))}
+        />
+      ))}
       {(runs ?? []).map((run) => {
         const label = run.file ?? run.kindLabel;
         const when = formatKinWhen(run.at, "dateTimeYear", {
