@@ -236,6 +236,7 @@ import DropUnread from "./migrations/K322_DropUnread.ts";
 import Bell from "./migrations/K323_Bell.ts";
 import RecordChatNames from "./migrations/K324_RecordChatNames.ts";
 import AwayFrom from "./migrations/K325_AwayFrom.ts";
+import TurnsPerChat from "./migrations/K326_TurnsPerChat.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -573,6 +574,7 @@ const migrations = {
   "323_Bell": Bell,
   "324_RecordChatNames": RecordChatNames,
   "325_AwayFrom": AwayFrom,
+  "326_TurnsPerChat": TurnsPerChat,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

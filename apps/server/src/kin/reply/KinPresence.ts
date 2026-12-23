@@ -16,7 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import { destination } from "../lead/Audience.ts";
-import { KinTurnOverlap, overlapBlockerSql } from "../lead/KinEventQueue.ts";
+import { KinTurnOverlap, turnRoomSql } from "../lead/KinEventQueue.ts";
 import { PHASE_LABELS } from "./classify.ts";
 import { stopStarter } from "./replyLane.ts";
 
@@ -309,8 +309,8 @@ const waitingChats = Effect.fn("KinPresence.waitingChats")(
 );
 
 /**
- * Which label work waiting in `chatId` gets: the queued one while it waits on another of the
- * lead's turns, by the claim's own overlap rule, or behind older work in another chat.
+ * Which label a person's work waiting in `chatId` gets: the queued one only while the claim's own
+ * rule (`turnRoomSql`) or the budget's say holds it behind another of the lead's turns.
  */
 export const queueLabel = Effect.fn("KinPresence.queueLabel")(
   function* (orgId: KinOrgId, agentId: KinAgentId, chatId: KinChatId) {
@@ -318,29 +318,16 @@ export const queueLabel = Effect.fn("KinPresence.queueLabel")(
     const [paused] = yield* sql`SELECT 1 FROM kin_agents
       WHERE org_id = ${orgId} AND agent_id = ${agentId} AND paused_at IS NOT NULL`;
     if (paused !== undefined) return PHASE_LABELS.paused;
-    const [row] = yield* sql<{ running: number }>`SELECT COUNT(*) AS running FROM kin_wakeups
-      WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
-    const running = row?.running ?? 0;
-    if (running === 0) return PHASE_LABELS.preparing;
-    if (running >= (yield* KinTurnOverlap)) return PHASE_LABELS.queued;
-    const waiting = sql`SELECT e.event_id FROM kin_events e
-      JOIN kin_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
-      WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.state = 'queued'
-        AND COALESCE(json_extract(e.json, '$.chatId'), l.owner_chat_id) = ${chatId}`;
-    const [behind] = yield* sql`SELECT 1 FROM kin_events o
-      JOIN kin_leads l ON l.org_id = o.org_id AND l.agent_id = o.agent_id
-      WHERE o.org_id = ${orgId} AND o.agent_id = ${agentId} AND o.state = 'queued'
-        AND COALESCE(json_extract(o.json, '$.chatId'), l.owner_chat_id) <> ${chatId}
-        AND o.received_at < (SELECT MIN(e.received_at) FROM kin_events e
-          WHERE e.event_id IN (${waiting}))
-      LIMIT 1`;
-    if (behind !== undefined) return PHASE_LABELS.queued;
-    const blocked = yield* overlapBlockerSql(
-      sql,
-      { orgId, agentId },
-      { chat: sql`${chatId}`, events: waiting },
-    );
-    return blocked.length > 0 ? PHASE_LABELS.queued : PHASE_LABELS.preparing;
+    const room = turnRoomSql(sql, { orgId, agentId }, yield* KinTurnOverlap);
+    const [held] = yield* sql<{ waits: number }>`SELECT
+      NOT ${room.person} OR ${chatId} IN (${room.busyChats})
+        OR (EXISTS (SELECT 1 FROM kin_wakeups w WHERE w.org_id = ${orgId}
+            AND w.agent_id = ${agentId} AND w.status = 'running')
+          AND EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = ${orgId}
+            AND e.agent_id = ${agentId} AND e.state = 'queued'
+            AND json_extract(e.json, '$.chatId') = ${chatId}
+            AND json_extract(e.json, '$._noRoom') IS 1)) AS waits`;
+    return held?.waits === 1 ? PHASE_LABELS.queued : PHASE_LABELS.preparing;
   },
   Effect.mapError(toPersistenceSqlError("KinPresence.queueLabel")),
 );

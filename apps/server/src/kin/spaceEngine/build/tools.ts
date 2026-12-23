@@ -427,7 +427,7 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   return {
     build,
     orgId,
-    asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
+    asker: { orgId, personId, owner, turn: lead.wakeupId, home: yield* homeCurrency(orgId) },
     own: asked !== null && (yield* ownRequest(lead, personId)),
     wakeupId: lead.wakeupId,
     woken: asked === null,

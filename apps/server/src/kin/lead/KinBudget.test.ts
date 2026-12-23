@@ -1005,6 +1005,15 @@ it.effect("leaves concurrent headroom for measured usage without double-counting
     assert.strictEqual((yield* budget.get(orgId)).leadUnits, 78);
     assert.isTrue(yield* allowed(5));
     assert.isFalse(yield* allowed(6));
+    // Turns claimed in the same moment have used nothing yet, and still count for a share each.
+    const claimed = (id: string) =>
+      sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, reply_chat_id, model, started_at, status, event_ids)
+        VALUES (${orgId}, ${id}, ${agentId}, ${id}, 'test', 0, 'running', '[]')`;
+    yield* sql`UPDATE kin_budget SET lead_units = 70 WHERE org_id = ${orgId}`;
+    yield* claimed("second");
+    assert.isTrue(yield* allowed(5));
+    yield* claimed("third");
+    assert.isFalse(yield* allowed(5));
     yield* sql`UPDATE kin_budget SET lead_units = 100 WHERE org_id = ${orgId}`;
     assert.isFalse(yield* allowed(6));
     assert.isTrue((yield* budget.admit(orgId, "P0")).allowed);

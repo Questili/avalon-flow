@@ -2642,6 +2642,17 @@ it.effect("an agent starts from a ready-made Space, with what it stands on, when
     assert.notInclude(seen.ready?.join("\n") ?? "", "deals:");
     const twice = yield* Effect.flip(Tools.draftSpace(turn, { space: "deals", ready: true }));
     assert.include(twice.message, "isn't a ready-made Space you can start from now");
+    // Two turns for one person at once: the second never writes over what it hasn't read.
+    const body = (yield* fresh.draft(asker, "deals")).body;
+    const inTurn = (id: string) => ({ ...turn, wakeupId: id, asker: { ...asker, turn: id } });
+    const { rev } = yield* Tools.draftSpace(inTurn("one"), {
+      space: "deals",
+      body,
+      rev: drafted.rev,
+    });
+    const blind = yield* Effect.flip(Tools.draftSpace(inTurn("two"), { space: "deals", body }));
+    assert.include(blind.message, `it is at rev ${rev}`);
+    assert.isTrue((yield* Tools.draftSpace(inTurn("one"), { space: "deals", body })).ok);
   }).pipe(Effect.provide(layer)),
 );
 

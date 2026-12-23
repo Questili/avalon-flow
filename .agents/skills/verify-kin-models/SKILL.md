@@ -1,16 +1,17 @@
 ---
 name: verify-kin-models
-description: Model-check Kin's riskiest flows (the send card, a turn's reply, the loose check-in, changing who a person is, an agent's open question, GitHub events, a catalogue action on an ask) with TLA+ and draw them as statecharts the owner can read. Use when changing the code a model covers, when a model or property test fails, or when asked for a chart of one of these flows.
+description: Model-check Kin's riskiest flows (the send card, a turn's reply, several people asking one agent at once, the loose check-in, changing who a person is, an agent's open question, GitHub events, a catalogue action on an ask) with TLA+ and draw them as statecharts the owner can read. Use when changing the code a model covers, when a model or property test fails, or when asked for a chart of one of these flows.
 ---
 
 # Verify Kin's models
 
-Ten small TLA+ models live in `verification/kin/<name>/`. Each has a `README.md` with its rules, bound, what it leaves out, and the files it covers. A passing model shows that the design holds, not that the code follows it: product proof is a test or a `verify-kin` scenario.
+Eleven small TLA+ models live in `verification/kin/<name>/`. Each has a `README.md` with its rules, bound, what it leaves out, and the files it covers. A passing model shows that the design holds, not that the code follows it: product proof is a test or a `verify-kin` scenario.
 
 | Model           | Run it when you change                                                                                                                                                                                    |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `send`          | `connections/ConnectionsService.ts` asks and sends, `connections/Sending.ts`, `work/cardAnswers.ts`, start-up resume in `layer.ts`                                                                        |
 | `reply`         | `reply/KinReplyBridge.ts`, `lead/WakeupRunner.ts` finish and cleanup, `lead/KinEventQueue.ts` claim, steer and requeue, `floor/KinFloor.ts`, relays and nudges                                            |
+| `turns`         | `lead/KinEventQueue.ts` `turnRoomSql`, claim, steer, `giveWay` and requeue, `lead/WakeupRunner.ts` recovery: several people asking one agent at once                                                      |
 | `checkin`       | `scheduledTasks/Schedule.ts` or `ScheduledTaskService.ts` timing, `pulse/checkIn*.ts`, `pulse/KinPulse.ts` holds, `triggers/kinSchedules.ts`, `triggers/quietHold.ts`, `quietHours.ts`, `heldDelivery.ts` |
 | `people`        | `people/KinPeople.ts`, `KinAccess.ts`, `personNamed.ts`, `pulse/senses/work.ts`, `work/teamView.ts`, `lead/Audience.ts`, `lead/ChatSharing.ts`                                                            |
 | `questions`     | `questions/openQuestions.ts`, `questions/rules.ts`, `widgets/choiceCard.ts` expiry, `work/cardAnswers.ts`, `kin_ask` and `kin_ask_close` in `lead/mcp/handlers.ts`, `triggers/deferralFlow.ts` sweep      |

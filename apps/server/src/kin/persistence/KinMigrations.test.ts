@@ -585,7 +585,6 @@ describe("Kin migrations", () => {
           { name: "idx_kin_waiting_person_resolved_at" },
           { name: "idx_kin_wakeups_cache_part" },
           { name: "idx_kin_wakeups_running_chat_key" },
-          { name: "idx_kin_wakeups_running_lead" },
           { name: "idx_kin_wakeups_running_thread" },
           { name: "idx_kin_wakeups_started" },
           { name: "idx_kin_wakeups_unretired_agent" },
@@ -790,7 +789,7 @@ describe("Kin migrations", () => {
         "reply_chat_id",
       ])
         yield* sql`ALTER TABLE kin_wakeups DROP COLUMN ${sql(column)}`;
-      yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
       yield* sql`CREATE UNIQUE INDEX idx_kin_wakeups_running_org ON kin_wakeups(org_id) WHERE status = 'running'`;
       yield* sql`DROP INDEX idx_kin_leads_org_domain`;
       yield* sql`DROP TABLE kin_lead_access`;
@@ -873,7 +872,7 @@ describe("Kin migrations", () => {
         "resumed",
       ])
         yield* sql`ALTER TABLE kin_wakeups DROP COLUMN ${sql(column)}`;
-      yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
       yield* sql`CREATE UNIQUE INDEX idx_kin_wakeups_running_org ON kin_wakeups(org_id) WHERE status = 'running'`;
       yield* sql`DROP INDEX idx_kin_leads_org_domain`;
       yield* sql`DROP TABLE kin_lead_access`;
@@ -937,7 +936,7 @@ describe("Kin migrations", () => {
       for (const column of workerColumns)
         yield* sql`ALTER TABLE kin_workers DROP COLUMN ${sql(column)}`;
       yield* undoApproverKeyConfirmations;
-      yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
       yield* sql`CREATE UNIQUE INDEX idx_kin_wakeups_running_org ON kin_wakeups(org_id) WHERE status = 'running'`;
       yield* undoPeopleInvites;
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 32`;
@@ -983,7 +982,7 @@ describe("Kin migrations", () => {
         yield* sql`INSERT INTO kin_lead_deliveries ${sql.insert(delivery)}`;
         yield* undoApproverKeyConfirmations;
         yield* undoPeopleInvites;
-        yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+        yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
         yield* sql`CREATE UNIQUE INDEX idx_kin_wakeups_running_org ON kin_wakeups(org_id) WHERE status = 'running'`;
         yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 33`;
         assert.deepStrictEqual((yield* kinHistory).slice(-2), [
@@ -1168,58 +1167,58 @@ describe("Kin migrations", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("K034 swaps the running wake-up index to per lead on a database with rows", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
-      yield* sql`CREATE UNIQUE INDEX idx_kin_wakeups_running_org ON kin_wakeups(org_id) WHERE status = 'running'`;
-      yield* undoPeopleInvites;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 34`;
-      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('org', 'Kin', ${timestamp})`;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+  it.effect(
+    "K034 to K326 leave one running wake-up per agent and chat, on a database with rows",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+        yield* sql`CREATE UNIQUE INDEX idx_kin_wakeups_running_org ON kin_wakeups(org_id) WHERE status = 'running'`;
+        yield* undoPeopleInvites;
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 34`;
+        yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('org', 'Kin', ${timestamp})`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
         VALUES ('direct', 'org', 'direct', 'owner:lead', 0, ${timestamp})`;
-      for (const agent of ["lead", "lead-2"]) {
-        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        for (const agent of ["lead", "lead-2"]) {
+          yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
           VALUES (${agent}, 'org', 'Lead', 'lead', 'owner', ${timestamp})`;
-        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+          yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
           VALUES (${agent}, 'org', 'Lead', 0, '{}', '[]', 'direct')`;
-      }
-      const wakeup = (id: string, agent: string, status: string) =>
-        sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, ended_at, status, event_ids)
+        }
+        const wakeup = (id: string, agent: string, status: string) =>
+          sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, ended_at, status, event_ids)
           VALUES (${id}, 'org', ${agent}, 'test', 1000, ${status === "running" ? null : 2000}, ${status}, '[]')`;
-      yield* wakeup("running", "lead", "running");
-      yield* wakeup("done", "lead", "completed");
-      yield* wakeup("done-2", "lead-2", "completed");
+        yield* wakeup("running", "lead", "running");
+        yield* wakeup("done", "lead", "completed");
+        yield* wakeup("done-2", "lead-2", "completed");
 
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(34));
-      assert.deepStrictEqual(
-        yield* sql`SELECT name FROM sqlite_master WHERE type = 'index' AND name GLOB 'idx_kin_wakeups_running*' ORDER BY name`,
-        [
-          { name: "idx_kin_wakeups_running_chat_key" },
-          { name: "idx_kin_wakeups_running_lead" },
-          { name: "idx_kin_wakeups_running_thread" },
-        ],
-      );
-      assert.deepStrictEqual(
-        yield* sql`SELECT name FROM pragma_index_info('idx_kin_wakeups_running_lead') ORDER BY seqno`,
-        [{ name: "org_id" }, { name: "agent_id" }],
-      );
-      yield* wakeup("also-running", "lead-2", "running");
-      const overlap = yield* Effect.exit(wakeup("overlap", "lead", "running"));
-      assert.isTrue(Exit.isFailure(overlap));
-      assert.include(String(overlap), "UNIQUE constraint failed");
-      assert.deepStrictEqual(
-        yield* sql`SELECT wakeup_id, agent_id, status FROM kin_wakeups ORDER BY wakeup_id`,
-        [
-          { wakeup_id: "also-running", agent_id: "lead-2", status: "running" },
-          { wakeup_id: "done", agent_id: "lead", status: "completed" },
-          { wakeup_id: "done-2", agent_id: "lead-2", status: "completed" },
-          { wakeup_id: "running", agent_id: "lead", status: "running" },
-        ],
-      );
-    }).pipe(Effect.provide(layer)),
+        assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(34));
+        assert.deepStrictEqual(
+          yield* sql`SELECT name FROM sqlite_master WHERE type = 'index' AND name GLOB 'idx_kin_wakeups_running*' ORDER BY name`,
+          [
+            { name: "idx_kin_wakeups_running_chat_key" },
+            { name: "idx_kin_wakeups_running_thread" },
+          ],
+        );
+        yield* wakeup("also-running", "lead-2", "running");
+        yield* sql`UPDATE kin_wakeups SET reply_chat_id = 'direct' WHERE wakeup_id = 'running'`;
+        yield* wakeup("other-chat", "lead", "running");
+        const overlap = yield* Effect.exit(wakeup("overlap", "lead", "running"));
+        assert.isTrue(Exit.isFailure(overlap));
+        assert.include(String(overlap), "UNIQUE constraint failed");
+        assert.deepStrictEqual(
+          yield* sql`SELECT wakeup_id, agent_id, status FROM kin_wakeups ORDER BY wakeup_id`,
+          [
+            { wakeup_id: "also-running", agent_id: "lead-2", status: "running" },
+            { wakeup_id: "done", agent_id: "lead", status: "completed" },
+            { wakeup_id: "done-2", agent_id: "lead-2", status: "completed" },
+            { wakeup_id: "other-chat", agent_id: "lead", status: "running" },
+            { wakeup_id: "running", agent_id: "lead", status: "running" },
+          ],
+        );
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("K053 turns what the nightly pass let the team know into suggestions", () =>
@@ -3652,7 +3651,7 @@ describe("Kin migrations", () => {
           ],
         );
         // Exercise the new indexes independently of the previous version's stricter index.
-        yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+        yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
         const sameChat = yield* Effect.exit(sql`UPDATE kin_wakeups
         SET status = 'running', thread_id = 'other-thread', reply_chat_id = 'room'
         WHERE wakeup_id = 'interrupted'`);
@@ -3670,13 +3669,9 @@ describe("Kin migrations", () => {
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  // K034 keeps the agent to one turn; K271's chat key is the rule that stays once K034 goes.
-  it.effect.each([
-    { k034: "kept", refused: ["same-chat", "mate-turn", "no-chat-turn", "upkeep"], running: [] },
-    { k034: "dropped", refused: ["same-chat", "upkeep"], running: ["mate-turn", "no-chat-turn"] },
-  ])(
-    "with K034 $k034, the database refuses a second running turn from another connection in one chat, or a second with no chat",
-    ({ k034, refused, running }) =>
+  it.effect(
+    "the database refuses a second running turn from another connection in one chat, or a second with no chat",
+    () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const dir = yield* fs.makeTempDirectoryScoped({ prefix: "kin-chat-key-" });
@@ -3687,7 +3682,6 @@ describe("Kin migrations", () => {
           const sql = yield* SqlClient.SqlClient;
           yield* runMigrations();
           yield* runKinMigrations();
-          if (k034 === "dropped") yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
           yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "owner-turn" });
           yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'owner-dm'
             WHERE wakeup_id = 'owner-turn'`;
@@ -3715,7 +3709,10 @@ describe("Kin migrations", () => {
               AND wakeup_id <> 'owner-turn' ORDER BY wakeup_id`;
           return { failed, running: rows.map(({ wakeup_id }) => wakeup_id) };
         }).pipe(Effect.provide(database));
-        assert.deepStrictEqual(outcomes, { failed: refused, running });
+        assert.deepStrictEqual(outcomes, {
+          failed: ["same-chat", "upkeep"],
+          running: ["mate-turn", "no-chat-turn"],
+        });
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
