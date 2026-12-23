@@ -1040,7 +1040,7 @@ describe("SpaceLive over a made-up Space", () => {
           ({ people }) => people.find((one) => one.id === "mira")?.why,
         );
       assert.strictEqual(yield* whyMira("rhea"), "Keeper");
-      assert.strictEqual(yield* whyMira("dev"), "Hand in Floor");
+      assert.strictEqual(yield* whyMira("dev"), "Role in Floor");
     }).pipe(Effect.provide(makeTestLayer())),
   );
 });
