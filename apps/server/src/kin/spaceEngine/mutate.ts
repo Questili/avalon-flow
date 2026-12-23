@@ -76,6 +76,12 @@ function changes(n: Node): Array<{ now: Node; say: string }> {
       return n.o === "+" || n.o === "-"
         ? [became({ ...n, o: n.o === "+" ? "-" : "+" })]
         : [became({ ...n.a, ty: n.ty })];
+    case "workdays": {
+      const one: Node = { op: "lit", v: 1, ty: { t: "num", unit: "days" } };
+      return [became({ op: "bin", o: "+", a: { ...n, op: "days" }, b: one, ty: n.ty })];
+    }
+    case "add_workdays":
+      return [became({ ...n, op: "bin", o: "+" })];
     case "agg": {
       const out = n.where && !accepts(n.where) ? [became({ ...n, where: undefined })] : [];
       if (n.from && n.to) out.push(became({ ...n, from: undefined, to: undefined }));

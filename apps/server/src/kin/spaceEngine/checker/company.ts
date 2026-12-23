@@ -537,6 +537,27 @@ export class Company {
         const b = a === null ? null : this.ev(n.b, o, v, env);
         return isNum(a) && isNum(b) ? { lin: plus(b.lin, a.lin, -1) } : null;
       }
+      case "workdays": {
+        const a = this.ev(n.a, o, v, env);
+        const b = a === null ? null : this.ev(n.b, o, v, env);
+        if (!isNum(a) || !isNum(b)) return null;
+        const span = plus(b.lin, a.lin, -1);
+        if (!this.isLeast(span)) return count(0);
+        // Which days are off isn't known: anything from none of them to every one.
+        const out = this.amount(`workdays(${keyOf(a.lin)}, ${keyOf(b.lin)})`, 0, true);
+        this.learn(plus(plus(span, count(1).lin), out, -1));
+        return { lin: out };
+      }
+      case "add_workdays": {
+        const a = this.ev(n.a, o, v, env);
+        const b = a === null ? null : this.ev(n.b, o, v, env);
+        if (!isNum(a) || !isNum(b)) return null;
+        if (!b.lin.t.size && !b.lin.c) return a;
+        const out = this.amount(`add_workdays(${keyOf(a.lin)}, ${keyOf(b.lin)})`, 0, false);
+        const further = plus(plus(out, a.lin, -1), b.lin, -1);
+        this.learn(this.isLeast(b.lin) ? further : times(further, -1)!);
+        return { lin: out, timed: !!a.timed };
+      }
       case "cmp": {
         const a = this.ev(n.a, o, v, env);
         return a === null ? null : this.compared(n, a, this.ev(n.b, o, v, env));

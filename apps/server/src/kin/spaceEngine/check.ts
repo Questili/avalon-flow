@@ -41,6 +41,7 @@ import {
   laterDay,
   likeness,
   outline,
+  restsOn,
   OWNER,
   say,
   slice,
@@ -244,7 +245,11 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   // The proofs hold for any company. What people could do is tried in one, so the owner is told which details that rests on.
   const details = new Set<string>();
   const scan = (n: Node | undefined) => {
-    if (n) walk(n, (m) => m.op === "company" && details.add(m.name));
+    if (n)
+      walk(n, (m) => {
+        if (m.op === "company") details.add(m.name);
+        if (restsOn(m)) details.add("days off").add("holidays");
+      });
   };
   for (const k of Object.values(c.kinds)) {
     for (const r of [...k.rules, ...Object.values(k.only).flat()]) scan(r.node);
