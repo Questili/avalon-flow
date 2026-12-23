@@ -144,6 +144,8 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   kin_messages: { is: "stays", names: { client_message_id: "inside", refs_json: "inside" } },
   kin_picture_images: { is: "stays", names: { record_id: "id" } },
   kin_push_about: { is: "stays", names: { ref: "inside", key: "inside" } },
+  // Its keys, which open what they name.
+  kin_questions: { is: "stays", names: { about: "inside" } },
   kin_scopes: { is: "stays", names: { ref_id: "id" } },
   kin_shadow_entries: { is: "stays", names: { entry_id: "own" } },
   kin_docs: {
@@ -191,7 +193,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      kin_ping_escalations kin_ping_items kin_ping_ledger kin_pr_review_posts kin_private_events
      kin_private_turns kin_profile_changes kin_provider_plan_notices kin_pull_requests
      kin_push_devices kin_push_outcomes kin_push_rings kin_push_sent kin_quality_events
-     kin_questions kin_reach_limits kin_reaction_wakes kin_reactions kin_read_state
+     kin_reach_limits kin_reaction_wakes kin_reactions kin_read_state
      kin_recipe_defaults kin_recipe_label_baselines kin_recipe_labels kin_recovery_codes
      kin_reference_rate_status kin_reference_rates kin_retirement_holds kin_routine_preferences
      kin_scheduled_admissions kin_scheduled_control kin_scheduled_memory kin_scheduled_results

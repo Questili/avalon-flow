@@ -13,13 +13,14 @@ import {
 import { useGT, useMessages } from "gt-react";
 import { EllipsisIcon, PrinterIcon } from "lucide-react";
 
+import { cn } from "../../lib/utils";
 import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
 import { KinChart } from "../KinChart";
 import { KIN_TASK_LEAD_TONE } from "../KinTaskRowParts";
 import { FigureStrip, FigureTile } from "../space/FigureTile";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
-import { choiceTone, ToneDot } from "../space/values";
+import { Amount, choiceTone, ToneDot } from "../space/values";
 import { Badge } from "../../components/ui/badge";
 import { Level } from "./engineDrawn";
 
@@ -125,7 +126,7 @@ export function EngineHead(props: {
   readonly head: NonNullable<KinPageLook["head"]>;
   readonly stages: ReadonlyArray<{ readonly id: string; readonly label: string }>;
 }) {
-  const { lead, late } = props.head;
+  const { lead, late, key } = props.head;
   const tone =
     lead._tag === "stage"
       ? choiceTone(
@@ -139,9 +140,11 @@ export function EngineHead(props: {
           props.stages[lead.step - 1]?.id,
         )
       : null;
-  return (
+  const stands = (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-      {lead._tag !== "stage" ? null : tone === null || lead.tone === "done" ? (
+      {lead._tag !== "stage" ? null : lead.tone === "late" ? (
+        <Badge variant="error">{lead.text}</Badge>
+      ) : tone === null || lead.tone === "done" ? (
         <Badge variant="secondary">{lead.text}</Badge>
       ) : (
         <Badge variant="label" style={{ "--label": tone.light } as React.CSSProperties}>
@@ -154,6 +157,28 @@ export function EngineHead(props: {
         <span className={`text-sm font-medium ${KIN_TASK_LEAD_TONE.late}`}>{late}</span>
       )}
     </div>
+  );
+  return (
+    <>
+      {lead._tag === "none" && late === null ? null : stands}
+      {key.length === 0 ? null : (
+        <dl className="flex min-w-0 flex-wrap gap-x-8 gap-y-3">
+          {key.map((one) => (
+            <div key={one.name} className="flex min-w-0 flex-col-reverse">
+              <dt className="text-xs text-muted-foreground">{one.label}</dt>
+              <dd
+                className={cn(
+                  "min-w-0 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere",
+                  one.tone === "late" ? KIN_TASK_LEAD_TONE.late : "text-foreground",
+                )}
+              >
+                {one.role === "amount" ? <Amount text={one.text ?? ""} /> : one.text}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
   );
 }
 

@@ -9,6 +9,7 @@ import {
   type Node,
   type Problem,
   type Read,
+  takenBy,
 } from "./lang.ts";
 import {
   addDate,
@@ -37,6 +38,7 @@ import {
 } from "./engine.ts";
 import {
   closure,
+  linkedKind,
   commands,
   daysToPass,
   laterDay,
@@ -152,7 +154,7 @@ type Nd = {
 };
 const J = JSON.stringify;
 const filledBy = (k: C["kinds"][string], move: string) => [
-  ...(k.d.moves?.[move]?.asks ?? []),
+  ...takenBy(k, move),
   ...(k.d.moves?.[move]?.clears ?? []),
   ...(k.sets[move] ?? []).map((one) => one.name),
 ];
@@ -776,7 +778,9 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     type At = Required<Start>;
     const missing = new Set(sl.kinds);
     const linked = (kind: string) =>
-      Object.values(c.kinds[kind]!.fields).flatMap((f) => (f.ty.t === "link" ? [f.ty.to] : []));
+      Object.values(c.kinds[kind]!.fields).flatMap((f) =>
+        f.ty.t === "link" ? [linkedKind(c, f.ty.to).name] : [],
+      );
     const after = (at: At, cmd: Cmd, kind: string): At | undefined => {
       const a = act(at.s, cmd);
       if ("no" in a) bit.add(`${a.at ?? kind}.${a.rule}`);
@@ -1126,13 +1130,14 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       for (const r of allReads(c, x.node, x.kind)) sl.live[r.kind]?.add(r.name);
     for (const [k, g] of own)
       for (const f of g.full) {
+        if (touched && !touched.shown(role, k, f)) continue;
         const h = hiddenKinds(role, c.kinds[k]!.values[f]!.node, k);
         if (h) notice(`${role} will see ${k}.${f}, worked out from ${h} they can't open`);
       }
     for (const [k, g] of own)
       for (const f of g.show ?? []) {
         const v = c.kinds[k]!.values[f];
-        if (!v || g.full.has(f)) continue;
+        if (!v || g.full.has(f) || (touched && !touched.shown(role, k, f))) continue;
         const { whole, some } = readsOf(role, v.node, k);
         const all = named(role, whole);
         if (all) notice(`${role} will see ${k}.${f}, worked out from ${all} they can't open`);

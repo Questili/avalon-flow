@@ -152,10 +152,6 @@ describe("spaceLook", () => {
                 }
               : one,
           ),
-          about: {
-            ...page.about!,
-            row: { ...page.about!.row, cells: { ...page.about!.row.cells, standing: "fine" } },
-          },
         },
         context,
       ).head?.late;

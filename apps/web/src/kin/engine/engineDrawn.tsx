@@ -265,9 +265,15 @@ export function engineDrawn(input: {
   const groups = grouped
     ? lanes.map((lane) => ({ value: lane.value, rows: lane.rows.map(drawnRow) }))
     : [{ value: null, rows: look.rows.map(drawnRow) }];
+  // A late row brings the day it was due even where its list has no such column.
+  const brought = look.rows.flatMap((row) =>
+    row.second.flatMap(({ column }) =>
+      look.block.columns.some((one) => one.name === column.name) ? [] : [column],
+    ),
+  );
   const fields: KinSpaceField[] = [
     { name: "title", label: titleLabel(look), kind: "text", writes: false },
-    ...look.block.columns
+    ...[...look.block.columns, ...new Map(brought.map((one) => [one.name, one])).values()]
       .filter((one) => one.name !== "title")
       .map((one) =>
         // The shared rows take any number for the total and draw a dash where one has none.

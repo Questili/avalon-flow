@@ -40,3 +40,10 @@ export const companyFacts = Effect.fn("SpaceEngine.companyFacts")(function* (org
   );
   return profile ? factsOfProfile(profile) : ({} satisfies CompanyDetails);
 });
+
+/** Where a client is: its state by name when its tax number or its own words tell it, as documents have it. */
+export const clientPlace = (
+  company: CompanyDetails,
+  taxNumber: string | null,
+  said: string | null,
+): string | null => (company.state_tax_name ? (homeStateOf(taxNumber, said)?.name ?? said) : said);

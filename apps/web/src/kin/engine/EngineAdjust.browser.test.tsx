@@ -1,3 +1,4 @@
+import { useKinCheckOnArrival } from "@t3tools/client-runtime/kin/engine/adjustForm";
 import type {
   KinEngineAdjustPatch,
   KinEngineAdjustPreview,
@@ -18,7 +19,6 @@ import {
 } from "../../components/ui/sheet";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { EngineAdjustEditor } from "./EngineAdjust";
-import { useCheckOnArrival } from "./engineSettingsDraft";
 
 const SAMPLE_VIEW: KinEngineAdjustView = {
   space: "deals",
@@ -303,10 +303,10 @@ describe("EngineAdjustEditor", () => {
 });
 
 function Arrival(props: {
-  readonly draft: Parameters<typeof useCheckOnArrival>[0]["draft"];
+  readonly draft: Parameters<typeof useKinCheckOnArrival>[0]["draft"];
   readonly log: Array<string>;
 }) {
-  useCheckOnArrival({
+  useKinCheckOnArrival({
     made: 4,
     draft: props.draft,
     online: true,
@@ -316,7 +316,7 @@ function Arrival(props: {
   return null;
 }
 
-describe("useCheckOnArrival", () => {
+describe("useKinCheckOnArrival", () => {
   const draft = { rev: 4, problems: [], card: null };
   it("reads a draft again that is older than the change, then checks it once", async () => {
     const log: Array<string> = [];
