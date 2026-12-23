@@ -4,12 +4,15 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 
 import type { AppBarMenuItem } from "../../../components/ui/AppBar";
-import type { AttachmentFileRouteParams } from "../../files/AttachmentFileScreen";
 import { useEngineMayImport } from "./importCalls";
 
 /** What the open file's menu adds for a file sent in a chat: importing its rows. */
 export function useImportFromViewer(
-  params: AttachmentFileRouteParams,
+  params: Parameters<typeof kinImportFileName>[0] & {
+    readonly attachmentId: string;
+    readonly environmentId?: string;
+    readonly draftKey?: string;
+  },
 ): ReadonlyArray<AppBarMenuItem> {
   const m = useMessages();
   const navigation = useNavigation();
