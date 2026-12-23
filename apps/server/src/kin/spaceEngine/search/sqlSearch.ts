@@ -156,7 +156,21 @@ const matchesIn = (
     sets.length === 0 ? "0" : `${a}.rid IN (${sets.join(" UNION ALL ")})`;
 
   const every = query.words.map((_, word) => [...inText(word), ...byPerson(word)]);
-  if (every.length === 0 || every.some((sets) => sets.length === 0)) return undefined;
+  const worded = every.length > 0 && every.every((sets) => sets.length > 0);
+  const { phone } = query;
+  const rings =
+    phone === undefined
+      ? []
+      : texts.flatMap(({ field, gateOn }) => {
+          if (field.d.as !== "phone") return [];
+          const digits = ["' '", "'-'", "'.'", "'/'", "'('", "')'"].reduce(
+            (text, mark) => `replace(${text}, ${mark}, '')`,
+            `${a}.${names.column(kind, field.name)}`,
+          );
+          return [`(${both([`instr(${digits}, ${q.bind(phone)}) > 0`, gateOn(a)])})`];
+        });
+  if (!worded && rings.length === 0) return undefined;
+  const holds = [...(worded ? [`(${both(every.map(isIn))})`] : []), ...rings].join(" OR ");
 
   const raw = q.bind(query.raw);
   const shown = (name: string) => {
@@ -198,7 +212,7 @@ const matchesIn = (
       ? undefined
       : `(${[`NOT ${done}`, ...serials.map((text) => `${text} = lower(${raw})`)].join(" OR ")})`;
   return `SELECT * FROM (SELECT ${number} AS kind, ${a}.rid AS rid FROM ${table} ${a} WHERE ${both([
-    ...every.map(isIn),
+    `(${holds})`,
     viewer.seen(q, kind, a),
     open,
   ])} ORDER BY ${[rank, done, `${a}.rid DESC`].filter((by) => by !== undefined).join(", ")} LIMIT ${q.bind(most)})`;

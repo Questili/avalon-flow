@@ -15,6 +15,15 @@ export type ParsedQuery = {
   readonly words: ReadonlyArray<string>;
   /** The same words without case or accents, one for one. */
   readonly normWords: ReadonlyArray<string>;
+  /** The digits a phone number is known by, when that is what was typed. */
+  readonly phone?: string;
+};
+
+export const digitsOf = (text: string) => text.replace(/\D+/g, "");
+/** People and phones write one number with or without its country, spaces and leading zero. */
+const phoneTyped = (raw: string) => {
+  const digits = digitsOf(raw);
+  return digits.length >= 7 && /^[\d\s()+./-]+$/.test(raw) ? digits.slice(-9) : undefined;
 };
 
 export const normalizeSearch = (text: string) =>
@@ -36,8 +45,10 @@ export const parseSearchQuery = (text: string): ParsedQuery => {
         (other, i) => i !== at && other.norm.startsWith(norm) && (other.norm !== norm || i < at),
       ),
   );
+  const phone = phoneTyped(raw);
   return {
     raw,
+    ...(phone === undefined ? {} : { phone }),
     norm: normalizeSearch(raw),
     words: asked.map(({ word }) => word),
     normWords: asked.map(({ norm }) => norm),
@@ -206,7 +217,15 @@ export const verifyAndScore = (input: ScoreInput): KinEngineSearchHit | undefine
       (word) => tokenMatches(allTextTokens, word) || personWordCovered.has(word),
     );
 
-  if (!exactKey && !prefixKey && !allWordsCovered) return undefined;
+  const { phone } = query;
+  const rings =
+    phone === undefined
+      ? undefined
+      : fieldTexts.find(
+          ({ name, text }) => kind.fields[name]?.d.as === "phone" && digitsOf(text).includes(phone),
+        );
+
+  if (!exactKey && !prefixKey && !allWordsCovered && rings === undefined) return undefined;
 
   const titleNorm = normalizeSearch(title);
   const exactTitle = query.norm !== "" && titleNorm === query.norm;
@@ -253,11 +272,13 @@ export const verifyAndScore = (input: ScoreInput): KinEngineSearchHit | undefine
     const primary = personHits.find((one) => one.primary) ?? personHits[0];
     snippet = `${primary.label}: ${primary.name}`;
   } else if (matchBy === "words") {
-    const matchedField = fieldTexts.find(
-      (one) =>
-        one.name !== kind.d.title &&
-        query.normWords.some((word) => tokenMatches(tokensOf(one.text), word)),
-    );
+    const matchedField =
+      rings ??
+      fieldTexts.find(
+        (one) =>
+          one.name !== kind.d.title &&
+          query.normWords.some((word) => tokenMatches(tokensOf(one.text), word)),
+      );
     snippet =
       matchedField === undefined
         ? secondarySnippet(kind, row, title, lookup)
