@@ -1221,19 +1221,20 @@ const make = Effect.gen(function* () {
                       });
                     const skipped = [...passed];
                     const says = new Map<"owner" | "teammate", boolean>();
-                    let chatId: string | null = null;
-                    while (true) {
-                      const [scope] = yield* sql<{ chatId: string | null }>`
-                        SELECT (${replyChat(input, now, limited, skipped)}) AS "chatId"`;
-                      chatId = scope?.chatId ?? null;
-                      if (beside === undefined || !(yield* anyRunning(input))) break;
+                    const nextChat = Effect.suspend(
+                      () => sql<{ chatId: string | null }>`
+                        SELECT (${replyChat(input, now, limited, skipped)}) AS "chatId"`,
+                    ).pipe(Effect.map(([scope]) => scope?.chatId ?? null));
+                    let chatId = yield* nextChat;
+                    let mayStart = beside === undefined || !(yield* anyRunning(input));
+                    while (beside !== undefined && !mayStart) {
                       // Only teammates read the chat, so its turn is shared.
                       const [shared] = yield* sql<{ teammate: number }>`
                         SELECT ${teammateChatSql(sql, input, sql`${chatId}`)} AS teammate`;
                       const asker = shared?.teammate === 1 ? "teammate" : "owner";
-                      const allowed = says.get(asker) ?? (yield* beside(asker));
-                      says.set(asker, allowed);
-                      if (allowed) break;
+                      mayStart = says.get(asker) ?? (yield* beside(asker));
+                      says.set(asker, mayStart);
+                      if (mayStart) break;
                       // One limit reached holds only the work it pays for; the rest may start.
                       const held = yield* sql<{ event_id: string }>`${claimableEvents(
                         input,
@@ -1246,6 +1247,7 @@ const make = Effect.gen(function* () {
                       refused = skipped.slice(passed.length);
                       if ((yield* readiness(input, now, skipped)).readyAt > now)
                         return yield* new TurnWaits({});
+                      chatId = yield* nextChat;
                     }
                     // Chosen before this turn's own row, which would count as one already running.
                     const chosen = yield* sql<{ event_id: string }>`${claimableEvents(
