@@ -20,7 +20,6 @@ import {
   type KinOrgId,
   type KinPersonId,
   type KinRoutineSection,
-  type KinStatementReviewCard,
   type KinWidget,
   kinWhenFormat,
 } from "@t3tools/contracts";
@@ -904,30 +903,6 @@ export function kinMailRuleReceipt(
     case "proposed":
       if (widget.closedAt !== null) return receipt("muted", copy.closed);
       return nowMs < expiresAt ? null : receipt("muted", copy.expired);
-  }
-}
-
-/** An applied or replaced statement; an undone one stays open to confirm again. */
-export function kinStatementReceipt(
-  card: Pick<KinStatementReviewCard, "status" | "title">,
-  resolve: M = mSource,
-): KinCardReceipt | null {
-  switch (card.status) {
-    case "applied":
-      return {
-        tone: "done",
-        status: resolve(KIN_CARD_RECEIPT_COPY.recorded),
-        summary: card.title,
-      };
-    case "replaced":
-      return {
-        tone: "muted",
-        status: resolve(KIN_CARD_RECEIPT_COPY.replaced),
-        summary: card.title,
-      };
-    case "open":
-    case "undone":
-      return null;
   }
 }
 

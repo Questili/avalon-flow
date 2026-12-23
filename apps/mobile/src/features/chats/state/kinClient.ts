@@ -116,4 +116,4 @@ export const kinClient = {
 };
 
 /** Which atom each data hook reads, and what a change reads again. */
-export const kinReads = makeKinScreenReads(kin.kinClient, appAtomRegistry);
+export const kinReads = makeKinScreenReads(kin.kinClient);

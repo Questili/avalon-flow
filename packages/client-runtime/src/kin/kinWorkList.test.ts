@@ -1,97 +1,39 @@
-import {
-  EnvironmentId,
-  KinAgentId,
-  KinChatError,
-  kinApplyWorkRow,
-  kinCompactRecord,
-  kinWorkRowsStart,
-  KinOrgId,
-  KinPersonId,
-  KinRecordId,
-  KinRecordKey,
-  type KinPartiesInput,
-  type KinPartiesResult,
-  type KinProjectsInput,
-  type KinRecord,
-  type KinWorkListInput,
-  type KinWorkListResult,
-  type KinWorkRows,
-} from "@t3tools/contracts";
+import { KinAgentId, KinChatError, KinPersonId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { AsyncResult } from "effect/reactivity";
+import { describe, expect, it } from "vite-plus/test";
 
-import type { AtomCommandResult } from "../state/runtime.ts";
-import { KIN_LIST_DEFAULT_FILTER, kinListQuery, kinListSameFilter } from "./kinLists.ts";
-import { kinListBeside, kinListBesideFor, type KinListBeside } from "./kinMoneyLists.ts";
-import { KIN_WORK_DEFAULT_FILTER, type KinWorkAssignee } from "./kinWork.ts";
+import { type KinWorkAssignee } from "./kinWork.ts";
 import {
-  KIN_PICKER_COPY,
-  KIN_PICKER_SEARCH_CAP,
-  KIN_WORK_PAGE,
-  createKinPickerSearch,
-  createKinPickerSearchSlot,
-  kinPickerSearchView,
-  createKinListEntries,
   createKinPagedList,
-  createKinListKeeper,
-  kinListShown,
-  createKinWorkList,
-  createKinWorkFollowedRead,
+  KIN_WORK_PAGE,
   type KinPage,
-  type KinWorkList,
-  type KinWorkListState,
   KIN_PEOPLE_PICKER,
-  kinHeldAnswer,
   kinPeoplePicker,
-  kinPeoplePickerLikely,
-  kinProjectSuggest,
 } from "./kinWorkList.ts";
 
 const isChatError = Schema.is(KinChatError);
-const orgId = KinOrgId.make("invented-org");
-const owner = { _tag: "person", personId: KinPersonId.make("invented-owner") } as const;
-const record = (n: number): KinRecord => ({
-  recordId: KinRecordId.make(`rec-${n}`),
-  orgId,
-  key: `W-${n}`,
-  title: `Invented task ${n}`,
-  state: "open",
-  waitingOn: null,
-  owner,
-  category: null,
-  side: "ours",
-  dueAt: null,
-  dueAllDay: false,
-  late: false,
-  confirmed: true,
-  sensitive: false,
-  working: false,
-  pullRequest: null,
-  rev: 1,
-  createdAt: "2026-11-10T08:00:00.000Z",
-  updatedAt: "2026-11-10T08:00:00.000Z",
-  closedAt: null,
-});
-const page = (from: number, count: number, total: number, seq: number): KinWorkListResult => ({
-  records: Array.from({ length: count }, (_, index) => record(from + index)),
+type Held = { readonly key: string };
+type Narrow = { readonly view: "all" | "late"; readonly text: string };
+const page = (from: number, count: number, total: number, seq: number): KinPage<Held> => ({
+  rows: Array.from({ length: count }, (_, index) => ({ key: `W-${from + index}` })),
   total,
   nextCursor: from + count - 1 < total ? `o:${from + count - 1}` : null,
   seq,
-  asOf: "2026-11-11T08:00:00.000Z",
 });
 
 /** A host whose answers the test releases one at a time, and a clock it winds by hand. */
-function harness(rows?: () => KinWorkRows | null) {
-  const states: Array<KinWorkListState> = [];
-  const asked: Array<KinWorkListInput> = [];
-  const waiting: Array<(result: KinWorkListResult | KinChatError | null) => void> = [];
+function harness() {
+  const asked: Array<Narrow & { readonly limit: number; readonly cursor?: string }> = [];
+  const waiting: Array<(result: KinPage<Held> | KinChatError | null) => void> = [];
   const timers: Array<() => void> = [];
-  const list = createKinWorkList({
-    orgId,
-    read: (input) => {
-      asked.push(input);
+  const list = createKinPagedList<Narrow, Held>({
+    initial: { view: "all", text: "" },
+    sameFilter: (a, b) => a.view === b.view && a.text === b.text,
+    idOf: (row) => row.key,
+    read: (filter, input) => {
+      asked.push({ ...filter, ...input });
       return new Promise((resolve) =>
         waiting.push((result) =>
           resolve(
@@ -106,16 +48,14 @@ function harness(rows?: () => KinWorkRows | null) {
         ),
       );
     },
-    onChange: (state) => states.push(state),
+    onChange: () => {},
     now: () => Date.parse("2026-11-11T08:00:00.000Z"),
-    hostFilters: () => true,
     schedule: (run) => {
       timers.push(run);
       return () => timers.splice(timers.indexOf(run), 1);
     },
-    ...(rows === undefined ? {} : { rows }),
   });
-  const answer = async (result: KinWorkListResult | KinChatError | null) => {
+  const answer = async (result: KinPage<Held> | KinChatError | null) => {
     waiting.shift()?.(result);
     // The controller continues on the promise's microtasks.
     await Promise.resolve();
@@ -131,7 +71,7 @@ function harness(rows?: () => KinWorkRows | null) {
   };
 }
 
-describe("createKinWorkList", () => {
+describe("createKinPagedList", () => {
   it("reads one page, then the next from the host's cursor", async () => {
     const h = harness();
     h.list.start();
@@ -142,7 +82,7 @@ describe("createKinWorkList", () => {
 
     void h.list.loadMore();
     expect(h.state().loadingMore).toBe(true);
-    expect(h.asked.at(-1)).toMatchObject({ cursor: "o:50", limit: KIN_WORK_PAGE, open: true });
+    expect(h.asked.at(-1)).toMatchObject({ cursor: "o:50", limit: KIN_WORK_PAGE });
     await h.answer(page(51, KIN_WORK_PAGE, 120, 7));
     expect(h.state().records).toHaveLength(100);
     expect(h.state().more).toBe(true);
@@ -195,8 +135,8 @@ describe("createKinWorkList", () => {
   it("drops an answer for a filter the owner has left", async () => {
     const h = harness();
     h.list.start();
-    h.list.setFilter({ ...KIN_WORK_DEFAULT_FILTER, view: "late" });
-    expect(h.asked.at(-1)).toMatchObject({ late: true });
+    h.list.setFilter({ view: "late", text: "" });
+    expect(h.asked.at(-1)).toMatchObject({ view: "late" });
     await h.answer(page(1, 5, 5, 7));
     expect(h.state().loading).toBe(true);
     await h.answer(page(9, 1, 1, 7));
@@ -207,7 +147,7 @@ describe("createKinWorkList", () => {
     const h = harness();
     h.list.start();
     await h.answer(page(1, 3, 3, 7));
-    h.list.setFilter({ ...KIN_WORK_DEFAULT_FILTER, view: "late" });
+    h.list.setFilter({ view: "late", text: "" });
     // Switching Mine to Team draws what was there until the new rows come, never a blank list.
     expect(h.state().records).toHaveLength(3);
     expect(h.state()).toMatchObject({ refreshing: true, seq: 7 });
@@ -220,7 +160,7 @@ describe("createKinWorkList", () => {
     const h = harness();
     h.list.start();
     await h.answer(page(1, 3, 3, 7));
-    h.list.setFilter({ ...KIN_WORK_DEFAULT_FILTER, view: "late" });
+    h.list.setFilter({ view: "late", text: "" });
     await h.answer(null);
     expect(h.state().records).toHaveLength(0);
     expect(h.state().seq).toBe(null);
@@ -230,8 +170,8 @@ describe("createKinWorkList", () => {
     const h = harness();
     h.list.start();
     await h.answer(page(1, 3, 3, 7));
-    h.list.setFilter({ ...KIN_WORK_DEFAULT_FILTER, text: "q" });
-    h.list.setFilter({ ...KIN_WORK_DEFAULT_FILTER, text: "quote" });
+    h.list.setFilter({ view: "all", text: "q" });
+    h.list.setFilter({ view: "all", text: "quote" });
     expect(h.asked).toHaveLength(1);
     expect(h.timers).toHaveLength(1);
     expect(h.state().records).toHaveLength(3);
@@ -303,94 +243,6 @@ describe("createKinWorkList", () => {
     expect(h.state()).toMatchObject({ loading: true, failed: null });
     await h.answer(page(1, 2, 2, 7));
     expect(h.state().records).toHaveLength(2);
-  });
-
-  it("applies the tasks the stream sent in place, and reads again when the stream starts over", async () => {
-    let rows = kinWorkRowsStart(7);
-    const h = harness(() => rows);
-    h.list.start();
-    await h.answer(page(1, 3, 3, 7));
-    await Promise.resolve();
-
-    const added = { ...record(9), createdAt: "2026-11-11T09:00:00.000Z" };
-    rows = kinApplyWorkRow(
-      rows,
-      { _tag: "upsert", seq: 8, list: "work", record: kinCompactRecord(added), fresh: true },
-      orgId,
-    );
-    h.list.changed(8);
-    rows = kinApplyWorkRow(rows, { _tag: "removed", seq: 9, key: "W-2", list: "work" }, orgId);
-    h.list.changed(9);
-    expect(h.asked).toHaveLength(1);
-    expect(h.state().records.map((held) => held.key)).toEqual(["W-1", "W-3", "W-9"]);
-    expect(h.state()).toMatchObject({ total: 3, seq: 9, more: false });
-
-    // The host couldn't say what changed: the same number still reads everything again.
-    rows = kinWorkRowsStart(9, 1);
-    h.list.changed(9);
-    expect(h.asked).toHaveLength(2);
-  });
-
-  it("finishes an interrupted pull when the same viewer returns to the list", async () => {
-    const h = harness();
-    h.list.start();
-    await h.answer(page(1, 1, 1, 7));
-
-    h.list.refresh();
-    h.list.dispose();
-    h.list.resume();
-    await h.answer(page(1, 2, 2, 8));
-    expect(h.state()).toMatchObject({ refreshing: true, total: 1 });
-    await h.answer(page(1, 3, 3, 9));
-    expect(h.state()).toMatchObject({ refreshing: false, total: 3, seq: 9 });
-  });
-
-  it("comes back to a kept list without reading, catching up from what the stream sent", async () => {
-    let rows = kinWorkRowsStart(7);
-    let clock = 0;
-    const keeper = createKinListKeeper<KinWorkList, KinWorkListState>(() => clock);
-    const h = harness(() => rows);
-    const first = keeper.take("tasks", () => h.list, "rhea");
-    expect(keeper.wasKept(first)).toBe(false);
-    keeper.show(first, () => {});
-    h.list.start();
-    await h.answer(page(1, 3, 3, 7));
-    keeper.hide(first);
-
-    // Away, a task arrives on the stream; back, it shows with no read of the page.
-    rows = kinApplyWorkRow(
-      rows,
-      { _tag: "upsert", seq: 8, list: "work", record: kinCompactRecord(record(4)), fresh: true },
-      orgId,
-    );
-    const again = keeper.take("tasks", () => harness().list, "rhea");
-    expect(again).toBe(first);
-    expect(keeper.wasKept(again)).toBe(true);
-    keeper.show(again, () => {});
-    keeper.resume(again);
-    again.list.changed(8);
-    expect(h.asked).toHaveLength(1);
-    expect(h.state().records.map((held) => held.key)).toEqual(["W-1", "W-2", "W-3", "W-4"]);
-
-    // Shown elsewhere, it isn't handed out again.
-    expect(keeper.take("tasks", () => harness().list, "rhea")).not.toBe(first);
-    keeper.hide(again);
-
-    // Someone else signed in on this phone, or not yet known: never another person's list.
-    expect(keeper.take("tasks", () => harness().list, "arjun")).not.toBe(first);
-    expect(keeper.take("tasks", () => harness().list, null)).not.toBe(first);
-
-    // Left too long, it is read again; what it held stays up, and through a read that fails.
-    clock += 10 * 60_000;
-    const later = keeper.take("tasks", () => harness().list, "rhea");
-    expect(later).toBe(first);
-    keeper.show(later, () => {});
-    keeper.resume(later);
-    expect(h.asked).toHaveLength(2);
-    expect(h.state()).toMatchObject({ refreshing: true, failed: null });
-    await h.answer(null);
-    expect(h.state()).toMatchObject({ stale: true, failed: null });
-    expect(h.state().records.map((held) => held.key)).toEqual(["W-1", "W-2", "W-3", "W-4"]);
   });
 });
 
@@ -488,383 +340,6 @@ describe("createKinPagedList recovering from a list that moved", () => {
   });
 });
 
-describe("createKinListEntries", () => {
-  it("reads again from the top when a next page repeats a row it holds, taking nothing from that page", async () => {
-    const waiting: Array<(result: AtomCommandResult<KinWorkListResult, unknown>) => void> = [];
-    let held: KinListBeside | null = null;
-    const entries = createKinListEntries({
-      initial: KIN_LIST_DEFAULT_FILTER,
-      sameFilter: kinListSameFilter,
-      query: (request) => kinListQuery(orgId, "invoices", request),
-      read: () => new Promise((resolve) => waiting.push(resolve)),
-      onChange: () => {},
-      schedule: () => () => {},
-      rows: () => null,
-      took: (input, accepted, value) => {
-        held = value === null ? null : kinListBeside(held, accepted, input, value);
-      },
-    });
-    const shown = () => {
-      const state = entries.getState();
-      return [
-        state.records.length,
-        state.total,
-        state.records.find((one) => one.key === "INV-50")?.rev,
-        kinListBesideFor(held, state.filter).days.get("INV-50"),
-      ];
-    };
-    const row = { ...record(50), key: "INV-50", state: "done" as const };
-    const first = page(1, 50, 51, 10);
-    entries.start();
-    waiting[0]!(
-      AsyncResult.success({
-        ...first,
-        records: [...first.records.slice(0, 49), row],
-        days: [{ key: row.key, paidOn: "2026-11-02" }],
-      }),
-    );
-    await vi.waitFor(() => expect(entries.getState().seq).toBe(10));
-    const more = entries.loadMore();
-    // The list moved while the next page was read: the same invoice comes back at its next rev.
-    waiting[1]!(
-      AsyncResult.success({
-        ...page(51, 1, 51, 11),
-        records: [{ ...row, rev: 2 }],
-        days: [{ key: row.key, credited: true }],
-      }),
-    );
-    await more;
-    expect(shown()).toEqual([50, 51, 1, { key: row.key, paidOn: "2026-11-02" }]);
-
-    const moved = page(1, 50, 50, 11);
-    waiting[2]!(
-      AsyncResult.success({
-        ...moved,
-        records: [...moved.records.slice(0, 49), { ...row, rev: 2 }],
-        days: [{ key: row.key, credited: true }],
-      }),
-    );
-    await vi.waitFor(() => expect(entries.getState().seq).toBe(11));
-    expect(shown()).toEqual([50, 50, 2, { key: row.key, credited: true }]);
-    expect(entries.getState().more).toBe(false);
-  });
-
-  it("hands on what came beside a page only once the list takes it, and nothing after a refusal", async () => {
-    const waiting: Array<(result: AtomCommandResult<KinWorkListResult, unknown>) => void> = [];
-    const took: Array<number | null> = [];
-    const entries = createKinListEntries({
-      initial: { text: "" },
-      sameFilter: (a, b) => a.text === b.text,
-      query: () => ({ orgId, list: "invoices", partyTotals: true }),
-      read: () => new Promise((resolve) => waiting.push(resolve)),
-      onChange: () => {},
-      schedule: () => () => {},
-      rows: () => null,
-      took: (_input, _filter, value) => took.push(value === null ? null : value.seq),
-    });
-    entries.start();
-    entries.refresh();
-    waiting[1]!(AsyncResult.success(page(1, 1, 1, 2)));
-    await vi.waitFor(() => expect(took).toEqual([2]));
-    // The older answer lands late: the list doesn't take it, so its figures go nowhere.
-    waiting[0]!(AsyncResult.success(page(1, 1, 1, 1)));
-    entries.refresh();
-    const refused = new KinChatError({ reason: "not_allowed", message: "Not yours." });
-    waiting[2]!(AsyncResult.failure(Cause.fail(refused)));
-    await vi.waitFor(() => expect(took).toEqual([2, null]));
-  });
-
-  it("holds a quotes page through a task or invoice changing, and reads again for a quote", async () => {
-    let rows = kinWorkRowsStart(7);
-    const asked: Array<KinWorkListInput> = [];
-    const quote = (n: number): KinRecord => ({ ...record(n), key: `QT-${n}` });
-    const entries = createKinListEntries({
-      initial: { text: "" },
-      sameFilter: (a, b) => a.text === b.text,
-      query: () => ({ orgId, list: "quotes", open: true }),
-      read: (input) => {
-        asked.push(input);
-        return Promise.resolve(
-          AsyncResult.success({ ...page(1, 2, 2, 7), records: [quote(1), quote(2)] }),
-        );
-      },
-      onChange: () => {},
-      schedule: () => () => {},
-      rows: () => rows,
-    });
-    entries.start();
-    await vi.waitFor(() => expect(entries.getState().seq).toBe(7));
-    expect(asked).toHaveLength(1);
-
-    rows = kinApplyWorkRow(
-      rows,
-      { _tag: "upsert", seq: 8, list: "work", record: kinCompactRecord(record(9)), fresh: true },
-      orgId,
-    );
-    entries.changed(8);
-    rows = kinApplyWorkRow(
-      rows,
-      {
-        _tag: "upsert",
-        seq: 9,
-        list: "invoices",
-        record: kinCompactRecord({ ...record(3), key: "INV-3" }),
-      },
-      orgId,
-    );
-    entries.changed(9);
-    expect(asked).toHaveLength(1);
-    expect(entries.getState()).toMatchObject({ seq: 9, total: 2 });
-
-    rows = kinApplyWorkRow(
-      rows,
-      { _tag: "upsert", seq: 10, list: "quotes", record: kinCompactRecord(quote(1)) },
-      orgId,
-    );
-    entries.changed(10);
-    expect(asked).toHaveLength(2);
-  });
-});
-
-describe("createKinPickerSearch", () => {
-  // Only names and keys reach a picker; the rest of a row is the host's.
-  const named = (names: ReadonlyArray<string>, more = false) =>
-    AsyncResult.success({
-      parties: names.map((name, index) => ({ key: KinRecordKey.make(`C-${index + 101}`), name })),
-      total: names.length,
-      nextCursor: more ? `o:${names.length}` : null,
-      seq: 1,
-      asOf: "2026-11-11T08:00:00.000Z",
-    } as unknown as KinPartiesResult);
-  function harness(
-    answer: (input: KinPartiesInput) => AtomCommandResult<KinPartiesResult, unknown>,
-  ) {
-    const asked: Array<KinPartiesInput> = [];
-    const timers: Array<() => void> = [];
-    const settled: Array<() => void> = [];
-    const search = createKinPickerSearch({
-      orgId,
-      kind: "clients",
-      done: false,
-      readClients: async (input) => {
-        asked.push(input);
-        return answer(input);
-      },
-      readProjects: (_input: KinProjectsInput) => {
-        throw new Error("A client picker never reads projects.");
-      },
-      onChange: (state) => {
-        if (!state.loading) settled.splice(0).forEach((resolve) => resolve());
-      },
-      schedule: (run) => {
-        timers.push(run);
-        return () => timers.splice(timers.indexOf(run), 1);
-      },
-    });
-    // The host's answer has landed once the search stops loading.
-    const pause = () => {
-      const answered = new Promise<void>((resolve) => settled.push(resolve));
-      timers.shift()?.();
-      return answered;
-    };
-    return { search, asked, timers, pause };
-  }
-  const loaded = {
-    open: [{ key: KinRecordKey.make("C-1"), title: "Invented Orbit Dental" }],
-    done: [],
-  };
-  const view = (
-    state: ReturnType<typeof harness>["search"],
-    held: { key: KinRecordKey; title: string } | null,
-  ) => kinPickerSearchView({ noun: "client", search: state.getState(), loaded, held });
-
-  it("asks the host once typing pauses, with the words, and never with nothing typed", async () => {
-    const h = harness(() => named(["Invented Kestrel Freight"]));
-    expect(view(h.search, null).open).toEqual(loaded.open);
-    h.search.type("k");
-    h.search.type("ke");
-    h.search.type("kestrel ");
-    expect(h.asked).toEqual([]);
-    expect(h.timers).toHaveLength(1);
-    expect(h.search.getState().loading).toBe(true);
-    await h.pause();
-    expect(h.asked).toEqual([{ orgId, limit: KIN_PICKER_SEARCH_CAP, text: "kestrel" }]);
-    expect(view(h.search, null)).toMatchObject({
-      open: [{ key: "C-101", title: "Invented Kestrel Freight" }],
-      loading: false,
-      note: null,
-    });
-    h.search.type("");
-    expect(h.timers).toHaveLength(0);
-    expect(view(h.search, null).open).toEqual(loaded.open);
-  });
-
-  it("keeps the current value listed while its name matches, and says when nothing does", async () => {
-    const held = { key: KinRecordKey.make("C-140"), title: "Invented Zephyr Kitchens" };
-    const h = harness((input) =>
-      named(input.text === "zephyr" ? [] : ["Invented Kestrel Freight"]),
-    );
-    expect(view(h.search, held).open.map((ref) => ref.key)).toEqual(["C-140", "C-1"]);
-    h.search.type("zephyr");
-    await h.pause();
-    expect(view(h.search, held)).toMatchObject({ open: [held], note: null });
-    h.search.type("nobody");
-    await h.pause();
-    expect(view(h.search, held)).toMatchObject({ open: [{ key: "C-101" }] });
-    const empty = harness(() => named([]));
-    empty.search.type("Nobody ");
-    await empty.pause();
-    expect(view(empty.search, held)).toMatchObject({
-      open: [],
-      note: KIN_PICKER_COPY.nothing("client", "Nobody"),
-    });
-    expect(KIN_PICKER_COPY.nothing("client", "Nobody")).toBe("No client named “Nobody”");
-  });
-
-  it("lists only what this viewer may pick, from the page held and the host's answer alike", async () => {
-    const h = harness(() => named(["Invented Kestrel Freight", "Invented Kestrel Dental"]));
-    const only = new Set(["C-102"]);
-    const pick = () =>
-      kinPickerSearchView({
-        noun: "client",
-        search: h.search.getState(),
-        loaded,
-        held: null,
-        only,
-      });
-    expect(pick().open).toEqual([]);
-    h.search.type("kestrel");
-    await h.pause();
-    expect(pick().open.map((ref) => ref.key)).toEqual(["C-102"]);
-  });
-
-  it("asks for more letters at the cap, and tries again after a failure", async () => {
-    let fail = true;
-    const h = harness(() =>
-      fail
-        ? AsyncResult.failure(
-            Cause.fail(new KinChatError({ reason: "unavailable", message: "Down." })),
-          )
-        : named(
-            Array.from({ length: KIN_PICKER_SEARCH_CAP }, (_, index) => `Invented ${index}`),
-            true,
-          ),
-    );
-    h.search.type("invented");
-    await h.pause();
-    expect(view(h.search, null)).toMatchObject({
-      failure: { kind: "busy", retry: true },
-      loading: false,
-      note: null,
-    });
-    fail = false;
-    await h.search.retry();
-    expect(h.asked).toHaveLength(2);
-    expect(view(h.search, null).note).toBe(KIN_PICKER_COPY.narrow);
-  });
-
-  it("follows its target: a picker reused for another host or company asks that one", async () => {
-    const asked: Array<readonly [string, KinPartiesInput]> = [];
-    const timers: Array<() => void> = [];
-    const slot = createKinPickerSearchSlot((target) =>
-      createKinPickerSearch({
-        ...target,
-        readClients: async (input) => {
-          asked.push([target.environmentId, input]);
-          return named(["Invented Kestrel Freight"]);
-        },
-        readProjects: () => {
-          throw new Error("A client picker never reads projects.");
-        },
-        onChange: () => {},
-        schedule: (run) => {
-          timers.push(run);
-          return () => timers.splice(timers.indexOf(run), 1);
-        },
-      }),
-    );
-    const other = KinOrgId.make("invented-other-org");
-    const at = (environment: string, org: KinOrgId) =>
-      slot({
-        environmentId: EnvironmentId.make(environment),
-        orgId: org,
-        kind: "clients",
-        done: false,
-      });
-    const first = at("env-a", orgId);
-    expect(at("env-a", orgId)).toBe(first);
-    const moved = at("env-a", other);
-    expect(moved).not.toBe(first);
-    expect(moved.getState().text).toBe("");
-    moved.type("kestrel");
-    timers.shift()?.();
-    at("env-b", other).type("kestrel");
-    timers.shift()?.();
-    expect(asked.map(([environmentId, input]) => [environmentId, input.orgId])).toEqual([
-      ["env-a", other],
-      ["env-b", other],
-    ]);
-  });
-});
-
-describe("kinListShown", () => {
-  it.each([
-    ["rows held, offline", { seq: 4, loading: false, failed: null }, "offline", "rows"],
-    [
-      "nothing held, offline, the read pending",
-      { seq: null, loading: true, failed: null },
-      "offline",
-      "offline",
-    ],
-    [
-      "nothing held, offline, the read failed",
-      { seq: null, loading: false, failed: "down" },
-      "offline",
-      "offline",
-    ],
-    [
-      "nothing held, still connecting",
-      { seq: null, loading: true, failed: null },
-      "connecting",
-      "loading",
-    ],
-    [
-      "nothing held, connected, failed",
-      { seq: null, loading: false, failed: "down" },
-      "connected",
-      "failed",
-    ],
-  ] as const)("%s", (_, state, link, shown) => {
-    expect(kinListShown(state, link)).toBe(shown);
-  });
-});
-
-describe("kinHeldAnswer and a held project's people", () => {
-  it("reads only what a read already holds, and never starts one", () => {
-    const registry = AtomRegistry.make();
-    let reads = 0;
-    const project = Atom.make(() => {
-      reads += 1;
-      return AsyncResult.success({
-        name: "Bakery launch",
-        owner: { _tag: "person" as const, personId: KinPersonId.make("meera") },
-        members: [{ _tag: "agent" as const, agentId: KinAgentId.make("chief") }],
-      });
-    });
-    expect(kinHeldAnswer(registry, project)).toBeNull();
-    expect(reads).toBe(0);
-    const unmount = registry.mount(project);
-    const held = kinHeldAnswer(registry, project);
-    expect(reads).toBe(1);
-    expect(kinProjectSuggest(held).map((one) => [one.who._tag, one.line])).toEqual([
-      ["person", "On Bakery launch"],
-      ["agent", "On Bakery launch"],
-    ]);
-    unmount();
-    expect(kinProjectSuggest(null)).toEqual([]);
-  });
-});
-
 describe("kinPeoplePicker", () => {
   const person = (id: string, name: string, extra: Partial<KinWorkAssignee> = {}) => ({
     key: `person:${id}`,
@@ -951,319 +426,6 @@ describe("kinPeoplePicker", () => {
     // Part of a name still finds them.
     expect(names(picker("zo").everyone)).toEqual(["Zoya Sheikh"]);
     expect(names(picker("fin").agents)).toEqual(["Finance"]);
-  });
-
-  it("offers only what it is given, and New task's likely five skip the invited", () => {
-    const withOnly = kinPeoplePicker({
-      choices: { leads: [], people: [person("zoya", "Zoya Sheikh")] },
-      me: KinPersonId.make("rhea"),
-      agentLine: null,
-      query: "",
-    });
-    expect(names(withOnly.suggested)).toEqual([]);
-    expect(names(withOnly.everyone)).toEqual(["Zoya Sheikh"]);
-    expect(names(kinPeoplePickerLikely(picker(), 5))).toEqual([
-      "Meera Iyer",
-      "You",
-      "Dev Malhotra",
-      "Chief of staff",
-      "Finance",
-    ]);
-  });
-});
-
-// The re-check's pager probes (recheck-money-lists.md, finding 2).
-describe("a list's pages and their figures", () => {
-  function reviewPager() {
-    const waiting: Array<(result: AtomCommandResult<KinWorkListResult, unknown>) => void> = [];
-    const took: Array<[string, number | null]> = [];
-    const entries = createKinListEntries({
-      initial: { text: "" },
-      sameFilter: (a, b) => a.text === b.text,
-      query: (filter) => ({ orgId, list: "invoices", text: filter.text, partyTotals: true }),
-      read: () => new Promise((resolve) => waiting.push(resolve)),
-      onChange: () => {},
-      schedule: () => () => {},
-      rows: () => null,
-      took: (_input, filter, value) => took.push([filter.text, value?.seq ?? null]),
-    });
-    const answer = (index: number, value: KinWorkListResult | null) =>
-      waiting[index]!(
-        value === null
-          ? AsyncResult.failure(
-              Cause.fail(new KinChatError({ reason: "not_allowed", message: "Not yours." })),
-            )
-          : AsyncResult.success(value),
-      );
-    const flush = async () => {
-      for (let i = 0; i < 8; ++i) await Promise.resolve();
-    };
-    return { entries, answer, took, flush, waiting };
-  }
-
-  it("drops a success after a newer success, after refusal, and after a filter change", async () => {
-    const { entries, answer, took, flush } = reviewPager();
-    entries.start();
-    entries.refresh();
-    answer(1, page(2, 1, 1, 2));
-    await flush();
-    answer(0, page(1, 1, 1, 1));
-    await flush();
-    expect(took).toEqual([["", 2]]);
-    entries.refresh();
-    entries.refresh();
-    answer(3, null);
-    await flush();
-    answer(2, page(1, 1, 1, 3));
-    await flush();
-    expect(took).toEqual([
-      ["", 2],
-      ["", null],
-    ]);
-    expect(entries.getState().records).toEqual([]);
-    entries.refresh();
-    entries.setFilter({ text: "only this client" });
-    answer(5, page(2, 1, 1, 6));
-    await flush();
-    answer(4, page(1, 1, 1, 5));
-    await flush();
-    expect(took).toEqual([
-      ["", 2],
-      ["", null],
-      ["only this client", 6],
-    ]);
-    expect(entries.getState().records.map((row) => row.key)).toEqual(["W-2"]);
-  });
-
-  it("a refused next page clears the held rows and their figures together", async () => {
-    const { entries, answer, took, flush } = reviewPager();
-    entries.start();
-    answer(0, page(1, 50, 51, 1));
-    await flush();
-    const more = entries.loadMore();
-    answer(1, null);
-    await more;
-    expect([took, entries.getState().records.length]).toEqual([
-      [
-        ["", 1],
-        ["", null],
-      ],
-      0,
-    ]);
-  });
-
-  it("a refresh over several pages publishes its figures only when its rows commit", async () => {
-    const { entries, answer, took, flush, waiting } = reviewPager();
-    entries.start();
-    answer(0, page(1, 50, 51, 1));
-    await flush();
-    const more = entries.loadMore();
-    answer(1, page(51, 1, 51, 1));
-    await more;
-    expect(entries.getState().seq).toBe(1);
-    entries.refresh();
-    answer(2, page(1, 50, 52, 2));
-    await flush();
-    expect(waiting).toHaveLength(4);
-    expect([entries.getState().seq, took.at(-1)?.[1]]).toEqual([1, 1]);
-  });
-});
-
-describe("createKinWorkFollowedRead", () => {
-  it("says a first read failed instead of showing no tasks, and Try again reads it again", async () => {
-    const refused = new KinChatError({ reason: "unavailable", message: "Down." });
-    const answers: Array<AtomCommandResult<KinWorkListResult, unknown>> = [
-      AsyncResult.failure(Cause.fail(refused)),
-      AsyncResult.success(page(1, 2, 2, 1)),
-    ];
-    const reads = vi.fn(async () => answers.shift()!);
-    const seen: Array<{ records: ReadonlyArray<KinRecord>; failed: unknown }> = [];
-    let settled = Promise.withResolvers<void>();
-    const follower = createKinWorkFollowedRead({
-      read: reads,
-      rows: () => null,
-      onChange: (records, _input, failed) => {
-        seen.push({ records, failed });
-        settled.resolve();
-      },
-    });
-    follower.update({ orgId, owner, open: true, limit: 20 });
-    await settled.promise;
-    expect(seen.at(-1)?.records).toEqual([]);
-    expect(Cause.squash(seen.at(-1)?.failed as Cause.Cause<unknown>)).toBe(refused);
-
-    settled = Promise.withResolvers<void>();
-    follower.retry();
-    await settled.promise;
-    expect(reads).toHaveBeenCalledTimes(2);
-    expect(seen.at(-1)).toEqual({ records: [record(1), record(2)], failed: null });
-  });
-
-  it("ignores unrelated task edits when more rows exist, and patches matching rows in place", async () => {
-    const dueBy = "2026-11-19T23:59:59.000Z";
-    const held1 = { ...record(1), dueAt: "2026-11-18T12:00:00.000Z" };
-    const held2 = { ...record(2), dueAt: "2026-11-19T12:00:00.000Z" };
-    let workRows = kinWorkRowsStart(1);
-    const reads = vi.fn(async () =>
-      AsyncResult.success({
-        records: [held1, held2],
-        total: 45,
-        nextCursor: "next-page",
-        seq: 1,
-        asOf: "2026-11-19T05:00:00.000Z",
-      }),
-    );
-    const seen: Array<ReadonlyArray<KinRecord>> = [];
-    let settled = Promise.withResolvers<void>();
-    const follower = createKinWorkFollowedRead({
-      read: reads,
-      rows: () => workRows,
-      onChange: (records) => {
-        seen.push(records);
-        settled.resolve();
-      },
-    });
-    const input = { orgId, owner, open: true, dueBy, limit: 2 };
-    follower.update(input);
-    await settled.promise;
-    expect(reads).toHaveBeenCalledTimes(1);
-    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-1", "W-2"]);
-
-    // Unrelated task (due next month, not in held rows) changes -> 0 kin.work.list refetches!
-    const unrelated = {
-      ...record(99),
-      dueAt: "2026-12-20T12:00:00.000Z",
-      title: "Edited elsewhere",
-    };
-    workRows = kinApplyWorkRow(
-      workRows,
-      {
-        _tag: "upsert",
-        seq: 2,
-        list: "work",
-        record: kinCompactRecord(unrelated),
-      },
-      orgId,
-    );
-    follower.update(input);
-    expect(reads).toHaveBeenCalledTimes(1);
-    expect(seen).toHaveLength(1);
-
-    // A matching task due earlier than the held tail arrives -> updates live in place, 0 refetches!
-    const urgent = { ...record(50), dueAt: "2026-11-17T12:00:00.000Z", title: "Urgent due today" };
-    workRows = kinApplyWorkRow(
-      workRows,
-      {
-        _tag: "upsert",
-        seq: 3,
-        list: "work",
-        record: kinCompactRecord(urgent),
-      },
-      orgId,
-    );
-    follower.update(input);
-    expect(reads).toHaveBeenCalledTimes(1);
-    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-50", "W-1"]);
-  });
-
-  it("refills a due-today page when a shown task leaves while still skipping unrelated edits", async () => {
-    const dueBy = "2026-11-19T23:59:59.000Z";
-    const held1 = { ...record(1), dueAt: "2026-11-18T12:00:00.000Z" };
-    const held2 = { ...record(2), dueAt: "2026-11-19T10:00:00.000Z" };
-    const next3 = { ...record(3), dueAt: "2026-11-19T12:00:00.000Z" };
-    let workRows = kinWorkRowsStart(1);
-    let answer = [held1, held2];
-    const reads = vi.fn(async () =>
-      AsyncResult.success({
-        records: answer,
-        total: 45,
-        nextCursor: "next-page",
-        seq: workRows.seq,
-        asOf: "2026-11-19T05:00:00.000Z",
-      }),
-    );
-    const seen: Array<ReadonlyArray<KinRecord>> = [];
-    let settled = Promise.withResolvers<void>();
-    const follower = createKinWorkFollowedRead({
-      read: reads,
-      rows: () => workRows,
-      onChange: (records) => {
-        seen.push(records);
-        settled.resolve();
-      },
-    });
-    const input = { orgId, owner, open: true, dueBy, limit: 2 };
-    follower.update(input);
-    await settled.promise;
-    expect(reads).toHaveBeenCalledTimes(1);
-    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-1", "W-2"]);
-
-    // W-1 is finished: it leaves the two shown, so the host refills with W-2, W-3.
-    answer = [held2, next3];
-    settled = Promise.withResolvers<void>();
-    workRows = kinApplyWorkRow(
-      workRows,
-      {
-        _tag: "upsert",
-        seq: 2,
-        list: "work",
-        record: kinCompactRecord({ ...held1, state: "done" }),
-      },
-      orgId,
-    );
-    follower.update(input);
-    await settled.promise;
-    expect(reads).toHaveBeenCalledTimes(2);
-    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-2", "W-3"]);
-
-    // A later unrelated task edit still skips refetching because the page is full again.
-    workRows = kinApplyWorkRow(
-      workRows,
-      {
-        _tag: "upsert",
-        seq: 3,
-        list: "work",
-        record: kinCompactRecord({ ...record(99), dueAt: "2026-12-20T12:00:00.000Z" }),
-      },
-      orgId,
-    );
-    follower.update(input);
-    expect(reads).toHaveBeenCalledTimes(2);
-    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-2", "W-3"]);
-  });
-
-  it("discards an in-flight read when a stream epoch reset arrives mid-read", async () => {
-    let workRows = kinWorkRowsStart(100, 1);
-    const resolvers: Array<(result: AtomCommandResult<KinWorkListResult, unknown>) => void> = [];
-    const seen: Array<ReadonlyArray<KinRecord>> = [];
-    const follower = createKinWorkFollowedRead({
-      read: () =>
-        new Promise((resolve) => {
-          resolvers.push(resolve);
-        }),
-      rows: () => workRows,
-      onChange: (records) => seen.push(records),
-    });
-    const input = { orgId, owner, open: true, limit: 20 };
-    follower.update(input);
-    expect(resolvers).toHaveLength(1);
-
-    // Epoch resets while the first read is still in flight (held is still null).
-    workRows = kinWorkRowsStart(3, 2);
-    follower.update(input);
-    expect(resolvers).toHaveLength(2);
-
-    // Stale epoch-1 response resolves late and must be discarded.
-    resolvers[0]!(AsyncResult.success(page(1, 1, 1, 100)));
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(seen).toHaveLength(0);
-
-    // Epoch-2 response applies cleanly.
-    resolvers[1]!(AsyncResult.success(page(5, 1, 1, 3)));
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-5"]);
   });
 });
 
@@ -1382,26 +544,5 @@ describe("createKinPagedList across stream epoch resets", () => {
     expect(h.waiting).toHaveLength(3);
     await h.answerAt(2, h.rowsOf("Updated at 4", 4));
     expect(h.list.getState().records[0]?.label).toBe("Updated at 4");
-  });
-
-  it("reopening a kept task list after a reset reads once, not twice", async () => {
-    let rows = kinWorkRowsStart(100, 1);
-    const h = harness(() => rows);
-    h.list.start();
-    h.list.changed({ seq: 100, epoch: 1 });
-    await h.answer(page(1, 2, 2, 100));
-    expect(h.asked).toHaveLength(1);
-
-    // Hide the kept list while a stream reset lands.
-    h.list.dispose();
-    rows = kinWorkRowsStart(3, 2);
-
-    // Reopen in real hook order: resume() runs first, then changed(mark) for the new epoch.
-    h.list.resume();
-    h.list.changed({ seq: 3, epoch: 2 });
-    expect(h.asked).toHaveLength(2);
-    await h.answer(page(1, 2, 2, 3));
-    expect(h.asked).toHaveLength(2);
-    expect(h.list.getState()).toMatchObject({ seq: 3, refreshing: false });
   });
 });

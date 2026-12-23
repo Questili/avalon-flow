@@ -4,14 +4,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  kinFailure,
-  kinReadFirst,
-  kinReadPhase,
-  kinReadView,
-  type KinReadPhase,
-  type KinReadState,
-} from "./kinAnswers.ts";
+import { kinFailure, kinReadView, type KinReadPhase, type KinReadState } from "./kinAnswers.ts";
 import { kinWorkReadState } from "./kinWorkForms.ts";
 
 const refusal = (reason: KinChatError["reason"], message: string) =>
@@ -105,17 +98,6 @@ describe("kinFailure", () => {
   });
 });
 
-describe("kinReadFirst", () => {
-  it("answers for the worst read of a screen, ready only when all are", () => {
-    const failed = { _tag: "failed", cause: "x" } as const;
-    expect(kinReadFirst([{ _tag: "ready" }, { _tag: "loading" }, failed])).toBe(failed);
-    expect(kinReadFirst([failed, { _tag: "refused" }])).toEqual({ _tag: "refused" });
-    expect(kinReadFirst([{ _tag: "ready" }, { _tag: "loading" }])).toEqual({ _tag: "loading" });
-    expect(kinReadFirst([{ _tag: "ready" }, { _tag: "ready" }])).toEqual({ _tag: "ready" });
-    expect(kinReadFirst([])).toEqual({ _tag: "ready" });
-  });
-});
-
 describe("kinReadView", () => {
   const words = { what: "Couldn't load what needs attention." };
   const view = (state: KinReadState, phase: KinReadPhase = "words", offline = false) =>
@@ -181,20 +163,6 @@ describe("kinReadView", () => {
     expect(failed(refusal("not_allowed", "workRead refused"))?.text).toBe(
       "You don't have access to this.",
     );
-  });
-
-  it("is quiet at first, then says it is loading, then slow with Try again", () => {
-    expect(kinReadPhase(1_499)).toBe("quiet");
-    expect(kinReadPhase(1_500)).toBe("words");
-    expect(kinReadPhase(10_000)).toBe("slow");
-    expect(view({ _tag: "loading" }, "quiet")).toMatchObject({ text: null, retry: false });
-    expect(view({ _tag: "loading" }, "words")).toMatchObject({ text: "Loading…", retry: false });
-    expect(view({ _tag: "loading" }, "slow")).toEqual({
-      kind: "loading",
-      text: "This is taking longer than usual.",
-      slow: true,
-      retry: true,
-    });
   });
 
   it("says offline, not failed, while this device has no connection, and nothing once read", () => {

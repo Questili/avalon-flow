@@ -25,7 +25,6 @@ import {
   kinReminderCardView,
   kinReviewReceiptTone,
   kinScheduledTaskCardView,
-  kinStatementReceipt,
 } from "./kinCardPresentation.ts";
 import { KIN_COUNTRY_ASK } from "./kinCompanyProfile.ts";
 import { kinDeferralCardView } from "./kinDeferralPresentation.ts";
@@ -2666,21 +2665,6 @@ describe("a settled card's receipt line", () => {
     ).toBe("muted");
     expect(receipt({ status: "dismissed" })?.tone).toBe("declined");
     expect(receipt({ status: "replaced" })?.status).toBe("Replaced");
-  });
-
-  it("folds a statement once applied or replaced, and keeps an undone one open", () => {
-    const card = (status: "open" | "applied" | "undone" | "replaced") => ({
-      status,
-      title: "HDFC · Nov 2026",
-    });
-    expect(kinStatementReceipt(card("applied"))).toEqual({
-      tone: "done",
-      status: "Recorded",
-      summary: "HDFC · Nov 2026",
-    });
-    expect(kinStatementReceipt(card("replaced"))?.tone).toBe("muted");
-    expect(kinStatementReceipt(card("undone"))).toBeNull();
-    expect(kinStatementReceipt(card("open"))).toBeNull();
   });
 
   it("folds a bill batch only when nothing is left to read, keep or review", () => {

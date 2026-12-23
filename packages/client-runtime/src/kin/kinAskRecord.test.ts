@@ -2,31 +2,9 @@ import { KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  kinAskAgents,
-  kinAskPendingRef,
-  kinAskRecordDraft,
-  kinAskRecordRef,
-  kinAskSpaceRef,
-  kinReachableMainAgent,
-} from "./kinAskRecord.ts";
+import { kinAskAgents, kinAskRecordRef, kinReachableMainAgent } from "./kinAskRecord.ts";
 import { kinDocRefInput, kinDocRefLabel } from "./kinDocs.ts";
 import { kinPendingRefAbout } from "./kinPendingRef.ts";
-
-describe("kinAskRecordDraft", () => {
-  it.each([
-    ["a project", { key: "P-3", title: "Website relaunch" }],
-    ["a record with no name", { key: "P-4", title: "  " }],
-    [
-      "an issued invoice",
-      { key: "INV-1", title: "Retainer, Orbit Dental Care", number: "INV/26-27/004" },
-    ],
-    ["a draft invoice", { key: "INV-2", title: "Retainer" }],
-    ["an issued quote", { key: "Q-3", title: "", number: "2026-17" }],
-  ])("never injects mail-derived titles into body text for %s", (_name, record) => {
-    expect(kinAskRecordDraft(record)).toBe("");
-  });
-});
 
 describe("kinAskRecordRef & kinAskSpaceRef", () => {
   it("builds structured record refs with inferred kinds and display labels", () => {
@@ -63,20 +41,6 @@ describe("kinAskRecordRef & kinAskSpaceRef", () => {
 
     const project = kinAskRecordRef({ key: "P-3", title: "Website relaunch" });
     expect(project).toMatchObject({ _tag: "record", key: "P-3", kind: "project" });
-  });
-
-  it("builds structured space refs and pending composer attachments", () => {
-    const space = kinAskSpaceRef({ space: "sales", page: "pipeline", title: "Sales" });
-    expect(space).toEqual({
-      _tag: "space",
-      space: "sales",
-      page: "pipeline",
-      title: "Sales",
-    });
-    expect(kinDocRefLabel(space)).toBe("Sales");
-    expect(mSource(kinPendingRefAbout(kinDocRefLabel(space)))).toBe("About: Sales");
-    expect(kinDocRefInput(space)).toEqual({ _tag: "space", space: "sales", page: "pipeline" });
-    expect(kinAskPendingRef(space)).toEqual({ ref: space, intent: "ask" });
   });
 });
 

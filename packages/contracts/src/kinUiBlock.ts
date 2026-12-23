@@ -165,9 +165,6 @@ export const KinUiExpr: Schema.Codec<KinUiExpr> = Schema.Union([
   Schema.Struct({ op: Schema.Literals(["sum", "avg"]), data: KinUiId, field: KinUiId }),
 ]);
 
-/** The existing proposal RPC requires a selection and revision, even without a row. */
-export const KIN_UI_CREATE_TARGET = { selection: "new", revision: 0 } as const;
-
 const SpaceFields = Schema.Array(Schema.Struct({ field: KinUiId, bind: KinUiId })).check(
   Schema.isMinLength(1),
   Schema.isMaxLength(KIN_UI_LIMITS.formFields),

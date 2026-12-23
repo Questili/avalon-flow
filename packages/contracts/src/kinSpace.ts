@@ -23,7 +23,6 @@ import {
   KinPaymentVoidInput,
 } from "./kinFinance.ts";
 import { kinCurrency } from "./kinCurrency.ts";
-import type { KinShell } from "./kinShell.ts";
 import { KinListId, KinMoney, KinSignedMoney } from "./kinMoney.ts";
 import {
   KinNextPageCursor,
@@ -290,32 +289,6 @@ export const KIN_SPACE_RECORD_SLOTS = {
 export type KinSpaceRecordSlot = keyof typeof KIN_SPACE_RECORD_SLOTS;
 export const kinSpaceIsRecordSlot = (slot: string): slot is KinSpaceRecordSlot =>
   Object.hasOwn(KIN_SPACE_RECORD_SLOTS, slot);
-export function kinSpaceRecordSlotMatches(slot: KinSpaceRecordSlot, list: KinSpaceList) {
-  switch (slot) {
-    case "taskActions":
-      return list === "work";
-    case "projectActions":
-      return list === "projects";
-    case "clientActions":
-      return list === "clients";
-    case "invoiceActions":
-      return list === "invoices";
-    case "entryActions":
-      return isSpaceRegister(list);
-  }
-}
-
-/** Pieces the clients draw themselves, by name; a client without one says to update. */
-const DEAL_SLOTS = ["deal", "closedDeals", "dealFilters", "dealFigures", "dealConcerns"] as const;
-export const KIN_SPACE_SLOTS = [
-  ...DEAL_SLOTS,
-  ...(Object.keys(KIN_SPACE_RECORD_SLOTS) as Array<KinSpaceRecordSlot>),
-  ...(Object.keys(KIN_SPACE_NATIVE_SLOTS) as Array<KinSpaceNativeSlot>),
-  ...(Object.keys(KIN_SPACE_COMMANDS) as Array<KinSpaceCommand>),
-] as const;
-export type KinSpaceSlotName = (typeof KIN_SPACE_SLOTS)[number];
-export const kinSpaceSlotKnown = (name: string): name is KinSpaceSlotName =>
-  (KIN_SPACE_SLOTS as ReadonlyArray<string>).includes(name);
 /**
  * Any name decodes, so a client older than a slot still draws the rest of the space and says to
  * update for that one; a change that adds a slot is checked against `KIN_SPACE_SLOTS` instead.
@@ -337,12 +310,6 @@ export interface KinSpaceContainer {
   readonly direction?: "row" | "column" | undefined;
   readonly blocks: ReadonlyArray<KinSpaceBlock>;
 }
-export const kinSpaceCommandRow = (block: KinSpaceContainer) =>
-  block.direction === "row" &&
-  block.blocks.some((child) => !child.hidden) &&
-  block.blocks.every(
-    (child) => child.hidden || (child.type === "slot" && kinSpaceIsCommand(child.slot)),
-  );
 export type KinSpaceBlock =
   | KinSpaceContainer
   | KinSpaceListBlock
@@ -523,27 +490,6 @@ export const KIN_SPACE_HOME_PARTS = [
 ] as const;
 export const KinSpaceHomePart = Schema.Literals(KIN_SPACE_HOME_PARTS);
 export type KinSpaceHomePart = typeof KinSpaceHomePart.Type;
-export const KIN_SPACE_SLOT_PART = {
-  taskQueue: "tasks",
-  projectList: "projects",
-  clientDirectory: "clients",
-  moneyActions: null,
-  moneyLedgers: "ledgers",
-  moneyOwed: "owed",
-  moneyLook: "look",
-  moneyBank: "bank",
-  bankAlerts: null,
-  bankStatement: null,
-  moneyRecent: "recent",
-  moneyPartners: "partners",
-  moneyFolds: "folds",
-} as const satisfies Record<KinSpaceNativeSlot, KinSpaceHomePart | null>;
-/** Money's parts only the owner level shows or hides on the team's layout. */
-export const KIN_SPACE_MONEY_OWNER_PARTS = [
-  "bank",
-  "recent",
-  "partners",
-] as const satisfies ReadonlyArray<KinSpaceHomePart>;
 const HiddenParts = Schema.Array(KinSpaceHomePart).check(
   Schema.isUnique(),
   Schema.isMaxLength(KIN_SPACE_HOME_PARTS.length),
@@ -567,18 +513,6 @@ export const KIN_SPACE_ICONS = [
 ] as const;
 export const KinSpaceIcon = Schema.Literals(KIN_SPACE_ICONS);
 export type KinSpaceIcon = typeof KinSpaceIcon.Type;
-export function kinSpaceIcon(id: string, icon?: KinSpaceIcon): KinSpaceIcon {
-  switch (id) {
-    case "tasks":
-    case "money":
-    case "projects":
-    case "clients":
-    case "prospects":
-      return id;
-    default:
-      return icon ?? "layers";
-  }
-}
 
 export const KinSpaceComputations = Schema.Array(
   Schema.Struct({ list: KinSpaceList, ...KinComputedField.fields }),
@@ -650,14 +584,6 @@ export const KinSpaceRow = Schema.Struct({
   }),
 });
 export type KinSpaceRow = typeof KinSpaceRow.Type;
-
-export function kinProspectMatches(row: KinSpaceRow, folded: string) {
-  return (
-    row.values.kind === "prospect" &&
-    (row.key.toLowerCase() === folded ||
-      (typeof row.values.title === "string" && row.values.title.toLowerCase().includes(folded)))
-  );
-}
 
 /** One change to a person's definition, as its history and receipt show it. */
 export const KinSpaceChangeNote = Schema.Struct({
@@ -839,13 +765,6 @@ export const KinSpaceFocus = Schema.Struct({
   where: Schema.optional(Schema.Array(KinSpaceWhere).check(Schema.isMaxLength(16))),
 });
 export type KinSpaceFocus = typeof KinSpaceFocus.Type;
-export function kinSpaceFocusFor(
-  focus: KinSpaceFocus | undefined,
-  list: KinSpaceList,
-): KinSpaceFocus | undefined {
-  if (!focus || focus.list === list) return focus;
-  return focus.pageSearch && focus.query ? { list, query: focus.query } : undefined;
-}
 
 export const KinSpaceNarrow = Schema.Struct({
   owner: Schema.optional(KinWorkPrincipal),
@@ -933,43 +852,8 @@ export function kinBarOrder(
   ];
 }
 
-function kinPlaceInDock(shell: KinShell | null | undefined, id: "money" | "clients" | "files") {
-  const section = id === "files" ? "docs" : id;
-  return shell?.sections.find((s) => s.id === section)?.dock !== false;
-}
-
-export function kinBarDefaults(
-  destinations: readonly string[],
-  shell: KinShell | null | undefined,
-  projects: boolean,
-  lists: readonly `list:${string}`[],
-) {
-  const tabs: ("tasks" | "money" | "clients" | "space:projects" | `list:${string}`)[] = [];
-  for (const id of destinations) {
-    if (id === "tasks") tabs.push(id);
-    if ((id === "money" || id === "clients") && kinPlaceInDock(shell, id))
-      tabs.push(id === "clients" && projects ? "space:projects" : id);
-  }
-  return [...tabs, ...lists].slice(0, 3);
-}
-
 export const kinBarIsFixedTab = (tab: string): tab is "chats" | "files" =>
   tab === "chats" || tab === "files";
-
-/**
- * Normalize a saved bar order into full dock order: legacy arrays (without "chats"/"files")
- * place Chats first and Files last, while arrays containing them preserve their exact positions.
- */
-export function kinBarNormalizeTabs(
-  order: readonly string[],
-  options: { readonly includeFiles?: boolean } = {},
-): readonly string[] {
-  const includeFiles = options.includeFiles ?? true;
-  const out = order.filter((tab) => includeFiles || tab !== "files");
-  if (!out.includes("chats")) out.unshift("chats");
-  if (includeFiles && !out.includes("files")) out.push("files");
-  return out;
-}
 
 const isListId = Schema.is(KinListId);
 const isSpaceId = Schema.is(KinSpaceId);
@@ -1364,128 +1248,6 @@ export const KIN_SPACE_RPC_SCOPES = {
   "kin.spaces.shape": AuthKinChatScope,
 } as const;
 
-export type KinSpaceHomeKind = "tasks" | "projects" | "clients" | "money";
-
-const HOME_STARTER_ENTRIES = {
-  tasks: {
-    list: "work",
-    title: "Tasks",
-    columns: ["title", "owner", "state", "due"],
-    where: { field: "state", op: "not", value: "done" },
-  },
-  projects: {
-    list: "projects",
-    title: "Projects",
-    columns: ["title", "owner", "state", "due"],
-    where: { field: "state", op: "not", value: "done" },
-  },
-  clients: {
-    list: "clients",
-    title: "Clients",
-    columns: ["title", "owner", "updated"],
-    where: { field: "kind", op: "is", value: "client" },
-  },
-  money: {
-    list: "invoices",
-    title: "Invoices",
-    columns: ["title", "state", "due", "amount"],
-    where: null,
-  },
-} as const;
-const HOME_STARTER_VIEWS = ["rows", "table", "board"] as const;
-
-/** One definition for the shipped list and for recognizing saved, unmodified copies. */
-export function kinSpaceStarterEntries(kind: KinSpaceHomeKind): KinSpaceListBlock {
-  const { list, title, columns, where } = HOME_STARTER_ENTRIES[kind];
-  return {
-    type: "list",
-    id: "entries",
-    title,
-    columns,
-    source: { list, ...(where ? { where: [where] } : {}), sort: { field: "updated", dir: "desc" } },
-    layout: "rows",
-    views: HOME_STARTER_VIEWS,
-    opens: "entry",
-  };
-}
-
-// A team copy has a new id. Its record page, not its editable title, identifies the source.
-function homeKind(space: string, body: KinSpaceBody): KinSpaceHomeKind | null {
-  if (space === "tasks" || space === "projects" || space === "clients" || space === "money")
-    return space;
-  if (!space.startsWith("team-")) return null;
-  const entry = body.pages.find((page) => page.id === "entry" && page.param === "key");
-  const details = entry?.blocks.find((block) => block.type === "record" && block.id === "details");
-  if (details?.type !== "record") return null;
-  switch (details.list) {
-    case "work":
-      return "tasks";
-    case "projects":
-      return "projects";
-    case "clients":
-      return "clients";
-    case "invoices":
-      return "money";
-    default:
-      return null;
-  }
-}
-
-export function kinSpaceIsStarterEntries(
-  kind: KinSpaceHomeKind,
-  block: KinSpaceBlock | undefined,
-): boolean {
-  if (block === undefined || block.type !== "list") return false;
-  const starter = HOME_STARTER_ENTRIES[kind];
-  const where = block.source.where ?? [];
-  const defaultWhere =
-    starter.where === null
-      ? where.length === 0
-      : where.length === 1 &&
-        where[0]?.field === starter.where.field &&
-        where[0].op === starter.where.op &&
-        where[0].value === starter.where.value;
-  return (
-    block.id === "entries" &&
-    block.hidden === undefined &&
-    block.layout === "rows" &&
-    block.title === starter.title &&
-    block.groupBy === undefined &&
-    block.total === undefined &&
-    block.column === undefined &&
-    block.opens === "entry" &&
-    block.columns.length === starter.columns.length &&
-    block.columns.every((col, index) => col === starter.columns[index]) &&
-    block.views !== undefined &&
-    block.views.length === HOME_STARTER_VIEWS.length &&
-    block.views.every((view, index) => view === HOME_STARTER_VIEWS[index]) &&
-    block.source.list === starter.list &&
-    block.source.params === undefined &&
-    block.source.sort?.field === "updated" &&
-    block.source.sort.dir === "desc" &&
-    defaultWhere
-  );
-}
-
-/** Built-in home kind and effective hidden home parts, shared by screens and the host. */
-export function kinSpaceHomeDefaults(
-  space: string,
-  body: KinSpaceBody,
-): {
-  readonly kind: KinSpaceHomeKind | null;
-  readonly hidden: Set<KinSpaceHomePart>;
-} {
-  const kind = homeKind(space, body);
-  const page = body.pages.find((one) => !one.param);
-  const entries = kind ? page?.blocks.find((block) => block.id === "entries") : undefined;
-  // A saved table, board, filtered, retitled or custom-column view is additional content, not a second default list.
-  const plain = kind !== null && kinSpaceIsStarterEntries(kind, entries);
-  return {
-    kind,
-    hidden: new Set<KinSpaceHomePart>(body.hiddenParts ?? (plain ? ["entries"] : [])),
-  };
-}
-
 function walkBlocks(
   blocks: ReadonlyArray<KinSpaceBlock>,
   onlyVisible: boolean,
@@ -1511,116 +1273,6 @@ export function kinSpaceBlocks(body: KinSpaceBody): ReadonlyArray<KinSpaceBlock>
   return out;
 }
 
-export function kinSpaceVisibleBlocks(
-  blocks: ReadonlyArray<KinSpaceBlock>,
-): ReadonlyArray<KinSpaceBlock> {
-  return walkBlocks(blocks, true);
-}
-
-export function kinSpaceBankSetup(blocks: readonly KinSpaceBlock[]) {
-  let alerts = false;
-  let statement = false;
-  for (const block of kinSpaceVisibleBlocks(blocks)) {
-    if (block.type !== "slot" || block.when !== "bankUnread") continue;
-    if (block.slot === "bankAlerts") alerts = true;
-    if (block.slot === "bankStatement") statement = true;
-  }
-  return { alerts, statement };
-}
-
-type KinSpaceHomeSlotSpec = {
-  readonly slot: KinSpaceNativeSlot;
-  readonly part: KinSpaceHomePart | null;
-  readonly when?: "bankUnread";
-};
-
-/** Each built-in home's native slots in screen order, with the home part that hides each. */
-export const KIN_SPACE_HOME_SLOTS = {
-  tasks: [{ slot: "taskQueue", part: "tasks" }],
-  projects: [{ slot: "projectList", part: "projects" }],
-  clients: [{ slot: "clientDirectory", part: "clients" }],
-  money: [
-    { slot: "moneyActions", part: null },
-    { slot: "moneyLedgers", part: "ledgers" },
-    { slot: "moneyBank", part: "bank" },
-    { slot: "bankAlerts", part: "bank", when: "bankUnread" },
-    { slot: "bankStatement", part: "bank", when: "bankUnread" },
-    { slot: "moneyOwed", part: "owed" },
-    { slot: "moneyLook", part: "look" },
-    { slot: "moneyRecent", part: "recent" },
-    { slot: "moneyPartners", part: "partners" },
-    { slot: "moneyFolds", part: "folds" },
-  ],
-} as const satisfies Record<KinSpaceHomeKind, ReadonlyArray<KinSpaceHomeSlotSpec>>;
-
-const OWNER_SLOTS: ReadonlySet<string> = new Set([
-  "newClient",
-  "importClients",
-  "newInvoice",
-  "newExpense",
-  "newReceipt",
-  "addBills",
-  "exchangeRates",
-  "moneyDates",
-  "moneySubscriptions",
-  "moneyBills",
-  "moneyMonth",
-  "moneyOutlook",
-  "moneyReports",
-  "moneyInvoices",
-  "moneyQuotes",
-  "moneyGoals",
-  ...KIN_SPACE_HOME_SLOTS.money.flatMap(({ slot, part }) =>
-    KIN_SPACE_MONEY_OWNER_PARTS.some((owner) => owner === part) ? [slot] : [],
-  ),
-]);
-/** Controls that only the owner level sees or moves. */
-export const kinSpaceOwnerSlot = (slot: string): boolean => OWNER_SLOTS.has(slot);
-
-// Expand legacy homes only at the authoring boundary. Merely reading one never rewrites a revision.
-export function kinSpaceComposeHome(space: string, body: KinSpaceBody): KinSpaceBody {
-  if (body.composed) return body;
-  const { kind, hidden } = kinSpaceHomeDefaults(space, body);
-  const home = body.pages.find((page) => page.param === undefined);
-  if (!kind || !home) return body;
-  const ids = new Set([...body.pages, ...kinSpaceBlocks(body)].map((item) => item.id));
-  const specs: ReadonlyArray<KinSpaceHomeSlotSpec> = KIN_SPACE_HOME_SLOTS[kind];
-  const native = specs.map(({ slot, part, when }): KinSpaceSlot => {
-    const base = slot.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
-    let id = base;
-    for (let i = 2; ids.has(id); i++) id = base + "-" + i;
-    ids.add(id);
-    return {
-      id,
-      type: "slot",
-      slot,
-      ...(when ? { when } : {}),
-      ...(kind === "money" ? {} : { title: KIN_SPACE_NATIVE_SLOTS[slot] }),
-      ...(part && hidden.has(part) ? { hidden: true } : {}),
-    };
-  });
-  const { hiddenParts: _, ...rest } = body;
-  return {
-    ...rest,
-    composed: true,
-    pages: body.pages.map((page) =>
-      page !== home
-        ? page
-        : {
-            ...page,
-            blocks: [
-              ...page.blocks.map((block) =>
-                block.id === "entries" && hidden.has("entries")
-                  ? { ...block, hidden: true }
-                  : block,
-              ),
-              ...native,
-            ],
-          },
-    ),
-  };
-}
-
 /**
  * The column a Space row is named by, and the chosen columns after it in their order. A list with
  * a title is named by it wherever the layout puts it (web, phone and the agent outline), or if it leaves it out: a date or a person
@@ -1635,29 +1287,6 @@ export function kinSpaceRowColumns(
     : (block.columns[0] ?? "title");
   return { name, rest: block.columns.filter((column) => column !== name) };
 }
-
-/** The list a block reads, or null for one that reads none. */
-export const kinSpaceListOf = (block: KinSpaceBlock): KinSpaceList | null =>
-  "source" in block
-    ? block.source.list
-    : block.type === "record" || block.type === "actions"
-      ? block.type === "record"
-        ? block.list
-        : (block.items[0]?.list ?? null)
-      : null;
-
-/** The lists a definition reads, so the host reads only those; each action item its own. */
-export const kinSpaceListsRead = (body: KinSpaceBody): ReadonlyArray<KinSpaceList> => [
-  ...new Set(
-    kinSpaceBlocks(body).flatMap((block) => {
-      if (block.type === "actions") return block.items.map((item) => item.list);
-      if (block.type === "slot")
-        return DEAL_SLOTS.some((slot) => slot === block.slot) ? ["deals" as const] : [];
-      const list = kinSpaceListOf(block);
-      return list === null ? [] : [list];
-    }),
-  ),
-];
 
 /** What each socket accepts, so an editor offers only what fits and a host refuses the rest. */
 export const kinSpaceFits = {
@@ -1678,14 +1307,6 @@ export const kinSpaceFits = {
     return field.kind === "text" || field.kind === "link";
   },
 };
-
-/** The layouts a list may take with the fields it is given. */
-export const kinSpaceLayoutsFor = (fields: ReadonlyArray<KinSpaceField>) =>
-  KIN_SPACE_LAYOUTS.filter(
-    (layout) =>
-      (layout !== "board" || fields.some(kinSpaceFits.group)) &&
-      (layout !== "calendar" || fields.some(kinSpaceFits.date)),
-  );
 
 const BLOCK_SCHEMAS = {
   container: [KinSpaceContainerShell],
@@ -1742,215 +1363,6 @@ export const kinSpaceBlockKit = () => [
     takes: `{list, where?: [{field, op, value}], sort?: {field, dir}}: op is ${KIN_SPACE_OPS.join(", ")}; value may be "me", "today", "today+7" or "$param.key". ${KIN_SPACE_LIST_HELP}`,
   },
 ];
-
-/**
- * What doesn't fit in a definition: a list the person can't read (`fieldsOf` gives undefined), a
- * field its list doesn't offer, a group, sum, axis or date on a field that can't feed it, a
- * condition its field can't answer, two blocks with one id, a page opened that isn't there.
- * Every problem at once, each with the values that would fit.
- */
-export function kinSpaceMisfits(
-  body: KinSpaceBody,
-  fieldsOf: (list: KinSpaceList) => ReadonlyArray<KinSpaceField> | undefined,
-): ReadonlyArray<KinSpaceProblem> {
-  const out: Array<KinSpaceProblem> = [];
-  const ids = new Set<string>();
-  const pages = body.pages.map((page) => page.id);
-  if (new Set(pages).size !== pages.length)
-    out.push({ code: "duplicate_id", message: "Two pages share an id." });
-  for (const page of body.pages) {
-    const slots = new Set<string>();
-    const blocks = kinSpaceBlocks({ ...body, pages: [page] });
-    for (const block of blocks) {
-      if (block.type !== "slot") continue;
-      const slot = block.slot;
-      if (kinSpaceIsRecordSlot(slot)) {
-        if (
-          page.param !== "key" ||
-          !blocks.some(
-            (item) => item.type === "record" && kinSpaceRecordSlotMatches(slot, item.list),
-          )
-        )
-          out.push({
-            code: "bad_value",
-            part: block.id,
-            message: `Place ${KIN_SPACE_RECORD_SLOTS[slot]} beside its record on a page with param "key".`,
-          });
-      } else if (!kinSpaceIsHomeSlot(slot)) continue;
-      if (block.when && block.slot !== "bankAlerts" && block.slot !== "bankStatement")
-        out.push({
-          code: "bad_value",
-          part: block.id,
-          message: "bankUnread applies to bank setup actions only.",
-        });
-      if (slots.has(block.slot))
-        out.push({
-          code: "bad_value",
-          part: block.id,
-          message: `Use ${block.slot} only once per page.`,
-        });
-      slots.add(block.slot);
-    }
-  }
-  const readable = [...new Set([...KIN_SPACE_LISTS, ...kinSpaceListsRead(body)])].filter(
-    (list) => fieldsOf(list) !== undefined,
-  );
-  for (const block of kinSpaceBlocks(body)) {
-    const part = block.id;
-    if (ids.has(part))
-      out.push({
-        code: "duplicate_id",
-        part,
-        message: `Two blocks are called ${part}.`,
-        allowed: [`${part}-2`],
-      });
-    ids.add(part);
-    if (block.type === "slot" && !kinSpaceSlotKnown(block.slot))
-      out.push({
-        code: "bad_value",
-        part,
-        message: `${part} names a slot that does not exist: ${block.slot}.`,
-        allowed: [...KIN_SPACE_SLOTS],
-      });
-    const list = kinSpaceListOf(block);
-    if (list === null) continue;
-    const offered = fieldsOf(list);
-    if (offered === undefined) {
-      out.push({
-        code: "unknown_source",
-        part,
-        message: isSpaceRegister(list)
-          ? KIN_SPACE_LIST_HELP
-          : `${block.title ?? part} reads ${list}, which isn't a list you can use.`,
-        allowed: readable,
-      });
-      continue;
-    }
-    const fields = new Map(offered.map((field) => [field.name, field]));
-    const known = (name: string) => {
-      const field = fields.get(name);
-      if (field === undefined)
-        out.push({
-          code: "unknown_field",
-          part,
-          message: `${name} isn't a field on ${list} you can use.`,
-          allowed: [...fields.keys()],
-        });
-      return field;
-    };
-    const fit = (
-      name: string | undefined,
-      prop: string,
-      ok: (field: KinSpaceField) => boolean,
-      words: string,
-    ) => {
-      if (name === undefined) return;
-      const field = known(name);
-      if (field === undefined || ok(field)) return;
-      const allowed = offered.filter(ok).map((one) => one.name);
-      out.push({
-        code: "socket_mismatch",
-        part,
-        message: `${words}; ${field.label} is ${field.kind}.`,
-        allowed,
-        ...(allowed.length === 1
-          ? {
-              fix: {
-                op: "set",
-                part,
-                props:
-                  prop === "agg"
-                    ? { agg: { op: "sum", field: allowed[0] } }
-                    : { [prop]: allowed[0] },
-              },
-            }
-          : {}),
-      });
-    };
-    if ("source" in block) {
-      for (const where of block.source.where ?? []) {
-        const field = known(where.field);
-        if (field !== undefined && !kinSpaceFits.op(field, where.op))
-          out.push({
-            code: "bad_value",
-            part,
-            message: `A ${field.kind} like ${field.label} can't be asked "${where.op}".`,
-            allowed: KIN_SPACE_OPS.filter((op) => kinSpaceFits.op(field, op)),
-          });
-      }
-      if (block.source.sort !== undefined) known(block.source.sort.field);
-    }
-    switch (block.type) {
-      case "list":
-        for (const name of block.columns) known(name);
-        fit(
-          block.groupBy,
-          "groupBy",
-          kinSpaceFits.group,
-          "Groups and board columns come from a choice or a person",
-        );
-        fit(block.total, "total", kinSpaceFits.sum, "A total adds up a number or money");
-        if (block.layout === "calendar")
-          fit(
-            block.dateField,
-            "dateField",
-            kinSpaceFits.date,
-            "A calendar places records on a date",
-          );
-        if (block.opens !== undefined && !pages.includes(block.opens))
-          out.push({
-            code: "unknown_part",
-            part,
-            message: `There is no page ${block.opens} to open.`,
-            allowed: pages,
-          });
-        break;
-      case "figure":
-      case "chart":
-        if (block.agg.op === "sum")
-          fit(block.agg.field, "agg", kinSpaceFits.sum, "A sum adds up a number or money");
-        if (block.type === "figure")
-          fit(
-            block.groupBy,
-            "groupBy",
-            kinSpaceFits.group,
-            "Groups come from a choice or a person",
-          );
-        else fit(block.axis, "axis", kinSpaceFits.axis, "An axis is a choice, a person or a date");
-        break;
-      case "record":
-        for (const name of block.fields) known(name);
-        break;
-      case "actions":
-        for (const item of block.items) {
-          // Each item asks for its own list's fields, not the first item's.
-          const own = item.list === list ? offered : fieldsOf(item.list);
-          if (own === undefined) {
-            out.push({
-              code: "unknown_source",
-              part,
-              message: isSpaceRegister(item.list)
-                ? KIN_SPACE_LIST_HELP
-                : `${item.label} adds to ${item.list}, which isn't a list you can use.`,
-              allowed: readable,
-            });
-            continue;
-          }
-          const names = own.map((one) => one.name);
-          for (const name of item.ask)
-            if (!names.includes(name))
-              out.push({
-                code: "unknown_field",
-                part,
-                message: `${name} isn't a field on ${item.list} you can use.`,
-                allowed: names,
-              });
-        }
-        break;
-    }
-  }
-  return out;
-}
 
 /** A group of a block's rows: one board column, or all of them when it isn't grouped. */
 export interface KinSpaceGroup {
@@ -2033,13 +1445,6 @@ const compareMoney = (raw: KinSpaceValue | undefined, boundText: string): number
   return BigDecimal.Order(at, bound.value);
 };
 
-const amountOf = (value: KinSpaceValue | undefined): number | null =>
-  typeof value === "number"
-    ? value
-    : value !== null && typeof value === "object" && "minor" in value
-      ? value.minor
-      : null;
-
 export interface KinSpaceContext {
   readonly me: string;
   readonly now: number;
@@ -2112,50 +1517,6 @@ const matches = (
     }
   }
 };
-
-const spaceCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-
-/** A source's rows for one reader: those meeting every condition, sorted. */
-export function kinSpaceSourceRows(
-  source: KinSpaceSource,
-  fields: ReadonlyArray<KinSpaceField>,
-  rows: ReadonlyArray<KinSpaceRow>,
-  context: KinSpaceContext,
-): ReadonlyArray<KinSpaceRow> {
-  const fieldOf = (name: string) => fields.find((field) => field.name === name);
-  const kept = rows.filter((row) =>
-    (source.where ?? []).every(
-      (where) =>
-        (!where.field.includes(".") || Object.hasOwn(row.values, where.field)) &&
-        matches(where, row.values[where.field], context, fieldOf(where.field)),
-    ),
-  );
-  const sort = source.sort;
-  if (sort === undefined) return kept;
-  const options = fieldOf(sort.field)?.options?.map((option) => option.id);
-  const text = (row: KinSpaceRow) => {
-    const raw = row.values[sort.field];
-    return raw !== null && typeof raw === "object" && "title" in raw
-      ? raw.title
-      : kinSpaceValueKey(raw);
-  };
-  return [...kept].sort((a, b) => {
-    const x = text(a);
-    const y = text(b);
-    if (x === y) return 0;
-    if (x === null) return 1;
-    if (y === null) return -1;
-    const p = amountOf(a.values[sort.field]);
-    const q = amountOf(b.values[sort.field]);
-    const order =
-      options !== undefined && options.includes(x) && options.includes(y)
-        ? options.indexOf(x) - options.indexOf(y)
-        : p !== null && q !== null
-          ? p - q
-          : spaceCollator.compare(x, y);
-    return sort.dir === "desc" ? -order : order;
-  });
-}
 
 /** Bucket granularity for a date axis chosen automatically from the span of the data. */
 export const kinSpaceDateBucket = (
@@ -2249,36 +1610,4 @@ export function kinSpaceGroups(
     rows: groupRows,
   }));
   return none.length === 0 ? grouped : [...grouped, { value: null, rows: none }];
-}
-
-/**
- * A count, or a sum per currency (money, in minor units) or plain (a number). Values that aren't
- * amounts are left out, so a sum never mixes currencies or adds text.
- */
-export function kinSpaceAggregate(
-  agg: KinSpaceAgg,
-  rows: ReadonlyArray<KinSpaceRow>,
-  /** The currency a sum with nothing in it shows, such as an empty stage's ₹0. */
-  empty: string | null = null,
-): ReadonlyArray<{ readonly amount: number; readonly currency: string | null }> {
-  if (agg.op === "count") return [{ amount: rows.length, currency: null }];
-  const sums = new Map<string | null, number>();
-  for (const row of rows) {
-    const value = row.values[agg.field];
-    if (typeof value === "number") sums.set(null, (sums.get(null) ?? 0) + value);
-    else if (value !== null && typeof value === "object" && "minor" in value)
-      sums.set(value.currency, (sums.get(value.currency) ?? 0) + value.minor);
-  }
-  if (sums.size === 0) return [{ amount: 0, currency: empty }];
-  return [...sums].map(([currency, amount]) => ({ amount, currency }));
-}
-
-/** The first currency a sum over these rows meets, for its empty groups to show. */
-export function kinSpaceCurrencyOf(agg: KinSpaceAgg, rows: ReadonlyArray<KinSpaceRow>) {
-  if (agg.op === "count") return null;
-  for (const row of rows) {
-    const value = row.values[agg.field];
-    if (value !== null && typeof value === "object" && "currency" in value) return value.currency;
-  }
-  return null;
 }

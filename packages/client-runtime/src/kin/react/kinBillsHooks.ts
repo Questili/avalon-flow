@@ -28,11 +28,11 @@ import { kinWorkReadState } from "../kinWorkForms.ts";
 import type { KinSynced } from "../kinStreams.ts";
 import { useRereadOnChange, type KinHookApp } from "./kinHookApp.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
-import { kinSchedule, type KinWorkHooks } from "./kinWorkHooks.ts";
+import { kinSchedule, type KinPeopleHooks } from "./kinPeopleHooks.ts";
 
 /** The app's own hooks bills' hooks read through. */
 export interface KinBillsUses {
-  readonly useKinPagedList: KinWorkHooks["useKinPagedList"];
+  readonly useKinPagedList: KinPeopleHooks["useKinPagedList"];
 }
 
 const none: Atom.Atom<AsyncResult.AsyncResult<KinBillsListResult, unknown>> = Atom.make(

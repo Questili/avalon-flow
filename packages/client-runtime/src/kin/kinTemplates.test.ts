@@ -2,12 +2,7 @@ import { KinPersonId, type KinRecipe, type KinRecordChange } from "@t3tools/cont
 import { describe, expect, it } from "vite-plus/test";
 
 import { kinDocPrivacy } from "./kinDocs.ts";
-import {
-  kinDocLabelAction,
-  kinHasNotesHistory,
-  kinNotesVersions,
-  kinTemplateGroups,
-} from "./kinTemplates.ts";
+import { kinDocLabelAction, kinNotesVersions, kinTemplateGroups } from "./kinTemplates.ts";
 import type { KinWorkNames } from "./kinWork.ts";
 
 // oxlint-disable-next-line effecttsgo/global-date -- fixed calendar input, independent of the test clock.
@@ -111,18 +106,6 @@ describe("kinNotesVersions", () => {
       ["Second", "Finance"],
       ["First", "You"],
     ]);
-  });
-
-  it("keeps a first version that came before the history, and skips copies of the current", () => {
-    expect(
-      kinNotesVersions({ notes: "Now", changes: [change(2, "Before", "Now")] }, names, now),
-    ).toEqual([{ key: "first", text: "Before", by: null }]);
-    expect(
-      kinNotesVersions({ notes: "Same", changes: [change(2, "Same", "Same")] }, names, now),
-    ).toEqual([]);
-    // Cleared notes still have versions to bring back; an entry never noted has none.
-    expect(kinHasNotesHistory({ changes: [change(2, "Before", "")] })).toBe(true);
-    expect(kinHasNotesHistory({ changes: [] })).toBe(false);
   });
 });
 

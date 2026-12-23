@@ -4,7 +4,6 @@ import {
   parseKinMoney,
   type KinSpaceField,
   type KinSpaceList,
-  type KinSpaceRow,
   type KinSpaceValue,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -47,40 +46,5 @@ export function kinSpaceEdit(field: KinSpaceField, raw: string, currency?: strin
   return { [field.name]: text };
 }
 
-export const kinSpaceRollups = (
-  row: KinSpaceRow,
-  amount: (minor: number, currency: string | null) => string,
-) =>
-  Object.entries(row.rollups ?? {}).map(([key, { count, totals, value }]) => ({
-    key,
-    label: key
-      .replace(/_/g, " ")
-      .replace(/([a-z])([A-Z])/g, "$1 $2")
-      .replace(/^./, (letter) => letter.toUpperCase()),
-    count,
-    totals:
-      value == null
-        ? totals.map((one) => {
-            const formatted = amount(one.minor, one.currency);
-            return totals.length > 1 && !formatted.includes(one.currency)
-              ? one.currency + " " + formatted
-              : formatted;
-          })
-        : [amount(value, null)],
-  }));
-
 export type SpaceOption = { readonly id: string; readonly name: string };
 export type SpaceFiles = Readonly<Record<string, readonly SpaceOption[]>>;
-
-export function spaceFileChanges(files: SpaceFiles) {
-  const entries = Object.entries(files).filter(([, held]) => held.length > 0);
-  return entries.length
-    ? {
-        files: Object.fromEntries(entries.map(([name, held]) => [name, held.map((one) => one.id)])),
-      }
-    : {};
-}
-
-export function spaceFileEdit(name: string, ids: readonly string[]) {
-  return { values: {}, files: { [name]: ids.length ? ids : null } };
-}

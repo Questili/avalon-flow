@@ -617,36 +617,6 @@ export function createKinBillBatchesList(options: {
   });
 }
 
-/**
- * Expenses' quiet way to bills added in bulk: before the first batch, the empty page for who may
- * scan and nothing for anyone else; one batch opens straight; several open their list, newest first.
- */
-export function kinBillsEntry(
-  batches: ReadonlyArray<KinBillBatchSummary>,
-  now: Date,
-  canScan = false,
-) {
-  const [newest] = batches;
-  if (newest === undefined)
-    return canScan
-      ? { batchId: null, label: KIN_BILLS.scanned, detail: KIN_BILLS.none.title }
-      : null;
-  if (batches.length === 1)
-    return {
-      batchId: newest.batchId,
-      label: KIN_BILLS.batchTitle(newest.addedAt, now),
-      detail: kinBillBatchSentence(newest.states, newest.bills),
-    };
-  const toKeep = batches.reduce((sum, batch) => sum + batch.states.read, 0);
-  return {
-    batchId: null,
-    label: KIN_BILLS.scanned,
-    detail: [KIN_BILLS.newest(newest.addedAt, now), toKeep === 0 ? null : `${toKeep} to keep`]
-      .filter((part) => part !== null)
-      .join(" · "),
-  };
-}
-
 /** After Keep all: how many were kept, and each skipped bill's reason by its file. */
 export function kinBillsKeptAll(result: KinBillsKeepReadResult) {
   const kept = result.kept.length;

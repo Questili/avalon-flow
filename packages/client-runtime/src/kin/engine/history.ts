@@ -14,7 +14,7 @@ import { kinListSend } from "../kinLists.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import type { KinHookApp } from "../react/kinHookApp.ts";
-import { kinSchedule } from "../react/kinWorkHooks.ts";
+import { kinSchedule } from "../react/kinPeopleHooks.ts";
 
 /** Entries shown before folding into "Earlier changes". */
 export const KIN_ENGINE_HISTORY_SHOWN = 3;

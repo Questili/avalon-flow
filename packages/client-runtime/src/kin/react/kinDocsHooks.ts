@@ -26,12 +26,12 @@ import { kinWhatWeSellAnswer } from "../kinSetUp.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { createKinPagedList, mapPage } from "../kinWorkList.ts";
 import type { KinHookApp, KinUseOpenChat } from "./kinHookApp.ts";
-import { kinSchedule, type KinWorkHooks } from "./kinWorkHooks.ts";
+import { kinSchedule, type KinPeopleHooks } from "./kinPeopleHooks.ts";
 
 /** The app's own hooks and Files client Docs' hooks read through. */
 export interface KinDocsUses {
   readonly useKinOpenChat: KinUseOpenChat;
-  readonly useKinPagedList: KinWorkHooks["useKinPagedList"];
+  readonly useKinPagedList: KinPeopleHooks["useKinPagedList"];
   /** A doc lives in Files: Files' change key says when an open one may have changed. */
   readonly files: KinFilesClient;
 }

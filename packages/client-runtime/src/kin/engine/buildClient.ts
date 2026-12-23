@@ -28,7 +28,7 @@ import { retryWhileKinUnavailable } from "../kinStreams.ts";
 import { subscribeKinDynamic } from "../kinSubscription.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
-import { kinSchedule } from "../react/kinWorkHooks.ts";
+import { kinSchedule } from "../react/kinPeopleHooks.ts";
 import { useKinPicks } from "./pickHooks.ts";
 import { makeKinEngineTaps } from "./act.ts";
 import type { KinEngineListPlace } from "./hooks.ts";

@@ -28,7 +28,6 @@ import { mSource, msg, type M } from "gt-i18n";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { KinAvatarView } from "./kinScreenState.ts";
 import { kinRoleLine } from "./kinProfiles.ts";
-import type { KinWorkChange } from "./kinWorkStream.ts";
 import { kinFailureText } from "./kinAnswers.ts";
 import { kinSectionNamed } from "./kinShell.ts";
 
@@ -162,22 +161,6 @@ const kinLoadLine = (load: { readonly open: number; readonly late: number }) => 
   const open = load.open === 1 ? "1 open task" : `${load.open} open tasks`;
   return load.late === 0 ? open : `${open}, ${load.late} late`;
 };
-
-/**
- * Open-task counts come with the profiles, which avatars keep alive and only people changes move.
- * A screen showing counts calls this with Work's task change number (null while Work isn't live);
- * true means read the profiles again. One per app, so screens stacked on each other read once.
- */
-export function kinOpenCountsFollower(): (key: string, change: KinWorkChange | null) => boolean {
-  const read = new Map<string, string>();
-  return (key, change) => {
-    if (change === null) return false;
-    const token = typeof change === "number" ? String(change) : `${change.epoch}:${change.seq}`;
-    if (read.get(key) === token) return false;
-    read.set(key, token);
-    return true;
-  };
-}
 
 /** The places a member's switches turn on, in the order the dock shows them. */
 export const KIN_PLACE_SWITCHES = [

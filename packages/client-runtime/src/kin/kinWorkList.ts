@@ -1,48 +1,22 @@
 import {
-  kinPatchWorkPage,
-  kinWorkHeldPage,
-  type EnvironmentId,
-  type KinOrgId,
   type KinPersonId,
   type KinWorkPrincipal,
-  type KinPartiesInput,
-  type KinPartiesResult,
-  type KinProjectsInput,
-  type KinProjectsResult,
-  type KinRecord,
-  type KinWorkHeldPage,
-  type KinWorkListInput,
   type KinWorkListResult,
-  type KinWorkMoveCounts,
-  type KinWorkRowMove,
-  type KinWorkRows,
 } from "@t3tools/contracts";
-import type * as Cause from "effect/Cause";
-import * as Option from "effect/Option";
-import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import {
   isKinChatError,
   KIN_TYPING_PAUSE_MS,
-  KIN_WORK_DEFAULT_FILTER,
-  kinWorkByMove,
-  kinWorkListQuery,
-  kinWorkRefsMatching,
   kinWorkRefused,
-  kinWorkSameFilter,
   kinWorkAvatar,
   kinWorkPrincipalKey,
   kinWorkSamePrincipal,
   KIN_WORK_ASSIGN,
   type KinWorkAssignee,
-  type KinWorkFilter,
-  type KinWorkRef,
 } from "./kinWork.ts";
-import { kinFailure } from "./kinAnswers.ts";
 import { kinNowMs } from "./kinNow.ts";
-import type { KinLink } from "./kinHost.ts";
-import { kinWorkRefOf } from "./kinWorkClients.ts";
 import { kinWorkChangeEpoch, kinWorkChangeSeq, type KinWorkChange } from "./kinWorkStream.ts";
 
 export const KIN_WORK_PAGE = 50;
@@ -74,8 +48,6 @@ export interface KinPagedListState<Filter, Row> {
   readonly readAt: number | null;
 }
 
-export type KinWorkListState = KinPagedListState<KinWorkFilter, KinRecord>;
-
 const emptyState = <Filter, Row>(filter: Filter): KinPagedListState<Filter, Row> => ({
   filter,
   records: [],
@@ -91,23 +63,7 @@ const emptyState = <Filter, Row>(filter: Filter): KinPagedListState<Filter, Row>
   readAt: null,
 });
 
-/**
- * What a list screen shows where its rows go: the rows once any were read for this filter, kept
- * through a failed or offline read again; with none held, offline says so rather than a spinner
- * or a failure, which is all a read the connection can't carry would show.
- */
-export function kinListShown(
-  state: Pick<KinPagedListState<unknown, unknown>, "seq" | "loading" | "failed">,
-  link: KinLink,
-): "rows" | "loading" | "offline" | "failed" {
-  if (state.seq !== null) return "rows";
-  if (link === "offline") return "offline";
-  if (state.loading) return "loading";
-  return state.failed === null ? "rows" : "failed";
-}
-
 export const kinPagedListInitial = emptyState;
-export const KIN_WORK_LIST_INITIAL: KinWorkListState = emptyState(KIN_WORK_DEFAULT_FILTER);
 
 /** One page as any of Work's lists answers with it. */
 export type KinPage<Row> = Pick<KinWorkListResult, "total" | "nextCursor" | "seq"> & {
@@ -420,142 +376,6 @@ export function createKinPagedList<
   };
 }
 
-/** The Work list: tasks by view, owner, client, project and words. */
-export function createKinWorkList(options: {
-  readonly orgId: KinOrgId;
-  readonly read: (
-    input: KinWorkListInput,
-  ) => Promise<AtomCommandResult<KinWorkListResult, unknown>>;
-  readonly onChange: (state: KinWorkListState) => void;
-  readonly now: () => number;
-  /** The host has the newer filters, so "Due this week" is asked for whole. */
-  readonly hostFilters: () => boolean;
-  /** Runs `run` after `ms`; returns its cancel. */
-  readonly schedule: (run: () => void, ms: number) => () => void;
-  /** Where the list starts: narrowed to a client or project, when opened from one. */
-  readonly initial?: KinWorkFilter;
-  /** The tasks the host sent whole lately (`KinWorkLive.rows`); null from an older host. */
-  readonly rows?: () => KinWorkRows | null;
-}) {
-  const follow = kinWorkPageFollower(options.rows ?? (() => null));
-  // A `byMove` read's steps by key and its counts, kept beside the rows they came with.
-  let moves = new Map<string, KinWorkRowMove>();
-  let counts: KinWorkMoveCounts | null = null;
-  let movesFor: KinWorkFilter | null = null;
-  const list = createKinPagedList<KinWorkFilter, KinRecord>({
-    initial: options.initial ?? KIN_WORK_DEFAULT_FILTER,
-    sameFilter: kinWorkSameFilter,
-    idOf: (record) => record.recordId,
-    onChange: options.onChange,
-    schedule: options.schedule,
-    now: options.now,
-    read: async (filter, page) => {
-      const input = {
-        ...kinWorkListQuery(options.orgId, filter, options.now(), options.hostFilters()),
-        ...page,
-      };
-      const result = await follow.read(input, options.read);
-      if (AsyncResult.isSuccess(result)) {
-        const top = page.cursor === undefined;
-        if (top || movesFor === null || !kinWorkSameFilter(movesFor, filter)) moves = new Map();
-        movesFor = filter;
-        for (const move of result.value.moves ?? []) moves.set(move.key, move);
-        if (top || result.value.counts !== undefined) counts = result.value.counts ?? null;
-      }
-      return mapPage(result, (value) => ({ ...value, rows: value.records }));
-    },
-    // Grouped by whose move, a change can move a row between groups: only a read says where.
-    catchUp: (state) => (kinWorkByMove(state.filter) ? null : follow.catchUp(state.records)),
-  });
-  const current = () => movesFor !== null && kinWorkSameFilter(movesFor, list.getState().filter);
-  const markOf = (change: KinWorkChange): KinWorkChange => {
-    if (typeof change !== "number") return change;
-    const epoch = options.rows?.()?.epoch;
-    return epoch === undefined ? change : { seq: change, epoch };
-  };
-  return {
-    ...list,
-    /** Each row's step from the last `byMove` read; empty from an older host or another read. */
-    moves: (): ReadonlyMap<string, KinWorkRowMove> => (current() ? moves : new Map()),
-    /** The groups' counts from the last `byMove` read; null from an older host or another read. */
-    counts: () => (current() ? counts : null),
-    /** The host announced `change`: rows it sent apply in place, and anything else reads again. */
-    changed: (change: KinWorkChange) => list.changed(markOf(change), follow.newEpoch()),
-    resume: () => {
-      if (!follow.newEpoch()) return list.resume();
-      list.adoptEpoch(options.rows?.()?.epoch);
-      list.refresh();
-    },
-  };
-}
-
-/**
- * One list's entries (quotes, expenses, a list someone made) a page at a time, as
- * `createKinPagedList`, brought up to date from Work's rows without a read when none of them is
- * this list's: a task or an invoice changing leaves the quotes on screen as they are.
- */
-export function createKinListEntries<Filter extends { readonly text: string }>(options: {
-  readonly initial: Filter;
-  readonly sameFilter: (a: Filter, b: Filter) => boolean;
-  /** The read a filter makes, without its page. */
-  readonly query: (filter: Filter) => KinWorkListInput;
-  /** One page of `filter`'s read. */
-  readonly read: (
-    input: KinWorkListInput,
-    filter: Filter,
-  ) => Promise<AtomCommandResult<KinWorkListResult, unknown>>;
-  readonly onChange: (state: KinPagedListState<Filter, KinRecord>) => void;
-  readonly schedule: (run: () => void, ms: number) => () => void;
-  /** The entries the host sent whole lately (`KinWorkLive.rows`); null from an older host. */
-  readonly rows: () => KinWorkRows | null;
-  /** A page the list took, with what came beside it; null when the host refused the read. */
-  readonly took?: (
-    input: Pick<KinWorkListInput, "cursor">,
-    filter: Filter,
-    value: Omit<KinWorkListResult, "rows"> | null,
-  ) => void;
-}) {
-  const follow = kinWorkPageFollower(options.rows);
-  const list = createKinPagedList<
-    Filter,
-    KinRecord,
-    Omit<KinWorkListResult, "rows"> & KinPage<KinRecord>
-  >({
-    initial: options.initial,
-    sameFilter: options.sameFilter,
-    idOf: (record) => record.recordId,
-    onChange: options.onChange,
-    schedule: options.schedule,
-    read: async (filter, page) =>
-      mapPage(
-        await follow.read({ ...options.query(filter), ...page }, (input) =>
-          options.read(input, filter),
-        ),
-        (value) => ({
-          ...value,
-          rows: value.records,
-        }),
-      ),
-    catchUp: (state) => follow.catchUp(state.records),
-    took: (filter, cursor, page) =>
-      options.took?.(cursor === undefined ? {} : { cursor }, filter, page),
-  });
-  const markOf = (change: KinWorkChange): KinWorkChange => {
-    if (typeof change !== "number") return change;
-    const epoch = options.rows()?.epoch;
-    return epoch === undefined ? change : { seq: change, epoch };
-  };
-  return {
-    ...list,
-    changed: (change: KinWorkChange) => list.changed(markOf(change), follow.newEpoch()),
-    resume: () => {
-      if (!follow.newEpoch()) return list.resume();
-      list.adoptEpoch(options.rows?.()?.epoch);
-      list.refresh();
-    },
-  };
-}
-
 /** How long a list off screen is caught up from the stream; past this it is read again. */
 const KIN_LIST_KEPT_MS = 5 * 60_000;
 const KIN_LISTS_KEPT = 4;
@@ -630,172 +450,6 @@ export function createKinListKeeper<
   };
 }
 
-/**
- * Keeps one list read's pages in step with the rows Work's stream sends: what each read answered,
- * at which number and epoch, and what the stream said since.
- */
-function kinWorkPageFollower(
-  rows: () => KinWorkRows | null,
-  options?: { readonly ignoreTotal?: boolean | undefined },
-) {
-  let held: { readonly input: KinWorkListInput; readonly page: KinWorkHeldPage } | null = null;
-  /** Epoch of the read in flight, so an epoch reset landing mid-read is detected while `held` is null. */
-  let readEpoch: number | null = null;
-  /** Counts reads from the top: an answer to one since overtaken is not the page shown. */
-  let reads = 0;
-  return {
-    /** Reads through `read`, keeping its answer; a page after the first adds to the one held. */
-    read: async (
-      input: KinWorkListInput,
-      read: (input: KinWorkListInput) => Promise<AtomCommandResult<KinWorkListResult, unknown>>,
-    ) => {
-      const sent = rows();
-      const top = input.cursor === undefined ? ++reads : reads;
-      if (input.cursor === undefined) {
-        held = null;
-        readEpoch = sent?.epoch ?? null;
-      }
-      const before = held;
-      const result = await read(input);
-      if (top !== reads) return result;
-      if (!AsyncResult.isSuccess(result) || sent === null) {
-        held = null;
-        return result;
-      }
-      const { value } = result;
-      const more = value.nextCursor !== null;
-      if (input.cursor === undefined) {
-        const { cursor: _cursor, limit: _limit, ...asked } = input;
-        held = {
-          input: asked,
-          page: {
-            ...kinWorkHeldPage(
-              { records: value.records, total: value.total, more },
-              { seq: value.seq, asOf: value.asOf ?? null, epoch: sent.epoch },
-            ),
-            mark: sent.arrival,
-          },
-        };
-      } else if (before !== null && held === before) {
-        const seen = new Set(before.page.records.map((record) => record.key));
-        held = {
-          input: before.input,
-          page: {
-            ...before.page,
-            records: [
-              ...before.page.records,
-              ...value.records.filter((record) => !seen.has(record.key)),
-            ],
-            total: value.total,
-            more,
-          },
-        };
-      }
-      return result;
-    },
-    /** The held page as it stands now; null when only a read can tell. */
-    catchUp: (shown: ReadonlyArray<KinRecord>) => {
-      const now = rows();
-      if (held === null || now === null) return null;
-      // What is on screen has to be what was read, or the page patched isn't the one shown.
-      const { records } = held.page;
-      if (records.length !== shown.length || records.some((r, i) => r.key !== shown[i]?.key))
-        return null;
-      const patched = kinPatchWorkPage(held.page, held.input, now, options);
-      if (patched === null) return null;
-      held = { input: held.input, page: patched.page };
-      return {
-        records: patched.page.records,
-        total: patched.page.total,
-        more: patched.page.more,
-        moved: patched.moved,
-      };
-    },
-    /** The stream started over since the page (or in-flight read) started: it reads again. */
-    newEpoch: () => {
-      const now = rows();
-      const activeEpoch = held?.page.epoch ?? readEpoch;
-      return activeEpoch !== null && now !== null && activeEpoch !== now.epoch;
-    },
-  };
-}
-
-/**
- * One read of Work's tasks (a person's due today) kept current: read once, then brought up to
- * date from the rows the stream sends, and read again only when those can't say.
- */
-export function createKinWorkFollowedRead(options: {
-  readonly read: (
-    input: KinWorkListInput,
-  ) => Promise<AtomCommandResult<KinWorkListResult, unknown>>;
-  readonly rows: () => KinWorkRows | null;
-  /**
-   * The rows to show for `input`; an empty list when the first read failed, with that failure's
-   * cause as `failed` (null once any read came back).
-   */
-  readonly onChange: (
-    records: ReadonlyArray<KinRecord>,
-    input: KinWorkListInput,
-    failed: Cause.Cause<unknown> | null,
-  ) => void;
-}) {
-  const follow = kinWorkPageFollower(options.rows, { ignoreTotal: true });
-  let asked: KinWorkListInput | null = null;
-  let askedEpoch: number | null = null;
-  let shown: ReadonlyArray<KinRecord> | null = null;
-  let failed: Cause.Cause<unknown> | null = null;
-  let generation = 0;
-  const read = async (input: KinWorkListInput) => {
-    const mine = ++generation;
-    const result = await follow.read(input, options.read);
-    if (mine !== generation) return;
-    // A failed reread keeps what was shown; the stale notice says the page is behind.
-    if (AsyncResult.isSuccess(result)) {
-      shown = result.value.records;
-      failed = null;
-    } else if (shown === null) {
-      shown = [];
-      failed = AsyncResult.isFailure(result) ? result.cause : null;
-    }
-    options.onChange(shown, input, failed);
-  };
-  return {
-    /** Wants `input` as of a change to Work; reads only what the stream couldn't bring. */
-    update: (input: KinWorkListInput, epoch?: number | null) => {
-      const epochChanged =
-        epoch !== undefined && epoch !== null && askedEpoch !== null && epoch !== askedEpoch;
-      if (epoch !== undefined && epoch !== null) askedEpoch = epoch;
-      const same = asked !== null && JSON.stringify(input) === JSON.stringify(asked);
-      const caught =
-        !same || shown === null || epochChanged || follow.newEpoch() ? null : follow.catchUp(shown);
-      asked = input;
-      if (caught === null) return void read(input);
-      const before = shown;
-      if (
-        before === null ||
-        caught.records.length !== before.length ||
-        caught.records.some((record, index) => record !== before[index])
-      ) {
-        shown = caught.records;
-        options.onChange(shown, input, failed);
-      }
-    },
-    /** Reads `input` again after its first read failed (Try again). */
-    retry: () => {
-      if (asked === null) return;
-      shown = null;
-      void read(asked);
-    },
-    /** Stops caring about a read in flight; the next `update` reads afresh. */
-    dispose: () => {
-      generation += 1;
-      asked = null;
-      askedEpoch = null;
-      shown = null;
-    },
-  };
-}
-
 /** A host's answer as a page, whatever it calls its rows. */
 export function mapPage<A, Row, Page extends KinPage<Row> = KinPage<Row>>(
   result: AtomCommandResult<A, unknown>,
@@ -806,216 +460,12 @@ export function mapPage<A, Row, Page extends KinPage<Row> = KinPage<Row>>(
     : AsyncResult.failure(result.cause);
 }
 
-export type KinWorkList = ReturnType<typeof createKinWorkList>;
-
-/** A picker's search answers at most this many names; past it, the picker asks for more letters. */
-export const KIN_PICKER_SEARCH_CAP = 30;
-
 export const KIN_PICKER_COPY = {
   searching: "Searching…",
   failed: "Couldn't search.",
   narrow: "Type more to narrow",
   nothing: (noun: string, words: string) => `No ${noun} named “${words}”`,
 } as const;
-
-export interface KinPickerSearchState {
-  /** What is typed, as typed. */
-  readonly text: string;
-  /** The host's answer for what is typed; null before it, and with nothing typed. */
-  readonly found: {
-    readonly open: ReadonlyArray<KinWorkRef>;
-    readonly done: ReadonlyArray<KinWorkRef>;
-    readonly more: boolean;
-  } | null;
-  readonly loading: boolean;
-  /** Why the last search failed; null otherwise. */
-  readonly failed: unknown;
-}
-
-export const KIN_PICKER_SEARCH_IDLE: KinPickerSearchState = {
-  text: "",
-  found: null,
-  loading: false,
-  failed: null,
-};
-
-/**
- * A client or project picker's search over every one the person may see, not only the first page
- * it holds: one read once typing pauses, none while nothing is typed.
- */
-export function createKinPickerSearch(options: {
-  readonly orgId: KinOrgId;
-  readonly kind: "clients" | "projects";
-  /** Projects only: the done ones too, so a late task can still be filed there. */
-  readonly done: boolean;
-  readonly readClients: (
-    input: KinPartiesInput,
-  ) => Promise<AtomCommandResult<KinPartiesResult, unknown>>;
-  readonly readProjects: (
-    input: KinProjectsInput,
-  ) => Promise<AtomCommandResult<KinProjectsResult, unknown>>;
-  readonly onChange: (state: KinPickerSearchState) => void;
-  /** Runs `run` after `ms`; returns its cancel. */
-  readonly schedule: (run: () => void, ms: number) => () => void;
-}) {
-  let state = KIN_PICKER_SEARCH_IDLE;
-  let generation = 0;
-  let cancelTyping: (() => void) | null = null;
-  const set = (patch: Partial<KinPickerSearchState>) => {
-    state = { ...state, ...patch };
-    options.onChange(state);
-  };
-  const query = { orgId: options.orgId, limit: KIN_PICKER_SEARCH_CAP };
-  const refsOf = (value: KinPartiesResult | KinProjectsResult) => ({
-    refs: ("parties" in value ? value.parties : value.projects).map(kinWorkRefOf),
-    more: value.nextCursor !== null,
-  });
-  const read = async (words: string) => {
-    const mine = ++generation;
-    const text = words.slice(0, 200);
-    const reads: ReadonlyArray<
-      Promise<AtomCommandResult<KinPartiesResult | KinProjectsResult, unknown>>
-    > =
-      options.kind === "clients"
-        ? [options.readClients({ ...query, text })]
-        : [
-            options.readProjects({ ...query, text }),
-            ...(options.done ? [options.readProjects({ ...query, text, state: "done" })] : []),
-          ];
-    const results = await Promise.all(reads);
-    if (mine !== generation) return;
-    const [open, done] = results.flatMap((result) =>
-      AsyncResult.isSuccess(result) ? [refsOf(result.value)] : [],
-    );
-    // A failed read is kept whole: `kinFailure` reads its cause.
-    const failed = results.find((result) => !AsyncResult.isSuccess(result));
-    if (failed !== undefined || open === undefined)
-      return set({ loading: false, failed: failed ?? "failed" });
-    set({
-      loading: false,
-      failed: null,
-      found: { open: open.refs, done: done?.refs ?? [], more: open.more || done?.more === true },
-    });
-  };
-  const abandon = () => {
-    generation += 1;
-    cancelTyping?.();
-    cancelTyping = null;
-  };
-  return {
-    getState: () => state,
-    type: (text: string) => {
-      const words = text.trim();
-      if (words === state.text.trim() && state.failed === null) {
-        if (text !== state.text) set({ text });
-        return;
-      }
-      abandon();
-      if (words === "") return set(KIN_PICKER_SEARCH_IDLE);
-      set({ text, found: null, loading: true, failed: null });
-      cancelTyping = options.schedule(() => {
-        cancelTyping = null;
-        void read(words);
-      }, KIN_TYPING_PAUSE_MS);
-    },
-    /** Reads what is typed again now, after a failure. */
-    retry: () => {
-      const words = state.text.trim();
-      if (words === "") return Promise.resolve();
-      abandon();
-      set({ loading: true, failed: null });
-      return read(words);
-    },
-    dispose: abandon,
-  };
-}
-
-export type KinPickerSearch = ReturnType<typeof createKinPickerSearch>;
-
-/** What a picker searches: whose host, which company, and clients or projects. */
-export interface KinPickerSearchTarget {
-  readonly forTask?: boolean;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly kind: "clients" | "projects";
-  readonly done: boolean;
-}
-
-/**
- * The search a mounted picker holds: the same one while its target stays, a fresh one once the
- * host, company or what it searches changes, so a reused picker never asks the old company.
- */
-export function createKinPickerSearchSlot<S>(create: (target: KinPickerSearchTarget) => S) {
-  let held: { readonly key: string; readonly search: S } | null = null;
-  return (target: KinPickerSearchTarget) => {
-    const key = JSON.stringify([
-      target.environmentId,
-      target.orgId,
-      target.kind,
-      target.done,
-      target.forTask === true,
-    ]);
-    if (held?.key !== key) held = { key, search: create(target) };
-    return held.search;
-  };
-}
-
-/**
- * What a picker lists: the page it holds until something is typed, then the host's answer, with
- * the held page's matches meanwhile. The current value stays listed whenever its name matches.
- */
-export function kinPickerSearchView(input: {
-  readonly noun: "client" | "project";
-  readonly search: KinPickerSearchState;
-  readonly loaded: {
-    readonly open: ReadonlyArray<KinWorkRef>;
-    readonly done: ReadonlyArray<KinWorkRef>;
-  };
-  readonly held: KinWorkRef | null;
-  /** The only keys this viewer may pick, such as a teammate's led projects; null for any. */
-  readonly only?: ReadonlySet<string> | null;
-  /** What the company calls one (`kinSectionNoun`), where it isn't `noun`. */
-  readonly called?: string;
-}) {
-  const { search, held } = input;
-  const words = search.text.trim();
-  const found =
-    words === ""
-      ? input.loaded
-      : (search.found ?? {
-          open: kinWorkRefsMatching(input.loaded.open, words),
-          done: kinWorkRefsMatching(input.loaded.done, words),
-        });
-  const only = input.only ?? null;
-  const shown =
-    only === null
-      ? found
-      : {
-          open: found.open.filter((ref) => only.has(ref.key)),
-          done: found.done.filter((ref) => only.has(ref.key)),
-        };
-  const listed = (ref: KinWorkRef) =>
-    shown.open.some((one) => one.key === ref.key) || shown.done.some((one) => one.key === ref.key);
-  const keep =
-    held !== null && !listed(held) && kinWorkRefsMatching([held], words).length > 0 ? held : null;
-  const open = keep === null ? shown.open : [keep, ...shown.open];
-  const settled = words !== "" && search.found !== null && !search.loading;
-  return {
-    open,
-    done: shown.done,
-    loading: search.loading,
-    /** What to say about a failed search, and whether Try again can help. */
-    failure: search.failed === null ? null : kinFailure(search.failed, KIN_PICKER_COPY.failed),
-    /** "No client named …" or "Type more to narrow", once the host has answered. */
-    note: !settled
-      ? null
-      : open.length + shown.done.length === 0
-        ? KIN_PICKER_COPY.nothing(input.called ?? input.noun, words)
-        : search.found?.more === true
-          ? KIN_PICKER_COPY.narrow
-          : null,
-  };
-}
 
 /** The one picker for choosing a person or an agent: Give this to, With, a project's people and lead. */
 export const KIN_PEOPLE_PICKER = {
@@ -1133,47 +583,6 @@ export function kinPeoplePicker(input: {
     note: input.agentLine === null ? null : KIN_PEOPLE_PICKER.mentionNote,
   };
 }
-
-/**
- * What a read already answered and the registry still keeps, without reading: null when nothing
- * mounted it or its cache has gone, so opening a picker never sends a request.
- */
-export function kinHeldAnswer<A>(
-  registry: AtomRegistry.AtomRegistry,
-  atom: Atom.Atom<AsyncResult.AsyncResult<A, unknown>>,
-): A | null {
-  const held = registry.getNodes().get(atom)?.valueOption() ?? Option.none();
-  return Option.getOrNull(
-    Option.flatMap(held, (result) =>
-      AsyncResult.value(result as AsyncResult.AsyncResult<A, unknown>),
-    ),
-  );
-}
-
-/** A held project's lead and people, as the picker's Suggested says them. */
-export const kinProjectSuggest = (
-  project: {
-    readonly name: string;
-    readonly owner: KinWorkPrincipal;
-    readonly members?: ReadonlyArray<KinWorkPrincipal> | undefined;
-  } | null,
-) =>
-  project === null
-    ? []
-    : [project.owner, ...(project.members ?? [])].map((who) => ({
-        who,
-        line: KIN_PEOPLE_PICKER.onProject(project.name),
-      }));
-
-/** New task's few likely picks before "Someone else…": the picker's own order, first `count`. */
-export const kinPeoplePickerLikely = (
-  picker: Pick<ReturnType<typeof kinPeoplePicker>, "groups">,
-  count: number,
-): ReadonlyArray<KinPeoplePickerRow> =>
-  picker.groups
-    .flatMap((group) => group.rows)
-    .filter((row) => row.invited !== true)
-    .slice(0, count);
 
 /** Plain choices (a project's people or lead) as the picker's rows, `current` marked. */
 export function kinPeoplePickerChoices(

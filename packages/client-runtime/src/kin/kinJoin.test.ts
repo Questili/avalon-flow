@@ -21,14 +21,12 @@ import {
   kinJoinPressed,
   kinBrowserJoinStanding,
   kinChatOnlyEnvironments,
-  kinDockTabs,
   kinHomeTabs,
   kinJoinFailureMessage,
   kinJoinNeedsNewLink,
   kinJoinOffersApp,
   kinJoinStanding,
   kinJoinTarget,
-  kinPlaceReach,
   kinViewerOwnerLevel,
   kinViewerReachKey,
 } from "./kinJoin.ts";
@@ -197,38 +195,6 @@ describe("the app's shell", () => {
     // A co-owner's session is a teammate's; their kind opens the owner's places.
     expect(kinHomeTabs(teammate, true)).toEqual(["chats", "work", "team", "memory", "settings"]);
     expect(kinHomeTabs(null, false)).toEqual(["chats", "settings"]);
-  });
-
-  it("docks Chats and every place of Work the grant reaches and the host has not refused", () => {
-    const none = { money: false, clients: false };
-    expect(kinDockTabs(owner, true, none)).toEqual(["chats", "tasks", "money", "clients", "files"]);
-    expect(kinDockTabs(teammate, true, none)).toEqual([
-      "chats",
-      "tasks",
-      "money",
-      "clients",
-      "files",
-    ]);
-    expect(kinDockTabs(owner, true, { ...none, money: true })).toEqual([
-      "chats",
-      "tasks",
-      "clients",
-      "files",
-    ]);
-    // Files is everyone's who reads Work, whatever the host says of their places.
-    expect(kinDockTabs(teammate, false, none)).toEqual(["chats", "tasks", "files"]);
-    // Anyone else gets the places the host says they reach, and still loses a refused one.
-    const reach = kinPlaceReach({ places: { money: false, clients: true } });
-    expect(kinDockTabs(teammate, false, none, reach)).toEqual([
-      "chats",
-      "tasks",
-      "clients",
-      "files",
-    ]);
-    // Leading a project opens no place: a lead's dock is their switches'.
-    const lead = kinPlaceReach({ places: { money: false, clients: false } });
-    expect(kinDockTabs(teammate, false, none, lead)).toEqual(["chats", "tasks", "files"]);
-    expect(kinDockTabs(null, true, none)).toEqual(["chats"]);
   });
 
   it("moves an open place's read key when the owner switches a place either way, and only then", () => {

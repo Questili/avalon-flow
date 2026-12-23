@@ -1,7 +1,7 @@
 import type { KinEngineListBlock } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { kinSchedule } from "../react/kinWorkHooks.ts";
+import { kinSchedule } from "../react/kinPeopleHooks.ts";
 import { kinPicked, type KinPicked } from "./picks.ts";
 
 const TYPING_MS = 250;

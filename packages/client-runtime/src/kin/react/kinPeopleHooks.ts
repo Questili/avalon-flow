@@ -55,11 +55,6 @@ export type KinPagedKeeper<Filter extends { readonly text: string }, Row> = Retu
   typeof createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>
 >;
 
-export const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(): KinPagedKeeper<
-  Filter,
-  Row
-> => createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>(Date.now);
-
 const noTeamProfilesAtom = Atom.make(null);
 
 /** The people a company has, its time zone, and a list read a page at a time, on one app's client. */

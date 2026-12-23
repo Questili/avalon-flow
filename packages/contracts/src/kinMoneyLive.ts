@@ -76,30 +76,6 @@ export const KinMoneyEvent = Schema.Union([
   }),
 ]);
 export type KinMoneyEvent = typeof KinMoneyEvent.Type;
-export type KinMoneyChange = Extract<KinMoneyEvent, { readonly _tag: "changed" }>;
-
-/** `held` with a `changed` applied: the summary's moved fields over it, other parts whole. */
-export function kinMoneyApply(held: KinMoneyLive, change: KinMoneyChange): KinMoneyLive {
-  const { _tag, hash: _hash, summary, listsOpen, ...whole } = change;
-  const open = new Map((listsOpen ?? []).map((one) => [one.list, one.open]));
-  return {
-    ...held,
-    ...whole,
-    ...(summary === undefined || held.summary === undefined
-      ? {}
-      : { summary: { ...held.summary, ...summary } }),
-    ...(open.size === 0 || held.lists === undefined || whole.lists !== undefined
-      ? {}
-      : {
-          lists: {
-            ...held.lists,
-            lists: held.lists.lists.map((def) =>
-              open.has(def.list) ? { ...def, open: open.get(def.list)! } : def,
-            ),
-          },
-        }),
-  };
-}
 
 /**
  * A part as two builds are compared: without when it was read, and goals without their pace
@@ -111,62 +87,6 @@ export function kinMoneySettled(part: KinMoneyPart, value: unknown): unknown {
   if (part !== "goals") return rest;
   const { goals } = value as KinGoalsResult;
   return { ...rest, goals: goals.map(({ expected: _expected, ...goal }) => goal) };
-}
-
-/** What changed after rebuilding some parts; a replacement when a merge would retain a field. */
-export function kinMoneyDiff(
-  before: KinMoneyLive,
-  after: KinMoneyLive,
-): Omit<KinMoneyChange, "_tag" | "hash"> | { readonly replacement: KinMoneyLive } | null {
-  const { summary } = after;
-  const held = before.summary as Record<string, unknown> | undefined;
-  if (
-    summary !== undefined &&
-    held !== undefined &&
-    Object.keys(held).some(
-      (field) => held[field] !== undefined && summary[field as keyof KinMoneySummary] === undefined,
-    )
-  ) {
-    // Installed clients merge summary patches; only a snapshot removes an omitted field.
-    return { replacement: { ...before, ...after } };
-  }
-
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const out: Record<string, unknown> = {};
-  for (const part of KIN_MONEY_PARTS) {
-    if (part === "summary" || part === "lists") continue;
-    const next = after[part];
-    if (
-      next !== undefined &&
-      !same(kinMoneySettled(part, before[part]), kinMoneySettled(part, next))
-    )
-      out[part] = next;
-  }
-  const lists = listsChange(before.lists, after.lists);
-  if (lists !== null) Object.assign(out, lists);
-  if (summary !== undefined) {
-    const moved = Object.entries(summary).filter(
-      ([field, value]) => field !== "asOf" && !same(held?.[field], value),
-    );
-    if (moved.length > 0)
-      out.summary = { asOf: summary.asOf, ...Object.fromEntries(moved) } as KinMoneySummaryChange;
-  }
-  return Object.keys(out).length === 0 ? null : (out as Omit<KinMoneyChange, "_tag" | "hash">);
-}
-
-/** The lists whole, or only the open counts that moved when nothing else did; null when neither. */
-function listsChange(
-  before: KinListsResult | undefined,
-  after: KinListsResult | undefined,
-): Pick<KinMoneyChange, "lists" | "listsOpen"> | null {
-  if (after === undefined) return null;
-  const shape = (result: KinListsResult | undefined) =>
-    JSON.stringify(result?.lists.map(({ open: _open, ...def }) => def));
-  if (before === undefined || shape(before) !== shape(after)) return { lists: after };
-  const moved = after.lists.flatMap((def, index) =>
-    def.open === before.lists[index]!.open ? [] : [{ list: def.list, open: def.open }],
-  );
-  return moved.length === 0 ? null : { listsOpen: moved };
 }
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);

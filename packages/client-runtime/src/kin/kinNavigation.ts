@@ -3,159 +3,16 @@
  * gear on Chats) holds for each person.
  */
 
-import {
-  kinPrimarySpace,
-  type KinShell,
-  type KinSpaceBar,
-  type KinSpaceListResult,
-} from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
-import { kinSectionName, kinSectionOn } from "./kinShell.ts";
 import { KIN_RULES_COPY } from "./kinRules.ts";
 
 export type KinDestination = "chats" | "tasks" | "money" | "clients" | "files";
-
-export { kinPrimarySpace };
-
-type ListedSpace = (typeof KinSpaceListResult.Type.spaces)[number];
-export type KinNavigationSpace = Pick<
-  ListedSpace,
-  "id" | "name" | "shared" | "archived" | "customized"
-> &
-  Partial<Pick<ListedSpace, "mine">>;
-
-export function kinPrimaryLayout(
-  spaces: readonly KinNavigationSpace[],
-  destination: KinDestination,
-  seesClients = true,
-) {
-  if (!kinPrimarySpace(destination)) return null;
-  if (destination === "clients" && !seesClients) return null;
-  const space = spaces.find((item) => item.id === destination && !item.archived);
-  if (!space) return null;
-  return { name: space.name, customized: space.customized === true || space.mine === true };
-}
-
-const KIN_DESTINATION_NAMES: Readonly<Record<KinDestination, string>> = {
-  chats: "Chats",
-  tasks: "Tasks",
-  money: "Money",
-  clients: "Clients",
-  files: "Files",
-};
-
-/** A destination's name as this company says it: Clients renamed reads "Patients". */
-export const kinDestinationName = (
-  destination: KinDestination,
-  shell: KinShell | null | undefined,
-): string =>
-  destination === "clients" ? kinSectionName(shell, "clients") : KIN_DESTINATION_NAMES[destination];
-
-/** A newer Spaces answer can drop a place before the old destinations refresh. Hosts
- * without primary Spaces keep their place links; a lead can still open Projects in Clients' slot. */
-export function kinSpaceDestinations(
-  destinations: readonly KinDestination[],
-  directory: {
-    readonly spaces: readonly KinNavigationSpace[];
-    readonly bar?: KinSpaceBar | undefined;
-  } | null,
-  seesClients: boolean,
-) {
-  if (!directory?.bar) return destinations;
-  const { spaces } = directory;
-  if (!spaces.some(({ id }) => id === "tasks")) return destinations;
-  return destinations.filter(
-    (place) =>
-      (place !== "money" && place !== "clients") ||
-      spaces.some(({ id }) => id === place) ||
-      (place === "clients" && kinPlaceSpace(spaces, place, seesClients) !== null),
-  );
-}
-
-/** A lead without general client access opens Projects in the Clients position. */
-export function kinPlaceSpace(
-  spaces: ReadonlyArray<KinNavigationSpace>,
-  destination: KinDestination,
-  seesClients: boolean,
-): { readonly space: string; readonly name: string | null } | null {
-  const projects = spaces.find((space) => space.id === "projects" && !space.archived);
-  if (destination === "clients" && !seesClients && projects !== undefined)
-    return { space: projects.id, name: projects.name };
-  const layout = kinPrimaryLayout(spaces, destination, seesClients);
-  if (layout === null) return null;
-  return { space: destination, name: layout.customized ? layout.name : null };
-}
-
-/**
- * Whether a Space this viewer has gets no row of its own in the nav or the palette: Projects
- * while it stands in Clients' place, and Prospects for anyone without every client, as on the
- * phone. A layout is a preference, never a grant.
- */
-export function kinSpaceFolded(
-  space: KinNavigationSpace,
-  destinations: ReadonlyArray<KinDestination>,
-  seesClients: boolean,
-): boolean {
-  const clients = destinations.includes("clients");
-  if (space.id === "prospects") return !(clients && seesClients);
-  return space.id === "projects" && !space.archived && clients && !seesClients;
-}
-
-/**
- * A Space's name in the nav and the palette: a place's starter, archived or not, goes by the
- * place's name as this company says it ("Patients"); one the viewer or the team renamed keeps its own.
- */
-export function kinSpaceName(space: KinNavigationSpace, shell: KinShell | null | undefined) {
-  const place = kinPrimarySpace(space.id);
-  return place === null || space.customized === true || space.mine === true
-    ? space.name
-    : kinDestinationName(place, shell);
-}
 
 /** Places the host has answered it won't show this viewer, which a grant can't tell apart. */
 export interface KinPlacesRefused {
   readonly money: boolean;
   readonly clients: boolean;
-}
-
-/**
- * Chats, then Tasks when the viewer may read Work, then each place the host hasn't refused: every
- * one for the owner or a co-owner, for anyone else the ones the host says they reach, none until
- * it has. A place whose section the company turned off is gone for everyone. Files is everyone's
- * who reads Work. A destination the viewer can't open is absent, never disabled.
- */
-export function kinDestinations(input: {
-  readonly work: boolean;
-  readonly ownerLevel: boolean;
-  readonly refused: KinPlacesRefused;
-  readonly reaches: KinPlacesRefused | null;
-  readonly shell?: KinShell | null | undefined;
-}): ReadonlyArray<KinDestination> {
-  if (!input.work) return ["chats"];
-  const shown = (place: keyof KinPlacesRefused) =>
-    kinSectionOn(input.shell, place) &&
-    !input.refused[place] &&
-    (input.ownerLevel || input.reaches?.[place] === true);
-  return [
-    "chats",
-    "tasks",
-    ...(shown("money") ? (["money"] as const) : []),
-    ...(shown("clients") ? (["clients"] as const) : []),
-    "files",
-  ];
-}
-
-/**
- * The dock to draw: the live one once the host has said who this is; until then the one this device
- * last drew, so a cold start offline keeps its places; Chats alone with neither. Each place still
- * reads live and says offline or loading, never refused, until the host answers.
- */
-export function kinDockShown<Tab extends string = KinDestination>(input: {
-  readonly live: ReadonlyArray<Tab> | null;
-  readonly cached: ReadonlyArray<Tab> | null;
-}): { readonly tabs: ReadonlyArray<Tab | "chats">; readonly known: boolean } {
-  return { tabs: input.live ?? input.cached ?? ["chats"], known: input.live !== null };
 }
 
 /**
@@ -178,20 +35,6 @@ export function kinDockSelection<Tab extends string = KinDestination>(input: {
  */
 export const kinDockBack = <Tab extends string>(shown: Tab | "chats"): "chats" | null =>
   shown === "chats" ? null : "chats";
-
-/**
- * The web's rule for the place in its address, where the phone has `kinDockSelection`: it never
- * navigates. The page follows the host both ways where it is: its content while the place is this
- * person's, its refusal once the host has said it isn't, its own loading until the host has said.
- */
-export function kinPlaceInPlace(input: {
-  readonly held: KinDestination;
-  readonly tabs: ReadonlyArray<KinDestination>;
-  readonly known: boolean;
-}): "shown" | "refused" | "pending" {
-  if (input.tabs.includes(input.held)) return "shown";
-  return input.known ? "refused" : "pending";
-}
 
 export type KinSettingsPage =
   | "profile"
@@ -280,10 +123,6 @@ const KIN_SETTINGS_HUBS = Object.keys(KIN_SETTINGS_HUB_PAGES) as ReadonlyArray<K
 
 const isKinSettingsHub = (raw: string | undefined): raw is KinSettingsHub =>
   KIN_SETTINGS_HUBS.some((hub) => hub === raw);
-
-/** The hub that holds a page. */
-export const kinSettingsHubOf = (page: KinSettingsPage): KinSettingsHub =>
-  KIN_SETTINGS_HUBS.find((hub) => KIN_SETTINGS_HUB_PAGES[hub].includes(page)) ?? "profile";
 
 export interface KinSettingsHubEntry {
   readonly id: KinSettingsHub;
@@ -475,16 +314,6 @@ export const KIN_SETTINGS_SECTION_TITLES: Readonly<Record<KinSettingsSection, st
   workspace: msg("Workspace"),
 };
 
-const KIN_SETTINGS_HUB_SECTION: Readonly<Record<KinSettingsHub, KinSettingsSection>> = {
-  profile: "account",
-  notifications: "account",
-  team: "teamAgents",
-  agents: "teamAgents",
-  workspace: "workspace",
-  connections: "workspace",
-  activity: "workspace",
-};
-
 const KIN_PHONE_ROW_SECTION: Readonly<Record<KinPhoneSettingsRow, KinSettingsSection>> = {
   profile: "account",
   notifications: "account",
@@ -503,10 +332,6 @@ const KIN_PHONE_ROW_SECTION: Readonly<Record<KinPhoneSettingsRow, KinSettingsSec
   stop: "workspace",
 };
 
-/** The group that lists a page, so a deep link opens with its group in view. */
-export const kinSettingsSectionOf = (page: KinSettingsPage): KinSettingsSection =>
-  KIN_SETTINGS_HUB_SECTION[kinSettingsHubOf(page)];
-
 export interface KinSettingsSectionEntry<Item> {
   readonly id: KinSettingsSection;
   readonly title: string;
@@ -522,23 +347,6 @@ function kinSections<Item>(
     const held = items.filter((item) => sectionOf(item) === id);
     return held.length === 0 ? [] : [{ id, title: KIN_SETTINGS_SECTION_TITLES[id], items: held }];
   });
-}
-
-/**
- * Web's Settings hub in four groups: each hub `kinSettingsGroups` gives this person, once, under
- * its group. This computer's own settings, where the session may open them, sit under System.
- */
-export function kinSettingsSections(groups: ReadonlyArray<KinSettingsGroup>): {
-  readonly sections: ReadonlyArray<KinSettingsSectionEntry<KinSettingsHubEntry>>;
-  readonly computer: boolean;
-} {
-  return {
-    sections: kinSections(
-      groups.flatMap((group) => group.hubs),
-      (hub) => KIN_SETTINGS_HUB_SECTION[hub.id],
-    ),
-    computer: groups.some((group) => group.id === "computer"),
-  };
 }
 
 export type KinSettingsMenuId =

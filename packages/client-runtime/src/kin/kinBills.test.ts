@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/global-date -- Fixtures read a batch's day against a fixed now.
 import {
   KinBillsKeepReadChanged,
   KinChatError,
@@ -28,11 +27,8 @@ import {
   kinBillFixStillNeeded,
   kinBillName,
   kinBillsUnreadAgain,
-  kinBillReviewCounts,
   kinBillRowView,
   kinBillRowViews,
-  kinBillsCanKeepAll,
-  kinBillsEntry,
   kinBillsKeptAll,
 } from "./kinBills.ts";
 
@@ -436,7 +432,6 @@ describe("a batch", () => {
         ...states,
       },
     }) as KinBillBatchSummary;
-  const now = new Date("2026-11-24T12:00:00");
 
   it("lists every batch a page at a time, past the newest 50, and reads again only when bills change", async () => {
     const all = Array.from({ length: 120 }, (_, n) =>
@@ -506,117 +501,6 @@ describe("a batch", () => {
     expect(
       kinBillBatchItems([done, needs]).map((item) => item.kind === "batch" && item.needs),
     ).toEqual([false, true]);
-  });
-
-  it("is reached from Expenses once there is one, or by who may scan before, straight to a lone one", () => {
-    expect(kinBillsEntry([], now)).toBeNull();
-    // Someone who may scan reaches the empty page from Expenses before the first batch.
-    expect(kinBillsEntry([], now, true)).toEqual({
-      batchId: null,
-      label: "Scanned bills",
-      detail: "No bills scanned yet",
-    });
-    const one = summary("b-1", "2026-11-24T09:00:00", { read: 2, kept: 1, duplicate: 1 });
-    expect(kinBillsEntry([one], now)).toEqual({
-      batchId: "b-1",
-      // The day and time as the reader's locale writes them, without the year this year: two
-      // batches of one day read apart.
-      label: expect.stringMatching(/^Bills added on (24 Nov|Nov 24), (09:00|9:00\s?[AP]M)$/i),
-      detail: "4 bills: 2 to keep, 1 looks like a duplicate, 1 kept.",
-    });
-    // A clean read waiting on a check is not one that couldn't be read.
-    expect(
-      kinBillBatchSentence(
-        { reading: 0, read: 1, kept: 0, dropped: 0, duplicate: 0, unreadable: 3, check: 2 },
-        4,
-      ),
-    ).toBe("4 bills: 1 to keep, 1 couldn't be read, 2 need a check.");
-    // A bill missing only its date is counted as that, from the batch's rows over the host's count.
-    const missingDate = row({
-      sha256: SHA(3),
-      state: "unreadable",
-      expense: undefined,
-      problem: "Couldn't read: date",
-      read: { vendor: "Inkspot Cloud", amount: "12", currency: "USD" },
-    });
-    const inQuestion = row({
-      sha256: SHA(4),
-      state: "unreadable",
-      expense: undefined,
-      problem: "The date is after today: check it.",
-      readClean: true,
-      check: "date",
-    });
-    const blurred = row({
-      sha256: SHA(5),
-      state: "unreadable",
-      expense: undefined,
-      problem: "Avalon Flow could not read this one",
-    });
-    const host = {
-      reading: 0,
-      read: 1,
-      kept: 0,
-      dropped: 0,
-      duplicate: 0,
-      unreadable: 3,
-      check: 1,
-    };
-    const rows = [row(), missingDate, inQuestion, blurred];
-    expect(kinBillBatchSentence(kinBillReviewCounts(host, rows), 4)).toBe(
-      "4 bills: 1 to keep, 1 couldn't be read, 1 needs a check, 1 needs its date.",
-    );
-    expect(kinBillBatchSentence(kinBillReviewCounts(null, rows), 4)).toBe(
-      "4 bills: 1 to keep, 1 couldn't be read, 1 needs a check, 1 needs its date.",
-    );
-    const allDates = [missingDate, { ...missingDate, sha256: SHA(6) }];
-    const none = {
-      reading: 0,
-      read: 0,
-      kept: 0,
-      dropped: 0,
-      duplicate: 0,
-      unreadable: 2,
-      check: 0,
-    };
-    const counts = kinBillReviewCounts(none, allDates);
-    expect(kinBillBatchSentence(counts, 2)).toBe("2 bills: 2 need their date.");
-    // The host keeps only a clean read's expense, so Keep all has nothing to keep here.
-    expect(kinBillsCanKeepAll(counts)).toBe(false);
-    expect(
-      kinBillsCanKeepAll({ ...counts, read: 1 }, [
-        row({
-          state: "read",
-          mail: {
-            from: "billing@inkspot.example",
-            receivedAt: "2026-11-24T09:00:00.000Z",
-            unconfirmed: true,
-          },
-        }),
-      ]),
-    ).toBe(false);
-    expect(
-      kinBillsCanKeepAll({ ...counts, read: 2 }, [
-        row({
-          state: "read",
-          mail: {
-            from: "billing@inkspot.example",
-            receivedAt: "2026-11-24T09:00:00.000Z",
-            unconfirmed: true,
-          },
-        }),
-        row({
-          state: "read",
-          mail: { from: "billing@inkspot.example", receivedAt: "2026-11-24T09:00:00.000Z" },
-        }),
-      ]),
-    ).toBe(true);
-    const older = summary("b-0", "2025-03-02T09:00:00", { read: 1, unreadable: 3 });
-    expect(kinBillsEntry([one, older], now)).toEqual({
-      batchId: null,
-      label: "Scanned bills",
-      detail: expect.stringMatching(/^Newest on (24 Nov|Nov 24) · 3 to keep$/),
-    });
   });
 
   it("counts only bills whose read has landed, and says what is still being read apart", () => {

@@ -6,16 +6,6 @@ import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchema
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KinDay } from "./kinMoney.ts";
 
-/**
- * Bank and card statements sent in chat: the owner's two cards and the three things only the
- * owner does with them. Kin reads the file and matches its rows itself; nothing applies until
- * the owner confirms the exact set the review card shows, and a statement's password crosses
- * the wire once, redacted, never into a message.
- */
-
-export const KIN_STATEMENT_REVIEW_CARD = "statement_review";
-export const KIN_STATEMENT_PASSWORD_CARD = "statement_password";
-
 const Text = Schema.String.check(Schema.isMaxLength(300));
 const Label = Schema.String.check(Schema.isMaxLength(200));
 export const KinStatementDirection = Schema.Literals(["debit", "credit"]);
@@ -49,9 +39,6 @@ export const KinStatementAction = Schema.Literals(["expense", "transfer", "ignor
 export type KinStatementAction = typeof KinStatementAction.Type;
 export const KinStatementRowChoice = Schema.Literals(["expense", "transfer", "ignore", "later"]);
 export type KinStatementRowChoice = typeof KinStatementRowChoice.Type;
-
-/** Rows of each section a review card carries; the rest are read a page at a time. */
-export const KIN_STATEMENT_CARD_ROWS = 50;
 const Rows = Schema.Array(NonNegativeInt).check(Schema.isMaxLength(20_000));
 
 /**
