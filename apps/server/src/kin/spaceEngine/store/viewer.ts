@@ -47,14 +47,26 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
   /** Whether row `a` stands and some role of theirs shows it. */
   const seen = (q: Query, kind: string, a: string) =>
     q.live(kind, a, who.owner ? undefined : { id: "shown", only: new Map() });
-  /** Whether row `a` shows them this field: undefined when every row does, false when none can. */
-  const gate = (q: Query, kind: string, a: string, name: string): string | undefined | false => {
+  /** The roles of theirs that show this field: undefined when every one does, false when none can. */
+  const givers = (kind: string, name: string) => {
     if (!rights.reads(kind, name)) return false;
     if (who.owner) return undefined;
     const every = grantsOf(c, who, kind);
     const giving = every.filter((grant) => shows(c, grant, kind, name));
-    if (giving.length === every.length) return undefined;
+    return giving.length === every.length ? undefined : giving;
+  };
+  /** Whether row `a` shows them this field: undefined when every row does, false when none can. */
+  const gate = (q: Query, kind: string, a: string, name: string): string | undefined | false => {
+    const giving = givers(kind, name);
+    if (giving === undefined || giving === false) return giving;
     return q.live(kind, a, { id: `for ${name}`, only: new Map([[topKind(c, kind), giving]]) });
+  };
+  /** Fields the same roles show share one gate, so a long kind doesn't ask the same thing for each. */
+  const sharedGate = (kind: string, name: string) => {
+    const giving = givers(kind, name);
+    if (giving === undefined || giving === false) return giving;
+    const every = grantsOf(c, who, kind);
+    return giving.map((grant) => every.indexOf(grant)).join(",");
   };
 
   const rows = Effect.fnUntraced(function* (
@@ -95,6 +107,7 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
     opens,
     seen,
     gate,
+    sharedGate,
     rows,
     titles,
   };

@@ -23,27 +23,39 @@ const readableKeys = (viewer: Viewer, q: Query, kind: string, a: string) => {
   const k = viewer.c.kinds[kind]!;
   const live = viewer.catalog.get(kind)!.live;
   const always: Array<string> = [];
-  const some: Array<string> = [];
+  const some = new Map<string, { readonly first: string; readonly keys: Array<string> }>();
   for (const name of [...(k.stages.length > 0 ? ["stage"] : []), ...Object.keys(k.fields)]) {
     const key = name === "stage" ? name : live.get(name)?.field;
-    const gate = viewer.gate(q, kind, a, name);
-    if (key === undefined || gate === false) continue;
-    if (gate === undefined) always.push(`"${key}"`);
-    else some.push(` || CASE WHEN ${gate} THEN ',"${key}"' ELSE '' END`);
+    const shared = viewer.sharedGate(kind, name);
+    if (key === undefined || shared === false) continue;
+    if (shared === undefined) {
+      always.push(`,"${key}"`);
+      continue;
+    }
+    const group = some.get(shared);
+    if (group) group.keys.push(`,"${key}"`);
+    else some.set(shared, { first: name, keys: [`,"${key}"`] });
   }
-  return `('[""${always.map((key) => `,${key}`).join("")}'${some.join("")} || ']')`;
+  const gated = [...some.values()].map(
+    ({ first, keys }) =>
+      ` || CASE WHEN ${viewer.gate(q, kind, a, first) as string} THEN '${keys.join("")}' ELSE '' END`,
+  );
+  return `('[""${always.join("")}'${gated.join("")} || ']')`;
 };
 
-/** This record, the records linking to it and the parts of those, each with what its reader may read. */
+/**
+ * This record, the records linking to it and the parts of those, each with what its reader may
+ * read. SQLite copies a WITH table for each use of it and stops at about a thousand subqueries, so
+ * what they may read is asked once a kind, and only row numbers are used twice.
+ */
 const underOf = (viewer: Viewer, q: Query, about: Held, under: boolean) => {
   const { c, names } = viewer;
   const rid = q.bind(about.rid);
-  const row = (kind: string, where: (a: string) => string) => {
+  const read = (kind: string, where: (a: string) => string) => {
     const a = q.alias();
     return `SELECT ${a}.rid AS rid, ${readableKeys(viewer, q, kind, a)} AS keys FROM ${names.table(kind)} ${a} WHERE ${where(a)}`;
   };
-  const itself = row(about.row.kind, (a) => `${a}.rid = ${rid}`);
-  if (!under) return `under AS MATERIALIZED (${itself})`;
+  if (!under) return `under AS MATERIALIZED (${read(about.row.kind, (a) => `${a}.rid = ${rid}`)})`;
 
   const linking = new Map<string, string>();
   for (const kind of Object.values(c.kinds)) {
@@ -52,45 +64,40 @@ const underOf = (viewer: Viewer, q: Query, about: Held, under: boolean) => {
       if (field.ty.t !== "link" && field.ty.t !== "links") return [];
       if (field.ty.to !== about.row.kind && field.ty.to !== ANY) return [];
       const { name, ty } = field;
+      const a = q.alias();
+      const gate = viewer.gate(q, kind.name, a, name);
+      if (gate === false) return [];
+      const links =
+        ty.t === "link"
+          ? `${a}.${names.column(kind.name, name)} = ${rid}`
+          : `${a}.rid IN (SELECT from_rid FROM kin_engine_links WHERE to_rid = ${rid} AND field = ${q.bind(names.field(kind.name, name))})`;
       return [
-        (a: string) => {
-          const gate = viewer.gate(q, kind.name, a, name);
-          if (gate === false) return "0";
-          const links =
-            ty.t === "link"
-              ? `${a}.${names.column(kind.name, name)} = ${rid}`
-              : `${a}.rid IN (SELECT from_rid FROM kin_engine_links WHERE to_rid = ${rid} AND field = ${q.bind(names.field(kind.name, name))})`;
-          return gate === undefined ? links : `(${links} AND ${gate})`;
-        },
+        `SELECT ${a}.rid AS rid FROM ${names.table(kind.name)} ${a} WHERE ${links}${gate === undefined ? "" : ` AND ${gate}`}`,
       ];
     });
     if (ways.length === 0) continue;
+    const a = q.alias();
     linking.set(
       kind.name,
-      ways
-        .map((way) => row(kind.name, (a) => `${way(a)} AND ${viewer.seen(q, kind.name, a)}`))
-        .join(" UNION "),
+      `SELECT ${a}.rid AS rid FROM ${names.table(kind.name)} ${a} WHERE ${a}.rid IN (${ways.join(" UNION ")}) AND ${viewer.seen(q, kind.name, a)}`,
     );
   }
   const cte = (kind: string) => `under_${names.kind(kind)}`;
-  const parts = Object.values(c.kinds).flatMap(({ name, part }) =>
-    part !== undefined && linking.has(part.to) && viewer.opens(name)
-      ? [
-          row(
-            name,
-            (a) =>
-              `${a}.${names.column(name, part.field)} IN (SELECT rid FROM ${cte(part.to)}) AND ${viewer.seen(q, name, a)}`,
-          ),
-        ]
-      : [],
-  );
+  const reads = Object.values(c.kinds).flatMap(({ name, part }) => {
+    const from: Array<string> = [];
+    if (name === about.row.kind) from.push(`SELECT ${rid}`);
+    if (linking.has(name)) from.push(`SELECT rid FROM ${cte(name)}`);
+    if (part !== undefined && linking.has(part.to) && viewer.opens(name)) {
+      const a = q.alias();
+      from.push(
+        `SELECT ${a}.rid FROM ${names.table(name)} ${a} WHERE ${a}.${names.column(name, part.field)} IN (SELECT rid FROM ${cte(part.to)}) AND ${viewer.seen(q, name, a)}`,
+      );
+    }
+    return from.length > 0 ? [read(name, (a) => `${a}.rid IN (${from.join(" UNION ")})`)] : [];
+  });
   return [
     ...[...linking].map(([kind, text]) => `${cte(kind)} AS MATERIALIZED (${text})`),
-    `under AS MATERIALIZED (${[
-      itself,
-      ...[...linking.keys()].map((kind) => `SELECT rid, keys FROM ${cte(kind)}`),
-      ...parts,
-    ].join(" UNION ")})`,
+    `under AS MATERIALIZED (${reads.join(" UNION ALL ")})`,
   ].join(", ");
 };
 
