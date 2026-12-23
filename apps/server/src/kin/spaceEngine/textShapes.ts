@@ -27,6 +27,14 @@ export const TEXT_SHAPES: ReadonlyArray<string> = [
   ...BY_COUNTRY,
 ];
 
+/** What says where mail, bills or money go: a stranger's words asking to change one are how money is stolen. */
+export const SAYS_WHERE_TO: ReadonlySet<string> = new Set([
+  "email",
+  "address",
+  "tax_number",
+  "bank_code",
+]);
+
 const LONGEST_NAME = 60;
 const readPlace = (text: string, country: Country, old: boolean): TextRead => {
   const places = kinPlaces(country);

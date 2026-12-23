@@ -857,6 +857,7 @@ kinds:
     fields:
       name: {type: text, need: true}
       tax_id: {type: text, tap: true}
+      pays_from: {type: text, as: email}
       secret_note: {type: text}
       owner: {type: person, start: "me"}
     stages: {active: {}, closed: {locks: true}}
@@ -1034,6 +1035,33 @@ roles:
       assert.isUndefined(zoyaView.json.rows[0].fields.secret_note, zoyaView.text);
       for (const entry of zoyaView.json.history)
         assert.isUndefined(entry.changed.secret_note, JSON.stringify(entry));
+
+      // Where mail or money goes changes at once when a person asks, and by a tap once the turn read
+      // words from outside, which may be the ones asking. Anything else is still saved.
+      const change = (value: string, note: string) =>
+        callLocal("space_do", {
+          commands: [
+            {
+              do: "edit",
+              id: acc.id,
+              with: value === "" ? { secret_note: note } : { pays_from: value },
+            },
+          ],
+        });
+      yield* askedBy(rhea);
+      assert.isTrue((yield* change("anita@orbit.example", "")).json.ok);
+      yield* markOutside(turn, "mail:hello@ambermill.example");
+      const lured = yield* change("pay@lookalike.example", "");
+      assert.isTrue(lured.json.waiting, lured.text);
+      assert.include(lured.json.card, "pay@lookalike.example");
+      const kept = yield* callLocal("space_find", { id: acc.id });
+      assert.strictEqual(kept.json.rows[0].fields.pays_from, "anita@orbit.example");
+      const lure = yield* lastPlan;
+      const luredDone = yield* tapAct(localBuild, rhea, lure.widgetId, lure.plan);
+      assert.strictEqual(luredDone.title, "Done", JSON.stringify(luredDone));
+      const moved = yield* callLocal("space_find", { id: acc.id });
+      assert.strictEqual(moved.json.rows[0].fields.pays_from, "pay@lookalike.example");
+      assert.isTrue((yield* change("", "They wrote today")).json.ok);
     }).pipe(Effect.provide(layer)),
 );
 

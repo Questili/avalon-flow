@@ -17,6 +17,7 @@ import { near } from "../parse.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
 import { UNNAMED_FILE } from "../service/shapes.ts";
+import { SAYS_WHERE_TO } from "../textShapes.ts";
 import type { Change, Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { fieldWord, manyOf, moveWord, typeOf } from "./words.ts";
@@ -319,6 +320,8 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
   who: Who,
   company: Company,
   asked: ReadonlyArray<Cmd>,
+  /** The turn read words from outside, so what it was told may be theirs and not the asker's. */
+  readOutside = false,
 ) {
   const { c } = company;
   const home = yield* homeCurrency(orgId);
@@ -467,11 +470,15 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
 
     // 3. E16: any field marked tap: true written or changed by an agent waits for a tap.
     for (const [name, value] of Object.entries(given)) {
-      if (!held.fields[name]?.d.tap) continue;
+      const field = held.fields[name];
+      const lured = readOutside && field?.d.as !== undefined && SAYS_WHERE_TO.has(field.d.as);
+      if (!field?.d.tap && !lured) continue;
       const before = existing?.cells[name] ?? null;
       if (command.do === "add" ? value === null || value === undefined : sameRaw(before, value))
         continue;
-      reasons.push(`Setting ${fieldWord(c.def, kind, name)} on ${many} waits for a person's tap.`);
+      reasons.push(
+        `Setting ${fieldWord(c.def, kind, name)} on ${many} waits for a person's tap${lured && !field.d.tap ? ", as this turn read text from outside" : ""}.`,
+      );
     }
 
     out.push(
