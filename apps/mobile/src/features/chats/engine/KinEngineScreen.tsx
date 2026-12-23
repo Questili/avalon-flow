@@ -220,7 +220,8 @@ function LivePage({ target, params }: PageProps) {
       <KinEnginePage
         page={page}
         zone={zone}
-        place={{ target, record }}
+        target={target}
+        place={{ record }}
         send={send}
         manage={manage}
         bar={bar}
@@ -355,6 +356,7 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
     <KinEnginePage
       page={page.value}
       zone={zone}
+      target={target}
       place={null}
       send={() =>
         Promise.resolve({ _tag: "unsent", say: gt`Nothing in a draft is saved.`, retry: false })

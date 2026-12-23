@@ -5,13 +5,14 @@ import { kinExportList, type KinExportList } from "@t3tools/client-runtime/kin/e
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import type {
-  KinListView,
   KinLookContext,
   KinPageLook,
   KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinListLook, kinUnused, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { kinUnused, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { kinViewLook } from "@t3tools/client-runtime/kin/engine/viewLook";
 import {
+  KIN_DEFAULT_HOME_CURRENCY,
   kinWhenParts,
   type KinEngineDoable,
   type KinEnginePageView,
@@ -43,7 +44,8 @@ import { useKinBottomInset } from "../components/KinScrollView";
 import { kinTabActions, kinTabFoot, useKinTab } from "../components/KinTab";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
-import { EngineListHead } from "./EngineListHead";
+import { EngineListHead, type EngineListAsk } from "./EngineListHead";
+import { EngineFilterSheet, EngineViewSheet } from "./EngineListSheets";
 import { EngineListStates, type EngineLists, type EnginePlace } from "./EngineLists";
 import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
@@ -57,6 +59,8 @@ import {
 } from "./enginePage";
 import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { useKinHomeCurrency } from "../state/useKinMoney";
+import { useKinWorkDirectory, type KinWorkTarget } from "../state/useKinWork";
 import type { EnginePlaceBar } from "./useEnginePlace";
 import { useEngineSearch } from "./useEngineSearch";
 
@@ -64,6 +68,7 @@ export interface KinEnginePageProps {
   readonly page: KinEnginePageView;
   readonly zone: string | null;
   readonly onBack?: (() => void) | undefined;
+  readonly target: KinWorkTarget;
   /** Where its lists are narrowed and read on; null for a draft. */
   readonly place: EnginePlace | null;
   readonly send: EngineSend;
@@ -92,14 +97,28 @@ export interface KinEnginePageProps {
 
 /** One person's page of a Space, whatever the Space is for. */
 export function KinEnginePage(props: KinEnginePageProps) {
+  const { names } = useKinWorkDirectory(props.target, props.place !== null);
+  const currency = useKinHomeCurrency(props.target) ?? KIN_DEFAULT_HOME_CURRENCY;
   return (
-    <EngineListStates page={props.page} place={props.place}>
-      {(lists) => <Page {...props} lists={lists} />}
+    <EngineListStates
+      page={props.page}
+      target={props.target}
+      me={names.me ?? ""}
+      place={props.place}
+    >
+      {(lists) => <Page {...props} lists={lists} people={names.people} currency={currency} />}
     </EngineListStates>
   );
 }
 
-function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
+function Page(
+  props: KinEnginePageProps & {
+    readonly lists: EngineLists;
+    readonly people: ReadonlyMap<string, string>;
+    /** What an amount without a currency is in. */
+    readonly currency: string;
+  },
+) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
@@ -112,7 +131,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     return said;
   });
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
-  const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
+  const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
   const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const tab = useKinTab();
@@ -153,10 +172,10 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const look: KinPageLook = {
     ...base,
     blocks: base.blocks.map((block) => {
-      const view = block._tag === "list" ? views[block.id] : undefined;
-      return block._tag !== "list" || view === undefined || view === block.view
+      const state = block._tag === "list" ? lists.get(block.id) : undefined;
+      return state === undefined
         ? block
-        : kinListLook(block.block, context, { about: page.about?.row, view });
+        : kinViewLook(state, context, { about: page.about?.row, undated: gt`No date` }).look;
     }),
   };
   const clock = kinWhenParts(now, zone ?? "UTC");
@@ -375,7 +394,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <EngineRecord
             record={block}
             acts={{
-              target: draft === undefined ? (props.place?.target ?? null) : null,
+              target: draft === undefined ? props.target : null,
               busy: acts.busy !== null,
               onSet:
                 edit === undefined
@@ -397,7 +416,9 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             tabs={item.tabs}
             onTab={(place, list) => setTabs((all) => ({ ...all, [place]: list }))}
             state={state}
-            onView={(view) => setViews((all) => ({ ...all, [item.list.id]: view }))}
+            people={props.people}
+            currency={props.currency}
+            onAsk={(ask) => setAsking([item.list.id, ask])}
             now={new Date(now)}
             zone={zone}
             today={clock.isoDay}
@@ -430,7 +451,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <EngineBoard
             list={item.list}
             acts={rowActs}
-            onShowList={() => setViews((all) => ({ ...all, [item.list.id]: "rows" }))}
+            onShowList={() => lists.get(item.list.id)?.setView("rows")}
           />
         );
       case "empty": {
@@ -457,7 +478,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
                 label={gt`Clear`}
                 onPress={() => {
                   search("");
-                  state.setQuery({});
+                  state.clearNarrowing();
                 }}
               />
             }
@@ -537,6 +558,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
         ? items.at(-2)
         : undefined;
   const { answer } = acts;
+  const asked = asking === null ? undefined : lists.get(asking[0]);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -565,7 +587,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           data={unused === null ? items : NOTHING_YET}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
-          extraData={{ page, busy: acts.busy, views, tabs, locale }}
+          extraData={{ page, busy: acts.busy, tabs, locale }}
           estimatedItemSize={64}
           onEndReached={() => {
             if (trailingFoot?.kind !== "foot") return;
@@ -634,7 +656,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
                   </ListSection>
                 )}
                 <EngineNotes
-                  target={props.place.target}
+                  target={props.target}
                   record={about.row}
                   space={page.space}
                   zone={zone}
@@ -664,6 +686,18 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             onOpen(row);
           }}
           onKeepBoth={() => void acts.keepBoth()}
+        />
+      )}
+      {asking === null || asked === undefined ? null : asking[1].kind === "view" ? (
+        <EngineViewSheet state={asked} view={asking[1].view} onClose={() => setAsking(null)} />
+      ) : (
+        <EngineFilterSheet
+          state={asked}
+          column={asking[1].column}
+          currency={props.currency}
+          now={new Date(now)}
+          zone={zone}
+          onClose={() => setAsking(null)}
         />
       )}
       {holding === null ? null : (

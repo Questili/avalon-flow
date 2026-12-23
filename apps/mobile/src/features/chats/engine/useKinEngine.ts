@@ -1,6 +1,7 @@
 import { makeKinBarOrder } from "@t3tools/client-runtime/kin/engine/barOrder";
 import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
 import { kinPickedPart, kinUploadPart } from "@t3tools/client-runtime/kin/engine/files";
+import { makeKinEngineViewsHooks } from "@t3tools/client-runtime/kin/engine/views";
 import { kinPicked } from "@t3tools/client-runtime/kin/engine/picks";
 import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
@@ -31,10 +32,10 @@ export const {
   kinEngineShownAtom,
   useKinEngineAct,
   useKinEngineDraft,
-  useKinEngineList,
   useKinEnginePage,
   useKinEngineSpaces,
 } = hooks;
+export const { useKinEngineViews } = makeKinEngineViewsHooks(kinHookApp);
 export const kinBarOrderAtom = makeKinBarOrder(kinClient, kinEngineShownAtom);
 
 const recordRead = createKinRpcCommand(runtime, {
