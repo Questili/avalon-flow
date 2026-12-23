@@ -15,7 +15,7 @@ import {
 import { registerOpen, registerPolicy } from "./registerPolicy.ts";
 import { sectionOnFor } from "./KinShell.ts";
 import { sectionOfRegister } from "./sections.ts";
-import { RESERVED_REGISTER_IDS } from "../../../work/keyGuard.ts";
+import { RESERVED_REGISTER_IDS } from "./keyGuard.ts";
 import { countedEntry, sensitiveNow } from "./recordRows.ts";
 import {
   contactField,

@@ -167,9 +167,6 @@ export const usualDaysOff = (country: string | null | undefined): ReadonlyArray<
 export const regionOf = (country: string | null | undefined): CompanyRegion | undefined =>
   country == null || !Object.hasOwn(REGIONS, country) ? undefined : REGIONS[country];
 
-export const customerAccountsLine = (country: string | null | undefined) =>
-  regionOf(country)?.customerAccounts ?? "Tax to be accounted for by the customer.";
-
 /** The tax a company here charges and what its documents say when it is not registered for it. */
 export const unregisteredTax = (country: string | null, ownTax: string | undefined) => {
   const region = regionOf(country);

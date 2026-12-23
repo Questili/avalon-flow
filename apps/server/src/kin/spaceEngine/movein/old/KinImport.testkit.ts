@@ -64,7 +64,8 @@ import {
   parseFields,
   shownField,
 } from "./lists.ts";
-import { dayIn, farAbove, issuedAfterDue, largestIn, parseAmount } from "../../../work/money.ts";
+import { dayIn, farAbove, issuedAfterDue, parseAmount } from "../../../work/money.ts";
+import { largestIn } from "./slips.ts";
 import { companyMoneyState } from "../../../work/companyProfile.ts";
 import {
   byKey,

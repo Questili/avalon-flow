@@ -32,7 +32,7 @@ import * as KinImport from "./old/KinImport.testkit.ts";
 import * as KinRecords from "./old/KinRecords.ts";
 import { logTouch } from "./old/touches.ts";
 import { originKeyOf, rowFingerprints } from "./old/bankList.ts";
-import { ensureBankList, rowFields, rowTitle } from "../../work/statements/bankList.ts";
+import { ensureBankList, rowFields, rowTitle } from "./old/bankList.testkit.ts";
 import type { Statement } from "../../work/statements/statementTable.ts";
 import { outsideIn } from "../build/outside.ts";
 import { check } from "../check.ts";
@@ -51,7 +51,7 @@ import { sweepOrg } from "../waits/sweep.ts";
 import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
 import type { OldHistory } from "./history.ts";
 import { movedRecord } from "./keep.ts";
-import { oldTables, unnamed } from "./ledger.ts";
+import { LEDGER, oldTables, unnamed } from "./ledger.ts";
 import { describeTransfer } from "./report.ts";
 import {
   applyTransfer,
@@ -1413,7 +1413,58 @@ const WRONG_AFTER: Readonly<Record<string, Mistake>> = {
 };
 const PARTS = 8;
 
+/**
+ * After the move the old tables are frozen, so code that reads one shows stale facts. Who may still
+ * name one, and which: take a line out when its code goes, never put one in.
+ */
+const STILL_NAMES_OLD_TABLES: Readonly<Record<string, ReadonlyArray<string>>> = {
+  // Clearing a chat also clears what the old rows say of it.
+  "kin/chat/KinChatRepository.ts": [
+    "kin_amount_notices",
+    "kin_list_proposals",
+    "kin_receipt_proposals",
+  ],
+  "kin/chat/clearAllChats.ts": [
+    "kin_amount_notices",
+    "kin_list_proposals",
+    "kin_receipt_proposals",
+    "kin_record_changes",
+    "kin_record_comment_files",
+    "kin_record_comments",
+    "kin_record_cursors",
+    "kin_record_links",
+    "kin_records",
+  ],
+  "kin/chat/clearedRefs.ts": [
+    "kin_list_proposals",
+    "kin_receipt_proposals",
+    "kin_records",
+    "kin_social_posts",
+  ],
+  // A file an old row holds stays on disk.
+  "kin/chat/keptFiles.ts": ["kin_record_comment_files", "kin_social_posts"],
+};
+
 describe("Space movein one-time transfer", () => {
+  it("lets nothing but the move read an old table", () => {
+    const server = NodePath.join(import.meta.dirname, "../../..");
+    // The old lists' search index is stale too; the docs' own is not.
+    const old = Object.entries(LEDGER).flatMap(([table, { is }]) =>
+      is === "moves" || is === "ended" || table.startsWith("kin_search") ? [table] : [],
+    );
+    const naming = NodeFS.readdirSync(server, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.(test|testkit)\.|\/testkit\//.test(file))
+      .filter((file) => !/\/(movein|compare|migrations)\//.test(file))
+      .flatMap((file) => {
+        const words = new Set(
+          NodeFS.readFileSync(NodePath.join(server, file), "utf8").match(/\bkin_\w+/g),
+        );
+        const named = old.filter((table) => words.has(table)).toSorted();
+        return named.length === 0 ? [] : [[file, named] as const];
+      });
+    assert.deepStrictEqual(Object.fromEntries(naming), STILL_NAMES_OLD_TABLES);
+  });
+
   it.effect("knows every table and column there is, and won't move past one it doesn't", () =>
     Effect.gen(function* () {
       const { dbPath } = yield* seeded(yield* folder);

@@ -89,8 +89,8 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      kin_money_payments kin_money_sequences kin_process_date_candidates kin_process_date_decisions
      kin_process_runs kin_process_versions kin_receipt_proposals kin_recommendations kin_record_cursors
      kin_register_change_heads kin_routine_folds kin_social_groups kin_social_posts kin_space_bars
-     kin_space_editor_versions kin_space_editors kin_space_processes kin_space_shapes kin_team_seqs
-     kin_turn_figures kin_watch_looks kin_watches`,
+     kin_space_editor_versions kin_space_editors kin_space_processes kin_space_shapes
+     kin_watch_looks kin_watches`,
     { is: "ended" },
   ),
   ...each(
@@ -168,6 +168,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      kin_doc_search_docsize kin_doc_search_idx kin_doc_search_rows`,
     { is: "index" },
   ),
+  kin_turn_figures: { is: "stays", names: { embed_json: "inside" } },
   kin_event_outside: { is: "stays", names: { event_id: "inside" } },
   kin_widgets: { is: "stays", names: { state_json: "inside" } },
   kin_workers: { is: "stays", names: { project_id: "own" } },
@@ -199,7 +200,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      kin_scheduled_admissions kin_scheduled_control kin_scheduled_memory kin_scheduled_results
      kin_scheduled_tasks kin_schedules kin_scope_members kin_secret_allow kin_session_bindings kin_session_seen
      kin_sql_migrations kin_statement_password_budget kin_statement_passwords
-     kin_task_charges kin_tasks_keys kin_team_agents kin_team_memory kin_trigger_fires
+     kin_task_charges kin_tasks_keys kin_team_agents kin_team_memory kin_team_seqs kin_trigger_fires
      kin_trigger_inbox kin_trigger_settings kin_triggers kin_trouble_agents kin_troubles
      kin_visual_hosts kin_visual_outside kin_visual_seal kin_waiting kin_wakeup_outside_reads
      kin_wakeup_sensitive_reads kin_wakeups kin_worker_attempts kin_worker_charges

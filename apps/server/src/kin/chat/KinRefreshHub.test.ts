@@ -452,32 +452,6 @@ describe("KinRefreshHub", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(paired, connections)));
   });
 
-  it.effect("moves the lists a new company made while waiting when its country is saved", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const { owner: me } = yield* KinIdentity;
-      yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
-          updated_by_kind, updated_by_id)
-        VALUES (${me.orgId}, ${yield* newCompanyProfileJson}, 1, 0, 'person', ${me.personId})`;
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at, definition_json, rev)
-        VALUES (${me.orgId}, 'expenses', 'Expenses', 'EXP', 0, 0,
-          ${JSON.stringify({ currency: "INR", currencyPending: true })}, 1)`;
-      const { queue, first } = yield* watch(me.orgId);
-      yield* setProfile(
-        me.orgId,
-        { _tag: "person", personId: me.personId },
-        { country: "GB" },
-        undefined,
-      );
-      yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
-      assert.deepInclude(yield* Queue.take(queue), {
-        company: (first.company ?? 0) + 1,
-        workLists: (first.workLists ?? 0) + 1,
-      });
-    }).pipe(Effect.scoped, Effect.provide(paired)),
-  );
-
   it.effect(
     "refuses to start Kin's services on the no-op observer, which would drop every notice",
     () =>
@@ -546,21 +520,14 @@ describe("KinRefreshHub", () => {
       // A stale card's close clears its fact's `woke_at`, which only the next Pulse pass reads.
       kin_pulse_facts: ["pulse/KinPulse.ts", "pulse/retell.ts"],
       kin_pulse_snoozes: ["pulse/KinPulse.ts", "pulse/holds.ts"],
-      // The old lists are frozen; what still writes them moves `workLists` as it does.
-      kin_registers: [
-        "work/registers.ts",
-        "work/statements/bankList.ts",
-        "work/companyProfile.ts",
-        "work/deals.ts",
-        "work/KinRecords.ts",
-      ],
       // Frozen by the move: nothing may write these.
+      kin_registers: [],
       kin_bank_statements: [],
       kin_bank_statement_entries: [],
       kin_import_runs: [],
       // A key's last use, written as the key is admitted, shows at the next read.
       kin_tasks_keys: ["tasksKey/TasksKeys.ts", "people/KinPeople.ts", "auth/linkedDevices.ts"],
-      kin_company_shell: ["shell/KinShell.ts"],
+      kin_company_shell: [],
       kin_space_editors: [],
       kin_chat_promises: [],
     };

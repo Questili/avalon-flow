@@ -53,13 +53,6 @@ it.each([
   ],
   ["a field echoed from the call", { memory_write: { itemId: "{{ARG:id}}" } }, []],
   [
-    "a field echoed from a row of the call",
-    {
-      record_create: { records: [{ key: "W-1", title: "{{ARG:records.0.title}}", created: true }] },
-    },
-    [],
-  ],
-  [
     "a placeholder nothing fills",
     { memory_write: { itemId: "{{ITEM_ID}}" } },
     ["memory_write has a placeholder Avalon Flow's code doesn't fill: {{ITEM_ID}}"],

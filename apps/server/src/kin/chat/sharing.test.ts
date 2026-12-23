@@ -10,6 +10,7 @@ import {
   KinMemberId,
   KinMessageId,
   KinPersonId,
+  KinRecordId,
   type KinPushToken,
   KinWakeupId,
   KinWidgetId,
@@ -27,6 +28,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { layerKinAuthTest, pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import type { Writer } from "../docs/writer.ts";
 import {
   aborted,
   destination,
@@ -51,7 +53,6 @@ import * as PushDevices from "../push/KinPushDevices.ts";
 import { layerTrusting } from "../push/KinPushPresence.testkit.ts";
 import * as PushSender from "../push/KinPushSender.ts";
 import * as Presence from "../reply/KinPresence.ts";
-import * as Records from "../work/KinRecords.ts";
 import { searchDocs } from "../docs/search.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import * as Hub from "./KinChatHub.ts";
@@ -129,7 +130,6 @@ const makeHarness = () => {
     LeadDelivery.serviceLayer.pipe(Layer.provideMerge(Service.layer)),
     pushLayer,
   ).pipe(
-    Layer.provideMerge(Records.layer),
     Layer.provideMerge(KinStop.layer),
     Layer.provideMerge(KinEventQueue.layer),
     Layer.provideMerge(Presence.layer),
@@ -153,7 +153,6 @@ const seed = Effect.gen(function* () {
   const people = yield* People.KinPeople;
   const identity = yield* Identity.KinIdentity;
   const hub = yield* Hub.KinChatHub;
-  const records = yield* Records.KinRecords;
   const devices = yield* PushDevices.KinPushDevices;
   const push = yield* PushSender.KinPushSender;
   yield* pairSession(ownerSession.sessionId);
@@ -253,7 +252,6 @@ const seed = Effect.gen(function* () {
     groups,
     people,
     hub,
-    records,
     devices,
     push,
     owner,
@@ -268,7 +266,7 @@ const seed = Effect.gen(function* () {
   };
 });
 
-const ownerWriter = (personId: KinPersonId, chatId: KinChatId): Records.Writer => ({
+const ownerWriter = (personId: KinPersonId, chatId: KinChatId): Writer => ({
   actor: { _tag: "person", personId },
   via: "owner",
   chatId,
@@ -1465,17 +1463,7 @@ it.effect(
 it.effect("task chats stay always shared even when only owners are present (probe B)", () => {
   const { layer } = makeHarness();
   return Effect.gen(function* () {
-    const { sql, repo, chats, records, owner, orgId, tech, priya, startWakeup } = yield* seed;
-    const { row: task } = yield* records.create(
-      orgId,
-      ownerWriter(owner.personId, KinChatId.make("none")),
-      {
-        list: "work",
-        title: "Probe task",
-        owner: { _tag: "person", personId: priya.personId },
-        originKey: "probe-task-always-shared",
-      },
-    );
+    const { sql, repo, chats, owner, orgId, tech, priya, startWakeup } = yield* seed;
     const chat = yield* repo.createChat({
       orgId,
       chatId: KinChatId.make("probe-task-chat"),
@@ -1488,7 +1476,7 @@ it.effect("task chats stay always shared even when only owners are present (prob
       archivedAt: null,
       leadAgentId: null,
       defaultAnswerer: false,
-      taskRecordId: task.recordId,
+      taskRecordId: KinRecordId.make("tasks:1"),
     });
     yield* repo.addMember({
       orgId,

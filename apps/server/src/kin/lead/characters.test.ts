@@ -27,7 +27,6 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { salesRules } from "../sales/instructions.ts";
 import { salesRulesFor } from "../sales/seat.ts";
 import { companyMoney } from "../work/companyProfile.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import * as Docs from "../docs/docs.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import { type CharacterMoney, defaultCharacterFor, shippedLines } from "./characterDefaults.ts";
@@ -66,7 +65,7 @@ const identity = Layer.mock(KinIdentity)({
       threadId: ThreadId.make("chief-thread"),
     }),
 });
-const layer = Layer.mergeAll(KinRecords.layer, identity, KinChatHub.layer).pipe(
+const layer = Layer.mergeAll(identity, KinChatHub.layer).pipe(
   Layer.provideMerge(chatRepository),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-characters-" })),

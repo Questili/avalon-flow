@@ -21,7 +21,6 @@ import { peopleIn } from "../spaceEngine/build/layer.ts";
 import { ENGINE_ID } from "../spaceEngine/checker/engineId.ts";
 import { fullCheck } from "../spaceEngine/checker/full.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
-import * as Records from "../work/KinRecords.ts";
 import * as TasksKeys from "./TasksKeys.ts";
 
 // Invented company only: Ambermill's owner and two teammates, Zoya and Arjun.
@@ -61,7 +60,6 @@ export const layerAt = (dir: string | { readonly prefix: string }) =>
   People.layer.pipe(
     Layer.provideMerge(spaceBuildLayer),
     Layer.provideMerge(ChatService.layer),
-    Layer.provideMerge(Records.layer),
     Layer.provideMerge(KinEventQueue.layer),
     Layer.provideMerge(Hub.layer),
     Layer.provideMerge(identities),

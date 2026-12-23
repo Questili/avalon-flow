@@ -13,7 +13,7 @@ import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { storedStamp } from "../lead/OutsideContent.ts";
 import * as Reach from "../lead/Reach.ts";
 import * as Docs from "../docs/docs.ts";
-import type { Writer } from "../work/KinRecords.ts";
+import type { Writer } from "../docs/writer.ts";
 import { docOpen } from "../docs/access.ts";
 import { recordTitle, resolveRecordForViewer, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import {

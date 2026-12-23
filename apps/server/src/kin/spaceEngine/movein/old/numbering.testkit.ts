@@ -7,7 +7,7 @@ import {
   type KinRecordState,
 } from "@t3tools/contracts";
 import { followsCodingAgent } from "../../../lead/OutsideContent.ts";
-import { CodingAgentTap, markedKey } from "../../../work/keyCall.ts";
+import { CodingAgentTap, CodingAgentCall } from "../../../work/keyCall.ts";
 import { CREDIT_NOTE_TAP, CREDIT_NOTE_VOID, KinRecords, type Writer } from "./KinRecords.ts";
 import { KIN_OWN_REFUSAL, refuseKinOwn } from "../../../people/KinAccess.ts";
 import { notFound, workFailure } from "./recordRows.ts";
@@ -146,7 +146,10 @@ const BY_THE_PERSON = new KinChatError({
  * follows words it sent or wrote, directly or passed on.
  */
 const byAPerson = Effect.fn("KinNumbers.byAPerson")(function* (orgId: KinOrgId, writer: Writer) {
-  if ((yield* markedKey(writer)) !== undefined && (yield* CodingAgentTap) === undefined)
+  if (
+    (writer.codingAgentKey ?? (yield* CodingAgentCall)) !== undefined &&
+    (yield* CodingAgentTap) === undefined
+  )
     return yield* BY_THE_PERSON;
   if (
     writer.actor._tag === "agent" &&

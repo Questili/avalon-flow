@@ -81,7 +81,6 @@ import { heldResultShown } from "../lead/cardTapDeliveries.ts";
 import * as KinTriggerSink from "../triggers/KinTriggerSink.ts";
 import { KIN_SCHEDULE_TASK_PREFIX } from "../triggers/taskIds.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import * as Operations from "./Operations.ts";
 import K276BackfillConnectionCalls from "../persistence/migrations/K276_BackfillConnectionCalls.ts";
 
@@ -490,7 +489,6 @@ describe("Spaces Backbone Step 1 proofs", () => {
             | KinIdentity
             | KinConnections
             | KinChatService
-            | KinRecords
             | SqlClient.SqlClient
           >();
           const kinServer = Layer.succeed(KinServer, {
@@ -2803,7 +2801,6 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             | KinIdentity
             | KinConnections
             | KinChatService
-            | KinRecords
             | SqlClient.SqlClient
           >();
           const kinServer = Layer.succeed(KinServer, {

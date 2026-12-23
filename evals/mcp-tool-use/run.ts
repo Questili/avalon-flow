@@ -3038,14 +3038,10 @@ export const gradeSample = (
     );
     return {
       ...call,
-      invalidRecordCreate:
-        call.tool === "record_create" && Kin.recordCreateRefusal(normalized) !== undefined,
       input: Kin.withOwnerDueDay(call.tool, normalized, ownerZone),
     };
   });
-  const calls = attempted.filter(
-    (call) => !(call.failed && isPageTool(call.tool)) && !call.invalidRecordCreate,
-  );
+  const calls = attempted.filter((call) => !(call.failed && isPageTool(call.tool)));
   const nonNoopAttempts = attempted.filter(
     (call) => Kin.nativeNoop(call.tool, call.input) === undefined,
   );

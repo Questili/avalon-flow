@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { sectionsOf } from "../docs/docBody.ts";
 import * as Docs from "../docs/docs.ts";
-import type { Writer } from "./KinRecords.ts";
+import type { Writer } from "../docs/writer.ts";
 import { iso, type RecordRow } from "./recordRows.ts";
 import { KIN_OWNER_LEVEL, type KinViewer } from "./teamView.ts";
 import { openToAll } from "../docs/homes.ts";

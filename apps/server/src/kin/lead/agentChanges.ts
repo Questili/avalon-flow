@@ -88,7 +88,7 @@ export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(
         reason: "invalid_state",
         message: `Avalon Flow can't put this change to ${row.key} back on its own. Open it to change it yourself.`,
       });
-    yield* updateDoc(input.orgId, { ...writer, reversal: true }, row.key, patch);
+    yield* updateDoc(input.orgId, writer, row.key, patch);
     return row.wakeupId;
   },
   (effect, input) =>

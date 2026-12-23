@@ -17,22 +17,13 @@ import {
 } from "./docRules.ts";
 
 export {
-  DOC_MONEY_KINDS,
-  DOC_PICTURE_ORIGIN,
   docClientMoneySeen,
   docFileGone,
   docFilesKeptToOwners,
-  docHome,
   docHomeGone,
   docInheritedSensitive,
-  docKeyWithheld,
-  docMoneyDoc,
   docMoneyDocsOf,
-  docMoneyKind,
   docOwnMoneyDraft,
-  docOwnOpen,
-  docOwnSeen,
-  docParentLabelled,
   docPictureOrigin,
   docPictureVersionSeen,
   docSensitiveNow,
@@ -169,21 +160,6 @@ export const docVersionVisible = Effect.fn("KinDocs.docVersionVisible")(function
     WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
       AND ${sql.and(people.map((person) => docVersionSeen(sql, person)))} LIMIT 1`;
   return rows.length > 0;
-});
-
-/** Which of `recordIds` in `kin_docs` this person sees now. */
-export const docsVisibleTo = Effect.fn("KinDocs.docsVisibleTo")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  recordIds: ReadonlyArray<string>,
-) {
-  if (recordIds.length === 0) return new Set<string>();
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId" FROM kin_docs r
-    WHERE r.org_id = ${stableBinding(sql, orgId)} AND r.record_id IN ${sql.in([...new Set(recordIds)])}
-      AND ${docOpen(sql, personId)}
-    ORDER BY r.record_id`;
-  return new Set(rows.map((row) => row.recordId));
 });
 
 /** Non-owner teammates currently seeing doc `recordId`, for `teamSeq` bumps. */

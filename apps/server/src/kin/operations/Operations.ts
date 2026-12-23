@@ -707,29 +707,6 @@ export const copyAskOperation = Effect.fnUntraced(function* (
       ON CONFLICT (org_id, op_id) DO NOTHING`;
 }, Effect.orDie);
 
-/**
- * Keeps only what says which record changed and which fields moved — never full note/body text,
- * which already lives on `kin_records`.
- */
-export const summarizeWorkUpdateArgs = (
-  key: string,
-  patch: Readonly<Record<string, unknown>>,
-): {
-  readonly key: string;
-  readonly fields: ReadonlyArray<string>;
-  readonly state?: string;
-} => {
-  const fields = Object.entries(patch)
-    .filter(([k, v]) => v !== undefined && k !== "orgId" && k !== "key" && k !== "rev")
-    .map(([k]) => k)
-    .toSorted();
-  return {
-    key,
-    fields,
-    ...(typeof patch.state === "string" ? { state: patch.state } : {}),
-  };
-};
-
 /** Deletes `kin_operations` rows older than `before` in bounded batches (90-day retention). */
 export const pruneOldOperations = Effect.fn("Operations.pruneOldOperations")(function* (
   sql: SqlClient.SqlClient,
