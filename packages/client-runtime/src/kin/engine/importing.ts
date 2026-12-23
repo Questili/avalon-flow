@@ -30,16 +30,30 @@ import { kinImportKinds, makeKinEngineTransferClient } from "./transfer.ts";
 export type KinTransferAnswer<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly problem: string };
-type Call<Input, T> = (input: Input) => Promise<KinTransferAnswer<T>>;
+export type KinCall<Input, T> = (input: Input) => Promise<KinTransferAnswer<T>>;
 
 /** What bringing a file in asks of the host. */
 export interface KinImportCalls {
-  readonly check: Call<KinEngineTransferCheckInput, KinEngineTransferCheck>;
-  readonly apply: Call<KinEngineTransferApplyInput, KinEngineTransferApplied>;
-  readonly runs: Call<KinEngineTransferRunsInput, KinEngineTransferRunsPage>;
-  readonly undo: Call<KinEngineTransferUndoInput, KinEngineTransferUndone>;
-  readonly statement: Call<KinEngineStatementTableInput, KinEngineStatementTable>;
+  readonly check: KinCall<KinEngineTransferCheckInput, KinEngineTransferCheck>;
+  readonly apply: KinCall<KinEngineTransferApplyInput, KinEngineTransferApplied>;
+  readonly runs: KinCall<KinEngineTransferRunsInput, KinEngineTransferRunsPage>;
+  readonly undo: KinCall<KinEngineTransferUndoInput, KinEngineTransferUndone>;
+  readonly statement: KinCall<KinEngineStatementTableInput, KinEngineStatementTable>;
 }
+
+/** Runs one app's commands on one host, each with what to say when it fails without a reason. */
+export const kinCaller =
+  <R, ER>(app: KinHookApp<R, ER>, environmentId: EnvironmentId) =>
+  <Input, T, E>(
+    command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: Input }, T, E>,
+    what: string,
+  ): KinCall<Input, T> =>
+  async (input) => {
+    const result = await runKinCommand(app.registry, command, { environmentId, input });
+    return result._tag === "Success"
+      ? { ok: true, value: result.value }
+      : { ok: false, problem: kinFailure(squashAtomCommandFailure(result), what).text };
+  };
 
 /** The calls of one app's client runtime, and whether this device may make them. */
 export function makeKinEngineImportCalls<R, ER>(app: KinHookApp<R, ER>) {
@@ -48,21 +62,7 @@ export function makeKinEngineImportCalls<R, ER>(app: KinHookApp<R, ER>) {
     useMayImport: (environmentId: EnvironmentId): boolean =>
       useAtomValue(client.apply.permissionAtom(environmentId)),
     importCalls: (environmentId: EnvironmentId): KinImportCalls => {
-      const call =
-        <Input, T, E>(
-          command: AtomCommand<
-            { readonly environmentId: EnvironmentId; readonly input: Input },
-            T,
-            E
-          >,
-          what: string,
-        ): Call<Input, T> =>
-        async (input) => {
-          const result = await runKinCommand(app.registry, command, { environmentId, input });
-          return result._tag === "Success"
-            ? { ok: true, value: result.value }
-            : { ok: false, problem: kinFailure(squashAtomCommandFailure(result), what).text };
-        };
+      const call = kinCaller(app, environmentId);
       return {
         check: call(client.check, "Couldn't check this file."),
         apply: call(client.apply, "Couldn't finish the import."),

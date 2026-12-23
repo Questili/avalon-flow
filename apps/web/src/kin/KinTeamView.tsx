@@ -72,6 +72,7 @@ import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { openKinProfile } from "./kinProfileState";
 import { KinPersonReach, KinReachList } from "./KinReach";
 import { KIN_REACH_COPY } from "@t3tools/client-runtime/kin/kinReach";
+import { EngineHeldRow } from "./engine/EngineMany";
 import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useKinHostAt } from "./useKinHost";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
@@ -533,6 +534,9 @@ function KinTeammatePage(props: {
       ) : null}
       {offered.cancel === null && !removable ? null : (
         <KinSettingsSection>
+          {!removable || !ownerLevel ? null : (
+            <EngineHeldRow target={target} person={personId} name={teammate.name} />
+          )}
           {offered.cancel === null ? null : (
             <KinSettingsRow
               title={KIN_TEAMMATE_PAGE.unopened}
