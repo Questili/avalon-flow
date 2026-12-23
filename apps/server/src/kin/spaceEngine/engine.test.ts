@@ -1173,6 +1173,41 @@ roles:
     expect(edit("clerk")).toMatchObject({ rule: "hidden" });
     expect(JSON.stringify(edit("clerk"))).not.toContain("USD");
   });
+  it("lets a record saved before a field was needed go on, locked or not", () => {
+    const body = (more: string) => `space: bills
+name: Bills
+kinds:
+  bills:
+    title: what
+    fields:
+      what: { type: text, need: true }${more}
+    stages: { draft: {}, sent: { locks: true }, void: { locks: true } }
+    moves:
+      send: { from: [draft], to: sent }
+      cancel: { from: [sent], to: void }
+`;
+    const old = company(body(""));
+    const s = saved(
+      decide(old, empty(old, TODAY), owner, [
+        add("bills", { what: "First" }),
+        add("bills", { what: "Second" }),
+        { do: "move", id: "bills:1", by: "send" },
+      ]),
+    );
+    const now = company(
+      body(`
+      taxed: { type: choice, of: ["yes", "no"], need: true, start: "'no'" }
+      buyer: { type: text, need: true }`),
+    );
+    const ask = (cmd: Cmd) => decide(now, s, owner, [cmd]);
+    // Nobody can fill in a locked one, so nothing is asked of it.
+    expect(ask({ do: "move", id: "bills:1", by: "cancel" })).toMatchObject({ ok: true });
+    expect(ask({ do: "edit", id: "bills:2", with: { what: "Two" } })).toMatchObject({
+      no: "Fill in buyer first.",
+    });
+    const edited = saved(ask({ do: "edit", id: "bills:2", with: { buyer: "Orbit" } }));
+    expect(edited.by.bills!.find((one) => one.id === "bills:2")!.f).toMatchObject({ taxed: "no" });
+  });
   it("lets one save use several roles, each for its own fields and only where it opens the record", () => {
     const c = company(`space: jobs
 name: Jobs
