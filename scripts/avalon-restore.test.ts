@@ -532,4 +532,118 @@ echo "server_starts=$(grep -c 'start avalon-server' "$HOME/calls" || true)"
       );
     },
   );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "backup.sh keeps a copy this script accepts when a newer one can't be restored, and never calls a run good that didn't finish",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+BACKUP="$HOME/backup"
+STATUS="$HOME/.t3/userdata/avalon-backup-status.json"
+WHOLE="$HOME/whole"
+mv "$BACKUP_DIR_PATH" "$WHOLE"
+backup() { local code=0; bash "$BACKUP_SCRIPT" --dest "$BACKUP" --user "$(command id -un)" --i-know-dest-is-encrypted >/dev/null 2>"$HOME/said" || code=$?; echo "$1: status $code, $(ls -A "$BACKUP" | sed "s/$(date +%F)/<today>/" | tr '\n' ' ')"; }
+restores() { (restore_main "$1" --replace-existing) >/dev/null && echo "$2 restores"; }
+
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-01"
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-02"
+rm "$BACKUP/avalon-2020-01-02/userdata/kin/blobs/$MEM_SHARD/$MEM_SHA"
+# From before the rename: its tables are still kin_*, and a file in it is damaged.
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-03"
+echo damaged >"$BACKUP/avalon-2020-01-03/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+sqlite3 "$BACKUP/avalon-2020-01-03/userdata/statev2.sqlite" "
+  ALTER TABLE avalon_sql_migrations RENAME TO kin_sql_migrations;
+  ALTER TABLE avalon_blob_refs RENAME TO kin_blob_refs;"
+rm "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+backup "newer copies lack files"
+restores "$BACKUP/avalon-2020-01-01" "the kept copy"
+
+rm -r "$BACKUP"/avalon-2020-01-0[23]
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-02"
+chmod u-w "$BACKUP/avalon-2020-01-01/userdata/kin"
+rm "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+backup "newer copy is whole"
+restores "$BACKUP/avalon-2020-01-02" "the kept copy"
+
+rm "$BACKUP/avalon-2020-01-02/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+cp -a "$BACKUP/avalon-2020-01-02" "$BACKUP/avalon-2020-01-01"
+rm "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+backup "no copy is whole"
+rm -r "$BACKUP"/avalon-*
+cp -p "$WHOLE/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA" "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+
+backup "first run today"
+good="$(sed -n 's/.*"lastGoodAt":\([0-9]*\).*/\1/p' "$STATUS")"
+mkdir "$HOME/nomv"
+printf '#!/bin/sh\ncase "$2" in */.avalon-*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$HOME/nomv/mv"
+chmod +x "$HOME/nomv/mv"
+(PATH="$HOME/nomv:$PATH" backup "second run can't publish")
+grep -q "\"ok\":false,\"lastGoodAt\":$good," "$STATUS" && echo "last good time kept"
+restores "$BACKUP_DIR_PATH" "today's earlier copy"
+mkdir "$HOME/killed"
+printf '#!/bin/sh\nkill -TERM $PPID\n' >"$HOME/killed/chmod"
+chmod +x "$HOME/killed/chmod"
+(PATH="$HOME/killed:$PATH" backup "third run is stopped")
+grep -q "\"ok\":false,\"lastGoodAt\":$good,.*stopped before it finished" "$STATUS" && echo "not called good"
+
+# The server links extra AI accounts' folders inside userdata.
+mkdir -p "$HOME/.t3/userdata/providers/codex/two/shadow"
+ln -s "$HOME/.codex/sessions" "$HOME/.t3/userdata/providers/codex/two/shadow/sessions"
+# And an agent's own folder can hold them.
+mkdir -p "$HOME/.t3/userdata/kin/org-1/memory-read-lead1/v/lib"
+ln -s lib "$HOME/.t3/userdata/kin/org-1/memory-read-lead1/v/lib64"
+backup "fourth run"
+restores "$BACKUP_DIR_PATH" "today's new copy"
+
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-01"
+rm "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-02"
+rm "$BACKUP/avalon-2020-01-02/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+rm -r "$BACKUP_DIR_PATH"
+mkdir "$HOME/nosort"
+printf '#!/bin/sh\ncase "$*" in *-u*) exit 2 ;; esac\nexec /usr/bin/sort "$@"\n' >"$HOME/nosort/sort"
+chmod +x "$HOME/nosort/sort"
+(PATH="$HOME/nosort:$PATH" backup "files can't be listed")
+rm -r "$BACKUP"/avalon-*
+cp -p "$WHOLE/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA" "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-01"
+sqlite3 "$DB" "CREATE TABLE child (up TEXT REFERENCES avalon_records(record_id)); INSERT INTO child VALUES ('gone');"
+backup "restore would refuse today's"
+grep -o "restore.sh won't take it: [^.]*" "$HOME/said"
+# A run that crashed while swapping left today's good copy under its other name.
+rm -r "$BACKUP_DIR_PATH"
+cp -a "$WHOLE" "$BACKUP_DIR_PATH.previous"
+backup "and once more"
+restores "$BACKUP_DIR_PATH" "today's copy from before the crash"
+
+mv "$HOME/.t3/userdata/settings.json" "$HOME/settings.json" 2>/dev/null || echo '{}' >"$HOME/settings.json"
+ln -s "$HOME/settings.json" "$HOME/.t3/userdata/settings.json"
+backup "settings live elsewhere"
+grep -o "restore.sh won't take the new copy: [^ ]* [^ ]* [^ ]* [^ ]* [^ ]*json" "$HOME/said"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toEqual([
+        "newer copies lack files: status 1, avalon-2020-01-01 avalon-2020-01-02 avalon-2020-01-03 ",
+        "the kept copy restores",
+        "newer copy is whole: status 1, avalon-2020-01-02 ",
+        "the kept copy restores",
+        "no copy is whole: status 1, avalon-2020-01-01 avalon-2020-01-02 ",
+        "first run today: status 0, avalon-<today> ",
+        "second run can't publish: status 1, avalon-<today> ",
+        "last good time kept",
+        "today's earlier copy restores",
+        "third run is stopped: status 143, avalon-<today> ",
+        "not called good",
+        "fourth run: status 0, avalon-<today> ",
+        "today's new copy restores",
+        "files can't be listed: status 1, avalon-2020-01-01 avalon-2020-01-02 ",
+        "restore would refuse today's: status 1, avalon-2020-01-01 avalon-<today> ",
+        "restore.sh won't take it: its database has rows that point at rows that aren't there",
+        "and once more: status 1, avalon-<today> ",
+        "today's copy from before the crash restores",
+        "settings live elsewhere: status 1, avalon-<today> ",
+        "restore.sh won't take the new copy: it holds a link: ./settings.json",
+      ]);
+    },
+  );
 });

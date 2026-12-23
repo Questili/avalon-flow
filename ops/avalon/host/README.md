@@ -20,7 +20,8 @@ Running a client company's host (day one, updates, a lost device, restores, move
 | `litestream.yml.example`, `avalon-litestream.service` | Optional continuous SQLite WAL replication of `statev2.sqlite` to an encrypted S3/R2 bucket (1s sync interval).                                                                                                                                                                                        |
 | `update.sh`                                           | As `avalon`: builds the named commit in its own worktree, syncs agent toolchains into `/var/lib/avalon-agent/tools`, runs contract tests, then switches `~/avalon-current` to it and restarts. Also does the first build (`--sync-tools` refreshes tools alone).                                       |
 | `restore.sh`, `restore.md`                            | As `avalon`: stages and checks a backup (SQLite integrity/FKs, migration heads, UUID `environment-id` format/match, referenced blobs, regular files/dirs only), moves existing data aside on `--replace-existing`, swaps safely under a lock, starts services, and runs `health.sh`. See `restore.md`. |
-| `adopt-kin-host.sh`                                   | As root, once: moves a host set up under the name Kin onto today's names (see [A host from before the rename](#a-host-from-before-the-rename)).                                                                                                                                                        |
+| `adopt-kin-host.sh`                                   | As root, once: moves a host set up under the name Kin onto today's names and into Spaces (see [A host from before the rename](#a-host-from-before-the-rename)).                                                                                                                                        |
+| `update-kin-host.sh`                                  | As `kin`, on a host not moved yet: deploys an urgent fix from its own branch (see [An urgent fix before the move](#an-urgent-fix-before-the-move)).                                                                                                                                                    |
 | `retire-workers.sh`                                   | As root, once: removes what the retired workers installed and lists what they left in avalon's files; keeps the GitHub App.                                                                                                                                                                            |
 | `clean-temp.sh`, `avalon-temp-clean.{service,timer}`  | Hourly: removes avalon's old temporary files (see Storage).                                                                                                                                                                                                                                            |
 | `wipe-company.sh`                                     | As `avalon`: dry-runs or wipes one leaving client company's data on the host after exact company-name confirmation, then prints and saves a secret-free receipt and operator checklist.                                                                                                                |
@@ -295,27 +296,44 @@ To roll back: `ln -sfn ~/avalon-builds/<previous-sha> ~/avalon-current.new && mv
 
 ### A host from before the rename
 
-Until it is moved, such a host refuses every renamed release, urgent fixes included: its `update.sh` says that origin/main doesn't contain the updater, and changes nothing. One move gives it today's names, today's version and Spaces, with the server away once. Send or dismiss open mail cards first: a card left open must be made again afterwards.
+One move gives a host that was set up under the name Kin today's names, today's version and Spaces, and stops the server once. Until then its `update.sh` refuses every commit, and an urgent fix goes in with `update-kin-host.sh` ([below](#an-urgent-fix-before-the-move)). The host keeps its `kin` account: where these pages say `avalon`, use `kin` there.
 
-The host keeps its `kin` account. Every script here accepts it, so where these pages say to sign in or run something as `avalon`, use `kin` on that host.
+Send or dismiss open mail cards first: a card left open must be made again. Then, as root:
 
-1. As root, get the release the check passed:
+```bash
+git clone --branch main https://github.com/Questili/avalon-flow /root/avalon-ops
+git -C /root/avalon-ops checkout -B main <commit>                                # the commit the release check passed
+/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --rehearse                    # stops nothing
+/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --agreed <code>               # the one stop
+/root/avalon-ops/ops/avalon/host/public-address.sh <name>                        # only with a public address
+/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish                      # after a few good days
+```
 
-   ```bash
-   git clone --branch main https://github.com/Questili/avalon-flow /root/avalon-ops
-   git -C /root/avalon-ops checkout -B main <commit>
-   ```
+- `--rehearse` prints [the list to read](../../../docs/operations/avalon-release.md#the-release-that-moves-the-lists-into-spaces), the code, and how long the server will be away.
+- `--agreed` says when Avalon Flow is back. Then check a backup: `systemctl --user start avalon-backup` as `kin`, and look for the newest `avalon-<date>` folder. Release the phone app that asks for level 5 or higher right after it. Scripts that call the `kin` command need `avalon`.
+- `--finish` deletes the old builds, the old agent sandbox and the `KIN_*` settings. There is no way back after it.
 
-2. As root, at any time: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --rehearse`. It stops nothing. It builds the release, tries the move on a copy, prints [the list to read](../../../docs/operations/avalon-release.md#the-release-that-moves-the-lists-into-spaces), and ends with the next command and how long the server will be away.
-3. As root, at a quiet moment: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --agreed <code>`. It installs what the release needs while the server still runs. Then it stops the server, moves the files, the settings and the lists, and starts the new version. It says when Avalon Flow is back and how long it was away. If the move fails, it starts the build you had on the untouched lists. If the run is cut off, run the same command again.
-4. If the host has a public address, run `public-address.sh <name>` again as root, so nginx limits the new addresses.
-5. Check a backup: `systemctl --user start avalon-backup`, then the newest `avalon-<date>` folder.
-6. Release the phone app that asks for level 5 or higher right after the update: the older one can only say that it needs an update. Links and unused invites with `/kin/` in them still open. Avalon Flow moves the webhook of a GitHub App it set up by itself, and the old address also works. Scripts that call the `kin` command need `avalon`.
-7. Once the new version has run well for a few days, as root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish`. It deletes the old builds, the old agent sandbox and the `KIN_*` settings, and restarts the server. You can't go back to the old version after this.
+**If it stops,** read its last line. It says what runs now and what to put right. Then type the same command again: it goes on from where it was. After `--agreed`, everything it said is also in `/root/adopt-kin-host.log`. A dropped connection doesn't stop it.
 
-To go back before step 7, as `kin`: `~/t3code/ops/avalon/host/update.sh --undo-move`. It starts the version you had, with the lists, files and settings of the moment before the move. What was written after it stays in `~/.t3/userdata/statev2.sqlite.after-move-<sha>`: nothing deletes that file, and the nightly backup leaves it out. To move again, start at step 2.
+**To go back** before `--finish`, as `kin`: `~/t3code/ops/avalon/host/update.sh --undo-move`. The version you had starts again, with the lists, files and settings from right before the move. Nothing written after the move is deleted:
+
+- The database is kept as `~/.t3/userdata/statev2.sqlite.after-move-<sha>`. The nightly backup leaves it out.
+- Files that sandboxed agents wrote stay in `/var/lib/avalon-agent/work`. If you move again, an agent that went on in the old version finds its old folder as it left it, with those files inside it in `from-the-undone-move`.
+
+To move again, start at `--rehearse`.
 
 The data folder `~/.t3/userdata/kin` stays: the server keeps using that name.
+
+#### An urgent fix before the move
+
+Start the fix's branch from `59dd241f5`, the last commit before the rename, or from the last such fix the host runs. Push it, run the release check on its commit, then as `kin` on the host:
+
+```bash
+git -C ~/t3code fetch origin main
+bash -c "$(git -C ~/t3code show FETCH_HEAD:ops/avalon/host/update-kin-host.sh)" _ <branch> <commit>
+```
+
+It fetches that branch, refuses a renamed commit before the clone moves, and runs the fix's own `update.sh`. Put the same fix on `main` too: `adopt-kin-host.sh` later moves the clone to the release, and can't tell whether the release has it. Keep the branch on origin until then.
 
 ## Backups
 
@@ -329,7 +347,7 @@ AVALON_BACKUP_DEST=/mnt/backup/avalon
 
 The destination must be a mounted volume of its own: `backup.sh` refuses one on the same filesystem as `~/.t3`, or on `/`, which is what an unmounted mountpoint looks like. The encryption override doesn't skip that check.
 
-Each run first removes copies older than 14 days, so a volume that filled up makes its own room, but always keeps the newest copy whose database it can read. The backup leaves out logs, caches the `statev2.sqlite.failed-*` databases rolled-back updates left, and the `statev2.sqlite.after-move-*` ones `--undo-move` set aside.
+Each run first removes copies older than 14 days, so a volume that filled up makes its own room, but always keeps the newest copy `restore.sh` would accept, with every file it names. If no copy passes, it removes none and says so in the journal. The backup leaves out logs, caches, the `statev2.sqlite.failed-*` databases rolled-back updates left, and the `statev2.sqlite.after-move-*` ones `--undo-move` set aside.
 
 The unit skips the backup until `backup.env` exists. Until then `health.sh` fails with `nightly backups are OFF` and `fleet-health.sh` shows `backup=off`. To run it by hand, use `systemctl --user start avalon-backup`. **Back up now** in **Settings → Avalon Flow's computer** checks for the unit and starts the same service. The server waits in the background for up to two hours. If the service is still running then, it can finish later without another check by that request.
 

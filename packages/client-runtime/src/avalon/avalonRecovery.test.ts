@@ -68,7 +68,7 @@ describe("avalonRecoverySignInLink", () => {
         signIn: "invite",
         credential: "org.invite.INVENTED",
       }),
-    ).toBe("https://team.example/avalon/invite#org.invite.INVENTED");
+    ).toBe("https://team.example/kin/invite#org.invite.INVENTED");
   });
 });
 
@@ -133,7 +133,7 @@ describe("continueAvalonRecovery", () => {
       result: { signIn: "invite", credential: "org.invite.INVENTED" },
     } as const;
     expect(await continueAvalonRecovery(teammate, phone)).toEqual({ ok: true });
-    expect(phone.joined).toEqual(["https://team.example/avalon/invite#org.invite.INVENTED"]);
+    expect(phone.joined).toEqual(["https://team.example/kin/invite#org.invite.INVENTED"]);
     expect(phone.paired).toEqual([]);
   });
 });
@@ -144,7 +144,7 @@ describe("avalonRecoveryPairPage", () => {
       "team.example",
       "  https://team.example/  ",
       "//team.example",
-      "https://team.example/avalon/invite#org.invite.INVENTED",
+      "https://team.example/kin/invite#org.invite.INVENTED",
       "team.example/pair?token=INVENTED#token=INVENTED",
     ])
       expect(avalonRecoveryPairPage(typed)).toEqual({

@@ -159,14 +159,20 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
     assert.equal(tls.status, 204);
     assert.match(tls.headers.get("set-cookie") ?? "", /Secure/);
 
-    for (const [userAgent, deviceType] of [
-      ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0", "desktop"],
-      ["okhttp/4.12.0", "mobile"],
+    for (const [userAgent, deviceType, route] of [
+      [
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0",
+        "desktop",
+        AVALON_INVITE_ACCEPT_ROUTE,
+      ],
+      ["okhttp/4.12.0", "mobile", AVALON_INVITE_ACCEPT_ROUTE],
+      // A phone app from before the rename.
+      ["okhttp/4.12.0", "mobile", "/kin/invites/accept"],
     ] as const) {
       const body = yield* invite();
       const result = yield* Effect.promise(() =>
         handler(
-          new Request(`https://avalon.example${AVALON_INVITE_ACCEPT_ROUTE}`, {
+          new Request(`https://avalon.example${route}`, {
             method: "POST",
             headers: { ...json, "user-agent": userAgent },
             body,

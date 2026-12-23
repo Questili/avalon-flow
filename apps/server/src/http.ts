@@ -63,6 +63,7 @@ import { OtlpTracer, OtlpSerialization } from "effect/observability";
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { serveBoundAsset } from "./avalon/containedFile.ts";
+import { layerPages } from "./avalon/http/oldAddresses.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
@@ -1266,8 +1267,6 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
 
 export const layerStaticAndDevRoute = Layer.unwrap(
   loadImmutableBuildAssets.pipe(
-    Effect.map((assets) =>
-      HttpRouter.add("GET", "*", handleStaticAndDevRequest(assets, new Map())),
-    ),
+    Effect.map((assets) => layerPages(handleStaticAndDevRequest(assets, new Map()))),
   ),
 );

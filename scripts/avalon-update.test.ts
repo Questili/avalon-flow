@@ -196,11 +196,14 @@ printf 'KIN_PUBLIC_URL=https://h01.example.org\nKIN_SET=old\nAVALON_SET=new\nOTH
 echo '{}' >.t3/userdata/kin-backup-status.json
 touch .config/systemd/user/kin-server.service .config/systemd/user/kin-backup.timer .local/bin/kin
 systemctl() { case "$*" in *"show -P MainPID"*) echo 0 ;; *) echo "$*" >>"$HOME/calls" ;; esac; }
+adopt_home() { stop_home; rename_home; }
 (set -euo pipefail; adopt_clone "$release"; check_home "$release" 0a1b2c3d) || echo "not rehearsed"
 mkdir .config/avalon && touch .config/avalon/avalon-server.env avalon-update-backups
-(set -euo pipefail; adopt_home) || echo "two of the same"
-rm -r .config/avalon avalon-update-backups
-touch calls; grep -c 'disable --now' calls || true
+mkdir -p "avalon-builds/$release/apps/server/dist" && touch "avalon-builds/$release/apps/server/dist/.built"
+echo 0a1b2c3d >"avalon-builds/$release/.rehearsed"
+(set -euo pipefail; check_home "$release" 0a1b2c3d) || echo "two of the same"
+rm -r .config/avalon avalon-update-backups avalon-builds
+touch calls; grep -c ' stop ' calls || true
 (set -euo pipefail; old_again_home) && echo "runs as before"
 (set -euo pipefail; adopt_home) || echo "failed"
 (set -euo pipefail; adopt_clone "$release"; adopt_home) || echo "failed again"
@@ -212,9 +215,9 @@ ls -A .config/avalon .local/bin .config/systemd/user | tr '\n' ' '; echo
 tr '\n' ' ' <.config/avalon/avalon-server.env | sed "s#$HOME#~#"; echo
 tr '\n' ' ' <.config/avalon/backup.env | sed "s#$HOME#~#g"; echo; ls drive
 tr '\n' ' ' <.t3/service.env; echo
-grep -c '^Environment=KIN_' .config/systemd/user/avalon-server.service.d/kin.conf
-grep -c 'disable --now kin-server.service' calls
-(set -euo pipefail; finish_home) || echo "not updated yet"
+grep -c '^Environment=.*KIN_' .config/systemd/user/avalon-server.service.d/kin.conf
+grep -c 'disable kin-server.service' calls
+(set -euo pipefail; new_runs_home) || echo "not updated yet"
 mkdir -p "avalon-builds/$release" && ln -sfn "$HOME/avalon-builds/$release" avalon-current
 (set -euo pipefail; finish_home) || echo "failed to finish"
 tr '\n' ' ' <.t3/service.env; tr '\n' ' ' <.config/avalon/backup.env | sed "s#$HOME#~#g"; echo
@@ -243,6 +246,211 @@ tail -n1 calls`);
       'AVALON_SET=new OTHER=1 AVALON_PUBLIC_URL=https://h01.example.org AVALON_BACKUP_DEST="~/drive" ',
       "old build gone",
       "--user restart avalon-server",
+    ]);
+  });
+
+  // The whole script, with stand-ins for root's own steps and for what update.sh does in them.
+  const ROAD = String.raw`
+source "$(dirname "$SCRIPT")/adopt-kin-host.sh"; set +e
+unset -f git mv sleep
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Rhea GIT_AUTHOR_EMAIL=rhea@ambermill.test
+export GIT_COMMITTER_NAME=Rhea GIT_COMMITTER_EMAIL=rhea@ambermill.test
+export HOST="$HOME/a host" && mkdir "$HOST" && cd "$HOST"
+OLD_AGENT="$HOST/kin-agent" NEW_AGENT="$HOST/avalon-agent" LOCK="$HOST/lock" LOG="$HOST/log" SCRIPT_DIR="$HOST/ops"
+OLD="$OLD_AGENT/work" NEW="$NEW_AGENT/work" ACCOUNT=kin SPACE_HEADROOM=0
+mkdir -p home/kin-builds/old home/.config/{kin,systemd/user} home/.t3 "$OLD" "$NEW" ops home/avalon-builds
+git init -q ops && printf '#!/bin/sh\nexit 0\n' >ops/setup.sh && chmod +x ops/setup.sh
+git -C ops add . && git -C ops commit -qm release && RELEASE="$(git -C ops rev-parse HEAD)"
+ln -s "$HOST/home/kin-builds/old" home/kin-current; touch home/.config/kin/kin-server.env home/.t3/.kin-state.lock
+touch home/.config/systemd/user/{kin-server.service,kin-backup.timer,avalon-server.service}
+echo server >on; echo kin-backup.timer >>on; : >calls
+id() { case "$*" in -u) echo 0 ;; "-u kin") echo 1000 ;; *) return 1 ;; esac; }
+getent() { echo "kin:x:1000:1000::$HOST/home:/bin/bash"; }
+in_home() { shift; (export HOME="$HOST/home"; set -euo pipefail; "$@"); }
+runuser() { shift 3; "$@"; }
+rm() { local a mine=(); for a; do case "$a" in "$HOST"/* | [!/]*) mine+=("$a"); [ ! -d "$a" ] || chmod -R u+w "$a" ;; esac; done; command rm "${"$"}{mine[@]}"; }
+systemctl() {
+  local unit="${"$"}{*: -1}"; unit="${"$"}{unit%.service}"; unit="${"$"}{unit/#*-server/server}"
+  case "$*" in
+    *"show -P MainPID"*) if grep -qx "$unit" "$HOST/on"; then echo 7; else echo 0; fi ;;
+    *is-active*) grep -qx "$unit" "$HOST/on" ;;
+    *is-enabled*) [[ "$unit" = server || "$unit" = kin-backup.timer ]] ;;
+    *" cat "*) [ -e "$HOME/.config/systemd/user/${"$"}{*: -1}" ] ;;
+    *" start "* | *" stop "*)
+      echo "${"$"}{*: -2}" >>"$HOST/calls"
+      { grep -vx "$unit" "$HOST/on" || true; } >"$HOST/on.new"; case "$*" in *" start "*) echo "$unit" >>"$HOST/on.new" ;; esac
+      command mv "$HOST/on.new" "$HOST/on" ;;
+  esac
+}
+adopt_clone() { git init -q "$HOME/t3code"; mkdir -p "$HOME/t3code/ops/avalon/host" && cp "$SCRIPT" "$HOME/t3code/ops/avalon/host/"; }
+CODE=0a1b2c3d
+run_update() {
+  local build="$HOME/avalon-builds/$RELEASE"
+  case "${"$"}{2:-}" in
+    --rehearse) mkdir -p "$build/apps/server/dist"; touch "$build/apps/server/dist/.built"; echo "$CODE" >"$build/.rehearsed"; echo "the list, $CODE" ;;
+    --agreed) [ ! -e "$HOST/broken" ] || return 1; ln -sfn "$build" "$HOME/avalon-current"; systemctl --user start avalon-server ;;
+  esac
+}
+run() { (set -euo pipefail; main "$@") >said 2>&1; echo "$* status $?"; cat said >&2; }
+undo() { ln -sfn "$HOST/home/kin-builds/old" home/avalon-current; }
+wrote() { mkdir -p "$1/$2"; echo "$3" >"$1/$2/plan.md"; }
+plans() { (cd "$NEW" && find . -type f -printf '%P:' -exec cat {} \; | LC_ALL=C sort | tr '\n' ' '); echo; }
+`;
+
+  onLinux(
+    "adopt-kin-host.sh stops nothing until all is ready, and switches on what it stopped",
+    () => {
+      const { out, said } = onFakeHost(`${ROAD}
+state() { echo "$(LC_ALL=C sort on | tr '\\n' ' ')old names $([ -L home/kin-current ] && echo yes || echo no)"; }
+run; run --agreed; run --agreed "$CODE"
+run --rehearse
+(exec 9>"$LOCK"; flock 9; run --rehearse)
+CODE=ffffffff; run --agreed 0a1b2c3d; tail -n2 said | head -n1; grep -c stop calls; CODE=0a1b2c3d; run --rehearse
+echo kin-backup >>on; run --agreed "$CODE"; state; tail -n1 said
+sed -i /^kin-backup$/d on
+wrote "$OLD" agent 1
+(SPACE_HEADROOM=$((1 << 60)); run --agreed "$CODE"); state
+# The first copy is there; what is written after it no longer fits.
+systemctl_real="$(declare -f systemctl)"; eval "systemctl_was\${systemctl_real#systemctl}"
+systemctl() { systemctl_was "$@" || return; case "$*" in *"stop kin-server"*) wrote "$OLD" agent 2; touch full ;; esac; }
+df() { command df "$@" | if [ -e full ]; then awk '{ print $1, $2, $3, 0 }'; else cat; fi; }
+run --agreed "$CODE"; state; tail -n1 said
+command rm full; unset -f df
+touch broken; run --agreed "$CODE"; state; tail -n1 said
+command rm broken; run --agreed "$CODE"; state; plans; run --agreed "$CODE"`);
+      expect(out, said).toEqual([
+        "status 1",
+        "--agreed status 1",
+        "--agreed 0a1b2c3d status 1",
+        "--rehearse status 0",
+        "--rehearse status 1",
+        "--agreed 0a1b2c3d status 1",
+        "the list, ffffffff",
+        "0",
+        "--rehearse status 0",
+        "--agreed 0a1b2c3d status 1",
+        "kin-backup kin-backup.timer server old names yes",
+        "adopt-kin-host.sh: the move didn't start. No file moved, and what this stopped is on again. Put right what is said above, then run the same command again.",
+        "--agreed 0a1b2c3d status 1",
+        "kin-backup.timer server old names yes",
+        "--agreed 0a1b2c3d status 1",
+        "kin-backup.timer server old names yes",
+        "adopt-kin-host.sh: the agents' files couldn't all be copied. No file moved, and what this stopped is on again. Put right what is said above, then run the same command again.",
+        "--agreed 0a1b2c3d status 1",
+        "server old names no",
+        "adopt-kin-host.sh: the update didn't finish. The server runs again. Put right what is said above, then run the same command again.",
+        "--agreed 0a1b2c3d status 0",
+        "server old names no",
+        "agent/plan.md:2 ",
+        "--agreed 0a1b2c3d status 0",
+      ]);
+      expect(said).toContain("this script is running already");
+      expect(said).toContain("not enough disk space for the agents' files");
+    },
+  );
+
+  onLinux(
+    "adopt-kin-host.sh keeps every file sandboxed agents wrote, there, back and there again",
+    () => {
+      const { out, said } = onFakeHost(`${ROAD}
+for name in quiet busy both; do wrote "$OLD" "$name" 1; done
+mkdir -p "$OLD/both/cache" && touch "$OLD/both/cache/x" && chmod 555 "$OLD/both/cache"
+mkdir "$HOST/secret" && echo secret >"$HOST/secret/key" && ln -s "$HOST/secret" "$OLD/link" && ln -s "$HOST/secret" "$OLD/both/link"
+run --rehearse; run --agreed "$CODE"; plans
+[ -L "$NEW/both/link" ] && [ ! -e "$NEW/link" ] && echo "links stay links"
+# Each side goes on after the move is undone. A folder only the new agents wrote in stays as it is.
+wrote "$NEW" both 2new; wrote "$NEW" quiet 2new; wrote "$NEW" fresh 1new; undo
+wrote "$OLD" both 2old; wrote "$OLD" busy 2old; wrote "$OLD" late 1old
+run --agreed "$CODE"; plans
+undo; wrote "$OLD" both 3old; run --agreed "$CODE"; plans
+undo; wrote "$NEW" both 4new; wrote "$OLD" both 4old
+# Cut off with the folder away and its copy not in place yet.
+eval "put_whole$(declare -f put_work | sed 1s/put_work//)"; put_work() { exit 1; }
+run --agreed "$CODE"; ls "$NEW" | tr '\\n' ' '; echo; put_work() { put_whole "$@"; }
+run --agreed "$CODE"; plans
+# Nothing should write here now. If something did, it is kept, and the new agents' files stay on top.
+wrote "$OLD" busy 5old; wrote "$OLD" later 1old
+command mv "$NEW" "$NEW.away"; run --finish; ls "$OLD" | wc -l; ls home/kin-builds; command mv "$NEW.away" "$NEW"
+run --finish; plans; ls -d "$OLD_AGENT"* home/kin-builds 2>/dev/null || echo "old sandbox and builds gone"
+run --finish
+chmod -R u+w "$HOST"`);
+      // An empty file has nothing after its colon.
+      const both = (at: string, plan: string) => `both/${at}cache/x:both/${at}plan.md:${plan}`;
+      const undone = "from-the-undone-move/";
+      expect(
+        out.map((line) => line.trim()),
+        said,
+      ).toEqual([
+        "--rehearse status 0",
+        "--agreed 0a1b2c3d status 0",
+        `${both("", "1")} busy/plan.md:1 quiet/plan.md:1`,
+        "links stay links",
+        "--agreed 0a1b2c3d status 0",
+        `both/cache/x:${both(undone, "2new")} both/plan.md:2old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old quiet/plan.md:2new`,
+        "--agreed 0a1b2c3d status 0",
+        `both/cache/x:${both(undone, "2new")} both/plan.md:3old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old quiet/plan.md:2new`,
+        "--agreed 0a1b2c3d status 1",
+        "busy fresh late quiet",
+        "--agreed 0a1b2c3d status 0",
+        `both/cache/x:both/${undone}cache/x:${both(undone + undone, "2new")} both/${undone}plan.md:4new both/plan.md:4old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old quiet/plan.md:2new`,
+        "--finish status 1",
+        "6",
+        "old",
+        "--finish status 0",
+        `both/cache/x:both/${undone}cache/x:${both(undone + undone, "2new")} both/${undone}plan.md:4new both/plan.md:4old busy/from-before-the-move/plan.md:5old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old later/plan.md:1old quiet/plan.md:2new`,
+        "old sandbox and builds gone",
+        "--finish status 0",
+      ]);
+    },
+  );
+
+  it("update-kin-host.sh deploys a fix from its branch, and never a renamed build", () => {
+    const { out, said } = onFakeHost(String.raw`
+unset -f git mv
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Rhea GIT_AUTHOR_EMAIL=rhea@ambermill.test
+export GIT_COMMITTER_NAME=Rhea GIT_COMMITTER_EMAIL=rhea@ambermill.test
+cd "$HOME"
+at() { git -C origin rev-parse "$1"; }
+git init -q -b main origin && mkdir -p origin/ops/kin/host
+# Stands in for the old updater: only origin/main counts, and it hands over to a changed copy.
+cat >origin/ops/kin/host/update.sh <<'OLD'
+fetch_deploy_ref() { echo refs/remotes/origin/main; }
+main() { echo "$COPY copy deploys $(git -C "$KIN_REPO" log -1 --format=%s "$1") from $(fetch_deploy_ref)"; }
+COPY=old
+OLD
+git -C origin add -A && git -C origin commit -qm last-kin
+git clone -q origin t3code && ln -s builds/old kin-current
+git -C origin checkout -qb fix && echo COPY=fixed >>origin/ops/kin/host/update.sh && git -C origin commit -qam fix
+git -C origin checkout -q main && git -C origin mv ops/kin ops/avalon && git -C origin commit -qm renamed
+run() { bash "$(dirname "$SCRIPT")/update-kin-host.sh" "$@" 2>&1 | grep -E 'copy deploys|Nothing changed' | sed -E "s/[0-9a-f]{40}/<sha>/"; git -C t3code log -1 --format=%s; }
+run main "$(at main)"
+run fix "$(at main)"
+run fix "$(at fix)"
+# A rehearsal of the move brought the clone to the release; then another fix is needed.
+git -C origin checkout -q fix && git -C origin commit -q --allow-empty -m fix-2 && git -C origin checkout -q main
+git -C t3code fetch -q && git -C t3code reset -q --hard origin/main
+run fix "$(at fix)"
+# And the move leaves that fix's branch again, but not for commits that are only here.
+source "$(dirname "$SCRIPT")/adopt-kin-host.sh"; set +e
+adopt() { (set -euo pipefail; adopt_clone "$(at main)") 2>&1 | sed -E "s/[0-9a-f]{12}/<sha>/g"; git -C t3code log -1 --format=%s; }
+adopt
+git -C t3code reset -q --hard origin/fix && git -C t3code commit -q --allow-empty -m mine; adopt | tail -n2
+rm kin-current; run fix "$(at fix)"`);
+    expect(out, said).toEqual([
+      "update-kin-host.sh: <sha> is a build from after the rename. Move the host first (adopt-kin-host.sh). Nothing changed.",
+      "last-kin",
+      "update-kin-host.sh: <sha> is not on origin/fix. Nothing changed.",
+      "last-kin",
+      "fixed copy deploys fix from refs/remotes/origin/fix",
+      "fix",
+      "fixed copy deploys fix-2 from refs/remotes/origin/fix",
+      "fix-2",
+      "adopt-kin-host.sh: this host runs an urgent fix (<sha>) from its own branch. Check that <sha> has that fix too.",
+      "renamed",
+      expect.stringContaining("has commits that aren't on origin. Nothing changed."),
+      "mine",
+      "update-kin-host.sh: This host has moved, or isn't one from before the rename; use ~/t3code/ops/avalon/host/update.sh. Nothing changed.",
+      "mine",
     ]);
   });
 
@@ -343,6 +551,9 @@ cat "$SITE"`);
       "/oauth/token",
       "/api/auth/session",
       "/avalon/invites/accept",
+      "/kin/invites/accept",
+      "/api/kin/invites/accept",
+      "/api/kin/recovery/redeem",
       "/api/avalon/invites/app",
       "/api/avalon/recovery/redeem",
       "/avalon/github/hook",
@@ -912,13 +1123,50 @@ command mv "$CURRENT" "$HOME/kin-current"
 run "$SHA"
 run "$SHA" --agreed 0a1b2c3d
 run "$SHA" --rehearse
-grep -c "stop avalon-server" "$HOME/calls"`);
-      expect(out, said).toEqual(["status 1", "status 1", "Nothing is lost.", "status 0", "0"]);
-      expect(said.match(/adopt-kin-host\.sh --rehearse/g)).toHaveLength(2);
+grep -c "stop avalon-server" "$HOME/calls"
+# The same once it has today's names and its old build: after going back, or a move that failed.
+mkdir -p "$HOME/kin-builds" && command mv "$OLD" "$HOME/kin-builds/old" && command rm "$HOME/kin-current"
+ln -s "$HOME/kin-builds/old" "$CURRENT"
+run "$SHA" --agreed 0a1b2c3d
+AVALON_ADOPTING=1 run "$SHA" --agreed 0a1b2c3d | tail -n1
+run --undo-move
+echo "current $(basename "$(readlink "$CURRENT")")"`);
+      expect(out, said).toEqual([
+        "status 1",
+        "status 1",
+        "Nothing is lost.",
+        "status 0",
+        "0",
+        "status 1",
+        "status 0",
+        "status 0",
+        "current old",
+      ]);
+      expect(said.match(/adopt-kin-host\.sh --rehearse/g)).toHaveLength(3);
       expect(said).toContain(
         "sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --agreed 0a1b2c3d",
       );
     });
+
+    it("refuses an sqlite3 that can't read the moved database, before anything stops", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+sqlite3() { if [ "$1" = --version ]; then echo "$HAVE 2022-12-28"; else command sqlite3 "$@"; fi; }
+for HAVE in 3.40.1 3.44.0; do run "$SHA" --rehearse; done
+grep -c "stop avalon-server" "$HOME/calls"`);
+      expect(out, said).toEqual(["status 1", "Nothing is lost.", "status 0", "0"]);
+      expect(said).toContain("this host's sqlite3 is 3.40.1, and this version needs 3.44 or newer");
+    });
+  });
+
+  it("doesn't wait for turns that a stopped server left as running", () => {
+    const { said } = onFakeHost(String.raw`
+sqlite3 "$DB" "CREATE TABLE avalon_wakeups (status TEXT); INSERT INTO avalon_wakeups VALUES ('running'); CREATE TABLE avalon_dream_runs (status TEXT);"
+TURN_WAIT=0
+wait_for_turns
+echo "stopped:" >&2
+systemctl() { return 3; }
+wait_for_turns`);
+    expect(said).toMatch(/stopping the server anyway[^]*stopped:\n$/);
   });
 
   it("finishes its own half-done update of the clone, and leaves anybody else's changes alone", () => {
