@@ -317,7 +317,7 @@ copy_work() {
     sleep 0.05
     need=$(($(du -s -B1 "$folder" | cut -f1) + SPACE_HEADROOM))
     free="$(df -PB1 "$new" | awk 'NR == 2 { print $4 }')"
-    [ "$free" -ge "$need" ] || die "not enough disk space for the agents' files: $new has $(numfmt --to=iec "$free") free and needs $(numfmt --to=iec "$need"). They are still in $old."
+    [ "$free" -ge "$need" ] || die "not enough disk space for the agents' files: $new has $(numfmt --to=iec "$free") free and needs $(numfmt --to=iec "$need"). They are still in $old. Free disk space, then run this again."
     # Read from inside the folder, checked there: an agent could put a link in its place meanwhile.
     # posix keeps whole times, and sparse keeps a file with holes as small as it is. 1 is a file that changed while tar read it.
     # shellcheck disable=SC2016
