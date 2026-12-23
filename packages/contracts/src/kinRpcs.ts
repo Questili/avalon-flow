@@ -9,6 +9,7 @@ import { KinEngineBuildRpcs, KIN_ENGINE_BUILD_RPC_SCOPES } from "./kinEngineBuil
 import {
   KinEngineViewRpcs,
   KIN_ENGINE_VIEW_RPC_ACCESS,
+  KIN_ENGINE_VIEW_RPC_AGGREGATES,
   KIN_ENGINE_VIEW_RPC_SCOPES,
 } from "./kinEngineViews.ts";
 import { KIN_ENGINE_FEED_RPC_SCOPES, KinEngineFeedRpcs } from "./kinEngineFeeds.ts";
@@ -933,6 +934,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.resolveKey": "kin-spaces",
   "kin.engine.undo": "kin-spaces",
   ...KIN_ENGINE_LIVE_RPC_AGGREGATES,
+  ...KIN_ENGINE_VIEW_RPC_AGGREGATES,
   "kin.engine.draftSave": "kin-spaces",
   "kin.engine.draft": "kin-spaces",
   "kin.engine.draftPage": "kin-spaces",
