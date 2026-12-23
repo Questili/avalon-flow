@@ -13,7 +13,6 @@ import { engineIcon } from "./engine/engineIcon";
 import { kinBarOrderAtom, kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
-import { useKinDestinations } from "./useKinDestinations";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
 
@@ -58,7 +57,6 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
   const gt = useGT();
   const { environmentId, orgId } = target;
   const pathname = useLocation({ select: (location) => location.pathname });
-  const places = useKinDestinations(target);
   const unread = useAtomValue(kinInboxUnreadAtom(environmentId));
   const waiting = useAtomValue(kinInboxWaitingCountAtom(environmentId));
   const spaceWaits = useKinOpenSpaceWaits(target);
@@ -76,7 +74,7 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
   const unknown = prefs.order.length === 0 && start === null;
   const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
   const isWaiting = /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
-  const isFiles = /^\/kin\/[^/]+\/[^/]+\/(?:files|docs)(?:$|[/?#])/.test(pathname);
+  const isFiles = /^\/kin\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
   const isChats =
     pathname === "/kin" ||
     pathname === "/kin/" ||
@@ -145,20 +143,13 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
             }),
       };
     }),
-    ...(places.destinations.includes("files")
-      ? [
-          {
-            id: "files",
-            label: gt`Files`,
-            icon: FolderIcon,
-            active: isFiles,
-            target: {
-              to: "/kin/$environmentId/$orgId/files" as const,
-              params: { environmentId, orgId },
-            },
-          },
-        ]
-      : []),
+    {
+      id: "files",
+      label: gt`Files`,
+      icon: FolderIcon,
+      active: isFiles,
+      target: { to: "/kin/$environmentId/$orgId/files", params: { environmentId, orgId } },
+    },
   ];
 
   return tabs.map((tab, at) => {

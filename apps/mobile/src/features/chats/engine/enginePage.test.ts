@@ -151,16 +151,23 @@ it("keeps active filters while sorting, ticks checklist lists, and keeps file fi
       can: [],
     },
   ];
-  expect(engineFilterChoices(columns[1]!, linkRows, { yes: "Yes", no: "No" })).toEqual({
+  const words = { yes: "Yes", no: "No", chosen: "Chosen earlier" };
+  const anyKind = { ...columns[1]!, type: { _tag: "link", kind: "any", many: false } } as const;
+  expect(engineFilterChoices(anyKind, linkRows, words)).toEqual({
     kind: "values",
     of: [
       { id: "p1", label: "Alpha" },
       { id: "p2", label: "Beta" },
     ],
   });
-  expect(engineFilterChoices(columns[1]!, [], { yes: "Yes", no: "No" }, ["p1"])).toEqual({
+  // Found by name on the host, so the menu holds only what is ticked, and never an id.
+  expect(engineFilterChoices(columns[1]!, linkRows, words)).toEqual({ kind: "values", of: [] });
+  expect(engineFilterChoices(columns[1]!, linkRows, words, ["p1", "p9"])).toEqual({
     kind: "values",
-    of: [{ id: "p1", label: "p1" }],
+    of: [
+      { id: "p1", label: "Alpha" },
+      { id: "p9", label: "Chosen earlier" },
+    ],
   });
 
   expect(engineAsksOf(columns, { cells: {} }).map((one) => one.name)).toContain("proof");

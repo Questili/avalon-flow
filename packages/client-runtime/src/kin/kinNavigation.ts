@@ -44,8 +44,6 @@ export type KinSettingsPage =
   | "agents"
   | "check-ins"
   | "connections"
-  | "sections"
-  | "deals"
   | "memory"
   | "rules"
   | "company"
@@ -60,8 +58,6 @@ const KIN_SETTINGS_PAGES: ReadonlyArray<KinSettingsPage> = [
   "agents",
   "check-ins",
   "connections",
-  "sections",
-  "deals",
   "memory",
   "rules",
   "company",
@@ -69,7 +65,7 @@ const KIN_SETTINGS_PAGES: ReadonlyArray<KinSettingsPage> = [
   "guides",
 ];
 
-export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>> = {
+export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage | "deals", string>> = {
   profile: "Profile",
   notifications: "Notifications",
   appearance: "Appearance",
@@ -77,7 +73,6 @@ export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>>
   agents: "Agents",
   "check-ins": "Check-ins",
   connections: "Connections",
-  sections: "Spaces",
   deals: "Prospects",
   memory: "Memory",
   rules: KIN_RULES_COPY.title,
@@ -104,7 +99,7 @@ const KIN_SETTINGS_HUB_PAGES: Readonly<Record<KinSettingsHub, ReadonlyArray<KinS
   notifications: ["notifications"],
   team: ["team"],
   agents: ["agents", "check-ins", "memory"],
-  workspace: ["company", "rules", "sections", "deals"],
+  workspace: ["company", "rules"],
   connections: ["connections"],
   activity: ["host"],
 };
@@ -182,8 +177,6 @@ export function kinSettingsGroups(input: {
   readonly computer: boolean;
   readonly notifications: boolean;
   readonly company?: boolean;
-  /** The company's deal stages: the owner level changes them, a teammate with Clients on reads. */
-  readonly deals?: boolean;
   readonly agents?: boolean;
   readonly rules?: boolean;
   /** The owner level, or a teammate handed `people`: `inviteCreate.permissionAtom`. */
@@ -203,7 +196,6 @@ export function kinSettingsGroups(input: {
         ...(input.company === true ? (["company", "host"] as const) : []),
         ...(input.agents === true ? (["agents", "check-ins"] as const) : []),
         ...(input.rules === true ? (["rules"] as const) : []),
-        ...(input.deals === true ? (["deals"] as const) : []),
         "connections",
       ]),
     ];
@@ -216,8 +208,6 @@ export function kinSettingsGroups(input: {
       ...(input.rules === true ? (["rules"] as const) : []),
       "memory",
       "company",
-      "sections",
-      "deals",
       "connections",
       "host",
     ]),
@@ -395,7 +385,7 @@ const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
     id: "workspace",
     section: "workspace",
     title: msg("Workspace"),
-    pages: ["company", "rules", "sections", "deals"],
+    pages: ["company", "rules"],
   },
   {
     id: "connections",
@@ -421,10 +411,7 @@ export function kinSettingsMenuEntries(
 ): ReadonlyArray<KinSettingsMenuEntry> {
   const shown = new Set(groups.flatMap((group) => group.pages));
   return KIN_SETTINGS_MENU_SPEC.flatMap((entry) => {
-    // Owners manage Prospects inside Spaces; teammates with only Prospects keep it directly reachable.
-    const pages = entry.pages.filter(
-      (page) => shown.has(page) && !(page === "deals" && shown.has("sections")),
-    );
+    const pages = entry.pages.filter((page) => shown.has(page));
     const [only] = pages;
     if (only === undefined) return [];
     const singleOther = pages.length === 1 && only !== entry.id;
@@ -486,6 +473,4 @@ export const KIN_SETTINGS_MOVED: Readonly<Record<string, KinSettingsPage>> = {
   "check-ins": "check-ins",
   "kin-connections": "connections",
   approvals: "profile",
-  deals: "deals",
-  sections: "sections",
 };

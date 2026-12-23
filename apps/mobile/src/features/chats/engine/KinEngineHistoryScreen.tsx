@@ -117,8 +117,7 @@ function History(props: {
   const gone = page._tag === "gone" || page._tag === "refused";
   const history = useKinEngineHistory(target, {
     record,
-    rev: about?.about?.row.rev ?? 0,
-    saves: about?.seq ?? 0,
+    seq: about?.seq ?? 0,
     enabled: about !== null,
   });
   const pull = useKinListPull(history.loading, () => {
@@ -292,9 +291,12 @@ function Entry(props: {
   const { entry } = props;
   const gt = useGT();
   const [all, setAll] = useState(false);
-  const line = kinEngineHistoryLine(entry, props.now, {
+  const m = useMessages();
+  const line = kinEngineHistoryLine(entry, {
+    now: props.now,
     zone: props.zone ?? undefined,
     locale: props.locale,
+    m,
   });
   const by = [
     line.who,

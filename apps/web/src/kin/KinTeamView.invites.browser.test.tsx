@@ -10,7 +10,6 @@ import { KinTeamView } from "./KinTeamView";
 const host = vi.hoisted(() => ({
   people: null as unknown,
   invites: null as unknown,
-  tasks: null as unknown,
   /** Each invite cancel sent, by invite id. */
   cancels: [] as Array<string>,
   /** The host's answer to a cancel: null takes it, else a refusal reason. */
@@ -57,12 +56,7 @@ vi.mock("./kinPictures", async () => {
   };
 });
 vi.mock("./useKinWork", () => ({
-  useKinOpenCounts: () => undefined,
   useKinWorkDirectory: () => ({ names: new Map() }),
-}));
-vi.mock("./useKinShell", () => ({
-  useKinShell: () => null,
-  useKinSectionNamed: () => (text: string) => text,
 }));
 vi.mock("@t3tools/client-runtime/kin/kinAccess", async () => {
   const { Atom } = await import("effect/reactivity");
@@ -74,7 +68,6 @@ vi.mock("./useKinFiles", () => ({ kinFiles: {} }));
 vi.mock("./KinAvatar", () => ({ KinAvatar: () => null, KinInitials: () => null }));
 vi.mock("./KinAway", () => ({
   KinAwayRow: () => null,
-  KinHandOverButton: () => <button type="button">Give all open tasks to…</button>,
 }));
 vi.mock("./KinDevices", () => ({ KinMyDevices: () => null, KinTeammateDevices: () => null }));
 vi.mock("./kinProfileState", () => ({ openKinProfile: () => {} }));
@@ -82,6 +75,9 @@ vi.mock("./KinGithubLogin", () => ({
   KinGithubLoginRow: () => null,
   KinTeammateStatus: () => null,
 }));
+// Their Spaces read the engine; its own tests cover them.
+vi.mock("./engine/EnginePersonSpaces", () => ({ EnginePersonSpaces: () => null }));
+vi.mock("./engine/kinEngineHooks", () => ({}));
 vi.mock("./KinReach", () => ({ KinPersonReach: () => null, KinReachList: () => null }));
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
@@ -115,7 +111,6 @@ vi.mock("./kinClient", async () => {
   };
   const people = Atom.make(() => answer(host.people));
   const invites = Atom.make(() => answer(host.invites));
-  const tasks = Atom.make(() => answer(host.tasks));
   const projects = Atom.make(R.success({ theirs: [], open: [] }));
   const reach = Atom.make(R.success({ limits: [] }));
   const allowed = Atom.make(true);
@@ -129,7 +124,6 @@ vi.mock("./kinClient", async () => {
     kinClient: {
       people: () => people,
       invites: () => invites,
-      personTasks: () => tasks,
       teammateProjects: () => projects,
       reach: () => reach,
       inviteCreate: cmd("kin:invite:create"),
@@ -159,7 +153,6 @@ function setup(input: {
 }) {
   host.people = input.people;
   host.invites = input.invites ?? { invites: [] };
-  host.tasks = { _tag: "loading" };
   host.cancels = [];
   host.refuse = input.refuse ?? null;
 }

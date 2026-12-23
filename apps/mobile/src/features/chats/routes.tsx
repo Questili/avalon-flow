@@ -9,6 +9,8 @@ import { pageRoute, sheetRoute } from "../layout/route-options";
 import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
 import { KinEngineHistoryScreen } from "./engine/KinEngineHistoryScreen";
 import { KinEngineManageScreen } from "./engine/govern/KinEngineManageScreen";
+import { KinEngineImportScreen } from "./engine/KinEngineImportScreen";
+import { KinEngineNewScreen, KinEngineStarterScreen } from "./engine/KinEngineNewScreen";
 import { KinEngineScreen } from "./engine/KinEngineScreen";
 import { KinAgentsScreen } from "./KinAgentsScreen";
 import { KinAllSpacesScreen } from "./KinAllSpacesSheet";
@@ -190,6 +192,18 @@ export const KIN_SCREENS = {
         "kin/:environmentId/:orgId/deals/:key",
       ],
     },
+    options: pageRoute(),
+  }),
+  KinEngineNew: createNativeStackScreen({
+    screen: KinEngineNewScreen,
+    options: pageRoute(),
+  }),
+  KinEngineStarter: createNativeStackScreen({
+    screen: KinEngineStarterScreen,
+    options: pageRoute(),
+  }),
+  KinEngineImport: createNativeStackScreen({
+    screen: KinEngineImportScreen,
     options: pageRoute(),
   }),
   KinEngineHistory: createNativeStackScreen({

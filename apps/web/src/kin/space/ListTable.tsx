@@ -1,4 +1,3 @@
-import { SpaceLink } from "./SpacePicker";
 import { kinSpaceCell } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 
@@ -26,7 +25,6 @@ import { Amount, FieldValue, isNumeric, NoValue } from "./values";
  */
 export function ListTable(
   props: Drawn & {
-    readonly inline?: boolean;
     /** A row's own controls, in a last column that never opens the row. */
     readonly rowEnd?: ((row: KinSpaceRow) => ReactNode) | undefined;
   },
@@ -39,13 +37,7 @@ export function ListTable(
     ...(amount === undefined ? [] : [amount]),
   ];
   const numeric = (name: string) => isNumeric(fieldOf(props, name));
-  const all = groups.flatMap((group) => group.rows);
-  const total =
-    props.totalText !== undefined
-      ? props.totalText
-      : block.total === undefined
-        ? null
-        : props.sum(all);
+  const total = props.totalText;
   const firstShown = groups.findIndex((group) => group.rows.length > 0);
   const banded = block.groupBy !== undefined && bandsShown(groups);
   const cellFold = (name: string, index: number) =>
@@ -56,9 +48,9 @@ export function ListTable(
         : "max-sm:order-3 max-sm:max-w-full max-sm:flex-none max-sm:text-xs";
   return (
     // Clipped, not hidden, so the column heads can stick to the page as it scrolls.
-    <SpaceSurface className={props.inline ? "overflow-x-auto" : "overflow-clip"}>
-      <table className={cn("w-full text-sm", !props.inline && "max-sm:block")}>
-        <thead className={cn("text-xs text-muted-foreground", !props.inline && "max-sm:sr-only")}>
+    <SpaceSurface className="overflow-clip">
+      <table className="w-full text-sm max-sm:block">
+        <thead className="text-xs text-muted-foreground max-sm:sr-only">
           <tr>
             {columns.map((name) => (
               <th
@@ -90,7 +82,7 @@ export function ListTable(
         </thead>
         {groups.map((group, at) =>
           group.rows.length === 0 ? null : (
-            <tbody key={group.value ?? ""} className={props.inline ? undefined : "max-sm:block"}>
+            <tbody key={group.value ?? ""} className="max-sm:block">
               {!banded ? null : (
                 <tr
                   className={cn(
@@ -111,7 +103,7 @@ export function ListTable(
                         {props.groupCount?.(group.value) ?? group.rows.length}
                       </span>
                       <Amount
-                        text={props.groupSum?.(group.value) ?? props.sum(group.rows) ?? ""}
+                        text={props.groupSum?.(group.value) ?? ""}
                         className="ms-auto font-semibold text-foreground"
                       />
                     </span>
@@ -128,8 +120,7 @@ export function ListTable(
                     aria-current={kit.openKey === row.key ? true : undefined}
                     className={cn(
                       "group/row border-t",
-                      !props.inline &&
-                        "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-4 max-sm:py-2.5 max-sm:before:order-2 max-sm:before:basis-full max-sm:before:content-['']",
+                      "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-4 max-sm:py-2.5 max-sm:before:order-2 max-sm:before:basis-full max-sm:before:content-['']",
                       SPACE_HAIRLINE,
                       open !== undefined && cn("cursor-pointer", SPACE_ROW_STATES),
                     )}
@@ -139,9 +130,7 @@ export function ListTable(
                       const field = fieldOf(props, name);
                       const empty = index > 0 && kinSpaceCell(name, field, row, kit.text) === null;
                       const value =
-                        index === 0 || empty ? null : field?.kind === "link" && field.to ? (
-                          <SpaceLink kit={kit} field={field} value={row.values[name]} />
-                        ) : (
+                        index === 0 || empty ? null : (
                           <FieldValue
                             kit={kit}
                             field={field}
@@ -155,13 +144,12 @@ export function ListTable(
                           key={name}
                           className={cn(
                             "h-11 px-4",
-                            !props.inline &&
-                              "max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
+                            "max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
                             index === 0 ? "min-w-48" : "max-w-72",
-                            empty && !props.inline && "max-sm:hidden",
+                            empty && "max-sm:hidden",
                             index === 0 ? "text-foreground" : "text-muted-foreground",
                             numeric(name) && "text-end",
-                            !props.inline && cellFold(name, index),
+                            cellFold(name, index),
                           )}
                         >
                           {index === 0 ? (
@@ -196,7 +184,7 @@ export function ListTable(
                                 numeric(name) && "justify-end",
                               )}
                             >
-                              {props.inline || name === amount || !numeric(name) ? null : (
+                              {name === amount || !numeric(name) ? null : (
                                 <span className="me-1 sm:hidden">{field?.label ?? name}</span>
                               )}
                               {value ?? <NoValue label={kit.m(KIN_SPACE_COPY.none)} />}
@@ -209,7 +197,7 @@ export function ListTable(
                       <td
                         className={cn(
                           "h-11 w-0 px-2 text-end whitespace-nowrap",
-                          !props.inline && "max-sm:order-1 max-sm:h-auto max-sm:w-auto max-sm:p-0",
+                          "max-sm:order-1 max-sm:h-auto max-sm:w-auto max-sm:p-0",
                         )}
                         onClick={(event) => event.stopPropagation()}
                       >

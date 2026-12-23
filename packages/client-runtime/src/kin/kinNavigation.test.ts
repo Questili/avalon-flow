@@ -106,8 +106,6 @@ describe("kinSettingsGroups", () => {
       "check-ins",
       "memory",
       "company",
-      "sections",
-      "deals",
       "connections",
       "host",
     ]);
@@ -124,18 +122,9 @@ describe("kinSettingsGroups", () => {
     expect(kinSettingsPageOf("rules", owner)).toBe("rules");
     expect(kinSettingsPageOf("rules", groups("coOwner"))).toBe("profile");
     expect(kinSettingsPageOf("rules", groups("member"))).toBe("profile");
-    // A teammate with Clients on reads the deal stages, and nothing else of the company's.
-    const member = kinSettingsGroups({
-      ...ROLES.member,
-      notifications: false,
-      deals: true,
-    });
-    expect(member.map((group) => [group.id, group.pages])).toEqual([
-      ["you", ["profile", "appearance"]],
-      ["company", ["deals", "connections"]],
-    ]);
-    expect(kinSettingsPageOf("deals", member)).toBe("deals");
-    expect(kinSettingsPageOf("deals", groups("member"))).toBe("profile");
+    // Pages from before Spaces open the profile, for the owner too.
+    for (const gone of ["deals", "sections"])
+      expect(kinSettingsPageOf(gone, owner)).toBe("profile");
   });
 
   it("keeps the phone's Settings to the day's rows: Company for the owner level, Connections for everyone", () => {

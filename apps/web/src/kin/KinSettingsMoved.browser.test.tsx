@@ -1,8 +1,4 @@
-import {
-  kinSettingsGroups,
-  kinSettingsHubOf,
-  type KinSettingsPage,
-} from "@t3tools/client-runtime/kin/kinNavigation";
+import { kinSettingsGroups, type KinSettingsPage } from "@t3tools/client-runtime/kin/kinNavigation";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -27,8 +23,6 @@ import { KinSettingsMoved } from "./KinSettingsView";
 const ROUTE_PAGE: Partial<Record<SettingsPath, KinSettingsPage>> = {
   "/settings/check-ins": "check-ins",
   "/settings/company": "company",
-  "/settings/deals": "deals",
-  "/settings/sections": "sections",
   "/settings/kin-connections": "connections",
   "/settings/kin-profile": "profile",
 };
@@ -37,11 +31,8 @@ const ROUTE_PAGE: Partial<Record<SettingsPath, KinSettingsPage>> = {
 const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
   "kin-check-ins": "check-ins",
   "kin-my-check-ins": "profile",
-  "kin-deals": "deals",
-  "kin-sections": "sections",
   "company-details": "company",
   "kin-working-days": "company",
-  "kin-bank-senders": "connections",
   "kin-bill-senders": "connections",
   "kin-time-zone": "company",
   "kin-daily-limit": "company",
@@ -64,12 +55,7 @@ const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
 };
 
 // Found by the page's own name: the page opens with no row to land on, so none is asked for.
-const WHOLE_PAGE: ReadonlySet<string> = new Set([
-  "kin-sections",
-  "kin-memory",
-  "kin-rules",
-  "kin-host",
-]);
+const WHOLE_PAGE: ReadonlySet<string> = new Set(["kin-memory", "kin-rules", "kin-host"]);
 
 const kinEntries = () => KIN_SETTINGS_SEARCH_ITEMS;
 
@@ -90,12 +76,11 @@ describe("an app settings address that moved into Kin's Settings", () => {
       ownerLevel: true,
       computer: false,
       notifications: true,
-      deals: true,
       rules: true,
     }).flatMap((group) => group.hubs);
     expect(hubs).toHaveLength(7);
     for (const held of [...Object.values(HOLDS), ...Object.values(ROUTE_PAGE)])
-      expect(hubs.find((hub) => hub.id === kinSettingsHubOf(held))?.pages).toContain(held);
+      expect(hubs.some((hub) => hub.pages.includes(held))).toBe(true);
 
     for (const item of kinEntries()) {
       const found = "targetId" in item && item.targetId !== undefined ? item.targetId : item.id;

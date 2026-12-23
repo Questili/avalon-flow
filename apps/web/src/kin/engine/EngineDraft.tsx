@@ -1,4 +1,9 @@
 import {
+  kinAnswerMismatch,
+  kinDraftStanding,
+  type KinEngineProblem,
+} from "@t3tools/client-runtime/kin/engine/drafts";
+import {
   formatKinWhen,
   type KinEngineCheckProgress,
   type KinEngineDraftStudio,
@@ -20,7 +25,6 @@ import { DraftCan } from "./build/DraftCan";
 import { DraftChangesCard } from "./build/DraftChangesCard";
 import { DraftCheckProgress } from "./build/DraftCheckProgress";
 import { DraftProblemsCard } from "./build/DraftProblemsCard";
-import { isAnswerMismatch, type KinEngineProblem } from "./build/draftCopy";
 
 /** What a draft says about itself, above its interactive sample preview. */
 export function EngineDraftFrame(props: {
@@ -61,9 +65,7 @@ export function EngineDraftFrame(props: {
   const { draft, studio, viewers, progress, checking } = props;
   const gt = useGT();
   const locale = useLocale();
-  const report = progress?._tag === "finished" ? progress.report : draft.report;
-  const problems =
-    report !== undefined && report.problems.length > 0 ? report.problems : draft.problems;
+  const { report, problems } = kinDraftStanding(draft, progress);
   const blocked = props.busy || !props.online;
   const passed = report?.result === "passed";
   const again = report?.result === "unfinished";
@@ -242,7 +244,7 @@ export function EnginePublish(props: {
   const last = part === undefined || part.at === part.of;
   const waits = card.question !== undefined && answer === undefined;
   const mayPublish = props.mayPublish ?? true;
-  const mismatch = isAnswerMismatch(props.problem);
+  const mismatch = kinAnswerMismatch(props.problem);
 
   return (
     <SpaceSurface className="flex flex-col gap-4 px-4 py-4 sm:px-5" data-engine-publish>

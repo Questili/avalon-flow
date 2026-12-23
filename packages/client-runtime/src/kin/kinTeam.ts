@@ -15,7 +15,6 @@ import {
   type KinPersonPlaceSwitches,
   type KinPersonPlaces,
   type KinPersonProfile,
-  type KinShell,
   kinIsLocalOnlyHost,
   kinOwnerLevel,
   kinWhenFormat,
@@ -29,7 +28,6 @@ import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runti
 import type { KinAvatarView } from "./kinScreenState.ts";
 import { kinRoleLine } from "./kinProfiles.ts";
 import { kinFailureText } from "./kinAnswers.ts";
-import { kinSectionNamed } from "./kinShell.ts";
 
 export const KIN_TEAM_TITLE = "Team";
 export const KIN_TEAM_ADD = "Add teammate";
@@ -52,7 +50,7 @@ export const KIN_TEAM_ADD_COPY = {
   nameHint: "This is how they appear in chats.",
   submit: "Make link",
   someoneElse: "Someone else with the same name",
-  seesFooter: "Tasks shared with the team, always. You can change these on their page later.",
+  seesFooter: "The Spaces they are in, always. You can change this on their page later.",
 } as const;
 
 /** Where a new teammate's switches start: client names on, money off, as the host; Files is everyone's. */
@@ -166,26 +164,21 @@ const kinLoadLine = (load: { readonly open: number; readonly late: number }) => 
 export const KIN_PLACE_SWITCHES = [
   {
     place: "money",
-    label: "Can see Money",
-    detail: "Read-only figures of what you share with the team.",
-  },
-  {
-    place: "clients",
-    label: "Can see Clients",
-    detail: "Client names and contacts. Never terms or what they owe.",
+    label: msg("Can see money papers"),
+    detail: msg("Opens the docs and files about money. Each Space has its own list of people."),
   },
 ] as const;
 
 /**
- * The owner's things a teammate can be handed beyond Money and Clients (`KIN_HANDOVERS`), as
- * switches below those two. A shared mailbox is given in chat, where it can be named.
+ * The owner's things a teammate can be handed beyond money papers (`KIN_HANDOVERS`), as
+ * switches below that one. A shared mailbox is given in chat, where it can be named.
  */
 export const KIN_HANDOVER_SWITCHES = [
   {
     thing: "books",
     label: msg("Keeps the books"),
     detail: msg(
-      "Sees Money, and records payments, bills and repayments. Only owners issue invoices or send money.",
+      "Answers questions about bills and payments, and sees money papers. Only owners send money.",
     ),
   },
   {
@@ -211,17 +204,15 @@ export const KIN_HANDOVER_SWITCHES = [
   {
     thing: "company",
     label: msg("Manages company settings"),
-    detail: msg(
-      "Sets company details, time zone, AI limits, goals and numbers to watch. Can pause and resume the company.",
-    ),
+    detail: msg("Sets company details, time zone and AI limits. Can pause and resume the company."),
   },
 ] as const;
 
-/** A teammate's page: the list that holds Money, Clients and what else they were handed. */
+/** A teammate's page: the list that holds money papers and what else they were handed. */
 export const KIN_HANDOVER_COPY = {
   title: msg("What they can see and do"),
   description: msg(
-    "They always see Tasks shared with the team. Each one stays until you switch it off.",
+    "Each one stays until you switch it off. What they open in Spaces is set below.",
   ),
   mailbox: (name: string) => msg`Sends from ${{ name }}`,
   mailboxDetail: msg("Reads and sends from this shared mailbox."),
@@ -681,7 +672,7 @@ export function kinRemoveAccessCopy(name: string): {
 } {
   return {
     title: `Remove ${name}'s access?`,
-    detail: `${name} is signed out on every device and any unused link stops working. Their open tasks stay in their name and show under Needs attention, for you to give to someone else; nothing moves on its own. A new link brings them back with the same role, projects, tasks and chats.`,
+    detail: `${name} is signed out on every device and any unused link stops working. What they looked after in Spaces stays in their name, and you are asked in chat who takes it. A new link brings them back with the same role, Spaces and chats.`,
     confirm: "Remove access",
   };
 }
@@ -741,13 +732,13 @@ export const KIN_ACCESS_CHOICES = [
   {
     access: "co_owner",
     label: KIN_ACCESS_LABELS.co_owner,
-    detail: msg("Runs the company with you: Tasks, Money, Clients, Files, agents and Settings."),
+    detail: msg("Runs the company with you: every Space, Files, agents and Settings."),
   },
   {
     access: "member",
     label: KIN_ACCESS_LABELS.member,
     detail: msg(
-      "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
+      "Chats with anyone in the company unless you restrict it, and opens the Spaces they are in.",
     ),
   },
 ] as const satisfies ReadonlyArray<{
@@ -765,7 +756,6 @@ export function kinAccessChangeCopy(
   name: string,
   access: KinPeopleSetAccessInput["access"],
   back = false,
-  shell?: KinShell | null,
 ): { readonly title: string; readonly detail: string; readonly confirm: string } {
   if (back)
     return access === "co_owner"
@@ -782,12 +772,12 @@ export function kinAccessChangeCopy(
   return access === "co_owner"
     ? {
         title: `Make ${name} an owner?`,
-        detail: `${name} ${kinSectionNamed(shell, "will see Tasks, Money, Clients, Files and Settings, use every agent in their own chats with it, and confirm what you can. They can also add and remove owners.")}`,
+        detail: `${name} will see every Space, Files and Settings, use every agent in their own chats with it, and confirm what you can. They can also add and remove owners.`,
         confirm: "Make owner",
       }
     : {
         title: `Make ${name} a teammate?`,
-        detail: `${name} goes back to chats and the tasks shared with them. Agent work they started stops now.`,
+        detail: `${name} goes back to chats and the Spaces they are in. Agent work they started stops now.`,
         confirm: "Make teammate",
       };
 }
@@ -1005,9 +995,9 @@ export const KIN_TEAM_COPY = {
   canDo: "What they can do",
   canDoBack: "What they can do when they're back",
   canSee: "What they can see",
-  sharedAlways: "Tasks shared with the team, always.",
+  sharedAlways: "The Spaces they are in, always.",
   /** Web's section line: the same, as a sentence. */
-  sharedAlwaysLine: "They always see Tasks shared with the team.",
+  sharedAlwaysLine: "They always see the Spaces they are in.",
   profileRow: "Their skills, how to talk to them, and their hours",
 } as const;
 
@@ -1079,15 +1069,8 @@ export const KIN_TEAM_GROUPS = {
   /** Add teammate asks the name; what they see starts at the usual and sits behind More. */
   more: "More",
   less: "Less",
-  seesDefault: (sees: KinPersonPlaceSwitches) => {
-    const places = KIN_PLACE_SWITCHES.filter((entry) => sees[entry.place]).map((entry) =>
-      entry.label.replace("Can see ", ""),
-    );
-    const last = places[places.length - 1];
-    return last === undefined
-      ? "Teammate · sees shared tasks only"
-      : `Teammate · can also see ${places.length === 1 ? last : `${places.slice(0, -1).join(", ")} and ${last}`}`;
-  },
+  seesDefault: (sees: KinPersonPlaceSwitches) =>
+    sees.money ? "Teammate · can also see money papers" : "Teammate · sees the Spaces they are in",
 } as const;
 
 /** The people on the team, and apart from them the invites nobody has opened yet. */

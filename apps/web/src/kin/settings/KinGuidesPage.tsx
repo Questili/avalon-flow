@@ -19,23 +19,21 @@ import { toastManager } from "../../components/ui/toast";
 import { cn } from "../../lib/utils";
 import { isChatOnlySession } from "../kinChatOnlySession";
 import { kinClient } from "../kinClient";
-import { kinDestinationLink } from "../kinListSwitch";
 import { KinOwnerSetupChecklist } from "../KinOnboardingCard";
 import { kinSettingsFindIn, openKinSettings } from "../kinSettingsAddress";
 import { useKinOpenAgentChat } from "../useKinOpenChat";
-import { useKinOwnerLevel, useKinSeesClients } from "../useKinOwnerLevel";
+import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { KinGetHelpPanel } from "./KinGetHelp";
 import { KinSettingsPage, KinSettingsSection } from "./KinSettingsLayout";
 import type { KinSettingsTarget } from "./kinSettingsTarget";
 
-/** Settings › Help & guides: six plain-language topics, live setup checklist, Chief prompts & Support. */
+/** Settings › Help & guides: plain-language topics, live setup checklist, Chief prompts & Support. */
 export function KinGuidesPage(props: KinSettingsTarget) {
   const m = useMessages();
   const router = useRouter();
   const navigate = useNavigate();
   const openAgentChat = useKinOpenAgentChat();
   const ownerLevel = useKinOwnerLevel(props.environmentId);
-  const seesClients = useKinSeesClients(props.environmentId);
   const computer = !isChatOnlySession();
 
   const initialFind = useLocation({
@@ -44,11 +42,7 @@ export function KinGuidesPage(props: KinSettingsTarget) {
   const [selectedId, setSelectedId] = useState<KinGuideTopicId>(
     () => kinGuideTopicById(initialFind).id,
   );
-  const topics = kinGuideTopicsForRole({
-    ownerLevel,
-    computer,
-    seesClients: ownerLevel || seesClients,
-  });
+  const topics = kinGuideTopicsForRole({ ownerLevel, computer });
   const topic = topics.find((item) => item.id === selectedId) ?? topics[0]!;
 
   const leadsResult = useAtomValue(
@@ -76,9 +70,6 @@ export function KinGuidesPage(props: KinSettingsTarget) {
       case "settings:connections":
         openKinSettings(router.history, "connections");
         return;
-      case "settings:sections":
-        openKinSettings(router.history, "sections");
-        return;
       case "settings:team":
         openKinSettings(router.history, "team");
         return;
@@ -87,15 +78,6 @@ export function KinGuidesPage(props: KinSettingsTarget) {
         return;
       case "settings:providers":
         void navigate({ to: "/settings/providers" });
-        return;
-      case "place:tasks":
-        void navigate(kinDestinationLink("tasks", props));
-        return;
-      case "place:money":
-        void navigate(kinDestinationLink("money", props));
-        return;
-      case "place:clients":
-        void navigate(kinDestinationLink("clients", props));
         return;
     }
   };

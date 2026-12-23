@@ -36,9 +36,8 @@ import {
   KIN_LINKED,
   kinLinked,
   type KinLinkedGroupName,
+  type KinLinkedOpen,
 } from "@t3tools/client-runtime/kin/kinLinked";
-import type { KinNotificationDestination } from "@t3tools/client-runtime/kin/kinNotificationDestination";
-import { KIN_TASK_RECORD } from "@t3tools/client-runtime/kin/kinTaskRecord";
 import { KIN_DOC_CHANGES } from "@t3tools/client-runtime/kin/kinDocChanges";
 import { kinDocLookedUpTo, kinDocSinceLooked } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -135,10 +134,8 @@ export function KinDocPage(
     readonly placeTitle: string;
     /** Beside its place's list, under that place's header, rather than the whole page. */
     readonly inPane: boolean;
-    /** A task or money entry linked to the doc, on its panel over the place. */
-    readonly onOpenKey: (key: KinRecordKey) => void;
-    readonly onOpenClient: (key: KinRecordKey) => void;
-    readonly onOpenProject: (key: KinRecordKey) => void;
+    /** A record linked to the doc opens in its Space. */
+    readonly onOpenRecord: (record: string) => void;
   },
 ) {
   const { placeTitle, inPane } = props;
@@ -310,12 +307,10 @@ export function KinDocPage(
     onGo(null);
   };
 
-  const openLinked = (to: KinNotificationDestination) => {
-    if (to._tag !== "record") return void openDestination(navigate, props, to);
-    if (to.kind === "doc") return onGo({ doc: to.key });
-    if (to.kind === "client") return props.onOpenClient(to.key);
-    if (to.kind === "project") return props.onOpenProject(to.key);
-    props.onOpenKey(to.key);
+  const openLinked = (to: KinLinkedOpen) => {
+    if (to._tag === "chat") return void openDestination(navigate, props, to);
+    if (to._tag === "doc") return onGo({ doc: to.key });
+    props.onOpenRecord(to.key);
   };
 
   const copyLink = (section: string | null) => {
@@ -588,25 +583,19 @@ export function KinDocPage(
 }
 
 const ALL_DOC_LINKED_GROUPS: ReadonlySet<KinLinkedGroupName> = new Set([
-  "client",
-  "people",
-  "projects",
-  "tasks",
+  "records",
   "docs",
-  "money",
   "chats",
 ]);
 
 /** Quiet, collapsed-by-default disclosure row for links at the bottom of a document. */
 function KinDocLinkedFooter(props: {
   readonly doc: KinDocDetail;
-  readonly onOpen: (to: KinNotificationDestination) => void;
+  readonly onOpen: (to: KinLinkedOpen) => void;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
-  const linked = kinLinked(props.doc, undefined, {
-    expanded: ALL_DOC_LINKED_GROUPS,
-    parentsShown: true,
-  });
+  const linked = kinLinked(props.doc, undefined, ALL_DOC_LINKED_GROUPS);
   const items = linked.groups.flatMap((group) => group.items);
   const total = items.length + linked.unlisted;
   if (total === 0) return null;
@@ -624,7 +613,7 @@ function KinDocLinkedFooter(props: {
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
         )}
         <span>
-          {KIN_TASK_RECORD.linked} · {total}
+          {gt`Linked`} · {total}
         </span>
       </button>
       {open ? (
@@ -635,9 +624,6 @@ function KinDocLinkedFooter(props: {
                 const label = item.title ?? KIN_LINKED.message;
                 const pill = (
                   <>
-                    {item.number === null ? null : (
-                      <span className="shrink-0 text-muted-foreground">{item.number}</span>
-                    )}
                     <span className="max-w-64 truncate text-foreground">{label}</span>
                     {item.deleted === true ? (
                       <span className="shrink-0 text-muted-foreground">{KIN_DOCS.archived}</span>

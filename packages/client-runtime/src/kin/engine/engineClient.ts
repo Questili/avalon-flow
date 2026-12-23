@@ -18,12 +18,6 @@ interface KinEngineDraftAsk {
   readonly draftId: string;
   readonly viewer: string;
 }
-interface KinEngineDraftPageAsk extends KinEngineDraftAsk {
-  readonly rev: number;
-  readonly screen?: string;
-  readonly record?: string;
-}
-
 /** The engine's reads and its one write, for both apps. */
 export function makeKinEngineClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
@@ -31,13 +25,6 @@ export function makeKinEngineClient<R, ER>(
   const readDraft = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:engine:draft:read", tag: "kin.engine.draft" }),
   );
-  const readDraftPage = kinGuardedRead(
-    createKinRpcCommand(runtime, {
-      label: "kin:engine:draftPage:read",
-      tag: "kin.engine.draftPage",
-    }),
-  );
-
   const readUnseen = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:engine:unseen:read", tag: "kin.engine.unseen" }),
   );
@@ -55,12 +42,6 @@ export function makeKinEngineClient<R, ER>(
       refreshTrigger: createKinRefreshTriggers(runtime)("connections"),
     }),
     /** `rev` reads the page again when the draft it draws is another one. */
-    engineDraftPage: createKinQueryAtomFamily(runtime, {
-      label: "kin:engine:draftPage",
-      execute: ({ viewer: _viewer, rev: _rev, ...input }: KinEngineDraftPageAsk) =>
-        readDraftPage(input),
-      staleTimeMs: FRESH_MS,
-    }),
     /**
      * A check while someone watches it; the host carries on without them. A new `ask` starts one
      * again, unless one is running, which is then the one heard.
@@ -73,10 +54,6 @@ export function makeKinEngineClient<R, ER>(
         retryWhileKinUnavailable(
           subscribeKinDynamic("kin.engine.check", () => Effect.succeed({ orgId, draftId })),
         ).pipe(Stream.takeUntil((step) => step._tag === "finished")),
-    }),
-    enginePublish: createKinRpcCommand(runtime, {
-      label: "kin:engine:publish",
-      tag: "kin.engine.publish",
     }),
     engineUnseen: createKinQueryAtomFamily(runtime, {
       label: "kin:engine:unseen",

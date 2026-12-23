@@ -8,7 +8,7 @@ import { useState } from "react";
 import { toastKinDone } from "../kinUndoToast";
 import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
-import { useKinCompanyCountry, useKinHomeCurrency } from "../useKinMoney";
+import { useKinCompanyCountry, useKinHomeCurrency } from "../useKinCompany";
 import { useKinWorkDirectory } from "../useKinWork";
 import { LiveListRead, useKinEngineAct, type EngineHost } from "./engineHost";
 import { EngineFormDialog } from "./EngineFormDialog";

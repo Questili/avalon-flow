@@ -56,9 +56,8 @@ import type { KinSinceLookedView } from "@t3tools/client-runtime/kin/kinSinceLoo
 import { KinEmbedView } from "./KinEmbedView";
 import { KinSinceLookedLine } from "./KinSinceLookedLine";
 import { useKinDocLabel } from "./KinConfirm";
-import { KinDocFileCard } from "./KinInvoice";
+import { KinDocFileCard } from "./KinDocFileCard";
 import { useNowMinuteMs } from "./useKinClock";
-import { useKinShell } from "./useKinShell";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 
 const HEADINGS = "h1,h2,h3,h4,h5,h6";
@@ -273,8 +272,7 @@ export function KinDocReader(
   const isGeneratedFile = kinDocIsGeneratedFile(doc);
   const old = doc.version.version !== doc.latest.version;
   const previous = kinDocPrevious(doc.version);
-  const shell = useKinShell(props.environmentId);
-  const privacy = doc.readers === undefined ? kinDocPrivacy(doc, shell) : null;
+  const privacy = doc.readers === undefined ? kinDocPrivacy(doc) : null;
   const label = useKinDocLabel(props, doc);
   const displayBody = stripDuplicateLeadingH1(doc.body, doc.title);
 

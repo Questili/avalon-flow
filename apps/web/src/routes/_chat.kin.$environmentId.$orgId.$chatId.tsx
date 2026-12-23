@@ -1,9 +1,9 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { KinChatView } from "../kin/KinChatView";
 import { KinChatWithPanel } from "../kin/KinSidePanel";
-import { validatedSearch } from "../kin/kinPlaceSearch";
+import { KIN_OLD_PAGES, kinOldAddress, validatedSearch } from "../kin/kinPlaceSearch";
 
 function KinChatRoute() {
   const { environmentId, orgId, chatId } = Route.useParams();
@@ -30,5 +30,9 @@ export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/$chatId")
       ["message"],
       typeof raw.message === "string" && raw.message !== "" ? { message: raw.message } : {},
     ),
+  // An address from before Spaces has a page's name where a chat's id goes.
+  beforeLoad: ({ params, location }) => {
+    if (KIN_OLD_PAGES.has(params.chatId)) throw redirect(kinOldAddress(location.search, params));
+  },
   component: KinChatRoute,
 });

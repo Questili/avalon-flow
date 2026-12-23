@@ -31,7 +31,6 @@ import {
   HardDriveIcon,
   KeyRoundIcon,
   PlugIcon,
-  TrendingUpIcon,
   BrainIcon,
   UsersIcon,
   type LucideIcon,
@@ -67,16 +66,13 @@ import {
 } from "./kinSettingsAddress";
 import { KinTeamView } from "./KinTeamView";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
-import { useKinSectionOn } from "./useKinShell";
-import { useKinOwnerLevel, useKinPlaceReach, useKinSeesClients } from "./useKinOwnerLevel";
+import { useKinOwnerLevel, useKinPlaceReach } from "./useKinOwnerLevel";
 import { KinAgentsPage } from "./settings/KinAgentsPage";
 import { KinAppearancePage } from "./settings/KinAppearancePage";
 import { KinCompanyPage } from "./settings/KinCompanyPage";
 import { KinConnectionsPage } from "./settings/KinConnectionsPage";
-import { KinDealsPage } from "./settings/KinDealsPage";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
 import { KinGuidesPage } from "./settings/KinGuidesPage";
-import { KinSectionsPage } from "./settings/KinSectionsPage";
 import { KinHostPage } from "./settings/KinHostPage";
 import { KinMemoryPage } from "./settings/KinMemoryPage";
 import {
@@ -88,7 +84,7 @@ import {
 import { KinRulesPage } from "./settings/KinRulesPage";
 import { KinProfilePage } from "./settings/KinProfilePage";
 import { KIN_SETTINGS_TITLE, KinSettingsModalFrame } from "./settings/KinSettingsModalFrame";
-import { KinSettingsSubpage, KinSettingsTrail } from "./settings/KinSettingsSubpage";
+import { KinSettingsTrail } from "./settings/KinSettingsSubpage";
 import type { KinSettingsTarget } from "./settings/kinSettingsTarget";
 
 const MENU_ICON: Readonly<Record<KinSettingsMenuId, LucideIcon>> = {
@@ -100,10 +96,9 @@ const MENU_ICON: Readonly<Record<KinSettingsMenuId, LucideIcon>> = {
   activity: EyeIcon,
 };
 
-// An entry whose one page is not its namesake (a teammate's Deals) keeps that page's own icon.
+// An entry whose one page is not its namesake (a teammate's Notifications) keeps that page's own icon.
 const PAGE_ICON: Partial<Record<KinSettingsPage, LucideIcon>> = {
   notifications: BellIcon,
-  deals: TrendingUpIcon,
   host: HardDriveIcon,
 };
 
@@ -137,10 +132,6 @@ const THIS_COMPUTER = [
 
 function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSettingsGroup> {
   const ownerLevel = useKinOwnerLevel(environmentId);
-  // A teammate's Deals page goes with Deals; the owner level keeps it, for its switch.
-  const seesClients = useKinSeesClients(environmentId);
-  const dealsOn = useKinSectionOn(environmentId, "deals");
-  const deals = seesClients && dealsOn;
   const company = useAtomValue(kinClient.companyRead.permissionAtom(environmentId));
   const agents = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
   const rules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
@@ -151,7 +142,6 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
     company,
     computer: !isChatOnlySession(),
     notifications: true,
-    deals,
     agents,
     rules,
     team,
@@ -241,8 +231,6 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
   // A section this person can't open shows their own profile, not a refusal.
   const page = kinSettingsPageOf(wanted, groups);
   const waiting = !atIndex && page !== wanted && !known;
-  const hasSpaces = groups.some((group) => group.pages.includes("sections"));
-  const dealsUnderSpaces = hasSpaces && page === "deals";
   const hub = kinSettingsMenu(groups).find((entry) => entry.pages.includes(page));
   const show = (section: KinSettingsPage | "") => openKinSettings(router.history, section);
   const landing = useKinSettingLanding();
@@ -285,10 +273,8 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
               <span className="truncate">{KIN_SETTINGS_TITLE}</span>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
-            <WorkspaceBreadcrumbItem current={!dealsUnderSpaces}>
-              <h2 className="truncate">
-                {KIN_SETTINGS_PAGE_TITLES[dealsUnderSpaces ? "sections" : page]}
-              </h2>
+            <WorkspaceBreadcrumbItem current>
+              <h2 className="truncate">{KIN_SETTINGS_PAGE_TITLES[page]}</h2>
             </WorkspaceBreadcrumbItem>
             <span ref={setTrailSlot} className="contents" />
           </WorkspaceBreadcrumb>
@@ -309,20 +295,12 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
           )}
         >
           <KinSettingsTrail value={{ back: backSlot, trail: trailSlot, scroller }}>
-            {waiting || dealsUnderSpaces ? null : (
-              <KinSettingsTabs hub={hub} page={page} onOpen={show} />
-            )}
-            {/* Keyed by page, so a drill-in left open on one page never shows on the next. */}
-            {waiting ? null : dealsUnderSpaces ? (
-              <KinSettingsSubpage
-                title={KIN_SETTINGS_PAGE_TITLES.deals}
-                backTo={KIN_SETTINGS_PAGE_TITLES.sections}
-                onBack={() => show("sections")}
-              >
-                <KinDealsPage {...target} />
-              </KinSettingsSubpage>
-            ) : (
-              <KinSettingsPageBody key={page} page={page} target={target} />
+            {waiting ? null : (
+              <>
+                <KinSettingsTabs hub={hub} page={page} onOpen={show} />
+                {/* Keyed by page, so a drill-in left open on one page never shows on the next. */}
+                <KinSettingsPageBody key={page} page={page} target={target} />
+              </>
             )}
           </KinSettingsTrail>
         </div>
@@ -360,10 +338,7 @@ function KinSettingsMenu(props: {
               {entries.map((entry) => {
                 const [first] = entry.pages;
                 const Icon = entry.icon;
-                const active =
-                  props.active !== null &&
-                  (entry.pages.includes(props.active) ||
-                    (props.active === "deals" && entry.pages.includes("sections")));
+                const active = props.active !== null && entry.pages.includes(props.active);
                 return (
                   <SidebarMenuItem key={entry.id}>
                     <SidebarMenuButton
@@ -502,10 +477,6 @@ function KinSettingsPageBody(props: {
       return <KinCheckInsPage {...target} />;
     case "connections":
       return <KinConnectionsPage />;
-    case "sections":
-      return <KinSectionsPage target={target} />;
-    case "deals":
-      return <KinDealsPage {...target} />;
     case "memory":
       return <KinMemoryPage {...target} />;
     case "rules":

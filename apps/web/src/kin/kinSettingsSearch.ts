@@ -3,7 +3,6 @@ import {
   type KinSettingsPage,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 
-import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_BILL_SENDERS } from "@t3tools/client-runtime/kin/kinBillSenders";
 import { KIN_CHATS_SETTLE } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { KIN_MAIL_RULES } from "@t3tools/client-runtime/kin/kinMailRules";
@@ -11,14 +10,7 @@ import { KIN_MESSAGE_ALERTS } from "@t3tools/client-runtime/kin/kinMessageAlerts
 import { KIN_CHAT_OPENS_IN } from "./kinChatOpensInCopy";
 import { KIN_WORKDAYS } from "@t3tools/client-runtime/kin/kinWorkdays";
 import { msg } from "gt-react";
-import {
-  Building2Icon,
-  CalendarCheckIcon,
-  CircleUserIcon,
-  LayoutListIcon,
-  PlugIcon,
-  TrendingUpIcon,
-} from "lucide-react";
+import { Building2Icon, CalendarCheckIcon, CircleUserIcon, PlugIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type {
@@ -30,16 +22,12 @@ import type {
 export type KinSettingsPath =
   | "/settings/company"
   | "/settings/check-ins"
-  | "/settings/deals"
-  | "/settings/sections"
   | "/settings/kin-connections"
   | "/settings/kin-profile";
 
 export const KIN_SETTINGS_SECTION_LABELS: Readonly<Record<KinSettingsPath, string>> = {
   "/settings/company": msg("Company details"),
   "/settings/check-ins": msg("Check-ins"),
-  "/settings/deals": msg("Prospects"),
-  "/settings/sections": msg("Spaces"),
   "/settings/kin-connections": msg("Connections"),
   "/settings/kin-profile": msg("Profile"),
 };
@@ -49,8 +37,6 @@ export const KIN_SETTINGS_SECTION_ICONS: Readonly<
 > = {
   "/settings/company": Building2Icon,
   "/settings/check-ins": CalendarCheckIcon,
-  "/settings/deals": TrendingUpIcon,
-  "/settings/sections": LayoutListIcon,
   "/settings/kin-connections": PlugIcon,
   "/settings/kin-profile": CircleUserIcon,
 };
@@ -60,8 +46,6 @@ export const KIN_SETTINGS_CATEGORY_SCOPES: Readonly<
 > = {
   "/settings/company": null,
   "/settings/check-ins": null,
-  "/settings/deals": null,
-  "/settings/sections": null,
   "/settings/kin-connections": null,
   "/settings/kin-profile": null,
 };
@@ -119,12 +103,6 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     title: KIN_WORKDAYS.title,
     to: "/settings/company",
     searchTerms: ["kin holidays days off weekend working week time off leave company details"],
-  },
-  {
-    id: "kin-bank-senders",
-    title: KIN_BANK_SENDERS.title,
-    to: "/settings/kin-connections",
-    searchTerms: ["kin bank alert address sender email mail transactions account"],
   },
   {
     id: "kin-bill-senders",
@@ -210,21 +188,7 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     title: KIN_CHAT_OPENS_IN.label,
     to: "/settings/kin-profile",
     searchTerms: [
-      "kin open details record file task client project spaces side panel main view beside chat full page where",
-    ],
-  },
-  {
-    id: "kin-deals",
-    title: "Pipeline stages",
-    to: "/settings/deals",
-    searchTerms: ["kin prospects deals stages pipeline stages won lost sales quiet prospect"],
-  },
-  {
-    id: "kin-sections",
-    title: "Spaces",
-    to: "/settings/sections",
-    searchTerms: [
-      "kin sections spaces turn off on clients projects money invoices quotes prospects deals rename call patients donors",
+      "kin open details record file spaces side panel main view beside chat full page where",
     ],
   },
   // Pages the app's Settings never had: each is found by name and opens in Kin's Settings.
@@ -257,8 +221,6 @@ export { kinSettingsPageHolding };
 const KIN_SETTINGS_PATH_PAGES: Readonly<Record<KinSettingsPath, KinSettingsPage>> = {
   "/settings/company": "company",
   "/settings/check-ins": "check-ins",
-  "/settings/deals": "deals",
-  "/settings/sections": "sections",
   "/settings/kin-connections": "connections",
   "/settings/kin-profile": "profile",
 };
@@ -291,20 +253,18 @@ const KIN_SEARCH_IDS: ReadonlySet<string> = new Set(
 
 /**
  * What the app's settings search leaves out for Kin: Kin's own settings without a host running
- * Kin, Deal stages while Deals is off, in the Kin web app the coding settings, and over Kin the
+ * Kin, in the Kin web app the coding settings, and over Kin the
  * coding pages the sidebar leaves out (`codingPagesHidden`).
  */
 export const kinSettingsSearchHidden =
   (
     kin: {
       readonly host: boolean;
-      readonly dealsOn: boolean;
       readonly codingPagesHidden?: boolean;
     },
     kinOnly = KIN_WEB_ONLY,
   ) =>
   (item: SettingsSearchItem): boolean =>
     (KIN_SEARCH_IDS.has(item.id) && !kin.host) ||
-    (item.id === "kin-deals" && !kin.dealsOn) ||
     (kinOnly && (KIN_CODING_SETTINGS.has(item.to) || kinSettingHidden(item.id, true))) ||
     (kin.codingPagesHidden === true && KIN_CODING_SETTINGS.has(item.to));

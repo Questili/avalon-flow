@@ -1,3 +1,4 @@
+import type { KinImportCalls } from "@t3tools/client-runtime/kin/engine/importing";
 import type { KinMailActs } from "@t3tools/client-runtime/kin/engine/mailPlan";
 import type { KinSavedFile } from "@t3tools/client-runtime/kin/engine/transfer";
 import {
@@ -26,7 +27,6 @@ import { Menu, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { EngineExportPanel } from "./EngineExport";
 import { EngineImportPanel } from "./EngineImport";
 import { EngineMailFeeds } from "./EngineManageMail";
-import type { EngineImportCalls } from "./engineTransferCalls";
 import { EngineTransferItems } from "./EngineTransferMenu";
 
 const target = { environmentId: "env" as EnvironmentId, orgId: KinOrgId.make("org") };
@@ -71,7 +71,7 @@ function directory() {
     undone: null,
     ...over,
   });
-  const calls: EngineImportCalls = {
+  const calls: KinImportCalls = {
     statement: async ({ password }) => {
       const said = password === undefined ? null : Redacted.value(password);
       opened.push(said);

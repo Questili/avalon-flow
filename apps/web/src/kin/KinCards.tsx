@@ -1,5 +1,4 @@
 import { useKinTaskControls } from "@t3tools/client-runtime/kin/react/kinTaskControls";
-import { KIN_PLACE_PATH } from "./kinPlacePaths";
 import { KinReceiptLine } from "./KinReceiptLine";
 import { KinReviewStatusLine } from "./KinReviewStatusLine";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
@@ -22,7 +21,6 @@ import {
   kinDeferralReceipt,
   kinMailRuleReceipt,
   kinMemoryChangesReceipt,
-  kinMoneyInReceipt,
   kinOwnerCheckReceipt,
   kinTaskCardWithoutThread,
   type KinDigestCardView,
@@ -32,11 +30,6 @@ import {
   type KinTaskTone,
   KIN_CARD_COPY,
 } from "@t3tools/client-runtime/kin/kinCardPresentation";
-import {
-  KIN_MONEY_IN_COPY,
-  kinMoneyInShown,
-  type KinMoneyInCheckView,
-} from "@t3tools/client-runtime/kin/kinMoneyInCheck";
 import {
   kinAddressPieces,
   kinChoiceCardActions,
@@ -75,7 +68,6 @@ import {
   KIN_CHOICE_DRAFT_COPY,
   KIN_CHOICE_OPEN_LABEL,
   type KinChoiceDraftView,
-  type KinChoiceOpen,
   type KinSendEditBusy,
   type KinChoiceCardStatus,
   type KinChoiceCardView,
@@ -156,7 +148,7 @@ import { KinFoldText } from "./KinFold";
 import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { kinDocPreviewFile, openKinDoc, useKinOpenHere } from "./KinFilePreview";
-import type { KinPlaceSearch } from "./kinPlaces";
+import { KIN_BILLS_PATH, KIN_RECORD_PATH } from "./kinPlaceSearch";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -210,8 +202,6 @@ import { KinCountryCard } from "./KinCountryCard";
 import { KinHostTroubleCard } from "./KinHostTroubleCard";
 import { Breakable } from "./KinBreakable";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { KinStatementPasswordCard, KinStatementReviewCard } from "./KinStatementCards";
-import { KinUiBlock } from "./KinUiBlock";
 import { KinVisual } from "./KinVisual";
 import { kinClient } from "./kinClient";
 import { kinKeepFocus } from "./kinFocus";
@@ -285,7 +275,6 @@ function useWidgetPost(environmentId: EnvironmentId) {
  */
 export const KinCard = memo(function KinCard(props: {
   readonly widget: KinWidget | undefined;
-  readonly onUiReply?: ((text: string) => void) | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly viewerPersonId: KinPersonId | null;
@@ -339,20 +328,6 @@ export const KinCard = memo(function KinCard(props: {
       );
     case "country":
       return <KinCountryCard country={view.country} environmentId={props.environmentId} />;
-    case "ui":
-      return (
-        <KinUiBlock
-          environmentId={props.environmentId}
-          input={{
-            orgId: view.widget.orgId,
-            chatId: view.widget.chatId,
-            messageId: view.widget.messageId,
-            figureId: view.ref.figureId,
-          }}
-          figure={view.ref}
-          onReply={props.onUiReply}
-        />
-      );
     case "chart":
       return (
         <CardFrame>
@@ -384,12 +359,6 @@ export const KinCard = memo(function KinCard(props: {
           readOnly={props.readOnly === true}
         />
       );
-    case "statement_review":
-      return <KinStatementReviewCard review={view.review} environmentId={props.environmentId} />;
-    case "statement_password":
-      return (
-        <KinStatementPasswordCard password={view.password} environmentId={props.environmentId} />
-      );
     case "secret_request":
       // T3's own card, as in a coding thread: the value goes to T3's store, never to this chat.
       return (
@@ -407,8 +376,6 @@ export const KinCard = memo(function KinCard(props: {
           ownerLevel={ownerLevel !== false}
         />
       );
-    case "money_in_check":
-      return <KinMoneyInCheckCard check={view.check} />;
     case "host_trouble":
       return <KinHostTroubleCard widget={view.widget} environmentId={props.environmentId} />;
     case "mail_rule":
@@ -521,7 +488,10 @@ type TaskCardProps = {
   readonly readOnly: boolean;
 };
 
+const KIN_OPEN_RECORD = msg("Open its record");
+
 export function KinTaskDetails({ task, environmentId, readOnly }: TaskCardProps) {
+  const m = useMessages();
   return (
     <>
       {task.workKey === null ? null : (
@@ -531,13 +501,12 @@ export function KinTaskDetails({ task, environmentId, readOnly }: TaskCardProps)
             variant="outline"
             render={
               <Link
-                to={KIN_PLACE_PATH.tasks}
-                params={{ environmentId, orgId: task.orgId }}
-                search={{ task: task.workKey }}
+                to={KIN_RECORD_PATH}
+                params={{ environmentId, orgId: task.orgId, record: task.workKey }}
               />
             }
           >
-            {task.workKey}
+            {m(KIN_OPEN_RECORD)}
           </Button>
         </div>
       )}
@@ -966,9 +935,9 @@ function KinBillBatchCard(props: {
                 variant="outline"
                 render={
                   <Link
-                    to="/kin/$environmentId/$orgId/money"
+                    to={KIN_BILLS_PATH}
                     params={{ environmentId: props.environmentId, orgId: bills.orgId }}
-                    search={{ bills: bills.batchId }}
+                    search={{ batch: bills.batchId }}
                   />
                 }
               >
@@ -1025,51 +994,6 @@ function KinDigestCard(props: { readonly digest: KinDigestCardView }) {
       </ul>
       {digest.more === null ? null : <p className="text-xs text-muted-foreground">{digest.more}</p>}
     </CardFrame>
-  );
-}
-
-/** A check of money in against the bank: read-only, so a newer check only quiets it. */
-function KinMoneyInCheckCard(props: { readonly check: KinMoneyInCheckView }) {
-  const { check } = props;
-  const m = useMessages();
-  const [open, setOpen] = useState(false);
-  const shown = kinMoneyInShown(check, open);
-  const tone = check.superseded ? "text-muted-foreground" : "text-foreground";
-  const body = (
-    <CardFrame label={check.accessibilityLabel}>
-      {check.superseded ? (
-        <p className="text-xs font-medium text-muted-foreground">{KIN_MONEY_IN_COPY.superseded}</p>
-      ) : null}
-      <p className={cn("font-medium", tone)}>{check.title}</p>
-      {check.changes === null ? null : <p className="text-muted-foreground">{check.changes}</p>}
-      {shown.rows.length === 0 ? null : (
-        <ul className="flex flex-col gap-1.5">
-          {shown.rows.map((row) => (
-            <li key={row.key} className="flex flex-col gap-0.5">
-              {row.heading === null ? null : (
-                <p className="pt-1 text-xs font-medium text-muted-foreground">{row.heading}</p>
-              )}
-              <p className={cn("break-words", tone)}>{row.text}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {shown.toggle === null ? null : (
-        <div>
-          <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
-            {shown.toggle}
-          </Button>
-        </div>
-      )}
-    </CardFrame>
-  );
-  const receipt = kinMoneyInReceipt(check, m);
-  return receipt === null ? (
-    body
-  ) : (
-    <KinReceiptLine {...receipt} accessibilityLabel={check.accessibilityLabel}>
-      {body}
-    </KinReceiptLine>
   );
 }
 
@@ -1530,13 +1454,6 @@ function KinChoiceCard(props: {
                   ? kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
                   : null)}
             </p>
-            {choice.outcome?.open == null ? null : (
-              <KinChoiceOpenLink
-                open={choice.outcome.open}
-                environmentId={environmentId}
-                orgId={choice.orgId}
-              />
-            )}
             {phase === "open" || props.closedAt === null ? null : (
               <time className="text-xs text-muted-foreground" dateTime={props.closedAt}>
                 {new Date(props.closedAt).toLocaleString()}
@@ -2202,40 +2119,6 @@ function KinSendDetail(props: {
  * The card's picture, such as a logo to confirm, at a bounded size on a mid grey that a white
  * logo and a black one both stand out on. Its bytes load from the viewer's signed asset URL.
  */
-/** Opens what a tap made where it lives: a list in Money, Clients or its own page. */
-function KinChoiceOpenLink(props: {
-  readonly open: KinChoiceOpen;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: string;
-}) {
-  const { open } = props;
-  const params = { environmentId: props.environmentId, orgId: props.orgId };
-  const search: KinPlaceSearch =
-    open.subscriptions === true ? { subscriptions: true } : { list: open.list };
-  return (
-    <Button
-      size="xs"
-      variant="outline"
-      render={
-        open.place === "money" ? (
-          <Link to="/kin/$environmentId/$orgId/money" params={params} search={search} />
-        ) : open.place === "clients" ? (
-          <Link to="/kin/$environmentId/$orgId/clients" params={params} search={search} />
-        ) : open.subscriptions === true ? (
-          <Link to="/kin/$environmentId/$orgId/money" params={params} search={search} />
-        ) : (
-          <Link
-            to="/kin/$environmentId/$orgId/list/$list"
-            params={{ ...params, list: open.list }}
-          />
-        )
-      }
-    >
-      {KIN_CHOICE_OPEN_LABEL}
-    </Button>
-  );
-}
-
 /** A teammate's sent-up draft, rendered as a doc is; a long one opens under Show all. */
 function KinChoiceDraft(props: {
   readonly draft: KinChoiceDraftView;

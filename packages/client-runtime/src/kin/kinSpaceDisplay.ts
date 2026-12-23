@@ -24,7 +24,7 @@ export const reads = (kit: KinSpaceDisplay, list: KinSpaceList) =>
 
 /** One way to name a group: a choice's name, a person's, or none. */
 export const groupName = (
-  kit: KinSpaceDisplay,
+  kit: Pick<KinSpaceDisplay, "text" | "m">,
   field: KinSpaceField | undefined,
   value: string | null,
 ) => kit.text(field, value) ?? kit.m(KIN_SPACE_COPY.none);

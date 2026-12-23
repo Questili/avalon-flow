@@ -30,12 +30,6 @@ vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinOwnerLevel: () => true,
   useKinPlaceReach: () => null,
-  useKinSeesClients: () => true,
-}));
-
-vi.mock(import("./useKinShell"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinSectionOn: () => true,
 }));
 
 vi.mock(import("./kinClient"), async (importOriginal) => {

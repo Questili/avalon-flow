@@ -35,7 +35,6 @@ import { Route as ChatSettingsThreadsRouteImport } from './routes/_chat.settings
 import { Route as ChatSettingsStorageRouteImport } from './routes/_chat.settings.storage'
 import { Route as ChatSettingsSourceControlRouteImport } from './routes/_chat.settings.source-control'
 import { Route as ChatSettingsSnapShotRouteImport } from './routes/_chat.settings.snap-shot'
-import { Route as ChatSettingsSectionsRouteImport } from './routes/_chat.settings.sections'
 import { Route as ChatSettingsSecretsRouteImport } from './routes/_chat.settings.secrets'
 import { Route as ChatSettingsScheduledTasksRouteImport } from './routes/_chat.settings.scheduled-tasks'
 import { Route as ChatSettingsProvidersRouteImport } from './routes/_chat.settings.providers'
@@ -51,7 +50,6 @@ import { Route as ChatSettingsGeneralRouteImport } from './routes/_chat.settings
 import { Route as ChatSettingsDiffsRouteImport } from './routes/_chat.settings.diffs'
 import { Route as ChatSettingsDiagnosticsRouteImport } from './routes/_chat.settings.diagnostics'
 import { Route as ChatSettingsDevicesRouteImport } from './routes/_chat.settings.devices'
-import { Route as ChatSettingsDealsRouteImport } from './routes/_chat.settings.deals'
 import { Route as ChatSettingsConnectionsRouteImport } from './routes/_chat.settings.connections'
 import { Route as ChatSettingsCompanyRouteImport } from './routes/_chat.settings.company'
 import { Route as ChatSettingsCheckInsRouteImport } from './routes/_chat.settings.check-ins'
@@ -66,26 +64,20 @@ import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draf
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatKinEnvironmentIdOrgIdIndexRouteImport } from './routes/_chat.kin.$environmentId.$orgId.index'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
-import { Route as ChatKinEnvironmentIdOrgIdWorkRouteImport } from './routes/_chat.kin.$environmentId.$orgId.work'
 import { Route as ChatKinEnvironmentIdOrgIdWaitingRouteImport } from './routes/_chat.kin.$environmentId.$orgId.waiting'
 import { Route as ChatKinEnvironmentIdOrgIdTeamRouteImport } from './routes/_chat.kin.$environmentId.$orgId.team'
 import { Route as ChatKinEnvironmentIdOrgIdSettingsRouteImport } from './routes/_chat.kin.$environmentId.$orgId.settings'
 import { Route as ChatKinEnvironmentIdOrgIdScheduledRouteImport } from './routes/_chat.kin.$environmentId.$orgId.scheduled'
-import { Route as ChatKinEnvironmentIdOrgIdNumbersRouteImport } from './routes/_chat.kin.$environmentId.$orgId.numbers'
 import { Route as ChatKinEnvironmentIdOrgIdMemoryRouteImport } from './routes/_chat.kin.$environmentId.$orgId.memory'
-import { Route as ChatKinEnvironmentIdOrgIdListsRouteImport } from './routes/_chat.kin.$environmentId.$orgId.lists'
-import { Route as ChatKinEnvironmentIdOrgIdPlacesRouteImport } from './routes/_chat.kin.$environmentId.$orgId._places'
+import { Route as ChatKinEnvironmentIdOrgIdFilesRouteImport } from './routes/_chat.kin.$environmentId.$orgId.files'
+import { Route as ChatKinEnvironmentIdOrgIdDocsRouteImport } from './routes/_chat.kin.$environmentId.$orgId.docs'
+import { Route as ChatKinEnvironmentIdOrgIdBillsRouteImport } from './routes/_chat.kin.$environmentId.$orgId.bills'
 import { Route as ChatKinEnvironmentIdOrgIdChatIdRouteImport } from './routes/_chat.kin.$environmentId.$orgId.$chatId'
+import { Route as ChatKinEnvironmentIdOrgIdSplatRouteImport } from './routes/_chat.kin.$environmentId.$orgId.$'
 import { Route as ChatKinEnvironmentIdOrgIdSettingsIndexRouteImport } from './routes/_chat.kin.$environmentId.$orgId.settings.index'
-import { Route as ChatKinEnvironmentIdOrgIdSpaceSpaceRouteImport } from './routes/_chat.kin.$environmentId.$orgId.space.$space'
 import { Route as ChatKinEnvironmentIdOrgIdSettingsPageRouteImport } from './routes/_chat.kin.$environmentId.$orgId.settings.$page'
-import { Route as ChatKinEnvironmentIdOrgIdListListRouteImport } from './routes/_chat.kin.$environmentId.$orgId.list.$list'
+import { Route as ChatKinEnvironmentIdOrgIdRecordRecordRouteImport } from './routes/_chat.kin.$environmentId.$orgId.record.$record'
 import { Route as ChatKinEnvironmentIdOrgIdEngineSpaceRouteImport } from './routes/_chat.kin.$environmentId.$orgId.engine.$space'
-import { Route as ChatKinEnvironmentIdOrgIdPlacesTasksRouteImport } from './routes/_chat.kin.$environmentId.$orgId._places.tasks'
-import { Route as ChatKinEnvironmentIdOrgIdPlacesMoneyRouteImport } from './routes/_chat.kin.$environmentId.$orgId._places.money'
-import { Route as ChatKinEnvironmentIdOrgIdPlacesFilesRouteImport } from './routes/_chat.kin.$environmentId.$orgId._places.files'
-import { Route as ChatKinEnvironmentIdOrgIdPlacesDocsRouteImport } from './routes/_chat.kin.$environmentId.$orgId._places.docs'
-import { Route as ChatKinEnvironmentIdOrgIdPlacesClientsRouteImport } from './routes/_chat.kin.$environmentId.$orgId._places.clients'
 import { Route as ChatKinEnvironmentIdOrgIdEngineSpaceDraftRouteImport } from './routes/_chat.kin.$environmentId.$orgId.engine.$space_.draft'
 
 const WelcomeRoute = WelcomeRouteImport.update({
@@ -219,11 +211,6 @@ const ChatSettingsSnapShotRoute = ChatSettingsSnapShotRouteImport.update({
   path: '/snap-shot',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
-const ChatSettingsSectionsRoute = ChatSettingsSectionsRouteImport.update({
-  id: '/sections',
-  path: '/sections',
-  getParentRoute: () => ChatSettingsRoute,
-} as any)
 const ChatSettingsSecretsRoute = ChatSettingsSecretsRouteImport.update({
   id: '/secrets',
   path: '/secrets',
@@ -303,11 +290,6 @@ const ChatSettingsDevicesRoute = ChatSettingsDevicesRouteImport.update({
   path: '/devices',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
-const ChatSettingsDealsRoute = ChatSettingsDealsRouteImport.update({
-  id: '/deals',
-  path: '/deals',
-  getParentRoute: () => ChatSettingsRoute,
-} as any)
 const ChatSettingsConnectionsRoute = ChatSettingsConnectionsRouteImport.update({
   id: '/connections',
   path: '/connections',
@@ -383,12 +365,6 @@ const ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute =
       getParentRoute: () => ChatRoute,
     } as any,
   )
-const ChatKinEnvironmentIdOrgIdWorkRoute =
-  ChatKinEnvironmentIdOrgIdWorkRouteImport.update({
-    id: '/$environmentId/$orgId/work',
-    path: '/$environmentId/$orgId/work',
-    getParentRoute: () => ChatKinRoute,
-  } as any)
 const ChatKinEnvironmentIdOrgIdWaitingRoute =
   ChatKinEnvironmentIdOrgIdWaitingRouteImport.update({
     id: '/$environmentId/$orgId/waiting',
@@ -413,28 +389,28 @@ const ChatKinEnvironmentIdOrgIdScheduledRoute =
     path: '/$environmentId/$orgId/scheduled',
     getParentRoute: () => ChatKinRoute,
   } as any)
-const ChatKinEnvironmentIdOrgIdNumbersRoute =
-  ChatKinEnvironmentIdOrgIdNumbersRouteImport.update({
-    id: '/$environmentId/$orgId/numbers',
-    path: '/$environmentId/$orgId/numbers',
-    getParentRoute: () => ChatKinRoute,
-  } as any)
 const ChatKinEnvironmentIdOrgIdMemoryRoute =
   ChatKinEnvironmentIdOrgIdMemoryRouteImport.update({
     id: '/$environmentId/$orgId/memory',
     path: '/$environmentId/$orgId/memory',
     getParentRoute: () => ChatKinRoute,
   } as any)
-const ChatKinEnvironmentIdOrgIdListsRoute =
-  ChatKinEnvironmentIdOrgIdListsRouteImport.update({
-    id: '/$environmentId/$orgId/lists',
-    path: '/$environmentId/$orgId/lists',
+const ChatKinEnvironmentIdOrgIdFilesRoute =
+  ChatKinEnvironmentIdOrgIdFilesRouteImport.update({
+    id: '/$environmentId/$orgId/files',
+    path: '/$environmentId/$orgId/files',
     getParentRoute: () => ChatKinRoute,
   } as any)
-const ChatKinEnvironmentIdOrgIdPlacesRoute =
-  ChatKinEnvironmentIdOrgIdPlacesRouteImport.update({
-    id: '/$environmentId/$orgId/_places',
-    path: '/$environmentId/$orgId',
+const ChatKinEnvironmentIdOrgIdDocsRoute =
+  ChatKinEnvironmentIdOrgIdDocsRouteImport.update({
+    id: '/$environmentId/$orgId/docs',
+    path: '/$environmentId/$orgId/docs',
+    getParentRoute: () => ChatKinRoute,
+  } as any)
+const ChatKinEnvironmentIdOrgIdBillsRoute =
+  ChatKinEnvironmentIdOrgIdBillsRouteImport.update({
+    id: '/$environmentId/$orgId/bills',
+    path: '/$environmentId/$orgId/bills',
     getParentRoute: () => ChatKinRoute,
   } as any)
 const ChatKinEnvironmentIdOrgIdChatIdRoute =
@@ -443,17 +419,17 @@ const ChatKinEnvironmentIdOrgIdChatIdRoute =
     path: '/$environmentId/$orgId/$chatId',
     getParentRoute: () => ChatKinRoute,
   } as any)
+const ChatKinEnvironmentIdOrgIdSplatRoute =
+  ChatKinEnvironmentIdOrgIdSplatRouteImport.update({
+    id: '/$environmentId/$orgId/$',
+    path: '/$environmentId/$orgId/$',
+    getParentRoute: () => ChatKinRoute,
+  } as any)
 const ChatKinEnvironmentIdOrgIdSettingsIndexRoute =
   ChatKinEnvironmentIdOrgIdSettingsIndexRouteImport.update({
     id: '/',
     path: '/',
     getParentRoute: () => ChatKinEnvironmentIdOrgIdSettingsRoute,
-  } as any)
-const ChatKinEnvironmentIdOrgIdSpaceSpaceRoute =
-  ChatKinEnvironmentIdOrgIdSpaceSpaceRouteImport.update({
-    id: '/$environmentId/$orgId/space/$space',
-    path: '/$environmentId/$orgId/space/$space',
-    getParentRoute: () => ChatKinRoute,
   } as any)
 const ChatKinEnvironmentIdOrgIdSettingsPageRoute =
   ChatKinEnvironmentIdOrgIdSettingsPageRouteImport.update({
@@ -461,10 +437,10 @@ const ChatKinEnvironmentIdOrgIdSettingsPageRoute =
     path: '/$page',
     getParentRoute: () => ChatKinEnvironmentIdOrgIdSettingsRoute,
   } as any)
-const ChatKinEnvironmentIdOrgIdListListRoute =
-  ChatKinEnvironmentIdOrgIdListListRouteImport.update({
-    id: '/$environmentId/$orgId/list/$list',
-    path: '/$environmentId/$orgId/list/$list',
+const ChatKinEnvironmentIdOrgIdRecordRecordRoute =
+  ChatKinEnvironmentIdOrgIdRecordRecordRouteImport.update({
+    id: '/$environmentId/$orgId/record/$record',
+    path: '/$environmentId/$orgId/record/$record',
     getParentRoute: () => ChatKinRoute,
   } as any)
 const ChatKinEnvironmentIdOrgIdEngineSpaceRoute =
@@ -472,36 +448,6 @@ const ChatKinEnvironmentIdOrgIdEngineSpaceRoute =
     id: '/$environmentId/$orgId/engine/$space',
     path: '/$environmentId/$orgId/engine/$space',
     getParentRoute: () => ChatKinRoute,
-  } as any)
-const ChatKinEnvironmentIdOrgIdPlacesTasksRoute =
-  ChatKinEnvironmentIdOrgIdPlacesTasksRouteImport.update({
-    id: '/tasks',
-    path: '/tasks',
-    getParentRoute: () => ChatKinEnvironmentIdOrgIdPlacesRoute,
-  } as any)
-const ChatKinEnvironmentIdOrgIdPlacesMoneyRoute =
-  ChatKinEnvironmentIdOrgIdPlacesMoneyRouteImport.update({
-    id: '/money',
-    path: '/money',
-    getParentRoute: () => ChatKinEnvironmentIdOrgIdPlacesRoute,
-  } as any)
-const ChatKinEnvironmentIdOrgIdPlacesFilesRoute =
-  ChatKinEnvironmentIdOrgIdPlacesFilesRouteImport.update({
-    id: '/files',
-    path: '/files',
-    getParentRoute: () => ChatKinEnvironmentIdOrgIdPlacesRoute,
-  } as any)
-const ChatKinEnvironmentIdOrgIdPlacesDocsRoute =
-  ChatKinEnvironmentIdOrgIdPlacesDocsRouteImport.update({
-    id: '/docs',
-    path: '/docs',
-    getParentRoute: () => ChatKinEnvironmentIdOrgIdPlacesRoute,
-  } as any)
-const ChatKinEnvironmentIdOrgIdPlacesClientsRoute =
-  ChatKinEnvironmentIdOrgIdPlacesClientsRouteImport.update({
-    id: '/clients',
-    path: '/clients',
-    getParentRoute: () => ChatKinEnvironmentIdOrgIdPlacesRoute,
   } as any)
 const ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute =
   ChatKinEnvironmentIdOrgIdEngineSpaceDraftRouteImport.update({
@@ -539,7 +485,6 @@ export interface FileRoutesByFullPath {
   '/settings/check-ins': typeof ChatSettingsCheckInsRoute
   '/settings/company': typeof ChatSettingsCompanyRoute
   '/settings/connections': typeof ChatSettingsConnectionsRoute
-  '/settings/deals': typeof ChatSettingsDealsRoute
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
@@ -555,7 +500,6 @@ export interface FileRoutesByFullPath {
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/settings/secrets': typeof ChatSettingsSecretsRoute
-  '/settings/sections': typeof ChatSettingsSectionsRoute
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
@@ -565,27 +509,21 @@ export interface FileRoutesByFullPath {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/kin/': typeof ChatKinIndexRoute
+  '/kin/$environmentId/$orgId/$': typeof ChatKinEnvironmentIdOrgIdSplatRoute
   '/kin/$environmentId/$orgId/$chatId': typeof ChatKinEnvironmentIdOrgIdChatIdRoute
-  '/kin/$environmentId/$orgId': typeof ChatKinEnvironmentIdOrgIdPlacesRouteWithChildren
-  '/kin/$environmentId/$orgId/lists': typeof ChatKinEnvironmentIdOrgIdListsRoute
+  '/kin/$environmentId/$orgId/bills': typeof ChatKinEnvironmentIdOrgIdBillsRoute
+  '/kin/$environmentId/$orgId/docs': typeof ChatKinEnvironmentIdOrgIdDocsRoute
+  '/kin/$environmentId/$orgId/files': typeof ChatKinEnvironmentIdOrgIdFilesRoute
   '/kin/$environmentId/$orgId/memory': typeof ChatKinEnvironmentIdOrgIdMemoryRoute
-  '/kin/$environmentId/$orgId/numbers': typeof ChatKinEnvironmentIdOrgIdNumbersRoute
   '/kin/$environmentId/$orgId/scheduled': typeof ChatKinEnvironmentIdOrgIdScheduledRoute
   '/kin/$environmentId/$orgId/settings': typeof ChatKinEnvironmentIdOrgIdSettingsRouteWithChildren
   '/kin/$environmentId/$orgId/team': typeof ChatKinEnvironmentIdOrgIdTeamRoute
   '/kin/$environmentId/$orgId/waiting': typeof ChatKinEnvironmentIdOrgIdWaitingRoute
-  '/kin/$environmentId/$orgId/work': typeof ChatKinEnvironmentIdOrgIdWorkRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/kin/$environmentId/$orgId/': typeof ChatKinEnvironmentIdOrgIdIndexRoute
-  '/kin/$environmentId/$orgId/clients': typeof ChatKinEnvironmentIdOrgIdPlacesClientsRoute
-  '/kin/$environmentId/$orgId/docs': typeof ChatKinEnvironmentIdOrgIdPlacesDocsRoute
-  '/kin/$environmentId/$orgId/files': typeof ChatKinEnvironmentIdOrgIdPlacesFilesRoute
-  '/kin/$environmentId/$orgId/money': typeof ChatKinEnvironmentIdOrgIdPlacesMoneyRoute
-  '/kin/$environmentId/$orgId/tasks': typeof ChatKinEnvironmentIdOrgIdPlacesTasksRoute
   '/kin/$environmentId/$orgId/engine/$space': typeof ChatKinEnvironmentIdOrgIdEngineSpaceRoute
-  '/kin/$environmentId/$orgId/list/$list': typeof ChatKinEnvironmentIdOrgIdListListRoute
+  '/kin/$environmentId/$orgId/record/$record': typeof ChatKinEnvironmentIdOrgIdRecordRecordRoute
   '/kin/$environmentId/$orgId/settings/$page': typeof ChatKinEnvironmentIdOrgIdSettingsPageRoute
-  '/kin/$environmentId/$orgId/space/$space': typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRoute
   '/kin/$environmentId/$orgId/settings/': typeof ChatKinEnvironmentIdOrgIdSettingsIndexRoute
   '/kin/$environmentId/$orgId/engine/$space/draft': typeof ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
@@ -617,7 +555,6 @@ export interface FileRoutesByTo {
   '/settings/check-ins': typeof ChatSettingsCheckInsRoute
   '/settings/company': typeof ChatSettingsCompanyRoute
   '/settings/connections': typeof ChatSettingsConnectionsRoute
-  '/settings/deals': typeof ChatSettingsDealsRoute
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
@@ -633,7 +570,6 @@ export interface FileRoutesByTo {
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/settings/secrets': typeof ChatSettingsSecretsRoute
-  '/settings/sections': typeof ChatSettingsSectionsRoute
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
@@ -643,25 +579,20 @@ export interface FileRoutesByTo {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/kin': typeof ChatKinIndexRoute
+  '/kin/$environmentId/$orgId/$': typeof ChatKinEnvironmentIdOrgIdSplatRoute
   '/kin/$environmentId/$orgId/$chatId': typeof ChatKinEnvironmentIdOrgIdChatIdRoute
-  '/kin/$environmentId/$orgId': typeof ChatKinEnvironmentIdOrgIdIndexRoute
-  '/kin/$environmentId/$orgId/lists': typeof ChatKinEnvironmentIdOrgIdListsRoute
+  '/kin/$environmentId/$orgId/bills': typeof ChatKinEnvironmentIdOrgIdBillsRoute
+  '/kin/$environmentId/$orgId/docs': typeof ChatKinEnvironmentIdOrgIdDocsRoute
+  '/kin/$environmentId/$orgId/files': typeof ChatKinEnvironmentIdOrgIdFilesRoute
   '/kin/$environmentId/$orgId/memory': typeof ChatKinEnvironmentIdOrgIdMemoryRoute
-  '/kin/$environmentId/$orgId/numbers': typeof ChatKinEnvironmentIdOrgIdNumbersRoute
   '/kin/$environmentId/$orgId/scheduled': typeof ChatKinEnvironmentIdOrgIdScheduledRoute
   '/kin/$environmentId/$orgId/team': typeof ChatKinEnvironmentIdOrgIdTeamRoute
   '/kin/$environmentId/$orgId/waiting': typeof ChatKinEnvironmentIdOrgIdWaitingRoute
-  '/kin/$environmentId/$orgId/work': typeof ChatKinEnvironmentIdOrgIdWorkRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
-  '/kin/$environmentId/$orgId/clients': typeof ChatKinEnvironmentIdOrgIdPlacesClientsRoute
-  '/kin/$environmentId/$orgId/docs': typeof ChatKinEnvironmentIdOrgIdPlacesDocsRoute
-  '/kin/$environmentId/$orgId/files': typeof ChatKinEnvironmentIdOrgIdPlacesFilesRoute
-  '/kin/$environmentId/$orgId/money': typeof ChatKinEnvironmentIdOrgIdPlacesMoneyRoute
-  '/kin/$environmentId/$orgId/tasks': typeof ChatKinEnvironmentIdOrgIdPlacesTasksRoute
+  '/kin/$environmentId/$orgId': typeof ChatKinEnvironmentIdOrgIdIndexRoute
   '/kin/$environmentId/$orgId/engine/$space': typeof ChatKinEnvironmentIdOrgIdEngineSpaceRoute
-  '/kin/$environmentId/$orgId/list/$list': typeof ChatKinEnvironmentIdOrgIdListListRoute
+  '/kin/$environmentId/$orgId/record/$record': typeof ChatKinEnvironmentIdOrgIdRecordRecordRoute
   '/kin/$environmentId/$orgId/settings/$page': typeof ChatKinEnvironmentIdOrgIdSettingsPageRoute
-  '/kin/$environmentId/$orgId/space/$space': typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRoute
   '/kin/$environmentId/$orgId/settings': typeof ChatKinEnvironmentIdOrgIdSettingsIndexRoute
   '/kin/$environmentId/$orgId/engine/$space/draft': typeof ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
@@ -696,7 +627,6 @@ export interface FileRoutesById {
   '/_chat/settings/check-ins': typeof ChatSettingsCheckInsRoute
   '/_chat/settings/company': typeof ChatSettingsCompanyRoute
   '/_chat/settings/connections': typeof ChatSettingsConnectionsRoute
-  '/_chat/settings/deals': typeof ChatSettingsDealsRoute
   '/_chat/settings/devices': typeof ChatSettingsDevicesRoute
   '/_chat/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/_chat/settings/diffs': typeof ChatSettingsDiffsRoute
@@ -712,7 +642,6 @@ export interface FileRoutesById {
   '/_chat/settings/providers': typeof ChatSettingsProvidersRoute
   '/_chat/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/_chat/settings/secrets': typeof ChatSettingsSecretsRoute
-  '/_chat/settings/sections': typeof ChatSettingsSectionsRoute
   '/_chat/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/_chat/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/_chat/settings/storage': typeof ChatSettingsStorageRoute
@@ -722,27 +651,21 @@ export interface FileRoutesById {
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/kin/': typeof ChatKinIndexRoute
+  '/_chat/kin/$environmentId/$orgId/$': typeof ChatKinEnvironmentIdOrgIdSplatRoute
   '/_chat/kin/$environmentId/$orgId/$chatId': typeof ChatKinEnvironmentIdOrgIdChatIdRoute
-  '/_chat/kin/$environmentId/$orgId/_places': typeof ChatKinEnvironmentIdOrgIdPlacesRouteWithChildren
-  '/_chat/kin/$environmentId/$orgId/lists': typeof ChatKinEnvironmentIdOrgIdListsRoute
+  '/_chat/kin/$environmentId/$orgId/bills': typeof ChatKinEnvironmentIdOrgIdBillsRoute
+  '/_chat/kin/$environmentId/$orgId/docs': typeof ChatKinEnvironmentIdOrgIdDocsRoute
+  '/_chat/kin/$environmentId/$orgId/files': typeof ChatKinEnvironmentIdOrgIdFilesRoute
   '/_chat/kin/$environmentId/$orgId/memory': typeof ChatKinEnvironmentIdOrgIdMemoryRoute
-  '/_chat/kin/$environmentId/$orgId/numbers': typeof ChatKinEnvironmentIdOrgIdNumbersRoute
   '/_chat/kin/$environmentId/$orgId/scheduled': typeof ChatKinEnvironmentIdOrgIdScheduledRoute
   '/_chat/kin/$environmentId/$orgId/settings': typeof ChatKinEnvironmentIdOrgIdSettingsRouteWithChildren
   '/_chat/kin/$environmentId/$orgId/team': typeof ChatKinEnvironmentIdOrgIdTeamRoute
   '/_chat/kin/$environmentId/$orgId/waiting': typeof ChatKinEnvironmentIdOrgIdWaitingRoute
-  '/_chat/kin/$environmentId/$orgId/work': typeof ChatKinEnvironmentIdOrgIdWorkRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/_chat/kin/$environmentId/$orgId/': typeof ChatKinEnvironmentIdOrgIdIndexRoute
-  '/_chat/kin/$environmentId/$orgId/_places/clients': typeof ChatKinEnvironmentIdOrgIdPlacesClientsRoute
-  '/_chat/kin/$environmentId/$orgId/_places/docs': typeof ChatKinEnvironmentIdOrgIdPlacesDocsRoute
-  '/_chat/kin/$environmentId/$orgId/_places/files': typeof ChatKinEnvironmentIdOrgIdPlacesFilesRoute
-  '/_chat/kin/$environmentId/$orgId/_places/money': typeof ChatKinEnvironmentIdOrgIdPlacesMoneyRoute
-  '/_chat/kin/$environmentId/$orgId/_places/tasks': typeof ChatKinEnvironmentIdOrgIdPlacesTasksRoute
   '/_chat/kin/$environmentId/$orgId/engine/$space': typeof ChatKinEnvironmentIdOrgIdEngineSpaceRoute
-  '/_chat/kin/$environmentId/$orgId/list/$list': typeof ChatKinEnvironmentIdOrgIdListListRoute
+  '/_chat/kin/$environmentId/$orgId/record/$record': typeof ChatKinEnvironmentIdOrgIdRecordRecordRoute
   '/_chat/kin/$environmentId/$orgId/settings/$page': typeof ChatKinEnvironmentIdOrgIdSettingsPageRoute
-  '/_chat/kin/$environmentId/$orgId/space/$space': typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRoute
   '/_chat/kin/$environmentId/$orgId/settings/': typeof ChatKinEnvironmentIdOrgIdSettingsIndexRoute
   '/_chat/kin/$environmentId/$orgId/engine/$space_/draft': typeof ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
@@ -777,7 +700,6 @@ export interface FileRouteTypes {
     | '/settings/check-ins'
     | '/settings/company'
     | '/settings/connections'
-    | '/settings/deals'
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
@@ -793,7 +715,6 @@ export interface FileRouteTypes {
     | '/settings/providers'
     | '/settings/scheduled-tasks'
     | '/settings/secrets'
-    | '/settings/sections'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
@@ -803,27 +724,21 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/kin/'
+    | '/kin/$environmentId/$orgId/$'
     | '/kin/$environmentId/$orgId/$chatId'
-    | '/kin/$environmentId/$orgId'
-    | '/kin/$environmentId/$orgId/lists'
+    | '/kin/$environmentId/$orgId/bills'
+    | '/kin/$environmentId/$orgId/docs'
+    | '/kin/$environmentId/$orgId/files'
     | '/kin/$environmentId/$orgId/memory'
-    | '/kin/$environmentId/$orgId/numbers'
     | '/kin/$environmentId/$orgId/scheduled'
     | '/kin/$environmentId/$orgId/settings'
     | '/kin/$environmentId/$orgId/team'
     | '/kin/$environmentId/$orgId/waiting'
-    | '/kin/$environmentId/$orgId/work'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/kin/$environmentId/$orgId/'
-    | '/kin/$environmentId/$orgId/clients'
-    | '/kin/$environmentId/$orgId/docs'
-    | '/kin/$environmentId/$orgId/files'
-    | '/kin/$environmentId/$orgId/money'
-    | '/kin/$environmentId/$orgId/tasks'
     | '/kin/$environmentId/$orgId/engine/$space'
-    | '/kin/$environmentId/$orgId/list/$list'
+    | '/kin/$environmentId/$orgId/record/$record'
     | '/kin/$environmentId/$orgId/settings/$page'
-    | '/kin/$environmentId/$orgId/space/$space'
     | '/kin/$environmentId/$orgId/settings/'
     | '/kin/$environmentId/$orgId/engine/$space/draft'
   fileRoutesByTo: FileRoutesByTo
@@ -855,7 +770,6 @@ export interface FileRouteTypes {
     | '/settings/check-ins'
     | '/settings/company'
     | '/settings/connections'
-    | '/settings/deals'
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
@@ -871,7 +785,6 @@ export interface FileRouteTypes {
     | '/settings/providers'
     | '/settings/scheduled-tasks'
     | '/settings/secrets'
-    | '/settings/sections'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
@@ -881,25 +794,20 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/kin'
+    | '/kin/$environmentId/$orgId/$'
     | '/kin/$environmentId/$orgId/$chatId'
-    | '/kin/$environmentId/$orgId'
-    | '/kin/$environmentId/$orgId/lists'
+    | '/kin/$environmentId/$orgId/bills'
+    | '/kin/$environmentId/$orgId/docs'
+    | '/kin/$environmentId/$orgId/files'
     | '/kin/$environmentId/$orgId/memory'
-    | '/kin/$environmentId/$orgId/numbers'
     | '/kin/$environmentId/$orgId/scheduled'
     | '/kin/$environmentId/$orgId/team'
     | '/kin/$environmentId/$orgId/waiting'
-    | '/kin/$environmentId/$orgId/work'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
-    | '/kin/$environmentId/$orgId/clients'
-    | '/kin/$environmentId/$orgId/docs'
-    | '/kin/$environmentId/$orgId/files'
-    | '/kin/$environmentId/$orgId/money'
-    | '/kin/$environmentId/$orgId/tasks'
+    | '/kin/$environmentId/$orgId'
     | '/kin/$environmentId/$orgId/engine/$space'
-    | '/kin/$environmentId/$orgId/list/$list'
+    | '/kin/$environmentId/$orgId/record/$record'
     | '/kin/$environmentId/$orgId/settings/$page'
-    | '/kin/$environmentId/$orgId/space/$space'
     | '/kin/$environmentId/$orgId/settings'
     | '/kin/$environmentId/$orgId/engine/$space/draft'
   id:
@@ -933,7 +841,6 @@ export interface FileRouteTypes {
     | '/_chat/settings/check-ins'
     | '/_chat/settings/company'
     | '/_chat/settings/connections'
-    | '/_chat/settings/deals'
     | '/_chat/settings/devices'
     | '/_chat/settings/diagnostics'
     | '/_chat/settings/diffs'
@@ -949,7 +856,6 @@ export interface FileRouteTypes {
     | '/_chat/settings/providers'
     | '/_chat/settings/scheduled-tasks'
     | '/_chat/settings/secrets'
-    | '/_chat/settings/sections'
     | '/_chat/settings/snap-shot'
     | '/_chat/settings/source-control'
     | '/_chat/settings/storage'
@@ -959,27 +865,21 @@ export interface FileRouteTypes {
     | '/_chat/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/_chat/kin/'
+    | '/_chat/kin/$environmentId/$orgId/$'
     | '/_chat/kin/$environmentId/$orgId/$chatId'
-    | '/_chat/kin/$environmentId/$orgId/_places'
-    | '/_chat/kin/$environmentId/$orgId/lists'
+    | '/_chat/kin/$environmentId/$orgId/bills'
+    | '/_chat/kin/$environmentId/$orgId/docs'
+    | '/_chat/kin/$environmentId/$orgId/files'
     | '/_chat/kin/$environmentId/$orgId/memory'
-    | '/_chat/kin/$environmentId/$orgId/numbers'
     | '/_chat/kin/$environmentId/$orgId/scheduled'
     | '/_chat/kin/$environmentId/$orgId/settings'
     | '/_chat/kin/$environmentId/$orgId/team'
     | '/_chat/kin/$environmentId/$orgId/waiting'
-    | '/_chat/kin/$environmentId/$orgId/work'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/_chat/kin/$environmentId/$orgId/'
-    | '/_chat/kin/$environmentId/$orgId/_places/clients'
-    | '/_chat/kin/$environmentId/$orgId/_places/docs'
-    | '/_chat/kin/$environmentId/$orgId/_places/files'
-    | '/_chat/kin/$environmentId/$orgId/_places/money'
-    | '/_chat/kin/$environmentId/$orgId/_places/tasks'
     | '/_chat/kin/$environmentId/$orgId/engine/$space'
-    | '/_chat/kin/$environmentId/$orgId/list/$list'
+    | '/_chat/kin/$environmentId/$orgId/record/$record'
     | '/_chat/kin/$environmentId/$orgId/settings/$page'
-    | '/_chat/kin/$environmentId/$orgId/space/$space'
     | '/_chat/kin/$environmentId/$orgId/settings/'
     | '/_chat/kin/$environmentId/$orgId/engine/$space_/draft'
   fileRoutesById: FileRoutesById
@@ -1181,13 +1081,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsSnapShotRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
-    '/_chat/settings/sections': {
-      id: '/_chat/settings/sections'
-      path: '/sections'
-      fullPath: '/settings/sections'
-      preLoaderRoute: typeof ChatSettingsSectionsRouteImport
-      parentRoute: typeof ChatSettingsRoute
-    }
     '/_chat/settings/secrets': {
       id: '/_chat/settings/secrets'
       path: '/secrets'
@@ -1293,13 +1186,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsDevicesRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
-    '/_chat/settings/deals': {
-      id: '/_chat/settings/deals'
-      path: '/deals'
-      fullPath: '/settings/deals'
-      preLoaderRoute: typeof ChatSettingsDealsRouteImport
-      parentRoute: typeof ChatSettingsRoute
-    }
     '/_chat/settings/connections': {
       id: '/_chat/settings/connections'
       path: '/connections'
@@ -1398,13 +1284,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport
       parentRoute: typeof ChatRoute
     }
-    '/_chat/kin/$environmentId/$orgId/work': {
-      id: '/_chat/kin/$environmentId/$orgId/work'
-      path: '/$environmentId/$orgId/work'
-      fullPath: '/kin/$environmentId/$orgId/work'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdWorkRouteImport
-      parentRoute: typeof ChatKinRoute
-    }
     '/_chat/kin/$environmentId/$orgId/waiting': {
       id: '/_chat/kin/$environmentId/$orgId/waiting'
       path: '/$environmentId/$orgId/waiting'
@@ -1433,13 +1312,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdScheduledRouteImport
       parentRoute: typeof ChatKinRoute
     }
-    '/_chat/kin/$environmentId/$orgId/numbers': {
-      id: '/_chat/kin/$environmentId/$orgId/numbers'
-      path: '/$environmentId/$orgId/numbers'
-      fullPath: '/kin/$environmentId/$orgId/numbers'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdNumbersRouteImport
-      parentRoute: typeof ChatKinRoute
-    }
     '/_chat/kin/$environmentId/$orgId/memory': {
       id: '/_chat/kin/$environmentId/$orgId/memory'
       path: '/$environmentId/$orgId/memory'
@@ -1447,18 +1319,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdMemoryRouteImport
       parentRoute: typeof ChatKinRoute
     }
-    '/_chat/kin/$environmentId/$orgId/lists': {
-      id: '/_chat/kin/$environmentId/$orgId/lists'
-      path: '/$environmentId/$orgId/lists'
-      fullPath: '/kin/$environmentId/$orgId/lists'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdListsRouteImport
+    '/_chat/kin/$environmentId/$orgId/files': {
+      id: '/_chat/kin/$environmentId/$orgId/files'
+      path: '/$environmentId/$orgId/files'
+      fullPath: '/kin/$environmentId/$orgId/files'
+      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdFilesRouteImport
       parentRoute: typeof ChatKinRoute
     }
-    '/_chat/kin/$environmentId/$orgId/_places': {
-      id: '/_chat/kin/$environmentId/$orgId/_places'
-      path: '/$environmentId/$orgId'
-      fullPath: '/kin/$environmentId/$orgId'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdPlacesRouteImport
+    '/_chat/kin/$environmentId/$orgId/docs': {
+      id: '/_chat/kin/$environmentId/$orgId/docs'
+      path: '/$environmentId/$orgId/docs'
+      fullPath: '/kin/$environmentId/$orgId/docs'
+      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdDocsRouteImport
+      parentRoute: typeof ChatKinRoute
+    }
+    '/_chat/kin/$environmentId/$orgId/bills': {
+      id: '/_chat/kin/$environmentId/$orgId/bills'
+      path: '/$environmentId/$orgId/bills'
+      fullPath: '/kin/$environmentId/$orgId/bills'
+      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdBillsRouteImport
       parentRoute: typeof ChatKinRoute
     }
     '/_chat/kin/$environmentId/$orgId/$chatId': {
@@ -1468,19 +1347,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdChatIdRouteImport
       parentRoute: typeof ChatKinRoute
     }
+    '/_chat/kin/$environmentId/$orgId/$': {
+      id: '/_chat/kin/$environmentId/$orgId/$'
+      path: '/$environmentId/$orgId/$'
+      fullPath: '/kin/$environmentId/$orgId/$'
+      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdSplatRouteImport
+      parentRoute: typeof ChatKinRoute
+    }
     '/_chat/kin/$environmentId/$orgId/settings/': {
       id: '/_chat/kin/$environmentId/$orgId/settings/'
       path: '/'
       fullPath: '/kin/$environmentId/$orgId/settings/'
       preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdSettingsIndexRouteImport
       parentRoute: typeof ChatKinEnvironmentIdOrgIdSettingsRoute
-    }
-    '/_chat/kin/$environmentId/$orgId/space/$space': {
-      id: '/_chat/kin/$environmentId/$orgId/space/$space'
-      path: '/$environmentId/$orgId/space/$space'
-      fullPath: '/kin/$environmentId/$orgId/space/$space'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRouteImport
-      parentRoute: typeof ChatKinRoute
     }
     '/_chat/kin/$environmentId/$orgId/settings/$page': {
       id: '/_chat/kin/$environmentId/$orgId/settings/$page'
@@ -1489,11 +1368,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdSettingsPageRouteImport
       parentRoute: typeof ChatKinEnvironmentIdOrgIdSettingsRoute
     }
-    '/_chat/kin/$environmentId/$orgId/list/$list': {
-      id: '/_chat/kin/$environmentId/$orgId/list/$list'
-      path: '/$environmentId/$orgId/list/$list'
-      fullPath: '/kin/$environmentId/$orgId/list/$list'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdListListRouteImport
+    '/_chat/kin/$environmentId/$orgId/record/$record': {
+      id: '/_chat/kin/$environmentId/$orgId/record/$record'
+      path: '/$environmentId/$orgId/record/$record'
+      fullPath: '/kin/$environmentId/$orgId/record/$record'
+      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdRecordRecordRouteImport
       parentRoute: typeof ChatKinRoute
     }
     '/_chat/kin/$environmentId/$orgId/engine/$space': {
@@ -1502,41 +1381,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/kin/$environmentId/$orgId/engine/$space'
       preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdEngineSpaceRouteImport
       parentRoute: typeof ChatKinRoute
-    }
-    '/_chat/kin/$environmentId/$orgId/_places/tasks': {
-      id: '/_chat/kin/$environmentId/$orgId/_places/tasks'
-      path: '/tasks'
-      fullPath: '/kin/$environmentId/$orgId/tasks'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdPlacesTasksRouteImport
-      parentRoute: typeof ChatKinEnvironmentIdOrgIdPlacesRoute
-    }
-    '/_chat/kin/$environmentId/$orgId/_places/money': {
-      id: '/_chat/kin/$environmentId/$orgId/_places/money'
-      path: '/money'
-      fullPath: '/kin/$environmentId/$orgId/money'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdPlacesMoneyRouteImport
-      parentRoute: typeof ChatKinEnvironmentIdOrgIdPlacesRoute
-    }
-    '/_chat/kin/$environmentId/$orgId/_places/files': {
-      id: '/_chat/kin/$environmentId/$orgId/_places/files'
-      path: '/files'
-      fullPath: '/kin/$environmentId/$orgId/files'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdPlacesFilesRouteImport
-      parentRoute: typeof ChatKinEnvironmentIdOrgIdPlacesRoute
-    }
-    '/_chat/kin/$environmentId/$orgId/_places/docs': {
-      id: '/_chat/kin/$environmentId/$orgId/_places/docs'
-      path: '/docs'
-      fullPath: '/kin/$environmentId/$orgId/docs'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdPlacesDocsRouteImport
-      parentRoute: typeof ChatKinEnvironmentIdOrgIdPlacesRoute
-    }
-    '/_chat/kin/$environmentId/$orgId/_places/clients': {
-      id: '/_chat/kin/$environmentId/$orgId/_places/clients'
-      path: '/clients'
-      fullPath: '/kin/$environmentId/$orgId/clients'
-      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdPlacesClientsRouteImport
-      parentRoute: typeof ChatKinEnvironmentIdOrgIdPlacesRoute
     }
     '/_chat/kin/$environmentId/$orgId/engine/$space_/draft': {
       id: '/_chat/kin/$environmentId/$orgId/engine/$space_/draft'
@@ -1547,33 +1391,6 @@ declare module '@tanstack/react-router' {
     }
   }
 }
-
-interface ChatKinEnvironmentIdOrgIdPlacesRouteChildren {
-  ChatKinEnvironmentIdOrgIdPlacesClientsRoute: typeof ChatKinEnvironmentIdOrgIdPlacesClientsRoute
-  ChatKinEnvironmentIdOrgIdPlacesDocsRoute: typeof ChatKinEnvironmentIdOrgIdPlacesDocsRoute
-  ChatKinEnvironmentIdOrgIdPlacesFilesRoute: typeof ChatKinEnvironmentIdOrgIdPlacesFilesRoute
-  ChatKinEnvironmentIdOrgIdPlacesMoneyRoute: typeof ChatKinEnvironmentIdOrgIdPlacesMoneyRoute
-  ChatKinEnvironmentIdOrgIdPlacesTasksRoute: typeof ChatKinEnvironmentIdOrgIdPlacesTasksRoute
-}
-
-const ChatKinEnvironmentIdOrgIdPlacesRouteChildren: ChatKinEnvironmentIdOrgIdPlacesRouteChildren =
-  {
-    ChatKinEnvironmentIdOrgIdPlacesClientsRoute:
-      ChatKinEnvironmentIdOrgIdPlacesClientsRoute,
-    ChatKinEnvironmentIdOrgIdPlacesDocsRoute:
-      ChatKinEnvironmentIdOrgIdPlacesDocsRoute,
-    ChatKinEnvironmentIdOrgIdPlacesFilesRoute:
-      ChatKinEnvironmentIdOrgIdPlacesFilesRoute,
-    ChatKinEnvironmentIdOrgIdPlacesMoneyRoute:
-      ChatKinEnvironmentIdOrgIdPlacesMoneyRoute,
-    ChatKinEnvironmentIdOrgIdPlacesTasksRoute:
-      ChatKinEnvironmentIdOrgIdPlacesTasksRoute,
-  }
-
-const ChatKinEnvironmentIdOrgIdPlacesRouteWithChildren =
-  ChatKinEnvironmentIdOrgIdPlacesRoute._addFileChildren(
-    ChatKinEnvironmentIdOrgIdPlacesRouteChildren,
-  )
 
 interface ChatKinEnvironmentIdOrgIdSettingsRouteChildren {
   ChatKinEnvironmentIdOrgIdSettingsPageRoute: typeof ChatKinEnvironmentIdOrgIdSettingsPageRoute
@@ -1595,45 +1412,41 @@ const ChatKinEnvironmentIdOrgIdSettingsRouteWithChildren =
 
 interface ChatKinRouteChildren {
   ChatKinIndexRoute: typeof ChatKinIndexRoute
+  ChatKinEnvironmentIdOrgIdSplatRoute: typeof ChatKinEnvironmentIdOrgIdSplatRoute
   ChatKinEnvironmentIdOrgIdChatIdRoute: typeof ChatKinEnvironmentIdOrgIdChatIdRoute
-  ChatKinEnvironmentIdOrgIdPlacesRoute: typeof ChatKinEnvironmentIdOrgIdPlacesRouteWithChildren
-  ChatKinEnvironmentIdOrgIdListsRoute: typeof ChatKinEnvironmentIdOrgIdListsRoute
+  ChatKinEnvironmentIdOrgIdBillsRoute: typeof ChatKinEnvironmentIdOrgIdBillsRoute
+  ChatKinEnvironmentIdOrgIdDocsRoute: typeof ChatKinEnvironmentIdOrgIdDocsRoute
+  ChatKinEnvironmentIdOrgIdFilesRoute: typeof ChatKinEnvironmentIdOrgIdFilesRoute
   ChatKinEnvironmentIdOrgIdMemoryRoute: typeof ChatKinEnvironmentIdOrgIdMemoryRoute
-  ChatKinEnvironmentIdOrgIdNumbersRoute: typeof ChatKinEnvironmentIdOrgIdNumbersRoute
   ChatKinEnvironmentIdOrgIdScheduledRoute: typeof ChatKinEnvironmentIdOrgIdScheduledRoute
   ChatKinEnvironmentIdOrgIdSettingsRoute: typeof ChatKinEnvironmentIdOrgIdSettingsRouteWithChildren
   ChatKinEnvironmentIdOrgIdTeamRoute: typeof ChatKinEnvironmentIdOrgIdTeamRoute
   ChatKinEnvironmentIdOrgIdWaitingRoute: typeof ChatKinEnvironmentIdOrgIdWaitingRoute
-  ChatKinEnvironmentIdOrgIdWorkRoute: typeof ChatKinEnvironmentIdOrgIdWorkRoute
   ChatKinEnvironmentIdOrgIdIndexRoute: typeof ChatKinEnvironmentIdOrgIdIndexRoute
   ChatKinEnvironmentIdOrgIdEngineSpaceRoute: typeof ChatKinEnvironmentIdOrgIdEngineSpaceRoute
-  ChatKinEnvironmentIdOrgIdListListRoute: typeof ChatKinEnvironmentIdOrgIdListListRoute
-  ChatKinEnvironmentIdOrgIdSpaceSpaceRoute: typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRoute
+  ChatKinEnvironmentIdOrgIdRecordRecordRoute: typeof ChatKinEnvironmentIdOrgIdRecordRecordRoute
   ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute: typeof ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
 
 const ChatKinRouteChildren: ChatKinRouteChildren = {
   ChatKinIndexRoute: ChatKinIndexRoute,
+  ChatKinEnvironmentIdOrgIdSplatRoute: ChatKinEnvironmentIdOrgIdSplatRoute,
   ChatKinEnvironmentIdOrgIdChatIdRoute: ChatKinEnvironmentIdOrgIdChatIdRoute,
-  ChatKinEnvironmentIdOrgIdPlacesRoute:
-    ChatKinEnvironmentIdOrgIdPlacesRouteWithChildren,
-  ChatKinEnvironmentIdOrgIdListsRoute: ChatKinEnvironmentIdOrgIdListsRoute,
+  ChatKinEnvironmentIdOrgIdBillsRoute: ChatKinEnvironmentIdOrgIdBillsRoute,
+  ChatKinEnvironmentIdOrgIdDocsRoute: ChatKinEnvironmentIdOrgIdDocsRoute,
+  ChatKinEnvironmentIdOrgIdFilesRoute: ChatKinEnvironmentIdOrgIdFilesRoute,
   ChatKinEnvironmentIdOrgIdMemoryRoute: ChatKinEnvironmentIdOrgIdMemoryRoute,
-  ChatKinEnvironmentIdOrgIdNumbersRoute: ChatKinEnvironmentIdOrgIdNumbersRoute,
   ChatKinEnvironmentIdOrgIdScheduledRoute:
     ChatKinEnvironmentIdOrgIdScheduledRoute,
   ChatKinEnvironmentIdOrgIdSettingsRoute:
     ChatKinEnvironmentIdOrgIdSettingsRouteWithChildren,
   ChatKinEnvironmentIdOrgIdTeamRoute: ChatKinEnvironmentIdOrgIdTeamRoute,
   ChatKinEnvironmentIdOrgIdWaitingRoute: ChatKinEnvironmentIdOrgIdWaitingRoute,
-  ChatKinEnvironmentIdOrgIdWorkRoute: ChatKinEnvironmentIdOrgIdWorkRoute,
   ChatKinEnvironmentIdOrgIdIndexRoute: ChatKinEnvironmentIdOrgIdIndexRoute,
   ChatKinEnvironmentIdOrgIdEngineSpaceRoute:
     ChatKinEnvironmentIdOrgIdEngineSpaceRoute,
-  ChatKinEnvironmentIdOrgIdListListRoute:
-    ChatKinEnvironmentIdOrgIdListListRoute,
-  ChatKinEnvironmentIdOrgIdSpaceSpaceRoute:
-    ChatKinEnvironmentIdOrgIdSpaceSpaceRoute,
+  ChatKinEnvironmentIdOrgIdRecordRecordRoute:
+    ChatKinEnvironmentIdOrgIdRecordRecordRoute,
   ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute:
     ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute,
 }
@@ -1652,7 +1465,6 @@ interface ChatSettingsRouteChildren {
   ChatSettingsCheckInsRoute: typeof ChatSettingsCheckInsRoute
   ChatSettingsCompanyRoute: typeof ChatSettingsCompanyRoute
   ChatSettingsConnectionsRoute: typeof ChatSettingsConnectionsRoute
-  ChatSettingsDealsRoute: typeof ChatSettingsDealsRoute
   ChatSettingsDevicesRoute: typeof ChatSettingsDevicesRoute
   ChatSettingsDiagnosticsRoute: typeof ChatSettingsDiagnosticsRoute
   ChatSettingsDiffsRoute: typeof ChatSettingsDiffsRoute
@@ -1668,7 +1480,6 @@ interface ChatSettingsRouteChildren {
   ChatSettingsProvidersRoute: typeof ChatSettingsProvidersRoute
   ChatSettingsScheduledTasksRoute: typeof ChatSettingsScheduledTasksRoute
   ChatSettingsSecretsRoute: typeof ChatSettingsSecretsRoute
-  ChatSettingsSectionsRoute: typeof ChatSettingsSectionsRoute
   ChatSettingsSnapShotRoute: typeof ChatSettingsSnapShotRoute
   ChatSettingsSourceControlRoute: typeof ChatSettingsSourceControlRoute
   ChatSettingsStorageRoute: typeof ChatSettingsStorageRoute
@@ -1689,7 +1500,6 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsCheckInsRoute: ChatSettingsCheckInsRoute,
   ChatSettingsCompanyRoute: ChatSettingsCompanyRoute,
   ChatSettingsConnectionsRoute: ChatSettingsConnectionsRoute,
-  ChatSettingsDealsRoute: ChatSettingsDealsRoute,
   ChatSettingsDevicesRoute: ChatSettingsDevicesRoute,
   ChatSettingsDiagnosticsRoute: ChatSettingsDiagnosticsRoute,
   ChatSettingsDiffsRoute: ChatSettingsDiffsRoute,
@@ -1705,7 +1515,6 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsProvidersRoute: ChatSettingsProvidersRoute,
   ChatSettingsScheduledTasksRoute: ChatSettingsScheduledTasksRoute,
   ChatSettingsSecretsRoute: ChatSettingsSecretsRoute,
-  ChatSettingsSectionsRoute: ChatSettingsSectionsRoute,
   ChatSettingsSnapShotRoute: ChatSettingsSnapShotRoute,
   ChatSettingsSourceControlRoute: ChatSettingsSourceControlRoute,
   ChatSettingsStorageRoute: ChatSettingsStorageRoute,
