@@ -9,6 +9,7 @@ import {
   type KinAttachment,
   type KinChatError,
   type KinFilesChangeResult,
+  type KinFilesUploadResult,
   KinOrgId,
   KinPersonId,
 } from "@t3tools/contracts";
@@ -88,11 +89,11 @@ const fakeStore = (attachmentsDir: string, pendingDir: string) => {
   });
 };
 
-export const itemOf = (result: KinFilesChangeResult) => {
+export const itemOf = (result: KinFilesChangeResult | KinFilesUploadResult) => {
   if (result._tag !== "changed") throw new Error(`expected a change, got ${result._tag}`);
   return result.items[0]!;
 };
-export const batchOf = (result: KinFilesChangeResult) => {
+export const batchOf = (result: KinFilesChangeResult | KinFilesUploadResult) => {
   if (result._tag !== "changed") throw new Error(`expected a change, got ${result._tag}`);
   return result.batchId;
 };

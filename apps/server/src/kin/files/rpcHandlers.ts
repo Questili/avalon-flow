@@ -106,6 +106,7 @@ export const makeKinFilesHandlers = Effect.fn("makeKinFilesHandlers")(function* 
           input.parentId,
           input.attachments,
           sessionUploadOwner(session),
+          input.same,
         ),
       ),
     "kin.files.move": (input) =>

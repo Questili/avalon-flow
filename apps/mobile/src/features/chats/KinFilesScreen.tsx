@@ -48,6 +48,7 @@ import { Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { kinFilesAskAgain } from "./kinFilesAskAgain";
 import { AppBar } from "./components/KinAppBar";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -386,8 +387,11 @@ export function KinFilesPage(
       setBusy(null);
       return setProblem(sent.text);
     }
-    const outcome = await changes.upload(folder.id, sent.attachments);
+    const outcome = await changes.upload(folder.id, sent.attachments, (names) =>
+      kinFilesAskAgain(names, m),
+    );
     setBusy(null);
+    if (outcome === null) return kinFilesReleaseUploads(environmentId, sent.attachments);
     if (outcome._tag !== "done") await kinFilesReleaseUploads(environmentId, sent.attachments);
     report(outcome);
   };
