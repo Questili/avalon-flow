@@ -2651,17 +2651,19 @@ it.effect("an agent brings in a register with one card, and one take-back remove
       "4 payments: amount ₹4,27,600",
       "5 new clients: Night Owl Films Pvt Ltd, Blue Hour Productions, Kadam Weddings, Orbit Dental and Studio Teen",
       "6 invoices keep their own numbers, NL/26-27/041 to NL/26-27/046. The next one made here is NL/26-27/047",
+      "",
       "Left out: row 6 (NL/26-27/042, Blue Hour Productions, Lights, 05/11/2026)",
       "Note: Row 6 is INV 042 again.",
       '"night owl films" is read as Night Owl Films Pvt Ltd.',
-      "Amounts are read as INR.",
     ]);
     assert.lengthOf(posted, cards + 1);
     assert.strictEqual(yield* count, 0);
 
     const done = yield* tapOn(rhea);
-    assert.include(done, { title: "Added 7 invoices", space: "invoices" });
-    assert.include(done.text, "owed ₹2,44,817.69");
+    assert.include(done, {
+      title: "Added 7 invoices. 5 issued: total ₹6,72,417.69, owed ₹2,44,817.69",
+      space: "invoices",
+    });
     const live = yield* count;
     assert.strictEqual(live, 7 + 4 + 5);
     const figure = (name: string) =>
@@ -2701,7 +2703,7 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     const again = yield* bring({ skip: [6] });
     assert.include(
       again.json.problems[0],
-      'Row 1, number "NL/26-27/041": This number is already used.',
+      'Rows 1 ("NL/26-27/041"), 2 ("NL/26-27/042"), 3 ("NL/26-27/043"), 4 ("NL/26-27/044"), 5 ("NL/26-27/045") and 7 ("NL/26-27/046"), number: This number is already used.',
     );
   }).pipe(Effect.provide(layer)),
 );
@@ -2809,6 +2811,7 @@ it.effect(
           "3 new items: Drill 12, Drill 13 and Scaffold frames",
           "2 new customers: Rohan Builders and Meera Homes",
           "3 hires keep their own numbers, R-031 to R-033. The next one made here is R-034",
+          "",
           "Row 4 is about the same hire as a row above, so it is joined to it.",
         ],
         asked.text,
@@ -2843,7 +2846,7 @@ it.effect(
       assert.strictEqual(yield* count, 0);
       const [open] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_events`;
       yield* askedBy(rhea);
-      assert.include(yield* tapOn(rhea), { title: "Added 3 hires" });
+      assert.include(yield* tapOn(rhea), { title: "Added 3 hires. 2 out" });
       assert.strictEqual(yield* count, 3 + 3 + 2 + 3);
       const [after] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_events`;
       assert.deepStrictEqual(after, open);

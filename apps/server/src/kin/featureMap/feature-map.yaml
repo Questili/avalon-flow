@@ -1589,9 +1589,11 @@ features:
     tab: spaces
     web: [home, "section:Spaces", button:Import]
     phone: [KinEngine, KinEngineImport, KinEngineImportTo]
+    tools: [space_import]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    note: In a Space's menu, for whoever its rules let import. Avalon Flow proposes where each column goes and says what it will add before anything is written. Export is beside it.
+    note: In a Space's menu, for whoever its rules let import. Avalon Flow proposes where each column goes and says what it will add before anything is written. Export is beside it. An agent sent the file does the same and posts one card.
     proof:
+      - apps/server/src/kin/spaceEngine/build/build.test.ts
       - apps/server/src/kin/spaceEngine/transfer/csvFile.test.ts
     walk: [web, phone]
 

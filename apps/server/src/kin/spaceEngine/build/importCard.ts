@@ -38,7 +38,7 @@ export type SealedImport = {
   readonly personId: string;
   readonly input: Omit<ImportInput, "orgId">;
   readonly file?: CardFile | undefined;
-  /** "Added 6 invoices", and what they come to. */
+  /** "Added 6 invoices", with what most of them come to. */
   readonly title: string;
   readonly text: string;
   /** Each of its rows, so a later card of the same rows takes this one's place. */

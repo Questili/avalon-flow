@@ -530,7 +530,12 @@ export const readyOf = (company: Company, away: ReadonlyArray<string> = []) => {
 };
 export const mapNext = (live: boolean, ready: boolean) =>
   [
-    live ? "Link to these kinds rather than making a second one." : "Nothing is built yet.",
+    ...(live
+      ? [
+          "A list or file of past records goes in with space_import.",
+          "Link to these kinds rather than making a second one.",
+        ]
+      : ["Nothing is built yet."]),
     ...(ready
       ? [
           'When one of `ready` fits, start from it, space_draft({"space": "<name>", "ready": true}), then change only what they asked.',

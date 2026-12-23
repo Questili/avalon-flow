@@ -336,6 +336,10 @@
       "desc": 148,
       "schema": 141
     },
+    "space_import": {
+      "desc": 200,
+      "schema": 1837
+    },
     "space_manage_ask": {
       "desc": 180,
       "schema": 535
@@ -362,12 +366,12 @@
     "reminder": 3174,
     "groupReply": 2768
   },
-  "kinToolIndexBytes": 7022,
+  "kinToolIndexBytes": 7091,
   "kinTurnStartBytes": {
-    "claudeAgent": 24929,
-    "codex": 24791,
-    "acpRegistry": 25180,
-    "antigravity": 25180,
-    "opencode": 24755
+    "claudeAgent": 24998,
+    "codex": 24860,
+    "acpRegistry": 25249,
+    "antigravity": 25249,
+    "opencode": 24824
   }
 }

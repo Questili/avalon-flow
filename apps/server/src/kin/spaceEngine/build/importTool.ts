@@ -232,7 +232,7 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
         problems.length === 0
           ? ["There is nothing to add."]
           : [
-              ...problems.slice(0, SAID).map((one) => cutText(one, 500)),
+              ...problems.slice(0, SAID).map((one) => cutText(one, 900)),
               ...(problems.length > SAID ? [`${problems.length - SAID} more like these.`] : []),
             ],
       ...back,
@@ -265,11 +265,8 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
       personId,
       input: checked,
       file: read?.from,
-      title: `Added ${words.count}`,
-      text: cutText(
-        `${words.totals.join(". ")}. To take all of it back: Import in ${where}, Undo.`,
-        600,
-      ),
+      title: cutText(`Added ${words.count}. ${words.most}`, 160),
+      text: `To take all of it back: Import in ${where}, Undo.`,
       rows: plan.rows.map((row) => row.cells.map((cell) => cell.trim()).join("\u001f")),
     },
   });

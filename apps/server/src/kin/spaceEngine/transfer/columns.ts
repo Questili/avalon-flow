@@ -248,6 +248,7 @@ export const guessColumns = (
     if (field.linkKind && c.kinds[field.linkKind]) {
       const kw = kindWords(field.linkKind, c.kinds[field.linkKind]!.d as { words?: unknown });
       words.add(fold(kw.one));
+      words.add(fold(`${kw.one} name`));
       words.add(fold(field.linkKind));
     }
     for (const alike of SAME_WORDS)

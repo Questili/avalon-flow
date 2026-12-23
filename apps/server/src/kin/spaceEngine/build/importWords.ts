@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import { cutText } from "../../text.ts";
 import type { C } from "../lang.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import type { planImport } from "../transfer/importPlan.ts";
+import { ABOVE_NAMES, type planImport } from "../transfer/importPlan.ts";
 import type { Numbers, Outcome, RawRow, Shown } from "../types.ts";
 import { currencyOf } from "./records.ts";
 import { capital, fieldWord, listed, manyOf, oneOf, stageWord, typeOf } from "./words.ts";
@@ -21,6 +21,10 @@ type Dry = Extract<Outcome, { readonly ok: true }>;
 const AMOUNTS = 3;
 const NAMED = 5;
 const ROWS_SAID = 5;
+const COLUMNS_SAID = 10;
+/** Past this many of one sort, their rows are listed once. */
+const ALIKE = 3;
+const VALUES_SAID = 12;
 
 /** The amounts a kind's own lists show, in the order it defines them; its own amounts where none does. */
 const amountsOf = (c: C, kind: string) => {
@@ -141,18 +145,27 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
       `${some.length} new ${some.length === 1 ? oneOf(c.def, kind) : manyOf(c.def, kind)}: ${andMore(names, NAMED)}`,
     );
   }
-  const totals = [...lines];
   lines.push(...numbersLine(c, plan.commands, numbers, dry.next ?? {}));
 
   const left = skipped.map((row) => {
     const cells = plan.rows[row - 1]?.cells.map((cell) => cell.trim()).filter(Boolean) ?? [];
     return `row ${row} (${cutText(cells.slice(0, 4).join(", "), 80)})`;
   });
-  if (left.length > 0) lines.push(`Left out: ${andMore(left, ROWS_SAID)}`);
-  if (note !== undefined) lines.push(`Note: ${cutText(note, 400)}`);
-  lines.push(...check.notices);
-  if (check.asks.currency === true) lines.push(`Amounts are read as ${home}.`);
-  return { lines, totals, count: counted(c, check.kind, main.length) };
+  const beside: Array<string> = [];
+  if (left.length > 0) beside.push(`Left out: ${andMore(left, ROWS_SAID)}`);
+  const unread = check.columns.flatMap(({ header, sample, target }) =>
+    target === "skip" && header !== "" && sample !== "" ? [header] : [],
+  );
+  if (unread.length > 0) beside.push(`Columns not brought in: ${andMore(unread, COLUMNS_SAID)}`);
+  if (note !== undefined) beside.push(`Note: ${cutText(note, 400)}`);
+  // A sheet's own title is no news to whoever keeps it.
+  beside.push(...check.notices.filter((one) => !one.startsWith(ABOVE_NAMES)));
+  return {
+    lines: beside.length === 0 ? lines : [...lines, "", ...beside],
+    /** What most of them come to. */
+    most: lines[0]!,
+    count: counted(c, check.kind, main.length),
+  };
 });
 
 /** "6 keep their number, NL/26-27/041 to NL/26-27/046. The next one here is NL/26-27/047." */
@@ -212,10 +225,26 @@ export const importProblems = (check: KinEngineTransferCheck): ReadonlyArray<str
     ...(asks.decimalMark === true && check.mapping.decimalMark === undefined
       ? ["Amounts such as 1.234 can be read two ways: say which with decimal."]
       : []),
-    ...check.problems.map(({ rows, field, value, say, fits }) => {
-      const about =
-        field === undefined ? "" : `, ${field}${value === "" ? "" : ` "${cutText(value, 80)}"`}`;
-      return `${rowsSaid(check, rows)}${about}: ${say}${fits?.length ? ` Fits: ${fits.slice(0, 6).join(", ")}.` : ""}`;
+    ...[
+      ...Map.groupBy(check.problems, ({ field, say }) => `${field ?? ""}\0${say}`).values(),
+    ].flatMap((alike) => {
+      const { field, say } = alike[0]!;
+      const rows = alike.flatMap((one) =>
+        one.rows.map((row) =>
+          alike.length > VALUES_SAID || one.value === ""
+            ? String(row)
+            : `${row} ("${cutText(one.value, 40)}")`,
+        ),
+      );
+      if (alike.length > ALIKE)
+        return [`Rows ${listed(rows)}${field === undefined ? "" : `, ${field}`}: ${say}`];
+      return alike.map((one) => {
+        const about =
+          field === undefined
+            ? ""
+            : `, ${field}${one.value === "" ? "" : ` "${cutText(one.value, 80)}"`}`;
+        return `${rowsSaid(check, one.rows)}${about}: ${say}${one.fits?.length ? ` Fits: ${one.fits.slice(0, 6).join(", ")}.` : ""}`;
+      });
     }),
     ...asks.links.map(
       (one) =>

@@ -1063,9 +1063,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       ),
   );
   const notices = [
-    ...(csv.above === undefined
-      ? []
-      : [`Left out above the column names: ${csv.above.join("; ").slice(0, 200)}`]),
+    ...(csv.above === undefined ? [] : [`${ABOVE_NAMES}: ${csv.above.join("; ").slice(0, 200)}`]),
     ...(csv.left ?? [])
       .slice(0, ROWS_NAMED)
       .map(({ text, what }) => `Left out ${what}: ${cutText(text, 80)}`),
@@ -1202,6 +1200,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   return { check, commands, numbers: brought, fileName, upload, kindLabel, rows: csv.rows };
 });
 
+export const ABOVE_NAMES = "Left out above the column names";
 export const IMPORT_CHANGED =
   "Something here changed since you checked. Check again before importing.";
 export const IMPORT_UNSETTLED = "Some rows still need a fix or a choice before importing.";

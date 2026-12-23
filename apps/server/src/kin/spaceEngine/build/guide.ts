@@ -65,7 +65,7 @@ export const GUIDE = `A Space is one YAML definition. The app stores records, en
 Flow
 1. space_map first. Start from a \`ready\` one when it fits. Link to existing kinds with \`uses\`; never make a second one. Keep a Space to 2–4 kinds and link Spaces rather than cramming a company into one.
 2. Draft at once; never ask whether to build it, the publish card does. Ask first (at most 3) only what changes what gets built and can't be guessed. Build what they asked for and what it can't work without; offer any extra in one line instead of adding it.
-3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask, with give: [{role, person}] if they said who should have it. Only an owner's tap publishes. Never drop a live kind or stage.
+3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask, with give: [{role, person}] if they said who should have it. Only an owner's tap publishes. Never drop a live kind or stage. Once it is live, a list or file they already keep goes in with space_import.
 
 icon (top-level, after name): always set the closest of
   ${KIN_ENGINE_ICONS.join(" | ")}
