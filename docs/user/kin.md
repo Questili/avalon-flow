@@ -340,10 +340,10 @@ restricted.
 
 ## Group chats and the company chat
 
-A group is one chat with any mix of agents and people (**New → New group**). Anyone can start a
-plain group and run the one they started (shown as **Runs this group**). A teammate can add only
-people and agents they may message, and never a pair an owner restricted from
-messaging each other. A teammate who runs a group can clear it only when no owner is
+A group is one chat with any mix of agents and people (**New → New group**). Pick who is in it; with
+no name typed, it is named after them. Anyone can start a plain group and run the one they started
+(shown as **Runs this group**). A teammate can add only people and agents they may message, and
+never a pair an owner restricted from messaging each other. A teammate who runs a group can clear it only when no owner is
 in it and no Confirm card is waiting, and can delete it only when no owner is in it.
 The first agent you pick answers general messages. If you reply to a teammate or mention only
 people, agents stay quiet. To ask an agent in the same message, type `@` and select its name.
