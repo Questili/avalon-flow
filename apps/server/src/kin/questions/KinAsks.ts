@@ -245,6 +245,10 @@ const notFound = new KinChatError({
 });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const notAllowed = new KinChatError({ reason: "not_allowed", message: "This ask is not for you." });
+const notSaid = new KinChatError({
+  reason: "not_allowed",
+  message: "They haven't answered this in words here. Leave its card for their tap.",
+});
 const unreadableAsk = new KinChatError({
   reason: "not_allowed",
   message: REFUSAL_WORDS.askUnreadable,
@@ -1735,6 +1739,7 @@ const make = Effect.gen(function* () {
             card.options.find((candidate) => candidate.optionId === input.button));
     if (option === undefined) return yield* invalid("Unknown option.");
     const sealed = yield* planFor({ ...row, optionId: option.optionId });
+    let typed = input.words;
     if (input.via === "words") {
       if (
         row.protected === 1 ||
@@ -1751,8 +1756,10 @@ const make = Effect.gen(function* () {
         chatId: row.chatId,
         personId: input.personId,
         since: { messageId: widget.messageId, seq: card.seq },
+        said: input.words,
       });
-      if (theirs?.body !== input.words.trim()) return yield* notAllowed;
+      if (theirs === undefined) return yield* notSaid;
+      typed = theirs.body;
     } else if (
       Object.keys(input.values ?? {}).some(
         (key) => !blocks.ask.some((one) => one.type === "value" && "id" in one && one.id === key),
@@ -1844,7 +1851,7 @@ const make = Effect.gen(function* () {
       ...(yield* tapper(name)),
       button: option.label,
       ...(dismissed ? { dismissed: true as const } : {}),
-      ...(input.words === undefined ? {} : { words: input.words }),
+      ...(typed === undefined ? {} : { words: typed }),
       ...(values === undefined ? {} : { values }),
       ...(input.attachmentId === undefined ? {} : { attachmentId: input.attachmentId }),
       ...(ran === undefined ? {} : { outcome: ran.text }),
@@ -1880,9 +1887,9 @@ const make = Effect.gen(function* () {
     }
     // The tap's own line in the chat, which its row and previews show: as the settled card says it.
     const said =
-      answerTyped({ words: input.words, values }) === ""
+      answerTyped({ words: typed, values }) === ""
         ? option.label
-        : answerLine({ words: input.words, values, button: option.label }, blocks);
+        : answerLine({ words: typed, values, button: option.label }, blocks);
     return {
       replayed: false as const,
       ...(said === "" ? {} : { said }),
