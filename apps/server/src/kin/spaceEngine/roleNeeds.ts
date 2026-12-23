@@ -1,7 +1,7 @@
 // roleNeeds.ts: what a role can't show by itself, because its records follow others it doesn't open.
 import type { C } from "./lang.ts";
 import { heldIn, withAlso } from "./roles.ts";
-import { grantOf, topKind } from "./sight.ts";
+import { grantsBy, topKind } from "./sight.ts";
 
 /** The first kind on the way up that is closed, and whether every record needs one. */
 type Closed = { readonly on: string; readonly all: boolean };
@@ -11,7 +11,7 @@ const closedAbove = (c: C, held: ReadonlyArray<string>, kind: string): Closed | 
   for (const link of at.follows) {
     const { to, need } = at.fields[link]!.d;
     const up = topKind(c, to!);
-    const closed = held.some((role) => grantOf(c, role, up))
+    const closed = held.some((role) => grantsBy(c, role, up).length > 0)
       ? closedAbove(c, held, up)
       : { on: up, all: true };
     if (closed === undefined) continue;
@@ -24,7 +24,8 @@ const closedAbove = (c: C, held: ReadonlyArray<string>, kind: string): Closed | 
 
 /** Whether these roles open at least some of a kind. */
 export const opens = (c: C, held: ReadonlyArray<string>, kind: string): boolean =>
-  held.some((role) => grantOf(c, role, kind)) && closedAbove(c, held, kind)?.all !== true;
+  held.some((role) => grantsBy(c, role, kind).length > 0) &&
+  closedAbove(c, held, kind)?.all !== true;
 
 export type RoleNeed = {
   /** The kind that has to be open to them, whichever Space keeps it. */

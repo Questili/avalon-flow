@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { type KinChatId, type KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { KEY_SENT_STORED } from "../chat/keySent.ts";
 import { shortHash } from "../shortHash.ts";
 import { ensureNotesSchema } from "../spaceEngine/notes/store.ts";
 import {
@@ -22,6 +23,7 @@ type CommentRow = {
   readonly body: string;
   readonly filesJson: string;
   readonly createdAt: number;
+  readonly codingAgentKey: string | null;
 };
 
 type StoredAttachment = { readonly id?: unknown };
@@ -58,7 +60,8 @@ export const migrateTaskCommentsForRecord = Effect.fn("KinTaskCommentCarryOver.m
         n.author_id AS "authorId",
         n.body AS body,
         n.files_json AS "filesJson",
-        n.created_at AS "createdAt"
+        n.created_at AS "createdAt",
+        n.coding_agent_key AS "codingAgentKey"
       FROM kin_engine_record_notes n
       WHERE n.org_id = ${orgId} AND n.record_id = ${recordId}
         AND n.removed_at IS NULL
@@ -225,7 +228,10 @@ export const migrateTaskCommentsForRecord = Effect.fn("KinTaskCommentCarryOver.m
       const createdAtIso = iso(comment.createdAt);
       const attachments = parseAttachments(comment.filesJson);
       const attachmentsJson = attachments.length > 0 ? encodeAttachmentsJson(attachments) : null;
-      const clientMessageId = `send:migrated-cmt:${comment.commentId}`;
+      const clientMessageId =
+        comment.codingAgentKey === null
+          ? `send:migrated-cmt:${comment.commentId}`
+          : `${KEY_SENT_STORED}${comment.codingAgentKey}:${shortHash(comment.commentId, 24)}`;
 
       if (comment.authorKind === "person") {
         const member = personMemberId.get(comment.authorId);

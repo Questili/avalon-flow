@@ -56,8 +56,8 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   ),
   kin_record_comments: moves(
     `org_id comment_id record_id seq author_kind author_id body files_json request_hash created_at
-     removed_at removed_by_kind removed_by_id`,
-    "asked_by_person_id coding_agent_key outside_source",
+     removed_at removed_by_kind removed_by_id coding_agent_key`,
+    "asked_by_person_id outside_source",
   ),
   kin_record_comment_files: moves("org_id attachment_id comment_id", ""),
   kin_client_touches: moves(

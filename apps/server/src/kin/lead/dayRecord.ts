@@ -161,7 +161,7 @@ export const dayRecord = Effect.fn("KinDayRecord.read")(function* (input: {
     body: string;
   }>`SELECT * FROM (
       SELECT n.record_id AS "recordId", NULL AS doc, NULL AS title, n.author_kind AS "authorKind",
-        n.author_id AS "authorId", 0 AS "codingAgent", n.body, n.created_at AS at
+        n.author_id AS "authorId", n.coding_agent_key IS NOT NULL AS "codingAgent", n.body, n.created_at AS at
       FROM kin_engine_record_notes n WHERE n.org_id = ${orgId} AND n.removed_at IS NULL
         AND n.created_at >= ${from} AND n.created_at < ${until}
       UNION ALL

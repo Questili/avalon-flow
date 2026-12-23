@@ -56,6 +56,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppBar } from "../components/KinAppBar";
 import { KinTabChips } from "../components/KinTabChips";
+import { KinKeyboardRoom } from "../components/KinKeyboardRoom";
 import { useKinBottomInset } from "../components/KinScrollView";
 import { kinTabActions, kinTabFoot, useKinTab } from "../components/KinTab";
 import { kinHaptics } from "../kinHaptics";
@@ -710,98 +711,100 @@ function Page(
         {...(searches ? { search: bar } : {})}
       />
       <ScreenContent surface="screen">
-        <LegendList<EngineItem>
-          renderScrollComponent={NativeScrollView}
-          {...(props.pull ?? {})}
-          className="flex-1"
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{
-            paddingTop: 12,
-            paddingBottom: tab === null ? 24 + bottomInset : kinTabFoot(tab.bottomClearance),
-          }}
-          data={unused === null ? items : NOTHING_YET}
-          keyExtractor={(item) => item.id}
-          getItemType={(item) => item.kind}
-          extraData={{ page, busy: acts.busy, tabs, locale, choosing }}
-          estimatedItemSize={64}
-          onEndReached={() => {
-            if (trailingFoot?.kind !== "foot") return;
-            const state = lists.get(trailingFoot.list.id);
-            if (state !== undefined && !state.loading && state.failed === null) state.more?.();
-          }}
-          onEndReachedThreshold={0.5}
-          onScrollBeginDrag={hold}
-          ListEmptyComponent={
-            unused === null ? null : (
-              <View className="px-4">
-                <EmptyState
-                  variant="plain"
-                  title={unused.title}
-                  detail={unused.detail}
-                  action={
-                    unused.add === null || fixed ? undefined : (
-                      <Button
-                        tone="primary"
-                        icon="plus"
-                        label={unused.add.label}
-                        onPress={() => act(unused.add!, null)}
-                      />
-                    )
-                  }
-                />
+        <KinKeyboardRoom>
+          <LegendList<EngineItem>
+            renderScrollComponent={NativeScrollView}
+            {...(props.pull ?? {})}
+            className="flex-1"
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingTop: 12,
+              paddingBottom: tab === null ? 24 + bottomInset : kinTabFoot(tab.bottomClearance),
+            }}
+            data={unused === null ? items : NOTHING_YET}
+            keyExtractor={(item) => item.id}
+            getItemType={(item) => item.kind}
+            extraData={{ page, busy: acts.busy, tabs, locale, choosing }}
+            estimatedItemSize={64}
+            onEndReached={() => {
+              if (trailingFoot?.kind !== "foot") return;
+              const state = lists.get(trailingFoot.list.id);
+              if (state !== undefined && !state.loading && state.failed === null) state.more?.();
+            }}
+            onEndReachedThreshold={0.5}
+            onScrollBeginDrag={hold}
+            ListEmptyComponent={
+              unused === null ? null : (
+                <View className="px-4">
+                  <EmptyState
+                    variant="plain"
+                    title={unused.title}
+                    detail={unused.detail}
+                    action={
+                      unused.add === null || fixed ? undefined : (
+                        <Button
+                          tone="primary"
+                          icon="plus"
+                          label={unused.add.label}
+                          onPress={() => act(unused.add!, null)}
+                        />
+                      )
+                    }
+                  />
+                </View>
+              )
+            }
+            ListHeaderComponent={
+              <View className="gap-3 px-4 pb-1">
+                {about === null && props.bar !== null && props.bar.tabs.length > 0 ? (
+                  <KinTabChips label={props.bar.label} tabs={props.bar.tabs} />
+                ) : null}
+                {draft}
+                {props.notice}
+                {page.space.paused ? (
+                  <Notice
+                    icon="pause"
+                    message={gt`This Space is paused. You can look, but nothing in it can change until an owner starts it again.`}
+                  />
+                ) : null}
               </View>
-            )
-          }
-          ListHeaderComponent={
-            <View className="gap-3 px-4 pb-1">
-              {about === null && props.bar !== null && props.bar.tabs.length > 0 ? (
-                <KinTabChips label={props.bar.label} tabs={props.bar.tabs} />
-              ) : null}
-              {draft}
-              {props.notice}
-              {page.space.paused ? (
-                <Notice
-                  icon="pause"
-                  message={gt`This Space is paused. You can look, but nothing in it can change until an owner starts it again.`}
-                />
-              ) : null}
-            </View>
-          }
-          renderItem={({ item, index }) => (
-            <View
-              className={
-                index === 0 && item.kind === "head"
-                  ? "px-4 pb-2"
-                  : item.kind === "add" && item.first
-                    ? "px-4 pt-4"
-                    : SPACING[item.kind]
-              }
-              // Rows stay where they are from the moment a finger reaches for one.
-              {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
-            >
-              {draw(item)}
-            </View>
-          )}
-          ListFooterComponent={
-            about === null || draft !== undefined || props.place === null ? null : (
-              <View className="gap-6 px-4 pt-6">
-                {props.onHistory === undefined ? null : (
-                  <ListSection>
-                    <ListRow icon="clock" label={gt`What happened`} onPress={props.onHistory} />
-                  </ListSection>
-                )}
-                <EngineNotes
-                  target={props.target}
-                  record={about.row}
-                  space={page.space}
-                  zone={zone}
-                />
+            }
+            renderItem={({ item, index }) => (
+              <View
+                className={
+                  index === 0 && item.kind === "head"
+                    ? "px-4 pb-2"
+                    : item.kind === "add" && item.first
+                      ? "px-4 pt-4"
+                      : SPACING[item.kind]
+                }
+                // Rows stay where they are from the moment a finger reaches for one.
+                {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
+              >
+                {draw(item)}
               </View>
-            )
-          }
-        />
+            )}
+            ListFooterComponent={
+              about === null || draft !== undefined || props.place === null ? null : (
+                <View className="gap-6 px-4 pt-6">
+                  {props.onHistory === undefined ? null : (
+                    <ListSection>
+                      <ListRow icon="clock" label={gt`What happened`} onPress={props.onHistory} />
+                    </ListSection>
+                  )}
+                  <EngineNotes
+                    target={props.target}
+                    record={about.row}
+                    space={page.space}
+                    zone={zone}
+                  />
+                </View>
+              )
+            }
+          />
+        </KinKeyboardRoom>
         {acts.problem === null ? null : (
           <View
             pointerEvents="box-none"

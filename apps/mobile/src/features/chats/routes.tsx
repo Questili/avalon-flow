@@ -10,6 +10,7 @@ import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
 import { KinEngineHistoryScreen } from "./engine/KinEngineHistoryScreen";
 import { KinEngineManageScreen } from "./engine/govern/KinEngineManageScreen";
 import { KinEngineImportToScreen } from "./engine/KinEngineImportToScreen";
+import { useImportFromViewer } from "./engine/useImportFromViewer";
 import { KinEngineImportScreen } from "./engine/KinEngineImportScreen";
 import { KinEngineNewScreen, KinEngineStarterScreen } from "./engine/KinEngineNewScreen";
 import { KinEngineScreen } from "./engine/KinEngineScreen";
@@ -70,6 +71,9 @@ import { KinDevicesScreen } from "./KinDevicesScreen";
 import { KinProfileEditScreen, KinProfileScreen } from "./KinProfileScreen";
 import { KinTeammateScreen } from "./KinTeammateScreen";
 import { KinWaitingScreen } from "./KinWaitingScreen";
+import { setKinViewerActions } from "../../lib/kinViewerActions";
+
+setKinViewerActions(useImportFromViewer);
 
 /** Previously delivered links can name the notices router, its former group sheet or a DM event. */
 function ChatRoute(props: Parameters<typeof KinChatScreen>[0]) {

@@ -95,6 +95,17 @@ const SHELF = {
           shuts: { type: "date", need: true },
         },
       },
+      spots: {
+        title: ["crate", "side"],
+        fields: { crate: { type: "link", to: "crates" }, side: { type: "text" } },
+      },
+      stickers: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          spot: { type: "link", to: "spots", need: true },
+        },
+      },
       slips: {
         title: "name",
         fields: {
@@ -633,6 +644,41 @@ describe("SpaceTransfer", () => {
         const kept = yield* checkPaste("rhea", "shelf", "marks", text, { keepBoth: [1] });
         assert.isTrue(kept.ready, JSON.stringify(kept.asks));
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("finds a record by the name of what it is called after, and its second name", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const spot = (side: string) => ({
+        do: "add" as const,
+        kind: "spots",
+        with: { crate: "$crate", side },
+      });
+      yield* act("rhea", [
+        { do: "add", kind: "crates", as: "crate", with: { name: "Blue crate" } },
+        spot("left"),
+        spot("right"),
+      ]);
+      const sheet = "Name\tSpot\nFragile\tBlue crate · right";
+      const made = yield* importPaste("rhea", "shelf", "stickers", sheet);
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const sticker = yield* store.record(orgId, rhea, made.ids[0]!);
+      assert.strictEqual(sticker?.cells.spot, "spots:2");
+      // Two rows are one spot only where both its names agree.
+      const rows = ["top\tTape", "top\tGlue", "base\tFelt"].map((one) => `Blue crate\t${one}`);
+      const spots = yield* checkPaste(
+        "rhea",
+        "shelf",
+        "spots",
+        ["Crate\tSide\tSticker", ...rows].join("\n"),
+        { mapping: { columns: ["crate", "side", "stickers.name"] } },
+      );
+      assert.deepStrictEqual(
+        [spots.asks.lookAlikes, spots.willAdd, spots.beside?.[0]?.count],
+        [[], 2, 3],
+      );
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("an amount takes its currency from the far end of a chain of links", () =>

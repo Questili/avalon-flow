@@ -1,4 +1,5 @@
 import { alsoIn, named, type C, type CGrant, type Def, type Node } from "./lang.ts";
+import { givenBy } from "./sight.ts";
 
 /**
  * A role is held in one Space. Two Spaces may both have a "sales", and being given the one in Deals
@@ -37,13 +38,15 @@ export const knownBy = (def: Pick<Def, "roles">, role: string): ReadonlyArray<st
   return by.length > 0 ? by : [role];
 };
 
-const joined = (grants: ReadonlyArray<CGrant>): CGrant =>
+/** What some grants give between them. It forgets which records each gives which details of. */
+export const joined = (grants: ReadonlyArray<CGrant>): CGrant =>
   grants.reduce((a, b) => {
     const see: Node | undefined = a.see &&
       b.see && { op: "or", a: a.see, b: b.see, ty: { t: "bool" } };
     const keeps = (g: CGrant, name: string) =>
       g.fixed.has(name) || g.do.size === 0 || (g.show !== undefined && !g.show.has(name));
     return {
+      at: a.at,
       see,
       show: a.show && b.show && new Set([...a.show, ...b.show]),
       full: new Set([...a.full, ...b.full]),
@@ -51,9 +54,40 @@ const joined = (grants: ReadonlyArray<CGrant>): CGrant =>
       do: new Set([...a.do, ...b.do]),
     };
   });
+/** Whether some grants give this on every record they open, and not only where one of them does. */
+export const isWhole = (grants: ReadonlyArray<CGrant>, gives: (grant: CGrant) => boolean) =>
+  grants.every((one) => gives(one) || grants.some((other) => !other.see && gives(other)));
+export const givesName =
+  (name: string) =>
+  ({ show, full }: CGrant) =>
+    show === undefined || show.has(name) || full.has(name);
+/**
+ * What was already shown or done on some records, and now is on others as well. Only where either
+ * side has several grants: with one, a change to its `see` says it all.
+ */
+export const widened = (
+  before: ReadonlyArray<CGrant>,
+  after: ReadonlyArray<CGrant>,
+  names: ReadonlyArray<string>,
+  spell: (see: Node) => string,
+) => {
+  const isWider = (gives: (grant: CGrant) => boolean) => {
+    const [had, has] = [before, after].map((some) =>
+      some.filter(gives).map(({ see }) => (see === undefined ? "all" : spell(see))),
+    ) as [string[], string[]];
+    return had.length > 0 && !had.includes("all") && has.some((one) => !had.includes(one));
+  };
+  if (before.length < 2 && after.length < 2) return { shows: [], does: [] };
+  return {
+    shows: names.filter((name) => isWider(givesName(name))),
+    does: [...new Set(after.flatMap((grant) => [...grant.do]))].filter((act) =>
+      isWider((grant) => grant.do.has(act)),
+    ),
+  };
+};
 /**
  * The same company with one entry for each role an owner chooses from, holding all it brings. Only
- * for saying what a change means: it forgets which records each part gives which details of.
+ * for saying what a change means.
  */
 export const asOffered = (c: C): C => {
   const parts = new Set(Object.values(c.also).flat());
@@ -61,11 +95,11 @@ export const asOffered = (c: C): C => {
   for (const role of new Set([...Object.keys(c.roles), ...Object.keys(c.also)])) {
     if (parts.has(role)) continue;
     const kinds = Map.groupBy(
-      withAlso(c, [role]).flatMap((one) => Object.entries(c.roles[one] ?? {})),
+      withAlso(c, [role]).flatMap((one) => givenBy(c, one)),
       ([kind]) => kind,
     );
     roles[role] = named(
-      [...kinds].map(([kind, all]) => [kind, joined(all.map(([, grant]) => grant))] as const),
+      [...kinds].map(([kind, all]) => [kind, all.map(([, grant]) => grant)] as const),
     );
   }
   return { ...c, roles };

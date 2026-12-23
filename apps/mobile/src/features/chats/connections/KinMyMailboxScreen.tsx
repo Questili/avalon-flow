@@ -154,6 +154,7 @@ function MyMailbox(props: {
           },
         },
       ],
+      { cancelable: true },
     );
   };
   const providers = view?.services.map((service, index) => {

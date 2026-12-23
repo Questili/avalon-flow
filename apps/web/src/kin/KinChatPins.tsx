@@ -17,6 +17,7 @@ import type {
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { EllipsisIcon, PinIcon } from "lucide-react";
+import { useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
@@ -100,6 +101,7 @@ export function KinChatPinsStrip(props: {
   readonly personId: string | null;
   readonly members: ReadonlyArray<KinChatMember>;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, chatId, personId, members } = props;
   const navigate = useNavigate();
   const zones = useKinPinZones({ environmentId, orgId }, personId);
@@ -314,7 +316,7 @@ export function KinChatPinsStrip(props: {
                               aria-label={KIN_PINS_COPY.unpinLabel(item.view.title)}
                               onClick={(event) => void unpin(item.pin.pinId, event.detail === 0)}
                             >
-                              {KIN_PINS_COPY.unpinFromChat}
+                              {m(KIN_PINS_COPY.unpin)}
                             </Button>
                           </div>
                         ) : null}

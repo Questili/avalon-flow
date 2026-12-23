@@ -33,7 +33,7 @@
       "schema": 587
     },
     "bill_set": {
-      "desc": 636,
+      "desc": 643,
       "schema": 1074
     },
     "bills_add": {
@@ -50,7 +50,7 @@
     },
     "doc_create": {
       "desc": 1097,
-      "schema": 1420
+      "schema": 1453
     },
     "doc_edit": {
       "desc": 770,
@@ -61,12 +61,12 @@
       "schema": 220
     },
     "doc_link": {
-      "desc": 201,
-      "schema": 232
+      "desc": 203,
+      "schema": 257
     },
     "doc_move": {
       "desc": 349,
-      "schema": 820
+      "schema": 831
     },
     "files_list": {
       "desc": 261,
@@ -338,7 +338,7 @@
     },
     "space_manage_ask": {
       "desc": 228,
-      "schema": 571
+      "schema": 617
     },
     "space_publish_ask": {
       "desc": 125,

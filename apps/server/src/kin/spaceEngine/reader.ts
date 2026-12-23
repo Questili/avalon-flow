@@ -3,7 +3,7 @@ import { KIN_CURRENCY_CODES, KIN_DEFAULT_HOME_CURRENCY, kinCurrency } from "@t3t
 import * as DateTime from "effect/DateTime";
 
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
-import { fieldNode, largest, placesOf, type C, type Node, type T } from "./lang.ts";
+import { fieldNode, largest, placesOf, type C, type CKind, type Node, type T } from "./lang.ts";
 import { holding, recIn } from "./recList.ts";
 import { stateOf } from "./textShapes.ts";
 import type { Raw } from "./types.ts";
@@ -93,6 +93,28 @@ export const cx = (c: C, s: State, me = "", see?: Cx["see"]): Cx => ({
 // Every number has a fixed count of decimal places. Sums are done on whole numbers at that scale,
 // so 0.1 + 0.2 is 0.3. What no longer fits is blank, never nearly right.
 const scale = (places: number) => 10 ** places;
+/**
+ * A text as `unique` and `apart` compare it: capitals, accents and stray spaces don't count. Only the
+ * marks put over Latin, Greek and Cyrillic letters go, since in other scripts a mark is a letter.
+ */
+export const alikeText = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+const alikes = new WeakMap<Rec["f"], Map<string, string>>();
+/** A field as it is compared with another record's. */
+export const compared = (k: CKind, f: Rec["f"], name: string): Cell | undefined => {
+  const value = f[name];
+  if (typeof value !== "string" || k.fields[name]?.ty.t !== "text") return value;
+  let had = alikes.get(f);
+  if (had === undefined) alikes.set(f, (had = new Map()));
+  let alike = had.get(name);
+  if (alike === undefined) had.set(name, (alike = alikeText(value)));
+  return alike;
+};
 export const whole = (v: number, places: number): number => {
   if (!places) return v;
   const unit = scale(places);

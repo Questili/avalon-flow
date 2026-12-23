@@ -716,6 +716,19 @@ roles:
   assert.deepStrictEqual(said("[what, seats]", "[what]"), [
     ["Desk will no longer see seats on jobs."],
   ]);
+  // More of it on some records only, and then on the rest.
+  const own = (first: string) =>
+    `jobs: [{see: all, show: [${first}]}, {see: "seats > 9", show: [what, seats], do: [edit]}]`;
+  assert.deepStrictEqual(said("jobs: {see: all, show: [what, seats]}", own("what")), [
+    ["Desk can edit some jobs.", "Desk will no longer see seats on some jobs."],
+  ]);
+  const wider = cardLines({
+    before: side(live.replace("jobs: {see: all, show: [what, seats]}", own("what"))),
+    after: side(live.replace("jobs: {see: all, show: [what, seats]}", own("what, seats"))),
+    look: [],
+    naming: { home: "INR" },
+  });
+  assert.deepStrictEqual(wider, [["Desk will see seats on other jobs."]]);
   const fixed = "[what, seats], fixed: [seats], do: [add, edit]";
   const freed = cardLines({
     before: side(live.replace("[what, seats]", fixed)),

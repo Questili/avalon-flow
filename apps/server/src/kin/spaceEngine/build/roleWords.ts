@@ -2,7 +2,7 @@ import type { KinEngineRoleLine } from "@t3tools/contracts";
 
 import type { C, CGrant, Node } from "../lang.ts";
 import { heldIn } from "../roles.ts";
-import { allReads, maySet } from "../sight.ts";
+import { allReads, givenBy, maySet } from "../sight.ts";
 import { covers, isYesNo, NAMES_THEM, orElse, whichOf, type Which } from "./ruleWords.ts";
 import {
   capital,
@@ -302,7 +302,7 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<KinEn
   const brings = (c.also[heldIn(space, role)] ?? []).map((one) => one.slice(space.length + 1));
   const kinds = Map.groupBy(
     [role, ...brings].flatMap((one) =>
-      Object.entries(c.roles[one] ?? {}).filter(([kind]) => c.kinds[kind]?.space === space),
+      givenBy(c, one).filter(([kind]) => c.kinds[kind]?.space === space),
     ),
     ([kind]) => kind,
   );

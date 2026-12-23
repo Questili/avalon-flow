@@ -1004,7 +1004,8 @@ export const KIN_PLACES = [
     ],
     "phone": [
       "SettingsKin",
-      "KinCompany"
+      "KinCompany",
+      "KinCompanyForm"
     ],
     "roles": {
       "owner": "both",
@@ -1012,7 +1013,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "The phone reads one screen (legal name and address, tax, bank, time zone, Stop all agents) and takes the phone's country in one tap while a new company has none; editing, brand, templates and the data export are on the computer.",
+    "note": "The phone shows and edits the details (legal name and address, tax, bank, country) and takes its own country in one tap while a new company has none; brand and templates are on the computer.",
     "form": true
   },
   {
@@ -1958,7 +1959,8 @@ export const KIN_PLACES = [
     ],
     "phone": [
       "KinEngine",
-      "KinEngineImport"
+      "KinEngineImport",
+      "KinEngineImportTo"
     ],
     "roles": {
       "owner": "both",

@@ -337,7 +337,7 @@ const noteChanges = Effect.fn("KinSessionChanges.notes")(function* (input: Input
   const rows = yield* sql<
     Speaker & { on: string; at: number; activity: string; coding: number; total: number }
   >`WITH notes AS (
-      SELECT i.id AS name, n.author_kind, n.author_id, NULL AS coding_agent_key, n.created_at,
+      SELECT i.id AS name, n.author_kind, n.author_id, n.coding_agent_key, n.created_at,
         n.removed_at, n.removed_by_kind, n.removed_by_id
       FROM kin_engine_record_notes n JOIN kin_engine_ids i ON i.org_id = n.org_id AND i.id = n.record_id
       WHERE n.org_id = ${orgId}

@@ -24,7 +24,7 @@ import {
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
-import { oneLine, quoteLine } from "../../text.ts";
+import { quoteLine } from "../../text.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 import { outsideIn } from "../build/outside.ts";
@@ -37,11 +37,13 @@ import { EVERYTHING } from "../waits/query.ts";
 import { formatDueDay } from "../waits/tell.ts";
 import { agentsAmong, askedIn, queueWake, writerAgent } from "./askAgent.ts";
 import {
+  GIVEN,
   figureNumber,
   formatAgentPrompt,
   formatFigureValue,
   kindManyWord,
   kindOneWord,
+  ownersInstruction,
   stageWord,
   TITLE_MAX,
   type FireContext,
@@ -61,10 +63,6 @@ export const ONE_BY_ONE = 5;
 /** What one trigger may do in an hour. Past it, what comes waits and is told together. */
 export const MAX_AGENT_TURNS_PER_HOUR = 20;
 export const MAX_NOTICES_PER_HOUR = 60;
-
-/** What an agent does with something a person gave it. */
-const ASKED =
-  "Do what this asks of you, with your tools. If it needs nothing from you yet, send nothing.";
 
 const encodeKeys = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const isChatError = Schema.is(KinChatError);
@@ -870,7 +868,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
               agentId,
               chatId,
               personId,
-              what: formatAgentPrompt(ASKED, about),
+              what: formatAgentPrompt(GIVEN, about),
               about,
               spaceName,
               outside,
@@ -926,10 +924,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       agentId,
       chatId: to.chatId,
       personId: trigger.madeBy,
-      what: formatAgentPrompt(
-        `Instruction from the owner who set the automation "${oneLine(trigger.name)}": ${say}`,
-        ctx,
-      ),
+      what: formatAgentPrompt(ownersInstruction(trigger.name, say), ctx),
       about: ctx,
       spaceName,
       outside,

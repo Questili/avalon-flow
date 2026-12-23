@@ -12,7 +12,15 @@ import {
 
 import type { C, CKind, T } from "../lang.ts";
 import { rightsOf } from "../service/rights.ts";
-import { isLong, PRIVATE, stageLabels, titleOf, typeIn, UNNAMED_FILE } from "../service/shapes.ts";
+import {
+  isLong,
+  PRIVATE,
+  stageLabels,
+  titleFields,
+  titleOf,
+  typeIn,
+  UNNAMED_FILE,
+} from "../service/shapes.ts";
 import { kindWords, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
 
@@ -124,8 +132,7 @@ export const collectHistoryRefs = (
     }
     const kind = c.kinds[row.kind];
     if (!kind) continue;
-    const titleField = kind.d.title;
-    if (titleField !== undefined) {
+    for (const titleField of titleFields(kind)) {
       const t = typeIn(kind, titleField)?.t;
       const v = row.cells[titleField];
       if (t === "link" || t === "links") for (const id of idsIn(v)) records.add(id);

@@ -87,7 +87,8 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
     shutOut: (kind: string): ReadonlySet<string> =>
       new Set(
         people.flatMap(({ id }) =>
-          owners.has(id) || roles.get(id)?.some((role) => Sight.grantOf(company.c, role, kind))
+          owners.has(id) ||
+          roles.get(id)?.some((role) => Sight.grantsBy(company.c, role, kind).length > 0)
             ? []
             : [id],
         ),
@@ -399,6 +400,23 @@ const standing = (
 };
 
 type Titled = { readonly raw: string | number | null; readonly holds: string | undefined };
+const READ: ReadonlySet<string> = new Set(["text", "link", "links", "person", "people"]);
+/** The words a kind's records are called after, when it is words alone, so they are read with the row. */
+const wordsOf = (kind: CKind, nodeOf: (field: string) => Node) => {
+  const [field, second] = kind.title;
+  if (field === undefined || second !== undefined) return undefined;
+  const node = nodeOf(field);
+  return READ.has(node.ty.t) ? node : undefined;
+};
+/** A day, an amount, two things or a number not given yet: what a link to the record would say. */
+const titledBy = (
+  kind: CKind,
+  words: Node | undefined,
+  row: { readonly id: string; readonly title: string | number | null },
+): Titled =>
+  kind.title.length === 0 || (words !== undefined && row.title !== null)
+    ? { raw: row.title, holds: words?.ty.t }
+    : { raw: row.id, holds: "link" };
 const mentions = ({ raw, holds }: Titled): ReadonlyArray<string> => {
   if (typeof raw !== "string") return [];
   if (holds === "link" || holds === "person") return [raw];
@@ -438,7 +456,7 @@ const readTitles = Effect.fn("SpaceWaits.titles")(function* (
 /** The links that may say what a record is for: those it can't be without, then those it asks. */
 const aboutFields = (kind: CKind) => {
   const links = [...new Set([...(kind.d.asks ?? []), ...Object.keys(kind.fields)])].filter(
-    (name) => name !== kind.d.title && kind.fields[name]?.ty.t === "link",
+    (name) => !kind.title.includes(name) && kind.fields[name]?.ty.t === "link",
   );
   const needed = (name: string) => Number(kind.fields[name]!.d.need === true);
   return links.toSorted((a, b) => needed(b) - needed(a)).slice(0, 3);
@@ -482,7 +500,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               kind.name,
               field,
             );
-          const title = kind.d.title === undefined ? undefined : nodeOf(kind.d.title);
+          const title = wordsOf(kind, nodeOf);
           const about = input.withAbout ? aboutFields(kind).map(nodeOf) : [];
           const { rows, mayHaveDay } = yield* rowsOver(room, who, moment, kind, wait, {
             title,
@@ -506,7 +524,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               ...(due === null && mayHaveDay
                 ? { state: "undated" as const, daysOverdue: null }
                 : standing(due, moment)),
-              titled: { raw: row.title, holds: title?.ty.t },
+              titled: titledBy(kind, title, row),
               about: row.about.map((raw) => ({ raw, holds: "link" })),
             });
         }
@@ -765,14 +783,12 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
       );
       const done = new Map<string, { readonly title: string; readonly spaceName: string }>();
       if (asked === undefined || input.ids.length === 0) return done;
-      const titleField = asked.kind.d.title;
-      const title =
-        titleField === undefined
-          ? undefined
-          : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
-              input.kind,
-              titleField,
-            );
+      const title = wordsOf(asked.kind, (field) =>
+        new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
+          input.kind,
+          field,
+        ),
+      );
       const src = over(room, who, moment, asked.kind, [asked.done], [title], input.ids);
       if (src === undefined) return done;
       const rows = yield* run<{ id: string; title: string | number | null }>(
@@ -780,7 +796,7 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
           `COALESCE(${src.is(asked.done)}, 0) = 1`,
         ]),
       );
-      const titled = rows.map((row) => ({ raw: row.title, holds: title?.ty.t }));
+      const titled = rows.map((row) => titledBy(asked.kind, title, row));
       const words = yield* readTitles(store, orgId, who, titled);
       for (const [at, row] of rows.entries())
         done.set(row.id, {
@@ -827,7 +843,7 @@ export const readRecordWords = Effect.fn("SpaceWaits.recordWords")(function* (in
         if (kind === undefined || !room.catalog.has(name)) continue;
         const nodeOf = (field: string) =>
           new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(name, field);
-        const title = kind.d.title === undefined ? undefined : nodeOf(kind.d.title);
+        const title = wordsOf(kind, nodeOf);
         const about = aboutFields(kind).map(nodeOf);
         const src = over(room, who, moment, kind, [], [title, kind.done, ...about], input.ids);
         if (src === undefined) continue;
@@ -843,7 +859,7 @@ export const readRecordWords = Effect.fn("SpaceWaits.recordWords")(function* (in
           ),
         )).map((row) => ({
           ...row,
-          titled: { raw: row.title, holds: title?.ty.t },
+          titled: titledBy(kind, title, row),
           about: decodeAbout(row.about).map((raw): Titled => ({ raw, holds: "link" })),
         }));
         const words = yield* readTitles(

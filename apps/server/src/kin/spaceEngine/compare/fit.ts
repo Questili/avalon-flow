@@ -142,7 +142,10 @@ export const openFit = (sources: ReadonlyArray<Source>) => {
     for (const [role, cards] of Object.entries(def.roles ?? {})) {
       if (cards[kind] === undefined) continue;
       const path = ["roles", role, kind, "show"];
-      const show = (doc.toJS() as Def).roles![role]![kind]!.show;
+      const card = (doc.toJS() as Def).roles![role]![kind]!;
+      // The ones we ship give a kind one way each.
+      if (Array.isArray(card)) continue;
+      const { show } = card;
       if (Array.isArray(show)) {
         if (sight === "readers" && READERS.has(role)) doc.addIn(path, name);
         continue;

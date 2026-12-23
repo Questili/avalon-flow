@@ -17,7 +17,11 @@ const env = vi.hoisted(() => ({
   preventEnabled: false,
   preventHandler: null as ((event: { readonly data: { readonly action: unknown } }) => void) | null,
   dispatched: [] as Array<unknown>,
-  alerts: [] as Array<{ readonly title: string; readonly buttons: ReadonlyArray<AlertButton> }>,
+  alerts: [] as Array<{
+    readonly title: string;
+    readonly buttons: ReadonlyArray<AlertButton>;
+    readonly cancelable?: boolean | undefined;
+  }>,
 }));
 
 vi.mock("react-native", () => ({
@@ -61,8 +65,13 @@ vi.mock("@react-navigation/native", () => ({
 }));
 
 vi.mock("../../components/ui/Dialog", () => ({
-  alert: (title: string, _message: unknown, buttons: ReadonlyArray<AlertButton>) => {
-    env.alerts.push({ title, buttons });
+  alert: (
+    title: string,
+    _message: unknown,
+    buttons: ReadonlyArray<AlertButton>,
+    options?: { readonly cancelable?: boolean },
+  ) => {
+    env.alerts.push({ title, buttons, cancelable: options?.cancelable });
   },
 }));
 
@@ -138,6 +147,8 @@ describe("Mobile form discard guards", () => {
     const backAction = { type: "GO_BACK" };
     env.preventHandler?.({ data: { action: backAction } });
     expect(env.alerts).toHaveLength(1);
+    // Android's Back on the question keeps editing.
+    expect(env.alerts[0]!.cancelable).toBe(true);
     expect(env.alerts[0]?.title).toBe(KIN_FORM_DISCARD.title);
     expect(env.dispatched).toHaveLength(0);
 

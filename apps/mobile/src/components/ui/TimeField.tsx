@@ -18,6 +18,8 @@ export function TimeField(props: {
   readonly time: string | null;
   /** The time as the reader's clock writes it. */
   readonly shown: string | undefined;
+  /** Whether that clock counts to 24, for Android's dial. */
+  readonly is24Hour?: boolean;
   readonly disabled?: boolean;
   readonly onPick: (time: string) => void;
 }) {
@@ -34,6 +36,7 @@ export function TimeField(props: {
         <DateTimePicker
           value={pickerValue(props.time)}
           mode="time"
+          is24Hour={props.is24Hour}
           display={Platform.OS === "ios" ? "spinner" : "default"}
           onDismiss={() => setOpen(false)}
           onValueChange={(_, picked) => {

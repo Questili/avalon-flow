@@ -22,7 +22,10 @@ const isMap = (x: unknown): x is Record<string, unknown> =>
 const isPlain = (x: unknown) => ["string", "number", "boolean"].includes(typeof x);
 
 const WORDS: Shape = { either: ["text", { map: "text" }], say: "a label, or one per language" };
-const TEST: Shape = { keys: { say: "text", is: "formula" }, need: ["say", "is"] };
+const TEST: Shape = {
+  keys: { say: "text", is: "formula", tell: "flag" },
+  need: ["say", "is"],
+};
 const ONLY_IF: Shape = { either: [TEST, { map: TEST }], say: "`say` and `is`, or named ones" };
 const WAIT: Shape = {
   keys: { on: "text", by: "text", while: "formula", say: "text" },
@@ -149,13 +152,13 @@ const PRINT: Shape = {
 };
 const KIND: { keys: Record<string, Shape> } = {
   keys: {
-    title: "text",
+    title: { either: ["text", "names"], say: "a name, or two in a list" },
     words: { map: WORDS },
     posted: "flag",
     currency: "text",
     follows: { either: ["text", "names"], say: "a link, or a list of them" },
     fields: { map: FIELD },
-    stages: { map: { keys: { locks: "flag", words: WORDS } } },
+    stages: { map: { keys: { locks: "flag", words: WORDS, always: ONLY_IF } } },
     moves: { map: MOVE },
     asks: "names",
     tick: "text",
@@ -166,7 +169,13 @@ const KIND: { keys: Record<string, Shape> } = {
       either: [
         "names",
         {
-          keys: { fields: "names", where: "formula", say: "text", takes_over: { map: "formula" } },
+          keys: {
+            fields: "names",
+            where: "formula",
+            say: "text",
+            tell: "flag",
+            takes_over: { map: "formula" },
+          },
           need: ["fields"],
         },
       ],
@@ -180,6 +189,7 @@ const KIND: { keys: Record<string, Shape> } = {
         to: "formula",
         where: "formula",
         say: "text",
+        tell: "flag",
       },
       need: ["from", "to"],
     },
@@ -276,6 +286,16 @@ const AUTOMATION: Shape = {
   },
   need: ["when"],
 };
+const GRANT: Shape = {
+  keys: {
+    see: "formula",
+    show: { either: ["text", "names"], say: "`all`, or a list of names" },
+    in_full: "names",
+    fixed: "names",
+    do: "names",
+  },
+  need: ["see"],
+};
 const DEF: Shape = {
   keys: {
     space: "text",
@@ -288,16 +308,7 @@ const DEF: Shape = {
     roles: {
       map: {
         beside: { also: "names" },
-        map: {
-          keys: {
-            see: "formula",
-            show: { either: ["text", "names"], say: "`all`, or a list of names" },
-            in_full: "names",
-            fixed: "names",
-            do: "names",
-          },
-          need: ["see"],
-        },
+        map: { either: [GRANT, { list: GRANT }], say: "what they see and do, or a list of those" },
       },
     },
     screens: { map: { map: { either: ["text", BLOCK], say: "a block" } } },
@@ -356,8 +367,12 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
       return found;
     });
     if (tries.some((t) => !t.length)) return;
-    const deep = tries.find((t) => t.some((p) => p.place !== place));
-    return void (deep && isMap(x) ? out.push(...deep) : say(`This needs ${shape.say}.`));
+    const maps = tries.filter((_, i) => {
+      const one = shape.either[i]!;
+      return isMap(x) && typeof one === "object" && ("keys" in one || "map" in one);
+    });
+    const deep = maps.length === 1 ? maps[0] : tries.find((t) => t.some((p) => p.place !== place));
+    return void (deep && !isPlain(x) ? out.push(...deep) : say(`This needs ${shape.say}.`));
   }
   if ("list" in shape) {
     if (!Array.isArray(x)) return say(SAYS.names!);
