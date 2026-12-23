@@ -2,46 +2,22 @@ import type { KinEngineListBlock, KinEnginePageView } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
 import type { KinWorkTarget } from "../state/useKinWork";
-import { useKinEngineList } from "./useKinEngine";
+import { useKinEngineViews } from "./useKinEngine";
 
-/** One list as its reader has narrowed it, and the ways to narrow it or read on. */
-export type EngineListState = Pick<
-  ReturnType<typeof useKinEngineList>,
-  | "block"
-  | "fresh"
-  | "query"
-  | "setQuery"
-  | "loading"
-  | "failed"
-  | "retry"
-  | "more"
-  | "hold"
-  | "showNew"
->;
+/** One list as its reader looks at it, and the ways to narrow it, group it or read on. */
+export type EngineListState = ReturnType<typeof useKinEngineViews>;
 export type EngineLists = ReadonlyMap<string, EngineListState>;
 /** The page whose lists are read. */
 export interface EnginePlace {
-  readonly target: KinWorkTarget;
   readonly record?: string | undefined;
 }
 
-/** A list exactly as its page has it, for a draft: there is no host to ask for more. */
-const fixedList = (block: KinEngineListBlock): EngineListState => ({
-  block,
-  fresh: 0,
-  query: {},
-  setQuery: () => {},
-  loading: false,
-  failed: null,
-  retry: () => {},
-  more: null,
-  hold: () => {},
-  showNew: () => {},
-});
-
 interface Props {
   readonly page: KinEnginePageView;
-  /** Null for a page whose lists stay as they are. */
+  readonly target: KinWorkTarget;
+  /** Whose saved views these are. */
+  readonly me: string;
+  /** Null for a draft: its lists can be looked at, and there is no host to ask for more. */
   readonly place: EnginePlace | null;
   readonly children: (lists: EngineLists) => ReactNode;
 }
@@ -62,38 +38,40 @@ type Step = Props & {
 };
 
 function NextList(props: Step) {
-  const { blocks, children, held, page, place } = props;
+  const { blocks, children, held } = props;
   const [block, ...rest] = blocks;
   if (block === undefined) return children(held);
-  const next = (state: EngineListState) => (
-    <NextList {...props} blocks={rest} held={new Map([...held, [block.id, state]])} />
-  );
-  return place === null ? (
-    next(fixedList(block))
-  ) : (
-    <LiveList key={block.id} page={page} place={place} block={block}>
-      {next}
-    </LiveList>
+  return (
+    <OneList key={block.id} {...props} block={block}>
+      {(state) => (
+        <NextList {...props} blocks={rest} held={new Map([...held, [block.id, state]])} />
+      )}
+    </OneList>
   );
 }
 
-function LiveList(props: {
-  readonly page: KinEnginePageView;
-  readonly place: EnginePlace;
-  readonly block: KinEngineListBlock;
-  readonly children: (state: EngineListState) => ReactNode;
-}) {
+function OneList(
+  props: Omit<Props, "children"> & {
+    readonly block: KinEngineListBlock;
+    readonly children: (state: EngineListState) => ReactNode;
+  },
+) {
   const { page, place } = props;
   return props.children(
-    useKinEngineList(
-      place.target,
-      {
-        space: page.space.space,
-        screen: page.screen.id,
-        ...(place.record === undefined ? {} : { record: place.record }),
-      },
-      props.block,
-      page.seq,
-    ),
+    useKinEngineViews({
+      target: props.target,
+      viewer: props.me,
+      place:
+        place === null
+          ? undefined
+          : {
+              space: page.space.space,
+              screen: page.screen.id,
+              ...(place.record === undefined ? {} : { record: place.record }),
+            },
+      base: props.block,
+      seq: page.seq,
+      saves: 0,
+    }),
   );
 }

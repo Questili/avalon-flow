@@ -1,35 +1,46 @@
-import type { KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
+import type { KinViewQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import type { KinEngineColumn, KinEngineRow } from "@t3tools/contracts";
 
-export type EngineFilter = NonNullable<KinListQuery["filters"]>[number];
+export type EngineFilter = NonNullable<KinViewQuery["filters"]>[number];
 
-export const engineFilterOf = (query: KinListQuery, name: string): EngineFilter | undefined =>
+const DAY_MS = 86_400_000;
+/** The day `by` days after this one. */
+export const engineDayAfter = (day: string, by: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY_MS).toISOString().slice(0, 10);
+
+export const engineFilterOf = (query: KinViewQuery, name: string): EngineFilter | undefined =>
   query.filters?.find((filter) => filter.name === name);
 
 export function engineWithFilter(
-  query: KinListQuery,
+  query: KinViewQuery,
   name: string,
   filter: Omit<EngineFilter, "name"> | null,
-): KinListQuery {
+): KinViewQuery {
   const rest = (query.filters ?? []).filter((one) => one.name !== name);
   return { ...query, filters: filter === null ? rest : [...rest, { name, ...filter }] };
 }
 
 /** Ticks a value on or off; with none left the filter goes. */
-export function engineToggled(query: KinListQuery, name: string, value: string): KinListQuery {
+export function engineToggled(query: KinViewQuery, name: string, value: string): KinViewQuery {
   const held = engineFilterOf(query, name)?.is ?? [];
   const next = held.includes(value) ? held.filter((one) => one !== value) : [...held, value];
   return engineWithFilter(query, name, next.length === 0 ? null : { is: next });
 }
 
 /** Clearing sort keeps any search and filters in place. */
-export function engineClearSort(query: KinListQuery): KinListQuery {
+export function engineClearSort(query: KinViewQuery): KinViewQuery {
   const { sort: _sort, ...rest } = query;
   return rest;
 }
 
+/** A null field takes the groups away; none at all goes back to the list's own. */
+export function engineGrouped(query: KinViewQuery, group: string | null | undefined): KinViewQuery {
+  const { group: _group, ...rest } = query;
+  return group === undefined ? rest : { ...rest, group };
+}
+
 /** Sorting by the same field again turns it round; an explicit direction sets it directly. */
-export function engineSorted(query: KinListQuery, name: string, down?: boolean): KinListQuery {
+export function engineSorted(query: KinViewQuery, name: string, down?: boolean): KinViewQuery {
   const { sort } = query;
   return {
     ...query,
@@ -37,33 +48,18 @@ export function engineSorted(query: KinListQuery, name: string, down?: boolean):
   };
 }
 
-/**
- * Columns the host can sort by. Links are excluded because their id order would leak hidden
- * targets, and multi-valued or file columns have no single sort key.
- */
-export function engineSortableColumns(
-  columns: ReadonlyArray<KinEngineColumn>,
-): ReadonlyArray<KinEngineColumn> {
-  return columns.filter((column) => {
-    const { type } = column;
-    if (type._tag === "file" || type._tag === "link") return false;
-    if (type._tag === "text" && (type.long || type.many)) return false;
-    if ("many" in type && type.many) return false;
-    return true;
-  });
-}
-
 export type EngineFilterChoices =
   | { readonly kind: "values"; readonly of: ReadonlyArray<{ id: string; label: string }> }
   | { readonly kind: "days" }
   | null;
 
-/** What a column can be narrowed by. People and visible links are the ones on the rows read so far. */
+/** The values a column can be ticked for. Visible links are the ones on the rows read so far. */
 export function engineFilterChoices(
   column: KinEngineColumn,
   rows: ReadonlyArray<KinEngineRow>,
   yesNo: { readonly yes: string; readonly no: string },
   selected: ReadonlyArray<string> = [],
+  everyone: ReadonlyMap<string, string> = new Map(),
 ): EngineFilterChoices {
   switch (column.type._tag) {
     case "choice":
@@ -79,7 +75,7 @@ export function engineFilterChoices(
     case "date":
       return { kind: "days" };
     case "person": {
-      const people = new Map<string, string>();
+      const people = new Map(everyone);
       for (const row of rows) {
         const cell = row.cells[column.name];
         if (typeof cell === "object" && cell?._tag === "people")

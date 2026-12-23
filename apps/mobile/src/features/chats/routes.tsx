@@ -9,6 +9,7 @@ import type { StaticScreenProps } from "@react-navigation/native";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
 import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
+import { KinEngineHistoryScreen } from "./engine/KinEngineHistoryScreen";
 import { KinEngineManageScreen } from "./engine/govern/KinEngineManageScreen";
 import { KinEngineScreen } from "./engine/KinEngineScreen";
 import { KinAgentsScreen } from "./KinAgentsScreen";
@@ -213,6 +214,10 @@ export const KIN_SCREENS = {
       path: "kin/:environmentId/:orgId/engine/:draft/draft",
       alias: ["kin/:environmentId/:orgId/app/:draft/draft"],
     },
+    options: pageRoute(),
+  }),
+  KinEngineHistory: createNativeStackScreen({
+    screen: KinEngineHistoryScreen,
     options: pageRoute(),
   }),
   KinEngineForm: createNativeStackScreen({

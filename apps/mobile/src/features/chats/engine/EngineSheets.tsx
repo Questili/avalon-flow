@@ -1,3 +1,4 @@
+import { kinActEnds } from "@t3tools/client-runtime/kin/engine/act";
 import type { KinListLook, KinRowLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineRow } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
@@ -102,26 +103,38 @@ export function EngineAnswerSheet(props: ComponentProps<typeof EngineAnswerBody>
 export function EngineMovesSheet(props: {
   readonly list: KinListLook;
   readonly row: KinRowLook;
+  /** The last step its kind has. */
+  readonly lastStage: string | undefined;
   readonly onClose: () => void;
   readonly onPick: (move: EngineMove) => void;
 }) {
   const gt = useGT();
   const moves = engineRowMoves(props.list, props.row, (lane) => gt`Move to ${{ lane }}`);
+  const ends = ({ doable }: EngineMove) => doable !== null && kinActEnds(doable, props.lastStage);
+  const section = (some: ReadonlyArray<EngineMove>, tone: "default" | "danger") =>
+    some.length === 0 ? null : (
+      <ListSection>
+        {some.map((move) => (
+          <ListActionRow
+            key={move.id}
+            tone={tone}
+            label={move.label}
+            onPress={() => {
+              props.onClose();
+              props.onPick(move);
+            }}
+          />
+        ))}
+      </ListSection>
+    );
   return (
     <Sheet title={props.row.title} onClose={props.onClose}>
       <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
-        <ListSection>
-          {moves.map((move) => (
-            <ListActionRow
-              key={move.id}
-              label={move.label}
-              onPress={() => {
-                props.onClose();
-                props.onPick(move);
-              }}
-            />
-          ))}
-        </ListSection>
+        {section(
+          moves.filter((move) => !ends(move)),
+          "default",
+        )}
+        {section(moves.filter(ends), "danger")}
       </SheetScrollView>
     </Sheet>
   );

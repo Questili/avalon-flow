@@ -6,6 +6,7 @@ import {
   kinEngineHistoryJoined,
   kinEngineHistoryLine,
   kinEngineUndoActive,
+  readKinEngineHistory,
 } from "./history.ts";
 
 const makeEntry = (
@@ -71,5 +72,30 @@ describe("engine history helpers", () => {
 
     expect(kinEngineUndoActive({ seq: 3, until: now + 5_000, allowed: true }, now)).not.toBeNull();
     expect(kinEngineUndoActive({ seq: 3, until: now - 1, allowed: true }, now)).toBeNull();
+  });
+
+  it("keeps every line when new changes push some off the first page after earlier ones were read", async () => {
+    let newest = 6;
+    const host = async (before: number | undefined) => {
+      const from = before === undefined ? newest : before - 1;
+      const entries = [from, from - 1].filter((seq) => seq > 0).map((seq) => makeEntry(seq));
+      const last = entries.at(-1)!.seq;
+      return {
+        ok: true as const,
+        value: {
+          record: "tasks:1",
+          entries,
+          ...(last > 1 ? { next: last, older: last - 1 } : {}),
+        },
+      };
+    };
+    const seqs = async (depth: number) => {
+      const read = await readKinEngineHistory(host, depth);
+      return read.ok ? [read.value.entries.map((one) => one.seq), read.value.older] : read.problem;
+    };
+    expect(await seqs(0)).toEqual([[6, 5], 4]);
+    newest = 9;
+    expect(await seqs(4)).toEqual([[9, 8, 7, 6], 5]);
+    expect(await seqs(99)).toEqual([[9, 8, 7, 6, 5, 4, 3, 2, 1], undefined]);
   });
 });

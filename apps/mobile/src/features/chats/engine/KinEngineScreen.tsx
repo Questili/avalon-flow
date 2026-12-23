@@ -221,7 +221,8 @@ function LivePage({ target, params }: PageProps) {
       <KinEnginePage
         page={page}
         zone={zone}
-        place={{ target, record }}
+        target={target}
+        place={{ record }}
         send={send}
         manage={manage}
         bar={bar}
@@ -250,6 +251,11 @@ function LivePage({ target, params }: PageProps) {
         onBack={() => navigation.goBack()}
         onOpen={open}
         onOpenFile={openFile}
+        onHistory={
+          record === undefined
+            ? undefined
+            : () => navigation.navigate("KinEngineHistory", { ...target, space, record })
+        }
         onForm={(doable, row, only) => {
           const about = page.about?.row;
           // A list's row carries only the columns it shows, so a change starts from the whole record.
@@ -361,6 +367,7 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
     <KinEnginePage
       page={page.value}
       zone={zone}
+      target={target}
       place={null}
       send={() =>
         Promise.resolve({ _tag: "unsent", say: gt`Nothing in a draft is saved.`, retry: false })

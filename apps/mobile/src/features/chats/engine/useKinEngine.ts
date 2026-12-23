@@ -1,6 +1,7 @@
 import { makeKinBarOrder } from "@t3tools/client-runtime/kin/engine/barOrder";
 import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
 import { kinPickedPart, kinUploadPart } from "@t3tools/client-runtime/kin/engine/files";
+import { makeKinEngineViewsHooks } from "@t3tools/client-runtime/kin/engine/views";
 import { kinPicked } from "@t3tools/client-runtime/kin/engine/picks";
 import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
@@ -29,12 +30,13 @@ const hooks = makeKinEngineHooks(kinHookApp);
 export const {
   engineDefinitions,
   kinEngineShownAtom,
+  useKinEngineAct,
   useKinEngineDraft,
-  useKinEngineList,
   useKinEnginePage,
   useKinEngineSpaces,
   useKinEngineUnseen,
 } = hooks;
+export const { useKinEngineViews } = makeKinEngineViewsHooks(kinHookApp);
 export const kinBarOrderAtom = makeKinBarOrder(kinClient, kinEngineShownAtom);
 
 const recordRead = createKinRpcCommand(runtime, {
@@ -173,7 +175,7 @@ export const dismissKinEngineDone = () => registry.set(kinEngineDoneAtom, null);
 export function useKinEngineSend(target: KinWorkTarget, space: string) {
   const gt = useGT();
   const { environmentId, orgId } = target;
-  const { act } = hooks.useKinEngineAct(target);
+  const { act } = useKinEngineAct(target);
   const backOf = async (
     command: KinEngineCommand,
     before: EngineBefore,
