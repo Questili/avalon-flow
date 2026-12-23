@@ -126,13 +126,17 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { build, asker } = yield* building(input.orgId);
       return yield* build.people(asker, input);
     }),
+    "kin.engine.personSpaces": Effect.fn("SpaceEngine.rpc.personSpaces")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.personSpaces(asker, input);
+    }),
     "kin.engine.place": Effect.fn("SpaceEngine.rpc.place")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.place(asker, input);
     }),
-    "kin.engine.setRole": Effect.fn("SpaceEngine.rpc.setRole")(function* (input) {
+    "kin.engine.setRoles": Effect.fn("SpaceEngine.rpc.setRoles")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
-      return yield* build.setRole(asker, input);
+      return yield* build.setRoles(asker, input);
     }),
     "kin.engine.versions": Effect.fn("SpaceEngine.rpc.versions")(function* (input) {
       const { build, asker } = yield* building(input.orgId);

@@ -721,7 +721,7 @@ it.effect(
           received: store.figure("org", who, { name: "invoices__received", by: "month" }),
         });
 
-      const books: Who = { id: "ana", owner: false, roles: ["books"] };
+      const books: Who = { id: "ana", owner: false, roles: ["bookkeeper"] };
       for (const who of [owner, books]) {
         const direct = yield* snapshot(who);
         const shared = yield* withReadSession(sql, snapshot(who));

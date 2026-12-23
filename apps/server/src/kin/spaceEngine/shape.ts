@@ -11,7 +11,8 @@ type Shape =
   | "formula"
   | "names"
   | "options"
-  | { map: Shape }
+  /** Names people chose, each holding the same; `beside` are our own words among them. */
+  | { map: Shape; beside?: Record<string, Shape> }
   | { list: Shape }
   | { keys: Record<string, Shape>; need?: string[] }
   | { either: Shape[]; say: string }
@@ -74,6 +75,7 @@ const MOVE: Shape = {
     from: "names",
     to: "text",
     asks: "names",
+    offers: "names",
     clears: "names",
     sets: { map: "formula" },
     makes: MAKES,
@@ -228,6 +230,7 @@ const DEF: Shape = {
     figures: { map: WORKED },
     roles: {
       map: {
+        beside: { also: "names" },
         map: {
           keys: {
             see: "formula",
@@ -306,7 +309,8 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
   if (!isMap(x)) return say("This needs names with values under it.");
   if ("map" in shape) {
     for (const [k, v] of Object.entries(x))
-      if (!(v === null && typeof shape.map === "object" && !("need" in shape.map)))
+      if (shape.beside && Object.hasOwn(shape.beside, k)) look(v, shape.beside[k]!, under(k), out);
+      else if (!(v === null && typeof shape.map === "object" && !("need" in shape.map)))
         look(v, shape.map, under(k), out);
     return;
   }

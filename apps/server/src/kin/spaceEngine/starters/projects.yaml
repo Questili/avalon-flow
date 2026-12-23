@@ -170,7 +170,17 @@ automations:
     tell: [me, lead]
     say: "Agree what comes next before it renews."
 roles:
-  team:
+  team: { also: [on_projects, works_on_projects] }
+  sales: { also: [on_projects, works_on_projects, starts_projects] }
+  project_lead:
+    also: [on_projects, works_on_projects, project_money]
+    projects:
+      {
+        see: "hidden = 'no' and theirs = 'yes'",
+        show: [name, lead, people, target, notes, note_for_tasks, repos, stage],
+        do: [edit, finish, drop, reopen],
+      }
+  on_projects:
     projects:
       {
         see: "hidden = 'no' and theirs = 'yes'",
@@ -198,19 +208,32 @@ roles:
             campaign,
             deal,
           ],
-        do: [edit, finish, drop, reopen],
       }
     milestones:
       {
         see: "private = 'no' and project.hidden = 'no' and (project.theirs = 'yes' or shared = 'yes')",
         show: all,
+      }
+  # Being on a project is for reading it. Whoever leads it keeps its details; only a project lead
+  # hands it on or closes it.
+  works_on_projects:
+    projects:
+      {
+        see: "hidden = 'no' and lead = me",
+        show: [name, people, target, note_for_tasks, repos],
+        do: [edit],
+      }
+    milestones:
+      {
+        see: "private = 'no' and project.hidden = 'no' and project.theirs = 'yes'",
+        show: [name, project, due, looks_after, notes, private, stage],
         do: [add, edit, finish, drop, reopen],
       }
-  sales:
+  starts_projects:
     projects:
       { see: "lead = me and hidden = 'no'", show: [name, client, target, repos, people], do: [add] }
   # What a project is worth, and its notes, which often say it.
-  money_reader:
+  project_money:
     projects: { see: "hidden = 'no' and theirs = 'yes'", show: [name, notes, billing, value] }
 screens:
   home:

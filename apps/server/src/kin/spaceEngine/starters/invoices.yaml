@@ -432,7 +432,7 @@ automations:
     agent: "Read what was last said about this invoice. If a reminder makes sense now, draft a short, polite one to the client and show it to me."
     needs: [mail]
 roles:
-  money_reader:
+  project_lead:
     invoices:
       {
         see: "hidden = 'no' and theirs = 'yes'",
@@ -511,7 +511,7 @@ roles:
           ],
         do: [add, edit],
       }
-  books:
+  bookkeeper:
     invoices: { see: "hidden = 'no'", do: [] }
     quotes: { see: "hidden = 'no'", do: [] }
     payments: { see: "hidden = 'no'", do: [add, reverse] }

@@ -23,6 +23,8 @@ import {
   type KinEnginePageInput,
   type KinEnginePageView,
   type KinEnginePeople,
+  type KinEnginePublished,
+  type KinEngineRoleChange,
   type KinEnginePlaced,
   type KinEngineStarter,
   type KinEngineUndoInput,
@@ -66,6 +68,8 @@ export type SpaceAsker = Drawing & { readonly orgId: KinOrgId; readonly person: 
 
 type Draft = { readonly orgId: KinOrgId; readonly draftId: string };
 type OneSpace = { readonly orgId: KinOrgId; readonly space: string };
+/** Other Spaces asked about together with it. */
+type Beside = { readonly beside?: ReadonlyArray<string> | undefined };
 type OverDraft = { readonly overDraft?: boolean | undefined };
 
 /**
@@ -96,20 +100,23 @@ export class SpaceBuilding extends Context.Service<
         readonly answer?: string | undefined;
         readonly why?: string | undefined;
       },
-    ) => Answer<KinEngineCard>;
-    readonly people: (asker: SpaceAsker, input: OneSpace) => Answer<KinEnginePeople>;
+    ) => Answer<KinEnginePublished>;
+    readonly people: (asker: SpaceAsker, input: OneSpace & Beside) => Answer<KinEnginePeople>;
+    readonly personSpaces: (
+      asker: SpaceAsker,
+      input: { readonly orgId: KinOrgId; readonly person: string },
+    ) => Answer<{ readonly spaces: ReadonlyArray<KinEnginePeople> }>;
     readonly place: (
       asker: SpaceAsker,
       input: OneSpace & { readonly into: string | null; readonly at?: number | undefined },
     ) => Answer<KinEnginePlaced>;
-    readonly setRole: (
+    readonly setRoles: (
       asker: SpaceAsker,
-      input: OneSpace & {
-        readonly version: number;
-        readonly role: string;
-        readonly person: string;
-        readonly has: boolean;
-      },
+      input: OneSpace &
+        Beside & {
+          readonly read: ReadonlyArray<{ readonly space: string; readonly version: number }>;
+          readonly changes: ReadonlyArray<KinEngineRoleChange>;
+        },
     ) => Answer<KinEnginePeople>;
     readonly versions: (
       asker: SpaceAsker,

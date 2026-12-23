@@ -140,6 +140,7 @@ figures:
   contacts_made: "count(touches on at)"
 roles:
   sales:
+    also: [client_keeper, touch_logger, contact_editor]
     clients:
       {
         see: "private = 'no'",

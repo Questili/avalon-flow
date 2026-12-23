@@ -256,7 +256,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   // Roles both ways: nobody lost one, and nobody was given one nobody meant.
   const roles: Array<string> = [];
   const given = yield* store.held(orgId);
-  const line = (one: RoleGiven) => `${one.person} ${one.space} ${one.role}`;
+  const line = (one: RoleGiven) => `${one.person ?? "Everyone"} ${one.space} ${one.role}`;
   const wanted = new Set(input.roles.map(line));
   const there = new Set(given.map(line));
   for (const one of wanted) if (!there.has(one)) roles.push(`${one} is missing`);

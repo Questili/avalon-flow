@@ -10,6 +10,7 @@ import {
   KinEngineListBlock,
   KinEngineListInput,
   KinEnginePageView,
+  KinEngineRoleLine,
 } from "./kinEngine.ts";
 import { KinEngineIcon } from "./kinEngineIcon.ts";
 import { KinRequestId } from "./kinSchemas.ts";
@@ -38,7 +39,8 @@ export type KinEngineStarter = typeof KinEngineStarter.Type;
 export const KinEngineDraftRole = Schema.Struct({
   id: RoleId,
   name: Words,
-  says: Schema.Array(Words),
+  /** Empty for an owner, who sees and does everything. */
+  says: Schema.Array(KinEngineRoleLine),
   samplePersonId: Schema.optional(Schema.String),
 });
 export type KinEngineDraftRole = typeof KinEngineDraftRole.Type;

@@ -159,7 +159,7 @@ const seedCompany = Effect.fn("test.seedPrints")(function* () {
   yield* store.setRoles(orgId, {
     space: "tasks",
     person: zoya.personId,
-    roles: ["team", "task_worker"],
+    roles: ["team"],
     by: rhea.personId,
   });
   yield* store.setRoles(orgId, {

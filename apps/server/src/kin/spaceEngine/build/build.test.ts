@@ -571,7 +571,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     small(again.json.cards);
     const lines: ReadonlyArray<string> = again.json.cards.flat();
     assert.strictEqual(lines[0], "Sales will see all visits.");
-    assert.strictEqual(lines[1], "Adds place on visits.");
+    assert.strictEqual(lines[1], "Adds place to visits.");
     assert.include(lines[2], "Plan visits from today on.");
     // Someone publishes something else first: the card no longer counts.
     yield* store.setRoles(orgId, { space: "clients", person: zoya, roles: ["sales"], by: rhea });
@@ -584,18 +584,18 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const given = yield* call("space_manage_ask", give);
     assert.isTrue(given.json.asked, given.text);
     assert.include(given.json.card, "Give Zoya the role Sales in Site visits?");
-    assert.include(
-      given.json.card,
-      "Sees only visits where “who” is them, and can add and edit them",
-    );
-    assert.lengthOf(posted, before + 1);
+    assert.include(given.json.card, "Visits: sees those with them as who. Can add, edit");
+    const toAll = yield* call("space_manage_ask", { ...give, person: "everyone" });
+    assert.include(toAll.json.card, "Give everyone the role Sales in Site visits?");
+    assert.include(toAll.json.card, "Agents and guests don't get it.");
+    assert.lengthOf(posted, before + 2);
     const holds = () =>
-      Effect.map(build.people(owner, "visits"), (seen) =>
+      Effect.map(build.people(owner, { space: "visits" }), (seen) =>
         seen.roles.flatMap((role) => role.people.map((one) => one.name)),
       );
     assert.deepEqual(yield* holds(), []);
     const [row] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
-      WHERE widget_id = ${posted.at(-1)!.widgetId}`;
+      WHERE widget_id = ${posted[before]!.widgetId}`;
     const plan = JSON.parse(row!.plan);
     const answer = (personId: KinPersonId) =>
       manageFromCard({ orgId, personId }, plan).pipe(Effect.provideService(SpaceBuildHost, build));
@@ -2080,7 +2080,7 @@ examples:
       yield* Stream.runDrain(localBuild.check(rheaAsker, "leases"));
       const leasesAsked = yield* localBuild.askToPublish(rheaAsker, "leases");
       const leasesCountCard = leasesAsked.cards.find((card) =>
-        card.question?.ask.includes("count in Money home"),
+        card.question?.ask.includes("Money home show"),
       );
       assert.isDefined(leasesCountCard);
       assert.deepStrictEqual(leasesCountCard?.question?.answers, [
@@ -2102,7 +2102,7 @@ examples:
       yield* Stream.runDrain(localBuild.check(rheaAsker, "retainers"));
       const retainersAsked = yield* localBuild.askToPublish(rheaAsker, "retainers");
       const retainersCountCard = retainersAsked.cards.find((card) =>
-        card.question?.ask.includes("count in Money home"),
+        card.question?.ask.includes("Money home show"),
       );
       assert.isDefined(retainersCountCard);
       for (const card of retainersAsked.cards)
@@ -2146,7 +2146,7 @@ examples:
       yield* Stream.runDrain(localBuild.check(rheaAsker, "notes"));
       const notesAsked = yield* localBuild.askToPublish(rheaAsker, "notes");
       assert.isUndefined(
-        notesAsked.cards.find((card) => card.question?.ask.includes("count in Money home")),
+        notesAsked.cards.find((card) => card.question?.ask.includes("Money home show")),
       );
     }),
 );

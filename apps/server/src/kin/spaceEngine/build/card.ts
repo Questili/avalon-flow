@@ -7,6 +7,7 @@ import {
 
 import type { Automation } from "../automations.ts";
 import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
+import { asOffered } from "../roles.ts";
 import { shortHash } from "../../shortHash.ts";
 import { treeOf } from "./body.ts";
 import { automationLine } from "./can.ts";
@@ -313,6 +314,7 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
 function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   if (before === undefined) return [];
   const added: string[] = [];
+  const onto: string[] = [];
   for (const [kind, now] of Object.entries(after.def.kinds)) {
     const was = before.def.kinds[kind];
     const many = manyOf(after.def, kind);
@@ -327,10 +329,10 @@ function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     const steps = Object.keys(now.stages ?? {})
       .filter((stage) => was.stages?.[stage] === undefined)
       .map((stage) => `the step ${stage.replace(/_/g, " ")}`);
-    if (names.length + steps.length) added.push(`${listed([...names, ...steps])} on ${many}`);
+    if (names.length + steps.length) onto.push(`Adds ${listed([...names, ...steps])} to ${many}.`);
   }
-  if (!added.length) return [];
-  return [{ long: `Adds ${listed(added)}.`, short: `Adds ${plural(added.length, "part")}.` }];
+  const lines = [...(added.length ? [`Adds ${listed(added)}.`] : []), ...onto];
+  return lines.map((long) => ({ long, short: long }));
 }
 
 const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks", "tick"]);
@@ -589,11 +591,14 @@ export function cardLines(input: {
   readonly places?: ReadonlyArray<Say>;
   readonly naming: Naming;
 }): ReadonlyArray<ReadonlyArray<string>> {
+  const byRole = (side: Side): Side => ({ ...side, c: asOffered(side.c) });
+  const before = input.before && byRole(input.before);
+  const after = byRole(input.after);
   const said: Said = {
-    access: accessOf(input.before, input.after),
+    access: accessOf(before, after),
     adds: [...(input.places ?? []), ...addsOf(input.before, input.after)],
     people: input.people ?? [],
-    stops: [...stopsOf(input.before, input.after), ...worksOf(input.before, input.after)],
+    stops: [...stopsOf(before, after), ...worksOf(input.before, input.after)],
     sends: [
       ...sendsOf(input.before, input.after),
       ...itselfOf(input.before, input.after, input.naming),
@@ -718,8 +723,10 @@ function askings(
       const told = numbersIn(example.say).has(Math.abs(value));
       out.push({
         ask: [
-          ...(told && facts.length ? [] : [capital(example.say.trim())]),
-          ...facts,
+          // The story itself runs past this point, so it is told only when nothing has happened yet.
+          ...(facts.length
+            ? ["Say this happens:", ...facts.map((fact) => `- ${fact}`)]
+            : [capital(example.say.trim())]),
           `What should ${label} say then?`,
         ].join("\n"),
         value,

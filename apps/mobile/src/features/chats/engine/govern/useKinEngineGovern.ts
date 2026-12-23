@@ -20,6 +20,7 @@ import { governMenuEntries, type GovernMenuEntry } from "./governState";
 
 export const {
   useKinEnginePeople,
+  useKinEnginePersonSpaces,
   useKinEngineVersions,
   useKinEngineNotes,
   useKinEngineArchive,

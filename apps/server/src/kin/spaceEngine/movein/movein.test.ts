@@ -1013,11 +1013,11 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
   "history: a value": past((one) => void (one.became[Object.keys(one.became)[0]!] = "zzz")),
   "history: a value lost": past((one) => void delete one.became[Object.keys(one.became)[0]!]),
   "role: one reader too many": {
-    roles: [{ person: "zoya", space: "invoices", role: "money_reader" }],
+    roles: [{ person: "zoya", space: "invoices", role: "project_lead" }],
   },
   "role: one reader too many, in the table": db(`INSERT INTO kin_engine_roles
     (org_id, space, person, role, by_id, at)
-    VALUES ('${orgId}', 'invoices', 'zoya', 'money_reader', 'x', 1)`),
+    VALUES ('${orgId}', 'invoices', 'zoya', 'project_lead', 'x', 1)`),
   "table: a task's owner": stored("tasks", "owner", "'dev'"),
   "table: an invoice's paisa": stored("invoices", "typed_total", "$ + 1"),
   "table: a link": db(
@@ -1091,7 +1091,7 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
     "no",
     named("Quiet Harbour"),
   ),
-  "leak: a Space that shows more": swap("projects", "note_for_tasks,", "note_for_tasks, notes,"),
+  "leak: a Space that shows more": swap("projects", "repos, private,", "repos, notes, private,"),
   "leak: a table that shows more": stored("clients", "private", "'no'", "'yes'"),
   "own list: a choice lost": swap("vehicles", "- Blue", "- Green"),
   "Space: another definition live": db(

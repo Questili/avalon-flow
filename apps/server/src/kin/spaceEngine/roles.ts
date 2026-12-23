@@ -1,4 +1,4 @@
-import { named, type C } from "./lang.ts";
+import { alsoIn, named, type C, type CGrant, type Def, type Node } from "./lang.ts";
 
 /**
  * A role is held in one Space. Two Spaces may both have a "sales", and being given the one in Deals
@@ -13,5 +13,57 @@ export const withHeldRoles = (c: C): C => {
       const held = heldIn(c.kinds[kind]!.space, role);
       (roles[held] ??= named())[kind] = grant;
     }
+  // One that only brings others is held like any other.
+  for (const role of Object.keys(c.also)) roles[role] ??= named();
+  return { ...c, roles };
+};
+
+/** Everything someone holds: the roles they were given, then what each of those brings with it. */
+export const withAlso = (c: C, given: ReadonlyArray<string>): ReadonlyArray<string> => [
+  ...new Set([...given, ...given.flatMap((role) => c.also[role] ?? [])]),
+];
+
+/** Roles another role brings. They only make sense with it, so nobody is offered one by itself. */
+const partsOf = (def: Pick<Def, "roles">): ReadonlySet<string> =>
+  new Set(Object.keys(def.roles ?? {}).flatMap((role) => alsoIn(def, role)));
+/** The roles an owner chooses from, in the order they were written. */
+export const offeredIn = (def: Pick<Def, "roles">): ReadonlyArray<string> => {
+  const parts = partsOf(def);
+  return Object.keys(def.roles ?? {}).filter((role) => !parts.has(role));
+};
+/** The roles people know this one by: itself, or those that bring it. */
+export const knownBy = (def: Pick<Def, "roles">, role: string): ReadonlyArray<string> => {
+  const by = Object.keys(def.roles ?? {}).filter((one) => alsoIn(def, one).includes(role));
+  return by.length > 0 ? by : [role];
+};
+
+const joined = (grants: ReadonlyArray<CGrant>): CGrant =>
+  grants.reduce((a, b) => {
+    const see: Node | undefined = a.see &&
+      b.see && { op: "or", a: a.see, b: b.see, ty: { t: "bool" } };
+    return {
+      see,
+      show: a.show && b.show && new Set([...a.show, ...b.show]),
+      full: new Set([...a.full, ...b.full]),
+      do: new Set([...a.do, ...b.do]),
+    };
+  });
+/**
+ * The same company with one entry for each role an owner chooses from, holding all it brings. Only
+ * for saying what a change means: it forgets which records each part gives which details of.
+ */
+export const asOffered = (c: C): C => {
+  const parts = new Set(Object.values(c.also).flat());
+  const roles: C["roles"] = named();
+  for (const role of new Set([...Object.keys(c.roles), ...Object.keys(c.also)])) {
+    if (parts.has(role)) continue;
+    const kinds = Map.groupBy(
+      withAlso(c, [role]).flatMap((one) => Object.entries(c.roles[one] ?? {})),
+      ([kind]) => kind,
+    );
+    roles[role] = named(
+      [...kinds].map(([kind, all]) => [kind, joined(all.map(([, grant]) => grant))] as const),
+    );
+  }
   return { ...c, roles };
 };

@@ -213,10 +213,10 @@ automations:
     tell: [me, used_by]
     say: "Keep it, or cancel it before it charges again?"
 roles:
-  books:
+  bookkeeper:
     expenses: { see: "hidden = 'no'", do: [] }
     money_out: { see: "hidden = 'no'", do: [add, reverse] }
-  payer:
+  team:
     expenses:
       {
         see: "funded_by = me and hidden = 'no'",
@@ -236,7 +236,7 @@ roles:
           ],
         in_full: [owed_back, status],
       }
-  money_reader:
+  project_lead:
     expenses:
       {
         see: "hidden = 'no' and theirs = 'yes'",

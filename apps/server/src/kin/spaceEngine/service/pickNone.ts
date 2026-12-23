@@ -2,7 +2,6 @@ import * as Effect from "effect/Effect";
 
 import type { Company } from "../types.ts";
 import type { Drawing } from "./pageBuilder.ts";
-import { heldIn } from "../roles.ts";
 import { rightsOf } from "./rights.ts";
 import { addDoable } from "./shapes.ts";
 import { kindWords } from "./words.ts";
@@ -31,11 +30,10 @@ export const pickNone = Effect.fn("SpacePages.pickNone")(function* (
   const many = kindWords(kind, c.kinds[kind]!.d as never).many.toLowerCase();
   const none = search?.trim() ? `No ${many} match.` : `No ${many} to choose yet.`;
   if (paused !== undefined) return `${none} ${paused} is paused, so none can be added now.`;
-  const held = Map.groupBy(yield* drawing.store.held(drawing.org), (one) => one.person);
+  const held = yield* drawing.store.holding(drawing.org);
   const lookup = { titles: new Map(), people: new Map(), files: new Map(), home: "" };
   const adds = (person: { readonly id: string; readonly owner: boolean }) => {
-    const roles = (held.get(person.id) ?? []).map((one) => heldIn(one.space, one.role));
-    const rights = rightsOf(c, { id: person.id, owner: person.owner, roles });
+    const rights = rightsOf(c, { ...person, roles: held.get(person.id) ?? [] });
     return addDoable({ c, rights, me: person.id, today: drawing.today, lookup }, kind);
   };
   const staff = (yield* drawing.staff ?? Effect.succeed([])).filter((one) => adds(one));

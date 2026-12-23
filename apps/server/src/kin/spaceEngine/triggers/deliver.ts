@@ -39,6 +39,7 @@ import { textLocale } from "../../work/companyProfile.ts";
 import { outsideIn } from "../build/outside.ts";
 import { namedIn, shownRows } from "../build/records.ts";
 import { listed } from "../build/words.ts";
+import { heldIn } from "../roles.ts";
 import type { Company, FigureAsk, SpaceStore } from "../types.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING } from "../waits/query.ts";
@@ -538,9 +539,11 @@ const theyAre = Effect.fn("SpaceTriggers.theyAre")(function* (
   names: ReadonlyArray<string>,
   some: ReadonlyArray<FireCandidate>,
 ) {
-  const held = yield* store.held(orgId);
-  const byRole = (name: string) =>
-    held.flatMap((one) => (one.space === trigger.space && one.role === name ? [one.person] : []));
+  const held = yield* store.holding(orgId);
+  const byRole = (name: string) => {
+    const role = heldIn(trigger.space, name);
+    return [...held].flatMap(([person, roles]) => (roles.includes(role) ? [person] : []));
+  };
   const theirs = new Map<KinPersonId, Array<FireCandidate>>();
   for (const candidate of some) {
     const { fact } = candidate;

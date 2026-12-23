@@ -92,6 +92,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
   moves:
     send: {from: [draft], to: sent, asks: [due], sets: {sent_on: "today"}, tap: true, only_if: {say: "Future only.", is: "due >= today"}}
+    done: {from: [planned], to: done, offers: [notes, photos]} # asks must be filled in; offers may be left empty
     # sets only writes valid values of a field's type; clears empties fields.
     reopen: {from: [sent, paid], to: previous, clears: [sent_on]} # previous = the stage it had before
     bill: {from: [sent], to: sent, makes: {kind: invoices, link: order, once: true, with: {client: client}, parts: {from: order_lines, to: invoice_lines, with: {what: item, amount: amount}}}}
@@ -124,6 +125,7 @@ Figures, roles and screens (top-level)
   roles:
     staff:                                              # unlisted kinds/fields are hidden; owners see and do all
       orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], do: [add, edit, send]}
+    boss: {also: [staff], orders: {see: all, do: []}}     # whoever holds boss holds staff too, and only boss is offered to people. One role per kind of person, each enough by itself
       # Omit part: true child kinds from roles; if a role must hide child fields, use follows: instead of part: true.
   screens:
     home:

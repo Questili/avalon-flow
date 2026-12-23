@@ -143,6 +143,8 @@ export type KindDef = {
       from: string[];
       to: string;
       asks?: string[];
+      /** Fields the move's form shows and takes, and does without. */
+      offers?: string[];
       /** Fields cleared (set to blank) when this move runs. */
       clears?: string[];
       /** What the move fills in by itself. */
@@ -179,6 +181,15 @@ export type Grant = {
   in_full?: string[];
   do?: string[];
 };
+/** The word beside the kinds of a role for the other roles whoever holds it holds too. */
+const ALSO = "also";
+export const alsoIn = (def: Pick<Def, "roles">, role: string): ReadonlyArray<string> => {
+  const also: unknown = def.roles?.[role]?.[ALSO];
+  return Array.isArray(also) ? also : [];
+};
+/** A role's own grants, without what else is written beside them. */
+export const grantsIn = (def: Pick<Def, "roles">, role: string): ReadonlyArray<[string, Grant]> =>
+  Object.entries(def.roles?.[role] ?? {}).filter(([kind]) => kind !== ALSO);
 const MOST_LEAD = 3;
 /** One block of a screen: a list, some figures, some buttons or a record's own fields. */
 export type Block = {
@@ -213,6 +224,7 @@ export type Def = {
   >;
   kinds: Record<string, KindDef>;
   figures?: Record<string, Worked>;
+  /** What each role sees and does, by kind. Beside the kinds may stand `also`: read it with `alsoIn`. */
   roles?: Record<string, Record<string, Grant>>;
   screens?: Record<string, Record<string, unknown> | null>;
   /** What it does by itself, as whoever published it. */
@@ -224,6 +236,12 @@ export type Def = {
     company?: Record<string, unknown>;
     steps: Record<string, any>[];
   }[];
+};
+
+/** What someone taking a step may fill in along with it. */
+export const takenBy = (k: { readonly d: KindDef }, move: string): ReadonlyArray<string> => {
+  const { asks = [], offers = [] } = k.d.moves?.[move] ?? {};
+  return offers.length === 0 ? asks : [...asks, ...offers];
 };
 
 /** `from` is the Space that added it to another Space's kind. */
@@ -327,6 +345,8 @@ export type C = {
   kinds: Record<string, CKind>;
   figures: Record<string, { node: Node; dated: boolean; splits: string[]; late?: Late }>;
   roles: Record<string, Record<string, CGrant>>;
+  /** The roles each brings with it, by its name and by its name in its Space. Read through `roles.ts`. */
+  also: Record<string, ReadonlyArray<string>>;
   lists: CList[];
   automations: Automation[];
 };
@@ -672,9 +692,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     const places = Math.max(placesOf(a), placesOf(b));
     if (a.t === "money" && b.t === "money") {
       if (!sameCurrency(a.cur, b.cur, s.sameCur))
-        throw new Problem(s.place, `Can't ${doing} ${show(a)} and ${show(b)}.`, [
-          "amounts in one currency, or check currency = ... first",
-        ]);
+        throw new Problem(
+          s.place,
+          `Can't ${doing} ${show(a)} and ${show(b)}. A kind whose amounts belong to a linked record takes its currency from there: \`currency: <that link>\` on the kind. Else check \`currency = ...\` first.`,
+        );
       return withPlaces(a, places);
     }
     if (a.t === "num" && b.t === "num") {
@@ -1493,6 +1514,19 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (x.to === "previous" && !ck.stages.length)
           throw new Problem(p, "A kind with no stages can't move to `previous`.");
         needs(x.asks ?? [], p + ".asks");
+        for (const f of needs(x.offers ?? [], p + ".offers")) {
+          const fd = ck.fields[f]!.d;
+          if (fd.type === "serial" || fd.auto || fd.part)
+            throw new Problem(
+              `${p}.offers`,
+              `"${f}" is filled by the app, so a form can't offer it.`,
+            );
+          if (x.asks?.includes(f) || x.clears?.includes(f) || (x.sets && f in x.sets))
+            throw new Problem(
+              `${p}.offers`,
+              `"${f}" is already asked for, set or cleared by this move.`,
+            );
+        }
         for (const f of needs(x.clears ?? [], p + ".clears")) {
           const fd = ck.fields[f]!.d;
           if (fd.type === "serial" || fd.part || fd.need)
@@ -1766,6 +1800,31 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         };
       });
   }
+  const also: C["also"] = named();
+  for (const d of defs)
+    for (const r of Object.keys(d?.roles ?? {})) {
+      const more = alsoIn(d, r);
+      if (more.length === 0) continue;
+      const place = `${alone ? "" : `${d.space}: `}roles.${r}.${ALSO}`;
+      const others = Object.keys(d.roles!).filter((other) => other !== r);
+      for (const other of more)
+        guard(() => {
+          if (!others.includes(other))
+            throw new Problem(
+              place,
+              other === r ? `${r} can't bring itself.` : `No role here is called "${other}".`,
+              near(other, others),
+            );
+          if (alsoIn(d, other).length > 0)
+            throw new Problem(
+              place,
+              `${other} brings other roles itself. Name those here instead of ${other}.`,
+              [...alsoIn(d, other)],
+            );
+        });
+      also[`${d.space}/${r}`] = more.map((other) => `${d.space}/${other}`);
+      also[r] = [...new Set([...(also[r] ?? []), ...more])];
+    }
   const lists: CList[] = [];
   const checkBlock = (
     x: Block,
@@ -1979,7 +2038,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         )
       : [],
   );
-  const c: C = { def, kinds, figures, roles, lists, automations };
+  const c: C = { def, kinds, figures, roles, also, lists, automations };
   if (!problems.length)
     for (const ck of Object.values(kinds)) {
       for (const r of [...ck.rules, ...Object.values(ck.only).flat()])

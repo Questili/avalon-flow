@@ -143,6 +143,7 @@ automations:
   late: { when: { late: tasks, wait: due }, tell: asked_by }
 roles:
   team:
+    also: [task_worker, adds_tasks]
     tasks: {
         see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.theirs = 'yes'))",
         # Every word but `promised_in`, which can quote a private talk with a client.
@@ -184,6 +185,40 @@ roles:
             late,
             steps_left,
             steps_total,
+          ],
+      }
+  # Everything a new task may say, except that the whole team sees it: that is an owner's to say.
+  adds_tasks:
+    tasks:
+      {
+        see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or project.theirs = 'yes'))",
+        show:
+          [
+            what,
+            type,
+            side,
+            owner,
+            with,
+            due,
+            urgent,
+            notes,
+            why,
+            promised_to,
+            size,
+            waiting_on,
+            repo,
+            web_links,
+            related,
+            ends,
+            place,
+            attending,
+            repeat_every,
+            private,
+            client,
+            project,
+            milestone,
+            deal,
+            stage,
           ],
         do: [add],
       }

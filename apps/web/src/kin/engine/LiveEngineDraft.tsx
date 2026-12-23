@@ -1,7 +1,7 @@
 import { useKinCheckOnArrival } from "@t3tools/client-runtime/kin/engine/adjustForm";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
-import type { KinEngineDraftView, KinEnginePageView } from "@t3tools/contracts";
+import type { KinEngineDraftRole, KinEngineDraftView, KinEnginePageView } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
@@ -34,6 +34,7 @@ import {
   useKinEngineDraftWatch,
   useKinEnginePublish,
 } from "./build/kinEngineBuildHooks";
+import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineDraftFrame } from "./EngineDraft";
 import { StillListRead, type EngineHost, type EngineListReadProps } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
@@ -66,6 +67,8 @@ export function LiveEngineDraft(
   const [dirtyLocal, setDirtyLocal] = useState(false);
   const [asking, setAsking] = useState(false);
   const [startedCheckHere, setStartedCheckHere] = useState(false);
+  /** What was just published here with nobody but owners in it. */
+  const [asks, setAsks] = useState<ReadonlyArray<string>>([]);
   const [updatedNotice, setUpdatedNotice] = useState<string | null>(null);
 
   const read = useKinEngineDraft(target, { draftId, screen, record });
@@ -197,12 +200,8 @@ export function LiveEngineDraft(
         ? { _tag: "blank", name }
         : pageOf(tryHome));
 
-  const roles = studio?.roles ?? [
-    {
-      id: OWNER_DRAFT_ROLE,
-      name: gt`Owner`,
-      says: [gt`Sees and can do everything in this Space.`],
-    },
+  const roles: ReadonlyArray<KinEngineDraftRole> = studio?.roles ?? [
+    { id: OWNER_DRAFT_ROLE, name: gt`Owner`, says: [] },
   ];
   const viewers = pulse?.viewers ?? studio?.viewers ?? [];
   const screens = tryHome._tag === "ready" ? tryHome.value.space.screens : [];
@@ -255,6 +254,7 @@ export function LiveEngineDraft(
   ) => {
     const result = await publish.publish(card, answer, why);
     if (result.ok) {
+      setAsks(result.asks ?? []);
       read.refresh();
       studioRead.refresh();
     }
@@ -332,6 +332,15 @@ export function LiveEngineDraft(
                 onConnect={() => openKinSettings(router.history, "connections")}
                 onPublish={(card, answer, why) => void handlePublish(card, answer, why)}
               />
+
+              {asks.length === 0 ? null : (
+                <EngineAskPeople
+                  target={target}
+                  spaces={asks}
+                  online={online}
+                  onDone={() => setAsks([])}
+                />
+              )}
 
               {showRoleBar ? (
                 <DraftRoleBar
