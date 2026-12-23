@@ -20,7 +20,7 @@ import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import { isOrgOwner } from "../../lead/orgState.ts";
 import * as AvalonRecords from "./old/AvalonRecords.ts";
 import { describeTransfer } from "./report.ts";
-import { applyTransfer, rehearseTransfer } from "./transfer.ts";
+import { applyTransfer, MoveinError, rehearseTransfer } from "./transfer.ts";
 
 class AvalonMoveinCliError extends Schema.TaggedError<AvalonMoveinCliError>()(
   "AvalonMoveinCliError",
@@ -51,7 +51,7 @@ const ownerOf = Effect.fn("avalon.movein.owner")(function* (
   const found = candidates.length === 0 ? [AvalonPersonId.make(`${orgId}-owner`)] : candidates;
   const [person] = found;
   if (found.length !== 1 || person === undefined || !(yield* isOrgOwner(orgId, person)))
-    return yield* new AvalonMoveinCliError({
+    return yield* new MoveinError({
       message: `Only an owner can move ${orgId} to Spaces. Pass --person with an owner's person id.`,
     });
   return person;
@@ -91,17 +91,19 @@ export const runMovein = Effect.fn("avalon.movein.move")(function* (input: {
     );
   }
   return yield* Effect.gen(function* () {
-    const { orgId } = yield* chooseOrg(input.org);
-    const by = yield* ownerOf(orgId, input.person);
+    const whose = chooseOrg(input.org).pipe(
+      Effect.flatMap(({ orgId }) =>
+        Effect.map(ownerOf(orgId, input.person), (by) => ({ orgId, by })),
+      ),
+    );
     return input.apply
       ? yield* applyTransfer({
-          orgId,
-          by,
+          whose,
           dbPath,
           agreed: Option.getOrUndefined(input.agreed),
           backupPath: Option.getOrUndefined(input.backup),
         })
-      : yield* rehearseTransfer({ orgId, by, dbPath });
+      : yield* rehearseTransfer({ whose, dbPath });
   }).pipe(Effect.provide(onDatabase(dbPath, !input.apply)));
 }, Effect.scoped);
 

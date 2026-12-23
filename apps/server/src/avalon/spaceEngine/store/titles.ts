@@ -6,7 +6,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { kindOfId } from "../engine.ts";
 import type { C } from "../lang.ts";
-import { mentioned, titleOf } from "../service/shapes.ts";
+import { mentioned, titleFields, titleOf } from "../service/shapes.ts";
 import type { RawRow } from "../types.ts";
 
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -61,8 +61,8 @@ export const titlesOf = Effect.fnUntraced(function* (
     const next = new Set<string>();
     for (const id of wanted) asked.add(id);
     for (const [kind, some] of Map.groupBy(wanted, kindOfId)) {
-      const title = c.kinds[kind]?.d.title;
-      const held = yield* one.rows(kind, some, title === undefined ? [] : [title]);
+      const known = c.kinds[kind];
+      const held = yield* one.rows(kind, some, known === undefined ? [] : titleFields(known));
       const named = mentioned(c, held);
       for (const row of held) found.push(row);
       for (const id of named.records) if (!asked.has(id)) next.add(id);

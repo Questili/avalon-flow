@@ -70,6 +70,7 @@ import {
 // Invented company (Ambermill), people, clients and amounts only.
 const orgId = AvalonOrgId.make(STORED_ID.defaultOrg);
 const ownerId = AvalonPersonId.make(STORED_ID.defaultOwner);
+const whose = Effect.succeed({ orgId, by: ownerId });
 const at = "2026-04-01T00:00:00.000Z";
 const NOW = Date.parse("2026-12-22T06:00:00.000Z");
 const DAY = 86_400_000;
@@ -635,6 +636,29 @@ const seeded = Effect.fnUntraced(function* (
   return { dbPath, rows };
 });
 const at_ = (dbPath: string) => Effect.provide(fileLayer(dbPath));
+/** The moved company with its chats and reminders, as the server runs it. */
+const inUse = (dbPath: string) =>
+  Effect.provide(
+    AvalonChat.layerWithWork.pipe(
+      Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
+      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-movein-" })),
+      Layer.provideMerge(NodeServices.layer),
+      withFixtureClock(NOW),
+    ),
+  );
+/** Every name as the app had it when it was called Kin. */
+const underTheOldName = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const old = (text: string) => text.replace(/avalon(?=_)|(?<=_)avalon/g, "kin");
+  const parts = yield* sql<{ type: string; name: string; sql: string }>`SELECT type, name, sql
+    FROM sqlite_schema WHERE type IN ('index', 'trigger') AND sql LIKE '%avalon%'`;
+  for (const { type, name } of parts) yield* sql.unsafe(`DROP ${type} "${name}"`);
+  const tables = yield* sql<{ name: string }>`SELECT name FROM pragma_table_list
+    WHERE schema = 'main' AND type IN ('table', 'virtual') AND name LIKE 'avalon%'`;
+  for (const { name } of tables)
+    yield* sql.unsafe(`ALTER TABLE "${name}" RENAME TO "${old(name)}"`);
+  for (const part of parts) yield* sql.unsafe(old(part.sql));
+});
 const moved = (result: { readonly status: string }) => {
   assert.strictEqual(result.status, "transferred");
   return result as Transferred;
@@ -1643,7 +1667,7 @@ describe("Space movein one-time transfer", () => {
           "avalon_records.mood has no verdict.",
           "avalon_waiting.record_id looks like it names a record; say what it holds.",
         ]);
-        const refused = yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(Effect.flip);
+        const refused = yield* rehearseTransfer({ whose, dbPath }).pipe(Effect.flip);
         for (const line of strange) assert.include(String(refused), line);
       }).pipe(at_(dbPath));
     }).pipe(Effect.scoped),
@@ -1655,7 +1679,7 @@ describe("Space movein one-time transfer", () => {
       Effect.gen(function* () {
         const dir = yield* folder;
         const { dbPath } = yield* seeded(dir, seedEveryday);
-        const move = { orgId, by: ownerId, dbPath };
+        const move = { whose, dbPath };
         const passed = moved(yield* rehearseTransfer(move).pipe(at_(dbPath)));
         assert.deepStrictEqual(passed.verification.mismatches, []);
         const said = (topic: string) =>
@@ -1713,9 +1737,7 @@ describe("Space movein one-time transfer", () => {
       yield* SqlClient.SqlClient.use(
         (sql) => sql`UPDATE avalon_records SET state = 'done' WHERE title = 'Quiet retainer'`,
       ).pipe(at_(dbPath));
-      const passed = moved(
-        yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(at_(dbPath)),
-      );
+      const passed = moved(yield* rehearseTransfer({ whose, dbPath }).pipe(at_(dbPath)));
       assert.deepStrictEqual(passed.verification.mismatches, []);
       const said = passed.leftOut.find((one) => one.topic === "paid_short");
       assert.match(said?.names.join() ?? "", /^Quiet retainer \(INV-\d+\)$/);
@@ -1739,9 +1761,7 @@ describe("Space movein one-time transfer", () => {
           say("Packaging design", { billToPlace: " karnataka " }),
           say("Quiet retainer", { billToPlace: "MH" }),
         ]).pipe(at_(dbPath));
-        const passed = moved(
-          yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(at_(dbPath)),
-        );
+        const passed = moved(yield* rehearseTransfer({ whose, dbPath }).pipe(at_(dbPath)));
         assert.deepStrictEqual(passed.verification.mismatches, []);
         const named = (topic: string) =>
           passed.leftOut
@@ -1760,7 +1780,7 @@ describe("Space movein one-time transfer", () => {
         yield* seedForMistakes.pipe(at_(dbPath));
         // A move that breaks down on its own is no proof that anything was noticed.
         const tried = (mistake?: Mistake) =>
-          rehearseTransfer({ orgId, by: ownerId, dbPath, mistake }).pipe(
+          rehearseTransfer({ whose, dbPath, mistake }).pipe(
             at_(dbPath),
             Effect.map((result) => moved(result).verification.mismatches),
             Effect.catchTags({ MoveinError: (stopped) => Effect.succeed([stopped.message]) }),
@@ -1780,7 +1800,7 @@ describe("Space movein one-time transfer", () => {
     Effect.gen(function* () {
       const { dbPath } = yield* seeded(yield* folder);
       yield* seedForMistakes.pipe(at_(dbPath));
-      const move = { orgId, by: ownerId, dbPath };
+      const move = { whose, dbPath };
       const quiet: Array<string> = [];
       for (const [says, mistake] of Object.entries(ONLY_SEEN_IN_USE)) {
         const result = moved(yield* rehearseTransfer({ ...move, mistake }).pipe(at_(dbPath)));
@@ -1858,7 +1878,7 @@ describe("Space movein one-time transfer", () => {
         ),
       ).pipe(at_(dbPath));
       const before = contentsOf(dbPath);
-      const move = { orgId, by: ownerId, dbPath };
+      const move = { whose, dbPath };
 
       const passed = moved(yield* rehearseTransfer(move).pipe(at_(dbPath)));
       const { code } = passed;
@@ -1866,15 +1886,32 @@ describe("Space movein one-time transfer", () => {
       assert.deepStrictEqual(
         passed.leftOut.map((one) => one.what),
         [
-          "Things that said which chat or message they came from, and who asked",
+          "Things that said which chat they came from",
           "Invoices and quotes with an amount and no word about the tax in it",
           "Budgets for every month",
-          "Kinds of old change whose wording the history can't show",
+          "Old changes the history tells in fewer words",
           "What someone can change after the move and can't today",
+          "Invoices, quotes, credit notes and receipts that go by another name",
         ],
       );
       assert.deepStrictEqual(passed.ownSpaces, ["vehicles"]);
-      assert.include(describeTransfer(passed, dbPath), `--apply --agreed ${code}`);
+      const list = describeTransfer(passed, dbPath);
+      assert.include(list, `--apply --agreed ${code}`);
+      assert.match(list, /^Nothing is lost: /);
+      const parts = [
+        "nothing you must do first",
+        "Money, the same before and after:",
+        "These change and need nothing from you:",
+        "people are without it for about a minute",
+        "In detail:",
+        "Checked:",
+        "By hand:",
+      ].map((part) => list.indexOf(part));
+      assert.notInclude(parts, -1);
+      assert.deepStrictEqual(
+        parts,
+        parts.toSorted((a, b) => a - b),
+      );
       assert.deepStrictEqual(contentsOf(dbPath), before);
       assert.deepStrictEqual(
         NodeFS.readdirSync(dir).filter((name) => name.includes("rehearsal")),
@@ -1964,16 +2001,7 @@ describe("Space movein one-time transfer", () => {
         const [held] = yield* liveHolds(orgId, NOW);
         assert.include(held, { title: "INV/26-27/008", forPersonId: ownerId });
         assert.match(held!.recordId, /^invoices:\d+$/);
-      }).pipe(
-        Effect.provide(
-          AvalonChat.layerWithWork.pipe(
-            Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
-            Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-movein-" })),
-            Layer.provideMerge(NodeServices.layer),
-            withFixtureClock(NOW),
-          ),
-        ),
-      );
+      }).pipe(inUse(dbPath));
 
       const after = contentsOf(dbPath);
       const second = yield* applyTransfer(move).pipe(at_(dbPath));
@@ -1999,6 +2027,64 @@ describe("Space movein one-time transfer", () => {
       }).pipe(at_(dbPath));
       const third = yield* applyTransfer(move).pipe(at_(dbPath));
       assert.include(describeTransfer(third, dbPath), "Something wrote to the old tables");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "moves a company still under the app's old name, and rehearses it without a change",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* folder;
+        const { dbPath } = yield* seeded(dir);
+        yield* underTheOldName.pipe(at_(dbPath));
+        const before = contentsOf(dbPath);
+        // Asked too early, this finds no company: the tables have today's names only once it is renamed.
+        const asked = SqlClient.SqlClient.use(
+          (sql) => sql<{ org_id: string }>`SELECT org_id FROM avalon_orgs`,
+        ).pipe(Effect.map(([org]) => ({ orgId: AvalonOrgId.make(org!.org_id), by: ownerId })));
+        const move = { whose: asked, dbPath };
+        const passed = moved(yield* rehearseTransfer(move).pipe(at_(dbPath)));
+        assert.deepStrictEqual(passed.verification.mismatches, []);
+        assert.deepStrictEqual(contentsOf(dbPath), before);
+        const backupPath = NodePath.join(dir, "backup.sqlite");
+        yield* applyTransfer({ ...move, agreed: passed.code, backupPath }).pipe(at_(dbPath));
+        assert.deepStrictEqual(contentsOf(backupPath), before);
+        assert.strictEqual((yield* applyTransfer(move).pipe(at_(dbPath))).status, "already_done");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("tells nobody again what the old app told them is due, and tells what it didn't", () =>
+    Effect.gen(function* () {
+      const dir = yield* folder;
+      const { dbPath } = yield* seeded(dir);
+      const due = Date.parse("2026-12-22T18:29:59.999Z");
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE avalon_records SET due_at = ${due}, owner_kind = 'person',
+            owner_id = ${ownerId}, state = 'open'
+          WHERE title IN ('Design the menu page', 'Private board note')`;
+        yield* sql`INSERT INTO avalon_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
+          SELECT org_id, ${ownerId}, 'task_due_soon:' || key || ':due=' || due_at, 'old-check-in',
+            '|open|due:2026-12-22', ${NOW - 3_600_000}
+          FROM avalon_records WHERE title = 'Design the menu page'`;
+      }).pipe(at_(dbPath));
+      const move = { whose, dbPath };
+      const { code } = moved(yield* rehearseTransfer(move).pipe(at_(dbPath)));
+      const backupPath = NodePath.join(dir, "backup.sqlite");
+      yield* applyTransfer({ ...move, agreed: code, backupPath }).pipe(at_(dbPath));
+      yield* Effect.gen(function* () {
+        const { facts } = yield* AvalonPulse.read({ orgId, at: NOW, viewer: { _tag: "owner" } });
+        const check = { orgId, personId: ownerId, facts, at: NOW, zone: "Asia/Kolkata" };
+        const news = (yield* untold(check)).map((fact) => fact.subject.title);
+        assert.include(news, "Private board note");
+        assert.notInclude(news, "Design the menu page");
+        yield* sweepOrg(orgId, NOW);
+        const sql = yield* SqlClient.SqlClient;
+        const said = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+          WHERE org_id = ${orgId} AND author_kind = 'system'`;
+        assert.include(said.map((one) => one.body).join(), "Private board note");
+        assert.notInclude(said.map((one) => one.body).join(), "Design the menu page");
+      }).pipe(inUse(dbPath));
     }).pipe(Effect.scoped),
   );
 

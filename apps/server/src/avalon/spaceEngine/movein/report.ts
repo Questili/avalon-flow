@@ -36,18 +36,25 @@ const some = (all: ReadonlyArray<string>, most = SHOWN) => [
   ...all.slice(0, most),
   ...(all.length > most ? [`and ${all.length - most} more (--json lists them all)`] : []),
 ];
+const NOTHING = "Nothing to do.";
 
-const GROUPS: ReadonlyArray<readonly [LeftOut["group"], string]> = [
-  [
-    "first",
-    "Do these first, in the version you use today. After the update their cards no longer answer. Then rehearse again:",
-  ],
-  ["changed", "Came over, but not quite as it was:"],
-  ["sight", "What someone can open or change is different:"],
-  ["stays", "Stays behind, kept with the old lists:"],
-];
+const took = (ms: number) => {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  if (minutes === 0) return count(seconds, "second");
+  return seconds % 60 === 0
+    ? count(minutes, "minute")
+    : `${count(minutes, "minute")} ${count(seconds % 60, "second")}`;
+};
+/** Stopping one version, starting the next and its first look at the database, beside the move itself. */
+const STOP_AND_START_MS = 30_000;
+const awayFor = (ms: number) => {
+  const minutes = Math.ceil((ms + STOP_AND_START_MS) / 60_000);
+  return minutes === 1 ? "about a minute" : `about ${minutes} minutes`;
+};
 
-/** How a rehearsal or the move went, in words for the company's owner. */
+/** How a rehearsal or the move went, in words for the company's owner: what matters most comes first. */
 export const describeTransfer = (result: TransferResult, dbPath: string): string => {
   if (result.status === "already_done") {
     const total = Object.values(result.existing.counts).reduce((a, b) => a + b, 0);
@@ -61,24 +68,14 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
           ]),
     ].join("\n");
   }
-  const { verification } = result;
-  const lines: Array<string> = [
-    result.dryRun
-      ? verification.ok
-        ? "The rehearsal passed, on a copy that is now gone. Nothing was changed."
-        : "The rehearsal failed, on a copy that is now gone. Nothing was changed."
-      : verification.ok
-        ? "The company is in Spaces now."
-        : "Differences were found, so the move was undone. The database is as it was.",
-  ];
-  if (result.leftOut.length === 0) lines.push("", "Nothing stays behind.");
+  const { verification, leftOut } = result;
+  const lines: Array<string> = [];
   let folded = false;
-  for (const [group, heading] of GROUPS) {
-    const items = result.leftOut.filter((one) => one.group === group);
-    if (items.length === 0) continue;
+  const list = (heading: string, items: ReadonlyArray<LeftOut>, say: (one: LeftOut) => string) => {
+    if (items.length === 0) return;
     lines.push("", heading);
     for (const item of items) {
-      lines.push(`  ${item.what}: ${item.count}. ${item.why}`);
+      lines.push(`  ${item.what}: ${item.count}. ${say(item)}`);
       const { names } = item;
       if (COUNTED.has(item.topic)) folded = true;
       else if (inFull(item) || names.length <= FEW)
@@ -88,30 +85,45 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
         lines.push(`    ${names.slice(0, FEW / 2).join(", ")} and ${names.length - FEW / 2} more`);
       }
     }
+  };
+  const means = (one: LeftOut) => `${one.why} ${one.todo ?? NOTHING}`;
+  const inGroup = (group: LeftOut["group"]) => leftOut.filter((one) => one.group === group);
+
+  if (verification.ok) {
+    const kept =
+      inGroup("stays").length > 0 ? " What Spaces have no place for is kept, and named below." : "";
+    lines.push(
+      `Nothing is lost: every record, amount, file and comment was compared with your lists as they are now.${kept}`,
+      result.dryRun
+        ? "This was a rehearsal on a copy, which is gone again. Nothing was changed."
+        : "The company is in Spaces now.",
+    );
+  } else {
+    lines.push(
+      result.dryRun
+        ? "Not ready: some things would be different after the move, so it won't go ahead. Nothing is lost or changed: this was a rehearsal on a copy."
+        : "Differences were found, so the move was undone. Nothing is lost: the database is as it was.",
+      "",
+      "Differences:",
+      ...some(verification.mismatches).map((one) => `  ${one}`),
+    );
+    const failed = verification.checks.filter((one) => !one.ok).map((one) => one.name);
+    if (failed.includes(SIGHT))
+      lines.push(
+        "",
+        "Nobody may read more after the move than before. For each one of these, mark it for owners only in the version you use today, or let that person open what it belongs to. Then rehearse again.",
+      );
+    if (failed.some((name) => name !== SIGHT && name !== STUCK)) lines.push("", NEEDS_A_FIX);
   }
-  if (folded) lines.push("", "Add --json to see every name.");
-  if (result.backupPath !== undefined)
-    lines.push(
-      "",
-      `Backup: ${result.backupPath}`,
-      "To go back to it, which loses everything written since:",
-      "  1. Stop Avalon Flow.",
-      `  2. rm -f "${dbPath}-wal" "${dbPath}-shm"`,
-      `  3. cp "${result.backupPath}" "${dbPath}"`,
-      "  4. Start the version you used before the move. This one has no old lists to show.",
-      "Step 2 matters: old changes left beside the backup would damage it.",
+
+  if (inGroup("first").length > 0)
+    list(
+      "Do these first, in the version you use today. After the move their cards no longer answer. Then rehearse again:",
+      inGroup("first"),
+      (one) => one.why,
     );
-  if (result.earlierBackups.length > 0)
-    lines.push(
-      "",
-      "Whole copies of the database are here from runs that were cut off. Delete them once this has worked, as each takes as much room as the database:",
-      ...result.earlierBackups.map((one) => `  ${one}`),
-    );
-  lines.push(
-    "",
-    `${result.totalRecords} records, ${result.historyEntries} changes in their history, ${result.rolesAssigned} roles:`,
-    ...Object.entries(result.counts).map(([kind, n]) => `  ${labelOf(kind)}: ${n}`),
-  );
+  else if (result.dryRun) lines.push("", "There is nothing you must do first.");
+
   // A bank line that was there twice is there once now, so their total isn't what it was.
   const totals = verification.totals.filter((one) => one.what !== "bank_lines");
   if (totals.length > 0)
@@ -123,6 +135,29 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
           `  ${labelOf(one.what)}: ${formatAvalonMoney(BigInt(one.minor), one.currency, { cents: "always" })}`,
       ),
     );
+  const changed = inGroup("changed");
+  list(
+    "Figures a screen shows differently, though the money is the same:",
+    changed.filter((one) => one.topic === "figures"),
+    means,
+  );
+  const others = changed.filter((one) => one.topic !== "figures");
+  list(
+    "Look at these when it suits you, before or after the move:",
+    others.filter((one) => one.todo !== undefined),
+    means,
+  );
+  list(
+    "These change and need nothing from you:",
+    others.filter((one) => one.todo === undefined),
+    means,
+  );
+  list("What someone can open or change is different:", inGroup("sight"), means);
+  list(
+    "These don't come to Spaces. They are kept with the old lists, which nothing deletes:",
+    inGroup("stays"),
+    means,
+  );
   if (result.ownSpaces.length > 0)
     lines.push(
       "",
@@ -130,33 +165,63 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
     );
   if (result.lateAlready > 0)
     lines.push(
-      `${result.lateAlready} things were late already. Nobody is reminded of those again; they show as late.`,
+      "",
+      result.lateAlready === 1
+        ? "1 thing was late already. Nobody is reminded of it again; it shows as late."
+        : `${result.lateAlready} things were late already. Nobody is reminded of those again; they show as late.`,
     );
+  if (result.dryRun && verification.ok && result.tookMs !== undefined)
+    lines.push(
+      "",
+      `The rehearsal took ${took(result.tookMs)} and stopped nothing. The move does the same with the server stopped, so people are without it for ${awayFor(result.tookMs)}.`,
+    );
+
+  lines.push(
+    "",
+    `In detail: ${result.totalRecords} records, ${result.historyEntries} changes in their history, ${result.rolesAssigned} roles.`,
+    ...Object.entries(result.counts).map(([kind, n]) => `  ${labelOf(kind)}: ${n}`),
+  );
   const inside = Object.values(result.repointed.inside).reduce((a, b) => a + b, 0);
   if (inside > 0)
     lines.push(
-      `${inside} old messages, cards and notices name something by the id it had. They are left as written, and still open it.`,
+      `  ${inside} old messages, cards and notices name something by the id it had. They are left as written, and still open it.`,
     );
   lines.push("", "Checked:");
   for (const check of verification.checks)
     lines.push(`  ${check.ok ? "Same" : "DIFFERENT"}: ${check.name} (${check.checked})`);
-  if (!verification.ok)
-    lines.push("", "Differences:", ...some(verification.mismatches).map((one) => `  ${one}`));
-  const failed = verification.checks.filter((one) => !one.ok).map((one) => one.name);
-  if (failed.includes(SIGHT))
+  if (folded) lines.push("", "Add --json to see every name.");
+  if (result.earlierBackups.length > 0)
     lines.push(
       "",
-      "Nobody may read more after the move than before. For each one of these, mark it for owners only in the version you use today, or let that person open what it belongs to. Then rehearse again.",
+      "Whole copies of the database are here from runs that were cut off. Delete them once this has worked, as each takes as much room as the database:",
+      ...result.earlierBackups.map((one) => `  ${one}`),
     );
-  if (failed.some((name) => name !== SIGHT && name !== STUCK)) lines.push("", NEEDS_A_FIX);
+
+  // update.sh does all of this itself: it shows what is above and reads the code and the time from here.
+  if (result.backupPath !== undefined)
+    lines.push(
+      "",
+      "By hand:",
+      `  The copy from before the move: ${result.backupPath}`,
+      "  To go back to it, which loses everything written since:",
+      "    1. Stop Avalon Flow.",
+      `    2. rm -f "${dbPath}-wal" "${dbPath}-shm"`,
+      `    3. cp "${result.backupPath}" "${dbPath}"`,
+      "    4. Start the version you used before the move. This one has no old lists to show.",
+      "  Step 2 matters: old changes left beside the copy would damage it.",
+    );
   if (result.dryRun && verification.ok)
     lines.push(
       "",
-      `To do it: stop Avalon Flow, then run this again with --apply${result.code === "" ? "" : ` --agreed ${result.code}`}.`,
+      "By hand:",
+      `  Stop Avalon Flow, then run this again with --apply${result.code === "" ? "" : ` --agreed ${result.code}`}.`,
+      ...(result.tookMs === undefined
+        ? []
+        : [`  The server is away for ${awayFor(result.tookMs)}.`]),
       ...(result.code === ""
         ? []
         : [
-            "That code says yes to the list above. More of the same doesn't change it. Something new to do first, a new kind of difference, or anyone reading or changing more or less than it says does.",
+            `  ${result.code} says yes to the list above. More of the same doesn't change it. Something new to do first, a new kind of difference, or anyone reading or changing more or less than it says does.`,
           ]),
     );
   return lines.join("\n");

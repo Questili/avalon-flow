@@ -53,12 +53,17 @@ export const hasYetToMove = Effect.fn("SpaceMovein.hasYetToMove")(function* (org
   return old.length > 0;
 });
 
-/** Reads whether this company has already completed its one-time move to Spaces. */
-export const readMoveinRecord = Effect.fn("SpaceMovein.readRecord")(function* (orgId: string) {
+export const hasMoveinTable = Effect.fn("SpaceMovein.hasTable")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const made = yield* sql`SELECT 1 FROM sqlite_schema
     WHERE type = 'table' AND name = 'avalon_engine_movein'`;
-  if (made.length === 0) return undefined;
+  return made.length > 0;
+});
+
+/** Reads whether this company has already completed its one-time move to Spaces. */
+export const readMoveinRecord = Effect.fn("SpaceMovein.readRecord")(function* (orgId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  if (!(yield* hasMoveinTable())) return undefined;
   const [row] = yield* sql<{
     orgId: string;
     movedAt: number;

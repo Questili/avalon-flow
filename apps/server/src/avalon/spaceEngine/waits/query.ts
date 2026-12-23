@@ -365,7 +365,11 @@ const standing = (
   return { state: by.slice(0, 10) === today ? "today" : "coming", daysOverdue: null };
 };
 
-type Titled = { readonly raw: string | number | null; readonly holds: string | undefined };
+type Titled = {
+  readonly id: string;
+  readonly raw: string | number | null;
+  readonly holds: string | undefined;
+};
 const mentions = ({ raw, holds }: Titled): ReadonlyArray<string> => {
   if (typeof raw !== "string") return [];
   if (holds === "link" || holds === "person") return [raw];
@@ -382,7 +386,9 @@ const readTitles = Effect.fn("SpaceWaits.titles")(function* (
 ) {
   const linked = titled.filter((one) => one.holds === "link" || one.holds === "links");
   const named = titled.filter((one) => one.holds === "person" || one.holds === "people");
-  const records = [...new Set(linked.flatMap(mentions))];
+  // One with nothing under its title yet goes by what it is about, which `titles` knows.
+  const unnamed = titled.flatMap((one) => (one.raw === null ? [one.id] : []));
+  const records = [...new Set([...linked.flatMap(mentions), ...unnamed])];
   const titles =
     records.length === 0
       ? new Map<string, string>()
@@ -396,7 +402,7 @@ const readTitles = Effect.fn("SpaceWaits.titles")(function* (
         : one.holds === "person" || one.holds === "people"
           ? ids.map((id) => names.get(id) ?? "Someone").join(", ")
           : one.raw === null
-            ? ""
+            ? (titles.get(one.id) ?? "")
             : String(one.raw).trim();
     return words || kindLabel;
   };
@@ -457,7 +463,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               ...(due === null && mayHaveDay
                 ? { state: "undated" as const, daysOverdue: null }
                 : standing(due, moment)),
-              titled: { raw: row.title, holds: title?.ty.t },
+              titled: { id: row.id, raw: row.title, holds: title?.ty.t },
             });
         }
       }
@@ -721,7 +727,7 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
           `COALESCE(${src.is(asked.done)}, 0) = 1`,
         ]),
       );
-      const titled = rows.map((row) => ({ raw: row.title, holds: title?.ty.t }));
+      const titled = rows.map((row) => ({ id: row.id, raw: row.title, holds: title?.ty.t }));
       const words = yield* readTitles(store, orgId, who, titled);
       for (const [at, row] of rows.entries())
         done.set(row.id, {

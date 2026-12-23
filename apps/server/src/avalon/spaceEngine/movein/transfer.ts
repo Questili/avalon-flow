@@ -11,11 +11,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { runMigrations } from "../../../persistence/Migrations.ts";
+import type { PersistenceSqlError } from "../../../persistence/Errors.ts";
+import type { ClearAllChatsError } from "../../chat/clearAllChats.ts";
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import { runAvalonMigrations } from "../../persistence/AvalonMigrations.ts";
 import * as AvalonRecords from "./old/AvalonRecords.ts";
 import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
-import type { LeftOut } from "../compare/left.ts";
+import { leftovers, type LeftOut } from "../compare/left.ts";
 import { todaysFigures } from "../compare/figures.ts";
 import { EVERYONE } from "../store/held.ts";
 import { membersOf, openedBy, type RoleGiven } from "../compare/members.ts";
@@ -49,7 +51,13 @@ import { oldTables, unnamed } from "./ledger.ts";
 import { carryMarks, outsideMarks } from "./marks.ts";
 import { carryDocLinks, carryNotes, leftBeside } from "./notes.ts";
 import { startQuietly } from "./quiet.ts";
-import { closeOldLists, ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
+import {
+  closeOldLists,
+  ensureMoveinTable,
+  hasMoveinTable,
+  readMoveinRecord,
+  type MoveinRecord,
+} from "./schema.ts";
 import { comparePowers, todaysPowers } from "./powers.ts";
 import { readBack } from "./readBack.ts";
 import { readOld } from "./readOld.ts";
@@ -76,6 +84,8 @@ export type Transferred = {
   readonly rolesAssigned: number;
   readonly repointed: Pick<Repointed, "columns" | "inside">;
   readonly leftOut: ReadonlyArray<LeftOut>;
+  /** How long a rehearsal took, copy included: the real move does the same with the server stopped. */
+  readonly tookMs?: number | undefined;
   /** Names exactly this list of what stays behind; the real move needs it when there is one. */
   readonly code: string;
   readonly verification: VerificationReport;
@@ -296,6 +306,38 @@ const alreadyDone = Effect.fn("SpaceMovein.alreadyDone")(function* (
   return { status: "already_done", existing, changedSince: wrong } satisfies TransferResult;
 });
 
+/** What people knew by a name of its own and will find under its number, or under who and what it is for. */
+const renamedIn = Effect.fn("SpaceMovein.renamed")(function* (
+  orgId: AvalonOrgId,
+  c: C,
+  brought: BroughtOver,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const called = new Map(
+    (yield* sql<{ id: string; title: string }>`SELECT record_id AS id, trim(title) AS title
+      FROM avalon_records WHERE org_id = ${orgId} AND trim(title) <> ''`).map((one) => [
+      one.id,
+      one.title,
+    ]),
+  );
+  const renamed = leftovers();
+  for (const rec of brought.records) {
+    const kind = c.kinds[rec.kind]!;
+    const title = kind.d.title;
+    if (title === undefined || kind.fields[title]?.d.type !== "serial") continue;
+    const was = called.get(rec.from.recordId);
+    if (was === undefined || brought.idOf.get(rec.from.recordId) !== rec.id) continue;
+    const now = rec.cells[title];
+    if (now !== was)
+      renamed.leave(
+        "renamed",
+        rec.id,
+        `${was}: ${typeof now === "string" ? now : "no number yet"}`,
+      );
+  }
+  return renamed.all();
+});
+
 /** For tests: damages the move at one place, to prove that the checks notice. */
 export type Mistake = {
   readonly brought?: (brought: BroughtOver) => void;
@@ -306,9 +348,18 @@ export type Mistake = {
   readonly written?: Effect.Effect<unknown, SqlError, SqlClient.SqlClient>;
 };
 
+/** The company, and the owner the move is written down under. */
+export type Whose = { readonly orgId: AvalonOrgId; readonly by: string };
+
+type AskWhose = Effect.Effect<
+  Whose,
+  MoveinError | ClearAllChatsError | PersistenceSqlError | SqlError,
+  SqlClient.SqlClient
+>;
+
 type Move = {
-  readonly orgId: AvalonOrgId;
-  readonly by: string;
+  /** Asked once the database has today's names: one from before the rename has no such tables yet. */
+  readonly whose: AskWhose;
   readonly dryRun: boolean;
   readonly backupPath?: string | undefined;
   readonly earlierBackups?: ReadonlyArray<string> | undefined;
@@ -322,9 +373,6 @@ type Move = {
 /** The whole move and its whole check in one transaction: all of it is there, or none of it. */
 const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   const sql = yield* SqlClient.SqlClient;
-  const { orgId } = input;
-  const existing = yield* readMoveinRecord(orgId);
-  if (existing !== undefined) return yield* alreadyDone(orgId, existing);
   const now = yield* Clock.currentTimeMillis;
 
   if (input.backupPath !== undefined) {
@@ -336,6 +384,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   }
   // After the backup, which the version in use today has to open, and undone with all the rest.
   yield* upToDate();
+  const { orgId, by } = yield* input.whose;
   const tables = yield* oldTables();
   const strange = unnamed(tables);
   if (strange.length > 0)
@@ -385,7 +434,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   const { definition } = company!;
   yield* keepRows(orgId, tables);
   const catalog = yield* fitTables(orgId, c, {
-    by: input.by,
+    by,
     moment: momentIn(brought.zone)(now),
     definition,
   });
@@ -451,20 +500,20 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   for (const source of sources) {
     yield* sql`INSERT INTO avalon_engine_versions
         (org_id, space, version, body, check_id, by_id, why, at)
-      VALUES (${orgId}, ${source.space}, ${source.version}, ${source.body}, 'movein', ${input.by},
+      VALUES (${orgId}, ${source.space}, ${source.version}, ${source.body}, 'movein', ${by},
         'Moved from the old lists', ${now})`;
     yield* sql`INSERT INTO avalon_engine_spaces (org_id, space, live, paused)
       VALUES (${orgId}, ${source.space}, ${source.version},
         ${brought.paused.includes(source.space) ? 1 : 0})`;
     yield* sql`INSERT INTO avalon_engine_changes (org_id, at, by_id, via, op, definition, became)
-      VALUES (${orgId}, ${now}, ${input.by}, 'movein', 'publish', ${definition},
+      VALUES (${orgId}, ${now}, ${by}, 'movein', 'publish', ${definition},
         ${encodeJson({ did: "published", space: source.space, version: source.version, said: ["Moved from the old lists."] })})`;
   }
   const moment = momentIn(brought.zone)(now);
   const back = yield* readBack({ orgId, c, catalog, old });
   const sight = yield* compareSight({ orgId, c, catalog, old, back, moment, members, opened });
   const roles = [...sight.roles, ...(mistake?.roles ?? [])];
-  yield* giveRoles({ orgId, by: input.by, now, definition, roles });
+  yield* giveRoles({ orgId, by, now, definition, roles });
   const lateAlready = yield* startQuietly({
     orgId,
     now,
@@ -483,7 +532,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   if (mistake?.written !== undefined) yield* mistake.written;
   const verification = yield* verifyTransfer({
     orgId,
-    ownerId: input.by,
+    ownerId: by,
     now,
     c,
     catalog,
@@ -502,7 +551,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     today,
     powers,
   });
-  leftOut.push(...verification.seen);
+  leftOut.push(...verification.seen, ...(yield* renamedIn(orgId, c, brought)));
   const code = codeOf(leftOut);
   const result: Transferred = {
     status: "transferred",
@@ -530,7 +579,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
       message: `The list of what comes over differently isn't the one somebody said yes to, so nothing was moved. Rehearse again, read the list, then add --agreed with the code it prints.`,
     });
   yield* sql`INSERT INTO avalon_engine_movein (org_id, moved_at, moved_by, definition, counts_json)
-    VALUES (${orgId}, ${now}, ${input.by}, ${definition}, ${encodeJson(counts)})`;
+    VALUES (${orgId}, ${now}, ${by}, ${definition}, ${encodeJson(counts)})`;
   yield* closeOldLists();
   if (input.beforeCommit !== undefined) yield* input.beforeCommit;
   return result;
@@ -569,23 +618,30 @@ const runMove = Effect.fn("SpaceMovein.run")(function* (input: Move) {
   );
 });
 
+/** Whether this database's company has moved. Only one with today's names can have. */
+const movedAlready = Effect.fn("SpaceMovein.movedAlready")(function* (whose: AskWhose) {
+  if (!(yield* hasMoveinTable())) return undefined;
+  const { orgId } = yield* whose;
+  const existing = yield* readMoveinRecord(orgId);
+  return existing === undefined ? undefined : yield* alreadyDone(orgId, existing);
+});
+
 /** Does the whole move on a copy beside the database, says how it went, and removes the copy. */
 export const rehearseTransfer = Effect.fn("SpaceMovein.rehearse")(function* (input: {
-  readonly orgId: AvalonOrgId;
-  readonly by: string;
+  readonly whose: AskWhose;
   readonly dbPath: string;
   readonly mistake?: Mistake | undefined;
 }) {
-  const existing = yield* readMoveinRecord(input.orgId);
-  if (existing !== undefined) return yield* alreadyDone(input.orgId, existing);
+  const existing = yield* movedAlready(input.whose);
+  if (existing !== undefined) return existing;
+  const begun = yield* Clock.currentTimeMillis;
   const copy = rehearsalPath(input.dbPath);
   // One that was stopped left its copy, with the whole company in it.
   yield* Effect.sync(() => removeDatabase(copy));
   const work = Effect.gen(function* () {
     yield* copyDatabase(input.dbPath, copy);
     return yield* runMove({
-      orgId: input.orgId,
-      by: input.by,
+      whose: input.whose,
       dryRun: true,
       earlierBackups: backupsBeside(input.dbPath),
       mistake: input.mistake,
@@ -600,7 +656,8 @@ export const rehearseTransfer = Effect.fn("SpaceMovein.rehearse")(function* (inp
       ),
     );
   }).pipe(Effect.ensuring(Effect.sync(() => removeDatabase(copy))));
-  return yield* inWords(work);
+  const result = yield* inWords(work);
+  return { ...result, tookMs: (yield* Clock.currentTimeMillis) - begun };
 });
 
 /**
@@ -614,8 +671,8 @@ export const applyTransfer = Effect.fn("SpaceMovein.apply")(function* (
   },
 ) {
   const { dbPath, ...move } = input;
-  const existing = yield* readMoveinRecord(input.orgId);
-  if (existing !== undefined) return yield* alreadyDone(input.orgId, existing);
+  const existing = yield* movedAlready(input.whose);
+  if (existing !== undefined) return existing;
   // A rehearsal stopped partway left the whole company beside the database.
   yield* Effect.sync(() => removeDatabase(rehearsalPath(dbPath)));
   const now = yield* Clock.currentTimeMillis;
@@ -630,7 +687,7 @@ export const applyTransfer = Effect.fn("SpaceMovein.apply")(function* (
     // The database is as it was, so a whole copy of it beside it only takes up room.
     Effect.onError(() => Effect.sync(() => removeDatabase(backupPath))),
   );
-  if (result.status === "transferred" && result.verification.ok) return result;
+  if (result.verification.ok) return result;
   yield* Effect.sync(() => removeDatabase(backupPath));
-  return result.status === "transferred" ? { ...result, backupPath: undefined } : result;
+  return { ...result, backupPath: undefined };
 });

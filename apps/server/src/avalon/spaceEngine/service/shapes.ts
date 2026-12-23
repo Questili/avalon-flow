@@ -180,13 +180,38 @@ export const cellOf = (
   }
 };
 
+/**
+ * What a record goes by before it has its number, as a draft that gets one when it is issued: the
+ * first link and the first words among what its form asks, who it is for and what it is about.
+ */
+const standInOf = (kind: CKind) => {
+  if (kind.d.title === undefined || kind.fields[kind.d.title]?.d.type !== "serial")
+    return undefined;
+  const asked = (kind.d.asks ?? []).filter((name) => kind.fields[name] !== undefined);
+  const first = (type: string) => asked.find((name) => kind.fields[name]!.ty.t === type);
+  const about = first("text");
+  return about === undefined ? undefined : { about, link: first("link") };
+};
+/** The cells a record's title is made from. */
+export const titleFields = (kind: CKind): ReadonlyArray<string> => {
+  const standIn = standInOf(kind);
+  return [kind.d.title, standIn?.link, standIn?.about].filter((name) => name !== undefined);
+};
+
 export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
   const kind = c.kinds[row.kind]!;
   const name = kind.d.title;
   const value = name === undefined ? undefined : row.cells[name];
   const type = name === undefined ? undefined : typeIn(kind, name);
   const plain = kindWords(kind.name, kind.d as never).one;
-  if (type === undefined || value === null || value === undefined) return plain;
+  if (type === undefined || value === null || value === undefined) {
+    const standIn = standInOf(kind);
+    const about = standIn === undefined ? undefined : row.cells[standIn.about];
+    if (typeof about !== "string" || about.trim() === "") return plain;
+    const link = standIn!.link === undefined ? undefined : row.cells[standIn!.link];
+    const whose = typeof link === "string" ? lookup.titles.get(link) : undefined;
+    return whose === undefined ? about.trim() : `${whose}: ${about.trim()}`;
+  }
   if (type.t === "date" && typeof value === "string") return `${plain}, ${avalonDayName(value)}`;
   const cell = cellOf(type, value, row.currency, lookup);
   if (typeof cell === "string" || typeof cell === "number") return String(cell);

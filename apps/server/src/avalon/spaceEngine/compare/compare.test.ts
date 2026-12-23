@@ -606,7 +606,7 @@ describe("Space comparison", () => {
         "1 Draft invoices with no due day, for a client with terms",
         "1 Invoices marked paid without all their payments",
         "1 Suggestions nobody has kept or dropped",
-        "51 Things that said which chat or message they came from, and who asked",
+        "51 Things that said which chat they came from",
       ]);
 
       // One amount is off by a rupee. One hidden client opens as another closes: the count agrees.
