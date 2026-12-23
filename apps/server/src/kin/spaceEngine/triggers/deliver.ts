@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -499,6 +500,39 @@ const manyContext = (
   };
 };
 
+const BEHIND = 3;
+/**
+ * The records a count is of, as this person may open them, where the Space keeps a list of the same:
+ * "Gloves, Masks and 2 more" says what is low, and "4, above 0" doesn't.
+ */
+const behindFigure = Effect.fn("SpaceTriggers.behindFigure")(function* (
+  store: SpaceStore,
+  orgId: KinOrgId,
+  { c }: Company,
+  personId: KinPersonId,
+  figure: string,
+) {
+  const node = c.figures[figure]?.node;
+  if (node?.op !== "agg" || node.fn !== "count" || node.where === undefined) return undefined;
+  const { kind, where } = node;
+  const list = c.lists.find((one) => one.kind === kind && Equal.equals(one.where, where));
+  if (list === undefined) return undefined;
+  const who = yield* store.who(orgId, {
+    id: personId,
+    owner: yield* ownerLevel(orgId, personId),
+  });
+  const page = yield* store.list(orgId, who, { kind, list: list.id, size: BEHIND });
+  if (page === undefined || page.rows.length === 0) return undefined;
+  const titles = yield* store.titles(
+    orgId,
+    who,
+    page.rows.map((row) => row.id),
+  );
+  const names = page.rows.map((row) => titles.get(row.id) || kindOneWord(c, kind));
+  const left = page.count - names.length;
+  return left > 0 ? `${names.join(", ")} and ${left} more` : listed(names);
+});
+
 /** "now ₹6,000 (went above ₹5,000)" */
 const figureSays = ({ c }: Company, fact: Extract<Fact, { readonly _tag: "figure" }>) => {
   const said = (value: number) =>
@@ -881,6 +915,13 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     const giverOf = (fact: Fact) =>
       (fact._tag === "record" && fact.by !== undefined ? names.get(fact.by) : undefined) ??
       "Someone";
+    const behind = new Map<string, string>();
+    for (const { personId, open } of told)
+      for (const { fact } of open)
+        if (fact._tag === "figure") {
+          const names = yield* behindFigure(deps.store, orgId, company, personId, fact.ask.name);
+          if (names !== undefined) behind.set(`${personId} ${fact.ask.name}`, names);
+        }
     const newsFor = ({ personId, open, why }: (typeof told)[number]): Array<News> => {
       const lineOf = (what: string) => [say, why, what].filter(Boolean).join(" · ");
       const id = `space-trig:${triggerId}:`;
@@ -921,7 +962,9 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
               id: `${id}${fireKey}`,
               about: `${triggerId}:figure`,
               title: figureLabel(company.c, fact.ask.name),
-              line: lineOf(`${spaceName} · ${figureSays(company, fact)}`),
+              line: lineOf(
+                `${spaceName} · ${behind.get(`${personId} ${fact.ask.name}`) ?? figureSays(company, fact)}`,
+              ),
               figure: fact.ask,
               to: { _tag: "space", space: trigger.space },
             },

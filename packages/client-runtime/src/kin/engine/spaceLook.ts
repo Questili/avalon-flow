@@ -484,6 +484,10 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     one.name === STAGE &&
     one.column.type._tag === "choice" &&
     row.cells[STAGE] === one.column.type.of[0]?.id;
+  // A job known by its number and its name needs both before any other fact.
+  const names = row.title.split(PARTED);
+  const isNamePart = (one: KinCellLook) =>
+    names.length > 1 && one.text !== null && names.includes(one.text);
   const second = line
     .filter(
       (one) =>
@@ -499,7 +503,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
         !isUnmoved(one) &&
         SECOND[one.role] !== undefined,
     )
-    .sort((a, b) => rank(a) - rank(b))
+    .sort((a, b) => Number(isNamePart(b)) - Number(isNamePart(a)) || rank(a) - rank(b))
     .slice(0, SECOND_LINE)
     .map((one) => ({
       ...one,

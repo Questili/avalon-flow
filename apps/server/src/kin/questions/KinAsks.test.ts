@@ -60,6 +60,7 @@ import { cardText } from "../tasksKey/cardText.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
 import { keySentClientId } from "../chat/keySent.ts";
 import { DAY_MS } from "../durations.ts";
+import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { closeAboutDone } from "../open/followDone.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import type { DuplicateBillPlan } from "../widgets/cardPlans.ts";
@@ -92,6 +93,10 @@ import {
   zoya,
 } from "./KinAsks.testkit.ts";
 import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { prepareActCard } from "../spaceEngine/build/actCard.ts";
+import { cardRef, openCardLines } from "../spaceEngine/build/ownCards.ts";
+import { sealPlans } from "../widgets/cardPlans.ts";
+import { tappedBuilds } from "../work/ownRequest.ts";
 
 const decode = Schema.decodeUnknownSync(KinChoiceCardState);
 const tap = (widget: KinWidget, revision = widget.revision) => ({
@@ -4750,4 +4755,174 @@ it.effect(
         2,
       );
     }).pipe(Effect.provide(layer)),
+);
+
+/** The turn the last answer wakes, in the chat that hears it in full. */
+const wokenTurn = Effect.fn("test.wokenTurn")(function* (id: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const queue = yield* KinEventQueue;
+  yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+  const [ready] = yield* queue.readyLeads(orgId);
+  yield* TestClock.setTime(ready!.readyAt);
+  const wakeup = KinWakeupId.make(id);
+  yield* Effect.scoped(queue.claim({ orgId, agentId, wakeupId: wakeup, model: "test" }));
+  return { orgId, agentId, wakeupId: wakeup };
+});
+
+it.effect("an owner's yes to a change to a Space is their ask for exactly that, once", () =>
+  Effect.gen(function* () {
+    const { asks, chat, sql, direct } = yield* seed();
+    yield* addTask(orgId, rhea.personId, { title: "Book the truck" });
+    const own = yield* chat.createDirect(zoya, { orgId, agentId });
+    const about = ["build:tasks.kinds.tasks.fields.photo"];
+    const answers = [
+      { label: "Yes, add it", kind: "yes" as const },
+      { label: "No", kind: "no" as const },
+    ];
+    const lead = yield* askTurn("Can tasks have a photo?", own.chatId, zoya);
+    const call = (input: Parameters<typeof askQuestion>[2]) =>
+      inAskTurn(lead, "kin_ask", input, (turn, here) => askQuestion(turn, here, input));
+    const question = "Zoya wants a photo on tasks. Add it?";
+    // Only an owner can be asked, with a yes and a no, for a part that isn't there.
+    for (const input of [
+      { question, about, answers },
+      { to: "Rhea", question, about },
+      { to: "Rhea", question, about: ["build:tasks.roles.team"], answers },
+      { to: "Rhea", question, about: ["build:tasks.kinds.tasks"], answers },
+    ])
+      assert.propertyVal(yield* Effect.flip(call(input)), "reason", "invalid_state");
+
+    const asked = yield* call({ to: "Rhea", question, about, answers });
+    const { widget, chatId } = yield* asks.read(asked.askId as KinAskId, [rhea]);
+    assert.strictEqual(chatId, direct.chatId);
+    assert.include(JSON.stringify(widget.state), "Finance drafts only this");
+    // The turn that asked has no such yes, before the tap or after it.
+    assert.isUndefined(yield* tappedBuilds(lead));
+    yield* chat.act(rhea, tap(widget));
+    assert.isUndefined(yield* tappedBuilds(lead));
+
+    const woken = yield* wokenTurn("rhea-said-yes");
+    assert.deepStrictEqual(yield* tappedBuilds(woken), {
+      personId: rhea.personId,
+      builds: [{ space: "tasks", places: ["kinds.tasks.fields.photo"] }],
+    });
+    const told = yield* askTurnText({
+      orgId,
+      agentId,
+      askId: asked.askId as KinAskId,
+      chatId: direct.chatId,
+      ending: "answered",
+    });
+    assert.include(told, "this alone: tasks: kinds.tasks.fields.photo");
+    // It ends with their access, and anything else in the turn ends it too.
+    yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${rhea.personId}`;
+    assert.isUndefined(yield* tappedBuilds(woken));
+    yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${rhea.personId}`;
+    assert.isDefined(yield* tappedBuilds(woken));
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES ('other', ${orgId}, ${agentId}, 'routine', 'P2',
+        ${JSON.stringify({ chatId: direct.chatId })}, 0, 0, 'claimed', ${woken.wakeupId})`;
+    assert.isUndefined(yield* tappedBuilds(woken));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an owner's no to a change to a Space lets the agent draft nothing", () =>
+  Effect.gen(function* () {
+    const { asks, chat, direct } = yield* seed();
+    yield* addTask(orgId, rhea.personId, { title: "Book the truck" });
+    const lead = yield* askTurn("Ask me about photos later.", direct.chatId, rhea);
+    const input = {
+      question: "Add a photo to tasks?",
+      about: ["build:tasks.kinds.tasks.fields.photo"],
+      answers: [
+        { label: "Yes", kind: "yes" as const },
+        { label: "No", kind: "no" as const },
+      ],
+    };
+    const asked = yield* inAskTurn(lead, "kin_ask", input, (turn, here) =>
+      askQuestion(turn, here, input),
+    );
+    const { widget } = yield* asks.read(asked.askId as KinAskId, [rhea]);
+    yield* chat.act(rhea, { ...tap(widget), value: "option-2" });
+    assert.isUndefined(yield* tappedBuilds(yield* wokenTurn("rhea-said-no")));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent takes back its own Space card before anyone taps it, and no other", () =>
+  Effect.gen(function* () {
+    const { chat, sql, direct } = yield* seed();
+    const task = yield* addTask(orgId, rhea.personId, { title: "Book the truck" });
+    const lead = yield* askTurn("Is the truck booked?", direct.chatId, rhea);
+    const post = Effect.fnUntraced(function* (key: string) {
+      const { plan, question, detail, button, line } = yield* prepareActCard({
+        orgId,
+        askerId: rhea.personId,
+        owner: true,
+        draw: { ...drawnFor(rhea), wakeupId: lead.wakeupId },
+        commands: [{ do: "move", id: task, by: "finish" }],
+      });
+      const widget = yield* chat.ask(
+        { ...lead, hostPosted: true },
+        {
+          chatId: direct.chatId,
+          clientMessageId: key,
+          question,
+          detail,
+          options: [
+            { label: button, kind: "yes" },
+            { label: "Not now", kind: "no" },
+          ],
+          actions: [{ label: button, line }, undefined],
+        },
+      );
+      yield* sealPlans({
+        orgId,
+        chatId: direct.chatId,
+        widgetId: widget.widgetId,
+        now: started,
+        plans: [{ optionId: "option-1", plan }],
+      });
+      return { widget, question };
+    });
+    const lines = openCardLines({ orgId, agentId, chatId: direct.chatId });
+    const close = (selector: string, answer?: string) => {
+      const input = { close: selector, ...(answer === undefined ? {} : { answer }) };
+      return inAskTurn(lead, "kin_ask", input, (turn, here) => askQuestion(turn, here, input));
+    };
+    const wrong = yield* post("wrong");
+    assert.deepStrictEqual(yield* lines, [
+      `${cardRef(wrong.widget.widgetId)}: your card "${wrong.question}" waits for a tap.`,
+    ]);
+    // Its words name it while it is the only one that says them; two need the id.
+    const again = yield* post("again");
+    assert.include((yield* Effect.flip(close(wrong.question))).message, "More than one card");
+    assert.include(
+      (yield* Effect.flip(close(cardRef(wrong.widget.widgetId), "Yes"))).message,
+      "tap",
+    );
+    const closed = yield* close(cardRef(wrong.widget.widgetId));
+    assert.include(closed.note, "Took back");
+    assert.propertyVal(
+      yield* Effect.flip(chat.act(rhea, { ...tap(wrong.widget), revision: 2 })),
+      "reason",
+      "widget_changed",
+    );
+    assert.notStrictEqual(yield* taskStage(task), "done");
+    assert.include(
+      (yield* Effect.flip(close(cardRef(wrong.widget.widgetId)))).message,
+      "already tapped or closed",
+    );
+    // One that was tapped stays as it was answered.
+    yield* chat.act(rhea, tap(again.widget));
+    assert.strictEqual(yield* taskStage(task), "done");
+    assert.include((yield* Effect.flip(close(again.question))).message, "already tapped");
+    assert.deepStrictEqual(yield* lines, []);
+    // Another agent's card isn't this one's to take back.
+    yield* sql`UPDATE kin_widgets SET closed_at = NULL WHERE widget_id = ${again.widget.widgetId}`;
+    assert.deepStrictEqual(
+      yield* openCardLines({ orgId, agentId: KinAgentId.make("other"), chatId: direct.chatId }),
+      [],
+    );
+  }).pipe(Effect.provide(layer)),
 );

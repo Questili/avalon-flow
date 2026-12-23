@@ -48,6 +48,7 @@ export const ASK_ACTIONS = {
   ...KIN_CARD_ACTIONS,
   ...MAIL_ACTIONS,
   "space.act": "space_act",
+  "space.build": "space_build",
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
 
@@ -427,6 +428,25 @@ export const SpaceActFile = Schema.Struct({
 });
 export type SpaceActFile = typeof SpaceActFile.Type;
 /**
+ * The amounts on a card made for one person in their own chat, each by its field, and every text
+ * that says one with the same text without it (`spaceEngine/service/ownAmounts.ts`).
+ */
+export const OwnAmounts = Schema.Struct({
+  person: Schema.String,
+  amounts: Schema.Array(
+    Schema.Struct({
+      kind: Schema.String,
+      field: Schema.String,
+      /** The record it is on, once there is one. */
+      id: Schema.optionalKey(Schema.String),
+      /** They gave it themselves on this card, doing these. */
+      set: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+  ),
+  said: Schema.Array(Schema.Struct({ text: Schema.String, words: Schema.String })),
+});
+export type OwnAmounts = typeof OwnAmounts.Type;
+/**
  * One general sealed proposal for any act or batch of acts in any Space: covers the exact commands,
  * every touched or referenced record's version and visible snapshot, and every touched Space's version.
  */
@@ -443,10 +463,25 @@ export const SpaceActPlan = Schema.Struct({
   line: Schema.String,
   /** What the card says once it is done. */
   did: Schema.optionalKey(Schema.Struct({ title: Schema.String, text: Schema.String })),
+  own: Schema.optionalKey(OwnAmounts),
   agentName: Schema.String,
   draw: CardDraw,
 });
 export type SpaceActPlan = typeof SpaceActPlan.Type;
+
+/**
+ * An owner's yes to a change an agent asked them for: the turn the tap wakes may draft these new
+ * parts of this Space and nothing else (`spaceEngine/build/askedBuild.ts`). It changes nothing live.
+ */
+const SpaceBuildPlan = Schema.Struct({
+  kind: Schema.Literal("space_build"),
+  space: Schema.String,
+  places: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+  button: Schema.String,
+  line: Schema.String,
+  draw: CardDraw,
+});
+export type SpaceBuildPlan = typeof SpaceBuildPlan.Type;
 
 const SpaceWhichAdd = Schema.Struct({
   do: Schema.Literal("add"),
@@ -492,6 +527,7 @@ const ImportPlan = Schema.Struct({
   also: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Its agent has more to do once they are in, so the tap wakes it. */
   more: Schema.optionalKey(Schema.Literal(true)),
+  own: Schema.optionalKey(OwnAmounts),
 });
 export type ImportPlan = typeof ImportPlan.Type;
 
@@ -545,6 +581,7 @@ export const CardPlan = Schema.Union([
     ]),
   }),
   SpaceActPlan,
+  SpaceBuildPlan,
   SpaceWhichPlan,
   RoutePlan,
   MailRulePlan,

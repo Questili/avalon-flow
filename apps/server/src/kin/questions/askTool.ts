@@ -36,6 +36,8 @@ import {
   type AskResult,
   type LeadAskInput,
 } from "../widgets/choiceCard.ts";
+import { askedBuildIn } from "../spaceEngine/build/askedBuild.ts";
+import { cardNamed, cardRef } from "../spaceEngine/build/ownCards.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { DRAFT_OPTIONS } from "./approval.ts";
 import { askDraft } from "./askPerson.ts";
@@ -221,6 +223,40 @@ export const askReceipt = (opened: Receipt, files = 0): typeof AskResult.Type =>
   };
 };
 
+/** Takes back a card of the agent's own for a Space, as it withdraws an ask: before anyone taps. */
+const closeCard = Effect.fn("KinAskTool.closeCard")(function* (
+  lead: Lead,
+  chatId: KinChatId,
+  selector: string,
+  answered: boolean,
+) {
+  const card = yield* cardNamed(lead.orgId, lead.agentId, chatId, selector);
+  if (card === undefined) return yield* missingAsk();
+  if (card._tag === "several")
+    return yield* refuseAsk(`More than one card asks that; use one id: ${card.refs.join(", ")}.`);
+  if (card._tag === "closed")
+    return yield* refuseAsk("That card was already tapped or closed. Read what it says now.");
+  if (answered)
+    return yield* refuseAsk("Only a tap answers that card. Leave out answer to take it back.");
+  const sql = yield* SqlClient.SqlClient;
+  const [agent] = yield* sql<{ name: string }>`SELECT name FROM kin_leads
+    WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}`;
+  yield* (yield* KinChatService).closeReplaced({
+    orgId: lead.orgId,
+    widgetId: card.widgetId,
+    outcome: { title: "Withdrawn", text: `Withdrawn by ${agent?.name ?? "the agent"}.` },
+  });
+  const person = yield* personOfChat(lead.orgId, chatId);
+  const name = person === undefined ? undefined : yield* personLabel(lead, person);
+  return {
+    askId: cardRef(card.widgetId),
+    to: name ?? "This chat",
+    where: "this chat",
+    buttons: [],
+    note: `Took back "${card.question}": nothing was saved, and it takes no more taps.`,
+  };
+});
+
 const closeAsk = Effect.fn("KinAskTool.close")(function* (
   lead: Lead,
   chatId: KinChatId,
@@ -272,7 +308,7 @@ const closeAsk = Effect.fn("KinAskTool.close")(function* (
     }
   }
   const matches = byKey.length > 0 ? byKey : yield* select("text");
-  if (matches.length === 0) return yield* missingAsk();
+  if (matches.length === 0) return yield* closeCard(lead, chatId, selector, answer !== undefined);
   if (matches.length > 1)
     return yield* refuseAsk(
       "More than one ask matches; use one id: " + matches.map((row) => row.askId).join(", ") + ".",
@@ -355,6 +391,8 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
   if (invalid !== undefined) return yield* refuseAsk(invalid);
   if (input.close !== undefined) return yield* closeAsk(lead, chatId, input.close, input.answer);
   const asks = yield* KinAsks;
+  const change = askedBuildIn(input.about ?? []);
+  if (change !== undefined && "wrong" in change) return yield* refuseAsk(change.wrong);
   const { target, asker, direct } = yield* askRecipient(lead, chatId, input.to, false);
   if (typeof target !== "string") return yield* refuseAsk("Name one person in to.");
   if (input.draft !== undefined) {
@@ -420,10 +458,28 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     if (why !== undefined)
       return yield* denied("Ask without information they can't read: " + why + ".");
   }
-  const main = Math.max(
-    0,
-    options.findIndex((one) => "kind" in one && one.kind === "yes"),
-  );
+  const yes = options.findIndex((one) => "kind" in one && one.kind === "yes");
+  const main = Math.max(0, yes);
+  if (change !== undefined) {
+    if (!(yield* ownerLevel(lead.orgId, target)))
+      return yield* refuseAsk("Only an owner can say yes to a change to a Space: name one in to.");
+    if (yes === -1 || options.filter((one) => "kind" in one && one.kind === "yes").length > 1)
+      return yield* refuseAsk('Give it two answers, one of them kind "yes".');
+  }
+  // Read here: at load it is a cycle.
+  const catalogue = yield* Effect.promise(() => import("../widgets/actionCatalogue.ts"));
+  const sealed =
+    change === undefined
+      ? undefined
+      : yield* catalogue.prepare(
+          "space.build",
+          { ...change, button: options[yes]!.label },
+          {
+            by: "agent",
+            lead,
+            turn: { drawn: yield* catalogue.drawOf(lead), teammates: [] },
+          },
+        );
   const buttons = state.options.map(({ optionId: id, label }, index): KinAskButton => {
     return {
       id,
@@ -440,9 +496,14 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
   const blocks: KinAskBlocks = {
     v: KIN_ASK_BLOCKS_VERSION,
     ...(wordsOnly ? { wordsOnly: true as const } : {}),
-    show: input.detail?.trim()
-      ? [{ type: "text", text: input.detail, fallback: capText(input.detail, 600) }]
-      : [],
+    show: [
+      ...(input.detail?.trim()
+        ? [{ type: "text" as const, text: input.detail, fallback: capText(input.detail, 600) }]
+        : []),
+      ...(sealed === undefined
+        ? []
+        : [{ type: "text" as const, text: sealed.line, fallback: sealed.line }]),
+    ],
     ask:
       input.fill?.map(({ label, value }, index) => ({
         type: "value" as const,
@@ -485,6 +546,13 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     about,
     taskKeys,
     blocks,
+    ...(sealed === undefined
+      ? {}
+      : {
+          plans: options.map((_, index) =>
+            index === yes ? { ...sealed, label: sealed.button } : undefined,
+          ),
+        }),
     ...(dueAt === undefined ? {} : { dueAt }),
   });
   if (!opened.retry)

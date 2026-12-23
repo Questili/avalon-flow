@@ -46,6 +46,7 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
+  hiddenSpaceCards,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -1035,6 +1036,9 @@ const make = Effect.gen(function* () {
   const isMailAsk = (card: CardContent) =>
     card.extras?.send !== undefined ||
     (card.plans ?? []).some((one) => one !== undefined && isMailAskPlan(one.plan));
+  /** Its yes is an owner's own ask, which only their own chat with the agent holds (`tappedBuilds`). */
+  const isBuildAsk = (card: CardContent) =>
+    (card.plans ?? []).some((one) => one?.plan.kind === "space_build");
   const isPrivateOnlyAsk = (card: CardContent) => isMoneyAsk(card) || isMailAsk(card);
 
   /** A protected ask can only be answered by a person's tap, never by the agent's words. */
@@ -1241,6 +1245,7 @@ const make = Effect.gen(function* () {
       askerChat !== undefined &&
       askerChat.kind !== "direct" &&
       !isPrivateOnlyAsk(card) &&
+      !isBuildAsk(card) &&
       barred === undefined &&
       privatePerson === null;
     let groupWaitingPerson: PersonIdentity | undefined;
@@ -2156,7 +2161,8 @@ export const askTurn = Effect.fn("KinAsks.turn")(function* (input: {
     targetPerson !== undefined &&
     (row.recipient === "owner_level"
       ? yield* ownerLevel(row.orgId, targetPerson)
-      : targetPerson === row.personId);
+      : targetPerson === row.personId &&
+        (yield* hiddenSpaceCards(row.orgId, row.personId, [row.widgetId])).size === 0);
   const fullAllowed =
     (row.chatId === input.chatId &&
       (directPerson === undefined || directPerson === row.personId) &&
@@ -2224,6 +2230,11 @@ export const askTurn = Effect.fn("KinAsks.turn")(function* (input: {
         .filter(Boolean)
         .join("\n"),
     };
+  const builds = [...(yield* plansOf(row.orgId, row.widgetId))].flatMap(([, plan]) =>
+    plan.kind === "space_build" && answer.outcome !== undefined && answer.button === plan.button
+      ? plan.places.map((place) => `${plan.space}: ${place}`)
+      : [],
+  );
   const mail = yield* mailOutcome(row.orgId, row.widgetId);
   const settled = mail === undefined || mail.state === "sending" ? undefined : mail;
   return {
@@ -2250,6 +2261,9 @@ export const askTurn = Effect.fn("KinAsks.turn")(function* (input: {
           : settled.state === "failed"
             ? (settled.reason ?? undefined)
             : undefined,
+      builds.length === 0
+        ? undefined
+        : `Their yes is their ask for this alone: ${builds.join(", ")}. Now, here: space_draft it, space_check, then space_publish_ask.`,
     ]
       .filter(Boolean)
       .join("\n"),

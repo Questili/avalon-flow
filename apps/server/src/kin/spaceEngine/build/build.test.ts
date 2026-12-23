@@ -673,6 +673,88 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a turn an owner's yes woke drafts what the card named, and is held to it", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DELETE FROM kin_events WHERE event_id = 'ask-event'`;
+    const event = {
+      chatId: "own-chat",
+      subject: { type: "ask", askId: "ASK-1", ending: "answered" },
+    };
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES ('answered', ${orgId}, ${lead}, 'deferral.due', 'P0', ${JSON.stringify(event)}, 0, 0,
+        'claimed', 'wake')`;
+    yield* sql`INSERT INTO kin_asks (org_id, ask_id, serial, agent_id, asker_chat_id, person_id,
+        recipient, chat_id, widget_id, request_key, about_json, question, due_at, expires_at, asked_at,
+        agent_name, person_name, chat_name, buttons_json, protected, ending, answer_json)
+      VALUES (${orgId}, 'ASK-1', 1, ${lead}, 'own-chat', ${rhea}, 'person', 'own-chat', 'card',
+        'key', '[]', 'Add it?', 0, 0, 0, 'Chief', 'Rhea', 'Chief', '[]', 1, 'answered',
+        ${JSON.stringify({ personId: rhea, button: "Yes", outcome: "Drafting it." })})`;
+    const plan = {
+      kind: "space_build",
+      space: "clients",
+      places: ["kinds.clients.fields.photo"],
+      button: "Yes",
+      line: "Yes",
+      draw: { agentId: lead, wakeupId: "w", ceiling: "team", people: [zoya], askers: [zoya] },
+    };
+    yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json,
+        created_at)
+      VALUES (${orgId}, 'card', 'option-1', 'own-chat', ${JSON.stringify(plan)}, 0)`;
+    const photo = { "kinds.clients.fields.photo": { type: "file" } };
+    for (const [tool, args, says] of [
+      ["space_draft", { space: "visits", body: VISITS }, Tools.ENGINE_BUILD_REFUSED],
+      ["space_draft", { space: "clients", version: 1 }, "Their yes was to one change"],
+      [
+        "space_draft",
+        { space: "clients", set: { ...photo, "kinds.clients.fields.fee": { type: "money" } } },
+        "this changes kinds.clients.fields.fee",
+      ],
+      ["space_manage_ask", { space: "clients", change: "archive" }, Tools.ENGINE_BUILD_REFUSED],
+    ] as const)
+      assert.include((yield* call(tool, args)).text, says, tool);
+    const drafted = yield* call("space_draft", { space: "clients", set: photo });
+    assert.isTrue(drafted.json.ok, drafted.text);
+    // The map shows what is on its way, here and to any later turn of an owner's.
+    const map = yield* call("space_map", {});
+    assert.deepInclude(map.json.drafts, { space: "clients", rev: 1 });
+    yield* build.discard(owner, { space: "clients" });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent sees the lists in a waiting draft; for a teammate, only that one waits", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const drafts = memoryDrafts();
+    const on = makeSpaceBuild({
+      store,
+      drafts,
+      engine: ENGINE_ID,
+      people: () => Effect.succeed([]),
+      check: () => Stream.empty,
+    });
+    const body = GUIDE_EXAMPLE;
+    yield* on.save(owner, { space: "loans", body });
+    const draft = (yield* drafts.get(orgId, "loans"))!;
+    const seen = yield* callOn(on, "space_map", {});
+    assert.deepStrictEqual(seen.json.drafts, [
+      { space: "loans", rev: 1, adds: seen.json.drafts[0].adds },
+    ]);
+    assert.isNotEmpty(seen.json.drafts[0].adds);
+    yield* drafts.save({ ...draft, asked: { checkId: "c", by: rhea, card: {} as never } }, draft);
+    const waiting = yield* callOn(on, "space_map", {});
+    assert.isTrue(waiting.json.drafts[0].waitsForTap);
+
+    yield* askedBy(zoya);
+    const hers = yield* callOn(on, "space_map", {});
+    assert.isUndefined(hers.json.drafts);
+    assert.include(hers.json.next, "A draft waits for an owner's tap");
+    for (const adds of seen.json.drafts[0].adds) assert.notInclude(hers.text, adds);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("an agent asked by someone who isn't an owner can't draft, check or ask to publish", () =>
   Effect.gen(function* () {
     yield* seed;

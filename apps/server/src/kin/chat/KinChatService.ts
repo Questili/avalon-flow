@@ -146,7 +146,12 @@ import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
 import { chatsShownTo, type StoredChat } from "./recordChat.ts";
 import { holds } from "../people/handoverRows.ts";
-import { cardsForViewer, OPEN_CARD_HANDOVERS, sendTapRefused } from "./privateCards.ts";
+import {
+  cardsForViewer,
+  hiddenSpaceCards,
+  OPEN_CARD_HANDOVERS,
+  sendTapRefused,
+} from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { chips as fileChips } from "../files/visibility.ts";
@@ -971,6 +976,12 @@ const WORKING_PRESENCE: ReadonlySet<KinPresenceState> = new Set([
   "stalled",
 ]);
 
+/** A Space card is off a person's list while its chat hides it; one that can't be judged is too. */
+const hiddenCards = (identity: PersonIdentity, widgetIds: ReadonlyArray<KinWidgetId>) =>
+  hiddenSpaceCards(identity.orgId, identity.personId, widgetIds).pipe(
+    Effect.orElseSucceed(() => new Set(widgetIds)),
+  );
+
 /**
  * What waits on a person in chats they are still in: the chat list's rule, and the open list's.
  * With `others`, after them, what of someone else's they may see (`listOwnersOpenWaiting`).
@@ -997,7 +1008,13 @@ export const waitingFor = Effect.fn("KinChatService.waitingFor")(function* (
     Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
     Effect.orElseSucceed(() => new Set<KinChatId>()),
   );
-  return combined.filter((item) => visible.has(item.chatId));
+  const hidden = yield* hiddenCards(
+    identity,
+    combined.flatMap((item) => (item.widgetId === null ? [] : [item.widgetId])),
+  ).pipe(Effect.provideService(SqlClient.SqlClient, sqlOpt.value));
+  return combined.filter(
+    (item) => visible.has(item.chatId) && (item.widgetId === null || !hidden.has(item.widgetId)),
+  );
 });
 
 /** Someone else's row leaving a viewer's list: its ids and that it is settled, nothing it says. */
@@ -4606,6 +4623,14 @@ const make = Effect.gen(function* () {
                         ? personCanReadChat(viewer.orgId, viewer.personId, item.chatId)
                         : actorCanSeeChat(viewer, item.chatId)
                     ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+                  )
+                    return yield* notFound;
+                  if (
+                    item.resolvedAt === null &&
+                    item.widgetId !== null &&
+                    (yield* hiddenCards(viewer, [item.widgetId]).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    )).size > 0
                   )
                     return yield* notFound;
                   return { _tag: "waiting" as const, item, cursor: null };

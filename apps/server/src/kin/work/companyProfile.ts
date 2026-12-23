@@ -608,7 +608,7 @@ const PatchJson = Schema.fromJsonString(
 );
 const encodePatch = Schema.encodeEffect(PatchJson);
 const decodePatch = Schema.decodeUnknownEffect(PatchJson);
-// Home currency, rates, country, year, tax, days off and holidays are the owner's own settings; no agent card proposes them.
+// Home currency, rates, country, year and tax are the owner's own settings; no agent card proposes them.
 const LABELS: Record<
   Exclude<
     keyof ProfilePatch,
@@ -656,6 +656,27 @@ const BRAND_LABELS: Record<keyof KinCompanyProfileData["brand"], string> = {
   font: "Document font",
   footer: "Document footer",
 };
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const daysLine = (days: ReadonlyArray<number>) =>
+  days.length === 0 ? "none" : days.map((day) => DAYS[day]).join(", ");
+const hoursLine = (hours: KinCompanyProfileData["openHours"]) =>
+  hours === undefined ? "09:00 to 17:00" : `${hours.from} to ${hours.to}`;
+type Holidays = NonNullable<KinCompanyProfileData["holidays"]>;
+/** What a new list adds and drops, each by its day and name. */
+const holidayLines = (from: Holidays, to: Holidays | undefined) => {
+  const only = (these: Holidays, those: Holidays) =>
+    these
+      .filter((one) => !those.some((two) => two.day === one.day && two.name === one.name))
+      .map((one) => `${one.day} ${one.name}`)
+      .join(", ");
+  if (to === undefined) return [];
+  const added = only(to, from);
+  const dropped = only(from, to);
+  return [
+    ...(added === "" ? [] : [`Holidays added: ${added}`]),
+    ...(dropped === "" ? [] : [`Holidays removed: ${dropped}`]),
+  ];
+};
 const logoLine = (logo: KinCompanyLogo | null) =>
   logo === null
     ? "none"
@@ -678,6 +699,13 @@ export const changeLines = (current: KinCompanyProfileData, patch: ProfilePatch)
     ...(Object.keys(LABELS) as Array<keyof typeof LABELS>).flatMap((key) =>
       line(labels[key], current[key] ?? null, patch[key]),
     ),
+    ...(patch.daysOff === undefined
+      ? []
+      : line("Days off", daysLine(current.daysOff ?? []), daysLine(patch.daysOff))),
+    ...(patch.openHours === undefined
+      ? []
+      : line("Open", hoursLine(current.openHours), hoursLine(patch.openHours))),
+    ...holidayLines(current.holidays ?? [], patch.holidays),
     ...(patch.logo === undefined || patch.logo?.sha256 === current.logo?.sha256
       ? []
       : [

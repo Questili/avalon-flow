@@ -372,7 +372,8 @@ const connectionsStub = Layer.unwrap(
 );
 
 /** Left out here: a feed's question needs its feed. */
-const ELSEWHERE = { "space.which": "SpaceFeeds.test.ts" };
+// A yes to a change to a Space writes nothing itself: the turn it wakes may then draft it.
+const ELSEWHERE = { "space.which": "SpaceFeeds.test.ts", "space.build": "KinAsks.test.ts" };
 
 const FIXTURES = {
   ...KIN_CARD_FIXTURES,
@@ -582,6 +583,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],
       "space.act": ["turn_people", false],
+      "space.build": ["owner_level", true],
       "space.which": ["owner_level", true],
     },
   );

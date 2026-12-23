@@ -108,8 +108,9 @@ const wordsIn = (value: unknown) =>
 /**
  * Someone tapped to bring an import in, so its names, codes and sums are the company's own, as if
  * typed. Only writing too long for them to have read on the card can still speak for an outsider.
+ * Whoever reads it later reads a record: the file it came in was never sent to them.
  */
-const IMPORT_STAMP = outsideSource("import", [{ k: "attachment" }]);
+const IMPORT_STAMP = outsideSource("import", [{ k: "space" }]);
 const READ_ON_CARD = 200;
 
 /**

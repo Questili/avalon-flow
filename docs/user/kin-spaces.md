@@ -13,6 +13,9 @@ message your Chief of staff on your phone:
 > Make a Space for equipment loans. Track what we own and who has it out, stop anyone borrowing
 > more than we have, and let teammates see only their own loans.
 
+If someone else asks for a change, their agent can ask an owner on a card. Saying yes there is
+enough: the agent drafts just that, and the owner still taps to publish it.
+
 The Chief of staff checks what your company already keeps so it links to existing records instead of
 making duplicates, asks at most three questions about rules and access, and saves a draft. Say who
 should have it and one tap both publishes and shares it. Nothing changes for your team while it is

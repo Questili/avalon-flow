@@ -764,7 +764,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* Effect.yieldNow;
     const loader = new Loader(sql, org, c, catalog, who);
     yield* Effect.gen(() => loader.load(commands, numbers));
-    if (shown !== undefined) yield* Effect.gen(() => loader.shown(shown));
+    if (shown !== undefined) yield* Effect.gen(() => loader.shown(shown, commands));
     yield* Effect.yieldNow;
     const state = yield* loadedState(org, c, loader);
 

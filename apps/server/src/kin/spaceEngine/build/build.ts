@@ -1127,6 +1127,14 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           ? Effect.map(drafts.all(asker.orgId), (all) => all.filter((one) => !one.brought))
           : Effect.succeed<ReadonlyArray<SpaceDraft>>([]),
       ),
+    /** How many wait for an owner's tap, for an agent whose asker may not read them. */
+    draftsWaiting: (orgId: string) =>
+      kept(
+        Effect.map(
+          drafts.all(orgId),
+          (all) => all.filter((one) => one.asked !== undefined && !one.brought).length,
+        ),
+      ),
     save: (...args: Parameters<typeof save>) => kept(save(...args)),
     patch: (...args: Parameters<typeof patch>) => kept(patch(...args)),
     startReady: (...args: Parameters<typeof startReady>) => kept(startReady(...args)),

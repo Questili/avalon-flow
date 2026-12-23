@@ -109,6 +109,7 @@ export const weeklyFigures = Effect.fn("KinWeekly.figures")(function* (input: {
     ...brief.figureGroups.map((group) =>
       block(group.spaceName, group.figures.map(formatFigureLine)),
     ),
+    block("New amounts", brief.amounts),
     block("Waiting and overdue", brief.overdue),
     block("Coming up", brief.comingUp),
     block("Who holds what", brief.byPerson),
