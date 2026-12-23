@@ -123,9 +123,9 @@ function narrowed(
 export const mayRead = (c: C, who: Asker, node: Node, kind: string): boolean =>
   who.owner || !!lensOf(c, who, node, kind);
 /** Whether they open records that this formula leaves out, since no role shows them what it reads there. */
-export const leavesOut = (c: C, who: Asker, node: Node): boolean =>
+export const leavesOut = (c: C, who: Asker, node: Node, kind = ""): boolean =>
   !who.owner &&
-  [...(lensOf(c, who, node, "") ?? [])].some(([top, giving]) =>
+  [...(lensOf(c, who, node, kind) ?? [])].some(([top, giving]) =>
     grantsOf(c, who, top).some(
       (grant) =>
         !giving.includes(grant) &&
@@ -136,22 +136,38 @@ export const leavesOut = (c: C, who: Asker, node: Node): boolean =>
 export const opensAll = (c: C, who: Asker, kind: string): boolean =>
   who.owner ||
   (!c.kinds[topKind(c, kind)]!.follows.length && grantsOf(c, who, kind).some((g) => !g.see));
-/** Whether what this person gets for a formula covers every record, as an owner's does. */
+/** Whether a formula, or a value it names, goes by who is asking. */
+const asksWho = (c: C, n: Node): boolean =>
+  n.op === "me" ||
+  (n.op === "value" && asksWho(c, c.kinds[n.kind]!.values[n.name]!.node)) ||
+  inside(n).some((one) => asksWho(c, one));
+/**
+ * Whether what this person gets for a formula covers every record and is about nobody in
+ * particular, as an owner's is. What it reads on the record it stands on is there for whoever opens
+ * that record.
+ */
 const countsAll = (c: C, who: Asker, node: Node, kind: string): boolean =>
   directReads(c, node, kind).every((r) => {
     if (!r.kind) return true;
-    if (!opensAll(c, who, r.kind)) return false;
-    const value = c.kinds[r.kind]!.values[r.name];
-    return (
-      !value ||
-      grantsOf(c, who, r.kind).some((g) => g.full.has(r.name)) ||
-      countsAll(c, who, value.node, r.kind)
-    );
+    if (r.steps.length > 0 && !opensAll(c, who, r.kind)) return false;
+    return c.kinds[r.kind]!.values[r.name] === undefined || isWholeValue(c, who, r.kind, r.name);
   });
+/** Whether a worked-out value they are shown on a record is the one an owner sees there. */
+export const isWholeValue = (c: C, who: Asker, kind: string, name: string): boolean => {
+  const { node } = c.kinds[kind]!.values[name]!;
+  return (
+    !asksWho(c, node) &&
+    (who.owner ||
+      grantsOf(c, who, kind).some((g) => g.full.has(name)) ||
+      (countsAll(c, who, node, kind) && !leavesOut(c, who, node, kind)))
+  );
+};
 /** Whether a figure they are shown is the one an owner sees. */
 export const isWholeFigure = (c: C, who: Asker, key: string): boolean =>
   who.owner ||
-  (countsAll(c, who, c.figures[key]!.node, "") && !leavesOut(c, who, c.figures[key]!.node));
+  (!asksWho(c, c.figures[key]!.node) &&
+    countsAll(c, who, c.figures[key]!.node, "") &&
+    !leavesOut(c, who, c.figures[key]!.node));
 /** The figures these roles are shown: over every record, or only over what they can open. */
 export function totalsOf(c: C, roles: ReadonlyArray<string>, space?: string) {
   const who: Asker = { owner: false, roles };

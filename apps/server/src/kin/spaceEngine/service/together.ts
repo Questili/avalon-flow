@@ -1,12 +1,15 @@
 import * as Effect from "effect/Effect";
 
 import type { C } from "../lang.ts";
+import { isWholeFigure, isWholeValue } from "../sight.ts";
 import type { Change, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { rightsOf, type Rights } from "./rights.ts";
 
 /*
  * What several people may see together, for an answer all of them read: only what each of them
- * would be shown alone, and only where it reads the same for every one of them.
+ * would be shown alone, and only where it reads the same for every one of them. What is worked out
+ * is shown by what their roles open, never by whether it came out alike this time: a gap would say
+ * that one of them can't open something, and where.
  */
 
 const same = (values: ReadonlyArray<unknown>) => {
@@ -40,13 +43,21 @@ export const rightsTogether = (
   who: Who,
   others: ReadonlyArray<Who>,
 ): Omit<Rights, "mayWith" | "fills"> => {
-  const all = [who, ...others].map((one) => rightsOf(c, one));
+  const people = [who, ...others];
+  const all = people.map((one) => rightsOf(c, one));
+  const alone = others.length === 0;
   return {
     opens: (kind) => all.every((one) => one.opens(kind)),
-    reads: (kind, name) => all.every((one) => one.reads(kind, name)),
+    reads: (kind, name) =>
+      all.every((one) => one.reads(kind, name)) &&
+      (alone ||
+        c.kinds[kind]!.values[name] === undefined ||
+        people.every((one) => isWholeValue(c, one, kind, name))),
     may: (kind, act) => all.every((one) => one.may(kind, act)),
     list: (list) => all.every((one) => one.list(list)),
-    figure: (name) => all.every((one) => one.figure(name)),
+    figure: (name) =>
+      all.every((one) => one.figure(name)) &&
+      (alone || people.every((one) => isWholeFigure(c, one, name))),
     leavesOut: (name) => all.some((one) => one.leavesOut(name)),
   };
 };
@@ -71,19 +82,31 @@ export const storeTogether = (store: SpaceStore, others: ReadonlyArray<Who>): Sp
     }
     return all;
   });
+  const rightsIn = (org: string, who: Who) =>
+    Effect.map(store.company(org), ({ c }) => rightsTogether(c, who, others));
+  const shown = (row: RawRow, rights: Pick<Rights, "reads">): RawRow => ({
+    ...row,
+    cells: Object.fromEntries(
+      Object.entries(row.cells).filter(([name]) => rights.reads(row.kind, name)),
+    ),
+  });
   const reads: Reads = {
-    record: (org, who, id) =>
-      Effect.map(
-        each(who, (one) => store.record(org, one, id)),
-        (rows) => rows && rowTogether(rows),
-      ),
+    record: Effect.fnUntraced(function* (org, who, id) {
+      const rows = yield* each(who, (one) => store.record(org, one, id));
+      return rows && shown(rowTogether(rows), yield* rightsIn(org, who));
+    }),
     // Its count, order and pages stand on what everyone opens, so the store itself has to know.
-    list: (org, who, ask, more = []) => store.list(org, who, ask, [...others, ...more]),
-    figure: (org, who, ask) =>
-      Effect.map(
-        each(who, (one) => store.figure(org, one, ask)),
-        (answers) => (answers && same(answers) ? answers[0] : undefined),
-      ),
+    list: Effect.fnUntraced(function* (org, who, ask, more = []) {
+      const found = yield* store.list(org, who, ask, [...others, ...more]);
+      if (found === undefined) return undefined;
+      const rights = yield* rightsIn(org, who);
+      return { ...found, rows: found.rows.map((row) => shown(row, rights)) };
+    }),
+    figure: Effect.fnUntraced(function* (org, who, ask) {
+      return (yield* rightsIn(org, who)).figure(ask.name)
+        ? yield* store.figure(org, who, ask)
+        : undefined;
+    }),
     titles: (org, who, ids) =>
       Effect.map(
         each(who, (one) => store.titles(org, one, ids)),

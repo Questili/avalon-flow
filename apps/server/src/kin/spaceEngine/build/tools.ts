@@ -1029,13 +1029,10 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
     };
     const figures = Object.keys(c.figures).filter(rights.figure);
     const answer = figures.includes(name) ? yield* store.figure(orgId, who, ask) : undefined;
-    // One that comes out differently for some of them answers as one that isn't there.
-    const open = figures
-      .filter((one) => others.length === 0 || one !== name)
-      .map((one) => one.replace("__", "."));
+    const open = figures.map((one) => one.replace("__", "."));
     if (answer === undefined)
       return yield* invalid(
-        `There is no figure "${input.figure}" ${others.length ? "that is the same for everyone here" : "you can open"}. Available: ${open.join(", ") || "none"}.${
+        `There is no figure "${input.figure}" ${others.length ? "everyone here can see in full" : "you can open"}. Available: ${open.join(", ") || "none"}.${
           open[0] ? ` Try space_find({"figure": "${open[0]}"}).` : ""
         }`,
       );
