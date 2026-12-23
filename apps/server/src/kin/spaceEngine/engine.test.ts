@@ -763,12 +763,12 @@ describe("a role that brings another", () => {
     expect(roleSays(c, "desk", "team")).toEqual([
       {
         of: "Jobs",
-        sees: "Those with them in “helpers” or “looked after by”, except any marked “owners only”.",
-        can: "Add. Edit and use “mark done”, except those they see only through “helpers”.",
+        sees: "Those looked after by them, or with them in helpers, except any marked “owners only”.",
+        can: "Add. Edit and use “mark done”, except on those that are only with them in helpers.",
         hides: "All amounts, asked by, code and phone",
         hidden: ["Price", "Cost", "Asked by", "Code", "Phone"],
       },
-      { of: "Notes", sees: "All of them, if they can open its job." },
+      { of: "Notes", sees: "Those whose job they can open." },
     ]);
     expect(roleSays(c, "desk", "planner")[0]!.sees).toBe(
       "Those at “open” and either with no “looked after by”, where “due” is on or before 7 days from today, or where “size” is big.",

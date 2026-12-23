@@ -10,6 +10,8 @@ import { fieldWord, manyOf, oneOf } from "./words.ts";
 const spaced = (text: string) => text.replaceAll("_", " ");
 /** A Space's own word inside a sentence, marked so "arrive" or "owners only" can't break it. */
 const quoted = (word: string) => `“${word}”`;
+/** One plain word needs no marks where it can only be a name: "marked private", "as lead". */
+const named = (word: string) => (/^[a-z]+$/.test(word) ? word : quoted(word));
 export const either = (words: ReadonlyArray<string>) =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
 /** Phrases with commas of their own, kept apart. */
@@ -23,7 +25,7 @@ type Said = { readonly of: string; readonly has: string };
 type Link = { readonly kind: string; readonly name: string };
 /** One thing a rule asks. `path` is the links from the record to where it is asked. */
 type Asked = { readonly path: ReadonlyArray<Link>; readonly key: string } & (
-  | { readonly t: "mine"; readonly field: string }
+  | { readonly t: "mine"; readonly field: string; readonly many: boolean }
   | { readonly t: "said"; readonly yes: Said; readonly no: Said }
   /** Stands alone whatever the path: "where “type” is promise". */
   | { readonly t: "where"; readonly what: string; readonly yes: string; readonly no: string }
@@ -149,11 +151,12 @@ const reader = (c: C) => {
         } catch (error) {
           if (!isUnsaid(error)) throw error;
         }
+      const mark = named(label(kind, seen.name));
       const test = said(
         path,
         `marked ${seen.name}`,
-        [`marked ${own}`, `is marked ${own}`],
-        [`not marked ${own}`, `isn't marked ${own}`],
+        [`marked ${mark}`, `is marked ${mark}`],
+        [`not marked ${mark}`, `isn't marked ${mark}`],
       );
       return value === "yes" ? test : not(test);
     }
@@ -205,7 +208,8 @@ const reader = (c: C) => {
     }
     if (found.node.op !== "field" && found.node.op !== "value") return unsaid();
     const field = label(kind, found.node.name);
-    return { t: "one", is: true, one: { t: "mine", path, key: `me ${field}`, field } };
+    const many = found.node.ty.t !== "person";
+    return { t: "one", is: true, one: { t: "mine", path, key: `me ${field}`, field, many } };
   };
 
   const compared = (node: Extract<Node, { op: "cmp" }>, place: Place): Test => {
@@ -309,9 +313,37 @@ const reader = (c: C) => {
   const wayOf = (path: ReadonlyArray<Link>) =>
     path.map((link, at) => {
       const word = fieldWord(def, link.kind, link.name);
-      const own = /^[a-z]+$/.test(word) ? word : quoted(word);
-      return at < path.length - 1 ? `${own}'s` : own;
+      return at < path.length - 1 ? `${named(word)}'s` : named(word);
     });
+
+  type Mine = Extract<Asked, { t: "mine" }>;
+  /** Being named in a record: "asked or given by them", "with them as lead or in people". */
+  const theirs = (all: ReadonlyArray<Mine>): ReadonlyArray<{ yes: Said; no: Said }> => {
+    const towards = (one: Mine) => /^(?:(.+) )?(by|to|with|for)$/.exec(one.field);
+    const ends = Map.groupBy(
+      all.filter((one) => towards(one) !== null),
+      (one) => towards(one)![2]!,
+    );
+    const held = all.filter((one) => towards(one) === null);
+    const as = either(held.map((one) => `${one.many ? "in" : "as"} ${named(one.field)}`));
+    return [
+      ...[...ends].map(([end, same]) => {
+        const words = `${either(same.flatMap((one) => towards(one)![1] ?? []))} ${end} them`.trim();
+        return {
+          yes: { of: words, has: `is ${words}` },
+          no: { of: `not ${words}`, has: `isn't ${words}` },
+        };
+      }),
+      ...(held.length === 0
+        ? []
+        : [
+            {
+              yes: { of: `with them ${as}`, has: `has them ${as}` },
+              no: { of: `without them ${as}`, has: `doesn't have them ${as}` },
+            },
+          ]),
+    ];
+  };
 
   type Piece =
     | { readonly path: ReadonlyArray<Link>; readonly said: Said }
@@ -324,37 +356,27 @@ const reader = (c: C) => {
       return { alone: `where ${owned} ${test.is ? one.yes : one.no}` };
     }
     if (one.t === "said") return { path: one.path, said: test.is ? one.yes : one.no };
-    const field = quoted(one.field);
-    return {
-      path: one.path,
-      said: test.is
-        ? { of: `with them in ${field}`, has: `has them in ${field}` }
-        : { of: `without them in ${field}`, has: `doesn't have them in ${field}` },
-    };
+    const [words] = theirs([one]);
+    return { path: one.path, said: test.is ? words!.yes : words!.no };
   };
-  /** Things said the same way of the same record are said once: "with them in “lead” or “people”". */
+  /** Being named in the same record is said once: "with them as lead or in people". */
   const gathered = (tests: ReadonlyArray<Test>): ReadonlyArray<Test> => {
     const out: Array<Test> = [];
     const mines = Map.groupBy(tests, (test) =>
       test.t === "one" && test.is && test.one.t === "mine" ? wayKey(test.one.path) : "",
     );
     for (const [way, same] of mines) {
-      if (way === "" || same.length === 1) {
-        out.push(...same);
-        continue;
-      }
       const all = same.flatMap((test) =>
         test.t === "one" && test.one.t === "mine" ? [test.one] : [],
       );
-      const words = either(all.map((one) => quoted(one.field)));
-      out.push(
-        said(
-          all[0]!.path,
-          `me ${words}`,
-          [`with them in ${words}`, `has them in ${words}`],
-          [`without them in ${words}`, `doesn't have them in ${words}`],
-        ),
-      );
+      if (way === "" || same.length === 1) out.push(...same);
+      else
+        for (const { yes, no } of theirs(all))
+          out.push({
+            t: "one",
+            is: true,
+            one: { t: "said", path: all[0]!.path, key: `me ${yes.of}`, yes, no },
+          });
     }
     // Their own first, then what a record says itself, then what it links to.
     return out.toSorted((a, b) => rank(a) - rank(b));
@@ -362,7 +384,8 @@ const reader = (c: C) => {
   const rank = (test: Test) =>
     test.t !== "one" ? 9 : test.one.path.length * 2 + (test.one.key.startsWith("me ") ? 0 : 1);
 
-  const alternatives = (tests: ReadonlyArray<Test>): string => {
+  const alternatives = (tests: ReadonlyArray<Test>) => orElse(partsOf(tests));
+  const partsOf = (tests: ReadonlyArray<Test>): ReadonlyArray<string> => {
     const pieces = gathered(tests).map(pieceOf);
     const own = pieces.flatMap((one) => ("alone" in one || one.path.length ? [] : [one.said]));
     const alone = pieces.flatMap((one) => ("alone" in one ? [one.alone] : []));
@@ -378,14 +401,14 @@ const reader = (c: C) => {
       })),
       (one) => one.verb,
     );
-    return orElse([
+    return [
       ...own.map((one) => one.of),
       ...[...verbs].map(([verb, all]) => {
         const said = own.some((one) => `is ${one.of}` === verb);
         return `whose ${waysWords(all.map((one) => one.way))} ${said ? "is" : verb}`;
       }),
       ...alone,
-    ]);
+    ];
   };
   /** "client or project"; and "invoice, or its client or project," once all start the same. */
   const waysWords = (all: ReadonlyArray<ReadonlyArray<string>>) => {
@@ -396,7 +419,35 @@ const reader = (c: C) => {
     if (rest.length === 0 || !rest.every(starts)) return either(all.map(plain));
     return `${plain(first!)}, or its ${either(rest.map((way) => plain(way.slice(first!.length))))},`;
   };
-  const orShort = (verbs: ReadonlyArray<string>) => verbs.join(" or ");
+  const orShort = (verbs: ReadonlyArray<string>) =>
+    verbs.join(verbs.some((one) => one.includes(" or ")) ? ", or " : " or ");
+
+  /**
+   * What a rule keeps back, short enough to say: "any marked private, and some linked to something
+   * marked “owners only”". Undefined when it goes by anything but marks.
+   */
+  const glance = (away: Test): string | undefined => {
+    const all = away.t === "or" ? away.of : [away];
+    const own = all.filter((one) => one.t === "one" && one.one.path.length === 0);
+    const beyond = all.filter((one) => !own.includes(one));
+    const marks = (test: Test): ReadonlyArray<string> =>
+      test.t === "one"
+        ? test.is && test.one.t === "said" && test.one.key.startsWith("marked ")
+          ? [test.one.yes.of]
+          : []
+        : test.t === "and" || test.t === "or"
+          ? test.of.flatMap(marks)
+          : [];
+    if (beyond.length === 0 || beyond.some((one) => marks(one).length === 0)) return undefined;
+    // One that asks something else besides the mark keeps back only some of what is linked so.
+    const always = beyond.every((one) => one.t === "one" && one.is);
+    const linked = [...new Set(beyond.flatMap(marks))];
+    const mine = own.flatMap(marks);
+    const same = linked.length === 1 && mine.includes(linked[0]!);
+    const to = `linked to something ${same ? "that is" : either(linked)}`;
+    if (own.length === 0) return `${always ? "any" : "some"} ${to}`;
+    return `any ${alternatives(own)}${always ? " or" : ", and some"} ${to}`;
+  };
 
   /** A test as words after "those": "with them in “owner”, marked “shared”, or whose client is …". */
   function phrase(test: Test): string {
@@ -414,14 +465,16 @@ const reader = (c: C) => {
     ];
     return [
       ...gathered(ones).map((one) => phrase(one)),
-      ...ors.map((one) => (phrase(one).includes(", or ") ? `either ${phrase(one)}` : phrase(one))),
+      ...ors.map((one) =>
+        one.t === "or" && partsOf(one.of).length > 1 ? `either ${phrase(one)}` : phrase(one),
+      ),
     ].join(" and ");
   }
   const atStage = (test: Test) =>
     test.t === "one" && test.is && !test.one.path.length && test.one.key.startsWith("stage=")
       ? phrase(test)
       : undefined;
-  return { read, phrase, alternatives };
+  return { read, phrase, glance };
 };
 
 /** A link that leads to something it asks of is filled in, so saying that too adds nothing. */
@@ -453,7 +506,10 @@ const waysIn = (test: Test): ReadonlyArray<string> =>
 export type Which = {
   /** Empty when it is all of them but the ones kept back. */
   readonly those: string;
+  readonly also: ReadonlyArray<string>;
   readonly except?: string | undefined;
+  /** What is kept back in a few words, when saying it whole takes too many. */
+  readonly glance?: string | undefined;
   /** The two together, to tell whether another role's records are among these. */
   readonly ways: ReadonlyArray<ReadonlySet<string>>;
   readonly labels: ReadonlyArray<string>;
@@ -489,7 +545,7 @@ const waysOf = (test: Test): ReadonlyArray<ReadonlySet<string>> => {
  * the rule compares things no short sentence can.
  */
 export const whichOf = (c: C, kind: string, see: Node): ReadonlyArray<Which> | undefined => {
-  const { read, phrase } = reader(c);
+  const { read, phrase, glance } = reader(c);
   try {
     const test = tidyExcept(read(see, { kind, path: [] }));
     const groups = new Map<string, { away: Test | undefined; of: Array<Test> }>();
@@ -505,11 +561,16 @@ export const whichOf = (c: C, kind: string, see: Node): ReadonlyArray<Which> | u
     }
     return [...groups.values()].map(({ away, of }) => {
       const main = joined("or", of);
+      const all = main.t === "or" ? main.of : [main];
+      const twofold = all.length > 1 ? all.filter((one) => one.t === "and") : [];
+      const simple = all.filter((one) => !twofold.includes(one));
       return {
-        those: phrase(main),
-        ...(away === undefined ? {} : { except: phrase(tidy(away)) }),
+        // One that asks two things at once is a sentence of its own.
+        those: phrase(joined("or", simple)),
+        also: twofold.map(phrase),
+        ...(away === undefined ? {} : { except: phrase(tidy(away)), glance: glance(tidy(away)) }),
         ways: waysOf(away === undefined ? main : joined("and", [main, not(away)])),
-        labels: (main.t === "or" ? main.of : [main]).map(phrase),
+        labels: all.map(phrase),
       };
     });
   } catch (error) {

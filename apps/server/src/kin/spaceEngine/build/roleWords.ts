@@ -1,6 +1,6 @@
 import type { KinEngineRoleLine } from "@t3tools/contracts";
 
-import type { C, CGrant, Def, Node } from "../lang.ts";
+import type { C, CGrant, Node } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { allReads } from "../sight.ts";
 import { covers, either, isYesNo, whichOf, type Which } from "./ruleWords.ts";
@@ -8,16 +8,17 @@ import { capital, fieldWord, listed, manyOf, moveWord, typeOf, wordCount } from 
 
 /** Hidden details a line can name before it counts the rest. */
 const NAMED = 4;
-/** What stays closed is one short clause; anything longer waits behind the line. */
-const LONGEST_EXCEPT = 22;
+/** What is kept back is one short clause; anything longer waits behind the line. */
+const LONGEST_EXCEPT = 9;
 const quoted = (word: string) => `“${word}”`;
 
 const thoseWords = (which: Which, more: Array<string>) => {
-  const those = which.those ? `those ${which.those}` : "all of them";
+  const some = [which.those, ...which.also].filter((one) => one !== "");
+  const those = some.length ? some.map((one) => `those ${one}`).join(", and ") : "all of them";
   if (which.except === undefined) return those;
   if (wordCount(which.except) <= LONGEST_EXCEPT) return `${those}, except any ${which.except}`;
   more.push(`Kept back: any ${which.except}.`);
-  return `${those}, except some a rule here keeps back`;
+  return `${those}, except ${which.glance ?? "some a rule here keeps back"}`;
 };
 const groups = (some: ReadonlyArray<Which>, more: Array<string>) =>
   some.map((one) => thoseWords(one, more)).join(". Also ");
@@ -61,14 +62,35 @@ const hiddenWords = (
   };
 };
 
-const actsOf = (def: Def, kind: string, acts: Iterable<string>): ReadonlyArray<string> => {
-  const all = [...acts];
-  const own = { add: "add", edit: "edit", reverse: "take back" };
-  const steps = all.filter((act) => !(act in own)).map((act) => quoted(moveWord(def, kind, act)));
-  return [
-    ...Object.entries(own).flatMap(([act, word]) => (all.includes(act) ? [word] : [])),
-    ...(steps.length ? [`use ${listed(steps)}`] : []),
-  ];
+type Acts = {
+  readonly add: boolean;
+  /** Said of a record itself: "edit those …". */
+  readonly own: ReadonlyArray<string>;
+  /** Said of a step on it: "take every step on those …". */
+  readonly steps: ReadonlyArray<string>;
+};
+const wordsOf = ({ add, own, steps }: Acts) => [...(add ? ["add"] : []), ...own, ...steps];
+/** Many steps are said as that, and named behind the line. */
+const actsOf = (c: C, kind: string, acts: Iterable<string>, more: Array<string>): Acts => {
+  const all = new Set(acts);
+  const step = (act: string) => quoted(moveWord(c.def, kind, act));
+  const every = Object.keys(c.kinds[kind]!.d.moves ?? {});
+  const steps = every.filter((act) => all.has(act));
+  const left = every.filter((act) => !all.has(act));
+  const most = steps.length > NAMED - 1 && left.length < NAMED - 1;
+  if (most) {
+    const named = `Steps: ${listed(steps.map(step))}.${left.length ? ` Not ${listed(left.map(step))}.` : ""}`;
+    if (!more.includes(named)) more.push(named);
+  }
+  return {
+    add: all.has("add"),
+    own: [...(all.has("edit") ? ["edit"] : []), ...(all.has("reverse") ? ["take back"] : [])],
+    steps: most
+      ? [left.length ? "take most steps" : "take every step"]
+      : steps.length
+        ? [`use ${listed(steps.map(step))}`]
+        : [],
+  };
 };
 
 const sayKind = (
@@ -95,7 +117,9 @@ const sayKind = (
   const behind = c.kinds[kind]!.follows.map((link) => fieldWord(def, kind, link));
   const sees = [
     every
-      ? "All of them"
+      ? behind.length
+        ? "Those"
+        : "All of them"
       : known.length
         ? capital(groups(known, more))
         : "Some, picked by a rule here",
@@ -103,7 +127,7 @@ const sayKind = (
       ? [". Also some picked by a rule here"]
       : []),
     ...(behind.length
-      ? [`${every ? ", if" : ". Only if"} they can open its ${listed(behind)}`]
+      ? [`${every ? "" : ". Only those"} whose ${listed(behind)} they can open`]
       : []),
   ].join("");
 
@@ -123,7 +147,7 @@ const sayKind = (
     for (const act of grant.do) wideActs.add(act);
   // Adding is never about one that is there already, so whichever part gives it, it is said first.
   if (held.some((one) => one.grant.do.has("add"))) wideActs.add("add");
-  const all = actsOf(def, kind, wideActs);
+  const all = wordsOf(actsOf(c, kind, wideActs, more));
   if (all.length) can.push(listed(all));
   for (const [at, one] of held.entries()) {
     if (everywhere && within(everywhere, one)) continue;
@@ -135,21 +159,23 @@ const sayKind = (
           within(one, other) && (!within(other, one) || i < at) && other.grant.do.has(act),
       );
     const acts = actsOf(
-      def,
+      c,
       kind,
       [...one.grant.do].filter((act) => !said(act)),
+      more,
     );
     const extra = details.filter(
       (name) =>
         shows(one.grant, name) &&
         !held.some((other) => within(one, other) && other !== one && shows(other.grant, name)),
     );
-    if (acts.length === 0 && extra.length === 0) continue;
     const does = [
-      ...(acts.length ? [listed(acts)] : []),
+      ...wordsOf(acts),
       ...(extra.length ? [`see ${listed(extra.map((name) => fieldWord(def, kind, name)))}`] : []),
-    ].join(", and ");
-    can.push(narrowed(does, one, everywhere, more));
+    ];
+    if (does.length === 0) continue;
+    const on = acts.steps.length > 0 || extra.length > 0 ? "on " : "";
+    can.push(narrowed(listed(does), on, one, everywhere, more));
   }
   // A mark the rule itself goes by is no secret: whatever they open answers it.
   const asked = new Set(grants.flatMap((one) => (one.see ? namesIn(one.see) : [])));
@@ -180,25 +206,25 @@ const sayKind = (
 /** What they do to only some of what they see: all but a few, or those few, whichever is shorter. */
 const narrowed = (
   does: string,
+  /** What joins it to the records: "edit those …", "take every step on those …". */
+  on: string,
   one: Held,
   outer: Held | undefined,
   more: Array<string>,
 ): string => {
-  if (!Array.isArray(one.which)) return `On some, picked by a rule here: ${does}`;
+  if (!Array.isArray(one.which)) return `${does} ${on}some, picked by a rule here`;
   const around = Array.isArray(outer?.which) ? outer.which : [];
   const reached = new Set(one.which.flatMap((which) => which.labels));
   const left = around.flatMap((which) => which.labels).filter((label) => !reached.has(label));
-  const short = left.flatMap(
-    (label) => /^(?:with them in|marked) (“[^”]*”)$/.exec(label)?.[1] ?? [],
-  );
-  if (left.length > 0 && short.length === left.length && left.length <= reached.size)
-    return `${does}, except those they see only through ${either(short)}`;
+  const short = left.every((label) => !/^(?:$|whose |where |that have )/.test(label));
+  if (left.length > 0 && short && left.length <= reached.size)
+    return `${does}, except ${on}those that are only ${either(left)}`;
   // What is kept from them was said once already.
   const said = new Set(around.map((which) => which.except));
   const which = one.which.map((group) =>
     said.has(group.except) ? { ...group, except: undefined } : group,
   );
-  return `On ${groups(which, more).replaceAll(". Also ", ", and on ")}: ${does}`;
+  return `${does} ${on}${groups(which, more).replaceAll(". Also ", `, and ${on}`)}`;
 };
 
 /** What a role of one Space sees and may do, a line for each kind. No agent writes any of it. */
