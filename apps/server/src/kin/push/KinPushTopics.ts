@@ -6,7 +6,6 @@ import {
   type KinPersonId,
   type KinPushTopic,
   type KinPushWithdrawn,
-  type KinRecordKey,
   type KinWidgetId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -17,22 +16,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { shortHash } from "../shortHash.ts";
-import { withLinks } from "../chat/messageLinks.ts";
 import { readableMemberForPerson } from "../chat/memberAccess.ts";
 import { memberReads, readableBy } from "../chat/sharing.ts";
 import { factsStand } from "../pulse/factState.ts";
-import { aboutOf, noteAbout } from "./pushAbout.ts";
-import { canHearRecord } from "../work/recordSight.ts";
+import { aboutOf } from "./pushAbout.ts";
 
 export const chatTopic = (chatId: KinChatId) => `c:${chatId}` as KinPushTopic;
 export const cardTopic = (widgetId: KinWidgetId) => `w:${widgetId}` as KinPushTopic;
 export const questionTopic = (questionId: string) => `q:${questionId}` as KinPushTopic;
-export const taskTopic = (key: KinRecordKey | string) => `r:${key}` as KinPushTopic;
 export const noticeTopic = (messageId: KinMessageId) => `f:${messageId}` as KinPushTopic;
 export const troubleTopic = (cause: string) => `t:${cause}` as KinPushTopic;
-/** Task news held through quiet hours, released as one banner: one per release. */
-export const bundleTopic = (holdIds: ReadonlyArray<string>) =>
-  `b:${shortHash([...holdIds].toSorted().join("\u0000"), 32)}` as KinPushTopic;
 export const uniqueTopic = (id: string) => `u:${id}` as KinPushTopic;
 
 /**
@@ -65,7 +58,7 @@ export type KinPushSettled = {
   readonly chatId?: KinChatId;
   /** Topics of these kinds, such as `f`. */
   readonly kinds?: ReadonlyArray<string>;
-  /** Notices and bundles about any of these (`task:<record key>`, `fact:<fact key>`). */
+  /** Notices about any of these (`engine-wait:<record id>:<wait>`, `fact:<fact key>`). */
   readonly keys?: ReadonlyArray<string>;
   readonly personId?: KinPersonId;
 };
@@ -93,18 +86,8 @@ export const makeKinPushTopics = Effect.gen(function* () {
     readonly chatId: KinChatId | undefined;
     readonly messageId: KinMessageId | undefined;
     readonly seq?: number | undefined;
-    /** What it is about (`task:` keys); Kin's notice of several tasks finds its own. */
-    readonly about?: ReadonlyArray<string> | undefined;
   }) {
     const now = yield* Clock.currentTimeMillis;
-    const about =
-      input.about ??
-      (input.topic.startsWith("f:") && input.messageId !== undefined
-        ? (yield* noticeTasks(input.orgId, input.personId, input.messageId)).map(
-            (key) => `task:${key}`,
-          )
-        : []);
-    yield* provide(noteAbout(input.orgId, input.topic, about));
     const [row] = yield* sql<{ version: number }>`INSERT INTO kin_push_sent (org_id, person_id,
         topic, version, chat_id, message_id, seq, sent_at)
       VALUES (${input.orgId}, ${input.personId}, ${input.topic}, 1, ${input.chatId ?? null},
@@ -145,31 +128,6 @@ export const makeKinPushTopics = Effect.gen(function* () {
     return row !== undefined && (yield* memberReads(sql, { orgId, memberId, messageId }));
   });
 
-  /** A task they hold or were told of: still open, theirs to see, and not handed on since. */
-  const taskStands = Effect.fn("KinPushTopics.taskStands")(function* (
-    orgId: KinOrgId,
-    personId: KinPersonId,
-    key: string,
-    since: number,
-  ) {
-    const [record] = yield* sql<{
-      recordId: string;
-      ownerKind: string;
-      ownerId: string;
-      assignedAt: number | null;
-    }>`SELECT record_id AS "recordId", owner_kind AS "ownerKind", owner_id AS "ownerId",
-        assigned_at AS "assignedAt"
-      FROM kin_records WHERE org_id = ${orgId} AND key = ${key}
-        AND state NOT IN ('done', 'dropped')
-      ORDER BY record_id LIMIT 1`;
-    if (record === undefined) return false;
-    const handedOn =
-      !(record.ownerKind === "person" && record.ownerId === personId) &&
-      record.assignedAt !== null &&
-      record.assignedAt >= since;
-    return !handedOn && (yield* provide(canHearRecord(orgId, personId, record.recordId)));
-  });
-
   const keysOf = (orgId: KinOrgId, ref: string, prefix: string) =>
     provide(aboutOf(orgId, ref, prefix));
 
@@ -186,30 +144,21 @@ export const makeKinPushTopics = Effect.gen(function* () {
     );
   });
 
-  /** Whether any task in `ref`'s keys still stands for them. */
-  const anyTaskStands = Effect.fn("KinPushTopics.anyTaskStands")(function* (
+  /** A reminder stands while anything it names is still to do; `kin_engine_wait_open` has those. */
+  const waitsOk = Effect.fn("KinPushTopics.waitsOk")(function* (
     orgId: KinOrgId,
     row: KinPushSentRow,
   ) {
-    for (const key of yield* keysOf(orgId, row.topic, "task:"))
-      if (yield* taskStands(orgId, row.personId, key, row.sentAt)) return true;
-    return false;
-  });
-
-  /** The tasks Kin's notice names for its reader (`subjectFor`'s read). */
-  const noticeTasks = Effect.fn("KinPushTopics.noticeTasks")(function* (
-    orgId: KinOrgId,
-    personId: KinPersonId,
-    messageId: KinMessageId,
-  ) {
-    const message = yield* chats.getMessage({ orgId, messageId });
-    if (Option.isNone(message)) return [];
-    const [listed] = yield* provide(
-      withLinks(orgId, { _tag: "person", personId }, [{ ...message.value, kind: "text" }]),
+    if (row.messageId === null) return true;
+    const named = new Set(
+      (yield* keysOf(orgId, row.messageId, "engine-wait:")).map((key) =>
+        key.split(":").slice(0, 2).join(":"),
+      ),
     );
-    return (listed?.links ?? []).flatMap(({ to }) =>
-      to._tag === "record" && to.kind === "task" ? [to.key] : [],
-    );
+    if (named.size === 0) return true;
+    const open = yield* sql`SELECT 1 FROM kin_engine_wait_open WHERE org_id = ${orgId}
+      AND record_id IN ${sql.in([...named])} AND done_seq IS NULL LIMIT 1`;
+    return open.length > 0;
   });
 
   /**
@@ -279,21 +228,13 @@ export const makeKinPushTopics = Effect.gen(function* () {
           WHERE org_id = ${orgId} AND cause = ${id} AND closed_at IS NULL`;
         return open !== undefined && (yield* notRead());
       }
-      case "r":
-        return (
-          (yield* notRead()) &&
-          (yield* taskStands(orgId, personId, id, row.sentAt)) &&
-          (yield* factsOk(orgId, row))
-        );
       case "f":
         return (
           fromMessage &&
           (yield* notRead()) &&
-          (yield* anyTaskStands(orgId, row)) &&
+          (yield* waitsOk(orgId, row)) &&
           (yield* factsOk(orgId, row))
         );
-      case "b":
-        return yield* anyTaskStands(orgId, row);
       // Nothing settles it but the person: the phone drops it when it is opened.
       default:
         return true;

@@ -19,13 +19,14 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
+import { readingPerson } from "../../connections/turnMailbox.ts";
 import { KinServer } from "../../KinServer.ts";
 import { chatAsker, turnChat } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
-import { chiefRequest } from "../../spaces/chief.ts";
+import { chiefRequest } from "../../work/chiefRequest.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
@@ -56,6 +57,7 @@ import { postActCard, postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
 import { markShown } from "./outside.ts";
+import { approvedFor, madeUnderApproval } from "../../questions/approval.ts";
 import {
   commandsOf,
   figureText,
@@ -349,13 +351,14 @@ export type SpaceTurn = {
   readonly chief: boolean;
   /** The agent turn to mark with outside words it reads and writes; null for a coding key. */
   readonly wakeupId: string | null;
-  /** Nobody asked: this owner's own Space trigger woke the agent. */
+  /** Nobody asked: a trigger, a check-in or a reminder woke the agent. */
   readonly woken: boolean;
 };
 
 /**
  * Who asked, and what they may do. The agent has their access and nothing of its own. A turn an
- * owner's Space trigger started counts as theirs, for reading and for offering a change.
+ * owner's Space trigger started, or one in a person's own chat that nobody asked for (a check-in,
+ * a reminder), counts as theirs, for reading and for offering a change.
  */
 export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   lead: Lead,
@@ -366,7 +369,7 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   const build = yield* hostOf;
   if (build === undefined) return yield* refuse(ENGINE_OFF);
   const asked = yield* chatAsker(lead);
-  const personId = asked ?? (yield* triggerMaker(lead));
+  const personId = asked ?? (yield* triggerMaker(lead)) ?? (yield* readingPerson(lead));
   const orgId = KinOrgId.make(lead.orgId);
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");
@@ -1037,7 +1040,12 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
  * Runs the commands as this person, all or none. What needs a person's own tap is tried first,
  * then left to `onTap`: only the caller knows whether there is a chat to put a card in.
  */
-export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E, R>(
+export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
+  E,
+  R,
+  E2 = never,
+  R2 = never,
+>(
   turn: SpaceTurn,
   input: typeof SpaceDoInput.Type,
   call: {
@@ -1053,6 +1061,10 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
       commands: ReadonlyArray<Cmd>,
       files: ReadonlyArray<SpaceActFile>,
     ) => Effect.Effect<Extract<typeof SpaceDoResult.Type, { readonly ok: false }>, E, R>;
+    /** An owner's tap already allowed exactly this. */
+    readonly tapped?: boolean;
+    /** In the write's own transaction, with the ids it wrote: failing undoes the write. */
+    readonly onSaved?: (ids: ReadonlyArray<string>) => Effect.Effect<void, E2, R2>;
   },
 ) {
   const { build, orgId, asker, woken } = turn;
@@ -1140,7 +1152,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
     };
   });
 
-  if (waits.length > 0) {
+  if (waits.length > 0 && call.tapped !== true) {
     const check = yield* store.act(orgId, who, {
       requestId,
       via: call.via,
@@ -1170,10 +1182,10 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
     }
   });
   const { lead } = call;
-  const done =
+  const saving =
     lead === null || files.length === 0
-      ? yield* once((saving) => store.act(orgId, who, saving))
-      : yield* Effect.flatMap(resolveSpaceFiles, ({ agentAct }) =>
+      ? once((ask) => store.act(orgId, who, ask))
+      : Effect.flatMap(resolveSpaceFiles, ({ agentAct }) =>
           once((ask) =>
             agentAct({
               ...ask,
@@ -1181,8 +1193,20 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
               who,
               turn: { agentId: lead.agentId, wakeupId: lead.wakeupId },
               files: fromChat(files),
-              tapped: false,
+              tapped: call.tapped === true,
             }),
+          ),
+        );
+  const { onSaved } = call;
+  const sql = yield* SqlClient.SqlClient;
+  const done =
+    onSaved === undefined
+      ? yield* saving
+      : yield* sql.withTransaction(
+          Effect.tap(saving, (saved) =>
+            "ok" in saved && !saved.repeat
+              ? onSaved(saved.wrote.map((one) => one.id))
+              : Effect.void,
           ),
         );
   if ("ok" in done)
@@ -1215,6 +1239,15 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     via: `turn:${lead.wakeupId}`,
     wordsOnly: true,
     lead,
+    // The owner's Approve was the tap: the gate let through only its one record (`approvedDraft`).
+    ...((yield* approvedFor(lead)) === undefined
+      ? {}
+      : {
+          tapped: true,
+          onSaved: Effect.fnUntraced(function* ([recordId]: ReadonlyArray<string>) {
+            if (recordId !== undefined) yield* madeUnderApproval(lead, { kind: "entry", recordId });
+          }),
+        }),
     onTap: Effect.fnUntraced(function* (why, commands, files) {
       if ((yield* turnChat(lead)) === undefined)
         return {

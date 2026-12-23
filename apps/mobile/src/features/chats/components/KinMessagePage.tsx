@@ -73,6 +73,12 @@ export function useKinOpenTarget(environmentId: EnvironmentId, orgId: string) {
       case "settings":
         return navigation.navigate("SettingsKin");
       case "record":
+        if (to.space !== undefined)
+          return navigation.navigate("KinEngineRecord", {
+            ...where,
+            space: to.space,
+            record: to.key,
+          });
         return to.kind === "client"
           ? navigation.navigate("KinClient", { ...where, party: to.key })
           : to.kind === "project"

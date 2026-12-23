@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { sha256Hex } from "../../shortHash.ts";
-import { readCsv } from "../../work/importFile.ts";
+import { readCsv } from "./csvFile.ts";
 import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/importUploads.ts";
 import { isCurrency } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";

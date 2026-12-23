@@ -18,7 +18,7 @@ import { ServerConfig } from "../../../config.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { newCompanyProfileJson } from "../../work/companyProfile.ts";
-import { readCsv } from "../../work/importFile.ts";
+import { readCsv } from "./csvFile.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";

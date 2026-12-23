@@ -31,6 +31,10 @@ export function KinDocRefs(props: {
         doc: ref.key,
         ...(ref.section === null ? {} : { section: ref.section }),
       });
+    else if (ref.space !== undefined)
+      navigation.navigate("KinEngineRecord", { ...at, space: ref.space, record: ref.key });
+    // One this reader may no longer open says only that it is private.
+    else if (ref.kind === "record") return;
     else if (ref.kind === "doc") navigation.navigate("KinDoc", { ...at, doc: ref.key });
     else if (kinIsDealKey(ref.key)) navigation.navigate("KinDeal", { ...at, deal: ref.key });
     else navigation.navigate("KinRecordLanding", { ...at, kind: ref.kind, key: ref.key });

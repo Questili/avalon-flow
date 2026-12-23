@@ -12,19 +12,19 @@ import * as Stream from "effect/Stream";
 import { ServerConfig } from "../../../config.ts";
 import * as KinChatRepository from "../../chat/KinChatRepository.ts";
 import { KinIdentity, KinIdentityConfig } from "../../chat/KinIdentity.ts";
-import { scopesNamed } from "../../access/KinScopes.testkit.ts";
-import { receiptsList, setAgainst } from "../../gendocs/receipts.ts";
+import { oldScopesNamed } from "../movein/old/oldScopes.testkit.ts";
+import { receiptsList, setAgainst } from "../movein/old/receipts.testkit.ts";
 import { withFixtureClock } from "../../fixtureClock.testkit.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
-import * as KinShell from "../../shell/KinShell.ts";
+import * as KinShell from "../movein/old/KinShell.ts";
 import { readProfile } from "../../work/companyProfile.ts";
-import * as Crm from "../../work/crm.ts";
-import * as KinImport from "../../work/KinImport.ts";
-import * as KinRecords from "../../work/KinRecords.ts";
-import { KIN_OWNER_LEVEL } from "../../work/teamView.ts";
-import { logTouch } from "../../work/touches.ts";
+import * as Crm from "../movein/old/crm.ts";
+import * as KinImport from "../movein/old/KinImport.testkit.ts";
+import * as KinRecords from "../movein/old/KinRecords.ts";
+import { KIN_OWNER_LEVEL } from "../movein/old/teamView.ts";
+import { logTouch } from "../movein/old/touches.ts";
 import { compileSources } from "../company.ts";
 import { bringOver } from "./bringOver.ts";
 import { compareCompany, type Difference } from "./compare.ts";
@@ -461,7 +461,7 @@ const seed = Effect.gen(function* () {
       ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member'),
       ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}, 'member'),
       ('tara', ${orgId}, 'tara', 'Tara', ${at}, 'member')`;
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_clients = (person_id = 'zoya'),
       sees_money = (person_id IN ('dev', 'arjun')) WHERE access = 'member'`;
   yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
@@ -558,7 +558,7 @@ const seed = Effect.gen(function* () {
     dueAllDay: true,
   });
   yield* change("Design the menu page", { fields: { milestone: yield* keyOf("Menu live") } });
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
 });
 
 const lineOf = (one: Difference) =>

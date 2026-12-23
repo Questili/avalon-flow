@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
+import { isRecord, recordKeptToOwners } from "../access/recordSight.ts";
 import { personReads } from "../chat/sharing.ts";
 
 /**
@@ -16,18 +17,6 @@ const PICTURE_DOC_PATTERN = `'${DOC_PICTURE_ORIGIN.replaceAll("'", "''")}%'`;
 /** Doc kinds that carry prices: labelled when made (`Docs.create`). */
 export const DOC_MONEY_KINDS: ReadonlyArray<string> = ["quote", "proposal"];
 
-/** Non-money built-in lists, used to tell whether a doc was rendered from a money entry. */
-const NON_MONEY_LISTS: ReadonlyArray<string> = [
-  "work",
-  "clients",
-  "contacts",
-  "projects",
-  "milestones",
-  "docs",
-  "deals",
-  "bank_transactions",
-];
-
 const stable = (sql: SqlClient.SqlClient, value: string) => sql`(${value} || '')`;
 
 /** Person `personId` has `place` turned on and is still in the company of row `r`. */
@@ -40,45 +29,18 @@ const docPlaceOn = (
     AND p.person_id = ${typeof personId === "string" ? stable(sql, personId) : personId}
     AND p.removed_at IS NULL AND p.${sql.literal(place)} = 1)`;
 
-type DocHome = "party_id" | "project_id";
+/** The record doc `r` is filed under: its project, whose people may not open the client, else its client. */
+export const docHome = (sql: SqlClient.SqlClient) => sql`COALESCE(r.project_id, r.party_id)`;
 
-/**
- * The entry doc `r` is filed under: as named, or what it was before the move to Spaces gave it a
- * new id. Null for one that is gone, and for one made in a Space, which no entry speaks for.
- */
-export const docHomeEntry = (sql: SqlClient.SqlClient, home: DocHome) =>
-  sql`COALESCE((SELECT h.record_id FROM kin_records h
-      WHERE h.org_id = r.org_id AND h.record_id = r.${sql.literal(home)}),
-    (SELECT m.old_id FROM kin_engine_ids i
-      JOIN kin_engine_moved m ON m.org_id = i.org_id AND m.rid = i.rid
-      JOIN kin_records h ON h.org_id = m.org_id AND h.record_id = m.old_id
-      WHERE i.org_id = r.org_id AND i.id = r.${sql.literal(home)}
-      ORDER BY m.old_id LIMIT 1))`;
-
-/** The id entry `was` has had in its Space since the move; null when it never moved. */
-export const docHomeNow = (sql: SqlClient.SqlClient, was: string | Statement.Fragment) =>
-  sql`(SELECT i.id FROM kin_engine_moved m
-    JOIN kin_engine_ids i ON i.org_id = m.org_id AND i.rid = m.rid
-    WHERE m.org_id = r.org_id AND m.old_id = ${was})`;
-
-const homeGone = (sql: SqlClient.SqlClient, home: DocHome) =>
-  sql`(r.${sql.literal(home)} IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM kin_records gx
-      WHERE gx.org_id = r.org_id AND gx.record_id = r.${sql.literal(home)})
-    AND NOT EXISTS (SELECT 1 FROM kin_engine_ids gi
-      WHERE gi.org_id = r.org_id AND gi.id = r.${sql.literal(home)}))`;
-
-/** Doc `r` names a client or project that exists nowhere any more. */
+/** Doc `r` names a client or project that is no record of a Space, or never was. */
 export const docHomeGone = (sql: SqlClient.SqlClient) =>
-  sql`(${homeGone(sql, "party_id")} OR ${homeGone(sql, "project_id")})`;
+  sql`((r.party_id IS NOT NULL AND NOT ${isRecord(sql, sql`r.org_id`, sql`r.party_id`)})
+    OR (r.project_id IS NOT NULL AND NOT ${isRecord(sql, sql`r.org_id`, sql`r.project_id`)}))`;
 
-/** Whether doc `r`'s client, project, or project's client is labelled sensitive. */
-export const docParentLabelled = (sql: SqlClient.SqlClient) => sql`EXISTS (SELECT 1
-  FROM kin_records s
-  WHERE s.org_id = r.org_id AND s.sensitive = 1 AND s.record_id IN (
-    ${docHomeEntry(sql, "party_id")}, ${docHomeEntry(sql, "project_id")},
-    (SELECT p.party_id FROM kin_records p WHERE p.org_id = r.org_id
-      AND p.record_id = ${docHomeEntry(sql, "project_id")})))`;
+/** Doc `r` is filed under a record its Space keeps to the owners. */
+export const docParentLabelled = (sql: SqlClient.SqlClient) =>
+  sql`(${docHome(sql)} IS NOT NULL
+    AND ${recordKeptToOwners(sql, sql`r.org_id`, docHome(sql))})`;
 
 export const docInheritedSensitive = (sql: SqlClient.SqlClient) => docParentLabelled(sql);
 
@@ -97,8 +59,7 @@ export const docFilesKeptToOwners = (sql: SqlClient.SqlClient) =>
 /** What a coding-agent key never carries for a doc `r`. */
 export const docKeyWithheld = (sql: SqlClient.SqlClient) =>
   sql`(r.sensitive = 1 OR ${docParentLabelled(sql)} OR ${docFilesKeptToOwners(sql)}
-    OR (r.party_id IS NOT NULL AND ${docHomeEntry(sql, "party_id")} IS NULL)
-    OR (r.project_id IS NOT NULL AND ${docHomeEntry(sql, "project_id")} IS NULL))`;
+    OR ${docHomeGone(sql)})`;
 
 export const docPictureOrigin = (sql: SqlClient.SqlClient) =>
   sql`r.origin_key LIKE ${sql.literal(PICTURE_DOC_PATTERN)}`;
@@ -149,16 +110,15 @@ const docFileVersion = (sql: SqlClient.SqlClient, kind: Statement.Fragment) =>
   sql`EXISTS (SELECT 1 FROM kin_doc_versions fv WHERE fv.org_id = r.org_id
     AND fv.record_id = r.record_id AND fv.body_kind = 'file' AND ${kind})`;
 
-/** Doc `r` is a quote or was rendered from a money entry. */
+/** Doc `r` is a quote or was made from a record: what it says is that record's. */
 export const docMoneyKind = (sql: SqlClient.SqlClient) =>
   sql`(r.category = 'quote' OR EXISTS (SELECT 1
     FROM kin_doc_versions mv
     JOIN kin_doc_jobs mj ON mj.org_id = mv.org_id AND mj.worker_id = mv.worker_id
-    JOIN kin_records me ON me.org_id = mj.org_id AND me.record_id = mj.entry_record_id
     WHERE mv.org_id = r.org_id AND mv.record_id = r.record_id
-      AND me.register_id NOT IN ${sql.in(NON_MONEY_LISTS)}))`;
+      AND mj.entry_record_id IS NOT NULL))`;
 
-/** Doc `r` holds company money: a quote or proposal, an invoice's file, or one made from a money entry. */
+/** Doc `r` holds company money: a quote or proposal, an invoice's file, or one made from a record. */
 export const docMoneyDoc = (sql: SqlClient.SqlClient) =>
   sql`(COALESCE(r.category IN ${sql.in(DOC_MONEY_KINDS)}, 0) OR COALESCE(${docMoneyKind(sql)}, 0)
     OR ${docFileVersion(sql, sql`json_valid(fv.file_json) AND json_extract(fv.file_json, '$.number') IS NOT NULL`)})`;

@@ -26,13 +26,7 @@ const host = vi.hoisted(() => ({
     readonly reason: "not_allowed" | "invalid_state";
     readonly message: string;
   } | null,
-  destinations: ["chats", "tasks", "money"] as ReadonlyArray<string>,
   chatPinsAtom: null as unknown,
-}));
-
-vi.mock(import("./useKinPlaces"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinDestinations: (() => ({ destinations: host.destinations, known: true })) as never,
 }));
 
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
@@ -144,7 +138,6 @@ function setup(patch: Partial<typeof host> = {}) {
   host.pinCalls = [];
   host.unpinCalls = [];
   host.pinRefusal = null;
-  host.destinations = ["chats", "tasks", "money"];
   host.chatPinsAtom = null;
   Object.assign(host, patch);
 }
@@ -191,11 +184,12 @@ describe("pinned live cards on web", () => {
   it("shows task, gone and hidden pins, hides unpin on hidden, and unpins gone without confirm", async () => {
     const pins: ReadonlyArray<KinChatPin> = [
       {
-        _tag: "task",
+        _tag: "record",
         pinId: KinChatPinId.make("pin-task"),
         pinnedAt: "2026-11-26T00:00:00.000Z",
         pinnedBy: "Rhea",
-        key: KinRecordKey.make("W-142"),
+        key: "tasks:142",
+        space: "tasks",
         title: "Check the cold room",
         state: "open",
         dueAt: null,
@@ -243,62 +237,6 @@ describe("pinned live cards on web", () => {
     await expect.element(unpinGone).toBeVisible();
     await userEvent.click(unpinGone);
     expect(host.unpinCalls).toEqual([{ chatId: "chat-1", pinId: "pin-gone" }]);
-  });
-
-  it("opens a goal pin only for a reader who has Money, where Goals live", async () => {
-    const goal: KinChatPin = {
-      _tag: "goal",
-      pinId: KinChatPinId.make("pin-goal"),
-      pinnedAt: "2026-11-26T00:00:00.000Z",
-      pinnedBy: "Rhea",
-      key: KinRecordKey.make("G-1"),
-      title: "Sign two new clinics",
-      state: "open",
-      measure: "manual",
-      current: 1,
-      target: 2,
-      dueOn: null,
-      behind: false,
-    };
-    setup({ pins: [goal], destinations: ["chats", "tasks"] });
-    await using teammate = await render(
-      <AppAtomRegistryProvider>
-        <KinChatPinsStrip
-          environmentId={envId}
-          orgId={orgId}
-          chatId={chatId}
-          personId={rheaId}
-          members={[member("member")]}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    const region = page.getByRole("region", { name: "Pinned in this chat" });
-    await expect.element(region.getByText("Sign two new clinics").first()).toBeInTheDocument();
-    await expect
-      .element(region.getByRole("button", { name: /Sign two new clinics/ }).first())
-      .not.toBeInTheDocument();
-    await teammate.unmount();
-
-    setup({ pins: [goal] });
-    await using _owner = await render(
-      <AppAtomRegistryProvider>
-        <KinChatPinsStrip
-          environmentId={envId}
-          orgId={orgId}
-          chatId={chatId}
-          personId={rheaId}
-          members={[member("owner")]}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    await expect
-      .element(
-        page
-          .getByRole("region", { name: "Pinned in this chat" })
-          .getByRole("button", { name: /Sign two new clinics/ })
-          .first(),
-      )
-      .toBeInTheDocument();
   });
 
   it("lists only writable chats in the picker and shows the server refusal verbatim", async () => {

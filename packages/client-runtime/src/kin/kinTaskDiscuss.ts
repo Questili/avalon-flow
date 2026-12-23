@@ -2,7 +2,6 @@
 import type {
   KinAuthor,
   KinChatId,
-  KinChatPinId,
   KinChatSummary,
   KinChatTaskRef,
   KinChatTaskState,
@@ -18,7 +17,6 @@ import type {
 import { mSource, msg, part, plural, select, type M } from "gt-i18n";
 
 import { kinAskRecordDraft } from "./kinAskRecord.ts";
-import { kinPinView, type KinPinView, type KinPinZones } from "./kinPins.ts";
 import { formatKinTime, type KinAvatarView } from "./kinScreenState.ts";
 import { kinWorkAvatar, kinWorkDueDays, kinWorkDueText, type KinWorkNames } from "./kinWork.ts";
 
@@ -241,18 +239,6 @@ export function kinTaskPinView(
     nextStep: closed ? null : (task.nextStep ?? null),
   };
 }
-
-/**
- * The task on top of its chat, read as a pinned task reads: "Due Fri · 1 of 2 steps", red when
- * late, quiet once done. `kinTaskPinView` says where it stands as well; prefer it.
- */
-export const kinChatTaskView = (task: KinChatTaskRef, now: Date, names: KinPinZones): KinPinView =>
-  kinPinView(
-    // The pin's own fields (who pinned it, when) never reach its line.
-    { _tag: "task", pinId: "" as KinChatPinId, pinnedAt: now.toISOString(), pinnedBy: "", ...task },
-    now,
-    names,
-  );
 
 /** A dropped task's chat stays to read; nobody writes in it. */
 export const kinTaskChatReadOnly = (task: KinChatTaskRef | undefined) => task?.state === "dropped";

@@ -26,12 +26,10 @@ import { KinHostCare } from "../host/KinHostCare.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { mailLine } from "../pulse/outside.ts";
-import { sectionOnFor } from "../shell/KinShell.ts";
 import { billsOnMail, pruneHeldBillMail } from "../bills/billMail/billSenderArrivals.ts";
 import { offer } from "../bills/billMail/billSenderCards.ts";
 import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import * as ArrivalStore from "./ArrivalStore.ts";
 import { catchUpMailGap, finishExpiredMailGaps, gapErrorKind } from "./mailGapCatchUp.ts";
 import { type ArrivalRows, classify, senderOf } from "./classify.ts";
@@ -90,7 +88,6 @@ export class KinArrivalFeed extends Context.Service<
     readonly read: (
       orgId: KinOrgId,
       connectionId: string,
-      moneyOn?: boolean,
     ) => Effect.Effect<FeedRead, KinArrivalFeedError>;
     readonly catchUpGap: (
       orgId: KinOrgId,
@@ -114,9 +111,7 @@ const make = Effect.gen(function* () {
     readonly orgId: KinOrgId;
     readonly connectionId: string;
     readonly rows: ArrivalRows;
-    readonly quiet: ReturnType<typeof quietBankSenderAddresses>;
     readonly connected: boolean;
-    readonly moneyOn: boolean;
     readonly arrival: MailArrival;
     readonly parked: ArrivalStore.Parked | undefined;
     readonly now: number;
@@ -129,7 +124,6 @@ const make = Effect.gen(function* () {
       orgId,
       connectionId: input.connectionId,
       mail: arrival,
-      moneyOn: input.moneyOn,
       now,
     };
     // A company address already approved for bills is independent of ordinary arrival classes.
@@ -143,13 +137,7 @@ const make = Effect.gen(function* () {
     const from = arrival.fromAddress?.toLowerCase() ?? facts.fromAddress;
     const mailKey = from === null ? null : ArrivalStore.mailKeyOf(orgId, from, arrival.internetId);
     const elsewhere = yield* ArrivalStore.recordedElsewhere(orgId, mailKey, arrivalId);
-    const look =
-      elsewhere ||
-      !input.connected ||
-      (classified.look !== undefined &&
-        (yield* input.quiet).has(normalizeAddress(arrival.fromAddress) ?? ""))
-        ? undefined
-        : classified.look;
+    const look = elsewhere || !input.connected ? undefined : classified.look;
     const made = yield* ArrivalStore.claim(
       orgId,
       {
@@ -182,7 +170,7 @@ const make = Effect.gen(function* () {
   });
 
   const read = Effect.fn("KinArrivalFeed.read")(
-    function* (orgId: KinOrgId, connectionId: string, tickMoneyOn?: boolean) {
+    function* (orgId: KinOrgId, connectionId: string) {
       const found = yield* connections.changes(orgId, connectionId);
       if (found._tag === "off") return { off: true, more: false, recorded: [] } satisfies FeedRead;
       const now = yield* Clock.currentTimeMillis;
@@ -198,10 +186,8 @@ const make = Effect.gen(function* () {
       ];
       const startedOn =
         messageIds.length === 0 ? new Set<string>() : yield* activeRuleIds(orgId, connectionId);
-      const moneyOn =
-        tickMoneyOn ?? (messageIds.length > 0 && (yield* sectionOnFor(orgId, "money")));
       const approved = new Set(
-        !moneyOn || messageIds.length === 0
+        messageIds.length === 0
           ? []
           : (yield* sql<{ address: string }>`SELECT address FROM kin_bill_senders
               WHERE org_id = ${orgId} AND state = 'approved'`).map((row) => row.address),
@@ -219,7 +205,6 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           let rows: ArrivalRows | undefined;
           const connection = yield* companyRuleMailbox(orgId, connectionId);
-          const quiet = yield* Effect.cached(quietBankSenderAddresses(orgId, moneyOn));
           const recorded: Array<string> = [];
           const playbook = new Map<string, PlaybookMail>();
           const ruleCandidates = new Set<string>();
@@ -264,14 +249,13 @@ const make = Effect.gen(function* () {
               connectionId,
               found.addresses,
               reads.flatMap((read) => ("arrival" in read ? [senderOf(read.arrival)] : [])),
+              reads.flatMap((read) => ("arrival" in read ? [read.arrival.subject] : [])),
             );
             const arrived = yield* arrive({
               orgId,
               connectionId,
               rows,
-              quiet,
               connected: connection !== undefined,
-              moneyOn,
               arrival: result.arrival,
               parked: retried,
               now,
@@ -300,7 +284,6 @@ const make = Effect.gen(function* () {
                     ...(typeof look.by === "string"
                       ? { domain: look.by }
                       : { domain: "chief" as const, replyAgentId: look.by.agentId }),
-                    ...(look.clientId === undefined ? {} : { clientId: look.clientId }),
                     arrivalId,
                     mailClass,
                   }
@@ -422,8 +405,8 @@ const runtimeLayer = Layer.effectDiscard(
     const mailboxesRead = care?.mailboxesRead;
     const drain =
       Option.isSome(store) && Option.isSome(repo) && Option.isSome(hub)
-        ? (orgId: KinOrgId, now: number, moneyOn: boolean) =>
-            readBillMail(orgId, now, moneyOn).pipe(
+        ? (orgId: KinOrgId, now: number) =>
+            readBillMail(orgId, now).pipe(
               Effect.provideService(KinConnections, connections),
               Effect.provideService(KinEventQueue, queue),
               Effect.provideService(KinAttachmentStore, store.value),
@@ -435,7 +418,6 @@ const runtimeLayer = Layer.effectDiscard(
       string,
       { readonly at: number; readonly failures: number; readonly stoppedSince?: number }
     >();
-    let moneyWasOff = new Set<KinOrgId>();
     let pruned = Number.NEGATIVE_INFINITY;
     // A person's own mailbox is theirs alone (`turnMailbox.ts`): never read for the company.
     const watched = sql`preset IN ${sql.in(MAIL_PRESETS)} AND removed_at IS NULL
@@ -496,32 +478,14 @@ const runtimeLayer = Layer.effectDiscard(
             org_id AS "orgId", connection_id AS "connectionId", COALESCE(last_ok_at, created_at) AS since
           FROM kin_connections WHERE ${watched} AND state = 'active'
           ORDER BY org_id, created_at, connection_id`.pipe(NodeSqliteClient.readOnly);
-        const companies = new Map<KinOrgId, { moneyOn: boolean; billWorkDue: boolean } | null>();
+        const billWorkDue = new Set<KinOrgId>();
         const active = new Set<string>();
         for (const { orgId: company, connectionId, since } of rows) {
           const key = `${company}\0${connectionId}`;
           active.add(key);
-          let scan = companies.get(company);
-          if (scan === undefined) {
-            scan = yield* sectionOnFor(company, "money").pipe(
-              // A waiting bill can resume before the next mailbox read is due.
-              Effect.map((moneyOn) => ({
-                moneyOn,
-                billWorkDue: moneyOn && moneyWasOff.has(company),
-              })),
-              Effect.catch((cause) =>
-                Effect.logWarning("Kin couldn't read a company's Money setting", {
-                  orgId: company,
-                  cause,
-                }).pipe(Effect.as(null)),
-              ),
-            );
-            companies.set(company, scan);
-          }
-          if (scan === null) continue;
           const next = due.get(key);
           if (next !== undefined && now < next.at) continue;
-          const exit = yield* Effect.exit(feed.read(company, connectionId, scan.moneyOn));
+          const exit = yield* Effect.exit(feed.read(company, connectionId));
           if (Exit.isSuccess(exit)) {
             if (!exit.value.off)
               // Five minutes limits writes, not when a mailbox is considered stopped.
@@ -537,7 +501,7 @@ const runtimeLayer = Layer.effectDiscard(
                   }),
                 ),
               );
-            scan.billWorkDue = true;
+            billWorkDue.add(company);
             due.set(key, {
               at: now + (exit.value.more ? 0 : FEED_EVERY_MS),
               failures: 0,
@@ -598,28 +562,18 @@ const runtimeLayer = Layer.effectDiscard(
           }
           for (const [orgId, connections] of stopped) {
             if (connections.length > 0) yield* mailboxStopped({ orgId, connections });
-            else if (companies.get(orgId) !== null) yield* mailboxesRead({ orgId });
+            else yield* mailboxesRead({ orgId });
           }
         }
         for (const key of due.keys()) if (!active.has(key)) due.delete(key);
-        const moneyOff = new Set<KinOrgId>();
-        for (const [company, scan] of companies) {
-          if (scan === null) {
-            if (moneyWasOff.has(company)) moneyOff.add(company);
-            continue;
-          }
-          const { moneyOn, billWorkDue } = scan;
-          if (!moneyOn) moneyOff.add(company);
-          if (!billWorkDue) continue;
+        for (const company of billWorkDue)
           yield* Effect.gen(function* () {
-            yield* offer(company, now, moneyOn).pipe(
+            yield* offer(company, now).pipe(
               Effect.provideService(KinChatService, chat),
               Effect.catch(() => Effect.logWarning("Kin couldn't offer billing sender cards")),
             );
-            yield* drain(company, now, moneyOn);
+            yield* drain(company, now);
           }).pipe(Effect.catchCause(() => Effect.logWarning("Kin couldn't drain bill mail")));
-        }
-        moneyWasOff = moneyOff;
         // Last, so the digest has this tick's mail and its reads never delay a bill or a rule.
         yield* digestHeldMail(digest, now).pipe(
           Effect.provideService(KinEventQueue, queue),

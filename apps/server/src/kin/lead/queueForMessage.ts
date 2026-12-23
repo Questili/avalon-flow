@@ -189,14 +189,12 @@ export const admitTeammateTurn = Effect.fn("KinChatWake.admitted")(function* (
   dedupeKey: string,
   options: {
     readonly dailyTurns: number;
-    readonly cardTap?: boolean;
     readonly catchingUp?: boolean;
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
-  const cardTap = options.cardTap ?? false;
   const catchingUp = options.catchingUp ?? false;
   const noticeServices = Effect.provideContext(
     Context.make(SqlClient.SqlClient, sql).pipe(
@@ -243,10 +241,6 @@ export const admitTeammateTurn = Effect.fn("KinChatWake.admitted")(function* (
   if (used.turns < options.dailyTurns || !(yield* teammatesLimited(message.orgId).pipe(access)))
     return null;
   yield* rememberNoTurn(message, "person_turn_limit").pipe(access);
-  if (cardTap) {
-    yield* blocked("cap.teammate_turns", "silent");
-    return "limit";
-  }
   if (catchingUp) {
     yield* unansweredNotice(
       { ...message, personId },

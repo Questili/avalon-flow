@@ -188,7 +188,7 @@ describe("KinPulse", () => {
         wokeFor: [],
         checkIn: new Set([company.key]),
       });
-      assert.strictEqual(checkIn?.byProject[0]?.facts[0]?.consequence, line);
+      assert.strictEqual(checkIn?.facts[0]?.consequence, line);
       const told = { orgId, personId: owner, at, zone, facts: [company], anyState: true };
       assert.lengthOf(yield* untold(told), 1);
       yield* markTold({ ...told, eventId: "mail-gap-checkin" });
@@ -239,7 +239,7 @@ describe("KinPulse", () => {
       const afternoon = yield* section;
       assert.deepStrictEqual(afternoon?.now, now);
       const morning = yield* section.pipe(Effect.provideService(RoutineHasNowState, true));
-      assert.deepStrictEqual(morning?.byProject, afternoon?.byProject);
+      assert.deepStrictEqual(morning?.facts, afternoon?.facts);
       assert.notProperty(morning, "now");
       const ordinary = yield* buildPulseSection({ ...input, wokeFor: [shown.key] });
       assert.isDefined(ordinary);
@@ -394,9 +394,7 @@ describe("KinPulse", () => {
       // No turn is given a fact in hand, a check-in's included.
       const shown = (when: number, checkIn: ReadonlySet<string> | undefined) =>
         buildPulseSection({ orgId, agentId: chief, now: when, wokeFor: [], checkIn }).pipe(
-          Effect.map((section) =>
-            section?.byProject.flatMap((group) => group.facts).find((one) => one.key === key),
-          ),
+          Effect.map((section) => section?.facts.find((one) => one.key === key)),
         );
       assert.isUndefined(yield* shown(at, undefined));
       assert.isUndefined(yield* shown(at, new Set([key])));
@@ -492,7 +490,7 @@ describe("KinPulse", () => {
         checkInEvents: [],
       });
       assert.match(
-        ended?.byProject.flatMap((group) => group.facts)[0]?.setAsideEnded ?? "",
+        ended?.facts[0]?.setAsideEnded ?? "",
         /^set aside by fin \(fin\) on Meera's word on \S+ until \S+; lifted by the owner on \S+$/,
       );
     }).pipe(Effect.provide(layer)),
@@ -928,7 +926,7 @@ describe("scheduler pass retries", () => {
           Effect.sync(() => {
             const [text, params] = statement.compile();
             if (
-              /SELECT l\.agent_id AS "agentId",\s*l\.domain FROM kin_leads l/i.test(text) &&
+              /SELECT l\.agent_id AS "agentId" FROM kin_leads l/i.test(text) &&
               params.includes(orgId)
             ) {
               attempts.push(currentAt);

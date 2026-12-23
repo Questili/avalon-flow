@@ -276,6 +276,12 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
           message: "Avalon Flow record not found.",
         });
       const compiled = yield* compileUi(input.program);
+      if (compiled.program.data.some((one) => one.source === "space"))
+        return yield* new KinChatError({
+          reason: "invalid_state",
+          message:
+            "A figure can't read a Space by itself. Read the records with space_find and give their values as static data.",
+        });
       // An identical figure in the same wake-up is a retry and returns the same figure line.
       const key = sha256Hex(stableStringify(compiled.program));
       const { figure } = yield* (yield* KinLevelGate).ui(

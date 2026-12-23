@@ -119,12 +119,13 @@ export type MakesDef = {
   with?: Record<string, string>;
   parts?: { from: string; to: string; with: Record<string, string> };
 };
-/** A formula, or one with what its answer is counted in and when that answer means late. */
+/** A formula, or one with its name, what its answer is counted in and when that answer means late. */
 export type Worked =
   | string
   | {
       readonly is: string;
       readonly unit?: string;
+      readonly words?: Words;
       readonly late?: boolean | ReadonlyArray<string>;
     };
 export type Late = true | ReadonlyArray<string>;
@@ -337,7 +338,10 @@ export type CList = {
 export type C = {
   def: Def;
   kinds: Record<string, CKind>;
-  figures: Record<string, { node: Node; dated: boolean; splits: string[]; late?: Late }>;
+  figures: Record<
+    string,
+    { node: Node; dated: boolean; splits: string[]; late?: Late; words?: Words }
+  >;
   roles: Record<string, Record<string, CGrant>>;
   lists: CList[];
   automations: Automation[];
@@ -774,6 +778,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           throw new Problem(
             s.place,
             `"${r.parts.join(".")}" takes two steps. Add a value on the record in between.`,
+          );
+        const own = s.kind === undefined ? undefined : def.kinds[s.kind];
+        if (!b && ["today", "now", "me"].includes(a) && (own?.fields[a] ?? own?.values?.[a]))
+          throw new Problem(
+            s.place,
+            `Here "${a}" could be ${a === "me" ? "whoever is asking" : "the time it is"} or this record's own "${a}". Give yours another name, and set its \`words\` to what people should read.`,
           );
         if (!b && a === "today") return { op: "today", ty: { t: "date", time: false } };
         if (!b && a === "now") return { op: "now", ty: { t: "date", time: true } };
@@ -1330,10 +1340,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             throw new Problem(place, "Only a field people fill in, with no `start`, has one.");
           const node = filling(f, suggest, place);
           const { op } = node.op === "via" ? node.x : node;
-          if (!["lit", "me", "today", "now", "field", "value"].includes(op))
+          if (!["lit", "me", "today", "now", "company", "field", "value"].includes(op))
             throw new Problem(
               place,
-              "This is a word such as `today` or `me`, a set answer, or one thing a linked record says, such as `invoice.owed`.",
+              "This is a word such as `today` or `me`, a set answer, a company detail such as `company.year_start`, or one thing a linked record says, such as `invoice.owed`. For a sum use `start`, which fills it in when it is left blank.",
             );
           f.suggest = node;
         });
@@ -1763,6 +1773,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         dated: days.length > 0 && days.every(Boolean),
         splits: [],
         ...(late === undefined ? {} : { late }),
+        ...(typeof src === "object" && src.words !== undefined ? { words: src.words } : {}),
       };
     });
   const roles: C["roles"] = named();

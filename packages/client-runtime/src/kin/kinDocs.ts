@@ -1258,7 +1258,10 @@ export interface KinSearchHitView {
   readonly accessibilityLabel: string;
 }
 
-type KinRecordKind = Extract<KinMessageLinkTarget, { readonly _tag: "record" }>["kind"];
+type KinRecordKind = Exclude<
+  Extract<KinMessageLinkTarget, { readonly _tag: "record" }>["kind"],
+  "record"
+>;
 
 const SEARCH_HIT_RECORD: Record<Exclude<KinSearchKind, "memory">, KinRecordKind> = {
   work: "task",

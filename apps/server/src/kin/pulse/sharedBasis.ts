@@ -1,10 +1,4 @@
-import type {
-  KinChatError,
-  KinOrgId,
-  KinPersonId,
-  KinRefreshes,
-  KinShell as Shell,
-} from "@t3tools/contracts";
+import type { KinChatError, KinOrgId, KinPersonId, KinRefreshes } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -13,14 +7,11 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { ownerLevelPeople } from "../people/KinAccess.ts";
-import * as KinShell from "../shell/KinShell.ts";
 import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
-import { KinRecords, type MoveRow } from "../work/KinRecords.ts";
-import { owedInvoices, ownerZone } from "../work/recordRows.ts";
-import { placeMoves } from "../work/workMoves.ts";
 import { storedRows, type StoredRow } from "./factState.ts";
-import { asideRecords, liveHolds, type Hold } from "./holds.ts";
+import { liveHolds, type Hold } from "./holds.ts";
 import * as KinPulse from "./KinPulse.ts";
 import type { SensedFact } from "./senses/shared.ts";
 
@@ -45,62 +36,24 @@ export const spaceMoves = Effect.fn("KinPulse.spaceMoves")(function* (orgId: Kin
   );
 });
 
-/** Same-tick sharing window across concurrent subscribers for identical `(seq, tickId, topics)`. */
+/** How long subscribers waking on the same change share one read. */
 const SHARED_TTL_MS = 2_000;
 
-/** Deterministic cache key for `(workSeq, tickId, topics)` without JSON serialization. */
-export const basisKeyOf = (workSeq: number, topics: KinRefreshes | null, tickId = 0): string => {
-  if (topics === null) return `${workSeq}:${tickId}|null`;
-  const parts = Object.entries(topics)
-    .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => `${k}=${v}`);
-  return `${workSeq}:${tickId}|${parts.join(",")}`;
-};
+/** Names what a read stands on: every topic's revision, without JSON. */
+export const basisKeyOf = (topics: KinRefreshes | null): string =>
+  topics === null
+    ? "null"
+    : Object.entries(topics)
+        .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, v]) => `${k}=${v}`)
+        .join(",");
 
-/** The reminder count and open rows omit snoozed work. A separate waiting card still counts. */
-export const computeAttentionTasks = Effect.fn("KinPulsePeople.attentionTasks")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  ownerLevel: boolean,
-  at: number,
-  holds: ReadonlyArray<Hold>,
-  preloaded?: {
-    readonly moveRows?: ReadonlyArray<MoveRow> | undefined;
-    readonly heldZone?: string | undefined;
-  },
-) {
-  const { placed, cards } = yield* placeMoves({
-    orgId,
-    personId,
-    ownerLevel,
-    filter: { at, ...(ownerLevel ? {} : { team: personId }) },
-    at,
-    preloaded,
-  });
-  const needs = placed.filter((one) => one.group === "needsYou" && one.under === null);
-  const aside = yield* asideRecords({
-    orgId,
-    personId,
-    holds,
-    recordIds: needs.map((one) => one.row.recordId),
-  });
-  return {
-    counted: needs.filter(({ row }) => !aside.has(row.recordId) || cards.has(row.recordId)),
-    cards,
-  };
-});
-
-export type AttentionTasksResult = Effect.Success<ReturnType<typeof computeAttentionTasks>>;
 export type PulseReadResult = Effect.Success<ReturnType<typeof KinPulse.read>>;
-type OwedInvoicesResult = Effect.Success<ReturnType<typeof owedInvoices>>;
 
 export interface SharedPulseBasis {
   readonly at: number;
-  readonly shell: Shell;
-  readonly onDeals: ReadonlySet<string>;
   readonly holds: ReadonlyArray<Hold>;
   readonly ownerLevel: ReadonlySet<string>;
-  readonly heldZone: string;
   readonly sense: (reused?: {
     readonly at: number;
     readonly facts: ReadonlyArray<SensedFact>;
@@ -108,7 +61,6 @@ export interface SharedPulseBasis {
     {
       readonly sensed: ReadonlyArray<SensedFact>;
       readonly stored: ReadonlyMap<string, StoredRow>;
-      readonly eligibleWorkIds: ReadonlySet<string>;
     },
     KinChatError | SqlError.SqlError
   >;
@@ -117,22 +69,11 @@ export interface SharedPulseBasis {
     readonly ownerLevel: boolean;
     readonly includeHandled: boolean;
     readonly excludeOverflow: boolean;
-    readonly limit: number;
-    readonly teamSeq?: number | undefined;
+    readonly limit: number | "all";
     readonly reusedTick?:
       | { readonly at: number; readonly facts: ReadonlyArray<SensedFact> }
       | undefined;
   }) => Effect.Effect<PulseReadResult, KinChatError | SqlError.SqlError>;
-  readonly ownerMoveRows: () => Effect.Effect<
-    ReadonlyArray<MoveRow>,
-    Effect.Error<ReturnType<KinRecords["Service"]["moveRows"]>>
-  >;
-  readonly ownerOwed: () => Effect.Effect<OwedInvoicesResult, SqlError.SqlError>;
-  readonly attention: (
-    personId: KinPersonId,
-    ownerLevel: boolean,
-    teamSeq?: number,
-  ) => Effect.Effect<AttentionTasksResult, Effect.Error<ReturnType<typeof computeAttentionTasks>>>;
 }
 
 type CacheEntry = {
@@ -149,45 +90,15 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
 }) {
   const { orgId, at } = input;
   const sql = yield* SqlClient.SqlClient;
-  const records = yield* KinRecords;
-  const provideReadOnly = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient | KinRecords>) =>
-    effect.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(KinRecords, records),
-    );
-  const shell = yield* KinShell.getForDisplay(orgId).pipe(NodeSqliteClient.readOnly);
-  const onDeals = yield* KinPulse.promisesOnDeals(orgId, shell).pipe(NodeSqliteClient.readOnly);
+  const provideReadOnly = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    effect.pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql));
   const holds = yield* liveHolds(orgId, at).pipe(NodeSqliteClient.readOnly);
   const ownerLevel = yield* ownerLevelPeople(orgId).pipe(NodeSqliteClient.readOnly);
-  const heldZone = yield* ownerZone(orgId).pipe(NodeSqliteClient.readOnly);
   // Space per-viewer synchronous SQLite work across event-loop ticks so subscribers waking together
   // from a shared `Effect.cached` Deferred do not run back-to-back in one libuv `check` phase.
   const viewerTurn = yield* Semaphore.make(1);
   const spaced = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     viewerTurn.withPermits(1)(KinPulse.yieldToLoop.pipe(Effect.andThen(effect)));
-
-  const eligibleWorkIdsOf = Effect.fn("KinPulse.sharedBasis.eligibleWorkIds")(function* (
-    sensed: ReadonlyArray<SensedFact>,
-  ) {
-    const candidateIds = [
-      ...new Set(
-        sensed.flatMap((fact) =>
-          fact.family === "work" && !fact.sensitive && fact.subject.recordId !== undefined
-            ? [fact.subject.recordId]
-            : [],
-        ),
-      ),
-    ];
-    const eligible = new Set<string>();
-    for (let start = 0; start < candidateIds.length; start += 500)
-      for (const row of yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId"
-        FROM kin_records r WHERE r.org_id = ${orgId}
-          AND r.record_id IN ${sql.in(candidateIds.slice(start, start + 500))}
-          AND r.register_id IN ('work', 'milestones')`)
-        eligible.add(row.recordId);
-    return eligible as ReadonlySet<string>;
-  });
 
   const senseFreshOnce = yield* Effect.cached(
     provideReadOnly(
@@ -197,8 +108,7 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
           orgId,
           sensed.map((fact) => fact.key),
         );
-        const eligibleWorkIds = yield* eligibleWorkIdsOf(sensed);
-        return { sensed, stored, eligibleWorkIds };
+        return { sensed, stored };
       }),
     ),
   );
@@ -208,7 +118,6 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
       {
         readonly sensed: ReadonlyArray<SensedFact>;
         readonly stored: ReadonlyMap<string, StoredRow>;
-        readonly eligibleWorkIds: ReadonlySet<string>;
       },
       KinChatError | SqlError.SqlError
     >
@@ -225,8 +134,7 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
                 orgId,
                 reused.facts.map((fact) => fact.key),
               );
-              const eligibleWorkIds = yield* eligibleWorkIdsOf(reused.facts);
-              return { sensed: reused.facts, stored, eligibleWorkIds };
+              return { sensed: reused.facts, stored };
             }),
           ),
         );
@@ -242,13 +150,13 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
   >();
   const pulseRead: SharedPulseBasis["pulseRead"] = Effect.fn("KinPulse.sharedBasis.pulseRead")(
     function* (req) {
-      const readKey = `${req.ownerLevel ? "o" : "m"}:${req.personId}:${req.teamSeq ?? 0}:${req.includeHandled ? 1 : 0}:${req.excludeOverflow ? 1 : 0}:${req.limit}:${req.reusedTick?.at ?? "fresh"}`;
+      const readKey = `${req.ownerLevel ? "o" : "m"}:${req.personId}:${req.includeHandled ? 1 : 0}:${req.excludeOverflow ? 1 : 0}:${req.limit}:${req.reusedTick?.at ?? "fresh"}`;
       let cached = pulseReadByViewer.get(readKey);
       if (cached === undefined) {
         cached = yield* Effect.cached(
           provideReadOnly(
             Effect.gen(function* () {
-              const { sensed, stored, eligibleWorkIds } = yield* sense(req.reusedTick);
+              const { sensed, stored } = yield* sense(req.reusedTick);
               return yield* spaced(
                 KinPulse.read({
                   orgId,
@@ -258,11 +166,8 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
                     ? { _tag: "owner" }
                     : { _tag: "people", people: [req.personId] },
                   sensed,
-                  shell,
-                  onDeals,
                   ownerLevel,
                   stored,
-                  eligibleWorkIds,
                   personId: req.personId,
                   includeHandled: req.includeHandled,
                   excludeOverflow: req.excludeOverflow,
@@ -278,72 +183,24 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
     },
   );
 
-  const ownerMoveRowsOnce = yield* Effect.cached(
-    provideReadOnly(records.moveRows(orgId, { open: true, at })),
-  );
-
-  const ownerOwedOnce = yield* Effect.cached(provideReadOnly(owedInvoices({ orgId, now: at })));
-
-  const attentionByViewer = new Map<
-    string,
-    Effect.Effect<AttentionTasksResult, Effect.Error<ReturnType<typeof computeAttentionTasks>>>
-  >();
-  const attention = Effect.fn("KinPulse.sharedBasis.attention")(function* (
-    personId: KinPersonId,
-    isOwnerLevel: boolean,
-    teamSeq = 0,
-  ) {
-    const viewerKey = `${isOwnerLevel ? "o" : "m"}:${personId}:${teamSeq}`;
-    let cached = attentionByViewer.get(viewerKey);
-    if (cached === undefined) {
-      cached = yield* Effect.cached(
-        provideReadOnly(
-          Effect.gen(function* () {
-            const moveRows = isOwnerLevel ? yield* ownerMoveRowsOnce : undefined;
-            return yield* spaced(
-              computeAttentionTasks(orgId, personId, isOwnerLevel, at, holds, {
-                moveRows,
-                heldZone,
-              }),
-            );
-          }),
-        ),
-      );
-      attentionByViewer.set(viewerKey, cached);
-    }
-    return yield* cached;
-  });
-
-  return {
-    at,
-    shell,
-    onDeals,
-    holds,
-    ownerLevel,
-    heldZone,
-    sense,
-    pulseRead,
-    ownerMoveRows: () => ownerMoveRowsOnce,
-    ownerOwed: () => ownerOwedOnce,
-    attention,
-  } satisfies SharedPulseBasis;
+  return { at, holds, ownerLevel, sense, pulseRead } satisfies SharedPulseBasis;
 });
 
 /**
  * Org-wide Pulse and Open read basis shared across every subscriber waking on the same `(seq, topics)`
- * tick and Space change within `SHARED_TTL_MS`. Keyed weakly by `KinRecords`, matching `moneyStream.ts` and `workStream.ts`.
+ * tick and Space change within `SHARED_TTL_MS`. Keyed weakly by the server's `KinRefreshHub`.
  */
 export const getSharedPulseBasis = Effect.fn("KinPulse.getSharedBasis")(function* (input: {
   readonly orgId: KinOrgId;
   readonly key: string;
   readonly at: number;
 }) {
-  const records = yield* KinRecords;
+  const server = yield* KinRefreshHub;
   const sql = yield* SqlClient.SqlClient;
-  let byOrg = basisByServer.get(records);
+  let byOrg = basisByServer.get(server);
   if (byOrg === undefined) {
     byOrg = new Map();
-    basisByServer.set(records, byOrg);
+    basisByServer.set(server, byOrg);
   }
   const key = `${input.key}|${yield* lastSpaceChange(input.orgId)}`;
   const existing = byOrg.get(input.orgId);
@@ -360,7 +217,6 @@ export const getSharedPulseBasis = Effect.fn("KinPulse.getSharedBasis")(function
   const built = yield* Effect.cached(
     buildBasis(input).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(KinRecords, records),
       Effect.onError(() =>
         Effect.sync(() => {
           if (byOrg.get(input.orgId) === entryRef.current) byOrg.delete(input.orgId);

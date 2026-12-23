@@ -13,7 +13,7 @@ import {
 import type { C, CKind, T } from "../lang.ts";
 import { rightsOf } from "../service/rights.ts";
 import { isLong, PRIVATE, stageLabels, titleOf, typeIn, UNNAMED_FILE } from "../service/shapes.ts";
-import { kindWords, labelOf, optionLabel, readable } from "../service/words.ts";
+import { kindWords, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
 
 /** How long a person's own last act can be undone on the server. */
@@ -165,9 +165,7 @@ const formatDateValue = (value: string): string => {
 
 const fieldLabel = (kind: CKind | undefined, name: string): string => {
   if (name === "stage") return "Stage";
-  const from = kind?.d.fields[name] ?? kind?.d.values?.[name];
-  const words = typeof from === "object" ? (from as { words?: unknown }) : undefined;
-  return labelOf(name, words);
+  return kind === undefined ? readable(name) : partLabel(kind, name);
 };
 
 const stageLabel = (kind: CKind | undefined, stage: string): string => {

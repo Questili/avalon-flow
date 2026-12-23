@@ -15,12 +15,7 @@ const sheet = (field: string) => ({
 });
 const inr = (minor: number) => ({ minor, currency: "INR" });
 
-it("a bank sheet with no row of a known way prints no total, never a zero", () => {
-  const rows = [{ field_direction: "Unlisted", amount: inr(10000) }];
-  assert.deepStrictEqual(sheetCells(rows, sheet("field_direction"), true).slice(2), []);
-});
-
-it("a sheet not read from the bank groups a direction column as written", () => {
+it("a sheet groups a column as written", () => {
   const rows = [{ field_direction: "Domestic", amount: inr(10000) }];
   assert.deepStrictEqual(sheetCells(rows, sheet("field_direction")).slice(2), [
     [{ text: "Total Domestic" }, { number: "100.00", currency: "INR" }],

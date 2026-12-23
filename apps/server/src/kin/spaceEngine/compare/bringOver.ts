@@ -15,23 +15,23 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { homeStateOf } from "../../gendocs/compute.ts";
-import { entryInputs } from "../../gendocs/entryInputs.ts";
-import { waitingSince } from "../../work/crm.ts";
-import { seriesOf } from "../../gendocs/numbering.ts";
+import { entryInputs } from "../movein/old/entryInputs.ts";
+import { waitingSince } from "../movein/old/crm.ts";
+import { seriesOf } from "../movein/old/numbering.testkit.ts";
 import { companyMoney, homeCurrency } from "../../work/companyProfile.ts";
+import { stagesOf } from "../movein/old/dealStages.ts";
 import { companyFacts } from "../service/companyFacts.ts";
-import { stagesOf } from "../../work/dealStages.ts";
 import {
   type FieldValue,
   type FieldValues,
   fieldList,
   fieldText,
   isMoney,
-} from "../../work/lists.ts";
-import { allLists, numberingOf, PRESETS } from "../../work/registers.ts";
+} from "../movein/old/lists.ts";
+import { allLists, numberingOf, PRESETS } from "../movein/old/registers.ts";
 import { dayIn, parseAmount } from "../../work/money.ts";
 import { playbookClientValues } from "../../work/playbooks.ts";
-import { projectNoteOf } from "../../work/recordComments.ts";
+import { projectNoteOf } from "../movein/old/recordComments.ts";
 import {
   ownerZone,
   type RecordRow,
@@ -39,10 +39,10 @@ import {
   selectRecords,
   stepsOf,
   termsDays,
-} from "../../work/recordRows.ts";
-import { fundingOf } from "../../work/reimbursement.ts";
-import { reviewOf } from "../../work/statements/statementReview.ts";
-import { KIN_OWNER_LEVEL, seenBy, teamLists } from "../../work/teamView.ts";
+} from "../movein/old/recordRows.ts";
+import { fundingOf } from "../movein/old/reimbursement.ts";
+import { reviewOf } from "../movein/old/statementReview.ts";
+import { KIN_OWNER_LEVEL, seenBy, teamLists } from "../movein/old/teamView.ts";
 import { STARTERS, starterSources } from "../starters/starters.ts";
 import { readText } from "../textShapes.ts";
 import type { Raw, Source } from "../types.ts";

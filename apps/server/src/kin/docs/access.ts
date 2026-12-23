@@ -4,10 +4,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
-import { fileChainOpen, stableBinding, type KinViewer } from "../work/teamView.ts";
+import { recordOpen } from "../access/recordSight.ts";
+import { fileChainOpen } from "../files/fileSight.ts";
+import { stableBinding, type KinViewer } from "../work/teamView.ts";
 import {
   docFileGone,
-  docInheritedSensitive,
+  docHome,
   docKeyWithheld,
   docOwnOpen,
   docPictureOrigin,
@@ -20,9 +22,8 @@ export {
   docClientMoneySeen,
   docFileGone,
   docFilesKeptToOwners,
-  docHomeEntry,
+  docHome,
   docHomeGone,
-  docHomeNow,
   docInheritedSensitive,
   docKeyWithheld,
   docMoneyDoc,
@@ -61,7 +62,7 @@ export const docPlaceOpen = (
 ) => {
   const folderOpen = (start: Statement.Fragment) =>
     // oxlint-disable-next-line t3code/kin-file-reads -- checks the doc's home folder through fileChainOpen.
-    sql`COALESCE((SELECT ${fileChainOpen(sql, personId)} FROM kin_files s
+    sql`COALESCE((SELECT ${fileChainOpen(sql, personId, "marks")} FROM kin_files s
       WHERE s.org_id = r.org_id AND s.file_id = ${start}), 1)`;
   // oxlint-disable-next-line t3code/kin-file-reads -- checks the doc's Files placement through fileChainOpen.
   return sql`COALESCE(
@@ -83,13 +84,10 @@ export const docPlaceOpen = (
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
         AND (r.category = 'quote' OR json_extract(hv.file_json, '$.number') IS NOT NULL))
         THEN ${docPlaceOn(sql, personId, "sees_money")}
-      WHEN ${docInheritedSensitive(sql)} THEN 0
-      WHEN r.project_id IS NOT NULL THEN COALESCE((SELECT ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'project:' || hp.record_id`)},
-            ${roleFolder(sql, sql`'client:' || hp.party_id`)}, ${roleFolder(sql, sql`'clients'`)})`)}
-        FROM kin_records hp WHERE hp.org_id = r.org_id AND hp.record_id = r.project_id), 0)
-      WHEN r.party_id IS NOT NULL THEN EXISTS (SELECT 1 FROM kin_records hc
-          WHERE hc.org_id = r.org_id AND hc.record_id = r.party_id)
-        AND ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'client:' || r.party_id`)}, ${roleFolder(sql, sql`'clients'`)})`)}
+      WHEN ${docHome(sql)} IS NOT NULL
+        THEN ${recordOpen(sql, sql`r.org_id`, docHome(sql), personId)}
+          AND ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'project:' || r.project_id`)},
+            ${roleFolder(sql, sql`'client:' || r.party_id`)}, ${roleFolder(sql, sql`'clients'`)})`)}
       ELSE ${folderOpen(roleFolder(sql, sql`CASE WHEN json_extract(r.fields_json, '$.home') = 'company' THEN 'company' ELSE 'unfiled' END`))}
     END)`;
 };

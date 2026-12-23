@@ -39,13 +39,13 @@ import { textLocale } from "../../work/companyProfile.ts";
 import { outsideIn } from "../build/outside.ts";
 import { namedIn, shownRows } from "../build/records.ts";
 import { listed } from "../build/words.ts";
+import { figureLabel } from "../service/words.ts";
 import type { Company, FigureAsk, SpaceStore } from "../types.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING } from "../waits/query.ts";
 import { formatDueDay } from "../waits/tell.ts";
 import {
   figureNumber,
-  figureWord,
   formatAgentPrompt,
   formatFigureValue,
   formatNoticeBody,
@@ -473,7 +473,7 @@ const contextOf = (
       formatFigureValue(c, fact.ask.name, value, when.currency, fact.home);
     const way = when.side === "above" ? "went above" : "dropped below";
     return {
-      headline: `${spaceName}: ${figureWord(when.figure)} is now ${said(fact.value)} (${way} ${said(when.threshold)}).`,
+      headline: `${spaceName}: ${figureLabel(c, fact.ask.name)} is now ${said(fact.value)} (${way} ${said(when.threshold)}).`,
     };
   }
   const { when, recordId } = fact;

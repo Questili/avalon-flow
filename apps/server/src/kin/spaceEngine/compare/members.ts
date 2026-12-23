@@ -2,7 +2,7 @@ import { KinPersonId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { listMoneySeenBy, seenBy, viewerOfPeople } from "../../work/teamView.ts";
+import { listMoneySeenBy, seenBy, viewerOfPeople } from "../movein/old/teamView.ts";
 import type { C } from "../lang.ts";
 
 /** A role somebody holds in one Space. */

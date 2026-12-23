@@ -155,7 +155,10 @@ export const companyDetailValue = (
     case "year_start":
       return details?.year_start ?? `${yearStartYear(today, startMonth)}-${pad2(startMonth)}-01`;
     case "year_end":
-      return details?.year_end ?? `${yearStartYear(today, startMonth) + 1}-${pad2(startMonth)}-01`;
+      return (
+        details?.year_end ??
+        lastDayOfPreviousMonth(`${yearStartYear(today, startMonth) + 1}-${pad2(startMonth)}-01`)
+      );
     case "three_months_ago":
       return details?.three_months_ago ?? shiftMonthStart(today, -3);
     case "last_month_end":

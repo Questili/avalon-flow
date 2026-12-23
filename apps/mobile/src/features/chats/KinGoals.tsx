@@ -8,7 +8,7 @@ import {
   kinGoalsSummary,
   type KinGoalDraft,
 } from "@t3tools/client-runtime/kin/kinAttention";
-import { KIN_PINS_COPY, kinGoalPinnable } from "@t3tools/client-runtime/kin/kinPins";
+import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
 import { KIN_GOAL_MEASURES, type KinGoal } from "@t3tools/contracts";
 import { Fragment, useState } from "react";
 import { View } from "react-native";
@@ -96,7 +96,7 @@ export function KinGoals(props: KinWorkTarget & { readonly seq: number | null })
       >
         {list.map((goal) => {
           const view = kinGoalView(goal, now);
-          const canPinGoal = pinActions.canPin && kinGoalPinnable(goal);
+          const canPinGoal = pinActions.canPin;
           const status =
             view.status === "behind"
               ? KIN_GOALS.behind
@@ -234,7 +234,7 @@ function GoalForm(props: {
   const [pinning, setPinning] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const pinActions = useKinPinActions(props.target);
-  const canPinHere = goal !== null && kinGoalPinnable(goal) && pinActions.canPin;
+  const canPinHere = goal !== null && pinActions.canPin;
   const edit = (patch: Partial<KinGoalDraft>) => setDraft({ ...draft, ...patch });
   const manual = draft.measure === "manual";
   const preview = kinGoalPreview(draft, useKinHomeCurrency(props.target), useMessages());

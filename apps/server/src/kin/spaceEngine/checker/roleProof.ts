@@ -8,9 +8,10 @@ import {
   type KindDef,
   type Node,
   type Read,
+  type Rule,
   type Step,
 } from "../lang.ts";
-import { isKept } from "../engine.ts";
+import { type Check, isKept } from "../engine.ts";
 import { allReads, directReads, grantOf, isLink, maySet, shows } from "../sight.ts";
 
 // Answers go through `eyes`, so taking a hidden record away changes only who opens what, what is filled in or refused,
@@ -109,10 +110,7 @@ export type RoleProof = {
   /** Kinds whose own access stands on records this role can't open. */
   readonly access: ReadonlyMap<string, ReadonlyArray<string>>;
 };
-type Watched = ReadonlyMap<
-  string,
-  ReadonlyArray<{ check: { kind: string; name: string; reads: ReadonlyArray<Read> } }>
->;
+type Watched = ReadonlyMap<string, ReadonlyArray<{ readonly check: Check }>>;
 
 /** What somebody holding all of these roles can count on, whatever records there are. */
 function holderOf(c: C, roles: ReadonlyArray<string>) {
@@ -554,9 +552,17 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
         key.startsWith(`${k.name}.`) ? watching.map((w) => w.check) : [],
       ),
     ];
+    // What they change is open to them before and after, and so is any other that shares all its `see` goes by.
+    const seesBy = grant.see ? allReads(c, grant.see, k.name).filter((r) => r.kind) : [];
+    const staysOpen = (check: Check | Rule) => {
+      if (check.kind !== k.name || check.reads.some((r) => r.steps.length)) return false;
+      const shared = (check.name === "unique" ? k.unique?.fields : k.apart?.by) ?? [];
+      if (!("compares" in check && check.compares)) return true;
+      return seesBy.every((r) => !r.steps.length && shared.includes(r.name));
+    };
     for (const check of asked)
       if (
-        !alone.isOpen(check.kind) ||
+        (!alone.isOpen(check.kind) && !staysOpen(check)) ||
         check.reads.some(
           (r) => alone.passes(r.steps).length || (r.kind === k.name && filled.has(r.name)),
         )

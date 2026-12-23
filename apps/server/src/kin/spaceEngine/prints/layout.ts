@@ -12,10 +12,10 @@ import type { C, CKind } from "../lang.ts";
 import type { SpaceOutline } from "../service/compose.ts";
 import type { Rights } from "../service/rights.ts";
 import { cellOf, PRIVATE, titleOf, typeIn, type Lookup } from "../service/shapes.ts";
-import { labelOf } from "../service/words.ts";
+import { labelOf, partLabel } from "../service/words.ts";
 import { withStateCode } from "../textShapes.ts";
 import type { Raw, RawRow } from "../types.ts";
-import { formatPrintValue, nameOf, saysNothing } from "./format.ts";
+import { formatPrintValue, saysNothing } from "./format.ts";
 import { guessed } from "./guess.ts";
 import {
   companyDetailOf,
@@ -248,7 +248,7 @@ export const printing = (ctx: PrintContext) => {
         const line = list.columns[at]!;
         const { t } = typeAt(at);
         return {
-          label: line.words === undefined ? nameOf(of, line.show) : labelOf(line.show, line),
+          label: line.words === undefined ? partLabel(of, line.show) : labelOf(line.show, line),
           align: t === "money" || t === "num" ? "right" : "left",
         };
       }),
@@ -257,7 +257,9 @@ export const printing = (ctx: PrintContext) => {
         kept.findIndex((at) => typeAt(at).t === "text"),
       ),
       rows: said.map((cells, one) => kept.map((at) => cells[at] ?? nothing(one, at))),
-      ...(total === null ? {} : { total: { label: nameOf(of, list.totalColumn!), value: total } }),
+      ...(total === null
+        ? {}
+        : { total: { label: partLabel(of, list.totalColumn!), value: total } }),
     };
   };
   return { ctx, kind, reads, say, isEmpty, serialField, serial, table };
@@ -285,7 +287,7 @@ const said = (page: Printing, print: PrintDef): PrintBody => {
       called !== null && called !== ""
         ? String(called)
         : line.words === undefined
-          ? nameOf(of, line.show)
+          ? partLabel(of, line.show)
           : labelOf(line.show, line);
     return line.at === undefined || at.isEmpty(line.at) ? name : `${name} at ${at.say(line.at)}`;
   };

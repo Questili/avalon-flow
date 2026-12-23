@@ -1,17 +1,5 @@
-import * as KinSpaces from "../spaces/KinSpaces.ts";
-import {
-  KIN_DISMISSED_FIELD,
-  KinAgentId,
-  KinChatError,
-  type KinOrgId,
-  type KinSendAnswer,
-  type KinPersonId,
-  KinWidgetId,
-  mentionsKinMoney,
-} from "@t3tools/contracts";
+import { KinChatError, type KinOrgId, type KinSendAnswer, KinWidgetId } from "@t3tools/contracts";
 import { KinFiles } from "../files/KinFiles.ts";
-import { answerNumbersChange } from "../numbers/answer.ts";
-import { shellDecision } from "../shell/changes.ts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -36,28 +24,18 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import { holds } from "../people/KinHandovers.ts";
 import { answerCard } from "../questions/openQuestions.ts";
 import { dismissQuestion, undismissQuestion } from "../questions/dismissed.ts";
-import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
-import { receiptDocument } from "../gendocs/receipts.ts";
-import { remakeAfterIssueTap } from "../gendocs/make.ts";
-import { answerCurrencyCard } from "./statements/statementReview.ts";
-import { setAlertDismissed } from "./statements/bankAlertCard.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import {
-  archiveCards,
   type FilingPlan,
   isCharacterPlan,
   isConnectionNotePlan,
-  isFactCard,
   isPrivateShare,
   isProfilePlan,
   isQuiet,
   isRuleHeld,
-  isBankAlertPlan,
   isStalePlan,
 } from "../widgets/cardPlans.ts";
 import { manageFromCard, publishFromCard } from "../spaceEngine/build/chatCard.ts";
-import { KinRecords } from "./KinRecords.ts";
-import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
 
 export const runFilingChoice = Effect.fn("KinCardAnswers.filing")(function* (
@@ -116,57 +94,6 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
       });
     return yield* manageFromCard(input, input.plan);
   }
-  if (input.plan?.kind === "space_archive") {
-    const shown = input.plan;
-    if (input.via !== "tap" || input.personId !== shown.personId)
-      return yield* new KinChatError({
-        reason: "not_allowed",
-        message: "Only the person who asked can archive this Space.",
-      });
-    const { orgId, personId } = input;
-    const person = { _tag: "person" as const, orgId, personId };
-    const { space, rev } = shown;
-    const unavailable = new KinChatError({
-      reason: "not_allowed",
-      message: "You can’t archive this Space now.",
-    });
-    const [latest] = yield* archiveCards(orgId, input.widget.chatId, space);
-    if (latest?.id !== input.widget.widgetId) return yield* unavailable;
-    const { snapshot: fresh } = yield* KinSpaces.retirement(person, space).pipe(
-      Effect.mapError(() => unavailable),
-    );
-    const stale = {
-      title: "Space changed",
-      text: "Nothing was archived. Ask again to archive it.",
-      refused: true as const,
-    };
-    if (fresh.archived || fresh.rev !== rev || fresh.name !== shown.name) return stale;
-    const result = yield* KinSpaces.shape(
-      {
-        people: [person],
-        person,
-        operations: {
-          orgId,
-          actor: { kind: "person", personId },
-          via: `card:${input.widget.widgetId}`,
-          tappedBy: personId,
-        },
-      },
-      {
-        orgId,
-        space,
-        rev,
-        archive: true,
-        ...(space.startsWith("team-") ? { team: true as const } : {}),
-      },
-    ).pipe(Effect.catchTags({ EnvironmentAuthorizationError: () => Effect.fail(unavailable) }));
-    return result.ok
-      ? {
-          title: "Space archived",
-          text: `Restore “${shown.name}” from Spaces → Archived.`,
-        }
-      : stale;
-  }
   const followOn = <E, R>(message: string, work: Effect.Effect<void, E, R>) =>
     sql
       .withTransaction(work)
@@ -188,7 +115,6 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
       return undefined;
     }
     const done = yield* CardActions.run(input, input.plan, {
-      records: yield* KinRecords,
       chat: yield* KinChatService,
     });
     // A connection's Confirm moved its proposal to sending, or stale: the send runs once it commits.
@@ -200,7 +126,6 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     }
     if (input.plan.kind === "mail_send")
       yield* sql.afterCommit(afterTap(sendConfirmed(input, input.plan.connectionAskId), scope));
-    if (input.plan.kind === "mail_cancel") yield* sql.afterCommit(tasksReread(input.orgId));
     // In the tap's transaction: if the words can't go, the tap rolls back and tapping again sends.
     if (input.plan.kind === "relay_send") yield* sendHeldRelay(input.orgId, input.plan);
     return done;
@@ -211,25 +136,21 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.via !== "tap"
   )
     return yield* new KinChatError({ reason: "not_allowed", message: "Answer it on the card." });
-  // Kin's own route, suggestion, sender, leaver, quiet-run, character and fact cards: no decision
-  // to remember.
+  // Kin's own route, suggestion, sender, leaver, quiet-run and character cards: no
+  // decision to remember.
   if (
     input.plan?.kind === "let_talk" ||
     input.plan?.kind === "bill_sender" ||
     input.plan?.kind === "leaver" ||
-    input.plan?.kind === "undo_repaid" ||
     (input.plan !== undefined &&
       (isQuiet(input.plan) ||
         isRuleHeld(input.plan) ||
-        isBankAlertPlan(input.plan) ||
         isCharacterPlan(input.plan) ||
         isProfilePlan(input.plan) ||
         isConnectionNotePlan(input.plan) ||
-        isPrivateShare(input.plan) ||
-        isFactCard(input.plan)))
+        isPrivateShare(input.plan)))
   )
     return yield* CardActions.run(input, input.plan, {
-      records: yield* KinRecords,
       chat: yield* KinChatService,
     });
   // The option's sealed action runs here, as this tap, before anything the card answers.
@@ -237,27 +158,8 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.plan === undefined
       ? undefined
       : yield* CardActions.run(input, input.plan, {
-          records: yield* KinRecords,
           chat: yield* KinChatService,
         });
-  // A numbers card applies here, before anything else the tap answers, so a refusal stops it all.
-  const watched = yield* answerNumbersChange({
-    orgId: input.orgId,
-    widgetId: input.widget.widgetId,
-    personId: input.personId,
-    confirmed: input.option.kind === "yes",
-    via: input.via,
-    now: input.now,
-  });
-  // A client's unconfirmed details are written here, as this tap, or dropped.
-  const details = yield* answerUnconfirmed({
-    orgId: input.orgId,
-    widgetId: input.widget.widgetId,
-    personId: input.personId,
-    confirmed: input.option.kind === "yes",
-    via: input.via,
-    now: input.now,
-  });
   // An agent's open question on this card is answered: its default is never taken.
   const sentBack = yield* answerCard(
     {
@@ -271,23 +173,6 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     },
     yield* KinChatService,
   );
-  if (input.plan === undefined && input.via === "tap" && input.option.kind === "yes")
-    yield* followOn("Kin couldn't track the card answer", chosenWork(input));
-  const currency = yield* answerCurrencyCard({
-    orgId: input.orgId,
-    widgetId: input.widget.widgetId,
-    personId: input.personId,
-    code: input.option.label,
-    now: input.now,
-  });
-  const made = yield* answerReceiptCard({
-    orgId: input.orgId,
-    widgetId: input.widget.widgetId,
-    personId: input.personId,
-    confirmed: input.option.kind === "yes",
-    via: input.via,
-    now: input.now,
-  });
   const asked = yield* (yield* KinConnections).answerAsk({
     orgId: input.orgId,
     widgetId: input.widget.widgetId,
@@ -299,58 +184,12 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   });
   if (asked !== undefined && asked._tag !== "declined")
     yield* sql.afterCommit(afterTap(sendAsked(input, asked), scope));
-  // A cancelled mail's Tasks row stops offering it.
-  if (asked?._tag === "declined") yield* sql.afterCommit(tasksReread(input.orgId));
   // An agent's question the owner level answered is a decision; Kin's own cards record elsewhere.
   // An Approve that found its long draft changed decided nothing.
-  if (
-    asked === undefined &&
-    made === undefined &&
-    currency === undefined &&
-    !(sentBack !== undefined && "refused" in sentBack)
-  )
+  if (asked === undefined && !(sentBack !== undefined && "refused" in sentBack))
     yield* followOn("Kin couldn't prepare the card decision", saveDecision(input, scope));
-  if (made?._tag === "made")
-    yield* sql.afterCommit(
-      afterTap(
-        receiptDocument({
-          orgId: input.orgId,
-          key: made.key,
-          number: made.number,
-          requester: { _tag: "owner", personId: made.personId as KinPersonId, writer: made.writer },
-          admit: Effect.void,
-        }),
-        scope,
-      ),
-    );
-  // An Issue tap's documents are made again with the number once it commits, as Issue on screen does.
-  if (input.plan?.kind === "issue_invoice" && ran !== undefined && !isStalePlan(ran))
-    yield* sql.afterCommit(
-      afterTap(
-        remakeAfterIssueTap({
-          orgId: input.orgId,
-          chatId: input.widget.chatId,
-          entryKey: input.plan.key,
-          requester: {
-            _tag: "owner",
-            personId: input.personId,
-            writer: { actor: { _tag: "person", personId: input.personId }, via: "owner" },
-          },
-          admit: Effect.void,
-        }),
-        scope,
-      ),
-    );
   if (ran !== undefined) return ran;
-  if (watched !== undefined) return watched;
-  if (details !== undefined) return details;
-  if (made !== undefined) return made.outcome;
   if (asked?._tag === "declined") return { title: "Not sent", text: "Nothing was sent." };
-  if (currency !== undefined)
-    return {
-      title: "Currency set",
-      text: `The statement is read in ${input.option.label}.`,
-    };
   return sentBack;
 });
 
@@ -363,12 +202,10 @@ export const refusedChoice = Effect.fn("KinCardAnswers.refused")(function* (
 ) {
   if (!isNotChecked(input.error)) return;
   const chat = yield* KinChatService;
-  let redrawn = false;
   yield* (yield* KinConnections).redrawWarning(input.orgId, input.widgetId, (card) =>
     chat
       .setSendCard({ ...card, orgId: input.orgId, widgetId: KinWidgetId.make(card.widgetId) })
       .pipe(
-        Effect.tap(() => Effect.sync(() => (redrawn = true))),
         Effect.mapError((cause) =>
           isChatError(cause)
             ? cause
@@ -376,141 +213,18 @@ export const refusedChoice = Effect.fn("KinCardAnswers.refused")(function* (
         ),
       ),
   );
-  if (redrawn) yield* tasksReread(input.orgId);
-});
-
-/** A mail card's warning moved: Tasks rows read again, so a row offers what its card now does. */
-const tasksReread = (orgId: KinOrgId) =>
-  Effect.flatMap(KinRecords, (records) => records.announce(orgId)).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Kin couldn't tell Tasks to read again", { cause }),
-    ),
-  );
-
-/** A task's title from a card's question and the chosen option: at most this long. */
-const CHOSEN_TITLE = 160;
-
-/**
- * Work an owner-level person chose with an option marked yes is tracked: the agent's task the card
- * is about stops waiting on them (reopened if closed), or Kin makes one from the question and the
- * option. The tap already wakes the agent, so this write wakes nobody.
- */
-const chosenWork = Effect.fn("KinCardAnswers.chosenWork")(function* (
-  input: Parameters<ChoiceAnswerHandler>[0],
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [question] = yield* sql<{
-    questionId: string;
-    agentId: string;
-    question: string;
-    intent: string;
-    about: string;
-  }>`SELECT question_id AS "questionId", agent_id AS "agentId", question, intent, about
-    FROM kin_questions
-    WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND state = 'answered'
-      AND (widget_id = ${input.widget.widgetId} OR raise_widget_id = ${input.widget.widgetId})
-      AND answer = ${input.option.label} AND closed_at = ${input.now} AND draft_json IS NULL
-    ORDER BY question_id LIMIT 1`;
-  if (question === undefined || question.intent.trim() === "") return;
-  if (!(yield* ownerLevel(input.orgId, input.personId))) return;
-  const records = yield* KinRecords;
-  const writer = { actor: { _tag: "person", personId: input.personId }, via: "owner" } as const;
-  const keys = question.about === "" ? [] : question.about.split(" ");
-  const held =
-    keys.length === 0
-      ? []
-      : yield* sql<{ key: string; state: string; waitingOnId: string | null }>`SELECT key, state,
-            waiting_on_id AS "waitingOnId" FROM kin_records
-          WHERE org_id = ${input.orgId} AND register_id = 'work' AND key IN ${sql.in(keys)}
-            AND owner_kind = 'agent' AND owner_id = ${question.agentId} AND state <> 'dropped'
-          ORDER BY key`;
-  if (held.length > 0) {
-    for (const task of held)
-      if (
-        task.state === "done" ||
-        (task.state === "waiting" && task.waitingOnId === input.personId)
-      )
-        yield* records.update(input.orgId, writer, task.key, { state: "open" });
-    return;
-  }
-  const asked = question.question.trim().replace(/[?？]+$/u, "");
-  const title = `${asked}: ${input.option.label}`.slice(0, CHOSEN_TITLE);
-  const questionTitle = `Follow up on question ${question.questionId}`;
-  const subjectTitle = keys.length === 0 ? questionTitle : `Follow up on ${keys.join(", ")}`;
-  yield* records.create(input.orgId, writer, {
-    originKey: `chosen:${question.questionId}`,
-    title: !mentionsKinMoney(title)
-      ? title
-      : mentionsKinMoney(subjectTitle)
-        ? questionTitle
-        : subjectTitle,
-    owner: { _tag: "agent", agentId: KinAgentId.make(question.agentId) },
-  });
 });
 
 /**
  * A person's Dismiss on a card, or their Undo of it, in the tap's transaction. A question it asks
- * closes as dismissed, and each of its asker's tasks that waited on this person for it alone opens
- * again, with its history saying why (`KIN_DISMISSED_FIELD`). The Undo puts back those still as
- * the dismissal left them.
+ * closes as dismissed, and the Undo opens it again.
  */
 export const dismissChoice = Effect.fn("KinCardAnswers.dismiss")(function* (
   input: Parameters<ChoiceDismissHandler>[0],
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  // A bank alert's card dismissed is the alert dismissed, as its own Dismiss answer does.
-  const [alert] = yield* sql<{ alertId: string }>`SELECT json_extract(plan_json, '$.alertId')
-      AS "alertId" FROM kin_card_plans WHERE org_id = ${input.orgId}
-      AND widget_id = ${input.widget.widgetId} AND option_id = 'option-2'
-      AND json_extract(plan_json, '$.kind') = 'bank_alert_dismiss'`;
-  if (alert !== undefined) yield* setAlertDismissed(input.orgId, alert.alertId, !input.undo);
   const card = { orgId: input.orgId, widgetId: input.widget.widgetId, personId: input.personId };
-  const question = input.undo
-    ? yield* undismissQuestion({ ...card, dismissedAt: input.dismissedAt })
-    : yield* dismissQuestion({ ...card, now: input.now });
-  if (question === undefined) return;
-  const records = yield* KinRecords;
-  const writer = { actor: { _tag: "person", personId: input.personId }, via: "owner" } as const;
-  if (!input.undo) {
-    const about = ` ${question.about.join(" ")} `;
-    const [asked] = yield* sql<{ wakeupId: string | null }>`SELECT source_wakeup_id AS "wakeupId"
-      FROM kin_messages WHERE org_id = ${input.orgId} AND message_id = ${input.widget.messageId}`;
-    const turn = asked?.wakeupId ?? null;
-    // Waiting for this question: named in its `about`, or set waiting in the turn that asked it.
-    const held = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
-      WHERE r.org_id = ${input.orgId} AND r.register_id = 'work' AND r.owner_kind = 'agent'
-        AND r.owner_id = ${question.agentId} AND r.state = 'waiting'
-        AND r.waiting_on_kind = 'person' AND r.waiting_on_id = ${input.personId}
-        AND (${about} LIKE ('% ' || r.key || ' %') OR EXISTS (SELECT 1 FROM kin_record_changes c
-          WHERE c.org_id = r.org_id AND c.record_id = r.record_id AND c.wakeup_id = ${turn}
-            AND EXISTS (SELECT 1 FROM json_each(c.fields_json) f
-              WHERE json_extract(f.value, '$.field') = 'waitingOn')))
-        AND NOT EXISTS (SELECT 1 FROM kin_questions q
-          LEFT JOIN kin_widgets w ON w.org_id = q.org_id AND w.widget_id = q.widget_id
-          LEFT JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
-          WHERE q.org_id = r.org_id AND q.state = 'open' AND q.person_id = ${input.personId}
-            AND ((' ' || q.about || ' ') LIKE ('% ' || r.key || ' %')
-              OR m.source_wakeup_id = ${turn}))
-      ORDER BY r.key`;
-    for (const task of held)
-      yield* records.update(input.orgId, writer, task.key, { state: "open" }, undefined, [
-        { field: KIN_DISMISSED_FIELD, from: null, to: question.questionId },
-      ]);
-    return;
-  }
-  const released = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
-    WHERE r.org_id = ${input.orgId} AND r.register_id = 'work' AND r.owner_kind = 'agent'
-      AND r.owner_id = ${question.agentId} AND r.state = 'open'
-      AND EXISTS (SELECT 1 FROM json_each((SELECT c.fields_json FROM kin_record_changes c
-          WHERE c.org_id = r.org_id AND c.record_id = r.record_id ORDER BY c.seq DESC LIMIT 1)) f
-        WHERE json_extract(f.value, '$.field') = ${KIN_DISMISSED_FIELD}
-          AND json_extract(f.value, '$.to') = ${question.questionId})
-    ORDER BY r.key`;
-  for (const task of released)
-    yield* records.update(input.orgId, writer, task.key, {
-      state: "waiting",
-      waitingOn: { _tag: "person", personId: input.personId },
-    });
+  if (input.undo) yield* undismissQuestion({ ...card, dismissedAt: input.dismissedAt });
+  else yield* dismissQuestion({ ...card, now: input.now });
 });
 
 /**
@@ -558,23 +272,13 @@ const saveDecision = Effect.fn("KinCardAnswers.saveDecision")(function* (
   const [person] = yield* sql<{ handle: string }>`SELECT handle FROM kin_people
     WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`;
   const outsideSource = input.outsideSource ?? (yield* cardOutsideSource(input));
-  const card = cardDecision({
+  const decision = cardDecision({
     orgId: input.orgId,
     widget: input.widget,
     label: input.option.label,
     by: person?.handle ?? input.personId,
     ...(outsideSource === undefined ? {} : { outsideSource }),
   });
-  // A sections card is remembered in Kin's own words, never its text.
-  const sections = yield* shellDecision(
-    input.orgId,
-    input.widget.widgetId,
-    input.option.kind === "yes",
-  );
-  const decision =
-    card === undefined || sections === undefined
-      ? card
-      : { ...card, title: "How Avalon Flow is set up for the company", body: sections };
   if (decision !== undefined)
     yield* sql.afterCommit(afterTap(memory.value.recordDecision(input.orgId, decision), scope));
 });
@@ -621,8 +325,7 @@ const showOutcome = Effect.fn("KinCardAnswers.outcome")(function* (
           Effect.logWarning("Kin couldn't redraw a card for the same mail", { cause }),
         ),
       );
-  // A Tasks row offers its entry's open card: this one is answered, and the mail may follow.
-  yield* drawAgain(orgId, told ? fresh : undefined, now).pipe(Effect.ensuring(tasksReread(orgId)));
+  yield* drawAgain(orgId, told ? fresh : undefined, now);
 });
 
 const drawAgain = Effect.fn("KinCardAnswers.drawAgain")(function* (

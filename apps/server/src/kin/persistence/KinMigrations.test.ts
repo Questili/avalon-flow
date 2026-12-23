@@ -565,6 +565,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_records_title" },
           { name: "idx_kin_reference_rates_currency" },
           { name: "idx_kin_scope_members_person" },
+          { name: "idx_kin_scopes_ref" },
           { name: "idx_kin_shadow_entries_promotion" },
           { name: "idx_kin_shadow_entries_review" },
           { name: "idx_kin_social_groups_party" },
@@ -3375,7 +3376,9 @@ describe("Kin migrations", () => {
       const { bankListToBe } = yield* Effect.promise(
         () => import("../work/statements/bankList.ts"),
       );
-      const { presetDefinition } = yield* Effect.promise(() => import("../work/registers.ts"));
+      const { presetDefinition } = yield* Effect.promise(
+        () => import("../spaceEngine/movein/old/presets.testkit.ts"),
+      );
       const preset = presetDefinition("expenses", "INR");
       const shapes: ReadonlyArray<
         readonly [

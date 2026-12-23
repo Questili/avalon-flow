@@ -2,11 +2,9 @@ import {
   KIN_SCOPE_COMPANY,
   KIN_SCOPE_OWNERS,
   type KinPersonId,
-  type KinRecordId,
   type KinScopeId,
   kinDeptScopeId,
   kinPrivateScopeId,
-  kinProjectScopeId,
   parseKinScopeId,
 } from "@t3tools/contracts";
 
@@ -16,7 +14,6 @@ import {
 // about money ever starts in `company`.
 
 const FINANCE = kinDeptScopeId("finance");
-const SALES = kinDeptScopeId("sales");
 
 /**
  * The scope both `a` and `b` allow: neither widens the other. A private scope stays private,
@@ -36,82 +33,53 @@ export const narrowerScope = (a: KinScopeId, b: KinScopeId): KinScopeId => {
   return KIN_SCOPE_OWNERS;
 };
 
-export interface RecordScopeFacts {
-  readonly registerId: string;
+export interface DocScopeFacts {
   /** Saved from this person's own mailbox: theirs alone. */
   readonly privateTo: KinPersonId | null;
-  /** A bank row, in Kin's own register or the list adopted as the bank. */
-  readonly bank: boolean;
-  /** Labelled by a person or a kind, or through its client, project or deal; not a list's default. */
+  /** Labelled by a person or its kind, or filed under a record its Space keeps to the owners. */
   readonly labelled: boolean;
-  /** A doc from the company's mailbox, one Kin can't read, or one kept from an owner-only turn. */
+  /** From the company's mailbox, one Kin can't read, or one kept from an owner-only turn. */
   readonly ownersDoc: boolean;
-  /** A doc someone keeps as their own draft, shared with no one. */
+  /** Someone's own draft, shared with no one. */
   readonly draft: boolean;
-  /** An entry of a team list whose section is switched off: closed below the owner level. */
-  readonly closedList: boolean;
-  /** A doc deleted for good from Files: nobody below the owner level opens it again. */
+  /** Deleted for good from Files: nobody below the owner level opens it again. */
   readonly purged: boolean;
-  /** A number Kin works out with no target: its recipe stays the owners', shared or not. */
-  readonly computedGoal: boolean;
   /**
    * A picture's doc: `open` when its latest version was made in a turn others read, `kept`
    * otherwise. Beyond that only its chat's readers see it, which no compartment names.
    */
   readonly picture: "open" | "kept" | null;
-  /** An entry of one of the company's lists not opened to the team, or a doc that carries prices. */
+  /** It carries prices. */
   readonly money: boolean;
-  /** An unlabelled entry of a list opened to the team, made since it opened. */
-  readonly teamList: boolean;
   readonly teamShared: boolean;
-  /** A doc filed under Company. */
+  /** Filed under Company. */
   readonly companyHome: boolean;
-  /** Its project, or `gone` when it names one that no longer exists. */
-  readonly project: KinRecordId | "gone" | null;
-  /** Its client: `gone` when it names one that no longer exists. */
-  readonly client: "here" | "gone" | null;
+  /** Its project's scope, or `gone` when it names one that no longer exists. */
+  readonly project: KinScopeId | "gone" | null;
+  /** Its client's, the same way. */
+  readonly client: KinScopeId | "gone" | null;
 }
 
-export const recordScope = (recordId: KinRecordId, facts: RecordScopeFacts): KinScopeId => {
+export const docScope = (facts: DocScopeFacts): KinScopeId => {
   if (facts.privateTo !== null) return kinPrivateScopeId(facts.privateTo);
   if (
-    facts.bank ||
     facts.labelled ||
     facts.ownersDoc ||
     facts.draft ||
-    facts.closedList ||
     facts.purged ||
-    facts.computedGoal ||
-    (facts.registerId === "docs" && (facts.project === "gone" || facts.client === "gone"))
+    facts.project === "gone" ||
+    facts.client === "gone"
   )
     return KIN_SCOPE_OWNERS;
   if (facts.money) return facts.teamShared ? FINANCE : KIN_SCOPE_OWNERS;
   if (facts.picture !== null)
     return facts.picture === "open" && facts.teamShared ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
-  if (facts.teamList) return KIN_SCOPE_COMPANY;
-  switch (facts.registerId) {
-    case "projects":
-      return kinProjectScopeId(recordId);
-    case "clients":
-    case "contacts":
-    case "deals":
-      return SALES;
-    case "work":
-    case "milestones":
-      // Shared with the team is the whole team's, in a project or not, as Work has always read it.
-      if (facts.teamShared) return KIN_SCOPE_COMPANY;
-      return facts.project !== null && facts.project !== "gone"
-        ? kinProjectScopeId(facts.project)
-        : KIN_SCOPE_OWNERS;
-    case "docs":
-      if (facts.project === "gone") return KIN_SCOPE_OWNERS;
-      if (facts.project !== null) return kinProjectScopeId(facts.project);
-      if (facts.client === "gone") return KIN_SCOPE_OWNERS;
-      if (facts.client === "here") return SALES;
-      return facts.teamShared || facts.companyHome ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
-    default:
-      return KIN_SCOPE_OWNERS;
-  }
+  // Its project speaks for it before its client: people on a project may not open the client.
+  return (
+    facts.project ??
+    facts.client ??
+    (facts.teamShared || facts.companyHome ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS)
+  );
 };
 
 /** A folder or file, or one of the folders above it. */
@@ -165,9 +133,11 @@ export const fileScope = (facts: FileScopeFacts): KinScopeId => {
         ? FINANCE
         : KIN_SCOPE_OWNERS,
     );
-  for (const role of roles)
-    if (isGate(role)) scope = narrowerScope(scope, facts.gateScope(role) ?? KIN_SCOPE_OWNERS);
-  return scope;
+  // The nearest record's folder speaks for what is in it, as `teamView.ts` `fileChainOpen` reads it.
+  const gate = roles.findLast(isGate);
+  return gate === undefined
+    ? scope
+    : narrowerScope(scope, facts.gateScope(gate) ?? KIN_SCOPE_OWNERS);
 };
 
 export interface ChatScopeFacts {

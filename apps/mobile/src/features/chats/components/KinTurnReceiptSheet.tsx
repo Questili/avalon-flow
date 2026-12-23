@@ -5,7 +5,6 @@ import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_TURN_RECEIPT_LABEL,
   kinTurnReceiptRows,
-  kinTurnReceiptTarget,
   type KinTurnReceiptRow,
 } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -75,18 +74,15 @@ export function KinTurnReceiptSheet(props: {
               >
                 <RowPressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${row.key}, ${row.title}, ${what}`}
+                  accessibilityLabel={`${row.title}, ${what}`}
                   onPress={() => {
                     onClose();
-                    openTarget(kinTurnReceiptTarget(row, message.links));
+                    openTarget({ _tag: "record", key: row.key, kind: row.kind, space: row.space });
                   }}
                   className="bg-grouped-card"
                 >
                   <View className="min-w-0 gap-1 px-4 py-3">
                     <View className="min-w-0 flex-row gap-2">
-                      <Text textRole="body" className="text-foreground-muted">
-                        {row.key}
-                      </Text>
                       <Text
                         textRole="body"
                         numberOfLines={1}
@@ -106,7 +102,7 @@ export function KinTurnReceiptSheet(props: {
                       tone="outline"
                       size="compact"
                       label={busy === row.id ? KIN_AGENT_CHANGES.undoing : KIN_AGENT_CHANGES.undo}
-                      accessibilityLabel={`${KIN_AGENT_CHANGES.undo} ${row.key}: ${row.what}`}
+                      accessibilityLabel={`${KIN_AGENT_CHANGES.undo} ${row.title}: ${row.what}`}
                       loading={busy === row.id}
                       disabled={busy !== null || !props.connected}
                       onPress={() => void run(row)}

@@ -32,7 +32,6 @@ import type { KinPresence } from "./reply/KinPresence.ts";
 import type { KinDocRenderer } from "./gendocs/render.ts";
 import type { KinToolchain } from "./gendocs/toolchain.ts";
 import type { KinWorkspace } from "./gendocs/workspace.ts";
-import type { KinImport } from "./work/KinImport.ts";
 import type { KinBillPreviews } from "./bills/bills.ts";
 import type { KinRecords } from "./work/KinRecords.ts";
 import type { KinConnections } from "./connections/ConnectionsService.ts";
@@ -44,7 +43,6 @@ import type { KinDevClock } from "./DevClock.ts";
 import type { KinHostCare } from "./host/KinHostCare.ts";
 import type { KinRefusedModels } from "./lead/refusedModels.ts";
 
-import type { KinShell } from "./shell/KinShell.ts";
 import type { KinFiles } from "./files/KinFiles.ts";
 
 import type { SpaceSearch } from "./spaceEngine/search/SpaceSearch.ts";
@@ -59,7 +57,6 @@ import type { SpaceViews } from "./spaceEngine/views/SpaceViews.ts";
 import type { SpaceFeeds } from "./spaceEngine/feeds/SpaceFeeds.ts";
 import type { SpaceTriggers } from "./spaceEngine/triggers/SpaceTriggers.ts";
 import type { SpaceWaits } from "./spaceEngine/waits/service.ts";
-import type { KinNumbers } from "./numbers/KinNumbers.ts";
 import type { KinWhy } from "./agentReasons/KinWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
 import type { ActionGateway } from "./operations/ActionGateway.ts";
@@ -75,8 +72,6 @@ export type Services =
   | ActionGateway
   | KinWhy
   | KinAsks
-  | KinNumbers
-  | KinShell
   | SpaceBuilding
   | SpaceEngine
   | SpaceSearch
@@ -118,7 +113,6 @@ export type Services =
   | KinPushSender
   | KinPresence
   | KinRecords
-  | KinImport
   | KinBillPreviews
   | KinWorkspace
   | KinDocRenderer

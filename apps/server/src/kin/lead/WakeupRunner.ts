@@ -1,4 +1,3 @@
-import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { manualScheduledFire } from "../scheduled/runs.ts";
 import { scheduledId } from "../scheduled/rows.ts";
 import {
@@ -69,24 +68,16 @@ import * as Memory from "../memory/Memory.ts";
 import * as Routines from "../triggers/routines.ts";
 import * as OwnerCheck from "../triggers/ownerCheck.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
-import { feedTurn } from "../numbers/feeds.ts";
 import { ghApiLayer, KinGitHubApi } from "../github/GitHubWatch.ts";
 import { askedReviewMayStart } from "../github/reviewAsk.ts";
-import { offTurnTexts } from "../pulse/senses/numbers.ts";
-import { isPrepareWake, prepareWakeText, wakeHeldUntil } from "../pulse/prepareWake.ts";
 import { reportRuleWordingChanged } from "../arrivals/ruleWake.ts";
 import { dropRuleWake, holdRuleWake } from "../arrivals/ruleRunStore.ts";
-import { draftWakeGone, isDraftWake } from "../pulse/draftWake.ts";
-import { feedOf } from "../numbers/numberRows.ts";
 import { askTurnText } from "../questions/KinAsks.ts";
-import { dueTurnText } from "../questions/openQuestions.ts";
 import { chatShared } from "../chat/sharing.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
-import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
 import { stillWanted, TRIGGER_WAKE } from "../spaceEngine/triggers/wake.ts";
 import * as Bills from "../bills/bills.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as KinBudget from "./KinBudget.ts";
 import * as KinLeadRegistry from "./KinLeadRegistry.ts";
@@ -118,7 +109,6 @@ import {
   summaryNote,
   SESSION_CONTEXT_CHARS,
   STEER_CLOSING,
-  stillJoined,
   withSessionChanges,
   type KinLeadPromptInput,
 } from "./LeadPrompt.ts";
@@ -567,7 +557,6 @@ const make = Effect.gen(function* () {
   const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
   const hooks = yield* Effect.serviceOption(KinWakeupHooks);
   const chat = yield* Effect.serviceOption(KinChatService);
-  const records = yield* Effect.serviceOption(KinRecords);
   const chatRepository = yield* Effect.serviceOption(Repository.KinChatRepository);
   const chatHub = yield* Effect.serviceOption(KinChatHub);
   /** A batch's card redrawn (`bills/bills.ts`); a card that can't be is no reason to stop a turn. */
@@ -905,31 +894,14 @@ const make = Effect.gen(function* () {
    */
   const goneBeforeTurn = Effect.fn("WakeupRunner.goneBeforeTurn")(
     function* (orgId: KinOrgId, wakeupId: KinWakeupId, event: KinEvent) {
-      if (event._tag === "record.changed" && event.reason === "joined")
-        return !(yield* stillJoined(orgId, event.agentId, event.recordId));
-      // A number's crossing whose episode ended, was handled or went quiet since it was queued.
-      if (
-        event._tag === "pulse" &&
-        event.factKeys.length > 0 &&
-        event.factKeys.every((key) => key.startsWith("number_off:"))
-      )
-        return (
-          (yield* offTurnTexts(orgId, event.factKeys, yield* Clock.currentTimeMillis)).length === 0
-        );
+      // Queued before the company's tasks moved to Spaces: nothing sends or answers these now.
+      if (event._tag === "record.changed") return true;
       // A Space trigger turned off, or its maker gone from the chat, since it woke this agent.
       if (event._tag === "pulse" && event.dedupeKey?.startsWith(TRIGGER_WAKE))
         return !(yield* stillWanted(orgId, event.eventId).pipe(provideSql));
-      // A person's own task: no longer theirs and due, or this agent may no longer draft it.
-      if (event._tag === "pulse" && isDraftWake(event)) return yield* draftWakeGone(orgId, event);
       // Bills someone added, every one answered or taken back since they were queued.
       if (event._tag === "bills.read")
         return !(yield* Bills.stillToRead(orgId, event.bills).pipe(provideSql));
-      // A head start Kin woke it for, on a fact handled or no longer true since it was queued.
-      if (isPrepareWake(event))
-        return (
-          (yield* prepareWakeText(orgId, event.factKeys, yield* Clock.currentTimeMillis)) ===
-          undefined
-        );
       if (event._tag !== "deferral.due") return false;
       const subject = event.subject;
       if (subject.type === "ask")
@@ -959,28 +931,13 @@ const make = Effect.gen(function* () {
           const task = yield* KinSchedules.readNativeTask(sql, schedule.taskId);
           if (task === undefined || !(yield* KinSchedules.runnable(sql, schedule, task)))
             return true;
-          // A feed with every number already recorded for the period has nothing to fetch.
-          return (
-            (yield* feedOf(orgId, schedule.scheduleId)) !== undefined &&
-            (yield* feedTurn(orgId, schedule.scheduleId, yield* Clock.currentTimeMillis)) ===
-              undefined
-          );
+          // Feeds filled the numbers list that Spaces replaced, and nothing records there any more.
+          return schedule.sourceEvent.startsWith("kin-numbers:");
         }
         return yield* memory
           .readItemQuietly(orgId, subject.itemId, "triggers")
           .pipe(Effect.as(false), Effect.catchTags({ MemoryNotFound: () => Effect.succeed(true) }));
       }
-      // A proposal or client terms approved before Kin wrote them itself: written now, no turn.
-      if (
-        subject.type === "question" &&
-        subject.approved === true &&
-        Option.isSome(records) &&
-        Option.isSome(chat)
-      )
-        return yield* writeQueuedApproval(
-          { orgId, agentId: event.agentId, wakeupId },
-          chat.value,
-        ).pipe(Effect.provideService(KinRecords, records.value));
       if (
         subject.type !== "question" ||
         subject.undone === true ||
@@ -988,10 +945,7 @@ const make = Effect.gen(function* () {
         subject.lapsed === true
       )
         return false;
-      return yield* dueTurnText(orgId, subject.questionId, yield* Clock.currentTimeMillis).pipe(
-        Effect.map((due) => due === undefined),
-        Effect.catchTags({ SqlError: () => Effect.succeed("retry_read" as const) }),
-      );
+      return true;
     },
     (effect) =>
       effect.pipe(
@@ -2204,7 +2158,6 @@ const make = Effect.gen(function* () {
     facts: Effect.Success<ReturnType<typeof carryFacts>>,
     cursor: Cursor,
     chatId: string,
-    workChanges?: ReadonlyMap<string, ReadonlySet<number>>,
     definitions?: {
       readonly before: SessionDefinitions;
       readonly after: SessionDefinitions;
@@ -2241,7 +2194,6 @@ const make = Effect.gen(function* () {
       to: cursor,
       now: cursor.at,
       zone,
-      ...(workChanges === undefined ? {} : { workChanges }),
       ...(definitions === undefined
         ? {}
         : { definitions: { ...definitions, standingCount: standing.count } }),
@@ -2453,35 +2405,6 @@ const make = Effect.gen(function* () {
                 level: current.level,
               });
             }
-            // Kin's own wake claimed inside the quiet hours it waits out goes back until they end.
-            const heldUntil = yield* wakeHeldUntil(
-              orgId,
-              agentId,
-              events,
-              yield* Clock.currentTimeMillis,
-            ).pipe(
-              provideSql,
-              Effect.orElseSucceed(() => undefined),
-            );
-            if (heldUntil !== undefined) {
-              yield* queue.release({
-                orgId,
-                wakeupId,
-                countAttempt: false,
-                notBefore: heldUntil,
-              });
-              yield* KinBlocks.record({
-                orgId,
-                agentId,
-                wakeupId,
-                personId: KinBlocks.onlyAsker(events.map(KinBlocks.eventAsker)),
-                rule: "hold.turn_hours",
-                releaseAt: heldUntil,
-                attempted: "turn",
-                place: "chat",
-              }).pipe(provideSql);
-              return;
-            }
             const admitted = yield* admitEvents(orgId, agentId, events);
             const atLimit = admitted.atLimit;
             for (const group of admitted.held) {
@@ -2551,17 +2474,7 @@ const make = Effect.gen(function* () {
                     provideSql,
                     Effect.provideService(KinGitHubApi, github),
                   );
-                const gone = yield* goneBeforeTurn(orgId, wakeupId, event);
-                if (gone !== "retry_read") return !gone;
-                yield* queue.release({
-                  orgId,
-                  wakeupId,
-                  eventIds: [event.eventId],
-                  countAttempt: true,
-                  attemptLimit: "read",
-                  notBefore: (yield* Clock.currentTimeMillis) + KinEventQueue.FIRST_RETRY_MS,
-                });
-                return false;
+                return !(yield* goneBeforeTurn(orgId, wakeupId, event));
               }),
             );
             if (
@@ -3380,7 +3293,6 @@ const make = Effect.gen(function* () {
                     facts,
                     cursor,
                     cursorChat,
-                    decision.refill ? built.fullWorkChanges : built.workChanges,
                     {
                       before: previous.seen,
                       after: seen,

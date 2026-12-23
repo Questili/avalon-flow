@@ -19,7 +19,6 @@ import {
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_CHOICE_DISMISS_ACTION,
   KIN_CHOICE_UNDISMISS_ACTION,
-  KIN_CHOICE_UNDO_ACTION,
   KIN_FIGURE_SCHEME,
   type KinUiProgram,
   KIN_PEOPLE_CHAT_TEAM_PREFIX,
@@ -141,17 +140,12 @@ import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
 import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
-import { answerShellChange } from "../shell/changes.ts";
-import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
+import { KinRefreshHub, KinRefreshObserver } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
+import { chatRefsFor, recordRefOf } from "./recordChat.ts";
 import { holds } from "../people/handoverRows.ts";
-import {
-  booksReceiptCard,
-  cardsForViewer,
-  OPEN_CARD_HANDOVERS,
-  sendTapRefused,
-} from "./privateCards.ts";
+import { cardsForViewer, OPEN_CARD_HANDOVERS, sendTapRefused } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { chips as fileChips } from "../files/visibility.ts";
@@ -206,7 +200,6 @@ import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { CodingAgentTap, tapper } from "../work/keyCall.ts";
-import { captureChatPromises } from "../work/chatPromises.ts";
 import { canManageGroup, chatShared, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
@@ -1006,21 +999,7 @@ export const waitingFor = Effect.fn("KinChatService.waitingFor")(function* (
     Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
     Effect.orElseSucceed(() => new Set<KinChatId>()),
   );
-  const shown = combined.filter((item) => visible.has(item.chatId));
-  // A payment's receipt card waits only on someone who may answer it (`booksReceiptCard`).
-  return yield* Effect.gen(function* () {
-    if (yield* ownerLevel(identity.orgId, identity.personId)) return shown;
-    return yield* Effect.filter(shown, ({ widgetId }) =>
-      widgetId === null
-        ? Effect.succeed(true)
-        : booksReceiptCard(identity.orgId, identity.personId, widgetId).pipe(
-            Effect.map((answers) => answers !== false),
-          ),
-    );
-  }).pipe(
-    Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
-    Effect.orElseSucceed(() => shown),
-  );
+  return combined.filter((item) => visible.has(item.chatId));
 });
 
 /** Someone else's row leaving a viewer's list: its ids and that it is settled, nothing it says. */
@@ -1069,7 +1048,6 @@ const make = Effect.gen(function* () {
   const clearedAt = (clearedSeq: number) => (clearedSeq > 0 ? { clearedSeq } : {});
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
-  const refreshWork = yield* KinWorkRefresh;
   // Absent outside the server's layer: a chat list then hears no change of role while open.
   const refreshes = yield* Effect.serviceOption(KinRefreshHub);
   const resumeInbox = makeInboxResume();
@@ -1849,19 +1827,6 @@ const make = Effect.gen(function* () {
       const chat = yield* requireRecord(repo.getChat(member));
       yield* floor.open(stampedMessage, chat);
       if (
-        input.clientId?.kind === "send" &&
-        input.keySource === undefined &&
-        !input.silent &&
-        stampedMessage.kind === "text" &&
-        stampedMessage.origin === undefined &&
-        stampedMessage.widgetId === null
-      ) {
-        yield* captureChatPromises(stampedMessage, stampedMessage.author.personId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(toPersistenceSqlError("KinChatService.captureChatPromises")),
-        );
-      }
-      if (
         chat.kind !== "direct" &&
         stampedMessage.kind === "text" &&
         stampedMessage.origin === undefined &&
@@ -2089,14 +2054,20 @@ const make = Effect.gen(function* () {
             widgetId: widget.widgetId,
             optionId: choice.option.optionId,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(cardTapError));
-    if (sealed !== undefined && (reaction !== null || sealed.plan === undefined))
+    if (sealed !== undefined && reaction === null && sealed.plan === undefined)
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message:
+          "This button's action is no longer offered, so nothing was done. Dismiss the card.",
+      });
+    if (sealed !== undefined && reaction !== null)
       return yield* new KinChatError({
         reason: "not_allowed",
         message: "This option runs only from a tap on it.",
       });
     // A question asked for another chat answers there: its tap starts no turn here.
     const runs =
-      (sealed?.plan !== undefined && CardPlans.runsItself(sealed.plan)) ||
+      sealed?.plan !== undefined ||
       (choice !== null &&
         (yield* askedForCard(identity.orgId, widget.widgetId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -2339,11 +2310,9 @@ const make = Effect.gen(function* () {
     const changed =
       asked === undefined
         ? undefined
-        : yield* answerShellChange(asked).pipe(
-            Effect.filterOrElse(Predicate.isNotUndefined, () => answerChange(asked)),
+        : yield* answerChange(asked).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(KinRefreshObserver, refresh),
-            Effect.provideService(KinWorkRefresh, refreshWork),
             Effect.mapError(cardTapError),
           );
     if (sealed !== undefined && onChoice === undefined)
@@ -2426,64 +2395,6 @@ const make = Effect.gen(function* () {
     }
     return message;
   });
-  const undoChoice = Effect.fn("KinChatService.undoChoice")(function* (
-    identity: PersonIdentity,
-    member: KinChatMember | undefined,
-    widget: KinWidget,
-    request: KinWidgetsActInput,
-  ) {
-    const card = yield* decodeChoiceCard(widget.state).pipe(Effect.mapError(() => invalidState));
-    if (card.outcome?.undone !== undefined)
-      return yield* invalid("This action was already undone.");
-    if (card.answer === null || card.outcome?.undo === undefined)
-      return yield* invalid("This card has no action to undo.");
-    if (widget.revision !== request.revision)
-      return yield* new KinChatError({
-        reason: "widget_changed",
-        message: REFUSAL_WORDS.cardChanged,
-      });
-    const sealed = yield* CardPlans.planFor({
-      orgId: identity.orgId,
-      chatId: widget.chatId,
-      widgetId: widget.widgetId,
-      optionId: KIN_CHOICE_UNDO_ACTION,
-    }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(cardTapError));
-    if (onChoice === undefined || sealed?.plan?.kind !== "undo_repaid")
-      return yield* new KinChatError({
-        reason: "unavailable",
-        message: "Avalon Flow is unavailable.",
-      });
-    const outcome = yield* onChoice({
-      orgId: identity.orgId,
-      widget,
-      personId: identity.personId,
-      memberId: member?.memberId,
-      option: card.outcome.undo,
-      plan: sealed.plan,
-      via: "tap",
-      now: yield* Clock.currentTimeMillis,
-    }).pipe(Effect.mapError(dismissError));
-    if (outcome === undefined) return yield* invalidState;
-    const at = yield* now;
-    const name = (yield* requireRecord(repo.getPerson(identity))).displayName;
-    const undone = yield* repo.updateWidget({
-      ...widget,
-      audience: "chat",
-      state: {
-        ...card,
-        outcome: {
-          ...outcome,
-          undone: { personId: identity.personId, name: capText(name, 200), at },
-        },
-      },
-      expectedRevision: widget.revision,
-      updatedAt: at,
-    });
-    yield* sql.afterCommit(
-      hub.publish({ type: "widget.updated", orgId: identity.orgId, widget: undone }),
-    );
-    return yield* requireRecord(repo.getMessage(widget));
-  });
   const actOnMailRule = Effect.fn("KinChatService.actOnMailRule")(function* (
     identity: PersonIdentity,
     member: KinChatMember,
@@ -2563,8 +2474,6 @@ const make = Effect.gen(function* () {
     const inHome =
       !companyAsk || Option.isSome(yield* repo.activeMember({ ...widget, principal: identity }));
     const member = inHome ? (yield* tapTarget(identity, widget.widgetId)).member : undefined;
-    if (request.actionId === KIN_CHOICE_UNDO_ACTION)
-      return yield* undoChoice(identity, member, widget, request);
     const input =
       request.actionId === KIN_CHOICE_DISMISS_ACTION
         ? { button: KIN_CHOICE_DISMISS_ACTION, dismiss: true as const }
@@ -2713,8 +2622,6 @@ const make = Effect.gen(function* () {
         request.actionId === KIN_CHOICE_UNDISMISS_ACTION)
     )
       return yield* dismissOn(identity, widget, request);
-    if (widget.type === "choice" && request.actionId === KIN_CHOICE_UNDO_ACTION)
-      return yield* undoChoice(identity, member, widget, request);
     if (widget.type === "approval")
       return yield* new KinChatError({
         reason: "use_approvals",
@@ -3006,7 +2913,6 @@ const make = Effect.gen(function* () {
         owner ? KIN_OWNER_LEVEL : viewerOfPeople([row.personId]),
         agent.orgId,
         agent.wakeupId,
-        agent.agentId,
       ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("KinChatService.setChoiceOutcome")),
@@ -3063,20 +2969,10 @@ const make = Effect.gen(function* () {
     if (entries.length === 0) return [];
     const { orgId, personId } = identity;
     const recordIds = entries.flatMap(({ chat }) => discussionRecordId(chat.teamId) ?? []);
-    const refs = new Map<string, NonNullable<KinChat["recordRef"]>>();
-    if (recordIds.length) {
-      const records = yield* sql<{
-        recordId: string;
-        registerId: string;
-        key: string;
-        title: string;
-      }>`
-        SELECT record_id AS "recordId", register_id AS "registerId", key, title
-        FROM kin_records WHERE org_id = ${orgId} AND record_id IN ${sql.in(recordIds)}`.pipe(
-        Effect.mapError(toPersistenceSqlError("KinChatService.recordRefs")),
-      );
-      for (const { recordId, ...ref } of records) refs.set(recordId, ref);
-    }
+    const refs = yield* chatRefsFor(orgId, recordIds).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("KinChatService.recordRefs")),
+    );
     const history = yield* repo.previewCandidates({
       orgId,
       personId,
@@ -3198,7 +3094,7 @@ const make = Effect.gen(function* () {
         .map(({ agentId, wakeupId }) => ({ agentId, wakeupId }));
       return {
         ...chat,
-        ...(recordRef && { recordRef }),
+        ...(recordRef && { recordRef: recordRefOf(recordRef) }),
         lastMessageAt: corrected === undefined ? chat.lastMessageAt : corrected.at,
         ...(otherName === undefined ? {} : { title: otherName }),
         // A group carries only the viewer's membership; a pair also says who it is with.
@@ -3327,7 +3223,7 @@ const make = Effect.gen(function* () {
     const request = yield* (
       identity._tag === "agent" ? decodeAgentSend(input) : decodeSend(input)
     ).pipe(Effect.mapError(() => invalidState));
-    const { member, taskRecordId } = yield* memberAndTaskFor(identity, request.chatId);
+    const member = yield* memberFor(identity, request.chatId);
     yield* canWrite(identity, member);
     if (identity._tag === "person") yield* answerable(identity, request.chatId);
     // A lead posts text; only a person's message can be files alone, or point at a doc.
@@ -3432,30 +3328,7 @@ const make = Effect.gen(function* () {
       keySource: input.keySource,
       ...(input.replies === false ? { replies: false as const } : {}),
     });
-    const senderRead =
-      identity._tag === "person"
-        ? yield* moveMarks(member, message.seq, true)
-        : { moved: false, previousSeq: 0 };
-    if (taskRecordId !== null) {
-      const otherPeople = (yield* sql<{
-        personId: string;
-      }>`SELECT DISTINCT person_id AS "personId"
-        FROM kin_chat_members
-        WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId}
-          AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL
-          AND member_id != ${member.memberId}`.pipe(
-        Effect.mapError(toPersistenceSqlError("KinChatService.sendTaskRefreshMembers")),
-      )).map((row) => row.personId);
-      const notifyPeople =
-        identity._tag === "person" && senderRead.moved && senderRead.previousSeq < message.seq - 1
-          ? [...new Set([...otherPeople, identity.personId])]
-          : otherPeople;
-      if (notifyPeople.length > 0) {
-        yield* sql.afterCommit(
-          refreshWork(identity.orgId, [taskRecordId], notifyPeople).pipe(Effect.ignore),
-        );
-      }
-    }
+    if (identity._tag === "person") yield* moveMarks(member, message.seq, true);
     // A reply someone waits on doesn't use up the hourly room for unprompted notices.
     if (
       Option.isNone(existing) &&
@@ -4020,7 +3893,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     markUnread: Effect.fn("KinChatService.markUnread")(function* (caller, input) {
       const identity = yield* personFor(caller, input);
-      const { member, taskRecordId } = yield* memberAndTaskFor(identity, input.chatId);
+      const member = yield* memberFor(identity, input.chatId);
       const seq = yield* repo.markUnread({ ...member, updatedAt: yield* now });
       if (seq === undefined) return;
       yield* hub.publish({
@@ -4030,10 +3903,6 @@ const make = Effect.gen(function* () {
         memberId: member.memberId,
         seq,
       });
-      if (taskRecordId !== null)
-        yield* sql.afterCommit(
-          refreshWork(identity.orgId, [taskRecordId], [identity.personId]).pipe(Effect.ignore),
-        );
     }, transaction),
     pin: Effect.fn("KinChatService.pin")(function* (caller, input) {
       const identity = yield* personFor(caller, input);
@@ -5275,13 +5144,8 @@ const make = Effect.gen(function* () {
     ),
     markRead: Effect.fn("KinChatService.markRead")(function* (identity, input) {
       identity = yield* identityFor(identity, input);
-      const { member, taskRecordId } = yield* memberAndTaskFor(identity, input.chatId);
-      const { moved } = yield* moveMarks(member, input.seq, false);
-      if (moved && identity._tag === "person" && taskRecordId !== null) {
-        yield* sql.afterCommit(
-          refreshWork(identity.orgId, [taskRecordId], [identity.personId]).pipe(Effect.ignore),
-        );
-      }
+      const member = yield* memberFor(identity, input.chatId);
+      yield* moveMarks(member, input.seq, false);
     }, transaction),
     typing: Effect.fn("KinChatService.typing")(function* (identity, input) {
       identity = yield* identityFor(identity, input);

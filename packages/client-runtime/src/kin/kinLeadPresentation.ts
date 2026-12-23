@@ -20,7 +20,7 @@ import {
 import { formatModelSlugName } from "@t3tools/shared/model";
 
 import { formatKinDeferralTime } from "./kinDeferralPresentation.ts";
-import { type KinWorkNames, kinWorkDueText, kinWorkStatusText } from "./kinWork.ts";
+import { type KinWorkNames, kinWorkDueText } from "./kinWork.ts";
 import { kinFailureText } from "./kinAnswers.ts";
 
 export const KIN_LEAD_NAME_MAX = 80;
@@ -146,19 +146,16 @@ const TRACKING_KINDS: Record<KinLeadTracking["kind"], string | null> = {
 };
 
 /**
- * The second line under something a lead has in hand: "Reminder, Fri 13 Nov, 9:00". A waiting task
- * says so as the Tasks list does ("Waiting on you, due tomorrow"). Null when there is nothing to say.
+ * The second line under something a lead has in hand: "Reminder, Fri 13 Nov, 9:00". Null when
+ * there is nothing to say.
  */
 export function kinLeadTrackingDetail(
-  item: Pick<KinLeadTracking, "kind" | "dueAt" | "dueAllDay" | "state" | "waitingOn">,
+  item: Pick<KinLeadTracking, "kind" | "dueAt" | "dueAllDay">,
   timeZone?: string,
   now: Date = kinNow(),
   names: KinWorkNames | null = null,
 ): string | null {
-  const kind =
-    item.kind === "work" && item.state === "waiting"
-      ? kinWorkStatusText({ state: item.state, waitingOn: item.waitingOn ?? null }, names)
-      : TRACKING_KINDS[item.kind];
+  const kind = TRACKING_KINDS[item.kind];
   const due = item.dueAt === undefined ? Number.NaN : Date.parse(item.dueAt);
   if (Number.isNaN(due)) return kind;
   // A due day has no time: the day where the owner is, as Tasks says it.

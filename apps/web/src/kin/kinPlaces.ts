@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import type { KinClientsTab } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { kinWorkEntryKind } from "@t3tools/client-runtime/kin/kinWork";
-import type { KinAgentId, KinMessageLinkTarget, KinRecordKey } from "@t3tools/contracts";
+import { type KinAgentId, type KinMessageLinkTarget, KinRecordKey } from "@t3tools/contracts";
 
 import {
   KIN_PLACE_PATH,
@@ -73,7 +73,22 @@ export function kinPlaceHome(
   return kinPrimaryLayout(spaces, place, seesClients === true) ? place : null;
 }
 
-type KinRecordKind = Extract<KinMessageLinkTarget, { readonly _tag: "record" }>["kind"];
+export const KIN_ENGINE_PATH = "/kin/$environmentId/$orgId/engine/$space";
+type KinRecordLink = Omit<Extract<KinMessageLinkTarget, { readonly _tag: "record" }>, "_tag">;
+type KinRecordKind = Exclude<KinRecordLink["kind"], "record">;
+
+/** Where a record named in a chat opens: in its Space, else where its kind lives; null for a hidden one. */
+export function kinChatRecordPlace({ key, kind, space }: KinRecordLink) {
+  if (space !== undefined)
+    return {
+      to: KIN_ENGINE_PATH,
+      params: { space },
+      search: { record: key },
+    } as const;
+  return kind === "record"
+    ? null
+    : { ...kinRecordPlace({ kind, key: KinRecordKey.make(key) }), params: {} };
+}
 
 /**
  * The page and search that open a record, from a message link, a notice or a search hit alike.
