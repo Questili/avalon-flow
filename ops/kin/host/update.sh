@@ -5,6 +5,12 @@
 #   ~/t3code/ops/kin/host/update.sh --tip         # origin/main's tip, unchecked
 #   ~/t3code/ops/kin/host/update.sh --sync-tools  # refresh /var/lib/kin-agent/tools after CLI upgrades
 #
+# The one update that moves a company's lists into Spaces takes two runs, and a third undoes it:
+#
+#   ~/t3code/ops/kin/host/update.sh <commit> --rehearse       # builds it and tries the move on a copy; the server stays up
+#   ~/t3code/ops/kin/host/update.sh <commit> --agreed <code>  # updates and moves, with the code the rehearsal printed
+#   ~/t3code/ops/kin/host/update.sh --back-to <backup> <build>  # the lists and the build from before the move
+#
 # Fetches the release branch into the clone, builds the commit in its own worktree (~/kin-builds/<sha>): install,
 # the server's Kin contract tests, Kin's name on the web app, build, and a check that the web
 # app the build serves is named Kin with Kin's icons. Only when all of that passes does it stop
@@ -29,6 +35,8 @@ DB="$HOME/.t3/userdata/statev2.sqlite"
 BACKUP_DIR="${KIN_UPDATE_BACKUPS:-$HOME/kin-update-backups}"
 SERVICE_ENV="$HOME/.t3/service.env"
 STATE_LOCK="$HOME/.t3/.kin-state.lock"
+# What `kin movein --apply` is given, when this update moves the lists too.
+MOVE=()
 AGENT_TOOLS_DIR="${KIN_AGENT_TOOLS_DIR:-/var/lib/kin-agent/tools}"
 AGENT_OPT_DIR="${KIN_AGENT_OPT_DIR:-/opt/kin-agent}"
 # Written by backup.sh after each nightly run.
@@ -159,6 +167,37 @@ backup_db() {
   (umask 077 && sqlite3 -readonly "$DB" ".backup '$BACKUP'") || { say "couldn't back up $DB to $BACKUP."; return 1; }
   [ "$(sqlite3 -readonly "$BACKUP" 'PRAGMA quick_check;')" = ok ] || { say "the backup $BACKUP failed its integrity check."; return 1; }
   say "backed up the database to $BACKUP."
+}
+
+# Lists that no Space holds yet. A build that shows only Spaces would start without them.
+lists_to_move() {
+  [ -f "$DB" ] && [ "$(sqlite3 -readonly "$DB" 'SELECT EXISTS (SELECT 1 FROM kin_records);' 2>/dev/null)" = 1 ] &&
+    [ "$(sqlite3 -readonly "$DB" 'SELECT EXISTS (SELECT 1 FROM kin_engine_movein);' 2>/dev/null)" != 1 ]
+}
+
+# movein <build> <node version> [args]: that build's `kin movein` on this host's data. Prints what it
+# says without its steps for doing this by hand, and sets AGREE to the code it asks for.
+movein() {
+  local build="$1" node_version="$2" said status=0
+  shift 2
+  said="$(KIN_ENABLED=true T3CODE_HOME="$HOME/.t3" mise exec "node@$node_version" -- \
+    node "$build/apps/server/dist/bin.mjs" kin movein "$@")" || status=$?
+  AGREE="$(printf '%s\n' "$said" | sed -n 's/^To do it: .*--agreed \([0-9a-f]*\).*/\1/p')"
+  printf '%s\n' "$said" | sed -e '/^To do it: /d' -e '/^To go back to it/,/^Step 2 matters/d'
+  return "$status"
+}
+
+# Moves the lists with the server stopped: all of them, or nothing changes. The move takes its own
+# copy first, under a name prune_backups leaves alone. Sets BACKUP.
+move_lists() {
+  local sha="$1" build="$2" node_version="$3"
+  mkdir -p "$BACKUP_DIR"
+  BACKUP="$BACKUP_DIR/before-spaces-$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}.sqlite"
+  movein "$build" "$node_version" --apply "${MOVE[@]}" --backup "$BACKUP" || return 1
+  [ ! -f "$BACKUP" ] || return 0
+  # A run that was cut off had moved them already, so its copy is the one to go back to.
+  BACKUP="$(ls -1 "$BACKUP_DIR"/before-spaces-*.sqlite 2>/dev/null | tail -n1)"
+  [ -n "$BACKUP" ] || backup_db "$sha"
 }
 
 # KEEP_BACKUPS_BACKED_UP when the last nightly backup succeeded within 36 hours, else KEEP_BACKUPS.
@@ -524,6 +563,50 @@ acquire_state_lock() {
   flock -n 8
 }
 
+node_version_of() {
+  sed -n '/"engines"/,/}/s/.*"node": *"\([^"]*\)".*/\1/p' "$1/package.json" | head -n1
+}
+
+# back_to <backup> <build>: undoes the move to Spaces. Everything written since is lost to the app;
+# the database that had it is kept beside the restored one.
+back_to() {
+  local backup="${1:-}" build="${2:-}" running problem
+  build="${build%/}"
+  running="$(readlink "$CURRENT" 2>/dev/null || true)"
+  if [ ! -s "$backup" ] || [ ! -f "$build/apps/server/dist/bin.mjs" ]; then
+    say "name the backup and the build to go back to, as the update printed them: update.sh --back-to <backup> <build>. Nothing changed."
+    return 1
+  fi
+  if ! acquire_state_lock; then
+    say "another update or restore is already running ($STATE_LOCK). Nothing changed."
+    return 1
+  fi
+  BACKUP="$backup"
+  if ! stop_server rollback; then
+    say "could not verify kin-server stopped, so nothing was restored. See $STATUS."
+    return 1
+  fi
+  if ! stop_litestream_if_active || ! restore_db "$(basename "${running:-unknown}")"; then
+    systemctl --user start kin-server || true
+    restart_litestream_if_needed
+    say "nothing was restored; the server runs ${running:-nothing} again."
+    return 1
+  fi
+  if ! { write_env_file "$(node_version_of "$build")" "$(basename "$build")" && install_units "$build" && switch_to "$build" &&
+    systemctl --user daemon-reload && systemctl --user restart kin-server; }; then
+    say "the database is restored, but $build couldn't be started. See $STATUS."
+    return 1
+  fi
+  rm -f "$ENV_FILE.prev"
+  restart_litestream_if_needed
+  problem="$(health "$build")"
+  if [ -n "$problem" ]; then
+    say "the database is restored and $build was started, but it is not healthy: $problem. See $STATUS."
+    return 1
+  fi
+  say "back on $build with the database from before the move, healthy. What was written since is in $MIGRATED."
+}
+
 # From a finished build to a running one: stop, back up, switch, start, check, and go back on failure.
 # Every way out ends with one update.sh: line saying what runs now.
 deploy() {
@@ -553,16 +636,20 @@ deploy() {
     fi
     return 1
   fi
-  if ! backup_db "$sha"; then
+  if ! { if [ "${#MOVE[@]}" -gt 0 ]; then move_lists "$sha" "$build" "$node_version"; else backup_db "$sha"; fi; }; then
     systemctl --user start kin-server || true
     say "nothing changed; the server runs ${previous:-nothing} again."
     return 1
   fi
-  # Nothing has touched the database yet, so a failure here only needs the previous files and a start.
   if ! { write_env_file "$node_version" "${PUBLISHED:-}" && install_units "$build" && touch "$build" && switch_to "$build" &&
     systemctl --user daemon-reload; }; then
-    say "couldn't switch to $sha (env file, units or link); the database is untouched."
-    if [ -z "$has_previous" ]; then
+    say "couldn't switch to $sha (env file, units or link)."
+    # Only a move has touched the database by now.
+    if [ "${#MOVE[@]}" -gt 0 ] && ! { stop_litestream_if_active && restore_db "$sha"; }; then
+      rm -f "$CURRENT"
+      LITESTREAM_WAS_ACTIVE=""
+      say "couldn't put the database back either; kin-server is stopped. Good copy from before the move: $BACKUP."
+    elif [ -z "$has_previous" ]; then
       rm -f "$CURRENT"
       say "no previous build; kin-server is stopped."
     elif restore_previous "$previous" && systemctl --user start kin-server; then
@@ -570,6 +657,7 @@ deploy() {
     else
       say "couldn't put $previous back; kin-server is stopped. See $STATUS."
     fi
+    restart_litestream_if_needed
     return 1
   fi
   systemctl --user restart kin-server || true
@@ -581,6 +669,9 @@ deploy() {
       say "couldn't turn on the hourly temp clean; see systemctl --user status kin-temp-clean.timer."
     prune_builds "$build" "$previous"
     prune_backups
+    if [ "${#MOVE[@]}" -gt 0 ]; then
+      say "the lists are in Spaces. To go back to how it was, without anything written from now on: $SELF --back-to $BACKUP ${previous:-<build>}"
+    fi
     if [ -n "$has_previous" ] && [ "$(fence_version "$previous/ops/kin/host/fence-version")" != "$(fence_version "$build/ops/kin/host/fence-version")" ]; then
       say "sandbox version changed. $sha is running; as root, update /root/kin-ops to $sha and rerun /root/kin-ops/ops/kin/host/setup.sh."
       return 42
@@ -601,7 +692,7 @@ deploy() {
     return 1
   fi
   # The previous build goes back with its own Node version, and its own schema when this one migrated.
-  if [ "$(db_heads)" != "$before" ] && [ -n "$BACKUP" ]; then
+  if [ -n "$BACKUP" ] && { [ "${#MOVE[@]}" -gt 0 ] || [ "$(db_heads)" != "$before" ]; }; then
     MIGRATED="$DB"
     if ! stop_litestream_if_active || ! restore_db "$sha"; then
       # Down with its data intact beats up and empty: never start on a database we couldn't restore.
@@ -636,6 +727,10 @@ main() {
     exit 0
   fi
   user_bus
+  if [ "${1:-}" = "--back-to" ]; then
+    back_to "${@:2}"
+    exit
+  fi
 
   # Read only KIN_REPO: sourcing the file would replace this shell's PATH with the unit's.
   local KIN_REPO=""
@@ -664,59 +759,85 @@ main() {
   BUILD="$BUILDS/$SHA"
   PREVIOUS="$(readlink "$CURRENT" 2>/dev/null || true)"
 
+  local rehearse=""
+  case "${2:-}" in
+    "")
+      if git -C "$REPO" cat-file -e "$SHA:apps/server/src/kin/spaceEngine/movein/command.ts" 2>/dev/null && lists_to_move; then
+        say "this version keeps your lists in Spaces, and they haven't moved yet. Nothing changed. Try the move first, while the server stays up: update.sh $SHA --rehearse"
+        exit 1
+      fi ;;
+    --rehearse) rehearse=1 ;;
+    --agreed)
+      [ -n "${3:-}" ] || { say "add the code the rehearsal printed: update.sh $SHA --agreed <code>."; exit 1; }
+      MOVE=("${@:2}") ;;
+    *) say "unknown option $2."; exit 1 ;;
+  esac
+
   if [ "$PREVIOUS" = "$BUILD" ] && [ -f "$BUILD/apps/server/dist/bin.mjs" ]; then
     say "already running $SHA."
     exit 0
   fi
 
-  # A build is about the size of the one running now.
-  local short
-  short="$(space_short "$( [ -d "$PREVIOUS" ] && du -sb "$PREVIOUS/" | cut -f1 || echo 0)")"
-  if [ -n "$short" ]; then
-    say "not enough disk space: $short. Nothing changed; the server still runs ${PREVIOUS:-nothing}."
-    exit 1
-  fi
-  mkdir -p "$BUILDS"
-  if [ -e "$BUILD" ]; then git -C "$REPO" worktree remove --force "$BUILD" 2>/dev/null || rm -rf "$BUILD"; fi
-  git -C "$REPO" worktree prune
-  git -C "$REPO" worktree add --detach "$BUILD" "$SHA"
-  trap 'say "build of $SHA failed; the server still runs ${PREVIOUS:-nothing}."; git -C "$REPO" worktree remove --force "$BUILD" 2>/dev/null || rm -rf "$BUILD"' ERR
-  # The build's .env may hold only the public identifiers .env.example names: anything that can
-  # read the build can read it. Settings and secrets go in ~/.t3/service.env.
-  local allowed extra node_version lib
-  allowed="$(sed -n 's/^#\{0,1\} *\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$BUILD/.env.example" | sort -u)"
-  extra="$(sed -n 's/^ *\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$REPO/.env" | sort -u |
-    comm -23 - <(printf '%s\n' "$allowed") | tr '\n' ' ')"
-  if [ -n "$extra" ]; then
-    say "$REPO/.env sets ${extra}which .env.example doesn't name. The build's .env is for public identifiers only, so remove them; server settings go in ~/.t3/service.env."
-    false
-  fi
-  cp -p "$REPO/.env" "$BUILD/.env"
+  local node_version
+  if [ -n "${2:-}" ] && [ -f "$BUILD/.built" ] && [ ! -e "$BUILD/.failed" ]; then
+    say "using the build of $SHA that is here already."
+    node_version="$(node_version_of "$BUILD")"
+  else
+    # A build is about the size of the one running now.
+    local short
+    short="$(space_short "$( [ -d "$PREVIOUS" ] && du -sb "$PREVIOUS/" | cut -f1 || echo 0)")"
+    if [ -n "$short" ]; then
+      say "not enough disk space: $short. Nothing changed; the server still runs ${PREVIOUS:-nothing}."
+      exit 1
+    fi
+    mkdir -p "$BUILDS"
+    if [ -e "$BUILD" ]; then git -C "$REPO" worktree remove --force "$BUILD" 2>/dev/null || rm -rf "$BUILD"; fi
+    git -C "$REPO" worktree prune
+    git -C "$REPO" worktree add --detach "$BUILD" "$SHA"
+    trap 'say "build of $SHA failed; the server still runs ${PREVIOUS:-nothing}."; git -C "$REPO" worktree remove --force "$BUILD" 2>/dev/null || rm -rf "$BUILD"' ERR
+    # The build's .env may hold only the public identifiers .env.example names: anything that can
+    # read the build can read it. Settings and secrets go in ~/.t3/service.env.
+    local allowed extra lib
+    allowed="$(sed -n 's/^#\{0,1\} *\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$BUILD/.env.example" | sort -u)"
+    extra="$(sed -n 's/^ *\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$REPO/.env" | sort -u |
+      comm -23 - <(printf '%s\n' "$allowed") | tr '\n' ' ')"
+    if [ -n "$extra" ]; then
+      say "$REPO/.env sets ${extra}which .env.example doesn't name. The build's .env is for public identifiers only, so remove them; server settings go in ~/.t3/service.env."
+      false
+    fi
+    cp -p "$REPO/.env" "$BUILD/.env"
 
-  node_version="$(sed -n '/"engines"/,/}/s/.*"node": *"\([^"]*\)".*/\1/p' "$BUILD/package.json" | head -n1)"
-  [ -n "$node_version" ] || { say "no engines.node in package.json."; false; }
-  mise install "node@$node_version"
+    node_version="$(node_version_of "$BUILD")"
+    [ -n "$node_version" ] || { say "no engines.node in package.json."; false; }
+    mise install "node@$node_version"
 
-  cd "$BUILD"
-  # Unattended, like scripts/setup-worktree.ts: a stale lockfile must fail, not be rewritten.
-  mise exec "node@$node_version" -- vp i --frozen-lockfile -- --yes </dev/null
-  (cd apps/server && mise exec "node@$node_version" -- vp test run kin-contract)
-  if ! sync_agent_tools; then
-    say "warning: could not sync agent tools to $AGENT_TOOLS_DIR; continuing update. Re-run update.sh --sync-tools once fixed."
+    cd "$BUILD"
+    # Unattended, like scripts/setup-worktree.ts: a stale lockfile must fail, not be rewritten.
+    mise exec "node@$node_version" -- vp i --frozen-lockfile -- --yes </dev/null
+    (cd apps/server && mise exec "node@$node_version" -- vp test run kin-contract)
+    if ! sync_agent_tools; then
+      say "warning: could not sync agent tools to $AGENT_TOOLS_DIR; continuing update. Re-run update.sh --sync-tools once fixed."
+    fi
+    check_opt_runner_drift "$BUILD"
+    # Brand the served web app and host diagnostics without moving service or data identities.
+    mise exec "node@$node_version" -- node scripts/kin-brand.ts --scope web --scope host --in-place
+    # Settings › Get help copies the commit the served web app was built from.
+    VITE_KIN_BUILD_COMMIT="$SHA" mise exec "node@$node_version" -- vp run build:desktop
+    [ -f apps/server/dist/bin.mjs ] || { say "the build wrote no apps/server/dist/bin.mjs."; false; }
+    for lib in echarts mermaid d3; do
+      [ -f "apps/server/dist/visual-lib/$lib.js" ] || { say "the build wrote no apps/server/dist/visual-lib/$lib.js, so visuals would draw without it."; false; }
+    done
+    # The client the server serves, not the source: packaging copies its own icons over it.
+    mise exec "node@$node_version" -- node scripts/kin-served-brand.ts apps/server/dist/client
+    touch .built
+    trap - ERR
   fi
-  check_opt_runner_drift "$BUILD"
-  # Brand the served web app and host diagnostics without moving service or data identities.
-  mise exec "node@$node_version" -- node scripts/kin-brand.ts --scope web --scope host --in-place
-  # Settings › Get help copies the commit the served web app was built from.
-  VITE_KIN_BUILD_COMMIT="$SHA" mise exec "node@$node_version" -- vp run build:desktop
-  [ -f apps/server/dist/bin.mjs ] || { say "the build wrote no apps/server/dist/bin.mjs."; false; }
-  for lib in echarts mermaid d3; do
-    [ -f "apps/server/dist/visual-lib/$lib.js" ] || { say "the build wrote no apps/server/dist/visual-lib/$lib.js, so visuals would draw without it."; false; }
-  done
-  # The client the server serves, not the source: packaging copies its own icons over it.
-  mise exec "node@$node_version" -- node scripts/kin-served-brand.ts apps/server/dist/client
-  trap - ERR
 
+  if [ -n "$rehearse" ]; then
+    movein "$BUILD" "$node_version" "${@:3}" || { say "nothing changed; the server still runs ${PREVIOUS:-nothing}."; exit 1; }
+    say "nothing changed yet. When the list above is fine, this updates and moves in one go, and the server is away for about a minute: update.sh $SHA --agreed ${AGREE:-none}${3:+ ${*:3}}"
+    exit 0
+  fi
   deploy "$SHA" "$BUILD" "$PREVIOUS" "$node_version"
 }
 

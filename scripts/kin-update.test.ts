@@ -623,6 +623,109 @@ grep -E "^sleep|^systemctl --user stop" "$HOME/calls" | grep -n "systemctl --use
     },
   );
 
+  describe("the update that moves the lists into Spaces", () => {
+    // The new build's `kin movein`, as the host meets it: a report, a code, and a copy it takes itself.
+    const LISTS = String.raw`
+sqlite3 "$DB" "CREATE TABLE kin_records (title TEXT); INSERT INTO kin_records VALUES ('Old task');"
+NEW="$(build new 149)"
+echo '{ "engines": { "node": "24.13.1" } }' | tee "$NEW/package.json" >"$OLD/package.json"
+SERVER_MIGRATES=0
+MOVES=1
+mise() {
+  echo "movein server=$(systemctl --user show -P ActiveState kin-server) $*" | sed "s|$HOME|~|g" >>"$HOME/calls"
+  case "$*" in
+    *" --apply "*)
+      if [ "$MOVES" = 0 ]; then echo "The list isn't the one somebody said yes to." >&2; return 1; fi
+      cp "$DB" "\${!#}"
+      sqlite3 "$DB" "CREATE TABLE kin_engine_movein (org_id TEXT); INSERT INTO kin_engine_movein VALUES ('o');
+        INSERT INTO kin_sql_migrations VALUES (149, 'New'); INSERT INTO notes VALUES ('moved');"
+      printf '%s\n' "The company is in Spaces now." "To go back to it, which loses it:" "  1. Stop." "Step 2 matters: x." ;;
+    *) printf '%s\n' "The rehearsal passed." "To do it: stop Avalon Flow, then run this again with --apply --agreed 0a1b2c3d." ;;
+  esac
+}
+at() { echo "$1: $(basename "$(readlink "$CURRENT")"), $(heads), $(sqlite3 "$DB" "SELECT group_concat(body) FROM notes;")"; }
+`.replaceAll("\\${", "${");
+    const agreed = `MOVE=(--agreed 0a1b2c3d)\n${deploy}`;
+
+    it("moves them between the stop and the start, and one printed command undoes it", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+lists_to_move && echo "to move"
+{ ${agreed}; } 2>"$HOME/said"
+cat "$HOME/said" >&2
+at moved
+lists_to_move || echo "none to move"
+grep -E "^movein|(stop|restart) kin-server$" "$HOME/calls" | sed 's/spaces-[0-9TZ]*/spaces-NOW/'
+sqlite3 "$DB" "INSERT INTO notes VALUES ('a day of use');"
+back="$(sed -n 's/.*from now on: //p' "$HOME/said")"
+(set -euo pipefail; eval "set -- $back"; shift 2; back_to "$@"); echo "status $?"
+at back
+echo "kept $(sqlite3 "$DB.failed-new" "SELECT group_concat(body) FROM notes;")"
+grep -E "KIN_NODE_VERSION|KIN_BUILD_COMMIT" "$ENV_FILE"`);
+      expect(out, said).toEqual([
+        "to move",
+        "The company is in Spaces now.",
+        "status 0",
+        "moved: new, 149, before the update,moved",
+        "none to move",
+        "systemctl --user stop kin-server",
+        "movein server=inactive exec node@24.13.1 -- node ~/kin-builds/new/apps/server/dist/bin.mjs kin movein --apply --agreed 0a1b2c3d --backup ~/kin-update-backups/before-spaces-NOW-bbbbbbbbbbbb.sqlite",
+        "systemctl --user restart kin-server",
+        "status 0",
+        "back: old, 148, before the update",
+        "kept before the update,moved,a day of use",
+        "KIN_NODE_VERSION=24.13.1",
+        "KIN_BUILD_COMMIT=old",
+      ]);
+    });
+
+    it("runs the previous build on the old lists again when the move or what follows it fails", () => {
+      for (const [fails, says] of [
+        ["MOVES=0", "nothing changed; the server runs"],
+        ["SERVER_ANSWERS=0", "rolled back to"],
+        ["write_env_file() { return 1; }", "couldn't switch to"],
+      ] as const) {
+        const { out, said } = onFakeHost(`${LISTS}
+${fails}
+${agreed}
+at now
+echo "server $(systemctl --user show -P ActiveState kin-server)"`);
+        expect(out.slice(-3), said).toEqual([
+          "status 1",
+          "now: old, 148, before the update",
+          "server active",
+        ]);
+        expect(said).toContain(says);
+      }
+    });
+
+    it("rehearses beside the running server, and won't update without the move", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+SHA="$(printf 'c%.0s' {1..40})"
+export KIN_UPDATE_HANDED_OVER=1
+mkdir -p "$REPO" && touch "$REPO/.env" "$HOME/calls"
+command mv "$NEW" "$BUILDS/$SHA" && touch "$BUILDS/$SHA/.built"
+id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+git() { case "$*" in *"branch --show-current"*) echo main ;; *rev-parse*) echo "$SHA" ;; esac; }
+(main "$SHA"); echo "status $?"
+(main "$SHA" --agreed); echo "status $?"
+(main "$SHA" --rehearse --person dev); echo "status $?"
+at now
+grep -c "stop kin-server" "$HOME/calls"
+grep movein "$HOME/calls"`);
+      expect(out, said).toEqual([
+        "status 1",
+        "status 1",
+        "The rehearsal passed.",
+        "status 0",
+        "now: old, 148, before the update",
+        "0",
+        expect.stringMatching(/^movein server=active .* kin movein --person dev$/),
+      ]);
+      expect(said).toContain("they haven't moved yet");
+      expect(said).toContain(`update.sh ${"c".repeat(40)} --agreed 0a1b2c3d --person dev`);
+    });
+  });
+
   it("goes back to the previous build when the new one's migrations don't run", () => {
     const { out, said } = onFakeHost(`
 NEW="$(build new 149)"
