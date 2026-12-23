@@ -11,12 +11,10 @@ export const KIN_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 kin lead restore",
   "t3 kin lead charter",
   "t3 kin lead character",
-  "t3 kin import",
+  "t3 kin movein",
   "t3 kin people",
   "t3 kin people invite",
   "t3 kin people invites",
   "t3 kin people revoke-invite",
   "t3 kin pulse",
-  "t3 kin statement",
-  "t3 kin statement reread",
 ];

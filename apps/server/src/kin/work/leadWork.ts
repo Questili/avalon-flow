@@ -35,9 +35,9 @@ export const Who = KinToolText(
   '"you"; "me" for whoever asked; "owner" (in another\'s turn, with a reason only the owner can); an agentId from kin_leads; or a name as people_read lists it (its personId when two share one).',
 );
 
-export const Client = KinToolText(200, "A client or vendor: its key (C-3) or exact name.");
+export const Client = KinToolText(200, "A client or vendor: its id (clients:3) or exact name.");
 
-export const Project = KinToolText(200, "A project: its key (P-2) or exact name.");
+export const Project = KinToolText(200, "A project: its id (projects:2) or exact name.");
 
 export type Lead = Effect.Success<ReturnType<typeof resolveLead>>;
 

@@ -15,7 +15,6 @@ import {
   KinPersonId,
   type KinRecordRelation,
   type KinWorkPrincipal,
-  KinRecordKey,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -1659,7 +1658,7 @@ export const link = Effect.fn("KinDocs.link")(function* (
             message: `No record or doc ${key.slice(0, 40)}. Nothing was linked.`,
           });
         const named = doc === undefined ? yield* recordNamed(orgId, sees, key) : undefined;
-        const other = doc ?? { ...named!, key: KinRecordKey.make(named!.recordId) };
+        const other = doc ?? { ...named!, key: named!.recordId };
         if (other.recordId === row.recordId)
           return yield* new KinChatError({
             reason: "invalid_state",

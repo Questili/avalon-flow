@@ -4,8 +4,8 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 /**
- * What a push was about, by key (`kin_push_about`): `task:<record key>` for a notice or bundle of
- * tasks, `fact:<fact key>` for Kin's notice of pulse facts. Kept apart from the push services so
+ * What a push was about, by key (`kin_push_about`): `engine-wait:<record id>:<wait>` for a reminder
+ * of what waits in a Space, `fact:<fact key>` for Kin's notice of pulse facts. Kept apart from the push services so
  * the pulse and held delivery can note it without importing them.
  */
 

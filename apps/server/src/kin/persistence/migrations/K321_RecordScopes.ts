@@ -12,4 +12,7 @@ export default Effect.gen(function* () {
   yield* sql`UPDATE sqlite_sequence SET seq = (SELECT MAX(seq) FROM sqlite_sequence
       WHERE name IN ('kin_record_changes', 'kin_doc_changes'))
     WHERE name = 'kin_doc_changes'`;
+  // News of the old tasks, still held for a quiet hour, has nothing left to open.
+  yield* sql`DELETE FROM kin_held_posts
+    WHERE delivered_at IS NULL AND kind GLOB 'kin-task-news:*'`;
 });

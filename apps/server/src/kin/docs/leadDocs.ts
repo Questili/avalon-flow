@@ -12,6 +12,7 @@ import {
   KinPersonId,
   KinRecordId,
   KinRecordKey,
+  KinRecordName,
   KinWakeupId,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
@@ -124,8 +125,8 @@ export const CreateInput = Schema.Struct({
   project: Schema.optional(Project),
   company: Schema.optional(Company),
   sensitive: Schema.optional(Schema.Literal(true)),
-  links: Schema.optional(Schema.Array(KinRecordKey).check(Schema.isMaxLength(20))).annotate({
-    description: "Keys of entries or docs to link it to.",
+  links: Schema.optional(Schema.Array(KinRecordName).check(Schema.isMaxLength(20))).annotate({
+    description: "Records, by id or exact name, or docs by key, to link it to.",
   }),
   card: Schema.optional(Schema.Boolean).annotate({
     description: "Shows the doc here as a card; false only for one nobody here asked for.",
@@ -257,8 +258,8 @@ export const MoveResult = Schema.Struct({
 export const LinkInput = Schema.Struct({
   key: Key,
   sourceEventId: SourceEvent,
-  to: Schema.Array(KinRecordKey).check(Schema.isMinLength(1), Schema.isMaxLength(20)).annotate({
-    description: "Keys of entries (W-12) or other docs (D-3).",
+  to: Schema.Array(KinRecordName).check(Schema.isMinLength(1), Schema.isMaxLength(20)).annotate({
+    description: "Records, by id (tasks:12) or exact name, or other docs by key (D-3).",
   }),
 });
 export const LinkResult = Schema.Struct({

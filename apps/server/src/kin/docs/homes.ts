@@ -1,10 +1,13 @@
 import { KinChatError, type KinOrgId, KinRecordId, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Fragment } from "effect/sql/Statement";
 
+import type { CKind } from "../spaceEngine/lang.ts";
 import { isSpaceRecordId, resolveRecordRef, systemWho } from "../spaceEngine/service/chatRefs.ts";
 import { rightsOf } from "../spaceEngine/service/rights.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { columnOf, readCatalog, tableOf } from "../spaceEngine/store/catalog.ts";
 import { linksFrom } from "../access/recordLinks.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { type KinViewer, viewerOfPeople } from "../work/teamView.ts";
@@ -49,19 +52,91 @@ export const openToAll = Effect.fn("KinDocs.openToAll")(function* (
   return yield* docVisible(orgId, people, id);
 });
 
-/** The record someone names, by its id, one it had before, or its number: missing if they can't open it. */
+/** The records of these kinds, in any Space in use, whose title passes `test`. */
+const titled = Effect.fn("KinDocs.titled")(function* (
+  orgId: KinOrgId,
+  test: (title: Fragment) => Fragment,
+  picks: (kind: CKind, all: ReadonlyArray<CKind>) => boolean = () => true,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const company = yield* (yield* spaceStore()).company(orgId);
+  const catalog = yield* readCatalog(orgId);
+  const found: Array<string> = [];
+  const kinds = Object.values(company.c.kinds).filter((kind) => !company.paused.has(kind.space));
+  for (const kind of kinds.filter((one) => picks(one, kinds))) {
+    const table = catalog.get(kind.name);
+    const column = kind.d.title === undefined ? undefined : table?.live.get(kind.d.title);
+    if (table === undefined || column?.holds !== "text") continue;
+    const title = sql`lower(trim(${sql.literal(`t.${columnOf(column.field)}`)}))`;
+    const rows = yield* sql<{ id: string }>`SELECT i.id
+      FROM ${sql.literal(tableOf(table.kind))} t JOIN kin_engine_ids i ON i.rid = t.rid
+      WHERE i.org_id = ${orgId} AND t.gone_at IS NULL
+        AND ${test(title)} ORDER BY t.rid`;
+    found.push(...rows.map((row) => row.id));
+  }
+  return found;
+});
+
+const holdsContact = (kind: CKind) =>
+  Object.values(kind.fields).some((field) => field.d.as === "email" || field.d.as === "phone");
+
+/** Whether these lowercase words name someone the company deals with: a contact, or whose it is. */
+export const namesSomeoneReal = Effect.fn("KinDocs.namesSomeoneReal")(function* (
+  orgId: KinOrgId,
+  words: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const found = yield* titled(
+    orgId,
+    (title) => sql`length(${title}) >= 5 AND instr(${words}, ${title}) > 0`,
+    (kind, all) =>
+      holdsContact(kind) ||
+      all.some(
+        (one) =>
+          holdsContact(one) &&
+          Object.values(one.fields).some(
+            (field) => field.ty.t === "link" && field.ty.to === kind.name,
+          ),
+      ),
+  );
+  return found.length > 0;
+});
+
+/**
+ * The record someone names, by its id, one it had before, its number or its exact title: missing
+ * if they can't open it.
+ */
 export const recordNamed = Effect.fn("KinDocs.recordNamed")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
   said: string,
 ) {
-  const id = (yield* resolveRecordRef(orgId, said))?.id;
-  const title = id === undefined ? undefined : (yield* recordsOpen(orgId, viewer, [id])).get(id);
-  if (id === undefined || title === undefined)
+  const sql = yield* SqlClient.SqlClient;
+  const ref = yield* resolveRecordRef(orgId, said);
+  const ids =
+    ref === undefined
+      ? yield* titled(orgId, (title) => sql`${title} = ${said.trim().toLowerCase()}`)
+      : [ref.id];
+  const titles = yield* recordsOpen(orgId, viewer, ids);
+  const open = ids.flatMap((id) => {
+    const title = titles.get(id);
+    return title === undefined ? [] : [[id, title] as const];
+  });
+  if (open.length > 1)
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: `${open.length} records here are called ${said.trim().slice(0, 40)}: ${open
+        .slice(0, 5)
+        .map(([one]) => one)
+        .join(", ")}${open.length > 5 ? " and more" : ""}. Name one by its id.`,
+    });
+  const [found] = open;
+  if (found === undefined)
     return yield* new KinChatError({
       reason: "not_found",
       message: `No record ${said.trim().slice(0, 40)} here.`,
     });
+  const [id, title] = found;
   return { recordId: KinRecordId.make(id), title: title === "" ? id : title };
 });
 

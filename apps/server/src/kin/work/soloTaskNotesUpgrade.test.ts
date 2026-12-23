@@ -30,7 +30,6 @@ import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { kinMigrationLoader, runKinMigrations } from "../persistence/KinMigrations.ts";
 import { migrateSoloTaskCommentsToChats } from "../persistence/migrations/K275_SoloTaskCommentsToChats.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { discuss } from "./taskDiscuss.ts";
 
 const NOW = Date.parse("2026-11-18T12:00:00.000Z");
 const ISO = "2026-11-18T12:00:00.000Z";
@@ -349,41 +348,28 @@ it.effect(
           const services = Option.getOrThrow((yield* Kin.KinServer).services);
           yield* Effect.gen(function* () {
             const chats = yield* KinChatService;
-            const rhea: PersonIdentity = { _tag: "person", orgId, personId: rheaId };
-            const zoya: PersonIdentity = { _tag: "person", orgId, personId: zoyaId };
             const arjun: PersonIdentity = { _tag: "person", orgId, personId: arjunId };
 
-            // 1. Agent-only task: Rhea opens Discuss -> joins as owner and reads file; Arjun denied.
-            const agentOpened = yield* discuss([rhea], { orgId, key: agentKey });
-            if (agentOpened._tag !== "chat")
-              return assert.fail("expected chat for agent-only task");
-            assert.isTrue(yield* chats.attachmentReadable([rhea], agentFileId));
-            assert.isFalse(yield* chats.attachmentReadable([arjun], agentFileId));
-
-            // 2. Removed-author task: leaver stays left_at != null; Rhea joins via Discuss and reads it; Arjun denied.
-            const leaverOpened = yield* discuss([rhea], { orgId, key: leaverKey });
-            if (leaverOpened._tag !== "chat") return assert.fail("expected chat for leaver task");
-            const leaverHist = yield* chats.history(rhea, {
-              chatId: leaverOpened.chat.chatId,
-              beforeSeq: Number.MAX_SAFE_INTEGER,
-              limit: 10,
-            });
-            assert.deepStrictEqual(
-              leaverHist.messages.map((m) => m.body),
-              ["Invented: keys are in the locker."],
-            );
-            const [leaverMember] = yield* sql<{ leftAt: string | null }>`SELECT left_at AS "leftAt"
-              FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${leaverOpened.chat.chatId}
-                AND person_id = ${leaverId}`;
+            const kept = yield* sql<{ recordId: string; body: string }>`SELECT
+                c.task_record_id AS "recordId", m.body FROM kin_messages m
+              JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+              WHERE c.task_record_id IN ('rec-agent-only', 'rec-leaver-only', 'rec-zoya-solo')
+              ORDER BY c.task_record_id`;
+            assert.deepStrictEqual(kept, [
+              { recordId: "rec-agent-only", body: "Invented: audit passed with 1 attachment." },
+              { recordId: "rec-leaver-only", body: "Invented: keys are in the locker." },
+              { recordId: "rec-zoya-solo", body: "Invented: quote from Pine Co." },
+            ]);
+            const [leaverMember] = yield* sql<{
+              leftAt: string | null;
+            }>`SELECT m.left_at AS "leftAt"
+              FROM kin_chat_members m JOIN kin_chats c
+                ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+              WHERE c.task_record_id = 'rec-leaver-only' AND m.person_id = ${leaverId}`;
             assert.isNotNull(leaverMember?.leftAt);
-
-            // 3. Zoya's solo task: Zoya reads notes + file directly; Rhea joins via Discuss; Arjun gets nothing.
-            assert.isTrue(yield* chats.attachmentReadable([zoya], zoyaFileId));
-            assert.isFalse(yield* chats.attachmentReadable([arjun], zoyaFileId));
-            const zoyaOpenedByRhea = yield* discuss([rhea], { orgId, key: zoyaKey });
-            if (zoyaOpenedByRhea._tag !== "chat")
-              return assert.fail("expected chat for zoya solo task");
-            assert.isTrue(yield* chats.attachmentReadable([rhea], zoyaFileId));
+            // Who opens a record's chat follows the record, which reaches its Space in the one move.
+            for (const file of [agentFileId, zoyaFileId])
+              assert.isFalse(yield* chats.attachmentReadable([arjun], file));
           }).pipe(Effect.provideContext(services));
         }).pipe(Effect.provide(makeKinLayerOver(sql)));
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),

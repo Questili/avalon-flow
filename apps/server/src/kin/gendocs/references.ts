@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { namesSomeoneReal } from "../docs/homes.ts";
 import { readProfile } from "../work/companyProfile.ts";
 import { chatFiles, fileNamed, readStoredFile, sniffImage } from "./brand.ts";
 import { hasPdfSignature } from "./fileSignatures.ts";
@@ -175,8 +176,8 @@ const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unkno
 const folded = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 
 /**
- * The company's real details in a sample, which must be invented: its names, tax ids and bank
- * details. `undefined` when none is there.
+ * The company's or a client's real details in a sample, which must be invented: its names, tax ids
+ * and bank details, and the names of those it deals with. `undefined` when none is there.
  */
 export const sampleLeak = Effect.fn("KinDocReferences.sampleLeak")(function* (
   orgId: KinOrgId,
@@ -198,8 +199,7 @@ export const sampleLeak = Effect.fn("KinDocReferences.sampleLeak")(function* (
     .filter((one): one is string => typeof one === "string")
     .map(folded)
     .filter((one) => one.length >= 5);
-  const found = real.find((one) => texts.includes(one));
-  return found === undefined
-    ? undefined
-    : "its sample.json holds the company's real details; a sample is invented: use made-up names, numbers and amounts";
+  if (!real.some((one) => texts.includes(one)) && !(yield* namesSomeoneReal(orgId, texts)))
+    return undefined;
+  return "its sample.json holds the company's or a client's real details; a sample is invented: use made-up names, numbers and amounts";
 });
