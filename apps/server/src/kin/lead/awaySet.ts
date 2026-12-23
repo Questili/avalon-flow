@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { textLocale } from "../work/companyProfile.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { profileSets } from "../people/profileFields.ts";
@@ -53,11 +54,11 @@ const noon = (day: string) => DateTime.makeUnsafe(`${day}T12:00:00.000Z`);
 const dayAfter = (day: string, by: { readonly days?: number; readonly years?: number }) =>
   DateTime.formatIsoDate(DateTime.add(noon(day), by));
 /** "Mon 23 Nov", with its year when that isn't today's. */
-const written = (day: string, today: string) =>
+const written = (day: string, today: string, locale: string = KIN_TEXT_LOCALE) =>
   formatKinWhen(
     DateTime.toEpochMillis(noon(day)),
     day.slice(0, 4) === today.slice(0, 4) ? "day" : "dayYear",
-    { zone: "UTC", locale: KIN_TEXT_LOCALE },
+    { zone: "UTC", locale },
   ).replace(/,/g, "");
 
 /**
@@ -217,6 +218,7 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
       };
     }),
   );
+  const locale = yield* textLocale(lead.orgId);
   if (outcome.waits)
     yield* holdProfileCard(lead, {
       personId: outcome.personId,
@@ -231,7 +233,7 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
       lines: [
         outcome.until === null || outcome.back === null
           ? "Clear away date (not away)"
-          : `${outcome.from === null ? "Away through" : `Away ${written(outcome.from, outcome.today)} to`} ${written(outcome.until, outcome.today)} (back ${written(outcome.back, outcome.today)}, ${outcome.zone})`,
+          : `${outcome.from === null ? "Away through" : `Away ${written(outcome.from, outcome.today, locale)} to`} ${written(outcome.until, outcome.today, locale)} (back ${written(outcome.back, outcome.today, locale)}, ${outcome.zone})`,
       ],
       after: outcome.after,
     });

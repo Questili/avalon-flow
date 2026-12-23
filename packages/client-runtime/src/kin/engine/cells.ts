@@ -1,6 +1,7 @@
 import {
   formatKinWhen,
   isCalendarDay,
+  kinCurrency,
   type KinEngineCell,
   type KinEngineColumn,
   type KinEngineValueType,
@@ -115,8 +116,31 @@ function numberText(
 /** Each currency as its own text; amounts in two currencies are never added up. */
 export const kinAmountTexts = (cell: KinEngineCell, context: KinLookContext) =>
   cell !== null && typeof cell === "object" && cell._tag === "money"
-    ? cell.amounts.map((one) => kinSpaceAmount(one.minor, one.currency, localeOf(context)))
+    ? cell.amounts.map((one) =>
+        kinSpaceAmount(
+          one.minor,
+          one.currency,
+          localeOf(context),
+          context.cents?.has(one.currency) ? "always" : "some",
+        ),
+      )
     : [];
+
+/**
+ * The context to draw amounts that stand together: when one amount of a currency has cents, all of
+ * that currency show them, so $24,178.00 lines up with $5,309.95.
+ */
+export function kinEvenMoney(
+  context: KinLookContext,
+  cells: Iterable<KinEngineCell | undefined>,
+): KinLookContext {
+  const cents = new Set(context.cents);
+  for (const cell of cells)
+    if (cell !== null && typeof cell === "object" && cell._tag === "money")
+      for (const { minor, currency } of cell.amounts)
+        if (minor % 10 ** kinCurrency(currency).decimals !== 0) cents.add(currency);
+  return cents.size === 0 ? context : { ...context, cents };
+}
 
 function partsOf(cell: KinEngineCell, context: KinLookContext): ReadonlyArray<KinCellPart> {
   if (cell === null || typeof cell !== "object") return [];

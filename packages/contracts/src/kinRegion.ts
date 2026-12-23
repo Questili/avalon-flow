@@ -333,8 +333,13 @@ export const unregisteredTax = (country: string | null, ownTax: string | undefin
  * The locale Avalon Flow's English text is written in for a company here: English as that country
  * writes its days and numbers where it is known, else day before month as most of the world does.
  */
-export const localeOf = (country: string | null): string | undefined => {
-  if (country === null) return undefined;
+export const localeOf = (country: string | null | undefined): string | undefined => {
+  if (country == null) return undefined;
+  const known = LOCALES.get(country);
+  if (known !== undefined) return known;
   const own = `en-${country}`;
-  return new Intl.DateTimeFormat(own).resolvedOptions().locale === own ? own : "en-001";
+  const locale = new Intl.DateTimeFormat(own).resolvedOptions().locale === own ? own : "en-001";
+  LOCALES.set(country, locale);
+  return locale;
 };
+const LOCALES = new Map<string, string>();

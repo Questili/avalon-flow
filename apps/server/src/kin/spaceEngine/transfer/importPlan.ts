@@ -14,6 +14,7 @@ import {
   type KinEngineTransferSource,
   type KinImportUpload,
   kinDayName,
+  localeOf,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -1135,7 +1136,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     const one = (part: unknown) => {
       const id = String(part);
       return field.kind === "date" || field.kind === "datetime"
-        ? kinDayName(id)
+        ? kinDayName(id, localeOf(country))
         : (peopleNames.get(id) ??
             linked.get(id) ??
             field.choices?.find((choice) => choice.id === id)?.label ??

@@ -814,7 +814,7 @@ roles:
     // The hour is told in the company's zone, which is this computer's until one is set.
     assert.match(
       second._tag === "refused" ? second.say : "",
-      /^It is at “Being worked on” now: Dev moved it there at \d\d:\d\d\. Looked after by: Dev\.$/u,
+      /^It is at “Being worked on” now: Dev moved it there at \d+:\d\d [ap]m\. Looked after by: Dev\.$/u,
     );
     assert.propertyVal(
       yield* act("nita", [take(1)]),

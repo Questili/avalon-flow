@@ -77,12 +77,41 @@ export const formatKinWhen = (
   options: KinWhenOptions = {},
 ) => kinWhenFormat(style, options).format(at);
 
-const DAY_NAME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+/** A wall-clock moment's time as its reader writes it: "3:46 PM" for `2026-12-22T15:46`. */
+export const kinTimeName = (moment: string, locale?: string) => {
+  const at = Date.parse(`2000-01-01T${moment.slice(11, 16)}Z`);
+  return Number.isNaN(at)
+    ? moment.slice(11, 16)
+    : formatKinWhen(at, "time", { zone: "UTC", locale });
+};
+
 /** "22 Dec 2026", or "22 Dec 2026 09:30" for `2026-12-22T09:30`: what a record named by its day is called. */
-export const kinDayName = (day: string) => {
+export const kinDayName = (day: string, locale: string = KIN_TEXT_LOCALE) => {
   const at = Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
   if (Number.isNaN(at)) return day;
-  return day.length > 10 ? `${DAY_NAME.format(at)} ${day.slice(11, 16)}` : DAY_NAME.format(at);
+  const name = formatKinWhen(at, "dateYear", { zone: "UTC", locale });
+  return day.length > 10 ? `${name} ${kinTimeName(day, locale)}` : name;
+};
+
+/** A day's parts in no order: "Dec 22, 2026 3:46 PM" and "22 Dec 2026 15:46" come out the same. */
+const dayParts = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/(\d{1,2}):(\d\d)(?:\s*([ap])\.?m\.?)?/gu, (_, hour, minute, half) => {
+      const h = half === undefined ? Number(hour) : (Number(hour) % 12) + (half === "p" ? 12 : 0);
+      return `t${h}m${Number(minute)}`;
+    })
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((part) => part !== "")
+    .map((part) =>
+      /^\d+$/.test(part) ? String(Number(part)) : /\d/.test(part) ? part : part.slice(0, 3),
+    );
+
+/** Whether a text ends with this day as the host named it, in whichever English it wrote it. */
+export const kinEndsWithDay = (text: string, day: string) => {
+  const own = dayParts(kinDayName(day));
+  const last = dayParts(text).slice(-own.length);
+  return last.sort().join() === own.sort().join();
 };
 
 const PARTS = new Map<string, Intl.DateTimeFormat>();

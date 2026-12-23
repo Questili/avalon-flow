@@ -138,10 +138,15 @@ export function kinSpaceDay(
 }
 
 /** An amount in minor units of a currency, or a plain number, as the reader's language writes it. */
-export function kinSpaceAmount(amount: number, currency: string | null, locale: string) {
+export function kinSpaceAmount(
+  amount: number,
+  currency: string | null,
+  locale: string,
+  cents: "always" | "some" = "some",
+) {
   if (currency === null)
     return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(amount);
-  return formatKinMoney(amount, currency, { cents: "some" });
+  return formatKinMoney(amount, currency, { cents });
 }
 
 /** Older saved layouts can omit a title. Never display the internal part key in its place. */

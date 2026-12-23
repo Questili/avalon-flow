@@ -23,7 +23,7 @@ import {
   type SpaceActFile,
   type SpaceActPlan,
 } from "../../widgets/cardPlans.ts";
-import { homeCurrency } from "../../work/companyProfile.ts";
+import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import { unreadableBy } from "../../work/teamView.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
@@ -157,12 +157,14 @@ type FormatLookup = {
   readonly people: ReadonlyMap<string, string>;
   readonly titles: ReadonlyMap<string, string>;
   readonly files: ReadonlyMap<string, KinEngineFile>;
+  /** The company's own way to write a day. */
+  readonly locale: string;
 };
 /** The part of a record its values are read with. */
 type Holder = Pick<RawRow, "kind" | "currency">;
 
 export const formatValue = (
-  { c, home, people, titles, files }: FormatLookup,
+  { c, home, people, titles, files, locale }: FormatLookup,
   { kind, currency }: Holder,
   name: string,
   value: Raw | undefined,
@@ -199,7 +201,7 @@ export const formatValue = (
     case "files":
       return each((id) => files.get(id)?.name ?? UNNAMED_FILE);
     case "date":
-      return kinDayName(String(value));
+      return kinDayName(String(value), locale);
     default:
       return Array.isArray(value) ? value.join(", ") : String(value);
   }
@@ -229,6 +231,7 @@ export const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
     people: yield* peopleNames(orgId, persons),
     titles: yield* store.titles(orgId, who, links),
     files: yield* store.files(orgId, held),
+    locale: yield* textLocale(orgId),
   } satisfies FormatLookup;
 });
 

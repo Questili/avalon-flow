@@ -48,7 +48,7 @@ const drawStep = Effect.fn("SpaceSearch.drawStep")(function* (
     drawing.people([...named, drawing.who.id]),
   ]);
   const home = drawing.home ?? KIN_NO_CURRENCY;
-  const lookup: Lookup = { titles, people, files: new Map(), home };
+  const lookup: Lookup = { titles, people, files: new Map(), home, locale: viewer.locale };
   const { who, today, now } = drawing;
   const asking = { c, rights: rightsOf(c, who), me: who.id, today, now, lookup };
   const doable = recordDoables(asking, about.kind, { edits: [], row: about }).find(
@@ -136,11 +136,11 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
   ]);
 
   const home = drawing.home ?? KIN_NO_CURRENCY;
-  const baseLookup: Lookup = { titles: openTitles, people, files, home };
+  const baseLookup: Lookup = { titles: openTitles, people, files, home, locale: viewer.locale };
   const aboutTitle = about === undefined ? undefined : titleOf(c, about, baseLookup);
   const titles = new Map<string, string>(openTitles);
   if (about !== undefined && aboutTitle !== undefined) titles.set(about.id, aboutTitle);
-  const lookup: Lookup = { titles, people, files, home };
+  const lookup: Lookup = { titles, people, files, home, locale: viewer.locale };
 
   // Drop any parent link whose target this viewer cannot open.
   for (const [kind, id] of contextByKind) if (!titles.has(id)) contextByKind.delete(kind);

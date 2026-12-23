@@ -1,3 +1,4 @@
+import { textLocale } from "../work/companyProfile.ts";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { plural } from "../text.ts";
 import {
@@ -17,7 +18,6 @@ import {
   type TurnTokenUsage,
   type OrchestrationV2ProviderTurnTokenUsage,
   formatKinWhen,
-  KIN_TEXT_LOCALE,
   KIN_COMPANY_SETTINGS,
   KIN_COMPANY_SETTINGS_DEFAULTS,
   canonicalTimeZone,
@@ -448,7 +448,10 @@ const make = Effect.gen(function* () {
             FROM kin_people p WHERE org_id = ${orgId} AND person_id = ${reader}`;
     const own = person === undefined || person.owner === 1 ? null : validZone(person.zone);
     const timeZone = own ?? (yield* cache.ownerTimeZone(orgId));
-    const text = formatKinWhen(at, "time", { zone: timeZone, locale: KIN_TEXT_LOCALE });
+    const text = formatKinWhen(at, "time", {
+      zone: timeZone,
+      locale: yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    });
     // Each reader's client says it on their own clock; the body keeps this one for older ones.
     return {
       text,
@@ -599,7 +602,10 @@ const make = Effect.gen(function* () {
         const exhausted = usedPercent >= 100;
         const nearLimit = planWarnAtPercent !== "off" && usedPercent >= planWarnAtPercent;
         const period = kind === "weekly" ? "week" : "month";
-        const text = formatKinWhen(resetsAt, "dayTime", { zone, locale: KIN_TEXT_LOCALE });
+        const text = formatKinWhen(resetsAt, "dayTime", {
+          zone,
+          locale: yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        });
         yield* Status.record(
           orgId,
           "provider_plan",
@@ -642,7 +648,12 @@ const make = Effect.gen(function* () {
             if (yield* isMarked(window)) continue;
             const { kind, usedPercent, resetsAt, resetMinute } = window;
             const period = kind === "weekly" ? "week" : "month";
-            const text = formatKinWhen(resetsAt, "dayTime", { zone, locale: KIN_TEXT_LOCALE });
+            const text = formatKinWhen(resetsAt, "dayTime", {
+              zone,
+              locale: yield* textLocale(orgId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
+            });
             const posted = yield* system({
               orgId,
               chatId: KinChatId.make(lead.ownerChatId),

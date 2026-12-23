@@ -1,5 +1,5 @@
 import {
-  kinDayName,
+  kinEndsWithDay,
   type KinEngineBlockView,
   type KinEngineColumn,
   type KinEngineDoable,
@@ -14,6 +14,7 @@ import { mSource } from "gt-i18n";
 import { kinMonthLabel } from "../kinLists.ts";
 import {
   kinAmountTexts,
+  kinEvenMoney,
   kinCellLate,
   kinCellLook,
   kinCellText,
@@ -556,7 +557,7 @@ function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
     const cell = row.cells[column.name];
     if (cell === null || cell === undefined) return null;
     if (column.type._tag === "date" && typeof cell === "string")
-      return !row.title.includes(PARTED) && row.title.endsWith(kinDayName(cell));
+      return !row.title.includes(PARTED) && kinEndsWithDay(row.title, cell);
     return cell === row.title || kinCellText(column.type, cell, context) === row.title;
   };
   const whole = block.columns.find((column) => {
@@ -572,7 +573,7 @@ function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
         const cell = row.cells[column.name] ?? null;
         const part = titles[index]![at];
         return column.type._tag === "date" && typeof cell === "string"
-          ? part === kinDayName(cell)
+          ? part !== undefined && kinEndsWithDay(part, cell)
           : part !== undefined && kinCellText(column.type, cell, context) === part;
       }),
     ),
@@ -662,10 +663,15 @@ function lanesOf(
 
 export function kinListLook(
   block: KinEngineListBlock,
-  context: KinLookContext,
+  given: KinLookContext,
   options: KinListLookOptions = {},
 ): KinListLook {
   const { rows } = block;
+  const context = kinEvenMoney(given, [
+    block.total,
+    ...(block.groups ?? []).map((one) => one.total),
+    ...rows.flatMap((row) => Object.values(row.cells)),
+  ]);
   const { about } = options;
   const lead = kinListLead(block, options.view);
   const leadColumn = leadColumnOf(block, lead);
@@ -797,8 +803,15 @@ export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext):
 const MONTH = /^\d{4}-\d\d$/;
 function barsLook(
   block: Extract<KinEngineBlockView, { readonly _tag: "bars" }>,
-  context: KinLookContext,
+  given: KinLookContext,
 ): KinBarsLook {
+  const context = kinEvenMoney(
+    given,
+    block.series.flatMap((figure) => [
+      figure.value,
+      ...(figure.parts ?? []).map((part) => part.value),
+    ]),
+  );
   const series = block.series.flatMap((figure) => {
     const parts = figure.parts ?? [];
     const currencies = new Set(
@@ -901,7 +914,8 @@ const WORTH_FOLDING = 3;
 
 type RecordBlock = Extract<KinEnginePageView["blocks"][number], { readonly _tag: "record" }>;
 
-const cellsOf = (page: KinEnginePageView, block: RecordBlock, context: KinLookContext) => {
+const cellsOf = (page: KinEnginePageView, block: RecordBlock, given: KinLookContext) => {
+  const context = kinEvenMoney(given, Object.values(block.row.cells));
   const { isLate, saysSo } = lateness(block.columns, block.row);
   return block.columns.map((column) =>
     kinCellLook(
