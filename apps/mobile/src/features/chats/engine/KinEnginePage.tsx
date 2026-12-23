@@ -19,6 +19,7 @@ import {
 } from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
 import type {
   KinLookContext,
   KinPageLook,
@@ -68,6 +69,7 @@ import {
   type EnginePlace,
 } from "./EngineLists";
 import { EngineManyBar, EngineManySheet, useMayChangeMany } from "./EngineMany";
+import { EnginePinSheet } from "./EnginePin";
 import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
@@ -163,6 +165,7 @@ function Page(
     readonly held: KinManyHeld;
   } | null>(null);
   const [changing, setChanging] = useState(false);
+  const [pinning, setPinning] = useState(false);
   const mayMany = useMayChangeMany(props.target.environmentId);
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const tab = useKinTab();
@@ -425,6 +428,16 @@ function Page(
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
     ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
+    ...(about === null || draft !== undefined
+      ? []
+      : [
+          {
+            id: "pin",
+            title: m(KIN_PINS_COPY.pinToChat),
+            icon: "pin" as const,
+            onPress: () => setPinning(true),
+          },
+        ]),
     ...importItems,
     ...(exportItems.length === 0
       ? []
@@ -811,6 +824,14 @@ function Page(
             onOpen(row);
           }}
           onKeepBoth={() => void acts.keepBoth()}
+        />
+      )}
+      {!pinning || about === null ? null : (
+        <EnginePinSheet
+          target={props.target}
+          record={about.row.id}
+          title={look.title}
+          onClose={() => setPinning(false)}
         />
       )}
       {!changing || choosingIn === undefined ? null : (

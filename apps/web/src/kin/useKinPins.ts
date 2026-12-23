@@ -2,7 +2,8 @@ import { makeKinPinsHooks } from "@t3tools/client-runtime/kin/react/kinPinsHooks
 
 import { kinHookApp } from "./kinHookApp";
 
-export const { useKinPinZones, useKinPins, useKinPinActions } = makeKinPinsHooks(kinHookApp);
+export const { useKinPinZones, useKinPins, useKinPinActions, useKinRecordPins } =
+  makeKinPinsHooks(kinHookApp);
 
 /** Recomputes day counts when this browser tab becomes visible or focused again. */
 export function subscribeKinPinsForeground(update: () => void): () => void {

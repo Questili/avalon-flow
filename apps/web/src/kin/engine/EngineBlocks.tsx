@@ -1,3 +1,4 @@
+import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinFiguresLook, KinPageLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
@@ -12,7 +13,7 @@ import {
   type KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { EllipsisIcon, PrinterIcon } from "lucide-react";
+import { EllipsisIcon, PinIcon, PrinterIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../../components/ui/button";
@@ -196,11 +197,15 @@ export function EngineMore(props: {
   /** The last step its kind has. */
   readonly lastStage?: string | undefined;
   readonly onPrint?: (option: KinEnginePrintOption) => void;
+  /** Pins the record to one of the reader's chats, or takes it off. */
+  readonly onPin?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const { onPin } = props;
   const prints = props.prints ?? [];
-  if (props.can.length === 0 && prints.length === 0) return null;
+  const reads = prints.length > 0 || onPin !== undefined;
+  if (props.can.length === 0 && !reads) return null;
   const ends = (one: KinEngineDoable) => kinActEnds(one, props.lastStage);
   const calm = props.can.filter((one) => !ends(one));
   const grave = props.can.filter(ends);
@@ -211,7 +216,7 @@ export function EngineMore(props: {
           <Button
             size={props.size ?? "icon-xs"}
             variant="ghost-muted"
-            disabled={props.disabled && prints.length === 0}
+            disabled={props.disabled && !reads}
             aria-label={props.title.trim() === "" ? gt`More` : gt`More for ${props.title}`}
           >
             <EllipsisIcon />
@@ -228,14 +233,20 @@ export function EngineMore(props: {
             {one.label}
           </MenuItem>
         ))}
-        {calm.length > 0 && prints.length > 0 ? <MenuSeparator /> : null}
+        {calm.length > 0 && reads ? <MenuSeparator /> : null}
         {prints.map((option) => (
           <MenuItem key={`print:${option.id}`} onClick={() => props.onPrint?.(option)}>
             <PrinterIcon />
             {kinPrintLabel(option, prints.length === 1, props.kindLabel, m)}
           </MenuItem>
         ))}
-        {grave.length > 0 && calm.length + prints.length > 0 ? <MenuSeparator /> : null}
+        {onPin === undefined ? null : (
+          <MenuItem onClick={onPin}>
+            <PinIcon />
+            {m(KIN_PINS_COPY.pinToChat)}
+          </MenuItem>
+        )}
+        {grave.length > 0 && (calm.length > 0 || reads) ? <MenuSeparator /> : null}
         {grave.map((one) => (
           <MenuItem
             key={`${one.kind}:${one.id}`}

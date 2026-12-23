@@ -593,6 +593,8 @@ const samples = {
   KinChatPinsInput: [pinsInput],
   KinChatPinInput: [{ ...pinsInput, key: "projects:73" }],
   KinChatUnpinInput: [{ ...pinsInput, pinId }],
+  KinChatPinnedInInput: [{ orgId: pinsInput.orgId, key: "projects:73" }],
+  KinChatPinnedInResult: [{ pins: [] }, { pins: [{ chatId: pinsInput.chatId, pinId }] }],
   KinChatPinsResult: [{ pins: [] }, { pins: livePins }],
   KinChatHistoryInput: [{ chatId: "chat-1", beforeSeq: 2, limit: 100 }],
   KinChatHistoryResult: [

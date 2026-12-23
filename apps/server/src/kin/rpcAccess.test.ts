@@ -86,6 +86,7 @@ const MEMBER = [
   "kin.chat.history",
   "kin.chat.members",
   "kin.chat.pin",
+  "kin.chat.pinnedIn",
   "kin.chat.pins",
   "kin.chat.stopAll",
   "kin.chat.subscribe",

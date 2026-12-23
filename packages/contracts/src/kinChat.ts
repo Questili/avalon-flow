@@ -1741,6 +1741,13 @@ export const KinChatPinsResult = Schema.Struct({
   pins: Schema.Array(KinChatPin),
 });
 export type KinChatPinsResult = typeof KinChatPinsResult.Type;
+export const KinChatPinnedInInput = Schema.Struct({ orgId: KinOrgId, key: KinRecordName });
+export type KinChatPinnedInInput = typeof KinChatPinnedInInput.Type;
+/** The asker's own chats this record is pinned in. */
+export const KinChatPinnedInResult = Schema.Struct({
+  pins: Schema.Array(Schema.Struct({ chatId: KinChatId, pinId: KinChatPinId })),
+});
+export type KinChatPinnedInResult = typeof KinChatPinnedInResult.Type;
 
 export const KIN_CHAT_WS_METHODS = {
   orgsList: "kin.orgs.list",
@@ -1760,6 +1767,7 @@ export const KIN_CHAT_WS_METHODS = {
   chatPins: "kin.chat.pins",
   chatPin: "kin.chat.pin",
   chatUnpin: "kin.chat.unpin",
+  chatPinnedIn: "kin.chat.pinnedIn",
   messagesSend: "kin.messages.send",
   messagesRetry: "kin.messages.retry",
   messagesMarkRead: "kin.messages.markRead",
@@ -1865,6 +1873,11 @@ export const KinChatRpcs = [
     success: KinChatPinsResult,
     error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
   }),
+  Rpc.make(KIN_CHAT_WS_METHODS.chatPinnedIn, {
+    payload: KinChatPinnedInInput,
+    success: KinChatPinnedInResult,
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
   Rpc.make(KIN_CHAT_WS_METHODS.messagesSend, {
     payload: KinMessagesSendInput,
     success: KinMessage,
@@ -1931,6 +1944,7 @@ export const KIN_CHAT_RPC_SCOPES = {
   [KIN_CHAT_WS_METHODS.chatPins]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.chatPin]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.chatUnpin]: AuthKinChatScope,
+  [KIN_CHAT_WS_METHODS.chatPinnedIn]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.messagesSend]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.messagesRetry]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.messagesMarkRead]: AuthKinChatScope,
