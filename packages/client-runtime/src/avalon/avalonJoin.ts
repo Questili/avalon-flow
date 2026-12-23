@@ -1,20 +1,13 @@
 import {
-  AVALON_WORK_RPC_SCOPES,
   avalonOwnerLevel,
-  sessionGrantsScope,
   sessionIsChatOnly,
-  type AuthEnvironmentScope,
   type EnvironmentId,
   type AvalonPersonAccess,
   type AvalonShell,
   type SessionGrantInput,
 } from "@t3tools/contracts";
-import {
-  avalonDestinations,
-  type AvalonDestination,
-  type AvalonPlacesRefused,
-} from "./avalonNavigation.ts";
-import { avalonSectionOn, type AvalonListSectionId } from "./avalonShell.ts";
+import { type AvalonPlacesRefused } from "./avalonNavigation.ts";
+import { avalonSectionOn } from "./avalonShell.ts";
 import { msg } from "gt-i18n";
 import type { ConnectionAttemptError } from "../connection/model.ts";
 import {
@@ -269,31 +262,8 @@ export function avalonAccessEnded(
   );
 }
 
-const grants = (session: SessionGrantInput | null) => (scope: AuthEnvironmentScope) =>
-  session !== null && sessionGrantsScope(session, scope);
-
-export type AvalonHomeTab = "chats" | "work" | "team" | "memory" | "settings";
-
-/** A tab of the phone's dock, distinct even when a space and a list share an id. */
-export type AvalonDockTab = AvalonDestination | "deals" | AvalonListSectionId | `space:${string}`;
-
 /** Places the host has answered it won't show this viewer, which a grant can't tell apart. */
 export type AvalonDockRefused = AvalonPlacesRefused;
-
-/** The dock for a session: `avalonDestinations`, with Work read from the session's grant. */
-export function avalonDockTabs(
-  session: SessionGrantInput | null,
-  ownerLevel: boolean,
-  refused: AvalonDockRefused,
-  reaches: AvalonPlaceReach | null = null,
-): ReadonlyArray<AvalonDockTab> {
-  return avalonDestinations({
-    work: grants(session)(AVALON_WORK_RPC_SCOPES["avalon.work.list"]),
-    ownerLevel,
-    refused,
-    reaches,
-  });
-}
 
 /**
  * Which places someone besides the owner reaches: switched on for them, while the company has that
@@ -337,21 +307,4 @@ export function avalonViewerOwnerLevel(
 ): boolean {
   if (access !== null) return avalonOwnerLevel(access);
   return session !== null && session.authenticated && !sessionIsChatOnly(session);
-}
-
-/**
- * The tabs of an Avalon-only home, in order: a tab whose page the host would refuse is never offered.
- * A member gets chats, work and settings; the owner and a co-owner also team and memory.
- */
-export function avalonHomeTabs(
-  session: SessionGrantInput | null,
-  ownerLevel: boolean,
-): ReadonlyArray<AvalonHomeTab> {
-  const allowed = grants(session);
-  return [
-    "chats",
-    ...(allowed(AVALON_WORK_RPC_SCOPES["avalon.work.list"]) ? (["work"] as const) : []),
-    ...(ownerLevel ? (["team", "memory"] as const) : []),
-    "settings",
-  ];
 }

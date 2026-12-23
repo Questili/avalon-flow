@@ -76,7 +76,9 @@ export function EngineFormDialog(props: {
   const gt = useGT();
   const m = useMessages();
   const start = avalonFormStart(can, row);
-  const parts = avalonFormParts(can, start, props.about);
+  const [typed, setTyped] = useState<AvalonEngineDraft>({});
+  const draft = { ...start, ...typed };
+  const parts = avalonFormParts(can, start, props.about, draft);
   const isBlank = (field: AvalonEngineDoable["asks"][number]) => start[field.name] === "";
   // What still has to be said, else the first thing there is to type over.
   const begin =
@@ -86,7 +88,6 @@ export function EngineFormDialog(props: {
         (at === 0 && isBlank(field)) || ["text", "number", "money"].includes(field.type._tag),
     );
   const [more, setMore] = useState(false);
-  const [typed, setTyped] = useState<AvalonEngineDraft>({});
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<AvalonEngineAnswer | null>(null);
@@ -94,7 +95,6 @@ export function EngineFormDialog(props: {
   const [adding, setAdding] = useState<Adding | null>(null);
   const { uploading, onUploading } = useEngineUploading();
   const body = useRef<HTMLDivElement>(null);
-  const draft = { ...start, ...typed };
   const made = avalonFormCommand(can, draft, row, { currency: props.currency, m });
   const unseen = useAvalonEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};

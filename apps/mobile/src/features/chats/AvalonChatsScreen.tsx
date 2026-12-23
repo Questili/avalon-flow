@@ -36,6 +36,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
 import { RowPressable } from "../../components/ui/RowPressable";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { AvalonJoinedBanner } from "./components/AvalonJoinedBanner";
 import { AvalonJoinSetupSheet } from "./components/AvalonJoinSetupSheet";
@@ -48,7 +49,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AvalonMemoryEntry } from "./AvalonMemoryScreen";
 import { AvalonOnboardingCard } from "./AvalonOnboardingCard";
 import { AvalonTeamEntry } from "./AvalonTeamScreen";
-import { AvalonWorkEntry } from "./AvalonWorkScreen";
+import { AvalonPlaceEntries } from "./components/AvalonPlaceEntries";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import {
   AvalonChatRow,
@@ -297,7 +298,7 @@ function AvalonChatsForHost({
               // Settings pages and tabs, and the list is chats.
               newLeadAt === null || AVALON_ONLY || docked ? null : (
                 <>
-                  <AvalonWorkEntry
+                  <AvalonPlaceEntries
                     environmentId={newLeadAt.environmentId}
                     orgId={newLeadAt.orgId}
                   />
@@ -685,6 +686,7 @@ function AvalonChatsFoldedList(props: {
 }) {
   const bottomInset = useAvalonBottomInset();
   const { state, onOpenChat, banner, filter } = props;
+  const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const nowMs = useNowMinuteMs();
@@ -847,6 +849,23 @@ function AvalonChatsFoldedList(props: {
             />
           ) : null
         }
+        ListFooterComponent={
+          filter ? (
+            <ListActionRow
+              icon="magnifyingglass"
+              label={gt`Search everywhere for “${{ words: filter.words }}”`}
+              onPress={() =>
+                navigation.navigate("AvalonSearch", {
+                  environmentId: state.environmentId,
+                  orgId: filter.orgId,
+                  text: filter.words,
+                })
+              }
+            />
+          ) : (
+            props.agents
+          )
+        }
         keyExtractor={(item) =>
           item.type === "chat"
             ? item.row.chat.chatId
@@ -954,7 +973,6 @@ function AvalonChatsFoldedList(props: {
             {props.memory}
           </>
         }
-        ListFooterComponent={props.agents}
       />
     </AvalonChatSwipeGroupContext>
   );

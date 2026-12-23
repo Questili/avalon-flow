@@ -93,11 +93,6 @@ vi.mock("./avalonPictures", async () => {
   return { useAvalonProfiles: () => R.success(profiles()) };
 });
 
-vi.mock("./AvalonPersonTasks", () => ({
-  AvalonPersonTasks: (props: { readonly personId: string }) => (
-    <p>{`Tasks ${props.personId} holds`}</p>
-  ),
-}));
 vi.mock("./AvalonAvatar", () => ({ AvalonAvatar: () => null, AvalonInitials: () => null }));
 vi.mock("./AvalonAway", () => ({ AvalonAwayRow: () => null }));
 vi.mock("./AvalonTasksKeys", () => ({ AvalonTasksKeysSection: () => null }));
@@ -190,12 +185,6 @@ const opened = async (path: string, personId: AvalonPersonId) => {
 };
 
 describe("a person's profile over an Avalon page", () => {
-  it("lists what someone else holds, as their Team page does", async () => {
-    await using _screen = await opened("/avalon", zoya);
-    await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
-    await expect.element(page.getByText("Tasks zoya holds")).toBeVisible();
-  });
-
   it("opens, closes, and opens again without reloading", async () => {
     await using _screen = await opened("/avalon", zoya);
     await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();

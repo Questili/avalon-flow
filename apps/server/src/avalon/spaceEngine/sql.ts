@@ -2,6 +2,7 @@ import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import { FIRST_SECOND, LAST_SECOND, UNIT, whole } from "./reader.ts";
+import { FROM_1970, MOST_STEPS, workWeekOf } from "./workdays.ts";
 import { kindOfId, topAggs } from "./engine.ts";
 import {
   ANY,
@@ -136,6 +137,8 @@ const inside = (n: Node): ReadonlyArray<Node> => {
     case "cmp":
     case "has":
     case "days":
+    case "workdays":
+    case "add_workdays":
       return [n.a, n.b];
     case "not":
     case "round":
@@ -304,6 +307,8 @@ const soFar = (pre: Extract<ReadyAgg, { kind: "grouped" }>): Halves => ({
 /** Whether every record summed had an amount, in a currency it could tell. */
 const filled = (pre: Extract<ReadyAgg, { kind: "grouped" }>, bag = true) =>
   `COALESCE(SUM(${pre.n}), 0) = COALESCE(SUM(${pre.f!})${bag ? ` FILTER (WHERE k IS NOT NULL)` : ""}, 0)`;
+/** A date's day, counted as `workdays.ts` counts them. */
+const dayNumber = (date: string) => `(unixepoch(substr(${date}, 1, 10)) / 86400 + ${FROM_1970})`;
 /** Works a text out once under a short name, unless repeating it costs nothing. */
 const once = (
   parts: Readonly<Record<string, string>>,
@@ -1050,6 +1055,14 @@ export class Query {
         const day = (m: Node) => `unixepoch(substr(${go(m)}, 1, 10))`;
         return `((${day(n.b)} - ${day(n.a)}) / 86400)`;
       }
+      case "workdays":
+        return once({ a: dayNumber(go(n.a)), b: dayNumber(go(n.b)) }, ({ a, b }) => {
+          const { holidays } = workWeekOf(this.company);
+          const off = this.#counted(holidays, (day) => `${day} BETWEEN ${a} AND ${b}`);
+          return `(CASE WHEN ${b} < ${a} THEN 0 ELSE ${this.#passed(b!)} - ${this.#passed(`(${a} - 1)`)}${off} END)`;
+        });
+      case "add_workdays":
+        return this.#afterWorkdays(go(n.a), go(n.b));
       case "in":
         return `(${go(n.a)} ${n.not ? "NOT IN" : "IN"} (${n.of.map((v) => this.bind(v)).join(", ")}))`;
       case "has": {
@@ -1080,6 +1093,40 @@ export class Query {
       case "agg":
         return this.#aggregate(n, at, how);
     }
+  }
+  /** Weekdays worked up to a day, that day counted, before any holiday is left out. */
+  #passed(day: string): string {
+    const { worked, by } = workWeekOf(this.company);
+    return `(${day} / 7 * ${worked} + CAST(substr('${by.join("")}', ${day} % 7 + 1, 1) AS INTEGER))`;
+  }
+  /** Takes off how many of these numbers a test lets through; nothing at all where there are none. */
+  #counted(of: ReadonlyArray<number>, test: (one: string) => string, sign = "-"): string {
+    if (of.length === 0) return "";
+    const p = this.alias();
+    return ` ${sign} (SELECT COUNT(*) FROM json_each(${this.bind(JSON.stringify(of))}) ${p} WHERE ${test(`${p}.value`)})`;
+  }
+  /** `workdayAfter` in SQL, step by step: the day, how many are worked by the one looked for, that day. */
+  #afterWorkdays(from: string, steps: string): string {
+    const { worked, on, holidays, before } = workWeekOf(this.company);
+    const by = (day: string) =>
+      `${this.#passed(day)}${this.#counted(holidays, (one) => `${one} <= ${day}`)}`;
+    const nth = `CASE WHEN n > 0 THEN ${by("t")} + n ELSE ${by("(t - 1)")} + n + 1 END`;
+    const at = `nth${this.#counted(before, (one) => `${one} < nth`, "+")} - 1`;
+    const day = `(i / ${worked} * 7 + CAST(substr('${on.join("")}', i % ${worked} + 1, 1) AS INTEGER) - ${FROM_1970}) * 86400`;
+    const text = `CASE WHEN n = 0 THEN d WHEN nth > 0 AND s BETWEEN ${FIRST_SECOND} AND ${LAST_SECOND} THEN strftime('%Y-%m-%d', s, 'unixepoch') || substr(d, 11) END`;
+    const layers = [
+      `d, n, nth, ${day} AS s`,
+      `d, n, nth, ${at} AS i`,
+      `d, n, ${nth} AS nth`,
+      `d, n, ${dayNumber("d")} AS t`,
+    ];
+    const start = `(SELECT ${from} AS d, ${steps} AS n LIMIT -1)`;
+    const inner = layers.reduceRight(
+      (of, columns, i) =>
+        `(SELECT ${columns} FROM ${of}${i === layers.length - 1 ? ` WHERE n BETWEEN -${MOST_STEPS} AND ${MOST_STEPS}` : ""} LIMIT -1)`,
+      start,
+    );
+    return `(SELECT ${text} FROM ${inner})`;
   }
   /** A value worked out over one lens: already there on the row, or written out in place. */
   #worth(n: Value, at: Place, how: How, lens: Lens | undefined): string {

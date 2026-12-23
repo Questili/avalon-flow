@@ -90,7 +90,6 @@ vi.mock("./components/AvalonLoadFailed", () => ({ AvalonLoadFailed: () => null }
 vi.mock("./components/AvalonAvatar", () => ({ AvalonAvatar: () => null }));
 vi.mock("./components/AvalonTab", () => ({ avalonTabActions: {}, useAvalonTab: () => ({}) }));
 vi.mock("./components/AvalonTick", () => ({ AVALON_TICK_COLUMN: 0, AvalonTick: () => null }));
-vi.mock("./components/AvalonUnreadPill", () => ({ AvalonUnreadButton: () => null }));
 vi.mock("./components/AvalonWorkStateSymbol", () => ({ AvalonWorkStateSymbol: () => null }));
 vi.mock("./components/avalonTextGrows", () => ({
   avalonLines: () => 1,
@@ -248,8 +247,9 @@ describe("Mobile form discard guards", () => {
     expect(own).toMatch(/useAvalonAskBeforeDiscard\(value\.trim\(\) !== ""\)/);
     expect(own.match(/leave\(\);\s*navigation\.goBack\(\);/g)).toHaveLength(2);
     // Text edited in place on a page that is itself no form.
-    for (const page of ["./AvalonAgentInstructions.tsx", "./components/AvalonProjectNote.tsx"])
-      expect(source(page)).toMatch(/useAvalonAskBeforeDiscard\(draft !== null && /);
+    expect(source("./AvalonAgentInstructions.tsx")).toMatch(
+      /useAvalonAskBeforeDiscard\(draft !== null && /,
+    );
 
     // Mobile BriefForm wires useAvalonAskBeforeDiscard(avalonFormTyped(opened, draft)) and releases before goBack().
     expect(briefsSource).toMatch(/useAvalonAskBeforeDiscard\(avalonFormTyped\(opened, draft\)\)/);

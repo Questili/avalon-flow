@@ -4,7 +4,6 @@ import {
   AVALON_COMPANY_SETTINGS_RPC_ACCESS,
   AVALON_COMPANY_SETTINGS_RPC_SCOPES,
 } from "./avalonCompanySettings.ts";
-import { AvalonShellRpcs, AVALON_SHELL_RPC_SCOPES } from "./avalonShell.ts";
 import { AvalonEngineRpcs, AVALON_ENGINE_RPC_SCOPES } from "./avalonEngine.ts";
 import { AvalonEngineBuildRpcs, AVALON_ENGINE_BUILD_RPC_SCOPES } from "./avalonEngineBuild.ts";
 import {
@@ -29,7 +28,6 @@ import {
   AVALON_ENGINE_LIVE_RPC_AGGREGATES,
   AVALON_ENGINE_LIVE_RPC_SCOPES,
 } from "./avalonEngineLive.ts";
-import { AvalonSpaceRpcs, AVALON_SPACE_RPC_SCOPES } from "./avalonSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
@@ -65,50 +63,29 @@ import {
   AvalonReachListResult,
   AvalonReachSetInput,
 } from "./avalonLead.ts";
-import { AvalonApprovalRpcs, AVALON_APPROVAL_RPC_SCOPES } from "./avalonApprovals.ts";
 import { AvalonLevelRpcs, AVALON_LEVEL_RPC_SCOPES } from "./avalonLevels.ts";
 import { AvalonMemoryRpcs, AVALON_MEMORY_RPC_SCOPES } from "./avalonMemory.ts";
 import { AvalonWorkRpcs, AVALON_WORK_RPC_SCOPES } from "./avalonWork.ts";
 import { AvalonDocsRpcs, AVALON_DOCS_RPC_SCOPES } from "./avalonDocs.ts";
 import { AvalonScheduledRpcs } from "./avalonScheduled.ts";
 import { AvalonFilesRpcs, AVALON_FILES_RPC_SCOPES } from "./avalonFiles.ts";
-import { AvalonDealRpcs, AVALON_DEAL_RPC_SCOPES } from "./avalonDeals.ts";
-import { AvalonImportRpcs, AVALON_IMPORT_RPC_SCOPES } from "./avalonImport.ts";
 import { AvalonFinanceRpcs, AVALON_FINANCE_RPC_SCOPES } from "./avalonFinance.ts";
-import { AvalonStatementRpcs, AVALON_STATEMENT_RPC_SCOPES } from "./avalonStatements.ts";
-import { AvalonMoneyAnswerRpcs, AVALON_MONEY_ANSWER_RPC_SCOPES } from "./avalonMoneyAnswers.ts";
-import { AvalonMoneyLiveRpcs, AVALON_MONEY_LIVE_RPC_SCOPES } from "./avalonMoneyLive.ts";
 import { AvalonRefreshRpcs, AVALON_REFRESH_RPC_SCOPES } from "./avalonRefresh.ts";
 import { AvalonPulseRpcs, AVALON_PULSE_RPC_SCOPES } from "./avalonPulse.ts";
 import { AvalonOpenRpcs, AVALON_OPEN_RPC_SCOPES } from "./avalonOpen.ts";
-import { AvalonBankSenderRpcs, AVALON_BANK_SENDER_RPC_SCOPES } from "./avalonBankSenders.ts";
 import { AvalonHostRpcs, AVALON_HOST_RPC_SCOPES } from "./avalonHostCare.ts";
 import { AvalonBillRpcs, AVALON_BILL_RPC_SCOPES } from "./avalonBills.ts";
 import { AvalonBillSenderRpcs } from "./avalonBillSenders.ts";
 import { AvalonAppRpcs, AVALON_APP_RPC_SCOPES } from "./avalonApp.ts";
 import {
   AvalonChatError,
-  AvalonChatId,
   AvalonChatRpcs,
   AvalonGroupRpcs,
   AvalonLeadInterruptInput,
   AvalonLeadInterruptResult,
-  AvalonMessageId,
-  AvalonOrgId,
   AVALON_CHAT_RPC_SCOPES,
   type AvalonPersonAccess,
 } from "./avalonChat.ts";
-import { AvalonRequestId } from "./avalonSchemas.ts";
-import {
-  AVALON_UI_LIMITS,
-  AvalonUiCell,
-  AvalonUiConfirmResult,
-  AvalonUiEditPayload,
-  AvalonUiFigureId,
-  AvalonUiId,
-  AvalonUiProposal,
-  AvalonUiSnapshot,
-} from "./avalonUiBlock.ts";
 import { AvalonPushRpcs, AVALON_PUSH_RPC_SCOPES } from "./avalonPush.ts";
 import { AvalonPeopleRpcs, AVALON_PEOPLE_RPC_SCOPES } from "./avalonPeople.ts";
 import {
@@ -132,7 +109,6 @@ import {
 import { EnvironmentAuthorizationError, AuthAvalonChatScope } from "./auth.ts";
 import type { AVALON_CHAT_WS_METHODS } from "./avalonChat.ts";
 import type { AVALON_PUSH_WS_METHODS } from "./avalonPush.ts";
-import type { AVALON_WORK_WS_METHODS } from "./avalonWork.ts";
 
 const AvalonError = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 const AvalonBudgetRpcs = [
@@ -292,66 +268,6 @@ const AvalonTimeZoneRpcs = [
     error: AvalonError,
   }),
 ] as const;
-/** One UI figure on one message of one chat, as a person who may read that message names it. */
-const AvalonUiTarget = {
-  orgId: AvalonOrgId,
-  chatId: AvalonChatId,
-  messageId: AvalonMessageId,
-  figureId: AvalonUiFigureId,
-};
-const AvalonUiOpId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80));
-export const AvalonUiSubscribeInput = Schema.Struct(AvalonUiTarget);
-export type AvalonUiSubscribeInput = typeof AvalonUiSubscribeInput.Type;
-export const AvalonUiProposeInput = Schema.Struct({
-  ...AvalonUiTarget,
-  actionId: AvalonUiId,
-  /** The chosen row's key, as the snapshot gave it. */
-  selection: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
-  values: Schema.Array(Schema.Struct({ field: AvalonUiId, value: AvalonUiCell })).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(AVALON_UI_LIMITS.formFields),
-  ),
-  /** The row's revision the person saw. */
-  revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonUiProposeInput = typeof AvalonUiProposeInput.Type;
-export const AvalonUiConfirmInput = Schema.Struct({
-  ...AvalonUiTarget,
-  opId: AvalonUiOpId,
-  payload: AvalonUiEditPayload,
-  expectedPayloadHash: Schema.String.check(Schema.isMaxLength(128)),
-});
-export type AvalonUiConfirmInput = typeof AvalonUiConfirmInput.Type;
-export const AvalonUiCancelInput = Schema.Struct({ ...AvalonUiTarget, opId: AvalonUiOpId });
-export type AvalonUiCancelInput = typeof AvalonUiCancelInput.Type;
-/**
- * A person's own interactive figures: read with their rights, and a change proposed by them and
- * confirmed by them only. A coding agent's key reaches none of these.
- */
-export const AvalonUiRpcs = [
-  Rpc.make("avalon.ui.subscribe", {
-    payload: AvalonUiSubscribeInput,
-    success: AvalonUiSnapshot,
-    error: AvalonError,
-    stream: true,
-  }),
-  Rpc.make("avalon.ui.propose", {
-    payload: AvalonUiProposeInput,
-    success: AvalonUiProposal,
-    error: AvalonError,
-  }),
-  Rpc.make("avalon.ui.confirm", {
-    payload: AvalonUiConfirmInput,
-    success: AvalonUiConfirmResult,
-    error: AvalonError,
-  }),
-  Rpc.make("avalon.ui.cancel", {
-    payload: AvalonUiCancelInput,
-    success: Schema.Void,
-    error: AvalonError,
-  }),
-] as const;
 export const AvalonChatAndBudgetRpcs = [
   ...AvalonChatRpcs,
   ...AvalonGroupRpcs,
@@ -363,40 +279,27 @@ export const AvalonChatAndBudgetRpcs = [
 ] as const;
 export type AvalonSubscriptionRpcTag =
   | (typeof AVALON_CHAT_WS_METHODS)["chatsSubscribe" | "chatSubscribe"]
-  | typeof AVALON_WORK_WS_METHODS.subscribe
   | "avalon.refreshes.subscribe"
   | "avalon.pulse.subscribe"
-  | "avalon.money.subscribe"
-  | "avalon.spaces.subscribe"
   | "avalon.engine.live"
   | "avalon.engine.check"
   | "avalon.engine.build.watch"
   | "avalon.open.subscribe"
-  | "avalon.ui.subscribe"
   | "avalon.files.subscribe"
   | (typeof AVALON_PUSH_WS_METHODS)["watch" | "desktopNotices"];
 export const AvalonRpcs = [
   ...AvalonChatAndBudgetRpcs,
-  ...AvalonUiRpcs,
   AvalonAsksDismissAllRpc,
   ...AvalonCompanySettingsRpcs,
-  ...AvalonApprovalRpcs,
   ...AvalonLevelRpcs,
   ...AvalonMemoryRpcs,
   ...AvalonWorkRpcs,
-  ...AvalonDealRpcs,
-  ...AvalonImportRpcs,
   ...AvalonDocsRpcs,
   ...AvalonFilesRpcs,
   ...AvalonScheduledRpcs,
   ...AvalonFinanceRpcs,
-  ...AvalonMoneyAnswerRpcs,
-  ...AvalonMoneyLiveRpcs,
-  ...AvalonStatementRpcs,
   ...AvalonPushRpcs,
   ...AvalonPeopleRpcs,
-  ...AvalonShellRpcs,
-  ...AvalonSpaceRpcs,
   ...AvalonEngineRpcs,
   ...AvalonEngineBuildRpcs,
   ...AvalonEngineViewRpcs,
@@ -412,7 +315,6 @@ export const AvalonRpcs = [
   ...AvalonRefreshRpcs,
   ...AvalonPulseRpcs,
   ...AvalonOpenRpcs,
-  ...AvalonBankSenderRpcs,
   ...AvalonBillSenderRpcs,
   ...AvalonHostRpcs,
   ...AvalonBillRpcs,
@@ -428,23 +330,14 @@ export const AVALON_RPC_SCOPES = {
   ...AVALON_COMPANY_SETTINGS_RPC_SCOPES,
   ...AVALON_CHAT_RPC_SCOPES,
   [AvalonAsksDismissAllRpc._tag]: AuthAvalonChatScope,
-  ...AVALON_APPROVAL_RPC_SCOPES,
   ...AVALON_LEVEL_RPC_SCOPES,
   ...AVALON_MEMORY_RPC_SCOPES,
   ...AVALON_WORK_RPC_SCOPES,
-  ...AVALON_BANK_SENDER_RPC_SCOPES,
-  ...AVALON_DEAL_RPC_SCOPES,
-  ...AVALON_IMPORT_RPC_SCOPES,
   ...AVALON_DOCS_RPC_SCOPES,
   ...AVALON_FILES_RPC_SCOPES,
   ...AVALON_FINANCE_RPC_SCOPES,
-  ...AVALON_MONEY_ANSWER_RPC_SCOPES,
-  ...AVALON_MONEY_LIVE_RPC_SCOPES,
-  ...AVALON_STATEMENT_RPC_SCOPES,
   ...AVALON_PUSH_RPC_SCOPES,
   ...AVALON_PEOPLE_RPC_SCOPES,
-  ...AVALON_SHELL_RPC_SCOPES,
-  ...AVALON_SPACE_RPC_SCOPES,
   ...AVALON_ENGINE_RPC_SCOPES,
   ...AVALON_ENGINE_BUILD_RPC_SCOPES,
   ...AVALON_ENGINE_VIEW_RPC_SCOPES,
@@ -505,10 +398,6 @@ export const AVALON_RPC_SCOPES = {
   "avalon.groups.setCompany": AuthAvalonChatScope,
   "avalon.triggers.getTimeZone": AuthAvalonChatScope,
   "avalon.triggers.setTimeZone": AuthAvalonChatScope,
-  "avalon.ui.subscribe": AuthAvalonChatScope,
-  "avalon.ui.propose": AuthAvalonChatScope,
-  "avalon.ui.confirm": AuthAvalonChatScope,
-  "avalon.ui.cancel": AuthAvalonChatScope,
   ...AVALON_APP_RPC_SCOPES,
 } as const;
 
@@ -605,11 +494,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.visuals.hosts.remove": "owner_level",
   "avalon.visuals.seal.set": "owner_level",
   "avalon.visuals.outside.load": "person",
-  // A person's own figure in a chat they read; the service checks the message and each row.
-  "avalon.ui.subscribe": "person",
-  "avalon.ui.propose": "person",
-  "avalon.ui.confirm": "person",
-  "avalon.ui.cancel": "person",
   "avalon.levels.get": avalonHandoverAccess("agents"),
   "avalon.levels.lower": avalonHandoverAccess("agents"),
   "avalon.levels.raise": avalonHandoverAccess("agents"),
@@ -622,64 +506,9 @@ const AVALON_RPC_ACCESS = {
   "avalon.memory.setTeamMemory": "owner_level",
   "avalon.memory.readRules": avalonHandoverAccess("agents"),
   "avalon.memory.saveRules": avalonHandoverAccess("agents"),
-  "avalon.work.summary": "person",
-  "avalon.work.list": "person",
-  "avalon.work.get": "person",
   "avalon.work.looked": "person",
-  "avalon.work.subscribe": "person",
-  "avalon.work.create": "person",
-  "avalon.work.assign": "person",
-  "avalon.work.update": "person",
-  // Whoever may change the task; the service checks, as for `avalon.work.update`.
-  "avalon.work.tickStep": "person",
-  "avalon.work.chatPromises": "person",
-  "avalon.work.changeChatPromise": "person",
-  "avalon.work.handBack": "person",
-  "avalon.work.nudge": "person",
-  "avalon.work.handOver": "person",
   // Anyone who sees the entry; its author or the owner level removes one (`recordComments.ts`).
   "avalon.work.discuss": "person",
-  // Whoever may edit the entry (`can.edit`); the service checks.
-  "avalon.work.linkAdd": "person",
-  "avalon.work.linkRemove": "person",
-  "avalon.work.projectNote": "person",
-  "avalon.work.confirm": "owner_level",
-  "avalon.work.share": "owner_level",
-  "avalon.work.decline": "owner_level",
-  // Clients, Docs and Money reads show anyone else only what `personSees` lets them, by place.
-  "avalon.work.parties": "person",
-  "avalon.work.party": "person",
-  "avalon.work.projects": "person",
-  "avalon.work.project": "person",
-  // A member with the Clients switch on too: the service checks each call on its stored rows.
-  "avalon.work.history": "person",
-  "avalon.work.createParty": "person",
-  "avalon.work.updateParty": "person",
-  "avalon.work.createContact": "person",
-  "avalon.work.updateContact": "person",
-  // A teammate starts a project they lead, with who is on it; its money stays owner level.
-  "avalon.work.createProject": "person",
-  "avalon.work.updateProject": "person",
-  // Anyone on the project too: the service checks who is on it (`teamGuard`).
-  "avalon.work.projectPeople": "person",
-  "avalon.work.logTouch": "person",
-  "avalon.work.removeTouch": "person",
-  // Deals: a teammate reads and changes theirs; the service decides. Stages are owner level.
-  "avalon.work.deals": "person",
-  "avalon.work.deal": "person",
-  "avalon.work.createDeal": "person",
-  "avalon.work.createPartyWithDeal": "person",
-  "avalon.work.updateDeal": "person",
-  "avalon.work.moveDeal": "person",
-  "avalon.work.dealStep": "person",
-  "avalon.work.dealStages": "person",
-  "avalon.work.setDealStages": "person",
-  "avalon.work.setDealQuietDays": "owner_level",
-  // Bringing a file in, and taking it away again: the owner level; the service decides too.
-  "avalon.import.check": "owner_level",
-  "avalon.import.apply": "owner_level",
-  "avalon.import.undo": "owner_level",
-  "avalon.import.runs": "owner_level",
   "avalon.docs.get": "person",
   "avalon.docs.history": "person",
   "avalon.docs.diff": "person",
@@ -691,7 +520,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.docs.label": avalonHandoverAccess("files"),
   "avalon.docs.clearRecipeLabel": "owner_level",
   "avalon.docs.labelRecipe": "owner_level",
-  "avalon.docs.setDefaultRecipe": "owner_level",
   "avalon.docs.startWhatWeSell": "owner_level",
   // The owner level, or someone on the doc's project: the service decides from stored rows.
   "avalon.docs.editSection": "person",
@@ -721,41 +549,10 @@ const AVALON_RPC_ACCESS = {
   "avalon.files.setAudience": avalonHandoverAccess("files"),
   "avalon.files.label": avalonHandoverAccess("files"),
   "avalon.files.check": avalonHandoverAccess("files"),
-  "avalon.work.lists": "person",
-  "avalon.work.updateList": "person",
-  "avalon.work.defineList": "person",
-  "avalon.work.dates": "person",
-  "avalon.work.money": "person",
-  "avalon.work.cash": "owner_level",
-  "avalon.money.subscribe": "owner_level",
-  "avalon.work.outlook": "owner_level",
-  "avalon.work.budgets": "owner_level",
-  "avalon.work.setBudget": "owner_level",
-  "avalon.work.entryLines": "owner_level",
-  "avalon.work.invoiceFromQuote": "owner_level",
-  "avalon.work.newInvoice": "owner_level",
-  "avalon.work.newExpense": "owner_level",
-  "avalon.work.matchPartner": "owner_level",
-  "avalon.work.recordPayment": avalonHandoverAccess("books"),
-  "avalon.work.voidPayment": avalonHandoverAccess("books"),
-  "avalon.work.files": "owner_level",
   "avalon.work.companyProfile": avalonHandoverAccess("company"),
   "avalon.work.exportLink": "owner_level",
   "avalon.work.setCompanyProfile": avalonHandoverAccess("company"),
   "avalon.work.answerCountryCard": avalonHandoverAccess("company"),
-  "avalon.shell.set": "owner_level",
-  // A space's rows are each reader's own; the runner and the services decide each change.
-  "avalon.spaces.list": "person",
-  "avalon.spaces.setBar": "person",
-  "avalon.spaces.subscribe": "person",
-  "avalon.spaces.rows": "person",
-  "avalon.spaces.change": "person",
-  "avalon.spaces.childMutate": "person",
-  "avalon.spaces.childRows": "person",
-  "avalon.spaces.proposeAction": "person",
-  "avalon.spaces.confirmAction": "person",
-  "avalon.spaces.cancelAction": "person",
-  "avalon.spaces.shape": "person",
   // Records and pages are each reader's own; building, publishing and pausing are the owners'.
   "avalon.engine.spaces": "person",
   "avalon.engine.page": "person",
@@ -819,24 +616,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.engine.transfer.export": "person",
   "avalon.engine.print": "person",
   "avalon.engine.printMail": "owner_level",
-  "avalon.work.issue": "owner_level",
-  "avalon.work.nextNumber": "owner_level",
-  "avalon.work.void": "owner_level",
-  "avalon.work.unvoid": "owner_level",
-  "avalon.work.receipts": "owner_level",
-  "avalon.work.makeReceipt": "owner_level",
-  "avalon.work.undoCreditPayment": "owner_level",
-  "avalon.work.unapplyCredit": "owner_level",
-  "avalon.work.draftCreditNote": "owner_level",
-  "avalon.work.statementUnlock": "owner_level",
-  "avalon.work.statementForgetPassword": "owner_level",
-  "avalon.work.statementApply": "owner_level",
-  "avalon.work.statementUndo": "owner_level",
-  "avalon.work.statementReread": "owner_level",
-  "avalon.work.statementSelect": "owner_level",
-  "avalon.work.statementRows": "owner_level",
-  "avalon.work.statementPasswords": "owner_level",
-  "avalon.work.statementForgetAccount": "owner_level",
   "avalon.bills.add": "owner_level",
   "avalon.bills.list": "owner_level",
   "avalon.bills.keepRead": "owner_level",
@@ -882,12 +661,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.pulse.handle": "person",
   "avalon.pulse.aside": "person",
   "avalon.open.subscribe": "person",
-  // Which mail may write Bank transactions: the owner level's, as other money settings are.
-  "avalon.bankSenders.list": "owner_level",
-  "avalon.bankSenders.add": "owner_level",
-  "avalon.bankSenders.remove": "owner_level",
-  "avalon.bankSenders.approve": "owner_level",
-  "avalon.bankSenders.decline": "owner_level",
   "avalon.billSenders.list": "owner_level",
   "avalon.billSenders.approve": "owner_level",
   "avalon.billSenders.decline": "owner_level",
@@ -902,8 +675,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.host.backUpNow": "owner_level",
   "avalon.host.retry": "owner_level",
   "avalon.host.restartHandled": "owner_level",
-  "avalon.goals.list": "person",
-  "avalon.goals.save": avalonHandoverAccess("company"),
   "avalon.checkIns.list": avalonHandoverAccess("agents"),
   "avalon.checkIns.save": avalonHandoverAccess("agents"),
   "avalon.checkIns.act": avalonHandoverAccess("agents"),
@@ -1027,11 +798,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.pulse.handle": "avalon-pulse",
   "avalon.pulse.aside": "avalon-pulse",
   "avalon.open.subscribe": "avalon-pulse",
-  "avalon.bankSenders.list": "avalon-work",
-  "avalon.bankSenders.add": "avalon-work",
-  "avalon.bankSenders.remove": "avalon-work",
-  "avalon.bankSenders.approve": "avalon-work",
-  "avalon.bankSenders.decline": "avalon-work",
   "avalon.billSenders.list": "avalon-work",
   "avalon.billSenders.approve": "avalon-work",
   "avalon.billSenders.decline": "avalon-work",
@@ -1045,8 +811,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.host.backUpNow": "avalon-host",
   "avalon.host.retry": "avalon-host",
   "avalon.host.restartHandled": "avalon-host",
-  "avalon.goals.list": "avalon-pulse",
-  "avalon.goals.save": "avalon-pulse",
   "avalon.checkIns.list": "avalon-pulse",
   "avalon.checkIns.save": "avalon-pulse",
   "avalon.checkIns.act": "avalon-pulse",
@@ -1143,7 +907,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.docs.label": "avalon-docs",
   "avalon.docs.clearRecipeLabel": "avalon-docs",
   "avalon.docs.labelRecipe": "avalon-docs",
-  "avalon.docs.setDefaultRecipe": "avalon-docs",
   "avalon.docs.startWhatWeSell": "avalon-docs",
   "avalon.docs.editSection": "avalon-docs",
   "avalon.docs.readers": "avalon-docs",
@@ -1168,79 +931,12 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.files.chips": "avalon-files",
   "avalon.files.reach": "avalon-files",
   "avalon.files.check": "avalon-files",
-  "avalon.work.summary": "avalon-work",
-  "avalon.work.list": "avalon-work",
-  "avalon.work.get": "avalon-work",
   "avalon.work.looked": "avalon-work",
-  "avalon.work.subscribe": "avalon-work",
-  "avalon.work.create": "avalon-work",
-  "avalon.work.assign": "avalon-work",
-  "avalon.work.handBack": "avalon-work",
-  "avalon.work.nudge": "avalon-work",
-  "avalon.work.handOver": "avalon-work",
   "avalon.work.discuss": "avalon-work",
-  "avalon.work.linkAdd": "avalon-work",
-  "avalon.work.linkRemove": "avalon-work",
-  "avalon.work.projectNote": "avalon-work",
-  "avalon.work.update": "avalon-work",
-  "avalon.work.tickStep": "avalon-work",
-  "avalon.work.chatPromises": "avalon-work",
-  "avalon.work.changeChatPromise": "avalon-work",
-  "avalon.work.confirm": "avalon-work",
-  "avalon.work.decline": "avalon-work",
-  "avalon.work.share": "avalon-work",
-  "avalon.work.parties": "avalon-work",
-  "avalon.work.party": "avalon-work",
-  "avalon.work.projects": "avalon-work",
-  "avalon.work.project": "avalon-work",
-  "avalon.work.history": "avalon-work",
-  "avalon.work.createParty": "avalon-work",
-  "avalon.work.updateParty": "avalon-work",
-  "avalon.work.createContact": "avalon-work",
-  "avalon.work.updateContact": "avalon-work",
-  "avalon.work.createProject": "avalon-work",
-  "avalon.work.updateProject": "avalon-work",
-  "avalon.work.projectPeople": "avalon-work",
-  "avalon.work.logTouch": "avalon-work",
-  "avalon.work.removeTouch": "avalon-work",
-  "avalon.work.deals": "avalon-work",
-  "avalon.work.deal": "avalon-work",
-  "avalon.work.createDeal": "avalon-work",
-  "avalon.work.createPartyWithDeal": "avalon-work",
-  "avalon.work.updateDeal": "avalon-work",
-  "avalon.work.moveDeal": "avalon-work",
-  "avalon.work.dealStep": "avalon-work",
-  "avalon.work.dealStages": "avalon-work",
-  "avalon.work.setDealStages": "avalon-work",
-  "avalon.work.setDealQuietDays": "avalon-work",
-  "avalon.import.check": "avalon-work",
-  "avalon.import.apply": "avalon-work",
-  "avalon.import.undo": "avalon-work",
-  "avalon.import.runs": "avalon-work",
-  "avalon.work.lists": "avalon-work",
-  "avalon.work.updateList": "avalon-work",
-  "avalon.work.defineList": "avalon-work",
-  "avalon.work.dates": "avalon-work",
-  "avalon.work.money": "avalon-work",
-  "avalon.work.recordPayment": "avalon-work",
-  "avalon.work.voidPayment": "avalon-work",
-  "avalon.work.files": "avalon-work",
   "avalon.work.companyProfile": "avalon-work",
   "avalon.work.exportLink": "avalon-work",
   "avalon.work.setCompanyProfile": "avalon-work",
   "avalon.work.answerCountryCard": "avalon-work",
-  "avalon.shell.set": "avalon-work",
-  "avalon.spaces.list": "avalon-work",
-  "avalon.spaces.setBar": "avalon-work",
-  "avalon.spaces.subscribe": "avalon-work",
-  "avalon.spaces.rows": "avalon-work",
-  "avalon.spaces.change": "avalon-work",
-  "avalon.spaces.childMutate": "avalon-spaces",
-  "avalon.spaces.childRows": "avalon-spaces",
-  "avalon.spaces.proposeAction": "avalon-work",
-  "avalon.spaces.confirmAction": "avalon-work",
-  "avalon.spaces.cancelAction": "avalon-work",
-  "avalon.spaces.shape": "avalon-work",
   "avalon.engine.spaces": "avalon-spaces",
   "avalon.engine.page": "avalon-spaces",
   "avalon.engine.list": "avalon-spaces",
@@ -1307,34 +1003,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.engine.transfer.export": "avalon-spaces",
   "avalon.engine.print": "avalon-spaces",
   "avalon.engine.printMail": "avalon-spaces",
-  "avalon.work.issue": "avalon-work",
-  "avalon.work.void": "avalon-work",
-  "avalon.work.unvoid": "avalon-work",
-  "avalon.work.nextNumber": "avalon-work",
-  "avalon.work.receipts": "avalon-work",
-  "avalon.work.makeReceipt": "avalon-work",
-  "avalon.work.undoCreditPayment": "avalon-work",
-  "avalon.work.unapplyCredit": "avalon-work",
-  "avalon.work.draftCreditNote": "avalon-work",
-  "avalon.work.cash": "avalon-work",
-  "avalon.money.subscribe": "avalon-work",
-  "avalon.work.outlook": "avalon-work",
-  "avalon.work.budgets": "avalon-work",
-  "avalon.work.setBudget": "avalon-work",
-  "avalon.work.entryLines": "avalon-work",
-  "avalon.work.invoiceFromQuote": "avalon-work",
-  "avalon.work.newInvoice": "avalon-work",
-  "avalon.work.newExpense": "avalon-work",
-  "avalon.work.matchPartner": "avalon-work",
-  "avalon.work.statementUnlock": "avalon-work",
-  "avalon.work.statementForgetPassword": "avalon-work",
-  "avalon.work.statementApply": "avalon-work",
-  "avalon.work.statementUndo": "avalon-work",
-  "avalon.work.statementReread": "avalon-work",
-  "avalon.work.statementSelect": "avalon-work",
-  "avalon.work.statementRows": "avalon-work",
-  "avalon.work.statementPasswords": "avalon-work",
-  "avalon.work.statementForgetAccount": "avalon-work",
   "avalon.bills.add": "avalon-work",
   "avalon.bills.list": "avalon-work",
   "avalon.bills.keepRead": "avalon-work",
@@ -1352,10 +1020,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.visuals.hosts.remove": "avalon-chat",
   "avalon.visuals.seal.set": "avalon-chat",
   "avalon.visuals.outside.load": "avalon-chat",
-  "avalon.ui.subscribe": "avalon-chat",
-  "avalon.ui.propose": "avalon-chat",
-  "avalon.ui.confirm": "avalon-chat",
-  "avalon.ui.cancel": "avalon-chat",
   "avalon.triggers.getTimeZone": "avalon-triggers",
   "avalon.triggers.setTimeZone": "avalon-triggers",
   "avalon.connections.list": "avalon-connections",

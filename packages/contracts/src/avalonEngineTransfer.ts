@@ -105,13 +105,16 @@ export type AvalonEngineTransferColumn = typeof AvalonEngineTransferColumn.Type;
 export const AvalonEngineTransferRowProblem = Schema.Struct({
   /** 1-based data row number. */
   row: NonNegativeInt,
+  /** Every row with this same cell and this same problem, so one answer settles them all. */
+  rows: Schema.Array(NonNegativeInt),
   /** 1-based line number in the CSV or paste. */
   line: NonNegativeInt,
   field: Schema.optional(TransferTarget),
   fieldLabel: Schema.optional(Words),
+  /** The whole cell as it stands. */
   value: Schema.String,
   say: Words,
-  /** Valid choices or nearest names when helpful. */
+  /** Whole cells that would fit: valid choices or nearest names when helpful. */
   fits: Schema.optional(Schema.Array(Schema.String)),
 });
 export type AvalonEngineTransferRowProblem = typeof AvalonEngineTransferRowProblem.Type;

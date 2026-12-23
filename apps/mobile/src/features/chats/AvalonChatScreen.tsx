@@ -1,5 +1,3 @@
-import { avalonChatAgreementCandidate } from "@t3tools/client-runtime/avalon/react/avalonAgreementHooks";
-import { AvalonChatPromises } from "./AvalonChatPromises";
 import { getMessages, msg, useLocale, useMessages } from "gt-react-native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonReplyButtons } from "@t3tools/client-runtime/avalon/avalonReplyButtons";
@@ -12,7 +10,6 @@ import {
   avalonReadsEarlierAtTop,
   type AvalonChatRow,
 } from "@t3tools/client-runtime/avalon/avalonChatScreen";
-import { avalonIsDealKey } from "@t3tools/client-runtime/avalon/avalonDeals";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import { avalonAccessEndedCopy } from "@t3tools/client-runtime/avalon/avalonJoin";
@@ -1827,7 +1824,6 @@ function AvalonChatFeed(props: {
               ? () => composerRef.current?.reply(avalonReplyTarget(message, authorOf(item)))
               : null
           }
-          onUiReply={canReply ? (text) => void composerRef.current?.restore(text) : undefined}
           onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           onOpenReceipt={() => setReceiptFor(message.messageId)}
           onLinkPress={onLinkPress}
@@ -1854,15 +1850,6 @@ function AvalonChatFeed(props: {
                 },
               })}
         />
-        {avalonChatAgreementCandidate(message, props.viewer.personId) ? (
-          <AvalonChatPromises
-            key={message.messageId}
-            environmentId={props.environmentId}
-            orgId={message.orgId}
-            result="open"
-            messageId={message.messageId}
-          />
-        ) : null}
       </>
     );
   };
@@ -1909,12 +1896,11 @@ function AvalonChatFeed(props: {
                   }
             }
             onOpen={(open) => {
-              const target = { environmentId: props.environmentId, orgId: props.orgId };
-              if (open.kind === "project")
-                navigation.navigate("AvalonProject", { ...target, project: open.key });
-              else if (avalonIsDealKey(open.key))
-                navigation.navigate("AvalonDeal", { ...target, deal: open.key });
-              else navigation.navigate("AvalonWorkItem", { ...target, task: open.key });
+              navigation.navigate("AvalonRecordLanding", {
+                environmentId: props.environmentId,
+                orgId: props.orgId,
+                key: open.key,
+              });
             }}
           />
         );

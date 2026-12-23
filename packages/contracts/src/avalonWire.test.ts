@@ -2,16 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import * as SchemaAST from "effect/SchemaAST";
 
-import { AvalonOrgId, AvalonPersonId } from "./avalonChat.ts";
-import { AvalonMoneySummary } from "./avalonFinance.ts";
-import {
-  AvalonMoneyEvent,
-  type AvalonMoneyLive,
-  avalonMoneyApply,
-  avalonMoneyDiff,
-} from "./avalonMoneyLive.ts";
 import {
   avalonOpenApply,
   avalonOpenDiff,
@@ -21,249 +12,12 @@ import {
 import type { AvalonPulseFact } from "./avalonPulse.ts";
 import {
   AvalonContact,
-  AvalonPartyKind,
-  AvalonPartyPage,
   AvalonPartyRow,
   AvalonProjectRow,
-  type AvalonRecord,
   AvalonRecordChange,
   AvalonRecordComment,
-  type AvalonRecordCan,
-  type AvalonWorkListResult,
 } from "./avalonWork.ts";
-import { avalonCompactWorkList, avalonPulsePage, avalonRestoreWorkList } from "./avalonWire.ts";
-
-// Invented rows only.
-const orgId = AvalonOrgId.make("org");
-const can = (edit: boolean): AvalonRecordCan => ({
-  states: edit ? ["open", "done"] : [],
-  edit,
-  party: edit,
-  project: edit,
-  clearProject: edit,
-  give: edit,
-  takeBack: false,
-  mark: edit,
-  unmark: edit,
-  share: false,
-  confirm: false,
-});
-const record = (key: string, extra: Partial<AvalonRecord> = {}) =>
-  ({
-    recordId: `rec-${key}`,
-    orgId,
-    key,
-    title: `Invented ${key}`,
-    state: "open",
-    waitingOn: null,
-    owner: { _tag: "person", personId: "owner" },
-    category: null,
-    side: "ours",
-    dueAt: null,
-    dueAllDay: false,
-    late: false,
-    confirmed: true,
-    sensitive: false,
-    working: false,
-    pullRequest: null,
-    rev: 1,
-    createdAt: "2026-11-01T00:00:00.000Z",
-    updatedAt: "2026-11-01T00:00:00.000Z",
-    closedAt: null,
-    ...extra,
-  }) as AvalonRecord;
-
-const moneySummary: AvalonMoneySummary = {
-  asOf: "2026-11-28T12:00:00Z",
-  timeZone: "UTC",
-  thisMonth: "2026-11",
-  lastMonth: "2026-10",
-  financialYear: "FY2026",
-  owed: { total: [], overdue: [], invoices: 0, overdueInvoices: 0, byClient: [] },
-  received: { thisMonth: [], lastMonth: [] },
-  receivedThisFinancialYear: [],
-  spent: {
-    thisMonth: { total: [], byCategory: [] },
-    lastMonth: { total: [], byCategory: [] },
-  },
-  spentThisFinancialYear: [],
-  upcoming: [],
-  upcomingTotal: 0,
-  series: [],
-};
-
-type OptionalSummaryField = {
-  [K in keyof AvalonMoneySummary]-?: undefined extends AvalonMoneySummary[K] ? K : never;
-}[keyof AvalonMoneySummary];
-
-const optionalSummaryValues = {
-  financialYearStartMonth: 1,
-  toPay: {
-    total: [{ minor: 1200, currency: "USD" }],
-    dueSoon: [],
-    bills: 1,
-    dueSoonBills: 0,
-    lateBills: 0,
-  },
-  tdsDeducted: { thisMonth: [{ minor: 100, currency: "USD" }], lastMonth: [] },
-  tdsDeductedThisFinancialYear: [{ minor: 100, currency: "USD" }],
-  suggested: [{ record: record("E-1"), listName: "Expenses" }],
-  suggestedLists: [{ list: "expenses", listName: "Expenses", count: 1 }],
-  about: {},
-} satisfies { [K in OptionalSummaryField]-?: NonNullable<AvalonMoneySummary[K]> };
-
-const optionalSummaryFields = Object.entries(AvalonMoneySummary.fields)
-  .filter(([, field]) => SchemaAST.isOptional(field.ast))
-  .map(([field]) => field as OptionalSummaryField);
-
-function whatInstalledAppsDo(held: AvalonMoneyLive, event: AvalonMoneyEvent): AvalonMoneyLive {
-  if (event._tag === "snapshot") return event.live;
-  if (event._tag === "current") return held;
-  const { _tag, hash: _hash, summary, listsOpen: _listsOpen, ...whole } = event;
-  return {
-    ...held,
-    ...whole,
-    ...(summary === undefined || held.summary === undefined
-      ? {}
-      : { summary: { ...held.summary, ...summary } }),
-  };
-}
-
-const decodeMoneyEvent = Schema.decodeUnknownSync(AvalonMoneyEvent);
-
-describe("Money live wire", () => {
-  it.each(optionalSummaryFields)(
-    "clears %s on installed apps when the field goes away",
-    (field) => {
-      const budgets = { month: "2026-11", budgets: [] };
-      const before = {
-        summary: { ...moneySummary, [field]: optionalSummaryValues[field] },
-        budgets,
-      };
-      const after = { summary: moneySummary };
-      const diff = avalonMoneyDiff(before, after);
-      expect(diff).not.toBeNull();
-      if (diff === null) return;
-      const event = decodeMoneyEvent(
-        "replacement" in diff
-          ? { _tag: "snapshot", live: diff.replacement, hash: "" }
-          : { ...diff, _tag: "changed", hash: "" },
-      );
-      const installed = whatInstalledAppsDo(before, event);
-      const current = event._tag === "changed" ? avalonMoneyApply(before, event) : installed;
-      expect(installed.summary).not.toHaveProperty(field);
-      expect(current).toEqual({ ...after, budgets });
-    },
-  );
-});
-
-describe("acceptCompactRows", () => {
-  it("restores every row as it was, the odd `can` and every set field included", () => {
-    const page: AvalonWorkListResult = {
-      records: [
-        record("W-1", { can: can(true) }),
-        record("W-2", {
-          can: can(true),
-          waitingOn: { _tag: "person", personId: AvalonPersonId.make("ana") },
-          category: "issue",
-          dueAt: "2026-11-02T18:29:59.999Z",
-          dueAllDay: true,
-          late: true,
-          confirmed: false,
-          sensitive: true,
-          working: true,
-          pullRequest: { url: "https://example.invalid/pr/1", number: 1 },
-          closedAt: "2026-11-03T00:00:00.000Z",
-        }),
-        record("W-3", { can: can(false) }),
-      ],
-      total: 3,
-      nextCursor: null,
-      seq: 9,
-      asOf: "2026-11-04T00:00:00.000Z",
-    };
-    const compact = avalonCompactWorkList(page);
-    expect(compact.records).toEqual([]);
-    expect(compact.can).toEqual(can(true));
-    expect(compact.rows?.map((row) => row.can)).toEqual([undefined, undefined, can(false)]);
-    expect(avalonRestoreWorkList(compact, orgId)).toEqual(page);
-  });
-
-  it("sends no shared `can` when a row has none, so none is made up for it", () => {
-    const page: AvalonWorkListResult = {
-      records: [record("W-1", { can: can(true) }), record("W-2")],
-      total: 2,
-      nextCursor: null,
-      seq: 1,
-      asOf: "2026-11-04T00:00:00.000Z",
-    };
-    const compact = avalonCompactWorkList(page);
-    expect(compact.can).toBeUndefined();
-    expect(avalonRestoreWorkList(compact, orgId)).toEqual(page);
-  });
-});
-
-describe("a prospect on the wire", () => {
-  const { prospect: _prospect, source: _source, tags: _tags, ...before } = AvalonPartyRow.fields;
-  // The row an app from before prospects decodes: everything new on it is optional and unknown.
-  const OlderRow = Schema.Struct(before);
-  // As a host sends it.
-  const row = {
-    recordId: "rec-C-3",
-    key: "C-3",
-    name: "Invented Tallmoor Logistics",
-    kind: "client",
-    prospect: true,
-    source: "Invented trade fair",
-    tags: ["freight"],
-    owner: { _tag: "person", personId: "zoya" },
-    active: true,
-    sensitive: false,
-    weOwe: 0,
-    theyOwe: 0,
-    late: 0,
-    overdue: 0,
-    lastContactAt: null,
-    next: null,
-    rev: 1,
-  };
-  const decodeUnknown = (schema: Schema.Codec<unknown, unknown>, input: unknown) =>
-    Schema.decodeUnknownSync(schema)(input);
-
-  it("reads as a client to an app from before prospects, which knows only clients and vendors", () => {
-    expect(AvalonPartyKind.literals).toEqual(["client", "vendor"]);
-    expect(decodeUnknown(AvalonPartyRow, row)).toMatchObject({ prospect: true, kind: "client" });
-    expect(decodeUnknown(OlderRow, row)).toMatchObject({
-      key: "C-3",
-      kind: "client",
-    });
-    const { can: _can, ...pageBefore } = AvalonPartyPage.fields;
-    expect(() =>
-      decodeUnknown(Schema.Struct(pageBefore), {
-        party: {
-          ...row,
-          notes: "",
-          terms: null,
-          address: null,
-          gstin: null,
-          placeOfSupply: null,
-          sensitiveFields: ["terms"],
-          createdAt: "2026-11-01T00:00:00.000Z",
-          updatedAt: "2026-11-01T00:00:00.000Z",
-          closedAt: null,
-          seq: 1,
-        },
-        contacts: [],
-        projects: [],
-        weOwe: { records: [], total: 0 },
-        theyOwe: { records: [], total: 0 },
-        can: { edit: true, log: true, owner: false },
-        seq: 1,
-        asOf: "2026-11-01T00:00:00.000Z",
-      }),
-    ).not.toThrow();
-  });
-});
+import { avalonPulsePage } from "./avalonWire.ts";
 
 describe("a campaign and tags on the wire", () => {
   const decode = (schema: Schema.Codec<unknown, unknown>, input: unknown) =>
@@ -333,8 +87,6 @@ describe("a campaign and tags on the wire", () => {
     ).toMatchObject({ source: "Invented harbour fair" });
   });
 });
-
-// As an app from before the mark decodes a change and a note: without `codingAgent`.
 const { codingAgent: _changeMark, ...changeBefore } = AvalonRecordChange.fields;
 const { codingAgent: _commentMark, ...commentBefore } = AvalonRecordComment.fields;
 const decodeOlderChange = Schema.decodeUnknownSync(Schema.Struct(changeBefore));

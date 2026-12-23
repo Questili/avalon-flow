@@ -21,12 +21,16 @@ import { isByCountry, madeText, SHAPES_KNOWN_IN } from "./textShapes.ts";
 export const TODAY = "2026-12-22",
   OWNER: Who = { id: "owner", owner: true, roles: [] };
 /** Before anything is added. Text that is written one way in each country is tried in one we know. */
-export const nothingYet = (c: C): State => ({
-  ...empty(c, TODAY),
-  ...(Object.values(c.kinds).some((k) => Object.values(k.fields).some((f) => isByCountry(f.d.as)))
-    ? { company: { country: SHAPES_KNOWN_IN } }
-    : {}),
-});
+export const nothingYet = (c: C): State => {
+  const kinds = Object.values(c.kinds);
+  const isHere = kinds.some((k) => Object.values(k.fields).some((f) => isByCountry(f.d.as)));
+  const rests = restDays(c) !== undefined;
+  const company = {
+    ...(isHere ? { country: SHAPES_KNOWN_IN } : {}),
+    ...(rests ? { holidays: [EDGE] } : {}),
+  };
+  return { ...empty(c, TODAY), ...(isHere || rests ? { company } : {}) };
+};
 export type Slice = {
   name: string;
   kinds: string[];
@@ -83,7 +87,7 @@ const governing = (k: CKind): Node[] => [
   ...k.rules.map((r) => r.node),
   ...(k.done ? [k.done] : []),
   ...Object.values(k.only).flatMap((rs) => rs.map((r) => r.node)),
-  ...k.waits.flatMap((w) => [w.who, ...(w.while ? [w.while] : [])]),
+  ...k.waits.flatMap((w) => [...(w.who ? [w.who] : []), ...(w.while ? [w.while] : [])]),
   ...(k.unique?.where ? [k.unique.where] : []),
   ...(k.unique?.takesOver?.map((t) => t.node) ?? []),
   ...(k.same?.where ? [k.same.where] : []),
@@ -96,6 +100,35 @@ const formulasOf = (k: CKind): Node[] => [
   ...Object.values(k.values).map((v) => v.node),
   ...governing(k),
 ];
+/** Whether its answer turns on which days the company works. */
+export const restsOn = (n: Node) => n.op === "workdays" || n.op === "add_workdays";
+const resting = new WeakMap<
+  C,
+  { readonly of: ReadonlyMap<string, ReadonlySet<string>> | undefined }
+>();
+/** The dates of each kind that working days are counted from or to; undefined when nothing counts any. */
+const restDays = (c: C): ReadonlyMap<string, ReadonlySet<string>> | undefined => {
+  const had = resting.get(c);
+  if (had) return had.of;
+  const of = new Map<string, Set<string>>();
+  let counts = false;
+  const look = (n: Node, kind: string) => {
+    let does = false;
+    walk(n, (m) => (does ||= restsOn(m)));
+    if (!does) return;
+    counts = true;
+    for (const r of kind ? allReads(c, n, kind) : reads(c, n, kind)) {
+      const field = c.kinds[r.kind]?.fields[r.name];
+      if (field?.ty.t !== "date" || field.d.auto) continue;
+      of.set(r.kind, (of.get(r.kind) ?? new Set()).add(r.name));
+    }
+  };
+  for (const k of Object.values(c.kinds)) for (const n of formulasOf(k)) look(n, k.name);
+  for (const f of Object.values(c.figures)) look(f.node, "");
+  const out = counts ? of : undefined;
+  resting.set(c, { of: out });
+  return out;
+};
 const needsLink = (k: CKind) =>
   Object.values(k.fields).some((f) => f.ty.t === "link" && (f.d.need === true || f.d.part));
 /** The kind a link is tried with. One to any record takes the plainest: one that needs no other. */
@@ -255,6 +288,8 @@ export function meeting(c: C): Set<string> {
   return out;
 }
 const EDGE = nextMonth(month(TODAY)) + "-01"; // the first day of a period: the day that is counted twice or never
+/** Where working days are counted: a Friday, the Saturday after it, and a holiday. */
+const NEAR_REST = ["2026-12-25", "2026-12-26", EDGE];
 const plainText = (f: Field, kind: string, n: number, s: State): string => {
   const made = madeText(f.d.as, s.company?.country, n);
   if (made !== undefined) return made;
@@ -465,6 +500,17 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
               for (const day of s.today === TODAY ? [EDGE] : [EDGE, TODAY])
                 out.push(add({ [f.name]: f.ty.time ? day + "T10:00" : day }));
           }
+        const rests = [...(restDays(c)?.get(kind) ?? [])].map((name) => k!.fields[name]!);
+        // Moved together, or a span of nothing but days off is only reached by changing one that is there.
+        if (rests.length)
+          for (const day of NEAR_REST)
+            out.push(
+              add(
+                Object.fromEntries(
+                  rests.map((f) => [f.name, f.ty.t === "date" && f.ty.time ? day + "T10:00" : day]),
+                ),
+              ),
+            );
       }
       if (k!.cur === "@" && recs!.length === 0) {
         const w = Object.fromEntries(dims.map(([f, v]) => [f, v[0]]));
@@ -628,14 +674,20 @@ export function spans(c: C): number[] {
   const out = new Set<number>();
   for (const { node } of Object.values(atomsOf(c)).flat()) {
     let waits = false;
+    let rests = false;
     const numbers: number[] = [];
     walk(node, (n) => {
+      if (restsOn(n)) waits = rests = true;
       if (n.op === "days" || n.op === "today" || n.op === "now") waits = true;
       if (n.op === "lit" && typeof n.v === "number") numbers.push(n.v);
     });
     if (waits)
       for (const n of numbers)
-        if (n > 0 && n <= 1000) for (const day of [n, n + 1]) out.add(Math.ceil(day));
+        if (n > 0 && n <= 1000) {
+          // Two working days can be a weekend and a holiday away.
+          const most = Math.ceil(n) + (rests ? 2 * Math.ceil(n / 5) + 2 : 1);
+          for (let day = Math.ceil(n); day <= most; day++) out.add(day);
+        }
   }
   const all = [...out].sort((a, b) => a - b).slice(0, 12);
   spansOf.set(c, all);

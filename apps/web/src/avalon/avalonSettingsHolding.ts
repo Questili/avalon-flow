@@ -2,7 +2,6 @@ import type { AvalonSettingsPage } from "@t3tools/client-runtime/avalon/avalonNa
 
 // A whole page found by name: it opens with no row to land on.
 const AVALON_SETTING_PAGES: Readonly<Record<string, AvalonSettingsPage>> = {
-  "avalon-sections": "sections",
   "avalon-memory": "memory",
   "avalon-rules": "rules",
   "avalon-host": "host",

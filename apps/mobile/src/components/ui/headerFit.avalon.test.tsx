@@ -109,8 +109,7 @@ interface Bar {
   readonly mustShow: ReadonlyArray<string>;
 }
 
-// Each page's bar as its screen builds it (AvalonProjectScreen, AvalonDocScreen, AvalonClientScreen,
-// AvalonDealScreen, AvalonWorkItemScreen), for the owner and for a lead, who may edit and add.
+// Bars of the shapes pages build (AvalonDocScreen, AvalonEngineScreen), few buttons to many.
 const PAGES: Record<string, Bar> = {
   "project, owner": {
     back: true,
@@ -146,7 +145,7 @@ const PAGES: Record<string, Bar> = {
   "task, lead": { back: true, actions: [ask, refresh], menus: [more], mustShow: [] },
 };
 
-// Each Home tab's bar (AvalonTasksList, AvalonClientsList, AvalonDocsList, AvalonDealsList, AvalonListScreen).
+// Home tabs' bars (AvalonChatsScreen, AvalonFilesScreen, AvalonHomeSpaceTab), few buttons to many.
 const TABS: Record<string, Bar> = {
   // AvalonChatsScreen: New is the add menu.
   Chats: {

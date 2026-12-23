@@ -97,7 +97,6 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { usePreparedConnection } from "../../state/session";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useAvalonShell } from "./state/useAvalonShell";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { ThreadMarkdownImage } from "../threads/ThreadMarkdownImage";
@@ -105,8 +104,8 @@ import { AvalonDocReadersRow } from "./components/AvalonDocReadersRow";
 import { AvalonLoading } from "./components/AvalonScreenState";
 import { AvalonDetailSkeleton } from "./components/AvalonSkeletons";
 import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
-import { AvalonDocFileRows } from "./AvalonInvoice";
-import { AvalonLinkedSection, useAvalonOpenLinked } from "./AvalonWorkItemScreen";
+import { AvalonDocFileRows } from "./components/AvalonDocFileRows";
+import { AvalonLinkedSection, useAvalonOpenLinked } from "./components/AvalonLinkedSection";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonDocLabel } from "./state/useAvalonDocLabel";
 import { useAvalonDoc } from "./state/useAvalonDocs";
@@ -454,8 +453,7 @@ function AvalonDocBody(
   // A generated file (an invoice PDF) has no words to compare or export as Markdown.
   const generated = avalonDocIsGeneratedFile(doc);
   const previous = generated ? null : avalonDocPrevious(doc.version);
-  const shell = useAvalonShell(environmentId);
-  const privacy = doc.readers === undefined ? avalonDocPrivacy(doc, shell) : null;
+  const privacy = doc.readers === undefined ? avalonDocPrivacy(doc) : null;
   const label = useAvalonDocLabel(target, doc);
   const ownerLevel = useAvalonIsOwnerLevel(environmentId);
   const kind = avalonDocKindOf(doc);
@@ -769,7 +767,7 @@ function AvalonDocBody(
                     label={party.title}
                     accessibilityLabel={`Open ${party.title}`}
                     onPress={() =>
-                      openRecord("AvalonClient", { environmentId, orgId, party: party.key })
+                      openRecord("AvalonRecordLanding", { environmentId, orgId, key: party.key })
                     }
                   />
                 )}
@@ -780,7 +778,7 @@ function AvalonDocBody(
                     label={project.title}
                     accessibilityLabel={`Open ${project.title}`}
                     onPress={() =>
-                      openRecord("AvalonProject", { environmentId, orgId, project: project.key })
+                      openRecord("AvalonRecordLanding", { environmentId, orgId, key: project.key })
                     }
                   />
                 )}
@@ -959,8 +957,7 @@ function AvalonDocBody(
             ))
           )}
           <View className="pt-3">
-            {/* The chips above name the doc's client and project already. */}
-            <AvalonLinkedSection item={doc} parentsShown onOpen={openLinked} />
+            <AvalonLinkedSection doc={doc} onOpen={openLinked} />
           </View>
         </AvalonScrollView>
       </ScreenContent>

@@ -13,7 +13,6 @@ import { engineIcon } from "./engine/engineIcon";
 import { avalonBarOrderAtom, avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
 import { avalonInboxUnreadAtom, avalonInboxWaitingCountAtom } from "./avalonListSwitch";
-import { useAvalonDestinations } from "./useAvalonDestinations";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
 
@@ -58,7 +57,6 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
   const gt = useGT();
   const { environmentId, orgId } = target;
   const pathname = useLocation({ select: (location) => location.pathname });
-  const places = useAvalonDestinations(target);
   const unread = useAtomValue(avalonInboxUnreadAtom(environmentId));
   const waiting = useAtomValue(avalonInboxWaitingCountAtom(environmentId));
   const spaceWaits = useAvalonOpenSpaceWaits(target);
@@ -76,7 +74,7 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
   const unknown = prefs.order.length === 0 && start === null;
   const engineAt = /^\/avalon\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
   const isWaiting = /^\/avalon\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
-  const isFiles = /^\/avalon\/[^/]+\/[^/]+\/(?:files|docs)(?:$|[/?#])/.test(pathname);
+  const isFiles = /^\/avalon\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
   const isChats =
     pathname === "/avalon" ||
     pathname === "/avalon/" ||
@@ -145,20 +143,13 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
             }),
       };
     }),
-    ...(places.destinations.includes("files")
-      ? [
-          {
-            id: "files",
-            label: gt`Files`,
-            icon: FolderIcon,
-            active: isFiles,
-            target: {
-              to: "/avalon/$environmentId/$orgId/files" as const,
-              params: { environmentId, orgId },
-            },
-          },
-        ]
-      : []),
+    {
+      id: "files",
+      label: gt`Files`,
+      icon: FolderIcon,
+      active: isFiles,
+      target: { to: "/avalon/$environmentId/$orgId/files", params: { environmentId, orgId } },
+    },
   ];
 
   return tabs.map((tab, at) => {

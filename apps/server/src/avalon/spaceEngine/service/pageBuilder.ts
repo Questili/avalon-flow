@@ -513,6 +513,9 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     ...(how === "by" && period ? { by: period } : {}),
   });
   if (answer === undefined) return;
+  const partly = room.rights.leavesOut(key);
+  // Nothing they may add up: an empty total would read as the company having none.
+  if (partly && (answer.value === null || Object.keys(Object(answer.value)).length === 0)) return;
   const type = figure.node.ty;
   const cell = (value: Raw) =>
     cellOf(type, value, null, {
@@ -532,6 +535,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     type: valueType(type),
     value: cell(answer.value),
     ...(saysLate(figure.late, answer.value) ? { late: true } : {}),
+    ...(partly ? { partly } : {}),
     ...(how === "in" ? { period: readable(period) } : {}),
     ...(answer.parts
       ? { parts: answer.parts.map((part) => ({ key: part.key, value: cell(part.value) })) }

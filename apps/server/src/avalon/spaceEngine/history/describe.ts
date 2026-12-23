@@ -417,6 +417,8 @@ export type UndoPlan =
       readonly withinWindow: boolean;
       readonly seq: number;
       readonly until: number;
+      /** What it would have taken and this person may not do, so whoever may can be named. */
+      readonly acts?: ReadonlyArray<string>;
     };
 
 /**
@@ -436,7 +438,13 @@ export const planUndo = (input: {
   const none = (
     reason: UndoRefusalReason,
     say: string,
-    opts: { isMine?: boolean; withinWindow?: boolean; seq?: number; until?: number } = {},
+    opts: {
+      isMine?: boolean;
+      withinWindow?: boolean;
+      seq?: number;
+      until?: number;
+      acts?: ReadonlyArray<string>;
+    } = {},
   ): UndoPlan => ({
     ok: false,
     reason,
@@ -445,6 +453,7 @@ export const planUndo = (input: {
     withinWindow: opts.withinWindow ?? false,
     seq: opts.seq ?? 0,
     until: opts.until ?? 0,
+    ...(opts.acts === undefined ? {} : { acts: opts.acts }),
   });
 
   if (latest === undefined) return none("nothing", "There is nothing to undo.");
@@ -518,6 +527,7 @@ export const planUndo = (input: {
   if (latest.op === "add") {
     if (!rights.mayWith(row, "reverse"))
       return none("not_allowed", `You don't have permission to remove this ${oneLower}.`, {
+        acts: ["reverse"],
         isMine: true,
         withinWindow: true,
         seq: latest.seq,
@@ -622,6 +632,7 @@ export const planUndo = (input: {
   );
   if (permitted.length === 0)
     return none("not_allowed", `You don't have permission to move this back to ${fromLabel}.`, {
+      acts: candidates.map(([move]) => move),
       isMine: true,
       withinWindow: true,
       seq: latest.seq,

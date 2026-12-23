@@ -15,7 +15,6 @@ import {
   type AvalonPersonPlaceSwitches,
   type AvalonPersonPlaces,
   type AvalonPersonProfile,
-  type AvalonShell,
   avalonIsLocalOnlyHost,
   avalonOwnerLevel,
   avalonWhenFormat,
@@ -28,9 +27,7 @@ import { mSource, msg, type M } from "gt-i18n";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { AvalonAvatarView } from "./avalonScreenState.ts";
 import { avalonRoleLine } from "./avalonProfiles.ts";
-import type { AvalonWorkChange } from "./avalonWorkStream.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
-import { avalonSectionNamed } from "./avalonShell.ts";
 
 export const AVALON_TEAM_TITLE = "Team";
 export const AVALON_TEAM_ADD = "Add teammate";
@@ -53,7 +50,7 @@ export const AVALON_TEAM_ADD_COPY = {
   nameHint: "This is how they appear in chats.",
   submit: "Make link",
   someoneElse: "Someone else with the same name",
-  seesFooter: "Tasks shared with the team, always. You can change these on their page later.",
+  seesFooter: "The Spaces they are in, always. You can change this on their page later.",
 } as const;
 
 /** Where a new teammate's switches start: client names on, money off, as the host; Files is everyone's. */
@@ -163,49 +160,25 @@ const avalonLoadLine = (load: { readonly open: number; readonly late: number }) 
   return load.late === 0 ? open : `${open}, ${load.late} late`;
 };
 
-/**
- * Open-task counts come with the profiles, which avatars keep alive and only people changes move.
- * A screen showing counts calls this with Work's task change number (null while Work isn't live);
- * true means read the profiles again. One per app, so screens stacked on each other read once.
- */
-export function avalonOpenCountsFollower(): (
-  key: string,
-  change: AvalonWorkChange | null,
-) => boolean {
-  const read = new Map<string, string>();
-  return (key, change) => {
-    if (change === null) return false;
-    const token = typeof change === "number" ? String(change) : `${change.epoch}:${change.seq}`;
-    if (read.get(key) === token) return false;
-    read.set(key, token);
-    return true;
-  };
-}
-
 /** The places a member's switches turn on, in the order the dock shows them. */
 export const AVALON_PLACE_SWITCHES = [
   {
     place: "money",
-    label: "Can see Money",
-    detail: "Read-only figures of what you share with the team.",
-  },
-  {
-    place: "clients",
-    label: "Can see Clients",
-    detail: "Client names and contacts. Never terms or what they owe.",
+    label: msg("Can see money papers"),
+    detail: msg("Opens the docs and files about money. Each Space has its own list of people."),
   },
 ] as const;
 
 /**
- * The owner's things a teammate can be handed beyond Money and Clients (`AVALON_HANDOVERS`), as
- * switches below those two. A shared mailbox is given in chat, where it can be named.
+ * The owner's things a teammate can be handed beyond money papers (`AVALON_HANDOVERS`), as
+ * switches below that one. A shared mailbox is given in chat, where it can be named.
  */
 export const AVALON_HANDOVER_SWITCHES = [
   {
     thing: "books",
     label: msg("Keeps the books"),
     detail: msg(
-      "Sees Money, and records payments, bills and repayments. Only owners issue invoices or send money.",
+      "Answers questions about bills and payments, and sees money papers. Only owners send money.",
     ),
   },
   {
@@ -231,17 +204,15 @@ export const AVALON_HANDOVER_SWITCHES = [
   {
     thing: "company",
     label: msg("Manages company settings"),
-    detail: msg(
-      "Sets company details, time zone, AI limits, goals and numbers to watch. Can pause and resume the company.",
-    ),
+    detail: msg("Sets company details, time zone and AI limits. Can pause and resume the company."),
   },
 ] as const;
 
-/** A teammate's page: the list that holds Money, Clients and what else they were handed. */
+/** A teammate's page: the list that holds money papers and what else they were handed. */
 export const AVALON_HANDOVER_COPY = {
   title: msg("What they can see and do"),
   description: msg(
-    "They always see Tasks shared with the team. Each one stays until you switch it off.",
+    "Each one stays until you switch it off. What they open in Spaces is set below.",
   ),
   mailbox: (name: string) => msg`Sends from ${{ name }}`,
   mailboxDetail: msg("Reads and sends from this shared mailbox."),
@@ -701,7 +672,7 @@ export function avalonRemoveAccessCopy(name: string): {
 } {
   return {
     title: `Remove ${name}'s access?`,
-    detail: `${name} is signed out on every device and any unused link stops working. Their open tasks stay in their name and show under Needs attention, for you to give to someone else; nothing moves on its own. A new link brings them back with the same role, projects, tasks and chats.`,
+    detail: `${name} is signed out on every device and any unused link stops working. What they looked after in Spaces stays in their name, and you are asked in chat who takes it. A new link brings them back with the same role, Spaces and chats.`,
     confirm: "Remove access",
   };
 }
@@ -764,13 +735,13 @@ export const AVALON_ACCESS_CHOICES = [
   {
     access: "co_owner",
     label: AVALON_ACCESS_LABELS.co_owner,
-    detail: msg("Runs the company with you: Tasks, Money, Clients, Files, agents and Settings."),
+    detail: msg("Runs the company with you: every Space, Files, agents and Settings."),
   },
   {
     access: "member",
     label: AVALON_ACCESS_LABELS.member,
     detail: msg(
-      "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
+      "Chats with anyone in the company unless you restrict it, and opens the Spaces they are in.",
     ),
   },
 ] as const satisfies ReadonlyArray<{
@@ -788,7 +759,6 @@ export function avalonAccessChangeCopy(
   name: string,
   access: AvalonPeopleSetAccessInput["access"],
   back = false,
-  shell?: AvalonShell | null,
 ): { readonly title: string; readonly detail: string; readonly confirm: string } {
   if (back)
     return access === "co_owner"
@@ -805,12 +775,12 @@ export function avalonAccessChangeCopy(
   return access === "co_owner"
     ? {
         title: `Make ${name} an owner?`,
-        detail: `${name} ${avalonSectionNamed(shell, "will see Tasks, Money, Clients, Files and Settings, use every agent in their own chats with it, and confirm what you can. They can also add and remove owners.")}`,
+        detail: `${name} will see every Space, Files and Settings, use every agent in their own chats with it, and confirm what you can. They can also add and remove owners.`,
         confirm: "Make owner",
       }
     : {
         title: `Make ${name} a teammate?`,
-        detail: `${name} goes back to chats and the tasks shared with them. Agent work they started stops now.`,
+        detail: `${name} goes back to chats and the Spaces they are in. Agent work they started stops now.`,
         confirm: "Make teammate",
       };
 }
@@ -828,18 +798,16 @@ export const avalonTeammateAgentsLine = (teammate: AvalonTeammate): string | nul
     ? `${teammate.name} can message every agent, each in their own chat.`
     : null;
 
-export type AvalonTeammateFold = "tasks" | "projects" | "reach" | "profile" | "devices";
+export type AvalonTeammateFold = "reach" | "profile" | "devices";
 
 /** The folded parts of a teammate's page, as headings. */
 export const AVALON_TEAMMATE_FOLDS: Record<AvalonTeammateFold, string> = {
-  tasks: "Tasks",
-  projects: "Projects",
   reach: "Who can message",
   profile: "Profile",
   devices: "Devices",
 };
 
-/** "2 projects", "1 device": a fold's count; null while it isn't read. */
+/** "2 devices", "1 device": a fold's count; null while it isn't read. */
 export const avalonFoldCount = (count: number | null, one: string, many: string): string | null =>
   count === null ? null : count === 1 ? `1 ${one}` : `${count} ${many}`;
 
@@ -858,13 +826,7 @@ export function avalonTeammatePage(
   const folds: ReadonlyArray<AvalonTeammateFold> =
     teammate.personId === null
       ? []
-      : [
-          "tasks",
-          ...(teammate.places === null ? [] : (["projects"] as const)),
-          "reach",
-          "profile",
-          ...(devices ? (["devices"] as const) : []),
-        ];
+      : ["reach", "profile", ...(devices ? (["devices"] as const) : [])];
   return {
     canSee: teammate.personId !== null && teammate.places !== null,
     canDo: avalonTeammateKindEditable(teammate, viewer),
@@ -1038,9 +1000,9 @@ export const AVALON_TEAM_COPY = {
   canDo: "What they can do",
   canDoBack: "What they can do when they're back",
   canSee: "What they can see",
-  sharedAlways: "Tasks shared with the team, always.",
+  sharedAlways: "The Spaces they are in, always.",
   /** Web's section line: the same, as a sentence. */
-  sharedAlwaysLine: "They always see Tasks shared with the team.",
+  sharedAlwaysLine: "They always see the Spaces they are in.",
   profileRow: "Their skills, how to talk to them, and their hours",
 } as const;
 
@@ -1111,15 +1073,8 @@ export const AVALON_TEAM_GROUPS = {
   /** Add teammate asks the name; what they see starts at the usual and sits behind More. */
   more: "More",
   less: "Less",
-  seesDefault: (sees: AvalonPersonPlaceSwitches) => {
-    const places = AVALON_PLACE_SWITCHES.filter((entry) => sees[entry.place]).map((entry) =>
-      entry.label.replace("Can see ", ""),
-    );
-    const last = places[places.length - 1];
-    return last === undefined
-      ? "Teammate · sees shared tasks only"
-      : `Teammate · can also see ${places.length === 1 ? last : `${places.slice(0, -1).join(", ")} and ${last}`}`;
-  },
+  seesDefault: (sees: AvalonPersonPlaceSwitches) =>
+    sees.money ? "Teammate · can also see money papers" : "Teammate · sees the Spaces they are in",
 } as const;
 
 /** The people on the team, and apart from them the invites nobody has opened yet. */

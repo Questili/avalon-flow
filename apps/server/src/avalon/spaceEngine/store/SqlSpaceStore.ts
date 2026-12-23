@@ -16,6 +16,7 @@ import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
 import { filesIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
+import { hasYetToMove } from "../movein/schema.ts";
 import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
@@ -918,6 +919,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           const live = yield* liveOf(org);
           if (live.definition !== ask.over)
             return no("Something else was published first. Check this again.");
+          if (live.definition === 0 && (yield* provide(hasYetToMove(org))))
+            return no(
+              "Your lists haven't moved to Spaces yet, so nothing was published. Finish the move first.",
+            );
           const { c, problems } = compileSources(ask.sources);
           if (problems.length > 0) return no(problems[0]!.message);
           const versions =

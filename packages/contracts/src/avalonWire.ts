@@ -1,4 +1,3 @@
-import type { AvalonOrgId } from "./avalonChat.ts";
 import type { AvalonDocListRow, AvalonDocRow } from "./avalonDocs.ts";
 import type {
   AvalonPulseChange,
@@ -81,30 +80,6 @@ function compactRecord(record: AvalonRecord, shared: string | undefined): Avalon
 export const avalonCompactRecord = (record: AvalonRecord): AvalonRecordCompact =>
   compactRecord(record, undefined);
 
-/** A compact row whole again; `shared` is the page's `can` for a row that carries none. */
-export function avalonRestoreRecord(
-  row: AvalonRecordCompact,
-  orgId: AvalonOrgId,
-  shared?: AvalonRecordCan,
-): AvalonRecord {
-  const can = row.can ?? shared;
-  return {
-    ...row,
-    orgId: row.orgId ?? orgId,
-    waitingOn: row.waitingOn ?? null,
-    category: row.category ?? null,
-    dueAt: row.dueAt ?? null,
-    dueAllDay: row.dueAllDay === true,
-    late: row.late === true,
-    confirmed: row.confirmed !== false,
-    sensitive: row.sensitive === true,
-    working: row.working === true,
-    pullRequest: row.pullRequest ?? null,
-    closedAt: row.closedAt ?? null,
-    ...(can === undefined ? {} : { can }),
-  };
-}
-
 /** The server's side of `acceptCompactRows`. */
 export function avalonCompactWorkList(result: AvalonWorkListResult): AvalonWorkListResult {
   const { records, ...rest } = result;
@@ -115,19 +90,6 @@ export function avalonCompactWorkList(result: AvalonWorkListResult): AvalonWorkL
     records: [],
     rows: records.map((record) => compactRecord(record, shared)),
     ...(can === undefined ? {} : { can }),
-  };
-}
-
-/** The client's side: the page as `records` again, whatever shape the host answered in. */
-export function avalonRestoreWorkList(
-  result: AvalonWorkListResult,
-  orgId: AvalonOrgId,
-): AvalonWorkListResult {
-  if (result.rows === undefined) return result;
-  const { rows, can: shared, ...rest } = result;
-  return {
-    ...rest,
-    records: rows.map((row) => avalonRestoreRecord(row, orgId, shared)),
   };
 }
 

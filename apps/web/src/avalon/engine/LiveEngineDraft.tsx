@@ -1,4 +1,14 @@
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
+import {
+  AVALON_DRAFT_OWNER,
+  avalonDraftChanged,
+  avalonDraftClarify,
+  avalonDraftFixAll,
+  avalonDraftFixOne,
+  avalonDraftStanding,
+  useAvalonDraftMoves,
+  type AvalonEngineProblem,
+} from "@t3tools/client-runtime/avalon/engine/drafts";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type {
@@ -7,9 +17,9 @@ import type {
   AvalonEnginePageView,
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
-import { use, useEffect, useRef, useState } from "react";
+import { use, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { toastManager } from "../../components/ui/toast";
@@ -19,16 +29,11 @@ import { openAvalonSettings } from "../avalonSettingsAddress";
 import { AvalonWorkNotice } from "../AvalonWorkParts";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
-import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonMoney";
+import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { DraftPickerContext } from "./build/draftPickerContext";
-import {
-  fixAllProblemsMessage,
-  fixOneProblemMessage,
-  type AvalonEngineProblem,
-} from "./build/draftCopy";
-import { DraftRoleBar, OWNER_DRAFT_ROLE } from "./build/DraftRoleBar";
+import { DraftRoleBar } from "./build/DraftRoleBar";
 import {
   useAvalonEngineDraftStudio,
   useAvalonEngineDraftTryAct,
@@ -60,12 +65,13 @@ export function LiveEngineDraft(
 ) {
   const { environmentId, orgId, draftId, record } = props;
   const gt = useGT();
+  const m = useMessages();
   const target = { environmentId, orgId };
   const zone = useAvalonWorkDirectory(target, true).names.zone ?? undefined;
   const owner = useAvalonOwnerLevel(environmentId);
   const online = avalonHostLink(useAvalonHostAt(environmentId)) === "connected";
 
-  const [role, setRole] = useState(OWNER_DRAFT_ROLE);
+  const [role, setRole] = useState(AVALON_DRAFT_OWNER);
   const [screen, setScreen] = useState<string | undefined>(props.screen);
   const [sandboxVersion, setSandboxVersion] = useState(0);
   const [dirtyLocal, setDirtyLocal] = useState(false);
@@ -75,7 +81,7 @@ export function LiveEngineDraft(
   const [asks, setAsks] = useState<ReadonlyArray<string>>([]);
   const [updatedNotice, setUpdatedNotice] = useState<string | null>(null);
 
-  const read = useAvalonEngineDraft(target, { draftId, screen, record });
+  const read = useAvalonEngineDraft(target, draftId);
   const { draft } = read;
   const view = draft._tag === "ready" ? draft.value : null;
   const rev = view?.rev ?? null;
@@ -85,7 +91,7 @@ export function LiveEngineDraft(
   const pulse = useAvalonEngineDraftWatch(target, draftId, owner && draft._tag !== "refused");
 
   const canPreview = view !== null && view.problems.length === 0;
-  const activeRole = role === OWNER_DRAFT_ROLE ? undefined : role;
+  const activeRole = role === AVALON_DRAFT_OWNER ? undefined : role;
   const tryHome = useAvalonEngineDraftTryPage(target, {
     draftId,
     rev,
@@ -112,43 +118,15 @@ export function LiveEngineDraft(
   const currency = useAvalonHomeCurrency(target);
   const country = useAvalonCompanyCountry(target);
 
-  // Sync live updates when another person or agent updates, checks or publishes this draft.
-  const lastPulseRef = useRef<{
-    readonly rev: number;
-    readonly checking: boolean;
-    readonly live: boolean;
-    readonly hasCard: boolean;
-  } | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reacts to live server draft heartbeat from other viewers or agents
-  useEffect(() => {
-    if (pulse === null) return;
-    const prev = lastPulseRef.current;
-    lastPulseRef.current = {
-      rev: pulse.rev,
-      checking: pulse.checking,
-      live: pulse.live,
-      hasCard: pulse.hasCard,
-    };
-    if (prev === null) return;
-    if (
-      prev.rev !== pulse.rev ||
-      prev.checking !== pulse.checking ||
-      prev.live !== pulse.live ||
-      prev.hasCard !== pulse.hasCard
-    ) {
-      if (prev.rev !== pulse.rev) {
-        setDirtyLocal(false);
-        setSandboxVersion((n) => n + 1);
-        setUpdatedNotice(
-          pulse.savedBy !== null
-            ? gt`${{ name: pulse.savedBy.name }} changed this draft. The sample records started again.`
-            : gt`This draft was changed. The sample records started again.`,
-        );
-      }
-      read.refresh();
-      studioRead.refresh();
+  useAvalonDraftMoves(pulse, (now, saved) => {
+    if (saved) {
+      setDirtyLocal(false);
+      setSandboxVersion((n) => n + 1);
+      setUpdatedNotice(avalonDraftChanged(m, now));
     }
-  }, [pulse, read, studioRead, gt]);
+    read.refresh();
+    studioRead.refresh();
+  });
 
   const handleCheck = () => {
     setStartedCheckHere(true);
@@ -206,7 +184,7 @@ export function LiveEngineDraft(
         : pageOf(tryHome));
 
   const roles: ReadonlyArray<AvalonEngineDraftRole> = studio?.roles ?? [
-    { id: OWNER_DRAFT_ROLE, name: gt`Owner`, says: [] },
+    { id: AVALON_DRAFT_OWNER, name: gt`Owner`, says: [] },
   ];
   const viewers = pulse?.viewers ?? studio?.viewers ?? [];
   const screens = tryHome._tag === "ready" ? tryHome.value.space.screens : [];
@@ -298,7 +276,7 @@ export function LiveEngineDraft(
                 joinedCheck={
                   !startedCheckHere && (view.checking === true || pulse?.checking === true)
                 }
-                busy={read.busy || publish.busy}
+                busy={publish.busy}
                 online={online}
                 mayPublish={publish.may}
                 zone={zone}
@@ -308,31 +286,25 @@ export function LiveEngineDraft(
                   askChief === null || asking
                     ? null
                     : (one: AvalonEngineProblem) =>
-                        void sendToChief(fixOneProblemMessage(gt, name, one))
+                        void sendToChief(avalonDraftFixOne(m, name, one))
                 }
                 onFixAll={
                   askChief === null || asking
                     ? null
-                    : () => {
-                        const list =
-                          read.progress?._tag === "finished" &&
-                          read.progress.report.problems.length > 0
-                            ? read.progress.report.problems
-                            : view.report !== undefined && view.report.problems.length > 0
-                              ? view.report.problems
-                              : view.problems;
-                        void sendToChief(fixAllProblemsMessage(gt, name, list));
-                      }
+                    : () =>
+                        void sendToChief(
+                          avalonDraftFixAll(
+                            m,
+                            name,
+                            avalonDraftStanding(view, read.progress).problems,
+                          ),
+                        )
                 }
                 onClarifyAnswer={
                   askChief === null || asking
                     ? null
                     : (question, chosen) =>
-                        void sendToChief(
-                          chosen
-                            ? gt`On the "${{ name }}" draft, the publish card asked "${{ question }}". I expected "${{ chosen }}" instead. Please update the Space and check it again.`
-                            : gt`On the "${{ name }}" draft, the publish card asked "${{ question }}", which didn't match what I expect. Please review and update it.`,
-                        )
+                        void sendToChief(avalonDraftClarify(m, name, question, chosen))
                 }
                 onOpenLive={props.onLive}
                 onConnect={() => openAvalonSettings(router.history, "connections")}

@@ -167,6 +167,20 @@ const startsAt = (field: AvalonEngineFormField, id: string) => {
   );
 };
 
+/** Whether a field goes with what is chosen in the others. One the form doesn't ask is no reason to hide it. */
+const applies = (
+  field: AvalonEngineFormField,
+  draft: AvalonEngineDraft,
+  /** What a new record begins with, which nobody filled in. */
+  given: AvalonDraftValue | undefined,
+) =>
+  !(blank(draft[field.name]) || sameDraft(draft[field.name], given)) ||
+  (field.applies ?? []).every((by) => {
+    const chosen = draft[by.field];
+    const said = typeof chosen === "boolean" ? (chosen ? "yes" : "no") : chosen;
+    return typeof said !== "string" || by.is.includes(said);
+  });
+
 /**
  * What the host puts under More waits there, unless a change would hide what the record holds or
  * nothing else is asked. A new record's link to the one whose page it is added from is settled,
@@ -176,12 +190,18 @@ export function avalonFormParts(
   doable: AvalonEngineDoable,
   start: AvalonEngineDraft,
   about?: AvalonEngineRow,
+  /** What is filled in by now. */
+  draft: AvalonEngineDraft = start,
 ): AvalonFormParts {
   const settled =
     doable.id === "add" && about !== undefined
       ? doable.asks.find((field) => startsAt(field, about.id))
       : undefined;
-  const asks = doable.asks.filter((field) => field !== settled);
+  const asks = doable.asks.filter(
+    (field) =>
+      field !== settled &&
+      applies(field, draft, doable.id === "add" ? start[field.name] : undefined),
+  );
   const waits = (field: AvalonEngineFormField) =>
     field.more === true &&
     doable.asks.length > 1 &&
@@ -354,15 +374,6 @@ export function avalonCellCommand(
     uploads: avalonDraftUploads({ [column.name]: value }, [column.name]),
     command: { do: "edit", id: row.id, rev: row.rev, with: { [column.name]: read.value } },
   };
-}
-
-/** The one field to type for a quick add: it is all that is needed, so Return can save. */
-export function avalonQuickField(doable: AvalonEngineDoable): AvalonEngineFormField | null {
-  const open = doable.asks.filter(
-    (field) => field.need && (field.start === undefined || field.start === null),
-  );
-  const [only, another] = open;
-  return only !== undefined && another === undefined && only.type._tag === "text" ? only : null;
 }
 
 export type AvalonLaneDrop =

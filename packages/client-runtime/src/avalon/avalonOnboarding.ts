@@ -64,7 +64,7 @@ export interface AvalonOwnerSetupSignals {
 }
 
 export interface AvalonTeammateWelcomeAction {
-  readonly id: "chief" | "tasks" | "notifications";
+  readonly id: "chief" | "notifications";
   readonly title: string;
   readonly detail: string;
 }
@@ -219,7 +219,6 @@ export function avalonOwnerSetupChecklist(
 }
 
 export function avalonTeammateWelcomeActions(input: {
-  readonly hasTasks: boolean;
   /** False when no Chief of staff chat is reachable for this teammate. */
   readonly hasChief?: boolean;
 }): readonly AvalonTeammateWelcomeAction[] {
@@ -233,15 +232,6 @@ export function avalonTeammateWelcomeActions(input: {
             detail: msg("Ask a question, draft an update, or hand off a task."),
           },
         ]),
-    ...(input.hasTasks
-      ? [
-          {
-            id: "tasks" as const,
-            title: msg("View your tasks"),
-            detail: msg("See what is assigned to you and what is due soon."),
-          },
-        ]
-      : []),
     {
       id: "notifications",
       title: msg("Notifications & quiet hours"),

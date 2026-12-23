@@ -211,14 +211,6 @@ export function avalonAccessAtom<R, ER>(
   return avalonAccessAtoms(runtime).accessAtom(environmentId);
 }
 
-/** The viewer's kind once the host has answered (null when it refused), undefined until then. */
-export function avalonAccessKnownAtom<R, ER>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  environmentId: EnvironmentId,
-) {
-  return avalonAccessAtoms(runtime).knownAtom(environmentId);
-}
-
 /** A route can name another company than the directory's first. Use its own live access answer. */
 export function avalonTeamAccessAtom<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,

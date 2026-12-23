@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
+import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Command, Flag, GlobalFlag } from "effect/cli";
@@ -13,7 +14,7 @@ import { Command, Flag, GlobalFlag } from "effect/cli";
 import { authLocationFlags, resolveCliAuthConfig } from "../../../cli/config.ts";
 import * as ProcessRunner from "../../../processRunner.ts";
 import * as ServerOwnership from "../../../serverOwnership.ts";
-import { chooseOrg, requireCurrentSchema } from "../../cli/chatsCommand.ts";
+import { chooseOrg } from "../../cli/chatsCommand.ts";
 import * as AvalonEnabled from "../../AvalonEnabled.ts";
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import { isOrgOwner } from "../../lead/orgState.ts";
@@ -26,14 +27,11 @@ class AvalonMoveinCliError extends Schema.TaggedError<AvalonMoveinCliError>()(
   {
     message: Schema.String,
   },
-) {}
-const SAID = new Set([
-  "AvalonMoveinCliError",
-  "MoveinError",
-  "MoveinBackupError",
-  "ClearAllChatsError",
-  "AvalonChatError",
-]);
+) {
+  /** Its words are for the owner, who is shown them and no trace of the code under them. */
+  override readonly [Runtime.errorReported] = false;
+}
+const SAID = new Set(["MoveinError", "MoveinBackupError", "ClearAllChatsError", "AvalonChatError"]);
 const encodeReport = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const RUNNING =
   "Avalon Flow's server is running on this database. Stop it first, then run this again. Nothing was changed.";
@@ -93,7 +91,6 @@ export const runMovein = Effect.fn("avalon.movein.move")(function* (input: {
     );
   }
   return yield* Effect.gen(function* () {
-    yield* requireCurrentSchema();
     const { orgId } = yield* chooseOrg(input.org);
     const by = yield* ownerOf(orgId, input.person);
     return input.apply
@@ -164,11 +161,17 @@ export const moveinCommand = Command.make("movein", {
         );
         if (result.status === "transferred" && !result.verification.ok)
           return yield* new AvalonMoveinCliError({
-            message: `${result.verification.mismatches.length} differences were found, so nothing was moved.`,
+            message:
+              result.verification.mismatches.length === 1
+                ? "1 difference was found, so nothing was moved."
+                : `${result.verification.mismatches.length} differences were found, so nothing was moved.`,
           });
       },
+      Effect.mapError((error) =>
+        SAID.has(error._tag) ? new AvalonMoveinCliError({ message: error.message }) : error,
+      ),
       Effect.tapError((error) =>
-        SAID.has(error._tag) ? Console.error(error.message) : Effect.void,
+        error._tag === "AvalonMoveinCliError" ? Console.error(error.message) : Effect.void,
       ),
     ),
   ),

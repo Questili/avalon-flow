@@ -64,7 +64,6 @@ export const avalonFiles = makeAvalonFilesClient(connectionAtomRuntime);
 export const {
   useAvalonFilesChanges,
   useAvalonFilesSearch,
-  useAvalonFilesUnder,
   useAvalonFileItem,
   useAvalonFileLines,
   useAvalonFilesDisplay,

@@ -159,7 +159,7 @@ describe("terminal output window", () => {
       releasedPerAck: 4,
     },
     {
-      tag: "avalon.work.subscribe",
+      tag: "avalon.files.subscribe",
       field: "data",
       size: 1,
       limit: 8,

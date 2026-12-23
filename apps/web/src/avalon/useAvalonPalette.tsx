@@ -11,6 +11,7 @@ import {
   AVALON_SETTINGS_PAGE_TITLES,
   avalonSettingsGroups,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
+import { AvalonDocSectionId, AvalonRecordKey } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -43,7 +44,7 @@ import {
   openAvalonLeadForm,
 } from "./AvalonNewLeadButton";
 import { useAvalonChatRows, useAvalonCreateRows, useAvalonPlaceRows } from "./avalonPaletteRows";
-import { avalonSearchHitPlace } from "./avalonPlaces";
+import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import { avalonOwnerLevelHereAtom } from "./avalonPlacesAtom";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonSettingFound } from "./avalonSettingsSearch";
@@ -100,11 +101,6 @@ export function useAvalonPalette(input: {
       ? noAvalonLeadPermissionAtom
       : avalonClient.memorySaveRules.permissionAtom(avalonNewLead.environmentId),
   );
-  const canOpenAvalonWork = useAtomValue(
-    avalonNewLead === null
-      ? noAvalonLeadPermissionAtom
-      : avalonClient.workRead.permissionAtom(avalonNewLead.environmentId),
-  );
   const canManageAvalonTeam = useAtomValue(
     avalonNewLead === null
       ? noAvalonLeadPermissionAtom
@@ -125,7 +121,6 @@ export function useAvalonPalette(input: {
       company,
       computer: false,
       notifications: true,
-      deals: false,
       agents: canCreateAvalonLead,
       rules: canEditAvalonRules,
       team: canManageAvalonTeam,
@@ -138,11 +133,11 @@ export function useAvalonPalette(input: {
   );
   const openAvalonAgentPage = useOpenAvalonAgentPage();
   const { hits: avalonHits, messages: avalonMessages } = useAvalonPaletteHits(
-    canOpenAvalonWork ? avalonNewLead : null,
+    avalonNewLead,
     avalonPaletteQuery(input.query),
   );
   const avalonEnginePalette = useAvalonEnginePalette({
-    target: canOpenAvalonWork ? avalonNewLead : null,
+    target: avalonNewLead,
     pathname: input.pathname,
     query: avalonPaletteQuery(input.query),
     enabled: avalonNewLead !== null,
@@ -273,14 +268,13 @@ export function useAvalonPalette(input: {
 
   const avalonNarrow =
     avalonHits.length >= AVALON_SEARCH_LIMIT ? AVALON_SEARCH.narrow(AVALON_SEARCH_LIMIT) : null;
-  // Built-in Docs (Files) and Memory stay here; legacy hard-coded work/money hits do not.
+  // Records come from their Spaces, in `avalonEnginePalette`.
   const avalonItems = (inView: boolean): CommandPaletteActionItem[] =>
     avalonNewLead === null || inView
       ? []
       : avalonHits.flatMap((raw) => {
           const hit = avalonSearchHit(raw, null);
-          const place = avalonSearchHitPlace(hit);
-          if (hit.kind !== "docs" && place !== null) return [];
+          if (hit.kind !== "docs" && hit.kind !== "memory") return [];
           const Icon = hit.kind === "docs" ? FileTextIcon : BrainIcon;
           return [
             {
@@ -299,15 +293,20 @@ export function useAvalonPalette(input: {
                 .join(" · "),
               icon: <Icon className={ITEM_ICON_CLASS} />,
               run: async () => {
-                if (place === null) openAvalonSettings(router.history, "memory", hit.title);
+                if (hit.kind === "memory") openAvalonSettings(router.history, "memory", hit.title);
                 else
                   await navigate({
-                    to: place.to,
+                    to: AVALON_FILES_PATH,
                     params: {
                       environmentId: avalonNewLead.environmentId,
                       orgId: avalonNewLead.orgId,
                     },
-                    search: place.search,
+                    search: {
+                      doc: AvalonRecordKey.make(hit.key),
+                      ...(hit.section === null
+                        ? {}
+                        : { section: AvalonDocSectionId.make(hit.section.id) }),
+                    },
                   });
               },
             },

@@ -1,0 +1,538 @@
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import {
+  makeAvalonEngineImportCalls,
+  useAvalonImport,
+  useAvalonImportRuns,
+  type AvalonImportCalls,
+} from "@t3tools/client-runtime/avalon/engine/importing";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import {
+  formatAvalonWhen,
+  AVALON_ENGINE_TRANSFER_MAX_ROWS,
+  type AvalonEngineCard,
+  type AvalonEngineTransferSource,
+  type AvalonEngineTransferUndone,
+} from "@t3tools/contracts";
+import { useGT, useLocale, useMessages } from "gt-react-native";
+import { useState } from "react";
+import { View } from "react-native";
+
+import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
+import { EmptyState } from "../../../components/ui/EmptyState";
+import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
+import { ListSection } from "../../../components/ui/ListSection";
+import { Notice } from "../../../components/ui/Notice";
+import { SecretTextInput } from "../../../components/ui/SecretTextInput";
+import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
+import {
+  AvalonWorkFrame,
+  AvalonWorkTextField,
+  useAvalonAskBeforeDiscard,
+} from "../components/AvalonWorkPieces";
+import { avalonHaptics } from "../avalonHaptics";
+import { targetOf } from "../components/AvalonFormShell";
+import { avalonHookApp } from "../state/avalonHookApp";
+import { useAvalonHostAt } from "../state/useAvalonHost";
+import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
+import { pickEngineImportFile } from "./engineImportFile";
+import { EngineImportReview } from "./EngineImportReview";
+import { engineLocale } from "./enginePage";
+import { EngineWaiting } from "./EngineWaiting";
+import { useAvalonEngineSpaces } from "./useAvalonEngine";
+
+/** Whether this phone may bring records into a Space. */
+export const { importCalls, useMayImport: useEngineMayImport } =
+  makeAvalonEngineImportCalls(avalonHookApp);
+
+type Params = {
+  readonly environmentId: string;
+  readonly orgId: string;
+  readonly space: string;
+  /** The kind of record to start on. */
+  readonly kind?: string;
+};
+
+/** Brings a file's rows, or rows copied from a spreadsheet, into a Space, and takes them back. */
+export function AvalonEngineImportScreen({ route }: StaticScreenProps<Params>) {
+  const target = targetOf(route.params);
+  return target === null ? <Gone /> : <Load target={target} params={route.params} />;
+}
+
+function Gone() {
+  const navigation = useNavigation();
+  const m = useMessages();
+  return (
+    <AvalonWorkFrame title={m(AVALON_SPACE_COPY.gone)} onBack={() => navigation.goBack()}>
+      <EmptyState
+        variant="plain"
+        title={m(AVALON_SPACE_COPY.gone)}
+        detail={m(AVALON_SPACE_COPY.goneDetail)}
+      />
+    </AvalonWorkFrame>
+  );
+}
+
+function Load({ params, target }: { readonly target: AvalonWorkTarget; readonly params: Params }) {
+  const gt = useGT();
+  const spaces = useAvalonEngineSpaces(target);
+  if (spaces._tag !== "ready")
+    return <EngineWaiting state={spaces} title={gt`Import`} onRetry={spaces.refresh} />;
+  const card = spaces.value.spaces.find((one) => one.space === params.space);
+  return card === undefined ? <Gone /> : <Import target={target} space={card} kind={params.kind} />;
+}
+
+function Import(props: {
+  readonly target: AvalonWorkTarget;
+  readonly space: AvalonEngineCard;
+  readonly kind: string | undefined;
+}) {
+  const { space, target } = props;
+  const navigation = useNavigation();
+  const gt = useGT();
+  const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
+  const may = useEngineMayImport(target.environmentId);
+  const { zone } = useAvalonWorkZone(target);
+  const calls = importCalls(target.environmentId);
+  const importing = useAvalonImport({
+    orgId: target.orgId,
+    space,
+    kind: props.kind,
+    online: online && may,
+    calls,
+    newId: avalonHookApp.newId,
+  });
+  const { applied, blocked, book, busy, kinds, locked, picked, problem, review, undone } =
+    importing;
+  // Nothing is saved until the last tap, so leaving a file half settled asks first.
+  useAvalonAskBeforeDiscard(review !== null);
+
+  const apply = async () => {
+    if (await importing.apply()) avalonHaptics.success();
+    else avalonHaptics.error();
+  };
+  const undo = (batch: string, label: string) =>
+    void Dialog.confirm({
+      title: gt`Undo the import of ${{ label }}?`,
+      message: gt`This removes the records it added. Any that someone changed since, or that another record links to, stay.`,
+      confirmText: gt`Undo import`,
+      destructive: true,
+      onConfirm: () =>
+        void importing.undo(batch).then((done) => {
+          if (done) avalonHaptics.success();
+          else avalonHaptics.error();
+        }),
+    });
+
+  if (kinds.length === 0)
+    return (
+      <AvalonWorkFrame title={gt`Import`} onBack={() => navigation.goBack()}>
+        <EmptyState
+          variant="plain"
+          title={gt`You can't add records here`}
+          detail={gt`An owner can give you a role that adds them.`}
+        />
+      </AvalonWorkFrame>
+    );
+  return (
+    <AvalonWorkFrame
+      form
+      title={gt`Import into ${{ name: space.name }}`}
+      onBack={() => navigation.goBack()}
+      guardBack={review !== null}
+      showTop={problem}
+    >
+      {online ? null : <Notice message={gt`You're offline. Importing needs a connection.`} />}
+      {may ? null : <Notice message={gt`This phone can't add records. Sign in on it again.`} />}
+      {space.paused ? (
+        <Notice icon="pause" message={gt`This Space is paused. An owner can turn it back on.`} />
+      ) : null}
+      {problem === null ? null : (
+        <Notice tone="danger" message={problem} onDismiss={() => importing.setProblem(null)} />
+      )}
+      {undone === null ? null : <Undone undone={undone} />}
+
+      {applied !== null ? (
+        <ListSection title={gt`Import finished`}>
+          <ListRowLayout
+            icon="checkmark.circle"
+            label={gt`Added ${{ added: applied.added }} to ${{ kind: applied.kindLabel }}`}
+            {...(applied.skipped > 0
+              ? { description: gt`Skipped ${{ skipped: applied.skipped }}` }
+              : {})}
+          />
+          <ListActionRow
+            icon="arrow.uturn.backward"
+            tone="danger"
+            label={gt`Undo this import`}
+            loading={busy === "undoing"}
+            disabled={blocked}
+            onPress={() => undo(applied.batch, applied.kindLabel)}
+          />
+          <ListActionRow
+            tone="accent"
+            label={gt`Import another`}
+            disabled={busy !== null}
+            onPress={importing.startOver}
+          />
+        </ListSection>
+      ) : review !== null ? (
+        <>
+          <ListSection>
+            <ListRowLayout
+              icon="doc.text"
+              label={review.label}
+              description={
+                review.check.rows === 1
+                  ? gt`1 row for ${{ kind: review.check.kindLabel }}`
+                  : gt`${{ rows: review.check.rows }} rows for ${{ kind: review.check.kindLabel }}`
+              }
+            />
+            {book === null
+              ? null
+              : book.sheets.map((sheet) => (
+                  <ListChoiceRow
+                    key={sheet}
+                    label={gt`Sheet: ${{ sheet }}`}
+                    selected={sheet === book.sheet}
+                    disabled={blocked}
+                    onPress={() => void importing.pickSheet(sheet)}
+                  />
+                ))}
+            <ListActionRow
+              label={gt`Choose another file`}
+              disabled={busy !== null}
+              onPress={importing.startOver}
+            />
+          </ListSection>
+          {importing.adds === null ? null : <Notice message={importing.adds} />}
+          <EngineImportReview
+            check={review.check}
+            answers={review.answers}
+            busy={blocked}
+            onAnswer={(change) => void importing.answer(change)}
+          />
+          <View className="gap-2">
+            <Button
+              fullWidth
+              tone="primary"
+              label={
+                !review.check.ready
+                  ? gt`Import`
+                  : review.check.willAdd === 1
+                    ? gt`Import 1 record`
+                    : gt`Import ${{ count: review.check.willAdd }} records`
+              }
+              loading={busy === "importing" || busy === "checking"}
+              disabled={!review.check.ready || blocked}
+              onPress={() => void apply()}
+            />
+            <Text textRole="footnote" className="px-2 text-foreground-muted">
+              {busy === "checking"
+                ? gt`Checking every row again…`
+                : review.check.ready
+                  ? gt`They are added together, or not at all.`
+                  : gt`Nothing is added until every row fits or is skipped.`}
+            </Text>
+          </View>
+        </>
+      ) : (
+        <>
+          {kinds.length < 2 ? null : (
+            <ListSection title={gt`Import into`}>
+              {kinds.map((one) => (
+                <ListChoiceRow
+                  key={one.kind}
+                  label={one.many}
+                  selected={one.kind === picked}
+                  disabled={busy !== null}
+                  onPress={() => importing.pickKind(one.kind)}
+                />
+              ))}
+            </ListSection>
+          )}
+          {locked === null ? (
+            <Choose
+              disabled={blocked || !may}
+              checking={busy === "checking"}
+              onProblem={importing.setProblem}
+              onChoose={(source, label) => void importing.choose(source, label)}
+            />
+          ) : (
+            <Unlock
+              name={locked.name}
+              wrong={locked.wrong}
+              disabled={blocked}
+              checking={busy === "checking"}
+              onOpen={(password) => void importing.unlock(password)}
+              onCancel={importing.startOver}
+            />
+          )}
+        </>
+      )}
+
+      {review !== null ? null : (
+        <Runs
+          key={picked}
+          target={target}
+          space={space.space}
+          kind={picked}
+          changes={importing.changes}
+          calls={calls}
+          online={online}
+          zone={zone}
+          disabled={blocked}
+          onUndo={undo}
+        />
+      )}
+    </AvalonWorkFrame>
+  );
+}
+
+/** A file from the phone's own picker, or rows copied from a spreadsheet. */
+function Choose(props: {
+  readonly disabled: boolean;
+  readonly checking: boolean;
+  readonly onChoose: (source: AvalonEngineTransferSource, label: string) => void;
+  readonly onProblem: (problem: string | null) => void;
+}) {
+  const gt = useGT();
+  const most = new Intl.NumberFormat(engineLocale(useLocale())).format(
+    AVALON_ENGINE_TRANSFER_MAX_ROWS,
+  );
+  const { checking, disabled } = props;
+  const [pasting, setPasting] = useState(false);
+  const [text, setText] = useState("");
+  const [opening, setOpening] = useState(false);
+  const pick = async () => {
+    props.onProblem(null);
+    setOpening(true);
+    const file = await pickEngineImportFile();
+    setOpening(false);
+    if (file._tag === "problem") return props.onProblem(file.say);
+    if (file._tag === "file") props.onChoose(file.source, file.name);
+  };
+  return (
+    <View className="gap-3">
+      <Button
+        fullWidth
+        tone="primary"
+        icon="tray.and.arrow.down"
+        label={checking && !pasting ? gt`Checking…` : gt`Choose a file`}
+        loading={opening || (checking && !pasting)}
+        disabled={disabled || opening}
+        onPress={() => void pick()}
+      />
+      <Text textRole="footnote" className="px-2 text-foreground-muted">
+        {gt`Excel, CSV, or a bank statement as a PDF. One row should name the columns. Up to ${{ count: most }} rows at a time. Nothing is added until you say so.`}
+      </Text>
+      <ListSection>
+        {pasting ? (
+          <>
+            <AvalonWorkTextField
+              label={gt`Rows from a spreadsheet, with the column names first`}
+              value={text}
+              multiline
+              autoFocus
+              disabled={disabled}
+              onChangeText={setText}
+            />
+            <ListActionRow
+              tone="accent"
+              label={checking ? gt`Checking…` : gt`Check these rows`}
+              loading={checking}
+              disabled={disabled || text.trim() === ""}
+              onPress={() => props.onChoose({ _tag: "paste", text }, gt`Pasted rows`)}
+            />
+          </>
+        ) : (
+          <ListActionRow
+            tone="accent"
+            icon="doc.on.doc"
+            label={gt`Paste rows instead`}
+            disabled={disabled || opening}
+            onPress={() => setPasting(true)}
+          />
+        )}
+      </ListSection>
+    </View>
+  );
+}
+
+/** Asks for the password a statement opens with. */
+function Unlock(props: {
+  readonly name: string;
+  readonly wrong: boolean;
+  readonly disabled: boolean;
+  readonly checking: boolean;
+  readonly onOpen: (password: string) => void;
+  readonly onCancel: () => void;
+}) {
+  const gt = useGT();
+  const [password, setPassword] = useState("");
+  const open = (typed: string) => {
+    if (typed === "" || props.disabled) return;
+    setPassword("");
+    props.onOpen(typed);
+  };
+  return (
+    <View className="gap-3">
+      <Text textRole="body" className="px-2 text-foreground">
+        {props.wrong
+          ? gt`That password didn't open ${{ file: props.name }}. Check it and type it once more.`
+          : gt`${{ file: props.name }} opens with a password. It is used once and not kept.`}
+      </Text>
+      <SecretTextInput
+        accessibilityLabel={gt`Password for ${{ file: props.name }}`}
+        placeholder={gt`Password`}
+        value={password}
+        editable={!props.disabled}
+        onChangeText={setPassword}
+        onSubmitEditing={open}
+      />
+      <Button
+        fullWidth
+        tone="primary"
+        label={gt`Open it`}
+        loading={props.checking}
+        disabled={props.disabled || password === ""}
+        onPress={() => open(password)}
+      />
+      <Button
+        fullWidth
+        tone="secondary"
+        label={gt`Choose another file`}
+        disabled={props.checking}
+        onPress={props.onCancel}
+      />
+    </View>
+  );
+}
+
+/** What was imported here before, newest first, and the way to take each back. */
+function Runs(props: {
+  readonly target: AvalonWorkTarget;
+  readonly space: string;
+  readonly kind: string;
+  readonly changes: number;
+  readonly calls: Pick<AvalonImportCalls, "runs">;
+  readonly online: boolean;
+  readonly zone: string | null;
+  readonly disabled: boolean;
+  readonly onUndo: (batch: string, label: string) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = engineLocale(useLocale());
+  const { disabled, online } = props;
+  const { earlier, problem, reading, retry, runs } = useAvalonImportRuns(props);
+  if (runs === null && problem === null)
+    return online ? (
+      <AvalonSkeletonStatus label={gt`Loading`}>
+        <AvalonWorkRowSkeletons />
+      </AvalonSkeletonStatus>
+    ) : null;
+  return (
+    <ListSection title={gt`Earlier imports`}>
+      {runs !== null && runs.length === 0 ? (
+        <ListRowLayout label={gt`Nothing imported here yet`} disabled />
+      ) : null}
+      {(runs ?? []).map((run) => {
+        const label = run.file ?? run.kindLabel;
+        const when = formatAvalonWhen(run.at, "dateTimeYear", {
+          zone: props.zone ?? undefined,
+          locale,
+        });
+        return (
+          <View key={run.batch}>
+            <ListRowLayout
+              icon="doc.text"
+              label={label}
+              description={[
+                gt`${{ added: run.added }} added by ${{ name: run.byName }}, ${{ when }}`,
+                ...(run.undone === null
+                  ? []
+                  : [
+                      run.undone.left === 0
+                        ? gt`Undone by ${{ name: run.undone.byName }}`
+                        : gt`Undone by ${{ name: run.undone.byName }}, ${{ left: run.undone.left }} still here`,
+                    ]),
+              ].join("\n")}
+            />
+            {run.undone?.left === 0 ? null : (
+              <ListActionRow
+                icon="arrow.uturn.backward"
+                tone="danger"
+                label={run.undone === null ? gt`Undo` : gt`Undo the rest`}
+                accessibilityLabel={gt`Undo the import of ${{ label }}`}
+                disabled={disabled}
+                onPress={() => props.onUndo(run.batch, label)}
+              />
+            )}
+          </View>
+        );
+      })}
+      {problem !== null ? (
+        <ListActionRow
+          tone="accent"
+          label={m(AVALON_RETRY)}
+          description={problem}
+          loading={reading}
+          disabled={reading || !online}
+          onPress={retry}
+        />
+      ) : earlier === null ? null : (
+        <ListActionRow
+          tone="accent"
+          label={gt`Show earlier`}
+          loading={reading}
+          disabled={reading || !online}
+          onPress={earlier}
+        />
+      )}
+    </ListSection>
+  );
+}
+
+const KEPT_SHOWN = 10;
+
+/** What an undo took back, and what it had to leave, with why. */
+function Undone({ undone }: { readonly undone: AvalonEngineTransferUndone }) {
+  const gt = useGT();
+  const shown = undone.kept.slice(0, KEPT_SHOWN);
+  const rest = undone.left - shown.length;
+  return (
+    <ListSection
+      title={
+        undone.removed === 1
+          ? gt`Removed 1 imported record`
+          : gt`Removed ${{ count: undone.removed }} imported records`
+      }
+      {...(rest <= 0
+        ? {}
+        : {
+            footer:
+              shown.length === 0
+                ? gt`${{ count: rest }} are still here, and you can't open them.`
+                : gt`${{ count: rest }} more are still here.`,
+          })}
+    >
+      {undone.left === 0 ? (
+        <ListRowLayout icon="checkmark.circle" label={gt`None of them are left`} />
+      ) : (
+        shown.map((one) => (
+          <ListRowLayout
+            key={one.id}
+            label={gt`Still here: ${{ title: one.title }}`}
+            description={one.reason}
+          />
+        ))
+      )}
+    </ListSection>
+  );
+}

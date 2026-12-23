@@ -281,6 +281,7 @@ function formulas(
           () => either("num"),
           () => `round(${next("num")})`,
           () => `days(${next("day")}, ${next("day")})`,
+          () => `workdays(${next("day")}, ${next("day")})`,
           () => `count(${over((child) => ({ item: child }))})`,
           () => summed("num"),
           () => picked("num"),
@@ -314,6 +315,7 @@ function formulas(
           () => `(${next("day")} ${one(["+", "-"])} ${next("num")})`,
           () =>
             `(${known[kind]?.day.includes("at") ? "at" : next("day")} + ${known[kind]?.num.includes("rate") ? "mins" : next("num")})`,
+          () => `add_workdays(${next("day")}, round(${next("num")}))`,
           () => either("day"),
           () => `${one(["earliest", "latest"])}(${over((child) => ({ item: of(child, "day") }))})`,
           () => picked("day"),

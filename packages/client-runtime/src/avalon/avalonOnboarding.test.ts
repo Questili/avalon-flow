@@ -163,22 +163,11 @@ describe("avalonOnboarding", () => {
     ).toBe(false);
   });
 
-  it("tailors teammate welcome actions to work access and hides Chief tile when unreachable", () => {
-    expect(avalonTeammateWelcomeActions({ hasTasks: true }).map((a) => a.id)).toEqual([
-      "chief",
-      "tasks",
+  it("hides the Chief tile when a teammate can't reach it", () => {
+    expect(avalonTeammateWelcomeActions({}).map((a) => a.id)).toEqual(["chief", "notifications"]);
+    expect(avalonTeammateWelcomeActions({ hasChief: false }).map((a) => a.id)).toEqual([
       "notifications",
     ]);
-    expect(avalonTeammateWelcomeActions({ hasTasks: false }).map((a) => a.id)).toEqual([
-      "chief",
-      "notifications",
-    ]);
-    expect(
-      avalonTeammateWelcomeActions({ hasTasks: true, hasChief: false }).map((a) => a.id),
-    ).toEqual(["tasks", "notifications"]);
-    expect(
-      avalonTeammateWelcomeActions({ hasTasks: false, hasChief: false }).map((a) => a.id),
-    ).toEqual(["notifications"]);
   });
 
   it("scopes dismissal key to environment, org, and person", () => {

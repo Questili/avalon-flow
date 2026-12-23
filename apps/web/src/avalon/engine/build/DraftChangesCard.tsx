@@ -1,3 +1,4 @@
+import { avalonDraftChanges } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
@@ -18,8 +19,7 @@ export function DraftChangesCard(props: {
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(props.defaultOpen ?? props.sinceLast.length > 0);
-  // A line said under the last draft isn't said again in the list against live.
-  const besides = props.sinceLive.filter((line) => !props.sinceLast.includes(line));
+  const { besides } = avalonDraftChanges(props);
   if (props.sinceLast.length + besides.length === 0) return null;
 
   const heading =

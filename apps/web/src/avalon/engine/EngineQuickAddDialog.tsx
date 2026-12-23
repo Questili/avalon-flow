@@ -8,7 +8,7 @@ import { useState } from "react";
 import { toastAvalonDone } from "../avalonUndoToast";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
-import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonMoney";
+import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
 import { useAvalonWorkDirectory } from "../useAvalonWork";
 import { LiveListRead, useAvalonEngineAct, type EngineHost } from "./engineHost";
 import { EngineFormDialog } from "./EngineFormDialog";

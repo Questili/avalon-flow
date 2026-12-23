@@ -28,18 +28,17 @@ import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import type { AvalonSynced } from "../avalonStreams.ts";
 import { useRereadOnChange, type AvalonHookApp } from "./avalonHookApp.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
-import { avalonSchedule, type AvalonWorkHooks } from "./avalonWorkHooks.ts";
+import { type AvalonPeopleHooks } from "./avalonPeopleHooks.ts";
 
 /** The app's own hooks bills' hooks read through. */
 export interface AvalonBillsUses {
-  readonly useAvalonPagedList: AvalonWorkHooks["useAvalonPagedList"];
+  readonly useAvalonPagedList: AvalonPeopleHooks["useAvalonPagedList"];
 }
 
 const none: Atom.Atom<AsyncResult.AsyncResult<AvalonBillsListResult, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
 const NO_ROWS: ReadonlyArray<AvalonBillRow> = [];
-const ALL_BATCHES = { text: "" };
 type ChatResult = AsyncResult.AsyncResult<AvalonSynced<AvalonChatState>, unknown> | null;
 const noChat: Atom.Atom<ChatResult> = Atom.make<ChatResult>(null);
 
@@ -49,7 +48,7 @@ const avalonBillBatchOf = (
   batchId: string,
 ): AvalonBillBatchSummary | null => batches.find((batch) => batch.batchId === batchId) ?? null;
 
-export type AvalonBillTap = "keep" | "drop" | "addAnyway" | "dismiss" | "readAgain";
+export type AvalonBillTap = "addAnyway" | "dismiss" | "readAgain";
 
 /** Bills added in bulk on one app's client: the batches, one batch's bills and its taps. */
 export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: AvalonBillsUses) {
@@ -73,8 +72,7 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
     const allowed = useAtomValue(avalonClient.billsRead.permissionAtom(environmentId));
     const changes = avalonClient.billsChanges(target);
     const seq = useAtomValue(changes);
-    const paged = uses.useAvalonPagedList<{ readonly text: string }, AvalonBillBatchSummary>(
-      ALL_BATCHES,
+    const paged = uses.useAvalonPagedList<AvalonBillBatchSummary>(
       (onChange) =>
         createAvalonBillBatchesList({
           read: (cursor) =>
@@ -84,10 +82,8 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
             }),
           changes: () => registry.get(changes),
           onChange,
-          schedule: avalonSchedule,
         }),
       allowed ? seq : null,
-      undefined,
       allowed,
     );
     return { allowed, ...paged };
@@ -147,8 +143,6 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
   function useAvalonBillActions(target: AvalonScreenTarget, batchId: string, refresh: () => void) {
     const { environmentId, orgId } = target;
     const allowed = useAtomValue(avalonClient.billsKeepRead.permissionAtom(environmentId));
-    const confirm = useAtomCommand(avalonClient.workConfirm, { reportFailure: false });
-    const decline = useAtomCommand(avalonClient.workDecline, { reportFailure: false });
     const addAnyway = useAtomCommand(avalonClient.billsAddAnyway, { reportFailure: false });
     const dismiss = useAtomCommand(avalonClient.billsDismiss, { reportFailure: false });
     const readAgain = useAtomCommand(avalonClient.billsReadAgain, { reportFailure: false });
@@ -169,16 +163,9 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
     const send = (
       view: AvalonBillRowView,
       tap: AvalonBillTap,
-    ): (() => Promise<AtomCommandResult<unknown, unknown>>) | null => {
+    ): (() => Promise<AtomCommandResult<unknown, unknown>>) => {
       const sha256 = view.row.sha256;
       switch (tap) {
-        case "keep":
-        case "drop": {
-          const expense = view.expense;
-          if (expense === null) return null;
-          const input = { orgId, key: expense.key, rev: expense.rev };
-          return () => (tap === "keep" ? confirm : decline)({ environmentId, input });
-        }
         case "addAnyway":
           return () =>
             addAnyway({
@@ -198,11 +185,10 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
       problem,
       kept,
       act: async (view: AvalonBillRowView, tap: AvalonBillTap) => {
-        const request = send(view, tap);
-        if (request === null || busy !== null) return;
+        if (busy !== null) return;
         setBusy(view.key);
         setProblem(null);
-        const outcome = await avalonListSend({ online, send: request });
+        const outcome = await avalonListSend({ online, send: send(view, tap) });
         setBusy(null);
         if (outcome.ok) {
           ids.current.delete(`${tap}:${view.row.sha256}`);

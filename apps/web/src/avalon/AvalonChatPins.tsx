@@ -22,7 +22,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../components/ui/popover";
 import { cn } from "../lib/utils";
-import { AVALON_ENGINE_PATH } from "./avalonPlaces";
+import { AVALON_ENGINE_PATH } from "./avalonPlaceSearch";
 import {
   subscribeAvalonPinsForeground,
   useAvalonPinActions,

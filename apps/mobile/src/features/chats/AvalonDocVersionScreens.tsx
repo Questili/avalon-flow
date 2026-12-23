@@ -9,7 +9,6 @@ import { useGT, useMessages } from "gt-react-native";
 import { AVALON_DOC_CHANGES } from "@t3tools/client-runtime/avalon/avalonDocChanges";
 import {
   AVALON_DOCS,
-  AVALON_SEARCH,
   avalonDocDiffSummary,
   avalonDocIsGeneratedFile,
   avalonDocSameWords,
@@ -37,12 +36,8 @@ import { Notice } from "../../components/ui/Notice";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { PatchDiffView } from "../review/PatchDiffView";
-import {
-  AvalonMissingLink,
-  AvalonWorkFrame,
-  AvalonWorkLoading,
-} from "./components/AvalonWorkPieces";
-import { AvalonWorkSearch } from "./AvalonWorkSearch";
+import { AvalonMissingLink } from "./components/AvalonFormShell";
+import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { AvalonDocChangesView } from "./AvalonDocChangesView";
 import { avalonDocVersionOffers } from "./avalonDocFileLook";
 import { avalonDocVersionParam, useAvalonDocRestore } from "./AvalonDocScreen";
@@ -78,12 +73,7 @@ export function AvalonDocChangesScreen({ route }: StaticScreenProps<AvalonDocCha
   if (environmentId === null || orgId === null || docKey === null)
     return (
       <AvalonWorkFrame title="Changes" onClose={() => navigation.goBack()}>
-        <AvalonMissingLink
-          title="This link doesn't name a doc"
-          kind="doc"
-          environmentId={environmentId}
-          orgId={orgId}
-        />
+        <AvalonMissingLink />
       </AvalonWorkFrame>
     );
   return (
@@ -256,12 +246,7 @@ export function AvalonDocHistoryScreen({ route }: StaticScreenProps<DocRoute>) {
   if (environmentId === null || orgId === null || docKey === null)
     return (
       <AvalonWorkFrame title={AVALON_DOCS.history} onClose={() => navigation.goBack()}>
-        <AvalonMissingLink
-          title="This link doesn't name a doc"
-          kind="doc"
-          environmentId={environmentId}
-          orgId={orgId}
-        />
+        <AvalonMissingLink />
       </AvalonWorkFrame>
     );
   return <AvalonDocHistory environmentId={environmentId} orgId={orgId} docKey={docKey} />;
@@ -429,37 +414,5 @@ function AvalonDocHistory(props: AvalonWorkTarget & { readonly docKey: AvalonRec
         />
       )}
     </AvalonWorkFrame>
-  );
-}
-
-export type AvalonSearchParams = {
-  readonly environmentId: string;
-  readonly orgId: string;
-  /** Words the box opens with, such as Tasks' "Search all Spaces". */
-  readonly text?: string;
-};
-
-/** One search box over tasks, clients, contacts, projects, docs, money and, for the owner level, memory. */
-export function AvalonSearchScreen({ route }: StaticScreenProps<AvalonSearchParams>) {
-  const navigation = useNavigation();
-  const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
-  const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
-  if (environmentId === null || orgId === null)
-    return (
-      <AvalonWorkFrame title={AVALON_SEARCH.title} onBack={() => navigation.goBack()}>
-        <AvalonMissingLink
-          title="This link doesn't open anything"
-          kind={null}
-          environmentId={environmentId}
-          orgId={orgId}
-        />
-      </AvalonWorkFrame>
-    );
-  return (
-    <AvalonWorkSearch
-      environmentId={environmentId}
-      orgId={orgId}
-      {...(route.params.text === undefined ? {} : { initialText: route.params.text })}
-    />
   );
 }

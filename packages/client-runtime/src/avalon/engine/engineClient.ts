@@ -22,12 +22,6 @@ interface AvalonEngineDraftAsk {
   readonly draftId: string;
   readonly viewer: string;
 }
-interface AvalonEngineDraftPageAsk extends AvalonEngineDraftAsk {
-  readonly rev: number;
-  readonly screen?: string;
-  readonly record?: string;
-}
-
 /** The engine's reads and its one write, for both apps. */
 export function makeAvalonEngineClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
@@ -38,13 +32,6 @@ export function makeAvalonEngineClient<R, ER>(
       tag: "avalon.engine.draft",
     }),
   );
-  const readDraftPage = avalonGuardedRead(
-    createAvalonRpcCommand(runtime, {
-      label: "avalon:engine:draftPage:read",
-      tag: "avalon.engine.draftPage",
-    }),
-  );
-
   const readUnseen = avalonGuardedRead(
     createAvalonRpcCommand(runtime, {
       label: "avalon:engine:unseen:read",
@@ -68,12 +55,6 @@ export function makeAvalonEngineClient<R, ER>(
       refreshTrigger: createAvalonRefreshTriggers(runtime)("connections"),
     }),
     /** `rev` reads the page again when the draft it draws is another one. */
-    engineDraftPage: createAvalonQueryAtomFamily(runtime, {
-      label: "avalon:engine:draftPage",
-      execute: ({ viewer: _viewer, rev: _rev, ...input }: AvalonEngineDraftPageAsk) =>
-        readDraftPage(input),
-      staleTimeMs: FRESH_MS,
-    }),
     /**
      * A check while someone watches it; the host carries on without them. A new `ask` starts one
      * again, unless one is running, which is then the one heard.
@@ -86,10 +67,6 @@ export function makeAvalonEngineClient<R, ER>(
         retryWhileAvalonUnavailable(
           subscribeAvalonDynamic("avalon.engine.check", () => Effect.succeed({ orgId, draftId })),
         ).pipe(Stream.takeUntil((step) => step._tag === "finished")),
-    }),
-    enginePublish: createAvalonRpcCommand(runtime, {
-      label: "avalon:engine:publish",
-      tag: "avalon.engine.publish",
     }),
     engineUnseen: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:unseen",

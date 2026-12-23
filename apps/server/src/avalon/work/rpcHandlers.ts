@@ -40,7 +40,6 @@ import { discuss } from "./taskDiscuss.ts";
 import { workFailure } from "./recordRows.ts";
 import * as Company from "./companyDetails.ts";
 import * as Bills from "../bills/bills.ts";
-import { retiredRpcs } from "../retiredRpcs.ts";
 
 // The lead runtime can prepare a new agent's project. Until it attaches, keep the
 // socket's scheduler available for agents whose projects already exist.
@@ -108,7 +107,6 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
     );
   return {
     ...docs.of({
-      ...retiredRpcs,
       "avalon.docs.get": Effect.fn("AvalonDocs.rpc.get")(function* (input) {
         return yield* call((people) => Docs.get(people, input));
       }),
@@ -178,7 +176,6 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
       );
     }),
     ...company.of({
-      ...retiredRpcs,
       "avalon.work.exportLink": Effect.fn("AvalonWork.rpc.exportLink")(function* (input) {
         if (Option.isNone(signer)) return yield* disabled;
         return yield* call((people) =>
@@ -232,7 +229,6 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
       "avalon.open.subscribe": (input) => stream((people) => Open.subscribe(people, input)),
     }),
     ...pulse.of({
-      ...retiredRpcs,
       "avalon.pulse.read": Effect.fn("AvalonPulse.rpc.read")(function* (input) {
         return yield* call((people) => Pulse.read(people, input));
       }),

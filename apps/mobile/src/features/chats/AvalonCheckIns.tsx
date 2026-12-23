@@ -40,7 +40,7 @@ import { Menu } from "../../components/ui/Menu";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { AvalonWorkLoading, AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
-import { FormMessage, FormShell, NO_LINK, targetOf } from "./AvalonWorkFormScreens";
+import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { avalonClient, refreshAvalonBriefs } from "./state/avalonClient";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -315,7 +315,7 @@ function CheckInForm(
       submit={AVALON_CHECK_INS.save}
       saving={saving}
       canSave={invalid === null}
-      problem={problem === null ? null : { kind: "failed", text: problem }}
+      problem={problem}
       onSave={send}
     >
       <ListSection

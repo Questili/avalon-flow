@@ -1,7 +1,6 @@
 import {
   EnvironmentId,
   AvalonOrgId,
-  AvalonPersonId,
   avalonOpenApply,
   avalonOpenDiff,
   type AvalonEngineWaitItem,
@@ -11,7 +10,6 @@ import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonOpenNeeds } from "../avalonOpenList.ts";
 import { makeAvalonBarOrder } from "./barOrder.ts";
 import type { AvalonEngineShown } from "./hooks.ts";
 import { avalonBarOrder, avalonSpacePlaces } from "./places.ts";
@@ -20,12 +18,9 @@ import {
   avalonOpenSpaceWaitCount,
   avalonOpenSpaceWaits,
   avalonOpenSpaceWaitsSummary,
-  avalonSpaceWaitDetail,
-  avalonWaitingBannerWithSpaces,
 } from "./waits.ts";
 
 const AS_OF = DateTime.makeUnsafe("2026-12-22T10:00:00.000Z");
-const NOW = DateTime.toDateUtc(AS_OF);
 
 const item = (over: Partial<AvalonEngineWaitItem> = {}): AvalonEngineWaitItem => ({
   space: "clinic",
@@ -96,59 +91,6 @@ describe("client-runtime engine waits helpers", () => {
     // Changing only per-Space counts still produces a diff.
     const countsOnly = readWith([a, b], { spaces: { clinic: 1, tasks: 2 } });
     expect(avalonOpenDiff(second, countsOnly)).not.toBeNull();
-  });
-
-  it("formats plain subtitles and feeds avalonOpenNeeds and Waiting on you banner", () => {
-    const late = item({ say: "See patient" });
-    const todayTimed = item({
-      by: "2026-12-22T14:30",
-      late: false,
-      dueToday: true,
-    });
-    const undated = item({ by: undefined, late: false, dueToday: false });
-
-    expect(avalonSpaceWaitDetail(late, NOW)).toBe("Was due Dec 20 · Clinic · See patient");
-    expect(avalonSpaceWaitDetail(todayTimed, NOW)).toBe("Due today at 14:30 · Clinic");
-    expect(avalonSpaceWaitDetail(undated, NOW)).toBe("Clinic");
-
-    const listed = avalonOpenNeeds(readWith([late]), {
-      owed: null,
-      chats: [],
-      agentNames: new Map(),
-      names: { me: AvalonPersonId.make("dev"), people: new Map(), agents: new Map(), zone: "UTC" },
-      now: NOW,
-    });
-    expect(listed.needs).toEqual([
-      {
-        id: "space:bookings:1:waits",
-        kind: "space",
-        title: "Asha",
-        detail: avalonSpaceWaitDetail(late, NOW),
-        late: true,
-        open: { type: "space", space: "clinic", recordId: "bookings:1" },
-      },
-    ]);
-
-    expect(avalonWaitingBannerWithSpaces(null, 0)).toBeNull();
-    expect(avalonWaitingBannerWithSpaces(null, 2)).toEqual({
-      count: 2,
-      summary: "2 in Spaces",
-      accessibilityLabel: "Waiting on you, 2 in Spaces",
-    });
-    expect(
-      avalonWaitingBannerWithSpaces(
-        {
-          count: 1,
-          summary: "1 question",
-          accessibilityLabel: "Waiting on you, 1 item: 1 question",
-        },
-        2,
-      ),
-    ).toEqual({
-      count: 3,
-      summary: "1 question · 2 in Spaces",
-      accessibilityLabel: "Waiting on you, 1 item: 1 question. 2 in Spaces",
-    });
   });
 });
 

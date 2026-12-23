@@ -405,8 +405,8 @@ const seedCompany = Effect.gen(function* () {
       ${JSON.stringify({ recordId: invRow.recordId, key: invRow.key, title: "Packaging design" })},
       '[]', ${NOW}
     )`;
-  yield* oldScopesNamed(orgId);
   yield* seedWhatIsEasyToLose({ taskRow, invRow, projRow, privTaskRow, expRow });
+  yield* oldScopesNamed(orgId);
   return { taskRow, invRow, clientRow, projRow, privTaskRow };
 });
 
@@ -976,7 +976,7 @@ const seedForMistakes = Effect.gen(function* () {
     date_at: NOW - 40 * DAY,
     due_at: NOW - 20 * DAY,
     due_all_day: 1,
-    fields_json: json({ number: "INV/26-27/070" }),
+    fields_json: json({ number: "INV/26-27/070", tax: { minor: 15_254, currency: "USD" } }),
   });
   yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor, currency,
       received_minor, received_currency, rate, paid_on, note, origin_key, created_at,
@@ -1073,25 +1073,138 @@ const seedForMistakes = Effect.gen(function* () {
     FROM avalon_records WHERE org_id = ${orgId} AND key = 'M-1'`;
   yield* sql`INSERT INTO avalon_number_series (org_id, register_id, series, last_seq)
     VALUES (${orgId}, 'invoices', '26-27', 72)`;
-  // The invoice's PDF is a doc the app made, linked to it one way only; so is the task's brief.
-  for (const [id, key, title, origin] of [
-    ["rec_docpdf", "D-70", "Invoice INV/26-27/070", "recipe:invoice:INV-70"],
-    ["rec_docbrief", "D-71", "Kick-off brief", "hand:brief"],
-  ] as const)
+  yield* add("INV-90", "invoices", "Menus and signs", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 7_155_500,
+    currency: "INR",
+    date_at: NOW - 12 * DAY,
+    due_at: NOW + 9 * DAY,
+    due_all_day: 1,
+    fields_json: json({ number: "INV/26-27/071", tax: { minor: 945_500, currency: "INR" } }),
+  });
+  yield* add("INV-91", "invoices", "Site, tax paid", {
+    state: "waiting",
+    amount_minor: 118_000,
+    currency: "USD",
+    date_at: NOW - 5 * DAY,
+    fields_json: json({
+      number: "INV/26-27/072",
+      billToName: "Brightwater LLC",
+      billToPlace: "United States",
+    }),
+  });
+  yield* add("INV-92", "invoices", "Priced later", { party_id: kaveri });
+  // As the app files them: a job for each page, which names the version of the doc it made.
+  const page = Effect.fnUntraced(function* (
+    key: string,
+    given: object,
+    pages: ReadonlyArray<string | null>,
+    figures?: readonly [total: number, tax: number, currency: string, taxes: object],
+  ) {
+    const doc = `rec_doc${key.replace("-", "")}`;
+    const [entryId, files] = [idOf(key), `recipe:invoice:${idOf(key)}`];
+    const job = (worker: string, more: Readonly<Record<string, unknown>>) =>
+      sql`INSERT INTO avalon_doc_jobs ${sql.insert({
+        org_id: orgId,
+        worker_id: worker,
+        agent_id: "finance",
+        wakeup_id: "wake",
+        mode: "recipe",
+        recipe_commit: "x",
+        entry_record_id: entryId,
+        inputs_sha256: "x",
+        sensitive: 1,
+        doc_origin: files,
+        worktree_path: "",
+        branch: "",
+        audience: "owner_only",
+        created_at: NOW - 40 * DAY,
+        given_json: json(given),
+        ...more,
+      })}`;
+    yield* job(`typed-invoice:${entryId}`, { doc_origin: `typed-invoice:${entryId}` });
+    if (pages.length === 0) return;
     yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id,
         created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, ${id}, ${key}, ${title}, 'person', ${ownerId}, 'person', ${origin}, ${NOW}, ${NOW})`;
-  yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, title, kind, summary,
-      operations_json, actor_kind, via, origin_key, created_at, file_attachment_id)
-    VALUES (${orgId}, 'rec_docpdf', 1, 'file', 'Invoice', 'created', 'Issued', '[]', 'person', 'owner',
-      'hand:pdf', ${NOW}, 'att_inv_070')`;
-  yield* sql`INSERT INTO avalon_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe_commit,
-      entry_record_id, inputs_sha256, sensitive, doc_origin, worktree_path, branch, audience, created_at)
-    VALUES (${orgId}, 'job-70', 'finance', 'wake', 'document', 'x', ${idOf("INV-70")}, 'x', 1,
-      'recipe:invoice:INV-70', '', '', 'owner_only', ${NOW})`;
+      VALUES (${orgId}, ${doc}, ${`D-${key}`}, 'Invoice', 'person', ${ownerId}, 'person',
+        ${`${files}:invoice.pdf`}, ${NOW}, ${NOW})`;
+    yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
+      VALUES (${orgId}, ${entryId}, 'record', ${doc}, 'relates', '', ${NOW})`;
+    for (const [n, number] of pages.entries()) {
+      const worker = `rd-${key}-${n + 1}`;
+      yield* job(worker, {
+        recipe: "invoice",
+        number,
+        created_at: NOW - (30 - n) * DAY,
+        outcome_json: json({
+          draft: number === null,
+          documents: [{ recordId: doc, key: `D-${key}`, title: "Invoice", version: n + 1 }],
+        }),
+      });
+      yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, title, kind,
+          summary, operations_json, actor_kind, via, origin_key, created_at, file_attachment_id,
+          file_json)
+        VALUES (${orgId}, ${doc}, ${n + 1}, 'file', 'Invoice', ${n === 0 ? "created" : "rewritten"},
+          'Made', '[]', 'person', 'owner', ${worker}, ${NOW - (30 - n) * DAY},
+          ${`avalon-chat-${key}-${n + 1}`}, ${json({ workerId: worker, number, draft: number === null })})`;
+      if (number !== null && figures !== undefined)
+        yield* sql`INSERT INTO avalon_doc_job_figures (org_id, worker_id, entry_record_id, number,
+            total_minor, tax_minor, currency, taxes_json, rendered_at)
+          VALUES (${orgId}, ${worker}, ${entryId}, ${number}, ${figures[0]}, ${figures[1]},
+            ${figures[2]}, ${json(figures[3])}, ${NOW})`;
+    }
+  });
+  const halved = (rate: string, minor: number, currency = "INR") =>
+    ["CGST", "SGST"].map((name) => ({ name, rate, amount: { minor, currency } }));
+  yield* page("INV-70", {}, ["INV/26-27/070"], [100_000, 15_254, "USD", halved("9", 7_627, "USD")]);
+  yield* page(
+    "INV-90",
+    {
+      gstRate: "18",
+      notes: "Thank you",
+      lines: [
+        { description: "Menus", quantity: "1", rate: "₹50,000", sac: "998391" },
+        {
+          description: "Signs",
+          quantity: "200",
+          rate: "₹45.50",
+          sac: "4911",
+          unit: "pcs",
+          taxRate: "5",
+        },
+        { description: "Books", quantity: "10", rate: "₹300", sac: "4901", taxRate: "0" },
+      ],
+    },
+    [null, "INV/26-27/071", "INV/26-27/071"],
+    [7_155_500, 945_500, "INR", [...halved("9", 450_000), ...halved("2.5", 22_750)]],
+  );
+  yield* page(
+    "INV-91",
+    {
+      exportUnderLut: false,
+      lines: [{ description: "Build", quantity: "1", rate: "$1,000", sac: null }],
+    },
+    ["INV/26-27/072"],
+    [
+      118_000,
+      18_000,
+      "USD",
+      [{ name: "IGST", rate: "18", amount: { minor: 18_000, currency: "USD" } }],
+    ],
+  );
+  yield* page(
+    "INV-92",
+    { gstRate: "12", lines: [{ description: "Sign", quantity: "1", rate: "₹8,000", sac: "4911" }] },
+    [],
+  );
+  // The task's brief is a doc linked to it one way only.
+  yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id,
+      created_by_kind, origin_key, created_at, updated_at)
+    VALUES (${orgId}, 'rec_docbrief', 'D-71', 'Kick-off brief', 'person', ${ownerId}, 'person',
+      'hand:brief', ${NOW}, ${NOW})`;
   yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
-    VALUES (${orgId}, ${idOf("INV-70")}, 'record', 'rec_docpdf', 'relates', '', ${NOW}),
-      (${orgId}, ${idOf("W-70")}, 'record', 'rec_docbrief', 'source', '', ${NOW})`;
+    VALUES (${orgId}, ${idOf("W-70")}, 'record', 'rec_docbrief', 'source', '', ${NOW})`;
   yield* oldScopesNamed(orgId);
 });
 
@@ -1244,6 +1357,31 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
   }),
   "contact made: who of us spoke": cell("touches", "spoke", "zoya"),
   "invoice: the PDF the app made": cell("invoices", "file", null, dollars),
+  "invoice: the page it was sent as, for an older one": cell(
+    "invoices",
+    "file",
+    "avalon-chat-INV-90-2",
+    named("Menus and signs"),
+  ),
+  "invoice: its earlier pages": cell("invoices", "earlier_pages", null, named("Menus and signs")),
+  "invoice: an answer its Space asks for": cell(
+    "invoices",
+    "export_taxed",
+    null,
+    named("Packaging design"),
+  ),
+  "quote: an answer its Space asks for": cell("quotes", "prices_include_tax", null),
+  "invoice: that tax was paid on an export": cell(
+    "invoices",
+    "export_taxed",
+    "no",
+    named("Site, tax paid"),
+  ),
+  "invoice: its note to the client": cell("invoices", "message", null, named("Menus and signs")),
+  "line: lost": gone("lines"),
+  "line: its code": cell("lines", "code", null, named("Signs")),
+  "line: its own rate": cell("lines", "tax_percent", null, named("Signs")),
+  "line: one paisa": oneMore("lines", "rate", named("Signs")),
   "table: a record's link to a doc": db(
     "DELETE FROM avalon_doc_links WHERE record_id = 'rec_docbrief'",
   ),
@@ -1418,6 +1556,25 @@ const WRONG_AFTER: Readonly<Record<string, Mistake>> = {
   ),
 };
 const PARTS = 8;
+/** What nobody but one check sees, as both readings of the old rows agree on it. */
+const ONLY_SEEN_IN_USE: Readonly<Record<string, Mistake>> = {
+  // A Space that gains an answer the move doesn't give: nothing else is wrong until somebody taps.
+  'came over without "HSN or SAC", and no step can be taken': swap(
+    "invoices",
+    'code: { words: HSN or SAC, type: text, start: "company.tax_code" }',
+    'code: { words: HSN or SAC, type: text, need: true, start: "company.tax_code" }',
+  ),
+  "INV-90 would print a tax of": swap(
+    "invoices",
+    "tax_on_top + tax_inside",
+    "tax_on_top + tax_on_top",
+  ),
+  "INV-90 would print tax rates of": swap(
+    "invoices",
+    "if(blank(tax_percent), invoice.tax_percent, tax_percent)",
+    "invoice.tax_percent",
+  ),
+};
 
 /**
  * After the move the old tables are frozen, so code that reads one shows stale facts. Who may still
@@ -1509,9 +1666,9 @@ describe("Space movein one-time transfer", () => {
         assert.deepStrictEqual(said("sees_less"), []);
         assert.deepStrictEqual(said("changes_less"), []);
         assert.deepStrictEqual(said("changes_more"), [
-          "Dev: take one out of its project in Invoices (1)",
-          "Dev: take one out of its project in Work (1)",
-          "Zoya: take one out of its project in Work (1)",
+          "Dev: take one out of its project, on 1 entry in Invoices",
+          "Dev: take one out of its project, on 1 entry in Work",
+          "Zoya: take one out of its project, on 1 entry in Work",
         ]);
 
         // Both readings of the old lists can't see a formula that is wrong, or a role that gives more.
@@ -1619,10 +1776,87 @@ describe("Space movein one-time transfer", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("stops when an owner would be stuck, or a page would say something else", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* seeded(yield* folder);
+      yield* seedForMistakes.pipe(at_(dbPath));
+      const move = { orgId, by: ownerId, dbPath };
+      const quiet: Array<string> = [];
+      for (const [says, mistake] of Object.entries(ONLY_SEEN_IN_USE)) {
+        const result = moved(yield* rehearseTransfer({ ...move, mistake }).pipe(at_(dbPath)));
+        const noticed = result.verification.mismatches.join("\n");
+        if (!noticed.includes(says)) quiet.push(`${says}: ${noticed}`);
+      }
+      assert.deepStrictEqual(quiet, []);
+
+      const passed = moved(yield* rehearseTransfer(move).pipe(at_(dbPath)));
+      const said = (topic: string) =>
+        passed.leftOut.find((one) => one.topic === topic)?.names ?? [];
+      assert.deepStrictEqual(said("lines_priced"), ["Priced later (INV-92)"]);
+      assert.include(said("tax_worked_out"), "Packaging design (INV-1)");
+      assert.deepStrictEqual(
+        said("asks_first").map((one) => one.replace(/:.*/, "")),
+        ["Lowered after it was paid (INV-73)", "More walk-ins (G-70)"],
+      );
+
+      // More of the same between the rehearsal and the move is no news; something of a new kind is.
+      const again = Effect.gen(function* () {
+        return moved(yield* rehearseTransfer(move).pipe(at_(dbPath))).code;
+      });
+      const change = (line: string) =>
+        SqlClient.SqlClient.use((sql) => sql.unsafe(line)).pipe(at_(dbPath));
+      yield* change("UPDATE avalon_records SET amount_minor = 20000000 WHERE key = 'INV-1'");
+      assert.strictEqual(yield* again, passed.code);
+      yield* change(`UPDATE avalon_records SET repeat_json = '{"rule":{"every":"days","days":3}}'
+        WHERE key = 'W-1'`);
+      assert.notStrictEqual(yield* again, passed.code);
+
+      // What is published before the move would be in its way, so nothing can be.
+      const body = "# Plans\nspace: plans\n";
+      const early = yield* Effect.gen(function* () {
+        const store = yield* makeSqlSpaceStore({
+          moment: () => Effect.succeed("2026-12-22T12:00"),
+        });
+        const ask = {
+          sources: [{ space: "plans", version: 1, body }],
+          over: 0,
+          checkId: "c",
+          by: "o",
+        };
+        return yield* store.publish(orgId, ask);
+      }).pipe(at_(dbPath));
+      assert.match(JSON.stringify(early), /haven't moved to Spaces yet/);
+
+      // A name the app goes by with an old id in it, in a place nobody told the move of.
+      yield* change("ALTER TABLE avalon_chats ADD COLUMN filed_as TEXT");
+      yield* change("UPDATE avalon_chats SET filed_as = 'recipe:brief:' || task_record_id");
+      const strange = moved(yield* rehearseTransfer(move).pipe(at_(dbPath)));
+      assert.include(
+        strange.verification.mismatches.join(),
+        "avalon_chats.filed_as goes by an old",
+      );
+      assert.include(describeTransfer(strange, dbPath), "the move itself needs a fix");
+
+      yield* change("UPDATE avalon_records SET scope_id = NULL WHERE key = 'W-1'");
+      const unscoped = yield* rehearseTransfer(move).pipe(Effect.flip, at_(dbPath));
+      assert.include(String(unscoped), "Restart it");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("backs up, moves everything or nothing, and is safe to run twice", () =>
     Effect.gen(function* () {
       const dir = yield* folder;
       const { dbPath, rows } = yield* seeded(dir);
+      // As the version before this one leaves it: the move brings it up to date by itself.
+      const latest = SqlClient.SqlClient.use(
+        (sql) => sql<{ n: number }>`SELECT MAX(migration_id) AS n FROM avalon_sql_migrations`,
+      ).pipe(Effect.map(([row]) => row!.n));
+      const newest = yield* latest.pipe(at_(dbPath));
+      yield* SqlClient.SqlClient.use((sql) =>
+        sql`DROP INDEX idx_avalon_scopes_ref`.pipe(
+          Effect.andThen(sql`DELETE FROM avalon_sql_migrations WHERE migration_id = 321`),
+        ),
+      ).pipe(at_(dbPath));
       const before = contentsOf(dbPath);
       const move = { orgId, by: ownerId, dbPath };
 
@@ -1633,6 +1867,7 @@ describe("Space movein one-time transfer", () => {
         passed.leftOut.map((one) => one.what),
         [
           "Things that said which chat or message they came from, and who asked",
+          "Invoices and quotes with an amount and no word about the tax in it",
           "Budgets for every month",
           "Kinds of old change whose wording the history can't show",
           "What someone can change after the move and can't today",
@@ -1656,6 +1891,7 @@ describe("Space movein one-time transfer", () => {
       }).pipe(Effect.flip, at_(dbPath));
       assert.include(String(stopped), "Stopped");
       assert.deepStrictEqual(contentsOf(dbPath), before);
+      assert.isFalse(NodeFS.existsSync(NodePath.join(dir, "stopped.sqlite")));
 
       const backupPath = NodePath.join(dir, "backup.sqlite");
       const done = moved(
@@ -1663,6 +1899,8 @@ describe("Space movein one-time transfer", () => {
       );
       assert.deepStrictEqual(done.verification.mismatches, []);
       assert.deepStrictEqual(contentsOf(backupPath), before);
+      assert.strictEqual(yield* latest.pipe(at_(backupPath)), 320);
+      assert.strictEqual(yield* latest.pipe(at_(dbPath)), newest);
       assert.strictEqual(NodeFS.statSync(backupPath).mode & 0o777, 0o600);
 
       yield* Effect.gen(function* () {

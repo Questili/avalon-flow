@@ -29,13 +29,6 @@ const accessFromRpc = (tag: string): AvalonRpcAccess => {
 };
 
 export const OPERATION_REGISTRY = {
-  "work.update": {
-    name: "work.update",
-    rpcTag: "avalon.work.update",
-    access: accessFromRpc("avalon.work.update"),
-    mark: "change",
-    transactional: true,
-  },
   "mail.send": {
     name: "mail.send",
     rpcTag: "avalon.connections.sendEdited",
@@ -140,37 +133,6 @@ export const OPERATION_REGISTRY = {
     name: "schedule.fire",
     rpcTag: undefined,
     access: "system",
-    mark: "change",
-    transactional: true,
-  },
-  // A space's rows go through the list's own writer, which applies each person's finer rules.
-  "record.add": {
-    name: "record.add",
-    rpcTag: "avalon.spaces.change",
-    access: accessFromRpc("avalon.spaces.change"),
-    mark: "change",
-    transactional: true,
-  },
-  "record.edit": {
-    name: "record.edit",
-    rpcTag: "avalon.spaces.change",
-    access: accessFromRpc("avalon.spaces.change"),
-    mark: "change",
-    transactional: true,
-  },
-  /** A deal moved between stages, through its own mover, which checks who may. */
-  "deals.move": {
-    name: "deals.move",
-    rpcTag: "avalon.spaces.change",
-    access: accessFromRpc("avalon.spaces.change"),
-    mark: "change",
-    transactional: true,
-  },
-  /** A person's own definition of a space; it never changes what anyone else sees. */
-  "space.shape": {
-    name: "space.shape",
-    rpcTag: "avalon.spaces.shape",
-    access: accessFromRpc("avalon.spaces.shape"),
     mark: "change",
     transactional: true,
   },

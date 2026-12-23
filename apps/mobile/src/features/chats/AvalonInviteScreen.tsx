@@ -33,7 +33,6 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonInviteLink } from "./components/AvalonInviteLink";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonTeam, type AvalonTeamTarget } from "./state/useAvalonTeam";
-import { useAvalonSectionNamed } from "./state/useAvalonShell";
 import {
   AvalonFoldSection,
   AvalonGateView,
@@ -79,7 +78,6 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
   const nameField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const { allowed, gate, actions, list, edits, workspaceName, inviterName } = useAvalonTeam(target);
-  const named = useAvalonSectionNamed(target.environmentId);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -193,7 +191,7 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
               {mayChooseSees ? (
                 <AvalonFoldSection
                   title={AVALON_TEAM_COPY.canSee}
-                  summary={named(GROUPS.seesDefault(sees))}
+                  summary={GROUPS.seesDefault(sees)}
                 >
                   {AVALON_PLACE_SWITCHES.map((entry, index) => (
                     <View
@@ -201,8 +199,8 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
                       className={index === 0 ? undefined : "border-t border-border-subtle"}
                     >
                       <AvalonWorkToggleRow
-                        label={named(entry.label)}
-                        description={named(entry.detail)}
+                        label={entry.label}
+                        description={entry.detail}
                         value={sees[entry.place]}
                         disabled={saving}
                         onValueChange={(on) => setSees((held) => ({ ...held, [entry.place]: on }))}

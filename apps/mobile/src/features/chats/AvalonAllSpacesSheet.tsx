@@ -1,4 +1,4 @@
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   avalonPlaceParts,
   type AvalonSpacePlace,
@@ -6,7 +6,6 @@ import {
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { AVALON_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/avalon/avalonNavCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, View } from "react-native";
@@ -29,22 +28,26 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonPlainSheet } from "./components/AvalonPlainSheet";
 import { AvalonScrollView } from "./components/AvalonScrollView";
-import { AvalonWorkLoading } from "./components/AvalonWorkPieces";
+import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
+import { NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import {
   AVALON_PHONE_DOCK_MAX_SPACES,
   avalonPhoneDockActiveReplace,
   avalonPhoneSpaceTab,
 } from "./avalonPhoneDock";
+import { readAvalonIsHome } from "./state/avalonHome";
 import { avalonHomeTabAtom } from "./state/avalonHomeTab";
 import { engineIcon } from "./engine/engineIcon";
 import { EngineArchivedSpaces } from "./engine/govern/EngineArchived";
+import { useAvalonEngineOwner } from "./engine/govern/useAvalonEngineGovern";
+import { useEngineAskChief } from "./engine/useEngineBuild";
 import { useAvalonPhoneDock } from "./state/useAvalonPhoneDock";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 export type AvalonAllSpacesParams = {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
+  readonly environmentId: string;
+  readonly orgId: string;
 };
 
 /**
@@ -52,16 +55,25 @@ export type AvalonAllSpacesParams = {
  * for the phone's dock and drafts for owners.
  */
 export function AvalonAllSpacesScreen({ route }: StaticScreenProps<AvalonAllSpacesParams>) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const target = targetOf(route.params);
+  return target === null ? (
+    <AvalonWorkFrame title={gt`Spaces`} onClose={() => navigation.goBack()}>
+      {NO_LINK}
+    </AvalonWorkFrame>
+  ) : (
+    <AvalonAllSpaces target={target} />
+  );
+}
+
+function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const insets = useSafeAreaInsets();
   const rippleStyle = useResolveClassNames("bg-subtle-strong");
-  const target: AvalonWorkTarget = {
-    environmentId: route.params.environmentId,
-    orgId: route.params.orgId,
-  };
   const dock = useAvalonPhoneDock(target);
   const pull = useAvalonListPull(false, dock.refresh);
   const [replaceTarget, setReplaceTarget] = useState<AvalonSpacePlace | null>(null);
@@ -77,14 +89,23 @@ export function AvalonAllSpacesScreen({ route }: StaticScreenProps<AvalonAllSpac
     spaces: dock.places,
   });
 
-  const openPinned = (card: AvalonSpacePlace) => {
-    appAtomRegistry.set(avalonHomeTabAtom, { tab: avalonPhoneSpaceTab(card.space) });
-    navigation.goBack();
-  };
-
   const openSpace = (card: AvalonSpacePlace) => {
     navigation.goBack();
     navigation.navigate("AvalonEngine", { ...target, space: card.opens });
+  };
+
+  /** Its tab on Avalon's home, with every page above it closed; its page where there is no bar. */
+  const openPinned = (card: AvalonSpacePlace) => {
+    if (!readAvalonIsHome()) return openSpace(card);
+    appAtomRegistry.set(avalonHomeTabAtom, { tab: avalonPhoneSpaceTab(card.space) });
+    navigation.dispatch(StackActions.popToTop());
+  };
+
+  const chief = useEngineAskChief(target);
+  const mayStart = useAvalonEngineOwner(target.environmentId) || chief !== null;
+  const openNew = () => {
+    navigation.goBack();
+    navigation.navigate("AvalonEngineNew", { ...target });
   };
 
   /** Under its name: that it is paused, or the Spaces to be found in it. */
@@ -130,17 +151,17 @@ export function AvalonAllSpacesScreen({ route }: StaticScreenProps<AvalonAllSpac
             <EmptyState
               variant="plain"
               title={gt`No spaces yet`}
-              detail={gt`Ask your chief of staff in Chats to build a Space for whatever your team tracks.`}
-              actionLabel={gt`Open Chats`}
-              onAction={() => {
-                appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
-                navigation.goBack();
-              }}
+              detail={
+                mayStart
+                  ? gt`A Space keeps track of whatever your team works on.`
+                  : gt`An owner can make one for whatever your team works on.`
+              }
+              {...(mayStart ? { actionLabel: gt`New Space`, onAction: openNew } : {})}
             />
           ) : (
             <>
               <Text textRole="footnote" className="px-1 text-foreground-muted">
-                {gt`Pin up to ${{ count: AVALON_PHONE_DOCK_MAX_SPACES }} spaces to your bottom bar. Everything else stays one tap away here.`}
+                {gt`Pin up to ${{ count: AVALON_PHONE_DOCK_MAX_SPACES }} Spaces to your bottom bar. Everything else stays one tap away here.`}
               </Text>
 
               {pinnedCards.length > 0 ? (
@@ -261,6 +282,10 @@ export function AvalonAllSpacesScreen({ route }: StaticScreenProps<AvalonAllSpac
                   ))}
                 </ListSection>
               ) : null}
+
+              <ListSection>
+                <ListActionRow tone="accent" icon="plus" label={gt`New Space`} onPress={openNew} />
+              </ListSection>
 
               {dock.customized ? (
                 <ListSection>

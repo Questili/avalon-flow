@@ -119,7 +119,7 @@ export function AvalonTaskDetails({
         <View className="flex-row">
           <Chip
             label={key}
-            onPress={() => open("AvalonWorkItem", { environmentId, orgId: task.orgId, task: key })}
+            onPress={() => open("AvalonRecordLanding", { environmentId, orgId: task.orgId, key })}
           />
         </View>
       )}

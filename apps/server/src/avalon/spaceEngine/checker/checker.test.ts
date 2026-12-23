@@ -275,6 +275,58 @@ examples:
     expect(playExamples(compile({ ...def, examples: drafts }).c)).toEqual([]);
   });
 
+  it("tries working days over a weekend and a holiday, and knows there are never more than days", () => {
+    const def = {
+      space: "help",
+      name: "Help",
+      kinds: {
+        requests: {
+          title: "what",
+          fields: {
+            what: { type: "text", need: true },
+            asked_on: { type: "date", need: true },
+            answered_on: { type: "date", need: true },
+            took: { type: "number", places: 0, auto: true },
+          },
+          values: {
+            due: "add_workdays(asked_on, 2)",
+            worked: "workdays(asked_on, answered_on)",
+          },
+          stages: { open: {}, done: { locks: true } },
+          moves: {
+            finish: {
+              from: ["open"],
+              to: "done",
+              sets: { took: "workdays(asked_on, answered_on)" },
+            },
+          },
+          rules: {
+            whole: {
+              say: "That is more than there are.",
+              is: "blank(took) or took <= days(asked_on, answered_on) + 1",
+            },
+            order: { say: "Answered before it was asked.", is: "answered_on >= asked_on" },
+          },
+          done: "stage = 'done'",
+        },
+      },
+    } as unknown as Def;
+    // Whatever the days off and holidays, finishing one can't break a rule about every day in between.
+    expect(waysOut(compile(def).c)).toMatchObject({ traps: [], unknown: [] });
+    const looked = check(def, { limits: SMALL });
+    expect(looked.found).toEqual([]);
+    const spans = looked.reached.flatMap(({ s }) =>
+      s.by.requests!.map((r) => `${r.f.asked_on} to ${r.f.answered_on}`),
+    );
+    const holiday = looked.reached[0]!.s.company!.holidays![0]!;
+    expect(spans).toContain("2026-12-26 to 2026-12-26");
+    expect(spans).toContain(`${holiday} to ${holiday}`);
+    const { found, drafts } = unnoticed(def, looked.reached, looked.refused, { draft: true });
+    for (const value of ["due", "worked"])
+      expect(found.map((one) => one.at)).toContain(`kinds.requests.values.${value}`);
+    expect(playExamples(compile({ ...def, examples: drafts }).c)).toEqual([]);
+  });
+
   it("says a value stands on every record when what it is worked out from does", () => {
     const said = (inFull: string[]) =>
       check({

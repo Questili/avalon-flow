@@ -11,8 +11,16 @@ import { SheetScrollView } from "../../../components/ui/SheetScrollView";
 import { AvalonDayField } from "../components/AvalonDayField";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 import { AvalonWorkToggleRow } from "../components/AvalonWorkToggleRow";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import type { EngineListState } from "./EngineLists";
-import { engineDayAfter, engineFilterOf, engineWithFilter, type EngineFilter } from "./engineQuery";
+import {
+  engineDayAfter,
+  engineFilterOf,
+  engineToggled,
+  engineWithFilter,
+  type EngineFilter,
+} from "./engineQuery";
+import { EngineRecordPick, type EnginePickedRecord } from "./EngineRecordPick";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
@@ -80,6 +88,40 @@ export function EngineViewSheet(props: {
           loading={state.saving}
           disabled={state.saving || name.trim() === ""}
           onPress={() => void save()}
+        />
+      </SheetScrollView>
+    </Sheet>
+  );
+}
+
+/** The records a linked column is narrowed to. Each tick shows at once in the list behind. */
+export function EngineLinkFilterSheet(props: {
+  readonly state: EngineListState;
+  readonly target: AvalonWorkTarget;
+  readonly space: string;
+  readonly column: AvalonEngineColumn;
+  readonly kind: string;
+  /** Names of what is picked, by id. */
+  readonly names: ReadonlyMap<string, string>;
+  readonly onPicked: (record: EnginePickedRecord) => void;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const { column, names, state } = props;
+  const ids = (engineFilterOf(state.query, column.name)?.is ?? []).filter((id) => id !== null);
+  return (
+    <Sheet title={column.label} onClose={props.onClose}>
+      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
+        <EngineRecordPick
+          target={props.target}
+          space={props.space}
+          kind={props.kind}
+          label={column.label}
+          picked={ids.map((id) => ({ id, name: names.get(id) ?? gt`Chosen earlier` }))}
+          onPick={(one) => {
+            props.onPicked(one);
+            state.setQuery(engineToggled(state.query, column.name, one.id));
+          }}
         />
       </SheetScrollView>
     </Sheet>

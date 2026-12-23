@@ -89,7 +89,7 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
     if (kind.done) inspectNode(kind.done, other ? prefix : "Says when records are finished");
     for (const wait of kind.waits) {
       if (wait.while) inspectNode(wait.while, other ? prefix : "used by reminders");
-      inspectNode(wait.who, other ? prefix : "used by reminders");
+      if (wait.who) inspectNode(wait.who, other ? prefix : "used by reminders");
     }
     if (kind.unique?.where) inspectNode(kind.unique.where, other ? prefix : "used by a rule");
     if (kind.apart?.where) inspectNode(kind.apart.where, other ? prefix : "used by a rule");

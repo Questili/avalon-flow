@@ -5,9 +5,8 @@ import { avalonGuideTeamRoute } from "./avalonGuideRoutes";
 describe("avalonGuideTeamRoute", () => {
   it("opens the phone's own page for every company guide action, as the web does", () => {
     expect(avalonGuideTeamRoute("settings:check-ins", true)).toBe("AvalonScheduled");
-    expect(avalonGuideTeamRoute("settings:sections", true)).toBe("AvalonSections");
     expect(avalonGuideTeamRoute("settings:team", true)).toBe("AvalonTeam");
-    expect(avalonGuideTeamRoute("place:tasks", true)).toBeNull();
+    expect(avalonGuideTeamRoute("settings:notifications", true)).toBeNull();
   });
 
   it("opens the company's connections for the owner level and the person's own mailbox otherwise", () => {

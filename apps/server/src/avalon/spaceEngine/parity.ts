@@ -37,6 +37,7 @@ import { pageAndSums, tallied } from "./store/answers.ts";
 import { sharedPassPlans } from "./store/readSession.ts";
 import { withAlso } from "./roles.ts";
 import type { Raw } from "./types.ts";
+import type { Weekday } from "./workdays.ts";
 
 type Row = Record<string, unknown>;
 type Answers = Record<string, unknown>;
@@ -76,17 +77,28 @@ export function madeUp(c: C, seed: number, today: string): State {
   const { below, chance, one } = randomly(seed);
   // Half the states keep to everyday amounts: beside one that no longer fits, a total is only blank.
   const huge = seed % 2 === 1;
+  const several = <X>(of: ReadonlyArray<X>) => of.filter(() => chance(0.4));
   const currencies = one([["USD"], ["USD", "KWD"], ["USD", "KWD", AVALON_DEFAULT_HOME_CURRENCY]]);
   const s: State = {
     ...empty(c, today),
     now: `${today}T10:30`,
     home: huge ? "USD" : AVALON_DEFAULT_HOME_CURRENCY,
-    ...(huge ? {} : { company: { country: "IN", state: "n", tax_rate: 18, year_start_month: 4 } }),
+    ...(huge
+      ? {}
+      : {
+          company: {
+            country: "IN",
+            state: "n",
+            tax_rate: 18,
+            year_start_month: 4,
+            days_off: one<ReadonlyArray<Weekday>>([["sat", "sun"], ["sun"], ["fri", "sat"], []]),
+            holidays: several(DAYS),
+          },
+        }),
   };
   const day = () => one(chance(0.05) ? FAR_DAYS : DAYS);
   const moment = () => `${day()}T${one(["00:00", "10:30", "23:59"])}`;
   const people = ["owner", "ana", "bo"];
-  const several = <X>(of: ReadonlyArray<X>) => of.filter(() => chance(0.4));
   for (const k of Object.values(c.kinds))
     for (let i = below(7); i > 0; i--)
       s.by[k.name]!.push({

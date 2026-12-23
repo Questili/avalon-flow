@@ -29,7 +29,6 @@ import {
   avalonShareLink,
   avalonTeamShareContext,
   avalonNamesakeHandle,
-  avalonOpenCountsFollower,
   avalonPickLine,
   avalonPickablePeople,
   avalonRemovedNamesake,
@@ -175,7 +174,10 @@ describe("avalonTeamView", () => {
     );
     expect(withRole?.line).toBe("Owner · Design");
     expect(AVALON_TEAM_GROUPS.seesDefault(AVALON_NEW_TEAMMATE_SEES)).toBe(
-      "Teammate · can also see Clients",
+      "Teammate · sees the Spaces they are in",
+    );
+    expect(AVALON_TEAM_GROUPS.seesDefault({ ...AVALON_NEW_TEAMMATE_SEES, money: true })).toBe(
+      "Teammate · can also see money papers",
     );
     expect(avalonTeammateActions(coOwner!, "co_owner").remove).toBe(true);
     expect(avalonTeammateActions(coOwner!, "owner").remove).toBe(true);
@@ -208,7 +210,7 @@ describe("avalonTeamView", () => {
     expect(avalonTeammatePage(joined!, "owner")).toEqual({
       canSee: true,
       canDo: true,
-      folds: ["tasks", "projects", "reach", "profile", "devices"],
+      folds: ["reach", "profile", "devices"],
       link: "devices",
       remove: true,
     });
@@ -222,7 +224,7 @@ describe("avalonTeamView", () => {
     });
     // Without a device, the link to let them back in stays open, and there are no devices to fold.
     expect(avalonTeammatePage(noAccess!, "owner")).toMatchObject({
-      folds: ["tasks", "reach", "profile"],
+      folds: ["reach", "profile"],
       link: "open",
       remove: true,
     });
@@ -235,7 +237,7 @@ describe("avalonTeamView", () => {
     expect(avalonTeammatePage(coOwner, "co_owner")).toEqual({
       canSee: false,
       canDo: true,
-      folds: ["tasks", "reach", "profile", "devices"],
+      folds: ["reach", "profile", "devices"],
       link: "devices",
       remove: true,
     });
@@ -258,7 +260,7 @@ describe("avalonTeamView", () => {
     expect(avalonTeammatePage(joined!, "member", true)).toEqual({
       canSee: true,
       canDo: false,
-      folds: ["tasks", "projects", "reach", "profile", "devices"],
+      folds: ["reach", "profile", "devices"],
       link: "devices",
       remove: true,
     });
@@ -782,31 +784,6 @@ describe("createAvalonTeamActions", () => {
     expect(yes.seen.map((edits) => edits.removed.has(tomas))).toEqual([true, false]);
     expect(yes.calls).toEqual(["remove:tomas", "refresh"]);
     expect(states(yes.edits())).toContainEqual(["Tomas", "no_access", "i-tomas"]);
-  });
-});
-
-describe("avalonOpenCountsFollower", () => {
-  it("reads the counts again when a task change lands, once per change for every open screen", () => {
-    const follow = avalonOpenCountsFollower();
-    // [company, Work's task change number or null while it isn't live, read again?]
-    const steps: ReadonlyArray<readonly [string, number | null, boolean]> = [
-      ["a", null, false], // Work not live yet: nothing to follow
-      ["a", 4, true], // first seen: the counts may predate it (avatars keep them alive)
-      ["a", 4, false], // a second screen showing counts over the first
-      ["a", 5, true], // a task finished
-      ["a", null, false], // offline: keep what is shown
-      ["a", 5, false], // back, nothing moved
-      ["b", 5, true], // another company follows on its own
-      ["a", 2, true], // the stream started over
-    ];
-    expect(steps.map(([key, seq]) => follow(key, seq))).toEqual(steps.map(([, , read]) => read));
-
-    // A stream epoch reset landing on the identical sequence number still triggers one refresh.
-    const markFollow = avalonOpenCountsFollower();
-    expect(markFollow("a", { seq: 5, epoch: 1 })).toBe(true);
-    expect(markFollow("a", { seq: 5, epoch: 1 })).toBe(false);
-    expect(markFollow("a", { seq: 5, epoch: 2 })).toBe(true);
-    expect(markFollow("a", { seq: 5, epoch: 2 })).toBe(false);
   });
 });
 

@@ -33,7 +33,7 @@ import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
 import { hasDesktopWindowChrome } from "../avalonDesktopWindow";
 import { AvalonLoadFailed, AvalonWorkNotice } from "../AvalonWorkParts";
-import { AddButton } from "../space/SpaceAdds";
+import { AddButton } from "../space/AddButton";
 import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "../space/surfaces";
 import { EngineBars, EngineFigures, EngineHead, EngineMore } from "./EngineBlocks";
@@ -321,6 +321,7 @@ function useEngineScreen(page: AvalonEnginePageView, host: EngineHost, openId: s
           <EngineRecordFields
             key={block.id}
             look={block}
+            seq={page.seq}
             edits={page.about?.can.some((one) => one.id === "edit") === true}
             host={host}
             kit={kit}

@@ -9,7 +9,7 @@ describe("Avalon places", () => {
     expect(findPlaces(words, "member").matches[0]).toMatchObject({
       id: "bottom-bar",
       reach: "yes",
-      phone: expect.stringContaining("Bottom bar"),
+      phone: expect.stringContaining("Settings › Spaces"),
     });
   });
   it("the places module matches the map", () => {
@@ -33,17 +33,19 @@ describe("Avalon places", () => {
   it.each([
     ["archive space", "space-archive"],
     ["restore space", "space-archive"],
-  ])("finds web and phone paths for %s", (about, id) => {
+  ])("finds the path for %s", (about, id) => {
     expect(findPlaces(about, "owner").matches[0]).toMatchObject({
       id,
-      say: expect.stringContaining(about === "restore space" ? "Archived" : "Spaces"),
-      phone: expect.stringContaining("Settings › Spaces"),
+      say:
+        about === "restore space"
+          ? "Spaces › Archived › the Space › Bring it back"
+          : "Spaces › the Space › Manage › Archive it",
+      phone: expect.stringContaining("On the phone, open"),
     });
   });
 
   it.each([
     ["connection-add", "Settings › Connections › Company mail › Add company mail"],
-    ["sections-settings", "Settings › Sections"],
     ["company", "Settings › Company details"],
     ["agent-create", "New › New agent"],
   ])("placeWords renders %s", (id, words) => {
@@ -53,9 +55,6 @@ describe("Avalon places", () => {
   it.each([
     [["home"], "Chats"],
     [["home", "chat", "button:Attach files"], "a chat › Attach files"],
-    [["clients", "?client"], "Clients › a client"],
-    [["tasks", "?task"], "Tasks › a task"],
-    [["money", "?list"], "Money › a list"],
     [["files", "?doc"], "Files › a doc"],
   ] as const)("renders route placeholders as instructions (%j)", (steps, words) => {
     expect(placeWords(steps)).toBe(words);

@@ -1,3 +1,4 @@
+import { AVALON_DRAFT_OWNER } from "@t3tools/client-runtime/avalon/engine/drafts";
 import type { AvalonEngineStarter } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
@@ -6,11 +7,11 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { AvalonLoadFailed, AvalonWorkNotice } from "../../AvalonWorkParts";
 import { SpaceSkeleton } from "../../space/SpaceSkeleton";
 import { useNowMinuteMs } from "../../useAvalonClock";
-import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../../useAvalonMoney";
+import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../../useAvalonCompany";
 import type { AvalonWorkTarget } from "../../useAvalonWork";
 import { StillListRead, type EngineHost } from "../engineHost";
 import { EnginePage, type EnginePageState } from "../EnginePage";
-import { DraftRoleBar, OWNER_DRAFT_ROLE } from "./DraftRoleBar";
+import { DraftRoleBar } from "./DraftRoleBar";
 import { useAvalonEngineStarterPage } from "./avalonEngineBuildHooks";
 
 /** Real rendered preview of a ready-made Space over its own worked examples. */
@@ -21,7 +22,7 @@ export function StarterPreview(props: {
 }) {
   const { target, starter, online } = props;
   const gt = useGT();
-  const [role, setRole] = useState(OWNER_DRAFT_ROLE);
+  const [role, setRole] = useState(AVALON_DRAFT_OWNER);
   const [screen, setScreen] = useState<string | undefined>(undefined);
   const [record, setRecord] = useState<string | null>(null);
 

@@ -32,6 +32,7 @@ export const {
   avalonEngineShownAtom,
   useAvalonEngineAct,
   useAvalonEngineDraft,
+  useAvalonEngineOptions,
   useAvalonEnginePage,
   useAvalonEngineSpaces,
   useAvalonEngineUnseen,

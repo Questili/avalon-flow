@@ -10,7 +10,6 @@ import {
   avalonProfileChanges,
   avalonProfileDraft,
   avalonProfileOffersMessage,
-  avalonProfileShowsTasks,
   avalonQuietLine,
   avalonQuietSource,
   avalonTimeZoneChoices,
@@ -115,12 +114,6 @@ describe("avalonProfiles", () => {
         workHours: { days: [6], start: "09:00", end: "18:00" },
       },
     });
-  });
-
-  it("lists a person's tasks once: not on your own, not over a screen that lists them", () => {
-    expect(avalonProfileShowsTasks({ mine: false, overTheirTasks: false })).toBe(true);
-    expect(avalonProfileShowsTasks({ mine: true, overTheirTasks: false })).toBe(false);
-    expect(avalonProfileShowsTasks({ mine: false, overTheirTasks: true })).toBe(false);
   });
 
   it("offers Message on a teammate's profile, never on your own or on someone removed", () => {

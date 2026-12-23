@@ -64,13 +64,21 @@ export type EngineFilterChoices =
   | { readonly kind: "days" }
   | null;
 
-/** The values a column can be ticked for. Visible links are the ones on the rows read so far. */
+/** The kind of record a column's filter finds by name on the host; null when no one kind says. */
+export const engineFindsKind = ({ type }: AvalonEngineColumn): string | null =>
+  type._tag === "link" && type.kind !== "any" ? type.kind : null;
+
+/**
+ * The values a column can be ticked for. A link found by name lists only what is ticked; one to
+ * records of any kind has the ones on the rows read so far.
+ */
 export function engineFilterChoices(
   column: AvalonEngineColumn,
   rows: ReadonlyArray<AvalonEngineRow>,
-  yesNo: { readonly yes: string; readonly no: string },
+  words: { readonly yes: string; readonly no: string; readonly chosen: string },
   selected: ReadonlyArray<string> = [],
-  everyone: ReadonlyMap<string, string> = new Map(),
+  /** Names already known by id: everyone here, or the records picked in a filter. */
+  known: ReadonlyMap<string, string> = new Map(),
 ): EngineFilterChoices {
   switch (column.type._tag) {
     case "choice":
@@ -79,14 +87,14 @@ export function engineFilterChoices(
       return {
         kind: "values",
         of: [
-          { id: "true", label: yesNo.yes },
-          { id: "false", label: yesNo.no },
+          { id: "true", label: words.yes },
+          { id: "false", label: words.no },
         ],
       };
     case "date":
       return { kind: "days" };
     case "person": {
-      const people = new Map(everyone);
+      const people = new Map(known);
       for (const row of rows) {
         const cell = row.cells[column.name];
         if (typeof cell === "object" && cell?._tag === "people")
@@ -98,13 +106,18 @@ export function engineFilterChoices(
         : { kind: "values", of: [...people].map(([id, label]) => ({ id, label })) };
     }
     case "link": {
-      const links = new Map<string, string>();
+      const links = new Map(known);
       for (const row of rows) {
         const cell = row.cells[column.name];
         if (typeof cell === "object" && cell?._tag === "links")
           for (const one of cell.to) if (one.id !== null) links.set(one.id, one.title);
       }
-      for (const id of selected) if (!links.has(id)) links.set(id, id);
+      if (engineFindsKind(column) !== null)
+        return {
+          kind: "values",
+          of: selected.map((id) => ({ id, label: links.get(id) ?? words.chosen })),
+        };
+      for (const id of selected) if (!links.has(id)) links.set(id, words.chosen);
       return links.size < 2 && selected.length === 0
         ? null
         : { kind: "values", of: [...links].map(([id, label]) => ({ id, label })) };

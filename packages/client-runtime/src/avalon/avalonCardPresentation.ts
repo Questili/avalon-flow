@@ -6,25 +6,20 @@ import {
   AVALON_MAIL_RULE_CARD_TYPE,
   AvalonMailRuleCardState,
   AVALON_MEMORY_CHANGES_CARD,
-  AVALON_MONEY_IN_CHECK_CARD,
-  AVALON_STATEMENT_PASSWORD_CARD,
   AVALON_SECRET_REQUEST_CARD,
   AvalonSecretRequestCardState,
-  AVALON_STATEMENT_REVIEW_CARD,
   AvalonOwnerCheckCard,
   AvalonReminderCard,
   AvalonRoutineCard,
   AvalonScheduledTaskCard,
   AvalonTaskCardState,
   avalonTaskCardActive,
-  AvalonUiRef,
   AvalonVisualCardState,
   type EnvironmentId,
   type AvalonMessage,
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonRoutineSection,
-  type AvalonStatementReviewCard,
   type AvalonWidget,
   avalonWhenFormat,
 } from "@t3tools/contracts";
@@ -43,7 +38,6 @@ import {
 } from "./avalonHostCare.ts";
 import { avalonLinkLabel, avalonSafeWebUrl } from "./avalonLinks.ts";
 import { avalonMailRuleCardView } from "./avalonMailRules.ts";
-import { avalonMoneyInCheckView, type AvalonMoneyInCheckView } from "./avalonMoneyInCheck.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { avalonZoneLabel } from "./avalonTimeZone.ts";
@@ -67,12 +61,6 @@ import {
   avalonTitleAfterKind,
   type AvalonDeferralCardView,
 } from "./avalonDeferralPresentation.ts";
-import {
-  avalonStatementPasswordView,
-  avalonStatementReviewView,
-  type AvalonStatementPasswordView,
-  type AvalonStatementReviewView,
-} from "./avalonStatementPresentation.ts";
 import {
   avalonMemoryChangesView,
   type AvalonMemoryChangesCardView,
@@ -120,17 +108,13 @@ export type AvalonCardView =
   | { readonly kind: "choice"; readonly choice: AvalonChoiceCardView }
   | { readonly kind: "country"; readonly country: AvalonCountryCardView }
   | { readonly kind: "chart"; readonly chart: AvalonChartView }
-  | { readonly kind: "ui"; readonly ref: AvalonUiRef; readonly widget: AvalonWidget }
   | { readonly kind: "visual"; readonly orgId: AvalonOrgId; readonly visual: AvalonVisualCardState }
   | { readonly kind: "digest"; readonly digest: AvalonDigestCardView }
   | { readonly kind: "memory_changes"; readonly changes: AvalonMemoryChangesCardView }
   | { readonly kind: "doc"; readonly doc: AvalonDocCardView }
-  | { readonly kind: "statement_review"; readonly review: AvalonStatementReviewView }
-  | { readonly kind: "statement_password"; readonly password: AvalonStatementPasswordView }
   /** T3's own secret request, drawn by T3's card: what it asks and where it stands, no value. */
   | { readonly kind: "secret_request"; readonly item: AvalonSecretRequestCardState }
   | { readonly kind: "bill_batch"; readonly bills: AvalonBillBatchCardView }
-  | { readonly kind: "money_in_check"; readonly check: AvalonMoneyInCheckView }
   /** Drawn with the reader's clock (`avalonHostTroubleCardView`), so it carries the widget. */
   | { readonly kind: "host_trouble"; readonly widget: AvalonWidget }
   /** Drawn with the reader's clock and level (`avalonMailRuleCardView`), so it carries the widget. */
@@ -152,7 +136,6 @@ const STATUS: Record<TaskStatus, { readonly label: string; readonly tone: Avalon
 
 const decodeTaskState = Schema.decodeUnknownOption(AvalonTaskCardState);
 const decodeRoutine = Schema.decodeUnknownOption(AvalonRoutineCard);
-const decodeUi = Schema.decodeUnknownOption(AvalonUiRef);
 const decodeVisual = Schema.decodeUnknownOption(AvalonVisualCardState);
 const decodeSecretRequest = Schema.decodeUnknownOption(AvalonSecretRequestCardState);
 const decodeReminder = Schema.decodeUnknownOption(AvalonReminderCard);
@@ -746,10 +729,6 @@ function avalonLiveCardView(
       const chart = avalonChartCardView(widget);
       return chart === null ? unknown(widget, resolve) : { kind: "chart", chart };
     }
-    case "ui": {
-      const ref = decodeUi(widget.state);
-      return Option.isSome(ref) ? { kind: "ui", ref: ref.value, widget } : unknown(widget, resolve);
-    }
     case "visual": {
       const visual = decodeVisual(widget.state);
       return Option.isSome(visual)
@@ -766,16 +745,6 @@ function avalonLiveCardView(
       const doc = avalonDocCardView(widget);
       return doc === null ? unknown(widget, resolve) : { kind: "doc", doc };
     }
-    case AVALON_STATEMENT_REVIEW_CARD: {
-      const review = avalonStatementReviewView(widget);
-      return review === null ? unknown(widget, resolve) : { kind: "statement_review", review };
-    }
-    case AVALON_STATEMENT_PASSWORD_CARD: {
-      const password = avalonStatementPasswordView(widget);
-      return password === null
-        ? unknown(widget, resolve)
-        : { kind: "statement_password", password };
-    }
     case AVALON_SECRET_REQUEST_CARD: {
       const item = decodeSecretRequest(widget.state);
       return Option.isSome(item)
@@ -785,10 +754,6 @@ function avalonLiveCardView(
     case AVALON_BILL_BATCH_CARD: {
       const bills = avalonBillBatchCardView(widget);
       return bills === null ? unknown(widget, resolve) : { kind: "bill_batch", bills };
-    }
-    case AVALON_MONEY_IN_CHECK_CARD: {
-      const check = avalonMoneyInCheckView(widget);
-      return check === null ? unknown(widget, resolve) : { kind: "money_in_check", check };
     }
     case AVALON_MEMORY_CHANGES_CARD: {
       const changes = avalonMemoryChangesView(widget);
@@ -946,30 +911,6 @@ export function avalonMailRuleReceipt(
   }
 }
 
-/** An applied or replaced statement; an undone one stays open to confirm again. */
-export function avalonStatementReceipt(
-  card: Pick<AvalonStatementReviewCard, "status" | "title">,
-  resolve: M = mSource,
-): AvalonCardReceipt | null {
-  switch (card.status) {
-    case "applied":
-      return {
-        tone: "done",
-        status: resolve(AVALON_CARD_RECEIPT_COPY.recorded),
-        summary: card.title,
-      };
-    case "replaced":
-      return {
-        tone: "muted",
-        status: resolve(AVALON_CARD_RECEIPT_COPY.replaced),
-        summary: card.title,
-      };
-    case "open":
-    case "undone":
-      return null;
-  }
-}
-
 /**
  * A bill batch with nothing left for anyone: read to the end, no bill needing a person, and no
  * clean set left to keep. An older host that draws no clean set never folds, as it can't say.
@@ -987,16 +928,6 @@ export function avalonBillBatchReceipt(
   return outstanding
     ? null
     : { tone: "done", status: resolve(AVALON_CARD_RECEIPT_COPY.billsDone), summary: bills.text };
-}
-
-/** A money-in check a newer one replaced; the current check stays whole, gaps and all. */
-export function avalonMoneyInReceipt(
-  check: AvalonMoneyInCheckView,
-  resolve: M = mSource,
-): AvalonCardReceipt | null {
-  return check.superseded
-    ? { tone: "muted", status: resolve(AVALON_CARD_RECEIPT_COPY.newerCheck), summary: check.title }
-    : null;
 }
 
 // "<who> said not now…" in either of its forms, matched on the words around the name.

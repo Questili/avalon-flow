@@ -37,15 +37,6 @@ function enclosingObject(text: string, index: number) {
 }
 
 describe("Avalon phone chrome", () => {
-  it("keys the Tasks tab and its fallback by both host and company", () => {
-    // A ready host can replace another without a loading screen. Both can have a W-1.
-    for (const file of ["AvalonWorkScreen.tsx", "AvalonSpaceWorkHome.tsx"]) {
-      const screen = sources.find(({ name }) => name === file)?.text ?? "";
-      const mount = screen.match(/<(?:AvalonWorkPlace|AvalonTasksList)\s[^>]+>/)?.[0];
-      expect(mount, file).toMatch(/\bkey=\{[^}]*\benvironmentId\b[^}]*\borgId\b/);
-    }
-  });
-
   it("keeps every list's add button out of Android's overflow menu", () => {
     const folded = sources.flatMap(({ name, text }) =>
       [...text.matchAll(/icon: "plus"/g)]
@@ -133,12 +124,6 @@ describe("Avalon phone chrome", () => {
       )
       .map(({ name }) => name);
     expect(silent).toEqual([]);
-  });
-  it("leaves room under Tasks' compact Mine/Team for its touch area on Android", () => {
-    // The control's slop reaches 8 below its track; the list header ends there, and the first
-    // row below takes any tap past the header's edge.
-    const tasks = sources.find(({ name }) => name === "AvalonTasksList.tsx")?.text ?? "";
-    expect(tasks).toMatch(/paddingBottom: Platform\.OS === "android" \? 8 : 0/);
   });
   it("never squeezes a History time into a column too narrow for it", () => {
     // A fixed 56dp column broke "12:30 AM" into "12:30 A" over "M".

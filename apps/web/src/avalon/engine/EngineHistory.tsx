@@ -53,14 +53,14 @@ function HistoryOpIcon(props: { readonly entry: AvalonEngineHistoryEntry }) {
 /** Live "What happened" section for one record and what sits under it, with server-side Undo. */
 export function EngineHistory(props: {
   readonly recordId: string;
-  readonly rev: number;
+  /** The page's own place in the changes, so a change made anywhere shows here by itself. */
+  readonly seq: number;
   readonly host: EngineHost;
 }) {
-  const { recordId, rev, host } = props;
+  const { recordId, seq, host } = props;
   const history = useAvalonEngineHistory(host.target, {
     record: recordId,
-    rev,
-    saves: host.saves,
+    seq,
     under: true,
     enabled: host.made !== true,
   });
@@ -251,9 +251,12 @@ function HistoryRow(props: {
 }) {
   const { entry } = props;
   const gt = useGT();
-  const line = avalonEngineHistoryLine(entry, props.now, {
+  const m = useMessages();
+  const line = avalonEngineHistoryLine(entry, {
+    now: props.now,
     zone: props.zone,
     locale: props.locale,
+    m,
   });
 
   const shownChanges = avalonEngineHistoryChanges(entry);

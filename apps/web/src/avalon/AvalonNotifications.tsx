@@ -22,7 +22,7 @@ import { useClientSettings } from "../hooks/useSettings";
 import { hasNotificationSound, unlockNotificationAudio } from "../threadNotifications";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { focusAfterPageLine, AvalonPageLine } from "./AvalonPageLine";
-import { AVALON_PLACE_PATH, avalonRecordPlace } from "./avalonPlaces";
+import { avalonChatRecordPlace } from "./avalonPlaces";
 import { closeSettledAvalonAlerts } from "./avalonSystemAlerts";
 import { useAvalonInbox } from "./useAvalonHost";
 
@@ -169,9 +169,10 @@ export function openDestination(
       params: { ...where, chatId: destination.chatId },
       search: destination.messageId === null ? {} : { message: destination.messageId },
     });
-  if (destination._tag === "tasks") return navigate({ to: AVALON_PLACE_PATH.tasks, params: where });
-  const { key, kind } = destination;
-  return navigate({ ...avalonRecordPlace({ key, kind }), params: where });
+  if (destination._tag === "tasks")
+    return navigate({ to: "/avalon/$environmentId/$orgId", params: where });
+  const place = avalonChatRecordPlace(destination);
+  return navigate({ ...place, params: { ...where, ...place.params } });
 }
 
 /**

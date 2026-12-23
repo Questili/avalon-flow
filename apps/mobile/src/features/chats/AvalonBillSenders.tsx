@@ -46,11 +46,10 @@ import {
   AvalonWorkTextField,
   useAvalonAskBeforeDiscard,
 } from "./components/AvalonWorkPieces";
-import { NO_LINK, targetOf } from "./AvalonWorkFormScreens";
+import { NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { avalonClient, retryAvalonAccess } from "./state/avalonClient";
 import { avalonHostConnected, useAvalonGate } from "./state/useAvalonHost";
 import { useAvalonBillSenders } from "./state/useAvalonMoney";
-import { useAvalonSectionOn } from "./state/useAvalonShell";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 export type AvalonBillSenderAddParams = {
@@ -100,7 +99,6 @@ export function AvalonBillSendersSection(props: AvalonWorkTarget) {
   const [now] = useState(() => avalonNow().getTime());
   const [readFrom, setReadFrom] = useState<string | null>(null);
   const [readingOpen, setReadingOpen] = useState(false);
-  const moneyOn = useAvalonSectionOn(environmentId, "money");
   const [query, setQuery] = useState("");
   const [notReadingOpen, setNotReadingOpen] = useState(false);
   const searchRef = useRef<TextInputInstance | null>(null);
@@ -172,7 +170,6 @@ export function AvalonBillSendersSection(props: AvalonWorkTarget) {
       busy={busy !== null}
       onAct={(action) => ask(action, row.address)}
       onRead={() => setReadFrom(row.address)}
-      moneyOn={moneyOn}
     />
   );
 
@@ -188,18 +185,10 @@ export function AvalonBillSendersSection(props: AvalonWorkTarget) {
           approved={state.value.rows.some(
             (row) => row.address === readFrom && row.state === "approved",
           )}
-          moneyOn={moneyOn}
           onClose={() => setReadFrom(null)}
         />
       )}
       {said === null ? null : <Notice message={said} onDismiss={() => setSaid(null)} />}
-      {moneyOn ? null : (
-        <View className="px-4 py-3">
-          <Text textRole="footnote" className="text-foreground-muted">
-            {AVALON_BILL_SENDERS.moneyOff}
-          </Text>
-        </View>
-      )}
       {total < LIST.searchFrom && !searching ? null : (
         <View className="px-4 pt-3">
           <SearchField
@@ -285,7 +274,6 @@ function BillSenderMobileRow(props: {
   readonly busy: boolean;
   readonly onAct: (action: AvalonBillSenderAction) => void;
   readonly onRead: () => void;
-  readonly moneyOn: boolean;
 }) {
   const { row } = props;
   // One line under the address: what it waits on, else when it was last seen.
@@ -321,8 +309,7 @@ function BillSenderMobileRow(props: {
             size="compact"
             label={AVALON_BILL_SENDERS.readSince.open}
             accessibilityLabel={`${AVALON_BILL_SENDERS.readSince.open} ${row.address}`}
-            {...(props.moneyOn ? {} : { accessibilityHint: AVALON_BILL_SENDERS.moneyOff })}
-            disabled={!props.moneyOn || props.busy}
+            disabled={props.busy}
             onPress={props.onRead}
           />
         </View>
@@ -337,7 +324,6 @@ function ReadSince(props: {
   readonly target: AvalonWorkTarget;
   readonly address: string;
   readonly approved: boolean;
-  readonly moneyOn: boolean;
 }) {
   const gt = useGT();
   const { environmentId, orgId } = props.target;
@@ -348,7 +334,7 @@ function ReadSince(props: {
   const [result, setResult] = useState<{ line: string; problem: boolean } | null>(null);
 
   const read = async () => {
-    if (reading || !props.approved || !props.moneyOn) return;
+    if (reading || !props.approved) return;
     setReading(true);
     const outcome = await avalonListSend({
       online: () => avalonHostConnected(environmentId),
@@ -374,11 +360,9 @@ function ReadSince(props: {
         </Text>
         <ListSection
           footer={
-            !props.approved
-              ? gt`This sender is no longer approved.`
-              : props.moneyOn
-                ? AVALON_BILL_SENDERS.readSince.detail
-                : AVALON_BILL_SENDERS.moneyOff
+            props.approved
+              ? AVALON_BILL_SENDERS.readSince.detail
+              : gt`This sender is no longer approved.`
           }
         >
           <AvalonDayField
@@ -398,7 +382,7 @@ function ReadSince(props: {
               reading ? AVALON_BILL_SENDERS.readSince.working : AVALON_BILL_SENDERS.readSince.submit
             }
             loading={reading}
-            disabled={reading || !props.moneyOn || !props.approved}
+            disabled={reading || !props.approved}
             onPress={() => void read()}
           />
         </ListSection>

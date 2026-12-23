@@ -40,9 +40,8 @@ import {
   AVALON_LINKED,
   avalonLinked,
   type AvalonLinkedGroupName,
+  type AvalonLinkedOpen,
 } from "@t3tools/client-runtime/avalon/avalonLinked";
-import type { AvalonNotificationDestination } from "@t3tools/client-runtime/avalon/avalonNotificationDestination";
-import { AVALON_TASK_RECORD } from "@t3tools/client-runtime/avalon/avalonTaskRecord";
 import { AVALON_DOC_CHANGES } from "@t3tools/client-runtime/avalon/avalonDocChanges";
 import {
   avalonDocLookedUpTo,
@@ -147,10 +146,8 @@ export function AvalonDocPage(
     readonly placeTitle: string;
     /** Beside its place's list, under that place's header, rather than the whole page. */
     readonly inPane: boolean;
-    /** A task or money entry linked to the doc, on its panel over the place. */
-    readonly onOpenKey: (key: AvalonRecordKey) => void;
-    readonly onOpenClient: (key: AvalonRecordKey) => void;
-    readonly onOpenProject: (key: AvalonRecordKey) => void;
+    /** A record linked to the doc opens in its Space. */
+    readonly onOpenRecord: (record: string) => void;
   },
 ) {
   const { placeTitle, inPane } = props;
@@ -322,12 +319,10 @@ export function AvalonDocPage(
     onGo(null);
   };
 
-  const openLinked = (to: AvalonNotificationDestination) => {
-    if (to._tag !== "record") return void openDestination(navigate, props, to);
-    if (to.kind === "doc") return onGo({ doc: to.key });
-    if (to.kind === "client") return props.onOpenClient(to.key);
-    if (to.kind === "project") return props.onOpenProject(to.key);
-    props.onOpenKey(to.key);
+  const openLinked = (to: AvalonLinkedOpen) => {
+    if (to._tag === "chat") return void openDestination(navigate, props, to);
+    if (to._tag === "doc") return onGo({ doc: to.key });
+    props.onOpenRecord(to.key);
   };
 
   const copyLink = (section: string | null) => {
@@ -602,25 +597,19 @@ export function AvalonDocPage(
 }
 
 const ALL_DOC_LINKED_GROUPS: ReadonlySet<AvalonLinkedGroupName> = new Set([
-  "client",
-  "people",
-  "projects",
-  "tasks",
+  "records",
   "docs",
-  "money",
   "chats",
 ]);
 
 /** Quiet, collapsed-by-default disclosure row for links at the bottom of a document. */
 function AvalonDocLinkedFooter(props: {
   readonly doc: AvalonDocDetail;
-  readonly onOpen: (to: AvalonNotificationDestination) => void;
+  readonly onOpen: (to: AvalonLinkedOpen) => void;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
-  const linked = avalonLinked(props.doc, undefined, {
-    expanded: ALL_DOC_LINKED_GROUPS,
-    parentsShown: true,
-  });
+  const linked = avalonLinked(props.doc, undefined, ALL_DOC_LINKED_GROUPS);
   const items = linked.groups.flatMap((group) => group.items);
   const total = items.length + linked.unlisted;
   if (total === 0) return null;
@@ -638,7 +627,7 @@ function AvalonDocLinkedFooter(props: {
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
         )}
         <span>
-          {AVALON_TASK_RECORD.linked} · {total}
+          {gt`Linked`} · {total}
         </span>
       </button>
       {open ? (
@@ -649,9 +638,6 @@ function AvalonDocLinkedFooter(props: {
                 const label = item.title ?? AVALON_LINKED.message;
                 const pill = (
                   <>
-                    {item.number === null ? null : (
-                      <span className="shrink-0 text-muted-foreground">{item.number}</span>
-                    )}
                     <span className="max-w-64 truncate text-foreground">{label}</span>
                     {item.deleted === true ? (
                       <span className="shrink-0 text-muted-foreground">{AVALON_DOCS.archived}</span>

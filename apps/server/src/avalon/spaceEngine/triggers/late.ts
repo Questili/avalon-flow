@@ -10,7 +10,7 @@ export type LateHit = {
   readonly recordId: string;
   readonly due: string;
   /** Whom it waits on, and by which of the kind's waits. */
-  readonly holder: string;
+  readonly holders: ReadonlyArray<string>;
   readonly wait: string;
   /** Names this record's lateness for one due date, so it is told once. */
   readonly fireKey: string;
@@ -61,7 +61,7 @@ export const readLate = Effect.fn("SpaceTriggers.readLate")(function* (input: {
       hits.set(fireKey, {
         recordId: item.id,
         due: item.by,
-        holder: item.holder,
+        holders: item.holders,
         wait: item.wait,
         fireKey,
       });

@@ -148,12 +148,11 @@ import "~/index.css";
 import { render, stubGlobal } from "../../test/render";
 import { ToastProvider } from "../components/ui/toast";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { Route as DocsRoute } from "../routes/_chat.avalon.$environmentId.$orgId._places.docs";
-import { AvalonFileList } from "./AvalonFileList";
+import { Route as DocsRoute } from "../routes/_chat.avalon.$environmentId.$orgId.docs";
 import { AvalonDocPage } from "./AvalonDocPage";
 import { AvalonFilesPage } from "./AvalonFilesPage";
 import { AvalonFileVersionsPanel, AvalonFileViewer } from "./AvalonFileViewer";
-import { AvalonDocFileCard } from "./AvalonInvoice";
+import { AvalonDocFileCard } from "./AvalonDocFileCard";
 
 const names = {
   people: new Map([[maya, "Maya Rossi"]]),
@@ -253,9 +252,7 @@ describe("Files replaces Docs", () => {
               linkTo={() => ""}
               placeTitle="Files"
               inPane={false}
-              onOpenKey={() => {}}
-              onOpenClient={() => {}}
-              onOpenProject={() => {}}
+              onOpenRecord={() => {}}
             />
           )}
           {file === null ? null : (
@@ -418,61 +415,6 @@ describe("Files replaces Docs", () => {
     expect(screen.getByRole("button", { name: /^Bring this back/ }).elements()).toHaveLength(2);
     await userEvent.click(screen.getByRole("button", { name: /^Bring this back: Maya Rossi/ }));
     expect(state.brought).toEqual(["F-2:b0/make/F-2"]);
-  });
-
-  it("unfolds client files in place and opens the selected file or project document directly", async () => {
-    state.under = {
-      folder: { ...item("F-7", "Harbourline", { kind: "folder" }), parentId: "F-5" },
-      path: [],
-      items: [
-        item("F-8", "Scope", { parentId: "F-7", doc: { key: "D-9" as never } }),
-        item("F-9", "Signed terms.pdf", { parentId: "F-7" }),
-      ],
-    };
-    const section = (fold: boolean, shown = 5) => (
-      <AppAtomRegistryProvider>
-        <AvalonFileList
-          environmentId={environmentId}
-          orgId={orgId}
-          filedUnder={"C-1" as never}
-          directory={{ names } as never}
-          shown={shown}
-          fold={fold}
-        />
-      </AppAtomRegistryProvider>
-    );
-    {
-      await using client = await render(section(true));
-      const fold = client.getByRole("button", { name: /^Files\s*2 · newest: / });
-      const before = client.router!.state.location.href;
-      await userEvent.click(fold);
-      await expect.element(fold).toHaveAttribute("aria-expanded", "true");
-      await expect.element(client.getByText("Scope")).toBeVisible();
-      expect(client.router!.state.location.href).toBe(before);
-      await expect.element(client.getByText("See all in Files")).not.toBeInTheDocument();
-      await userEvent.click(client.getByRole("button", { name: /^Signed terms.pdf,/ }));
-      await vi.waitFor(() =>
-        expect(client.router!.state.location.href).toBe(
-          "/avalon/env-1/org-1/files?folder=F-7&file=F-9",
-        ),
-      );
-    }
-    {
-      await using client = await render(section(true, 1));
-      await userEvent.click(client.getByRole("button", { name: /^Files\s*2 · newest: / }));
-      await userEvent.click(client.getByRole("button", { name: "See all in Files" }));
-      await vi.waitFor(() =>
-        expect(client.router!.state.location.href).toBe("/avalon/env-1/org-1/files?folder=F-7"),
-      );
-    }
-    await using project = await render(section(false));
-    await expect.element(project.getByText("Files · 2")).toBeVisible();
-    await userEvent.click(project.getByRole("button", { name: /^Scope,/ }));
-    await vi.waitFor(() =>
-      expect(project.router!.state.location.href).toBe(
-        "/avalon/env-1/org-1/files?folder=F-7&doc=D-9",
-      ),
-    );
   });
 
   it("shows an invoice's PDF in place in its doc, with its Download", async () => {

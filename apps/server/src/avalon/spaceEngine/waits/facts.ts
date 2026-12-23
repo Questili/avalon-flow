@@ -68,7 +68,10 @@ export const waitFact = (
         }
       : {}),
     consequence,
-    actor: { _tag: "person", personId: AvalonPersonId.make(item.holder) },
+    actor:
+      item.holders.length === 1
+        ? { _tag: "person", personId: AvalonPersonId.make(item.holders[0]!) }
+        : { _tag: "people", personIds: item.holders.map((id) => AvalonPersonId.make(id)) },
     sensitive: false,
     wake: "brief",
   };

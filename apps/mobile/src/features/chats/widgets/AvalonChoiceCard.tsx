@@ -109,7 +109,6 @@ import {
   AVALON_CHOICE_DRAFT_COPY,
   AVALON_CHOICE_OPEN_LABEL,
   type AvalonChoiceDraftView,
-  type AvalonChoiceOpen,
   type AvalonSendEditBusy,
   type AvalonChoiceCardStatus,
   type AvalonChoiceCardView,
@@ -985,12 +984,6 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
       avalonSendEditHold(heldKey, shownEdit);
   });
   const navigation = useNavigation();
-  const openMade = (open: AvalonChoiceOpen) => {
-    const target = { environmentId: String(environmentId), orgId: String(choice.orgId) };
-    if (open.subscriptions === true) navigation.navigate("AvalonSubscriptions", target);
-    else navigation.navigate("AvalonList", { ...target, list: open.list });
-  };
-  const made = choice.outcome?.open ?? null;
   const editorOpen = editing !== null && editable;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unsaved words are kept when the app goes to the background, the chat loses focus or is left.
   useEffect(() => {
@@ -1308,14 +1301,6 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                   ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
                   : null)}
             </Text>
-            {made === null ? null : (
-              <Button
-                tone="text"
-                size="compact"
-                label={AVALON_CHOICE_OPEN_LABEL}
-                onPress={() => openMade(made)}
-              />
-            )}
             {phase === "open" ? null : <AuditTime choice={choice} environmentId={environmentId} />}
           </>
         ) : sendTapOwner !== null ? (

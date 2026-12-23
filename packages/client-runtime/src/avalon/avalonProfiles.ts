@@ -188,12 +188,6 @@ export function avalonMayEditProfile(input: {
   );
 }
 
-/** A profile lists the person's open tasks, unless it is yours or opened over a screen that does. */
-export const avalonProfileShowsTasks = (input: {
-  readonly mine: boolean;
-  readonly overTheirTasks: boolean;
-}): boolean => !input.mine && !input.overTheirTasks;
-
 /** A teammate's profile offers Message while they're on the team; never on your own. */
 export const avalonProfileOffersMessage = (input: {
   readonly mine: boolean;

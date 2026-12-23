@@ -52,13 +52,11 @@ Tell it about the company the way you would tell a new colleague:
 > We design websites for dental clinics. Our clients are Lumen Grove and Orbit Dental. Every month we
 > send each of them an invoice and a short report. Harbourline is talking to us about a new site.
 
-It adds what you describe and tells you what it did in a line. Clients and their projects appear in
-**Clients**, work in **Tasks**, invoices in **Money**, and open deals in **Prospects** (on the phone,
-**Clients → Prospects**). Ask for a Space for anything else your company tracks ("Make a Space for
-equipment loans"), and the Chief of staff builds it as a draft under **Drafts** in your sidebar (or
-**All Spaces → Being built** on the phone), runs a check, and sends a card for you to tap when it's
-ready to go live; see [Spaces](./avalon-spaces.md). Ask for something to happen every week, and it
-shows under **Scheduled**.
+It adds what you describe to the Spaces you have and tells you what it did in a line. Ask for a Space
+for anything your company tracks ("Make a Space for equipment loans"), and the Chief of staff builds
+it as a draft under **Drafts** in your sidebar (or **All Spaces → Being built** on the phone), runs a
+check, and sends a card for you to tap when it's ready to go live; see [Spaces](./avalon-spaces.md). Ask
+for something to happen every week, and it shows under **Scheduled**.
 
 ## 5. Invite your team
 
@@ -67,26 +65,23 @@ link for you. Send it yourself; it works once, for a week, and stops working if 
 device you made it on. They open it in a browser, tap **Join with link or QR** in the phone app, or paste it
 into the desktop app.
 
-| Who    | Sees                                                                                                                                                                                                                                                                                                                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owner  | Everything in the company (except another owner's private chats). Can add teammates, build and publish Spaces, and change settings.                                                                                                                                                                                                  |
-| Member | Their own tasks, their projects' and the team's, plus any Space role an owner gives them. Client names and contacts while **Can see Clients** is on (it starts on). No money, unless you turn on **Can see Money**, which shows read-only figures you share and their projects' quotes and invoices. Leading a project adds nothing. |
+| Who    | Sees                                                                                                                                                           |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner  | Everything in the company (except another owner's private chats). Can add teammates, build and publish Spaces, and change settings.                            |
+| Member | The Spaces an owner gives them a role in, as far as that role goes, and the files they may open. No money papers, unless you turn on **Can see money papers**. |
 
 Everyone starts as a member. To change that, open them under **Settings → Team** and set **Access**.
 The full list is in [Who sees and does what](./avalon.md#who-sees-and-does-what).
 
 ## 6. Make it yours
 
-Each person arranges their own bar: the Spaces between **Chats** and **Files**, on the phone's bottom
-bar and at the top of the web sidebar. On the web, use the **…** beside a Space to pin it or move it.
-On the phone, open **Settings → Navigation bar** (or **All Spaces → Customize navigation bar**) to
-pin up to three and reorder them. Or ask your agent: "put Prospects on my bar". Your order follows
-you across devices and doesn't change anyone else's.
+Each person arranges their own Spaces. On the web, use the **…** beside a Space in the sidebar to move
+it or hide it. On the phone, open **All Spaces** and pin up to two to the bottom bar. It doesn't
+change anyone else's.
 
-Owners can ask the Chief of staff for new Spaces, lists and workflows in their own direct chat with
+Owners can ask the Chief of staff for new Spaces in their own direct chat with
 it. A new Space arrives as a draft you can look through with made-up records before its check passes
-and you tap its publish card; see [Spaces](./avalon-spaces.md). A workflow also arrives as a draft:
-open its Space and choose **Turn on** when it looks right.
+and you tap its publish card; see [Spaces](./avalon-spaces.md).
 
 ## 7. Stop things
 

@@ -25,7 +25,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CircleIcon,
-  ListChecksIcon,
   MessageSquareIcon,
   XIcon,
 } from "lucide-react";
@@ -39,12 +38,11 @@ import { cn } from "../lib/utils";
 import { serverEnvironment } from "../state/server";
 import { isChatOnlySession } from "./avalonChatOnlySession";
 import { avalonClient } from "./avalonClient";
-import { avalonDestinationLink } from "./avalonListSwitch";
 import { openAvalonLeadForm } from "./AvalonNewLeadButton";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./space/surfaces";
 import { useAvalonHost, useAvalonInbox } from "./useAvalonHost";
-import { useAvalonCompanyProfile } from "./useAvalonMoney";
+import { useAvalonCompanyProfile } from "./useAvalonCompany";
 import { useAvalonOpenAgentChat, useAvalonOpenChat } from "./useAvalonOpenChat";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import type { AvalonWorkTarget } from "./useAvalonWork";
@@ -337,23 +335,14 @@ function AvalonTeammateWelcomeCard(props: {
   const { target } = props;
   const m = useMessages();
   const router = useRouter();
-  const navigate = useNavigate();
   const openChat = useAvalonOpenChat();
   const openAgentChat = useAvalonOpenAgentChat();
   const chiefAgent = useReachableChiefAgent(target);
-  const canReadWork = useAtomValue(avalonClient.workRead.permissionAtom(target.environmentId));
-  const actions = avalonTeammateWelcomeActions({
-    hasTasks: canReadWork,
-    hasChief: chiefAgent !== null,
-  });
+  const actions = avalonTeammateWelcomeActions({ hasChief: chiefAgent !== null });
 
-  const runAction = (id: "chief" | "tasks" | "notifications") => {
+  const runAction = (id: "chief" | "notifications") => {
     if (id === "notifications") {
       openAvalonSettings(router.history, "notifications");
-      return;
-    }
-    if (id === "tasks") {
-      void navigate(avalonDestinationLink("tasks", target));
       return;
     }
     if (chiefAgent === null) return;
@@ -416,12 +405,7 @@ function AvalonTeammateWelcomeCard(props: {
         )}
       >
         {actions.map((action) => {
-          const Icon =
-            action.id === "chief"
-              ? MessageSquareIcon
-              : action.id === "tasks"
-                ? ListChecksIcon
-                : BellIcon;
+          const Icon = action.id === "chief" ? MessageSquareIcon : BellIcon;
           return (
             <button
               key={action.id}

@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
+import { AvalonTrimmedText } from "./baseSchemas.ts";
 import { AvalonChartCardState, AvalonChartUnit } from "./avalonChart.ts";
 import { AvalonEmbed } from "./avalonEmbed.ts";
 
@@ -167,9 +167,6 @@ export const AvalonUiExpr: Schema.Codec<AvalonUiExpr> = Schema.Union([
   Schema.Struct({ op: Schema.Literals(["sum", "avg"]), data: AvalonUiId, field: AvalonUiId }),
 ]);
 
-/** The existing proposal RPC requires a selection and revision, even without a row. */
-export const AVALON_UI_CREATE_TARGET = { selection: "new", revision: 0 } as const;
-
 const SpaceFields = Schema.Array(Schema.Struct({ field: AvalonUiId, bind: AvalonUiId })).check(
   Schema.isMinLength(1),
   Schema.isMaxLength(AVALON_UI_LIMITS.formFields),
@@ -177,8 +174,7 @@ const SpaceFields = Schema.Array(Schema.Struct({ field: AvalonUiId, bind: Avalon
 
 /**
  * What a button or form does. `reply` is sent by the client as the person's own message through
- * `avalon.messages.send`; `spaceEdit` or `spaceCreate` is a proposal the host seals and the person confirms
- * (`avalon.ui.propose`, then `avalon.ui.confirm`). Nothing writes on a local interaction.
+ * `avalon.messages.send`; `spaceEdit` or `spaceCreate` is a proposal the host seals. Nothing writes on a local interaction.
  */
 export const AvalonUiAction = Schema.Union([
   Schema.Struct({
@@ -330,94 +326,3 @@ export const AvalonMessageEmbed = Schema.Union([AvalonEmbed, AvalonUiRef]);
 export type AvalonMessageEmbed = typeof AvalonMessageEmbed.Type;
 export const isAvalonUiRef = (embed: AvalonMessageEmbed): embed is AvalonUiRef =>
   embed._tag === "ui";
-
-/** A row as one viewer may see it: a Space row's key and revision only when it is one. */
-export const AvalonUiRow = Schema.Struct({
-  key: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
-  rev: Schema.optional(NonNegativeInt),
-  cells: Schema.Array(AvalonUiCell),
-  /** This viewer may propose a change to it. */
-  editable: Schema.optional(Schema.Literal(true)),
-});
-export type AvalonUiRow = typeof AvalonUiRow.Type;
-
-/**
- * A dataset as bound for one viewer. `unavailable` says nothing of why: deleted, restricted and
- * missing read the same, with no counts or keys.
- */
-export const AvalonUiBoundData = Schema.Union([
-  Schema.TaggedStruct("rows", {
-    id: AvalonUiId,
-    columns: Schema.Array(AvalonUiId),
-    rows: Schema.Array(AvalonUiRow),
-  }),
-  Schema.TaggedStruct("unavailable", { id: AvalonUiId }),
-]);
-export type AvalonUiBoundData = typeof AvalonUiBoundData.Type;
-
-/** `avalon.ui.subscribe`'s stream: the program without its Space bindings, and this viewer's data. */
-export const AvalonUiSnapshot = Schema.Union([
-  Schema.TaggedStruct("ready", {
-    figureId: AvalonUiFigureId,
-    /** Changes whenever what this viewer sees changes. */
-    revision: Schema.String,
-    title: AvalonUiTitle,
-    fallback: AvalonUiFallback,
-    root: AvalonUiId,
-    state: Schema.Array(AvalonUiStateSlot),
-    nodes: Schema.Array(AvalonUiNode),
-    data: Schema.Array(AvalonUiBoundData),
-  }),
-  Schema.TaggedStruct("unavailable", { figureId: AvalonUiFigureId }),
-]);
-export type AvalonUiSnapshot = typeof AvalonUiSnapshot.Type;
-
-/** One field a proposal changes, as its review shows it. */
-export const AvalonUiChange = Schema.Struct({
-  field: AvalonUiId,
-  before: AvalonUiCell,
-  after: AvalonUiCell,
-});
-export type AvalonUiChange = typeof AvalonUiChange.Type;
-
-/** Exactly what a confirmed proposal writes, sealed by its hash. */
-export const AvalonUiEditPayload = Schema.Struct({
-  v: Schema.Literal(1),
-  figureId: AvalonUiFigureId,
-  actionId: AvalonUiId,
-  /** The person who proposed it; no one else confirms it. */
-  personId: Schema.String,
-  chatId: Schema.String,
-  messageId: Schema.String,
-  clientRequestId: Schema.String.check(Schema.isMaxLength(120)),
-  key: Schema.String.check(Schema.isMaxLength(80)),
-  rev: NonNegativeInt,
-  /** Absent on legacy reviews, which must be proposed again before execution. */
-  schemaHash: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
-  values: Schema.Array(Schema.Struct({ field: AvalonUiId, value: AvalonUiCell })).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(AVALON_UI_LIMITS.formFields),
-  ),
-});
-export type AvalonUiEditPayload = typeof AvalonUiEditPayload.Type;
-
-/** A proposal's private review for its proposer: the record and each change. */
-export const AvalonUiProposal = Schema.Struct({
-  opId: Schema.String,
-  payloadHash: Schema.String,
-  payload: AvalonUiEditPayload,
-  record: Schema.String,
-  changes: Schema.Array(AvalonUiChange),
-});
-export type AvalonUiProposal = typeof AvalonUiProposal.Type;
-
-export const AvalonUiConfirmResult = Schema.Union([
-  Schema.TaggedStruct("done", { opId: Schema.String, key: Schema.String, rev: NonNegativeInt }),
-  /** Already confirmed or cancelled: how it ended, never a second run. */
-  Schema.TaggedStruct("settled", {
-    opId: Schema.String,
-    status: Schema.Literals(["ok", "refused", "error"]),
-  }),
-  Schema.TaggedStruct("pending", { opId: Schema.String }),
-]);
-export type AvalonUiConfirmResult = typeof AvalonUiConfirmResult.Type;

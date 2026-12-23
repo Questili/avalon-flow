@@ -7,10 +7,6 @@ import {
 import { avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { selectAvalonInboxView } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import {
-  avalonPrimarySpace,
-  type AvalonDestination,
-} from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { avalonMeIn } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
@@ -30,10 +26,7 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { avalonClient } from "./avalonClient";
 import { engineNavStorageKey, getEngineNavPrefs, orderEngineSpaces } from "./avalonEngineNavPrefs";
-import { AVALON_PLACE_PATH, AVALON_SPACE_PATH } from "./avalonPlacePaths";
-import type { AvalonWorkTarget } from "./useAvalonWork";
 import { hasSavedAvalonHost, avalonHostAtom, avalonHostKeptTarget } from "./useAvalonHost";
-import { avalonPlacesAtom } from "./avalonPlacesAtom";
 import { startAvalonStrayThreadLanding } from "./avalonStrayThread";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
 
@@ -60,61 +53,6 @@ export function forgetAvalonListBehindModal(): void {
     window.sessionStorage.removeItem(BEHIND_MODAL_KEY);
   } catch {}
 }
-// The chat last open, for Chats on a wide window; null before one has been.
-// With its host: every host uses the same org id, so a chat id means nothing on another one.
-let lastAvalonChat: { readonly environmentId: string; readonly chatId: string } | null = null;
-
-// Pages under a company that aren't a chat; anything else there is a chat id.
-const AVALON_NOT_CHAT = new Set([
-  "tasks",
-  "money",
-  "clients",
-  "docs",
-  "numbers",
-  "settings",
-  "team",
-  "memory",
-  "work",
-  "files",
-  "lists",
-  "scheduled",
-  "waiting",
-]);
-
-/** The chat open at `pathname`, or null on any other page. */
-const avalonChatAt = (pathname: string) => {
-  const parts = pathname.split("/");
-  const page = parts[4];
-  return parts[1] === "avalon" &&
-    parts.length === 5 &&
-    page !== undefined &&
-    !AVALON_NOT_CHAT.has(page)
-    ? page
-    : null;
-};
-
-/**
- * Which of the five destinations `pathname` is in: a chat, the list or Settings are Chats; a list,
- * a page of its own off the dock, is none of them.
- */
-export function avalonDestinationAt(pathname: string): AvalonDestination | null {
-  if (avalonListAt(pathname) !== "avalon") return null;
-  const [, , , , page, space] = pathname.split("/");
-  if (page === "space") return avalonPrimarySpace(space);
-  if (
-    page === "engine" ||
-    page === "list" ||
-    page === "lists" ||
-    page === "scheduled" ||
-    page === "waiting"
-  )
-    return null;
-  if (page === "tasks" || page === "money" || page === "clients" || page === "files") return page;
-  // An old Docs address is on its way to Files.
-  if (page === "docs") return "files";
-  return "chats";
-}
-
 /**
  * The list on screen at `pathname`. Settings and Usage open over the page they came from, so
  * they keep that page's list instead of swapping the thread list in behind them.
@@ -161,7 +99,7 @@ const settledAvalonHostAtom = Atom.make((get): AvalonHost => {
 }).pipe(Atom.withLabel("avalon:host-settled"));
 
 /**
- * Remembers the last Avalon page and chat, and always opens a fresh launch to Avalon while a host runs it.
+ * Remembers the last Avalon page, and always opens a fresh launch to Avalon while a host runs it.
  * Only a launch at `/` is redirected; a deep link or a reload keeps its page.
  */
 export function startAvalonListTracking(
@@ -179,9 +117,6 @@ export function startAvalonListTracking(
     listBehindModal = list;
     if (pathname === "/") return;
     if (list === "avalon") lastAvalonHref = href;
-    const [, , environmentId] = pathname.split("/");
-    const chatId = avalonChatAt(pathname);
-    if (environmentId !== undefined && chatId !== null) lastAvalonChat = { environmentId, chatId };
   };
   record();
   const stopRecording = router.subscribe("onResolved", record);
@@ -291,8 +226,8 @@ export function registerAvalonListCommands(
   const stopDestinations = registerCommands(
     {},
     {
-      // Over Avalon, ⌘1..⌘9 (Ctrl elsewhere) jump to Chats, Files (if allowed), Waiting on you, and
-      // the person's visible Spaces in their order, even while a narrow sidebar sheet is closed.
+      // Over Avalon, ⌘1..⌘9 (Ctrl elsewhere) jump to Chats, Files, Waiting on you, and the
+      // person's visible Spaces in their order, even while a narrow sidebar sheet is closed.
       capture: true,
       when: () => avalonListShownAt(router.state.location.pathname) === "avalon",
       onKeyDown: (event) => {
@@ -303,7 +238,6 @@ export function registerAvalonListCommands(
         const host = registry.get(avalonHostAtom);
         const kept = avalonHostKeptTarget(host);
         if (kept === null) return false;
-        const places = registry.get(avalonPlacesAtom(kept)).destinations;
         const engine = registry.get(avalonEngineShownAtom(kept));
         const viewerId = avalonMeIn(host, kept.orgId);
         const ordered = orderEngineSpaces(
@@ -312,15 +246,7 @@ export function registerAvalonListCommands(
         );
         const targets: Array<() => void> = [
           () => void router.navigate({ to: "/avalon/$environmentId/$orgId", params: kept }),
-          ...(places.includes("files")
-            ? [
-                () =>
-                  void router.navigate({
-                    to: "/avalon/$environmentId/$orgId/files",
-                    params: kept,
-                  }),
-              ]
-            : []),
+          () => void router.navigate({ to: "/avalon/$environmentId/$orgId/files", params: kept }),
           () => void router.navigate({ to: "/avalon/$environmentId/$orgId/waiting", params: kept }),
           ...ordered.visible.map(
             (place) => () =>
@@ -401,29 +327,3 @@ export const avalonInboxWaitingCountAtom = Atom.family((environmentId: Environme
 export const noAttentionAtom = Atom.make(NO_AVALON_LIST_ATTENTION).pipe(
   Atom.withLabel("avalon:no-attention"),
 );
-
-/** Where a destination opens; the nav, the command palette and the digits all go through it. */
-export function avalonDestinationLink(
-  destination: AvalonDestination,
-  target: AvalonWorkTarget,
-  narrow = false,
-  /** Where the person is: Chats pressed in a chat goes to the Chats home, as a tab pressed twice. */
-  from: string | null = null,
-  /** The Space it opens as (`avalonPlaceSpace`), null for its own page. */
-  space: string | null = null,
-) {
-  if (space !== null) return { to: AVALON_SPACE_PATH, params: { ...target, space } } as const;
-  if (destination !== "chats")
-    return { to: AVALON_PLACE_PATH[destination], params: target } as const;
-  // A wide window shows the list beside the chat, so from elsewhere Chats comes back to the chat
-  // you left.
-  const chatId =
-    narrow ||
-    (from !== null && avalonChatAt(from) !== null) ||
-    lastAvalonChat?.environmentId !== target.environmentId
-      ? null
-      : lastAvalonChat.chatId;
-  return chatId === null
-    ? ({ to: "/avalon" } as const)
-    : ({ to: "/avalon/$environmentId/$orgId/$chatId", params: { ...target, chatId } } as const);
-}

@@ -60,7 +60,7 @@ export function AvalonSharedFileScreen({ route }: StaticScreenProps<AvalonShared
         />
       </AvalonWorkFrame>
     );
-  const handOn = (screen: "AvalonFileMove" | "AvalonBillsAdd" | "AvalonImport", params: object) => {
+  const handOn = (screen: "AvalonFileMove" | "AvalonBillsAdd", params: object) => {
     handedOn();
     navigation.dispatch(StackActions.replace(screen, params));
   };
@@ -80,10 +80,7 @@ function AvalonSharedFileOffers(props: {
   readonly orgId: AvalonOrgId;
   readonly shared: { readonly uri: string; readonly name: string; readonly mimeType: string };
   readonly onClose: () => void;
-  readonly onHandOn: (
-    screen: "AvalonFileMove" | "AvalonBillsAdd" | "AvalonImport",
-    params: object,
-  ) => void;
+  readonly onHandOn: (screen: "AvalonFileMove" | "AvalonBillsAdd", params: object) => void;
 }) {
   const navigation = useNavigation();
   const m = useMessages();
@@ -138,15 +135,6 @@ function AvalonSharedFileOffers(props: {
             icon="doc.text"
             label={m(AVALON_SHARED_FILE.scanBills)}
             onPress={() => props.onHandOn("AvalonBillsAdd", { ...base, ...sharedParams })}
-          />
-        ) : null}
-        {offers.includes("AvalonImport") ? (
-          <ListRow
-            icon="doc.text"
-            label={m(AVALON_SHARED_FILE.importClients)}
-            onPress={() =>
-              props.onHandOn("AvalonImport", { ...base, file: shared.uri, fileName: shared.name })
-            }
           />
         ) : null}
       </ListSection>

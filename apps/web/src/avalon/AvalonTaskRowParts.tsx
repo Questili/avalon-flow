@@ -13,10 +13,6 @@ export const AVALON_TASK_LEAD_TONE = {
   working: "text-update-foreground",
 } as const;
 
-/** A task row's open area: the title and its line, one press target. */
-export const AVALON_TASK_ROW_OPEN =
-  "flex min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent";
-
 /**
  * A task's state circle: a button that marks it done or reopens it where the reader may, else
  * the state's mark alone. Tasks and every Space list of tasks draw the same one.

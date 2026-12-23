@@ -1,7 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { AVALON_BANK_SENDERS as BANK } from "@t3tools/client-runtime/avalon/avalonBankSenders";
 import { AVALON_BILL_SENDERS as BILLS } from "@t3tools/client-runtime/avalon/avalonBillSenders";
 import {
   AVALON_CONNECTIONS_COPY as COPY,
@@ -85,12 +84,7 @@ import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonVisualHosts } from "./AvalonVisualHosts";
 import { avalonClient } from "./avalonClient";
 import { avalonSettingsAtIn, avalonSettingsFindIn } from "./avalonSettingsAddress";
-import { AvalonBankSendersSection } from "./settings/AvalonBankSendersSection";
 import { AvalonBillSendersSection } from "./settings/AvalonBillSendersSection";
-import {
-  AvalonStatementPasswordsSection,
-  useAvalonStatementPasswords,
-} from "./settings/AvalonStatementPasswordsSection";
 import { AvalonMailRulePage, AvalonMailRulesBlock } from "./settings/AvalonMailRules";
 import { AvalonMailRuleNew } from "./settings/AvalonMailRuleNew";
 import {
@@ -105,7 +99,7 @@ import {
 } from "./settings/AvalonSettingsLayout";
 import { AvalonSettingsSubpage } from "./settings/AvalonSettingsSubpage";
 import { useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
-import { useAvalonBankSenders, useAvalonBillSenders } from "./useAvalonMoney";
+import { useAvalonBillSenders } from "./useAvalonCompany";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
 /** The drill-in that replaces the list: one connection's page, or GitHub's. */
@@ -118,9 +112,7 @@ type Open =
     }
   | { readonly kind: "github" }
   | { readonly kind: "mailRules" }
-  | { readonly kind: "bank" }
   | { readonly kind: "bills" }
-  | { readonly kind: "statements" }
   | {
       readonly kind: "rule";
       readonly id: string;
@@ -205,15 +197,12 @@ function ConnectionsBody(
       ? { kind: "connection", id: named }
       : searched === "avalon-mail-rules"
         ? { kind: "mailRules" }
-        : searched === "avalon-bank-senders"
-          ? { kind: "bank" }
-          : searched === "avalon-bill-senders"
-            ? { kind: "bills" }
-            : null,
+        : searched === "avalon-bill-senders"
+          ? { kind: "bills" }
+          : null,
   );
   const isCompanySearch =
     searched === "avalon-mail-rules" ||
-    searched === "avalon-bank-senders" ||
     searched === "avalon-bill-senders" ||
     searched === "avalon-connections";
   const [tab, setTab] = useState<ConnectionsTab>("company");
@@ -337,22 +326,6 @@ function ConnectionsBody(
               setOpen({ kind: "rule", id: connectionId, ruleId, removed, fromAll: true })
             }
           />
-        </AvalonSettingsPage>
-      </AvalonSettingsSubpage>
-    );
-  if (open?.kind === "bank")
-    return (
-      <AvalonSettingsSubpage title={BANK.title} backTo={m(COPY.title)} onBack={back}>
-        <AvalonSettingsPage>
-          <AvalonBankSendersSection environmentId={environmentId} orgId={orgId} />
-        </AvalonSettingsPage>
-      </AvalonSettingsSubpage>
-    );
-  if (open?.kind === "statements")
-    return (
-      <AvalonSettingsSubpage title={gt`Statement passwords`} backTo={m(COPY.title)} onBack={back}>
-        <AvalonSettingsPage>
-          <AvalonStatementPasswordsSection environmentId={environmentId} orgId={orgId} />
         </AvalonSettingsPage>
       </AvalonSettingsSubpage>
     );
@@ -614,23 +587,18 @@ function ConnectionsBody(
 }
 
 /**
- * Mail rules, bank alert addresses and billing senders, one row each with what it means and how
+ * Mail rules and billing senders, one row each with what it means and how
  * many wait for an answer. Each shows to whoever its own list shows to, and opens that list.
  */
 function MailWorkSection(
   props: Target & {
-    readonly onOpen: (kind: "mailRules" | "bank" | "bills" | "statements") => void;
+    readonly onOpen: (kind: "mailRules" | "bills") => void;
   },
 ) {
-  const gt = useGT();
   const m = useMessages();
   const { environmentId, orgId } = props;
-  const statements = useAvalonStatementPasswords(props);
   const rulesPermission = useAtomValue(
     avalonClient.mailRulesList.permissionStateAtom(environmentId),
-  );
-  const bankPermission = useAtomValue(
-    avalonClient.bankSendersList.permissionStateAtom(environmentId),
   );
   const billPermission = useAtomValue(
     avalonClient.billSendersList.permissionStateAtom(environmentId),
@@ -643,7 +611,6 @@ function MailWorkSection(
         : AVALON_MAIL_RULES_IDLE,
     ),
   );
-  const bank = useAvalonBankSenders(props, bankPermission === "granted").state;
   const bills = useAvalonBillSenders(props, billPermission === "granted").state;
   const rows = [
     {
@@ -657,16 +624,6 @@ function MailWorkSection(
       ),
     },
     {
-      kind: "bank" as const,
-      shown: bankPermission !== "refused" && bank._tag !== "refused",
-      title: BANK.title,
-      detail: m(LIST.bankDetail),
-      waiting: avalonWaitingCount(
-        bank._tag === "ready" ? bank.value.rows : null,
-        (row) => row.state === "waiting",
-      ),
-    },
-    {
       kind: "bills" as const,
       shown: billPermission !== "refused" && bills._tag !== "refused",
       title: BILLS.title,
@@ -675,13 +632,6 @@ function MailWorkSection(
         bills._tag === "ready" ? bills.value.rows : null,
         (row) => row.state === "waiting",
       ),
-    },
-    {
-      kind: "statements" as const,
-      shown: !statements.hidden,
-      title: gt`Statement passwords`,
-      detail: gt`Saved for locked bank statements`,
-      waiting: null,
     },
   ].filter((row) => row.shown);
   if (rows.length === 0) return null;

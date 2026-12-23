@@ -1,5 +1,3 @@
-import { avalonChatAgreementCandidate } from "@t3tools/client-runtime/avalon/react/avalonAgreementHooks";
-import { AvalonChatPromises } from "./AvalonChatPromises";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import { AvalonComposerNotice } from "./AvalonComposerNotice";
@@ -206,7 +204,7 @@ import { AVALON_COMPOSER_ATTRIBUTE, AvalonLoadingLine } from "./AvalonPageLine";
 import { AVALON_UNSENT_ATTRIBUTE } from "./AvalonUpdatedLine";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
 import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
-import { useAvalonCountryNeeded } from "./useAvalonMoney";
+import { useAvalonCountryNeeded } from "./useAvalonCompany";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { useAvalonWhatWeSellAnswer } from "./useAvalonDocs";
 import { openAvalonSettings } from "./avalonSettingsAddress";
@@ -991,72 +989,53 @@ function AvalonChatFeed(props: {
     const widget = message.widgetId === null ? undefined : widgets.get(message.widgetId);
     const reacting = reactions.forMessage(message, widget);
     return (
-      <>
-        <AvalonMessageRow
-          row={item}
-          head={shown?.head ?? null}
-          direct={session.direct}
-          widget={widget}
-          environmentId={environmentId}
-          viewerPersonId={props.viewer.personId}
-          firstName={props.viewer.firstName ?? null}
-          heldFor={avalonHeldCardAgent(message.author, props.viewer, retired?.name ?? null)}
-          readOnly={readOnly !== null}
-          orgId={props.orgId}
-          reactions={reacting.chips}
-          onReact={reacting.onReact}
-          replyQuote={quoteOf(message.replyTo)}
-          onReply={
-            canReply && message.status === "posted" && message.author._tag !== "system"
-              ? () => composerHandle.current?.reply(avalonReplyTarget(message, authorOf(item)))
-              : null
-          }
-          onUiReply={
-            canReply
-              ? (text) => {
-                  restoreDraft(draftKey, text);
-                  composerRef.current?.focus();
-                }
-              : undefined
-          }
-          onJumpToStart={() => jumpToMessage(message.messageId, 0)}
-          previewKey={previewKey}
-          connected={connected}
-          mentionNames={session.mentionNames}
-          seenBy={
-            ownLatest?.messageId === message.messageId && connected ? (
-              <AvalonSeenByLine
-                peers={session.quiet.peers}
-                seq={ownLatest.seq}
-                members={seenMembers}
-                viewerMemberId={viewerMemberId}
-              />
-            ) : null
-          }
-          {...(group === undefined
-            ? {}
-            : {
-                group: {
-                  question:
-                    group.question?.message.widgetId == null
-                      ? undefined
-                      : widgets.get(group.question.message.widgetId),
-                  tasks: group.tasks.map((task) =>
-                    task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
-                  ),
-                },
-              })}
-        />
-        {avalonChatAgreementCandidate(message, props.viewer.personId) ? (
-          <AvalonChatPromises
-            key={message.messageId}
-            environmentId={environmentId}
-            orgId={message.orgId}
-            result="open"
-            messageId={message.messageId}
-          />
-        ) : null}
-      </>
+      <AvalonMessageRow
+        row={item}
+        head={shown?.head ?? null}
+        direct={session.direct}
+        widget={widget}
+        environmentId={environmentId}
+        viewerPersonId={props.viewer.personId}
+        firstName={props.viewer.firstName ?? null}
+        heldFor={avalonHeldCardAgent(message.author, props.viewer, retired?.name ?? null)}
+        readOnly={readOnly !== null}
+        orgId={props.orgId}
+        reactions={reacting.chips}
+        onReact={reacting.onReact}
+        replyQuote={quoteOf(message.replyTo)}
+        onReply={
+          canReply && message.status === "posted" && message.author._tag !== "system"
+            ? () => composerHandle.current?.reply(avalonReplyTarget(message, authorOf(item)))
+            : null
+        }
+        onJumpToStart={() => jumpToMessage(message.messageId, 0)}
+        previewKey={previewKey}
+        connected={connected}
+        mentionNames={session.mentionNames}
+        seenBy={
+          ownLatest?.messageId === message.messageId && connected ? (
+            <AvalonSeenByLine
+              peers={session.quiet.peers}
+              seq={ownLatest.seq}
+              members={seenMembers}
+              viewerMemberId={viewerMemberId}
+            />
+          ) : null
+        }
+        {...(group === undefined
+          ? {}
+          : {
+              group: {
+                question:
+                  group.question?.message.widgetId == null
+                    ? undefined
+                    : widgets.get(group.question.message.widgetId),
+                tasks: group.tasks.map((task) =>
+                  task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
+                ),
+              },
+            })}
+      />
     );
   };
 

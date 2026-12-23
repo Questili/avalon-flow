@@ -34,7 +34,6 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import { AvalonListBanner } from "./components/AvalonListBanner";
-import { useAvalonOpenCounts } from "./state/useAvalonProfiles";
 import { refreshAvalonTeam, useAvalonTeam, type AvalonTeamTarget } from "./state/useAvalonTeam";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonFoldSection, AvalonGateView } from "./components/AvalonWorkPieces";
@@ -98,7 +97,6 @@ export function AvalonTeamScreen({ route }: StaticScreenProps<AvalonTeamParams>)
 function AvalonTeamBody(target: AvalonTeamTarget) {
   const navigation = useNavigation();
   const team = useAvalonTeam(target);
-  useAvalonOpenCounts(target);
   const { list, allowed } = team;
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = () => {

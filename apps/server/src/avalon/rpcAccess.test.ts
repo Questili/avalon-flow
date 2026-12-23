@@ -172,7 +172,6 @@ const MEMBER = [
   "avalon.files.trash",
   "avalon.files.undo",
   "avalon.files.upload",
-  "avalon.goals.list",
   "avalon.groups.addMember",
   "avalon.groups.create",
   "avalon.groups.delete",
@@ -225,79 +224,15 @@ const MEMBER = [
   // Whoever runs a chat's scope moves it; the service refuses anyone else.
   "avalon.scopes.transfer",
   "avalon.search",
-  // Each person shapes only their own space; what it reads is refused at its lists.
-  "avalon.spaces.cancelAction",
-  "avalon.spaces.change",
-  "avalon.spaces.childMutate",
-  "avalon.spaces.childRows",
-  "avalon.spaces.confirmAction",
-  "avalon.spaces.list",
-  "avalon.spaces.proposeAction",
-  "avalon.spaces.rows",
-  "avalon.spaces.setBar",
-  "avalon.spaces.shape",
-  "avalon.spaces.subscribe",
   "avalon.tasksKeys.issue",
   "avalon.tasksKeys.list",
   "avalon.tasksKeys.revoke",
   "avalon.triggers.getTimeZone",
-  // A figure in a chat the member reads; edits run only on their own Confirm of what they saw.
-  "avalon.ui.cancel",
-  "avalon.ui.confirm",
-  "avalon.ui.propose",
-  "avalon.ui.subscribe",
   // A tap on a page the member sees; the server checks they may see it.
   "avalon.visuals.outside.load",
   "avalon.widgets.act",
-  "avalon.work.assign",
-  "avalon.work.changeChatPromise",
-  "avalon.work.chatPromises",
-  "avalon.work.create",
-  // The light CRM's: the gate lets a person through, and `ownerClients.ts` decides the rest.
-  "avalon.work.createContact",
-  // Deals': the gate lets a person through, and `deals.ts` decides the rest (Clients on, `crmSees`).
-  "avalon.work.createDeal",
-  "avalon.work.createParty",
-  // Both writes of `ownerClients.createParty` and `deals.createIn`, each deciding as alone.
-  "avalon.work.createPartyWithDeal",
-  "avalon.work.createProject",
-  "avalon.work.dates",
-  "avalon.work.deal",
-  "avalon.work.dealStages",
-  "avalon.work.dealStep",
-  "avalon.work.deals",
-  "avalon.work.defineList",
   "avalon.work.discuss",
-  "avalon.work.get",
-  "avalon.work.handBack",
-  "avalon.work.handOver",
-  "avalon.work.history",
-  "avalon.work.linkAdd",
-  "avalon.work.linkRemove",
-  "avalon.work.list",
-  "avalon.work.lists",
-  "avalon.work.logTouch",
   "avalon.work.looked",
-  "avalon.work.money",
-  "avalon.work.moveDeal",
-  "avalon.work.nudge",
-  "avalon.work.parties",
-  "avalon.work.party",
-  "avalon.work.project",
-  "avalon.work.projectNote",
-  "avalon.work.projectPeople",
-  "avalon.work.projects",
-  "avalon.work.removeTouch",
-  "avalon.work.setDealStages",
-  "avalon.work.subscribe",
-  "avalon.work.summary",
-  "avalon.work.tickStep",
-  "avalon.work.update",
-  "avalon.work.updateContact",
-  "avalon.work.updateDeal",
-  "avalon.work.updateList",
-  "avalon.work.updateParty",
-  "avalon.work.updateProject",
   "kin.app.requirement",
   "kin.orgs.list",
 ];
@@ -363,20 +298,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           VALUES (${orgId}, 'meera', 'agents', ${STORED_ID.defaultOwner}, 0)`;
         assert.isTrue(yield* allowed("meera", defaults));
         yield* sql`DELETE FROM avalon_handovers WHERE person_id = 'meera'`;
-        // Recording money in takes the books: seeing Money alone records nothing.
-        for (const method of ["avalon.work.recordPayment", "avalon.work.voidPayment"]) {
-          assert.strictEqual(avalonRpcAccess(method), "handover:books", method);
-          assert.isFalse(yield* allowed("meera", method), method);
-        }
-        yield* sql`UPDATE avalon_people SET sees_money = 1 WHERE person_id = 'meera'`;
-        assert.isFalse(yield* allowed("meera", "avalon.work.recordPayment"));
-        yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, given_by, given_at)
-          VALUES (${orgId}, 'meera', 'books', ${STORED_ID.defaultOwner}, 0)`;
-        for (const method of ["avalon.work.recordPayment", "avalon.work.voidPayment"])
-          assert.isTrue(yield* allowed("meera", method), method);
-        assert.isFalse(yield* allowed("meera", "avalon.work.issue"));
-        yield* sql`DELETE FROM avalon_handovers WHERE person_id = 'meera'`;
-        yield* sql`UPDATE avalon_people SET sees_money = 0 WHERE person_id = 'meera'`;
         {
           const daily = "avalon.host.cacheDaily";
           assert.include(table.owner, daily);
@@ -397,7 +318,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
         const companyRows = [
           "avalon.app.builds",
           "avalon.work.setCompanyProfile",
-          "avalon.goals.save",
           "avalon.host.status",
         ] as const;
         const ownerLevelRows = [
@@ -408,10 +328,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           "avalon.work.exportLink",
           "avalon.host.cacheDaily",
           "avalon.refreshes.announce",
-          "avalon.work.statementApply",
-          "avalon.work.statementUndo",
-          "avalon.work.statementSelect",
-          "avalon.work.statementRows",
         ] as const;
         const unpairedApiSession = {
           ...session("unpaired-api"),
@@ -458,20 +374,11 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           AVALON_READ_RPCS.has("avalon.connections.mineCalendar"),
           "Calendar token rotation needs the existing writer transaction.",
         );
-        for (const method of [
-          "avalon.work.undoCreditPayment",
-          "avalon.work.unapplyCredit",
-          "avalon.work.draftCreditNote",
-        ] as const) {
+        for (const method of [] as const) {
           assert.strictEqual(avalonRpcAccess(method), "owner_level");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthAvalonChatScope);
         }
         for (const method of [
-          "avalon.bankSenders.list",
-          "avalon.bankSenders.add",
-          "avalon.bankSenders.remove",
-          "avalon.bankSenders.approve",
-          "avalon.bankSenders.decline",
           "avalon.billSenders.list",
           "avalon.billSenders.approve",
           "avalon.billSenders.decline",
@@ -552,7 +459,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           "avalon.docs.undoRecipe",
           "avalon.docs.clearRecipeLabel",
           "avalon.docs.labelRecipe",
-          "avalon.docs.setDefaultRecipe",
           "avalon.docs.startWhatWeSell",
         ] as const;
         for (const method of [...filesHandover, ...docsHandover]) {
@@ -582,7 +488,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           assert.strictEqual(avalonRpcAccess(method), "owner_level");
           assert.isFalse(yield* allowed("meera", method), method);
         }
-        assert.isFalse(yield* allowed("meera", "avalon.work.cash"));
         yield* sql`DELETE FROM avalon_handovers WHERE person_id = 'meera'`;
         const filesMethods = methods.filter((method) => method.startsWith("avalon.files."));
         assert.lengthOf(filesMethods, 20);
@@ -623,9 +528,7 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           assert.notInclude(table.member, method);
         }
         for (const method of [
-          "avalon.work.cash",
           "avalon.work.exportLink",
-          "avalon.shell.set",
           "avalon.host.backUpNow",
           "avalon.handovers.give",
         ]) {
@@ -645,7 +548,7 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
 
         // Kinds are stored data: a demotion holds from the very next call, a promotion likewise.
         yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = 'ravi'`;
-        assert.isFalse(yield* allowed("ravi", "avalon.work.recordPayment"));
+        assert.isFalse(yield* allowed("ravi", "avalon.bills.addAnyway"));
         // Sending a mail with one's own edits is a Confirm: whoever may confirm, as they stand now.
         // Keeping them on the card unsent is for the same people.
         assert.isFalse(yield* allowed("ravi", "avalon.connections.sendEdited"));
@@ -653,7 +556,7 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
         // The service checks the direction of a mailbox move.
         assert.isFalse(yield* allowed("ravi", "avalon.connections.moveMailbox"));
         yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = 'meera'`;
-        assert.isTrue(yield* allowed("meera", "avalon.work.recordPayment"));
+        assert.isTrue(yield* allowed("meera", "avalon.bills.addAnyway"));
         assert.isTrue(yield* allowed("meera", "avalon.connections.sendEdited"));
         assert.isTrue(yield* allowed("meera", "avalon.connections.saveEdited"));
         assert.isTrue(yield* allowed("meera", "avalon.connections.moveMailbox"));
@@ -678,7 +581,7 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           assert.isFalse(yield* allowed("ravi", method), method);
         yield* sql`DELETE FROM avalon_handovers WHERE org_id = ${orgId} AND person_id = 'ravi' AND thing = 'connections'`;
         // Someone the org doesn't know is refused, not admitted as a member of nothing.
-        assert.isFalse(yield* allowed("stranger", "avalon.work.recordPayment"));
+        assert.isFalse(yield* allowed("stranger", "avalon.bills.addAnyway"));
         // Team memory is the owner's call: a co-owner (now Meera) may set it, a member never.
         assert.isTrue(yield* allowed("meera", "avalon.memory.setTeamMemory"));
         assert.isFalse(yield* allowed("ravi", "avalon.memory.setTeamMemory"));
@@ -767,25 +670,6 @@ it.effect("a coding agent key reaches no RPC: every method T3 and Avalon serve r
       ))._tag,
       "Failure",
     );
-    const action = {
-      orgId,
-      space: "sales",
-      list: "list:orders",
-      key: "O-1",
-      rev: 4,
-      actionId: "ship",
-    };
-    for (const [method, payload] of [
-      ["avalon.spaces.proposeAction", action],
-      ["avalon.spaces.confirmAction", { ...action, opId: "ship-1", expectedPayloadHash: "seal" }],
-      ["avalon.spaces.cancelAction", { orgId, opId: "ship-1" }],
-    ] as const) {
-      yield* authorizeRpc([AuthAvalonChatScope], method, payload);
-      assert.strictEqual(
-        (yield* authorizeRpc([AuthAvalonTasksScope], method, payload).pipe(Effect.exit))._tag,
-        "Failure",
-      );
-    }
     assert.isAbove(WsRpcGroup.requests.size, AvalonRpcs.length);
     assert.deepStrictEqual(admitted, []);
   }),

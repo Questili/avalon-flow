@@ -311,12 +311,13 @@ export const buildWeeklySpaceBrief = Effect.fn("SpaceBrief.weekly")(function* (i
   const byPerson: Array<string> = [];
   if (ownerAudience && waits.length > 0) {
     const counts = new Map<string, { open: number; late: number }>();
-    for (const item of waits) {
-      const entry = counts.get(item.holder) ?? { open: 0, late: 0 };
-      entry.open += 1;
-      if (item.state === "late") entry.late += 1;
-      counts.set(item.holder, entry);
-    }
+    for (const item of waits)
+      for (const holder of item.holders) {
+        const entry = counts.get(holder) ?? { open: 0, late: 0 };
+        entry.open += 1;
+        if (item.state === "late") entry.late += 1;
+        counts.set(holder, entry);
+      }
     const names = yield* peopleNames(input.orgId, [...counts.keys()]);
     for (const [id, stat] of [...counts.entries()].toSorted(
       ([, a], [, b]) => b.late - a.late || b.open - a.open,

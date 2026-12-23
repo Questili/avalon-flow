@@ -15,7 +15,7 @@ import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, FileTextIcon } from "lucide-react";
 
-import { AVALON_ENGINE_PATH } from "./avalonPlaces";
+import { AVALON_ENGINE_PATH } from "./avalonPlaceSearch";
 import { AvalonTaskChatFace } from "./AvalonWorkStateIcon";
 
 type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };

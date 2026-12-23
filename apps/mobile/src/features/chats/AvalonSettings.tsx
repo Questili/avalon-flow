@@ -3,7 +3,6 @@ import { AVALON_HOST_STATUS_COPY } from "@t3tools/client-runtime/avalon/avalonHo
 import { AVALON_THIS_PHONE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { useAtomValue } from "@effect/atom-react";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
-import { avalonHomeTabs } from "@t3tools/client-runtime/avalon/avalonJoin";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonPersonSeed } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
@@ -14,21 +13,23 @@ import {
   sessionGrantsScope,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { AVALON_SCHEDULED } from "@t3tools/client-runtime/avalon/avalonScheduled";
 import { useGT, useMessages } from "gt-react-native";
 import {
   AVALON_SET_UP_ON_COMPUTER,
   AVALON_SETTINGS_PAGE_TITLES,
+  AVALON_SETTINGS_SECTIONS,
+  AVALON_SETTINGS_SECTION_TITLES,
   avalonPhoneSettingsRows,
   avalonPhoneSettingsSections,
   type AvalonPhoneSettingsRow,
   type AvalonSettingsSection,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { Atom } from "effect/reactivity";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListRow } from "../../components/ui/ListRow";
 import { avalonScheduled } from "./state/avalonScheduled";
@@ -54,8 +55,6 @@ import { useAvalonOwnerLevel } from "./state/avalonChatOnly";
 import { useAvalonInbox } from "./state/useAvalonInbox";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import { useForgetReplacedComputers, useAvalonLeaving } from "./state/useAvalonReconnect";
-import { useAvalonTaskMenus } from "./state/useAvalonTaskMenus";
-import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 const noSessionAtom = Atom.make(null);
 
@@ -88,14 +87,6 @@ const COMPANY_ROWS: Partial<
 
 export function useAvalonSettingsOverride() {
   return useAvalonIsHome() ? <AvalonSettings /> : undefined;
-}
-
-function AvalonSettingsBar({
-  target,
-  ...bar
-}: AppBarProps & { readonly target: AvalonWorkTarget }) {
-  const menus = useAvalonTaskMenus(target, "settings");
-  return <AppBar {...bar} menus={menus} />;
 }
 
 export function AvalonSettings(props: {
@@ -181,15 +172,32 @@ export function AvalonSettings(props: {
   // Off the host, how this phone connects is the first thing to see.
   const phone = <SettingsSection>{phoneRow}</SettingsSection>;
   const disconnected = hostComputer?.connection.phase !== "connected";
-  const showSpaces = here !== null && avalonHomeTabs(session, ownerLevel).includes("work");
-  const spacesRow = showSpaces ? (
-    <SettingsRow
-      labelWholeWords
-      icon="slider.horizontal.3"
-      label={m(AVALON_GUIDE_COPY.navigationBar)}
-      onPress={() => navigation.navigate("AvalonBarPlaces", here)}
-    />
-  ) : null;
+  /** What a group opens with besides its own pages. */
+  const first: Partial<Record<AvalonSettingsSection, ReactNode>> =
+    here === null
+      ? {}
+      : {
+          workspace: (
+            <SettingsRow
+              labelWholeWords
+              icon="square.grid.2x2"
+              label={m(AVALON_GUIDE_COPY.allSpaces)}
+              onPress={() => navigation.navigate("AvalonAllSpaces", here)}
+            />
+          ),
+          ...(scheduled
+            ? {
+                teamAgents: (
+                  <SettingsRow
+                    labelWholeWords
+                    icon="calendar.badge.clock"
+                    label={m(AVALON_SCHEDULED.title)}
+                    onPress={() => navigation.navigate("AvalonScheduled", here)}
+                  />
+                ),
+              }
+            : {}),
+        };
   const row = (page: AvalonPhoneSettingsRow) => {
     switch (page) {
       case "profile":
@@ -311,7 +319,7 @@ export function AvalonSettings(props: {
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      {here === null ? <AppBar {...bar} /> : <AvalonSettingsBar {...bar} target={here} />}
+      <AppBar {...bar} />
       <ScreenContent surface="screen">
         <AvalonScrollView
           className="flex-1"
@@ -323,17 +331,18 @@ export function AvalonSettings(props: {
           }}
         >
           {disconnected ? phone : null}
-          {sections.map((section) => {
-            const items = section.items.filter((page) => page !== "stop");
+          {AVALON_SETTINGS_SECTIONS.map((id) => {
+            const section = sections.find((one) => one.id === id);
+            const items = section?.items.filter((page) => page !== "stop") ?? [];
             return (
-              <Fragment key={section.id}>
-                {items.length === 0 && !(section.id === "workspace" && showSpaces) ? null : (
-                  <SettingsSection title={m(section.title)}>
-                    {section.id === "workspace" ? spacesRow : null}
+              <Fragment key={id}>
+                {items.length === 0 && first[id] === undefined ? null : (
+                  <SettingsSection title={m(AVALON_SETTINGS_SECTION_TITLES[id])}>
+                    {first[id]}
                     {items.map(row)}
                   </SettingsSection>
                 )}
-                {extras(section.id)}
+                {section === undefined ? null : extras(id)}
               </Fragment>
             );
           })}

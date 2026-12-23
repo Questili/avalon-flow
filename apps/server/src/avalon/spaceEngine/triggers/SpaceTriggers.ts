@@ -40,7 +40,9 @@ import { ownerZone } from "../../work/recordRows.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import type { Company, Who } from "../types.ts";
+import { readCatalog } from "../store/catalog.ts";
 import { peopleNames } from "../store/titles.ts";
+import { EVERYTHING, readDone } from "../waits/query.ts";
 import { inTheDay } from "../waits/tell.ts";
 import {
   deliverFire,
@@ -148,6 +150,35 @@ const parseJsonObject = (text: string): Readonly<Record<string, unknown>> => {
     return {};
   }
 };
+
+/** What is told in one message: each by itself, or all of it when it is many. */
+const together = (
+  all: ReadonlyArray<FireCandidate>,
+): ReadonlyArray<ReadonlyArray<FireCandidate>> => {
+  if (all.some((one) => one.save !== undefined)) {
+    // What one save gave is one thing to hear of, and never what two people gave.
+    const saves = [...Map.groupBy(all, (one) => one.save).values()];
+    if (saves.length <= ONE_BY_ONE) return saves;
+    return [
+      ...Map.groupBy(all, ({ fact }) => (fact._tag === "record" ? fact.by : undefined)).values(),
+    ];
+  }
+  return all.length > ONE_BY_ONE ? [all] : all.map((one) => [one]);
+};
+
+const isPersonField = (
+  { c }: Company,
+  { kind, field }: Extract<AvalonEngineTriggerWhen, { readonly _tag: "given" }>,
+) => {
+  const type = c.kinds[kind]?.fields[field]?.ty.t;
+  return type === "person" || type === "people";
+};
+const peopleIn = (value: unknown): ReadonlyArray<string> =>
+  typeof value === "string"
+    ? [value]
+    : Array.isArray(value)
+      ? value.filter((one) => typeof one === "string")
+      : [];
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -356,6 +387,9 @@ const make = Effect.gen(function* () {
       return invalid(
         `Kind "${when.kind}" has no step "${when.stage}".${kind.stages.length ? ` Steps: ${kind.stages.join(", ")}.` : " It has no steps."}`,
       );
+    }
+    if (when._tag === "given" && !isPersonField(company, when)) {
+      return invalid(`Kind "${when.kind}" has no person field "${when.field}".`);
     }
     if (when._tag === "late") {
       if (!kindHasLateWait(company.c, when.kind, when.wait)) {
@@ -747,9 +781,7 @@ const make = Effect.gen(function* () {
     { orgId, company, spaceName, trigger, now }: Run,
     candidates: ReadonlyArray<FireCandidate>,
   ) {
-    const groups =
-      candidates.length > ONE_BY_ONE ? [candidates] : candidates.map((candidate) => [candidate]);
-    for (const some of groups) {
+    for (const some of together(candidates)) {
       const result = yield* deliverFire(deps, orgId, company, trigger, spaceName, some, now);
       if (result === "done") continue;
       const at = yield* Clock.currentTimeMillis;
@@ -801,23 +833,34 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** Where a change keeps what a field was and became. */
+  const pathOf = Effect.fn("SpaceTriggers.pathOf")(function* (
+    orgId: AvalonOrgId,
+    { kind, field }: Extract<AvalonEngineTriggerWhen, { readonly _tag: "given" }>,
+  ) {
+    const column = (yield* readCatalog(orgId)).get(kind)?.live.get(field);
+    return `$."${column?.field ?? ""}"`;
+  });
+
   /** Moves past what happened while it waited, and says how much of that it watches for. */
   const passedOver = Effect.fn("SpaceTriggers.passedOver")(function* (
     orgId: AvalonOrgId,
     trigger: DecodedTrigger,
-    when: Extract<AvalonEngineTriggerWhen, { readonly _tag: "added" | "stage" }>,
+    when: Extract<AvalonEngineTriggerWhen, { readonly _tag: "added" | "given" | "stage" }>,
     seq: number,
   ) {
     const matches =
       when._tag === "added"
         ? sql`c.op = 'add'`
-        : sql`json_extract(c.became, '$.stage') = ${when.stage}
+        : when._tag === "given"
+          ? sql`COALESCE(json_extract(c.became, ${yield* pathOf(orgId, when)}), '[]') <> '[]'`
+          : sql`json_extract(c.became, '$.stage') = ${when.stage}
             AND json_extract(c.was, '$.stage') IS NOT ${when.stage}`;
     const [row] = yield* sql<{ n: number }>`SELECT COUNT(DISTINCT c.rid) AS n
       FROM avalon_engine_changes c
       JOIN avalon_engine_kinds k ON k.org_id = c.org_id AND k.kind = c.kind
       WHERE c.org_id = ${orgId} AND c.seq > ${trigger.cursorSeq} AND c.seq <= ${seq}
-        AND k.name = ${when.kind} AND c.op IN ('add', 'move') AND ${matches}`;
+        AND k.name = ${when.kind} AND c.op IN ('add', 'edit', 'move') AND ${matches}`;
     yield* sql`UPDATE avalon_engine_triggers SET cursor_seq = ${seq}
       WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId}`;
     return row?.n ?? 0;
@@ -827,19 +870,20 @@ const make = Effect.gen(function* () {
     run: Run,
     when: Extract<AvalonEngineTriggerWhen, { readonly _tag: "added" | "stage" }>,
   ) {
-    const { orgId, trigger, who, seq } = run;
+    const { orgId, trigger, seq } = run;
     let cursor = trigger.cursorSeq;
     let old = 0;
-    const found: Array<{ fireKey: string; recordId: string; via: string }> = [];
+    const found: Array<{ fireKey: string; recordId: string; via: string; by: string }> = [];
     while (cursor < seq) {
       const changes = yield* sql<{
         seq: number;
         recordId: string;
         op: string;
         via: string;
+        by: string;
         was: string;
         became: string;
-      }>`SELECT c.seq, i.id AS "recordId", c.op, c.via, c.was, c.became
+      }>`SELECT c.seq, i.id AS "recordId", c.op, c.via, c.by_id AS "by", c.was, c.became
         FROM avalon_engine_changes c
         JOIN avalon_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
         JOIN avalon_engine_kinds k ON k.org_id = c.org_id AND k.kind = c.kind
@@ -848,7 +892,7 @@ const make = Effect.gen(function* () {
         ORDER BY c.seq ASC
         LIMIT ${CHANGE_BATCH}`;
       for (const change of changes) {
-        const { recordId, via } = change;
+        const { recordId, via, by } = change;
         const became = parseJsonObject(change.became).stage;
         const matches =
           when._tag === "added"
@@ -863,24 +907,47 @@ const make = Effect.gen(function* () {
           when._tag === "added"
             ? `added:${recordId}`
             : `stage:${recordId}:${when.stage}:${change.seq}`;
-        found.push({ fireKey, recordId, via });
+        found.push({ fireKey, recordId, via, by });
       }
       cursor = changes.length < CHANGE_BATCH ? seq : changes.at(-1)!.seq;
     }
+    return yield* passOn(
+      run,
+      found.map(({ fireKey, recordId, via, by }) => ({
+        fireKey,
+        fact: { _tag: "record", recordId, when, by } as const,
+        via,
+      })),
+      old,
+    );
+  });
+
+  /** Tells what changes brought, and moves past them once all of it is told. */
+  const passOn = Effect.fn("SpaceTriggers.passOn")(function* (
+    run: Run,
+    found: ReadonlyArray<
+      Omit<FireCandidate, "chain" | "fact"> & {
+        readonly fact: Extract<FireCandidate["fact"], { readonly _tag: "record" }>;
+        readonly via: string;
+      }
+    >,
+    old: number,
+  ) {
+    const { orgId, trigger, who, seq } = run;
     const waiting = yield* unfired(orgId, trigger.triggerId, found);
     // Reversed since: there is nothing to open any more.
     const there = yield* store.titles(
       orgId,
       who,
-      waiting.map((one) => one.recordId),
+      waiting.map((one) => one.fact.recordId),
     );
     const chains = new Map<string, ChainInfo>();
     const candidates: Array<FireCandidate> = [];
-    for (const { fireKey, recordId, via } of waiting) {
-      if (!there.has(recordId)) continue;
+    for (const { via, ...one } of waiting) {
+      if (!there.has(one.fact.recordId)) continue;
       const chain = chains.get(via) ?? (yield* traceChain(orgId, via));
       chains.set(via, chain);
-      candidates.push({ fireKey, fact: { _tag: "record", recordId, when }, chain });
+      candidates.push({ ...one, chain });
     }
     if (!(yield* fire(run, candidates))) return false;
     yield* sql`UPDATE avalon_engine_triggers SET cursor_seq = ${seq}
@@ -892,6 +959,87 @@ const make = Effect.gen(function* () {
         `${old} came from an older list or a new version of the Space. Nobody was told.`,
       );
     return true;
+  });
+
+  /** Who is newly in a field and still there, by the change that last put them there. */
+  const runGiven = Effect.fn("SpaceTriggers.runGiven")(function* (
+    run: Run,
+    when: Extract<AvalonEngineTriggerWhen, { readonly _tag: "given" }>,
+  ) {
+    const { orgId, trigger, seq, now } = run;
+    const path = yield* pathOf(orgId, when);
+    const rows = yield* sql<{
+      seq: number;
+      recordId: string;
+      at: number;
+      by: string;
+      via: string;
+      op: string;
+      was: string;
+      became: string;
+    }>`SELECT c.seq, i.id AS "recordId", c.at, c.by_id AS "by", c.via, c.op,
+        json_array(json_extract(c.was, ${path})) AS was,
+        json_array(json_extract(c.became, ${path})) AS became
+      FROM avalon_engine_changes c JOIN avalon_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
+      WHERE c.org_id = ${orgId} AND c.seq <= ${seq}
+        AND (c.op = 'add' OR json_type(c.became, ${path}) IS NOT NULL)
+        AND c.rid IN (SELECT n.rid FROM avalon_engine_changes n
+          JOIN avalon_engine_kinds k ON k.org_id = n.org_id AND k.kind = n.kind
+          WHERE n.org_id = ${orgId} AND n.seq > ${trigger.cursorSeq} AND n.seq <= ${seq}
+            AND k.name = ${when.kind} AND n.op IN ('add', 'edit', 'move')
+            AND COALESCE(json_extract(n.became, ${path}), '[]') <> '[]')
+      ORDER BY c.seq`;
+    const people = (text: string) => peopleIn((JSON.parse(text) as ReadonlyArray<unknown>)[0]);
+    const done = yield* readDone({
+      orgId,
+      who: EVERYTHING,
+      moment: now,
+      kind: when.kind,
+      ids: [...new Set(rows.map((row) => row.recordId))],
+    });
+    let old = 0;
+    const found: Array<Parameters<typeof passOn>[1][number]> = [];
+    for (const [recordId, all] of Map.groupBy(rows, (row) => row.recordId)) {
+      if (done.has(recordId)) continue;
+      const steps = all.map((row) => ({
+        ...row,
+        was: people(row.was),
+        became: people(row.became),
+      }));
+      const put = steps.at(-1)!.became.map((person) => ({
+        person,
+        at: steps.findLastIndex(
+          (step) => step.became.includes(person) && !step.was.includes(person),
+        ),
+      }));
+      for (const [index, some] of Map.groupBy(put, (one) => one.at)) {
+        const step = steps[index];
+        if (step === undefined || step.seq <= trigger.cursorSeq) continue;
+        if (!["add", "edit", "move"].includes(step.op)) continue;
+        if (NOT_NEWS.test(step.via)) {
+          old += 1;
+          continue;
+        }
+        const to = some.flatMap(({ person }) => (person === step.by ? [] : [person]));
+        if (to.length === 0) continue;
+        const before = steps.slice(0, index);
+        const back = to.filter((person) =>
+          before.some(
+            (one) =>
+              one.became.includes(person) ||
+              one.was.includes(person) ||
+              (one.op === "add" && one.by === person),
+          ),
+        );
+        found.push({
+          fireKey: `given:${recordId}:${step.seq}`,
+          fact: { _tag: "record", recordId, when, by: step.by, given: { to, back } },
+          save: `${step.by}\0${step.via}\0${step.at}`,
+          via: step.via,
+        });
+      }
+    }
+    return yield* passOn(run, found, old);
   });
 
   const runLate = Effect.fn("SpaceTriggers.runLate")(function* (
@@ -913,7 +1061,7 @@ const make = Effect.gen(function* () {
     });
     const candidates: Array<FireCandidate> = [];
     for (const hit of hits) {
-      const { recordId, due, holder, wait, fireKey } = hit;
+      const { recordId, due, holders, wait, fireKey } = hit;
       const [latest] = yield* sql<{
         via: string;
         at: number;
@@ -929,7 +1077,7 @@ const make = Effect.gen(function* () {
         }
       }
       const chain = yield* traceChain(orgId, latest?.via);
-      const fact = { _tag: "record", recordId, when, due, holder, wait } as const;
+      const fact = { _tag: "record", recordId, when, due, holders, wait } as const;
       candidates.push({ fireKey, fact, chain });
     }
     return yield* fire(run, candidates);
@@ -993,7 +1141,7 @@ const make = Effect.gen(function* () {
           yield* sql`UPDATE avalon_engine_triggers SET asleep = 0
             WHERE org_id = ${orgId} AND trigger_id = ${triggerId}`;
           const missed =
-            when._tag === "added" || when._tag === "stage"
+            when._tag === "added" || when._tag === "given" || when._tag === "stage"
               ? yield* passedOver(orgId, trigger, when, seq)
               : yield* startFromNow(orgId, trigger, who, at);
           if (missed === 0) return;
@@ -1015,7 +1163,9 @@ const make = Effect.gen(function* () {
         ? yield* runLate(run, when)
         : when._tag === "figure"
           ? yield* runFigure(run, when)
-          : yield* runChanges(run, when);
+          : when._tag === "given"
+            ? yield* runGiven(run, when)
+            : yield* runChanges(run, when);
     if (finished) looked.set(triggerId, at);
   });
 

@@ -14,7 +14,7 @@ import { avalonHookApp } from "../avalonHookApp";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonOpenSpaceWaits } from "../useAvalonSidebarAttention";
-import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonMoney";
+import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineGonePage } from "./EngineArchived";
 import { EngineManageMenu } from "./EngineManage";

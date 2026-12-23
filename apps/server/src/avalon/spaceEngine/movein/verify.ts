@@ -13,9 +13,10 @@ import { compareCompany, type Difference, stateOf } from "../compare/compare.ts"
 import { compareFigures, type TodaysFigures } from "../compare/figures.ts";
 import type { LeftOut, Topic } from "../compare/left.ts";
 import type { Member, Opened, RoleGiven } from "../compare/members.ts";
-import { checksOf, cx, run } from "../engine.ts";
+import { cx, run } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { normalizeKey } from "../search/keys.ts";
 import { fromSql, Query } from "../sql.ts";
 import type { Row } from "../store/answers.ts";
@@ -25,6 +26,8 @@ import type { SpaceStore, Who } from "../types.ts";
 import { readBack } from "./readBack.ts";
 import type { OldWorld } from "./readOld.ts";
 import { comparePowers, type TodaysPowers } from "./powers.ts";
+import { movedState, tryNextSteps } from "./nextSteps.ts";
+import { papersNow } from "./papers.ts";
 import { readPast } from "./readPast.ts";
 import {
   countersNow,
@@ -41,6 +44,8 @@ import type { OldTable } from "./ledger.ts";
 
 /** The check an owner can put right by hand, so the report says how. */
 export const SIGHT = "Who can read what, for every person and every value";
+/** Each of its lines says itself what to do in the version in use today. */
+export const STUCK = "Nothing arrives stuck: broken already, and shut to changes";
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -55,16 +60,14 @@ export type VerificationReport = {
   readonly checks: ReadonlyArray<VerificationCheck>;
   readonly differences: ReadonlyArray<Difference>;
   readonly mismatches: ReadonlyArray<string>;
-  /** Numbers that differ for a reason, each with both, for the owner to say yes to. */
-  readonly figures: ReadonlyArray<LeftOut>;
+  /** What only shows once it is all there, with the reason, for the owner to say yes to. */
+  readonly seen: ReadonlyArray<LeftOut>;
   /** Each money list's total by currency, in its smallest unit, the same before and after. */
   readonly totals: ReadonlyArray<{
     readonly what: string;
     readonly currency: string;
     readonly minor: string;
   }>;
-  /** Records that moved whole but break a rule of their Space, so their next change asks for a fix. */
-  readonly toFix: ReadonlyArray<{ readonly say: string; readonly records: ReadonlyArray<string> }>;
 };
 
 /** Leftovers another check speaks for: old changes, numbering, sight and what lies beside the lists. */
@@ -416,36 +419,23 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   if (shown !== undefined)
     say("Every number today's screens show, by today's own code", shown.checked, shown.wrong);
 
-  const keyOf = new Map(brought.records.map((rec) => [rec.id, rec.from.key ?? rec.id]));
-  const toFix = checksOf(c).all.flatMap((check) => {
-    const bad = (state.by[check.kind] ?? []).filter(
-      (rec) =>
-        !rec.undone &&
-        // A line of a confirmed statement can't be changed by design; nothing is wrong with it.
-        rec.kind !== "bank_lines" &&
-        check.bad(cx(c, state), rec),
-    );
-    return bad.length === 0
-      ? []
-      : [{ say: check.say, records: bad.map((rec) => keyOf.get(rec.id) ?? rec.id) }];
+  const working = movedState(c, brought, yield* companyFacts(orgId), now);
+  const papers = yield* papersNow({ orgId, c, state: working, leftOut: input.leftOut });
+  say(
+    "Every page prints as it did, and every old file is on its record",
+    papers.checked,
+    papers.wrong,
+  );
+  const next = tryNextSteps({
+    c,
+    ownerId,
+    state: working,
+    leftOut: input.leftOut,
+    old,
+    back,
   });
-  const blank = (value: unknown) =>
-    value == null || value === "" || (Array.isArray(value) && value.length === 0);
-  for (const kind of Object.values(c.kinds))
-    for (const field of Object.values(kind.fields)) {
-      if (field.d.need !== true && field.d.need_at === undefined) continue;
-      const bare = (state.by[kind.name] ?? []).filter(
-        (rec) =>
-          !rec.undone &&
-          (field.d.need === true || field.d.need_at!.includes(rec.stage)) &&
-          blank(rec.f[field.name]),
-      );
-      if (bare.length > 0)
-        toFix.push({
-          say: `It needs ${String(field.d.words ?? field.name)}.`,
-          records: bare.map((rec) => keyOf.get(rec.id) ?? rec.id),
-        });
-    }
+  say("Every step an owner can take next, tried on every record", next.checked, next.wrong);
+  say(STUCK, next.checked, next.stuck);
   const mismatches = checks.flatMap((one) => one.mismatches);
   return {
     ok: mismatches.length === 0,
@@ -453,7 +443,6 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     differences: compared?.differences ?? [],
     mismatches,
     totals: money.totals,
-    figures: shown?.named ?? [],
-    toFix,
+    seen: [...(shown?.named ?? []), ...next.asks],
   } satisfies VerificationReport;
 });

@@ -91,12 +91,8 @@ import { avalonClient } from "./avalonClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonMessageAttachments } from "./AvalonMessageAttachments";
 import { AvalonLinkedMarkdown, AvalonMessagePage } from "./AvalonMessagePage";
-import {
-  AVALON_PLACE_PATH,
-  AVALON_SPACE_PATH,
-  avalonChatRecordPlace,
-  avalonRecordPlace,
-} from "./avalonPlaces";
+import { AVALON_ENGINE_PATH, AVALON_FILES_PATH } from "./avalonPlaceSearch";
+import { avalonChatRecordPlace } from "./avalonPlaces";
 import { useAvalonChatOpen } from "./AvalonSidePanel";
 import { AvalonTurnReceipt } from "./AvalonTurnReceipt";
 
@@ -212,32 +208,21 @@ function AvalonDocRefs(props: {
     <div className="flex max-w-[85%] flex-wrap gap-1">
       {props.refs.map((ref) => {
         const label = avalonDocRefLabel(ref, m);
-        const openLabel = gt`Open ${{ label }}`;
-        // Files is a place of its own, not a Space.
-        if (ref._tag === "space" && ref.space !== "files")
-          return (
-            <Link
-              key={`space:${ref.space}:${ref.page ?? ""}`}
-              to={AVALON_SPACE_PATH}
-              params={{ ...params, space: ref.space }}
-              aria-label={openLabel}
-              className={link}
-            >
-              <AvalonDocRefMark label={label} />
-            </Link>
-          );
         const [key, place] =
-          ref._tag === "space"
-            ? [
-                `space:${ref.space}:${ref.page ?? ""}`,
-                { to: AVALON_PLACE_PATH.files, params: {}, search: {} },
-              ]
-            : ref._tag === "record"
-              ? [`record:${ref.key}`, avalonChatRecordPlace(ref)]
+          ref._tag === "record"
+            ? [`record:${ref.key}`, avalonChatRecordPlace(ref)]
+            : ref._tag === "space"
+              ? [
+                  `space:${ref.space}:${ref.page ?? ""}`,
+                  // Files is a place of its own, not a Space.
+                  ref.space === "files"
+                    ? { to: AVALON_FILES_PATH, params: {}, search: {} }
+                    : { to: AVALON_ENGINE_PATH, params: { space: ref.space }, search: {} },
+                ]
               : [
                   `${ref.key}:${ref.section ?? ""}`,
                   {
-                    to: AVALON_PLACE_PATH.files,
+                    to: AVALON_FILES_PATH,
                     params: {},
                     search: {
                       doc: ref.key,
@@ -245,14 +230,13 @@ function AvalonDocRefs(props: {
                     },
                   },
                 ];
-        if (place === null) return <AvalonDocRefMark key={key} label={label} />;
         return (
           <Link
             key={key}
             to={place.to}
             params={{ ...params, ...place.params }}
             search={place.search}
-            aria-label={openLabel}
+            aria-label={gt`Open ${{ label }}`}
             className={link}
           >
             <AvalonDocRefMark label={label} />
@@ -299,7 +283,6 @@ export function AvalonMessageRow(props: {
   readonly onReply?: (() => void) | null;
   /** A long brief was folded back: the feed brings its top into view. */
   readonly onJumpToStart?: () => void;
-  readonly onUiReply?: ((text: string) => void) | undefined;
 }) {
   const { row, onReact } = props;
   const m = useMessages();
@@ -356,7 +339,6 @@ export function AvalonMessageRow(props: {
     props.group === undefined ? (
       <AvalonCard
         widget={props.widget}
-        onUiReply={props.onUiReply}
         environmentId={props.environmentId}
         orgId={props.orgId}
         viewerPersonId={props.viewerPersonId}
@@ -449,8 +431,6 @@ export function AvalonMessageRow(props: {
                 links={message.links}
                 embeds={message.embeds}
                 ui={message.ui}
-                uiTarget={{ chatId: message.chatId, messageId: message.messageId }}
-                onUiReply={props.onUiReply}
                 label={label}
                 head={avalonPageHead(message, props.firstName ?? null)}
                 foot={hasCard ? card : null}
@@ -816,12 +796,12 @@ type Assignment = {
 
 function AvalonAssignmentLink(props: Assignment & { readonly children: string }) {
   const { target, environmentId, orgId } = props;
-  const place = avalonRecordPlace(target);
+  const place = avalonChatRecordPlace(target);
   const open = useAvalonChatOpen(props);
   return (
     <Link
       to={place.to}
-      params={{ environmentId, orgId }}
+      params={{ environmentId, orgId, ...place.params }}
       search={place.search}
       preload={false}
       title={target.label}

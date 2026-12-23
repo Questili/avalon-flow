@@ -28,7 +28,7 @@ import {
 import type { AvalonFilesClient } from "../avalonFilesClient.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
-import { avalonSchedule } from "./avalonWorkHooks.ts";
+import { avalonSchedule } from "./avalonPeopleHooks.ts";
 
 export interface AvalonFilesHit {
   readonly item: AvalonFileItem;

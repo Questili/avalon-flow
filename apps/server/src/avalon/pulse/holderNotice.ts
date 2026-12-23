@@ -18,6 +18,33 @@ import { holdFor, holdLine } from "../triggers/quietHold.ts";
 
 const HOLDER_ID = STORED_ID.holderDash;
 
+/** Their direct chat with `agentId` (else the team agent), opened if needed. */
+export const holderChat = Effect.fn("AvalonPulse.holderChat")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+  agentId: AvalonAgentId,
+) {
+  const chats = yield* Effect.serviceOption(AvalonChatService);
+  if (Option.isNone(chats)) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  // A restricted pair hears it from the team agent, if that may message them; else no chat.
+  const via = yield* Reach.carrierFor(orgId, personId, agentId);
+  if (via === null) return undefined;
+  const [open] = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId" FROM avalon_chats c
+    JOIN avalon_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+      AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
+    WHERE c.org_id = ${orgId} AND c.kind = 'direct'
+      AND c.direct_key = ${LeadAccess.directKey(personId, via)}
+    ORDER BY c.chat_id LIMIT 1`;
+  if (open !== undefined) return AvalonChatId.make(open.chatId);
+  return yield* chats.value
+    .createDirect({ _tag: "person", orgId, personId }, { orgId, agentId: via })
+    .pipe(
+      Effect.map((chat) => chat.chatId),
+      Effect.orElseSucceed(() => undefined),
+    );
+});
+
 /**
  * Posts `body` as Avalon's notice to a holder, in their direct chat with `agentId` (else the team
  * agent, as assignment notices pick), opened if needed; in their quiet hours or while away it is
@@ -38,24 +65,7 @@ export const noticeHolder = Effect.fn("AvalonPulse.noticeHolder")(function* (inp
   const chats = yield* Effect.serviceOption(AvalonChatService);
   if (Option.isNone(chats)) return undefined;
   const sql = yield* SqlClient.SqlClient;
-  // A restricted pair hears it from the team agent, if that may message them; else no chat.
-  const via = yield* Reach.carrierFor(orgId, personId, input.agentId);
-  if (via === null) return undefined;
-  const [open] = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId" FROM avalon_chats c
-    JOIN avalon_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-      AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
-    WHERE c.org_id = ${orgId} AND c.kind = 'direct'
-      AND c.direct_key = ${LeadAccess.directKey(personId, via)}
-    ORDER BY c.chat_id LIMIT 1`;
-  const chatId =
-    open !== undefined
-      ? AvalonChatId.make(open.chatId)
-      : yield* chats.value
-          .createDirect({ _tag: "person", orgId, personId }, { orgId, agentId: via })
-          .pipe(
-            Effect.map((chat) => chat.chatId),
-            Effect.orElseSucceed(() => undefined),
-          );
+  const chatId = yield* holderChat(orgId, personId, input.agentId);
   if (chatId === undefined) return undefined;
   const messageId = AvalonMessageId.make(`${HOLDER_ID}${input.key}`);
   const held = yield* holdFor({ orgId, personId, chatId });

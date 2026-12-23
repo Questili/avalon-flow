@@ -543,15 +543,6 @@ export const AvalonRecipeLabelInput = Schema.Struct({
 });
 export type AvalonRecipeLabelInput = typeof AvalonRecipeLabelInput.Type;
 
-/** Makes the recipe the one its list uses unless another is picked. */
-export const AvalonRecipeDefaultInput = AvalonRecipeUndoInput;
-export type AvalonRecipeDefaultInput = typeof AvalonRecipeDefaultInput.Type;
-export const AvalonRecipeDefaultResult = Schema.Struct({
-  list: TrimmedNonEmptyString,
-  recipe: TrimmedNonEmptyString,
-});
-export type AvalonRecipeDefaultResult = typeof AvalonRecipeDefaultResult.Type;
-
 /** The money lists one search box looks through, by the rules the Money place reads them. */
 export const AVALON_MONEY_SEARCH_KINDS = ["invoices", "quotes", "expenses", "receipts"] as const;
 /**
@@ -733,7 +724,6 @@ const AVALON_DOCS_WS_METHODS = {
   label: "avalon.docs.label",
   clearRecipeLabel: "avalon.docs.clearRecipeLabel",
   labelRecipe: "avalon.docs.labelRecipe",
-  setDefaultRecipe: "avalon.docs.setDefaultRecipe",
   startWhatWeSell: "avalon.docs.startWhatWeSell",
   editSection: "avalon.docs.editSection",
   readers: "avalon.docs.readers",
@@ -799,11 +789,6 @@ export const AvalonDocsRpcs = [
     success: AvalonRecipeClearLabelResult,
     error,
   }),
-  Rpc.make(AVALON_DOCS_WS_METHODS.setDefaultRecipe, {
-    payload: AvalonRecipeDefaultInput,
-    success: AvalonRecipeDefaultResult,
-    error,
-  }),
   Rpc.make(AVALON_DOCS_WS_METHODS.startWhatWeSell, {
     payload: AvalonDocStartWhatWeSellInput,
     success: AvalonDocDetail,
@@ -841,8 +826,6 @@ export const AVALON_DOCS_RPC_SCOPES = {
   [AVALON_DOCS_WS_METHODS.label]: AuthAvalonChatScope,
   [AVALON_DOCS_WS_METHODS.clearRecipeLabel]: AuthAvalonChatScope,
   [AVALON_DOCS_WS_METHODS.labelRecipe]: AuthAvalonChatScope,
-  // Which recipe makes a list's documents, as undoing a recipe's change is.
-  [AVALON_DOCS_WS_METHODS.setDefaultRecipe]: AuthAvalonChatScope,
   // Writes Avalon's outline once, as restore writes a version; it starts no agent work.
   [AVALON_DOCS_WS_METHODS.startWhatWeSell]: AuthAvalonChatScope,
   // Writes a version, as restore does; it starts no agent work.

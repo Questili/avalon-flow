@@ -26,12 +26,12 @@ import { avalonWhatWeSellAnswer } from "../avalonSetUp.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { createAvalonPagedList, mapPage } from "../avalonWorkList.ts";
 import type { AvalonHookApp, AvalonUseOpenChat } from "./avalonHookApp.ts";
-import { avalonSchedule, type AvalonWorkHooks } from "./avalonWorkHooks.ts";
+import { avalonSchedule, type AvalonPeopleHooks } from "./avalonPeopleHooks.ts";
 
 /** The app's own hooks and Files client Docs' hooks read through. */
 export interface AvalonDocsUses {
   readonly useAvalonOpenChat: AvalonUseOpenChat;
-  readonly useAvalonPagedList: AvalonWorkHooks["useAvalonPagedList"];
+  readonly useAvalonPagedList: AvalonPeopleHooks["useAvalonPagedList"];
   /** A doc lives in Files: Files' change key says when an open one may have changed. */
   readonly files: AvalonFilesClient;
 }
@@ -43,8 +43,6 @@ const noList: Atom.Atom<AsyncResult.AsyncResult<AvalonFilesListResult, unknown>>
 const noDocAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonDocDetail, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
-
-const NO_WORDS = { text: "" };
 
 /** One doc, its history, What we sell and search, on one app's client. */
 export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: AvalonDocsUses) {
@@ -157,16 +155,12 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
     key: AvalonRecordKey,
     seq: number | null,
   ) {
-    return useAvalonPagedList<typeof NO_WORDS, AvalonDocVersion>(
-      NO_WORDS,
+    return useAvalonPagedList<AvalonDocVersion>(
       (onChange) =>
         createAvalonPagedList({
-          initial: NO_WORDS,
-          sameFilter: () => true,
           idOf: (version) => String(version.version),
           onChange,
-          schedule: avalonSchedule,
-          read: async (_filter, page) =>
+          read: async (page) =>
             mapPage(
               await runAvalonCommand(registry, avalonClient.docHistory, {
                 environmentId,

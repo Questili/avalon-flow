@@ -83,12 +83,6 @@ const decodeSegment = (segment: string): string | null => {
 
 const avalonPath = (environmentId: string, orgId: string, ...rest: ReadonlyArray<string>) =>
   `/kin/${[environmentId, orgId, ...rest].map(encodeURIComponent).join("/")}`;
-type RecordKind = Extract<AvalonPushLanding, { readonly _tag: "record" }>["recordKind"];
-/** A doc opens its page; any other record its own screen, with its Space under it when it has one. */
-const recordPath = (environmentId: string, orgId: string, kind: RecordKind, key: string) =>
-  kind === "doc"
-    ? avalonPath(environmentId, orgId, "docs", key)
-    : avalonPath(environmentId, orgId, "records", kind, key);
 
 type LinkTarget = {
   readonly environmentId: string;
@@ -98,22 +92,34 @@ type LinkTarget = {
   | { readonly kind: "engine"; readonly space: string }
   | { readonly kind: "engineRecord"; readonly space: string; readonly record: string }
   | { readonly kind: "engineDraft"; readonly draft: string }
-  | { readonly kind: "waiting" | "work" | "project" | "devices" | "retired" }
+  | { readonly kind: "waiting" | "devices" | "spaces" }
 );
+
+/** The host an Avalon link names, whatever page it is for; null when it isn't this push's company. */
+function linkHost(data: AvalonPushData): string | null {
+  const [root, app, environmentId, orgId, kind] = data.deepLink.split("/");
+  if (root !== "" || app !== "kin" || !kind) return null;
+  if (decodeSegment(orgId ?? "") !== data.orgId) return null;
+  return decodeSegment(environmentId ?? "");
+}
 
 /** The host and company always come from a checked, supported deep link. */
 function linkTarget(data: AvalonPushData): LinkTarget | null {
+  const environmentId = linkHost(data);
+  if (environmentId === null) return null;
+  const { orgId } = data;
   const parts = data.deepLink.split("/");
-  if (parts[0] !== "" || parts[1] !== "kin") return null;
-  const [environmentId, orgId, kind, id] = parts.slice(2).map(decodeSegment);
-  if (!environmentId || orgId !== data.orgId) return null;
+  const [kind, id] = parts.slice(4).map(decodeSegment);
   const path = (...rest: string[]) => avalonPath(environmentId, orgId, ...rest);
-  if (parts.length === 5 && kind === "work")
-    return { environmentId, path: path("work"), kind: "work" };
   if (parts.length === 5 && kind === "waiting")
     return { environmentId, path: path("waiting"), kind: "waiting" };
-  if (parts.length === 5 && kind === "approvals")
-    return { environmentId, path: path("chats"), kind: "retired" };
+  // A push shown before its page moved to Spaces.
+  if (kind === "work" || kind === "projects") {
+    if (parts.length === 5) return { environmentId, path: path("spaces"), kind: "spaces" };
+    return parts.length === 6 && id
+      ? { environmentId, path: path("records", id), kind: "spaces" }
+      : null;
+  }
   if (!id) return null;
   if (parts.length === 7 && kind === "people" && parts[6] === "devices")
     return { environmentId, path: path("people", id, "devices"), kind: "devices" };
@@ -139,14 +145,6 @@ function linkTarget(data: AvalonPushData): LinkTarget | null {
   if (kind === "chats") {
     if (data.chatId !== undefined && data.chatId !== id) return null;
     return { environmentId, path: path(kind, id), kind: "chat", chatId: id };
-  }
-  if (kind === "work" || kind === "projects")
-    return kind === "work"
-      ? { environmentId, path: recordPath(environmentId, orgId, "task", id), kind: "work" }
-      : { environmentId, path: recordPath(environmentId, orgId, "project", id), kind: "project" };
-  if (kind === "actions") {
-    if (data.pendingActionId !== undefined && data.pendingActionId !== id) return null;
-    return { environmentId, path: path("chats"), kind: "retired" };
   }
   return null;
 }
@@ -191,19 +189,16 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
   const { data, subject } = read;
   const { environmentId, path } = target;
   const route = (paths: string[], canAct = false) => ({ paths, canAct });
-  // A direct device link already fixes the person. Never redirect it or a retired approval.
-  if (target.kind === "devices" || target.kind === "retired") return route([path]);
+  // A direct device link already fixes the person. Never redirect it.
+  if (target.kind === "devices") return route([path]);
 
   const root = (...rest: string[]) => avalonPath(environmentId, data.orgId, ...rest);
-  const work = root("work");
   const fallback =
     target.kind === "engineRecord"
       ? data.chatId !== undefined && validSegment(data.chatId)
         ? [root("chats", data.chatId), path]
         : [root("engine", target.space), path]
-      : target.kind === "work" && path !== work
-        ? [work, path]
-        : [path];
+      : [path];
   const chatId = target.kind === "chat" ? target.chatId : data.chatId;
   const overChat = (page: string) => route(target.kind === "chat" ? [path, page] : [page]);
   const anchor = (chat: string, message?: string | null) => {
@@ -246,25 +241,9 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
       return target.kind === "chat" && validSegment(to.personId)
         ? overChat(root("people", to.personId, "devices"))
         : route(fallback);
-    case "set":
-      // The phone has no set screen. Never pick one member from the older subject.
-      return overChat(work);
-    case "record": {
-      const page = recordPath(environmentId, data.orgId, to.recordKind, to.key);
-      if (to.fallback !== undefined) {
-        const source = anchor(to.fallback.chatId, to.fallback.messageId);
-        return route(source === null ? fallback : [source, page]);
-      }
-      if (target.kind === "work" && (to.recordKind === "task" || to.recordKind === "entry"))
-        return route([work, page]);
-      return overChat(page);
-    }
   }
 
-  if (legacy === null) return route(fallback);
-  if (legacy._tag === "record")
-    return overChat(recordPath(environmentId, data.orgId, legacy.kind, legacy.key));
-  if (legacy._tag === "tasks") return overChat(work);
+  if (legacy?._tag !== "chat") return route(fallback);
   const source = anchor(legacy.chatId, legacy.messageId);
   return route([source ?? path], source !== null && read.landing === undefined && card);
 }
@@ -273,7 +252,7 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
 export function avalonNotificationEnvironmentId(notification: unknown): string | undefined {
   const content = field(field(notification, "request"), "content");
   const data = pushData(field(content, "data"))?.data;
-  return data === undefined ? undefined : linkTarget(data)?.environmentId;
+  return data === undefined ? undefined : (linkHost(data) ?? undefined);
 }
 
 /** A button's widget action: a question's answer exactly as a tap on its card posts it. */
@@ -512,11 +491,11 @@ export function avalonWithdrawal(payload: unknown): {
   if (data === undefined) return null;
   const withdraw = data.withdraw ?? [];
   if (withdraw.length === 0 && data.badge === undefined) return null;
-  const target = linkTarget(data);
-  return target === null
+  const environmentId = linkHost(data);
+  return environmentId === null
     ? null
     : {
-        environmentId: EnvironmentId.make(target.environmentId),
+        environmentId: EnvironmentId.make(environmentId),
         orgId: data.orgId,
         withdraw,
         badge: data.badge,

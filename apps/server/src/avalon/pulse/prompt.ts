@@ -153,7 +153,13 @@ export const buildPulseSection = Effect.fn("AvalonLeadPrompt.pulse")(function* (
   if (quiet && now?.lines.length === 0) return undefined;
   const name = yield* leadNamer(input.orgId, input.agentId);
   // "owner" is the role, not a person: whoever holds owner-level access acts.
-  const actor = (one: AvalonPulseActor) => (one._tag === "owner" ? "the owner" : name(one));
+  const actor = (one: AvalonPulseActor) => {
+    if (one._tag === "owner") return "the owner";
+    if (one._tag !== "people") return name(one);
+    // Any one of them ends it. Someone who may not know who they are reads only that.
+    const people = one.personIds.map((personId) => name({ _tag: "person", personId }));
+    return people.length === 0 ? "whoever is asked" : people.join(" or ");
+  };
   const ended = checkIn
     ? yield* asideEnded(input.orgId, input.agentId, input.now, shown, input.checkInEvents ?? [])
     : new Map<string, string>();

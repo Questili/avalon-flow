@@ -511,7 +511,6 @@ function AvalonMessageBubbleRow(props: {
   readonly replyQuote?: AvalonQuoted | null;
   /** Fills the composer's reply with this message; a swipe left does it. Null where it can't. */
   readonly onReply?: (() => void) | null;
-  readonly onUiReply?: ((text: string) => void) | undefined;
   /** A long brief was folded back: the feed brings its top into view. */
   readonly onJumpToStart?: () => void;
 }) {
@@ -619,7 +618,6 @@ function AvalonMessageBubbleRow(props: {
     props.group === undefined ? (
       <AvalonWidgetView
         widget={props.widget}
-        onUiReply={props.onUiReply}
         environmentId={props.environmentId}
         viewerPersonId={props.viewerPersonId}
         onOpenLink={props.onLinkPress}
@@ -666,8 +664,6 @@ function AvalonMessageBubbleRow(props: {
           links={message.links}
           embeds={message.embeds}
           ui={message.ui}
-          uiTarget={{ chatId: message.chatId, messageId: message.messageId }}
-          onUiReply={props.onUiReply}
           where={{ environmentId: props.environmentId, orgId: message.orgId }}
           textStyle={props.markdownStyle}
           onLinkPress={props.onLinkPress}

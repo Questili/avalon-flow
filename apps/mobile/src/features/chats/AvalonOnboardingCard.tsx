@@ -27,13 +27,11 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
-import { appAtomRegistry } from "../../state/atom-registry";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { environmentSession } from "../../state/session";
 import { avalonGuideTeamRoute } from "./avalonGuideRoutes";
 import { useAvalonOwnerLevel } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
-import { avalonHomeTabAtom } from "./state/avalonHomeTab";
 import { avalonJoinedNameAtom } from "./state/avalonJoin";
 import {
   dismissAvalonOnboardingAtom,
@@ -323,21 +321,15 @@ function AvalonTeammateWelcomeCard(props: {
   const m = useMessages();
   const openChat = useAvalonOpenChat();
   const openAgentChat = useAvalonOpenAgentChat();
-  const canReadWork = useAtomValue(avalonClient.workRead.permissionAtom(environmentId));
   const leadsResult = useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }));
   const chiefAgent = avalonReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)));
   const actions = avalonTeammateWelcomeActions({
-    hasTasks: canReadWork,
     hasChief: chiefAgent !== null,
   });
 
-  const runAction = (id: "chief" | "tasks" | "notifications") => {
+  const runAction = (id: "chief" | "notifications") => {
     if (id === "notifications") {
       navigation.dispatch(CommonActions.navigate({ name: "AvalonNotifications" }));
-      return;
-    }
-    if (id === "tasks") {
-      appAtomRegistry.set(avalonHomeTabAtom, { tab: "tasks" });
       return;
     }
     if (chiefAgent === null) return;
@@ -393,13 +385,7 @@ function AvalonTeammateWelcomeCard(props: {
             } active:bg-subtle-strong`}
           >
             <SymbolView
-              name={
-                action.id === "chief"
-                  ? "text.bubble"
-                  : action.id === "tasks"
-                    ? "checkmark.circle"
-                    : "bell.badge"
-              }
+              name={action.id === "chief" ? "text.bubble" : "bell.badge"}
               size={17}
               tintColorClassName="accent-icon-muted"
             />

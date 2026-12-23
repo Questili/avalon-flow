@@ -82,11 +82,6 @@ const changedBy = (recipe: AvalonRecipe, names: AvalonWorkNames) =>
       ? avalonWorkActorName({ _tag: "agent", agentId: recipe.changedBy.agentId }, names)
       : avalonWorkActorName({ _tag: "person", personId: recipe.changedBy.personId }, names);
 
-/** The template a list's documents are made with: its default, else the first there is. */
-export const avalonDefaultTemplate = <T extends Pick<AvalonRecipe, "default">>(
-  templates: ReadonlyArray<T>,
-): T | null => templates.find((one) => one.default === true) ?? templates[0] ?? null;
-
 /** Templates by what they make, invoices first, each with who changed it last and when. */
 export function avalonTemplateGroups(
   recipes: ReadonlyArray<AvalonRecipe>,
@@ -213,7 +208,3 @@ export function avalonDocLabelAction(doc: {
         detail: "Only owners will be able to read it, and agents only in your own chats.",
       };
 }
-
-/** Whether the notes were ever changed, so cleared notes still offer their earlier versions. */
-export const avalonHasNotesHistory = (item: Pick<AvalonRecordDetail, "changes">) =>
-  item.changes.some((change) => change.fields.some((field) => field.field === "notes"));

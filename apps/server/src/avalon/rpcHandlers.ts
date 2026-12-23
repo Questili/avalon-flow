@@ -44,7 +44,6 @@ import { accessOf } from "./people/AvalonAccess.ts";
 import { heldHandovers } from "./people/handoverRows.ts";
 import { makeAvalonPushHandlers } from "./push/rpcHandlers.ts";
 import { AVALON_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
-import { retiredRpcs } from "./retiredRpcs.ts";
 import { makeAvalonLevelAndAuditHandlers } from "./levelAndAuditHandlers.ts";
 import { AvalonDecisionModel } from "./connections/marking.ts";
 import { makeAvalonBillSenderHandlers } from "./bills/billMail/rpcHandlers.ts";
@@ -201,7 +200,6 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
     ...chat,
     ...(yield* makeAvalonLevelAndAuditHandlers(session)),
     ...(yield* makeAvalonMemoryHandlers(session)),
-    ...retiredRpcs,
     ...(yield* makeAvalonWorkHandlers(session)),
     ...(yield* makeAvalonFilesHandlers(session)),
     ...(yield* makeAvalonScheduledHandlers(session)),

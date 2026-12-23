@@ -384,7 +384,8 @@ describe("SpaceHistory", () => {
         );
         const blockedHist = yield* engine.history(as("rhea"), { orgId, record: task });
         assert.strictEqual(blockedHist.undo?.allowed, false);
-        assert.strictEqual(blockedHist.undo?.why, "Finish or drop its open tasks first.");
+        const blocked = "Finish or drop its open tasks first. Look at project “Booking app”.";
+        assert.strictEqual(blockedHist.undo?.why, blocked);
         const blockedUndo = yield* engine.undo(as("rhea"), {
           orgId,
           requestId: nextReq("undo"),
@@ -393,7 +394,7 @@ describe("SpaceHistory", () => {
         assert.include(blockedUndo, {
           _tag: "refused",
           reason: "rule",
-          say: "Finish or drop its open tasks first.",
+          say: blocked,
         });
       }).pipe(Effect.provide(layer)),
   );
@@ -549,7 +550,7 @@ describe("SpaceHistory over a made-up Space", () => {
       assert.deepEqual(undone, {
         _tag: "refused",
         reason: "not_allowed",
-        say: "You don't have permission to move this back to Open.",
+        say: "You don't have permission to move this back to Open. Rhea can.",
       });
     }).pipe(Effect.provide(layer)),
   );
@@ -591,6 +592,124 @@ describe("SpaceHistory over a made-up Space", () => {
       );
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect("a refused Undo names what stands in the way, and who can clear it", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const at = `${TODAY}T00:00:00.000Z`;
+      yield* TestClock.setTime(BASE_MS);
+      yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+          ('dev', ${orgId}, 'dev', 'Dev', ${at}, NULL),
+          ('nita', ${orgId}, 'nita', 'Nita', ${at}, NULL)`;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const published = yield* store.publish(orgId, {
+        sources: [{ space: "loads", version: 1, body: loads }],
+        over: 0,
+        checkId: "check",
+        by: "rhea",
+      });
+      assert.deepEqual(published.ok ? "" : published.say, "");
+      yield* store.setRoles(orgId, {
+        space: "loads",
+        person: "dev",
+        roles: ["packer"],
+        by: "rhea",
+      });
+      yield* store.setRoles(orgId, {
+        space: "loads",
+        person: "nita",
+        roles: ["checker"],
+        by: "rhea",
+      });
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const load = idOf(
+        yield* act("rhea", [{ do: "add", kind: "loads", as: "it", with: { name: "Van 7" } }]),
+        "it",
+      );
+      const crate = idOf(
+        yield* act("dev", [{ do: "add", kind: "crates", as: "it", with: { name: "Lamps", load } }]),
+        "it",
+      );
+      const whyFor = (person: string, record: string) =>
+        Effect.gen(function* () {
+          const page = yield* engine.history(as(person), { orgId, record });
+          const undone = yield* engine.undo(as(person), {
+            orgId,
+            requestId: nextReq("undo"),
+            record,
+          });
+          const said = undone._tag === "refused" ? undone.say : undone._tag;
+          assert.strictEqual(page.undo?.why, said);
+          return said;
+        });
+      yield* act("nita", [{ do: "move", id: load, by: "seal" }]);
+      // The part is held by what it belongs to; whoever may open that again is named.
+      assert.strictEqual(
+        yield* whyFor("dev", crate),
+        "Load “Van 7” is Sealed up, so nothing in it can change. Nita or Rhea can move it to Being packed.",
+      );
+      // Whoever may do it themselves is told to.
+      yield* act("nita", [{ do: "move", id: load, by: "unseal" }]);
+      const lamp = idOf(
+        yield* act("rhea", [
+          { do: "add", kind: "crates", as: "it", with: { name: "Shades", load } },
+        ]),
+        "it",
+      );
+      yield* act("nita", [{ do: "move", id: load, by: "seal" }]);
+      assert.strictEqual(
+        yield* whyFor("rhea", lamp),
+        "Load “Van 7” is Sealed up, so nothing in it can change. Move it to Being packed first.",
+      );
+      const tag = idOf(
+        yield* act("rhea", [{ do: "add", kind: "tags", as: "it", with: { name: "Fragile" } }]),
+        "it",
+      );
+      yield* act("nita", [{ do: "move", id: load, by: "unseal" }]);
+      yield* act("rhea", [{ do: "edit", id: lamp, with: { tag } }]);
+      assert.strictEqual(
+        yield* whyFor("rhea", tag),
+        "Crate “Shades” links to this. Change that first.",
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  const loads = `space: loads
+name: Loads
+kinds:
+  tags:
+    title: name
+    fields:
+      name: { type: text, need: true }
+  loads:
+    title: name
+    words: { one: Load, many: Loads }
+    fields:
+      name: { type: text, need: true }
+    stages: { open: { words: Being packed }, sealed: { words: Sealed up, locks: true } }
+    moves:
+      seal: { from: [open], to: sealed }
+      unseal: { from: [sealed], to: open }
+  crates:
+    title: name
+    words: { one: Crate, many: Crates }
+    fields:
+      name: { type: text, need: true }
+      load: { type: link, to: loads, part: true, need: true }
+      tag: { type: link, to: tags }
+roles:
+  packer:
+    loads: { see: all, do: [edit] }
+    tags: { see: all, do: [] }
+  checker:
+    loads: { see: all, do: [edit, seal, unseal] }
+    tags: { see: all, do: [] }
+screens:
+  home:
+    all: { list: loads, show: [name] }
+`;
 
   const visits = `
 space: visits

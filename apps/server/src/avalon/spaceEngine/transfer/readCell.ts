@@ -128,12 +128,14 @@ export const readCell = (
             value: typed,
             fits: found.items.slice(0, FITS).map((one) => one.name),
           };
-        else
+        else {
+          const near = found.nearest.length > 0 ? found.nearest : how.people.few;
           return {
             say: `No one on the team is named "${typed}".`,
             value: typed,
-            ...(found.nearest.length > 0 ? { fits: found.nearest.map((one) => one.name) } : {}),
+            fits: near.map((one) => one.name),
           };
+        }
       }
       return { value: field.kind === "people" ? ids : ids[0] };
     }

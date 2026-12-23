@@ -39,6 +39,7 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
       id: string;
       kind: string;
       name: string | null;
+      page: string | null;
       title: string | null;
       mimeType: string | null;
       mailed: number;
@@ -50,13 +51,24 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
             JOIN avalon_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id,
             json_each(COALESCE(m.attachments_json, '[]')) j
             WHERE a.org_id = h.org_id AND a.attachment_id = h.file_id
-              AND json_extract(j.value, '$.id') = h.file_id LIMIT 1)) AS name,
+              AND json_extract(j.value, '$.id') = h.file_id LIMIT 1),
+          (SELECT json_extract(v.file_json, '$.name') FROM avalon_doc_versions v
+            WHERE v.org_id = h.org_id AND v.file_attachment_id = h.file_id
+              AND json_extract(v.file_json, '$.recipe') IS NULL LIMIT 1)) AS name,
+        -- All pages of one kind were made under one name, so the number says which is which.
+        (SELECT CASE WHEN instr(v.title, json_extract(v.file_json, '$.number')) > 0 THEN v.title
+            ELSE v.title || ' ' || COALESCE(json_extract(v.file_json, '$.number'), 'draft') END
+            || CASE WHEN v.version > 1 THEN ', version ' || v.version ELSE '' END
+          FROM avalon_doc_versions v WHERE v.org_id = h.org_id AND v.file_attachment_id = h.file_id
+          LIMIT 1) AS page,
         (SELECT r.title FROM avalon_doc_files d JOIN avalon_docs r
           ON r.org_id = d.org_id AND r.record_id = d.record_id
           WHERE d.org_id = h.org_id AND d.attachment_id = h.file_id LIMIT 1) AS title,
         COALESCE(
           (SELECT b.mime_type FROM avalon_bill_reads b WHERE b.org_id = h.org_id AND b.attachment_id = h.file_id),
           (SELECT p.mime_type FROM avalon_kept_files p WHERE p.org_id = h.org_id AND p.attachment_id = h.file_id),
+          (SELECT json_extract(v.file_json, '$.mimeType') FROM avalon_doc_versions v
+            WHERE v.org_id = h.org_id AND v.file_attachment_id = h.file_id LIMIT 1),
           (SELECT d.mime_type FROM avalon_doc_files d
             WHERE d.org_id = h.org_id AND d.attachment_id = h.file_id LIMIT 1)) AS "mimeType",
         EXISTS (SELECT 1 FROM avalon_bill_reads b WHERE b.org_id = h.org_id
@@ -70,7 +82,7 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
     if (old.length === 0) return failed;
     after = old.at(-1)!.id;
     const company = yield* (yield* spaceStore()).company(orgId);
-    for (const { id, kind, name, title, mimeType, mailed } of old) {
+    for (const { id, kind, name, page, title, mimeType, mailed } of old) {
       const path = resolveAttachmentPathById({
         attachmentsDir: own.roots.attachmentsDir,
         attachmentId: id,
@@ -80,7 +92,7 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
         failed += 1;
         continue;
       }
-      const wanted = name ?? `${title ?? "File"}${path.slice(path.lastIndexOf("."))}`;
+      const wanted = name ?? `${page ?? title ?? "File"}${path.slice(path.lastIndexOf("."))}`;
       const checked = checkName(wanted);
       const filed = yield* own
         .lockedChange(

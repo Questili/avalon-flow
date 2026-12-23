@@ -1,4 +1,5 @@
 import { avalonChartView } from "@t3tools/client-runtime/avalon/avalonChart";
+import { avalonCellReach } from "@t3tools/client-runtime/avalon/engine/cells";
 import type {
   AvalonBarsLook,
   AvalonCellLook,
@@ -27,7 +28,7 @@ import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { AvalonListPickRow } from "../components/AvalonListPickRow";
 import { AvalonStatusChip } from "../components/AvalonStatusChip";
-import { AvalonFigureTile } from "../AvalonSpaceFigures";
+import { AvalonFigureTile } from "../components/AvalonFigureTile";
 import { AvalonChart } from "../widgets/AvalonChart";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineFileRow } from "./EngineFileField";
@@ -60,7 +61,8 @@ export function EngineFigures(props: { readonly figures: AvalonFiguresLook }) {
                   figure.period?.toLocaleLowerCase(),
                 ]
                   .filter(Boolean)
-                  .join(" ")}
+                  .join(" ")
+                  .concat(figure.partly === null ? "" : ` · ${figure.partly}`)}
                 value={figure.each.length > 1 ? figure.each.join("\n") : (figure.text ?? "–")}
                 spoken={figure.spoken}
                 late={figure.late}
@@ -115,13 +117,8 @@ export function EngineBars(props: {
   );
 }
 
-const LINKS: Partial<Record<AvalonCellLook["role"], (text: string) => string>> = {
-  phone: (text) => `tel:${text.replaceAll(/[^\d+]/g, "")}`,
-  email: (text) => `mailto:${text}`,
-  address: (text) =>
-    `${Platform.OS === "ios" ? "https://maps.apple.com/" : "geo:0,0"}?q=${encodeURIComponent(text)}`,
-  web: (text) => (/^https?:\/\//i.test(text) ? text : `https://${text}`),
-};
+const mapUrl = (query: string) =>
+  `${Platform.OS === "ios" ? "https://maps.apple.com/" : "geo:0,0"}?q=${query}`;
 /** Longer than this wraps under its label rather than being cut at the row's end. */
 export const FITS_BESIDE = 18;
 
@@ -175,28 +172,33 @@ function Field(props: {
     label: cell.label,
     ...(value === "" ? {} : beside ? { detail: value } : { description: value }),
   };
-  const url = cell.text === null ? undefined : LINKS[cell.role]?.(cell.text);
   const edit = cell.column.editable ? acts.onEdit : null;
-  const opens = cell.parts.flatMap((part) =>
-    type._tag === "link" && part.id !== null
-      ? [{ id: part.id, text: part.text, kind: type.kind }]
-      : [],
-  );
+  const opens = [
+    ...cell.parts.flatMap((part) => {
+      const { id } = part;
+      return type._tag === "link" && id !== null
+        ? [{ key: id, text: part.text, open: () => acts.onOpen(id, type.kind) }]
+        : [];
+    }),
+    ...avalonCellReach(cell.role, props.raw, mapUrl).map(({ text, url }) => ({
+      key: text,
+      text,
+      open: () => void tryOpenExternalUrl(url),
+    })),
+  ];
   return (
     <>
-      {url !== undefined ? (
-        <ListRow {...words} onPress={() => void tryOpenExternalUrl(url)} />
-      ) : opens.length > 0 ? (
+      {opens.length > 0 ? (
         opens.map((one, index) => (
           <ListRow
-            key={one.id}
+            key={one.key}
             label={index === 0 ? cell.label : one.text}
             {...(index > 0
               ? {}
               : one.text.length <= limit
                 ? { detail: one.text }
                 : { description: one.text })}
-            onPress={() => acts.onOpen(one.id, one.kind)}
+            onPress={one.open}
           />
         ))
       ) : type._tag === "file" && cell.parts.length > 0 ? (

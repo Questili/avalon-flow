@@ -15,7 +15,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { homeStateOf } from "../../gendocs/compute.ts";
 import { entryInputs } from "../movein/old/entryInputs.ts";
 import { waitingSince } from "../movein/old/crm.ts";
 import { seriesOf } from "../movein/old/numbering.testkit.ts";
@@ -58,6 +57,7 @@ import { STARTERS, starterSources } from "../starters/starters.ts";
 import { readText } from "../textShapes.ts";
 import type { Raw, Source } from "../types.ts";
 import { openFit } from "./fit.ts";
+import { taxedAs } from "./taxed.ts";
 import { type LeftOut, leftovers, type Topic } from "./left.ts";
 import type { Opened } from "./members.ts";
 import { stageNow } from "./stages.ts";
@@ -396,24 +396,35 @@ const repeats = (row: RecordRow, week: boolean): Raw | undefined => {
   return undefined;
 };
 
-/** An invoice's or quote's lines as its last document had them; none when they can't be read. */
-const linesOf = Effect.fn("SpaceBringOver.lines")(function* (orgId: AvalonOrgId, row: RecordRow) {
+const textOf = (value: unknown) =>
+  typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+/** What somebody gave the last page of an invoice or quote: its lines, its rate and its words. */
+const pageOf = Effect.fn("SpaceBringOver.page")(function* (orgId: AvalonOrgId, row: RecordRow) {
   const given = yield* entryInputs(orgId, row.key, { includeTypedDraft: true });
-  if (!Array.isArray(given.lines)) return undefined;
-  const said = given.lines.map((line: unknown) =>
+  const said = (Array.isArray(given.lines) ? given.lines : []).map((line: unknown) =>
     typeof line === "object" && line !== null
-      ? Object.fromEntries(
-          Object.entries(line).map(([name, cell]) => [
-            name,
-            typeof cell === "number" ? String(cell) : cell,
-          ]),
-        )
+      ? {
+          quantity: "1",
+          sac: null,
+          ...Object.fromEntries(
+            Object.entries(line).flatMap(([name, cell]) =>
+              name === "quantity" && cell == null
+                ? []
+                : [[name, typeof cell === "number" ? String(cell) : cell]],
+            ),
+          ),
+        }
       : line,
   );
   const rate = typeof given.gstRate === "number" ? String(given.gstRate) : given.gstRate;
+  const lines = Option.getOrUndefined(decodeLines(said));
   return {
-    lines: Option.getOrUndefined(decodeLines(said)),
-    tax: typeof rate === "string" && /^\d{1,3}(\.\d+)?$/.test(rate) ? Number(rate) : null,
+    given: said.length > 0,
+    lines: lines ?? [],
+    percent: typeof rate === "string" && /^\d{1,3}(\.\d+)?$/.test(rate) ? Number(rate) : null,
+    underUndertaking: given.exportUnderLut !== false,
+    message: textOf(given.notes),
+    address: textOf(given.billTo),
   };
 });
 
@@ -530,23 +541,40 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
   );
   const takenBack = (one: Payment) => tookBack.get(`${one.recordId}@${one.voidedAt}`) ?? null;
   const issuedNumbers = new Map(
-    (yield* sql<{ recordId: string; number: string; seq: number; registerId: string }>`SELECT
-        record_id AS "recordId", number, seq, register_id AS "registerId"
+    (yield* sql<{
+      recordId: string;
+      number: string;
+      seq: number;
+      registerId: string;
+      taxByCustomer: number | null;
+    }>`SELECT record_id AS "recordId", number, seq, register_id AS "registerId",
+        tax_by_customer AS "taxByCustomer"
       FROM avalon_issued_numbers WHERE org_id = ${orgId}`).map((one) => [one.recordId, one]),
   );
   const numberSeries = yield* sql<{ registerId: string; series: string; lastSeq: number }>`SELECT
       register_id AS "registerId", series, last_seq AS "lastSeq"
     FROM avalon_number_series WHERE org_id = ${orgId} ORDER BY register_id, series`;
-  const docFiles = new Map<string, string>();
-  const jobDocs = yield* sql<{ entryId: string; attachmentId: string }>`SELECT
-      j.entry_record_id AS "entryId", v.file_attachment_id AS "attachmentId"
-    FROM avalon_doc_jobs j
-    JOIN avalon_docs d ON d.org_id = j.org_id AND d.origin_key = j.doc_origin
-    JOIN avalon_doc_versions v ON v.org_id = d.org_id AND v.record_id = d.record_id
-    WHERE j.org_id = ${orgId} AND j.entry_record_id IS NOT NULL
-      AND v.file_attachment_id IS NOT NULL
-    ORDER BY v.version ASC`;
-  for (const one of jobDocs) docFiles.set(one.entryId, one.attachmentId);
+  /** Every page made of an entry, newest last: the one that was sent, and the drafts before it. */
+  const pagesOf = Map.groupBy(
+    yield* sql<{ entryId: string; file: string; sent: number }>`SELECT
+        j.entry_record_id AS "entryId", v.file_attachment_id AS file,
+        MAX(j.number IS NOT NULL) AS sent
+      FROM avalon_doc_jobs j, json_each(j.outcome_json, '$.documents') d
+      JOIN avalon_doc_versions v ON v.org_id = j.org_id AND v.record_id = d.value ->> '$.recordId'
+        AND v.version = d.value ->> '$.version'
+      WHERE j.org_id = ${orgId} AND j.entry_record_id IS NOT NULL
+        AND v.file_attachment_id IS NOT NULL
+      GROUP BY j.entry_record_id, v.file_attachment_id
+      ORDER BY MIN(v.created_at), v.record_id, v.version`,
+    (one) => one.entryId,
+  );
+  const lastTax = new Map(
+    (yield* sql<{ id: string; total: number; tax: number; currency: string }>`SELECT
+        entry_record_id AS id, total_minor AS total, tax_minor AS tax, currency
+      FROM avalon_doc_job_figures WHERE org_id = ${orgId} ORDER BY rendered_at, worker_id`).map(
+      (one) => [one.id, one],
+    ),
+  );
   const docNames = new Map(
     (yield* sql<{ id: string; name: string }>`SELECT record_id AS id,
         COALESCE(NULLIF(trim(title), ''), key) AS name
@@ -949,56 +977,101 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
     bill_to_place: written(row, "place", fieldText(fields, "billToPlace")),
     bill_to_email: fieldText(fields, "billToEmail"),
   });
-  /** Lines stand for the amount only when they come to exactly it; else the typed amount stays. */
-  const stateOfClient = (fields: FieldValues) =>
-    homeStateOf(fieldText(fields, "gstin"), fieldText(fields, "placeOfSupply"))?.name;
-  /** How many taxes a sale was split into: two, each rounded by itself, inside the company's own state. */
-  const taxPartsOf = (row: RecordRow) =>
-    company.state_tax_name &&
-    stateOfClient(fieldsOf(byRecord.get(row.partyId ?? ""))) === company.state
-      ? 2
-      : 1;
-  const withLines = Effect.fn("SpaceBringOver.withLines")(function* (row: RecordRow, kind: string) {
-    const said = yield* linesOf(orgId, row);
-    if (said === undefined) return null;
+  /**
+   * The page an entry was last sent as is its PDF. A draft keeps none there, so the page it is
+   * issued with has the place; every other page made of it is listed beside it.
+   */
+  const paperOf = (row: RecordRow, fields: FieldValues, draft: boolean) => {
+    const pages = pagesOf.get(row.recordId) ?? [];
+    const file =
+      fieldText(fields, "file") ??
+      (draft ? null : (pages.findLast((one) => one.sent === 1)?.file ?? null));
+    const rest = pages.flatMap((one) => (one.file === file ? [] : [one.file]));
+    extra(
+      row,
+      "earlier_pages",
+      "Earlier pages",
+      rest.length === 0 ? null : { is: "files", value: rest },
+    );
+    return file;
+  };
+  /** The lines of an invoice or quote, and the answers about its tax that its Space asks for. */
+  const chargedOn = Effect.fn("SpaceBringOver.charged")(function* (
+    row: RecordRow,
+    fields: FieldValues,
+    kind: "invoice" | "quote",
+  ) {
+    const page = yield* pageOf(orgId, row);
     const currency = row.currency ?? home;
-    const lines = (said.lines ?? []).map((line) => {
-      const read = parseAmount(line.rate, currency);
-      return { line, rate: "money" in read ? read.money : undefined };
+    const client = row.partyId === null ? undefined : fieldsOf(byRecord.get(row.partyId));
+    const last = lastTax.get(row.recordId);
+    const issued = issuedNumbers.get(row.recordId);
+    const typedTax =
+      sameCurrency(row, "tax", "Tax", minorOf(fields, "tax"), currency) ??
+      (last?.total === row.amountMinor && last?.currency === currency ? last.tax : null);
+    const taxed = taxedAs({
+      company,
+      billed: {
+        taxNumber: fieldText(client ?? fields, client ? "gstin" : "billToTaxNumber"),
+        place: fieldText(client ?? fields, client ? "placeOfSupply" : "billToPlace"),
+        // Settled on the day it was issued, whatever the client says since.
+        own:
+          issued === undefined
+            ? client !== undefined && fieldText(client, "accountsForTax") === "true"
+            : issued.taxByCustomer === 1,
+      },
+      currency,
+      amount: row.amountMinor,
+      tax: typedTax,
+      // Without an amount only a draft takes one from its lines: what was sent says what it said.
+      lines: (row.amountMinor === null && row.state !== "open" ? [] : page.lines).map((line) => {
+        const read = parseAmount(line.rate, currency);
+        return {
+          what: line.description,
+          code: line.sac ?? company.tax_code ?? null,
+          quantity: line.quantity,
+          unit: line.unit ?? null,
+          rate: "money" in read ? read.money : undefined,
+          percent: line.taxRate == null ? null : Number(line.taxRate),
+        };
+      }),
+      percent: page.percent,
+      underUndertaking: page.underUndertaking,
     });
-    const net = lines.reduce(
-      (sum, { line, rate }) =>
-        sum + (rate === undefined ? Number.NaN : Math.round(Number(line.quantity) * rate.minor)),
-      0,
-    );
-    const rate = said.tax ?? 0;
-    const parts = taxPartsOf(row);
-    const oneRate = lines.every(
-      ({ line }) => line.taxRate == null || Number(line.taxRate) === rate,
-    );
-    if (
-      lines.length === 0 ||
-      !oneRate ||
-      net + parts * Math.round((net * rate) / (100 * parts)) !== row.amountMinor
-    ) {
-      if (lines.length > 0) leave(oneRate ? "lines_total" : "lines_tax", row);
-      return null;
-    }
-    for (const { line, rate: each } of lines)
+    if (page.given && taxed.lines.length === 0) leave("lines_total", row);
+    if (taxed.lines.length > 0 && row.amountMinor === null) leave("lines_priced", row);
+    if (taxed.workedOut) leave("tax_worked_out", row);
+    for (const line of taxed.lines)
       part(
         kind === "invoice" ? "lines" : "quote_lines",
         partOf(row),
         {
           [kind]: idOf.get(row.recordId)!,
-          what: line.description,
-          code: line.sac,
+          what: line.what,
+          code: line.code,
           qty: Number(line.quantity),
-          unit: line.unit ?? null,
-          rate: each!.minor,
+          unit: line.unit,
+          rate: line.rate.minor,
+          tax_percent: taxed.percent === 0 ? null : line.percent,
         },
         { currency },
       );
-    return rate;
+    return {
+      parts: taxed.parts,
+      cells: {
+        typed_tax: typedTax,
+        tax_percent: taxed.percent,
+        export_taxed: yes(taxed.exportTaxed),
+        prices_include_tax: yes(taxed.included),
+        code: company.tax_code ?? null,
+        message: page.message,
+        ...(page.address === null ? {} : { bill_to_address: page.address }),
+        // A quote rounds each half by itself only once it says where it is supplied, as Send does.
+        ...(kind === "quote" && taxed.halved && fieldText(fields, "billToPlace") === null
+          ? { bill_to_place: company.state ?? null }
+          : {}),
+      },
+    };
   });
 
   /** How it was paid, in the Space's own spelling; a way of the company's own becomes a choice. */
@@ -1447,10 +1520,14 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         const invoice = row.registerId === "invoices";
         const stage = stageNow(row.registerId, row.state);
         const sent = stepsBefore(row, row.registerId).findLast((one) => one.stage === "issued");
-        const issued = day(row.dateAt ?? (stage === "issued" ? (sent?.at ?? row.createdAt) : null));
+        // One that was taken back keeps the day it went out, or it could never be put back.
+        const docNumber =
+          fieldText(fields, "number") ?? issuedNumbers.get(row.recordId)?.number ?? null;
+        const wentOut = stage === "issued" || (stage === "void" && docNumber !== null);
+        const issued = day(row.dateAt ?? sent?.at ?? (wentOut ? row.createdAt : null));
         if (row.dateAt === null && issued !== null && invoice)
           leave("no_issued_day", row, `, ${issued}`);
-        const rate = yield* withLines(row, invoice ? "invoice" : "quote");
+        const charged = yield* chargedOn(row, fields, invoice ? "invoice" : "quote");
         const quote = row.originKey.startsWith("quote:")
           ? row.originKey.slice("quote:".length)
           : linkTo(row.recordId, "quotes");
@@ -1463,9 +1540,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         // With no due day, an issued invoice shows the day its client's terms give, to all who open it.
         const termed = invoice && row.dueAt === null ? (clientDays(row) ?? null) : null;
         if (termed !== null && stage === "draft") leave("draft_terms", row);
-        const docNumber =
-          fieldText(fields, "number") ?? issuedNumbers.get(row.recordId)?.number ?? null;
-        const fileRef = fieldText(fields, "file") ?? docFiles.get(row.recordId) ?? null;
         const shared = {
           number: docNumber,
           what: row.title,
@@ -1473,10 +1547,9 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           project: to(row.projectId, row),
           ...billTo(row, fields),
           typed_total: row.amountMinor,
-          typed_tax: sameCurrency(row, "tax", "Tax", minorOf(fields, "tax"), currency),
-          tax_percent: rate ?? 0,
+          ...charged.cells,
           looks_after: owner,
-          file: fileRef,
+          file: paperOf(row, fields, stage === "draft"),
           notes,
           private: yes(labelled(row)),
         };
@@ -1487,7 +1560,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
             ? {
                 ...shared,
                 quote: to(quote, row),
-                tax_parts: taxPartsOf(row),
+                tax_parts: charged.parts,
                 issued,
                 due: day(row.dueAt),
                 days_to_pay: stage === "draft" || row.dateAt === null ? null : termed,
@@ -1515,7 +1588,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
             notes,
             private: yes(labelled(row)),
             issued: row.state === "open" ? null : day(row.dateAt),
-            file: fieldText(fields, "file") ?? docFiles.get(row.recordId) ?? null,
+            file: paperOf(row, fields, row.state === "open"),
           },
           { currency: row.currency ?? home },
         );
@@ -1539,7 +1612,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           reference: fieldText(fields, "reference"),
           notes,
           private: yes(labelled(row)),
-          file: fieldText(fields, "file") ?? docFiles.get(row.recordId) ?? null,
+          file: paperOf(row, fields, row.state === "open"),
         });
         break;
       }

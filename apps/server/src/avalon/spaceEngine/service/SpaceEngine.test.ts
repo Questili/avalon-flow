@@ -17,6 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
+import { setProfile } from "../../work/companyProfile.ts";
 import budget from "../../avalonWireBudget.json" with { type: "json" };
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { wireBytes } from "../../wireBudget.testkit.ts";
@@ -303,6 +304,35 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         const lists = home.blocks.filter((one) => one._tag === "list");
         assert.isTrue(lists.every((one) => one._tag === "list" && one.facts?.tick === undefined));
       }).pipe(Effect.provide(layer)),
+  );
+  it.effect("a total says when some of it is hidden, and is left out when all of it is", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      for (const [space, role] of [
+        ["clients", "sales"],
+        ["deals", "sales"],
+      ] as const)
+        yield* store.setRoles(orgId, { space, person: "nita", roles: [role], by: "rhea" });
+      const openValue = (name: string) =>
+        Effect.map(page(name, "deals"), (view) => {
+          const one = view.blocks
+            .flatMap((block) => (block._tag === "figures" ? block.items : []))
+            .find((figure) => figure.name === "open_value");
+          return one && [one.value, one.partly];
+        });
+      const inr = (minor: number) => ({
+        _tag: "money" as const,
+        amounts: [{ minor, currency: "INR" }],
+      });
+      assert.isUndefined(yield* openValue("nita"));
+      const added = yield* act("nita", [
+        { do: "add", kind: "deals", as: "deal", with: { name: "Website", client, value: 50_000 } },
+      ]);
+      assert.isString(idOf(added, "deal"));
+      assert.deepEqual(yield* openValue("nita"), [inr(50_000), true]);
+      assert.deepEqual(yield* openValue("rhea"), [inr(12_395_678), undefined]);
+    }).pipe(Effect.provide(layer)),
   );
   it.effect("saves a client, project and task together, or nothing", () =>
     Effect.gen(function* () {
@@ -705,4 +735,62 @@ it.effect(
       yield* act("rhea", many, "when-full");
       assert.strictEqual(yield* clients, before! + many.length);
     }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("counts working days by the company's own days off and holidays, as they are now", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const body = `space: leave
+name: Leave
+kinds:
+  requests:
+    title: why
+    fields:
+      why: { type: text }
+      first_day: { type: date, need: true }
+      last_day: { type: date, need: true }
+      days_off: { type: number, places: 1, need: true, start: "workdays(first_day, last_day)" }
+    values: { worked: "workdays(first_day, last_day)", back: "add_workdays(last_day, 1)" }
+`;
+    const published = yield* store.publish(orgId, {
+      sources: [...sources, { space: "leave", version: 1, body }],
+      over: definition,
+      checkId: "leave",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok);
+    const company = (patch: Parameters<typeof setProfile>[2]) =>
+      setProfile(orgId, { _tag: "person", personId: "rhea" }, patch, undefined);
+    const owner = { id: "rhea", owner: true, roles: [] };
+    const ask = Effect.fnUntraced(function* () {
+      const saved = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "requests",
+          as: "one",
+          with: { first_day: "2026-12-25", last_day: "2026-12-28" },
+        },
+      ]);
+      const id = idOf(saved, "one");
+      return Effect.map(store.record(orgId, owner, id), (row) => {
+        const { days_off, worked, back } = row!.cells;
+        return [days_off, worked, back];
+      });
+    });
+    const first = yield* ask();
+    assert.deepEqual(yield* first, [2, 2, "2026-12-29"]);
+    // What was saved stays; what is worked out moves with the company's list.
+    yield* company({ holidays: [{ day: "2026-12-25", name: "Christmas" }] });
+    assert.deepEqual(yield* first, [2, 1, "2026-12-29"]);
+    assert.deepEqual(yield* yield* ask(), [1, 1, "2026-12-29"]);
+    // A country brings its own week, until an owner sets one; the next country brings its own again.
+    yield* company({ country: "SA" });
+    assert.deepEqual(yield* first, [2, 2, "2026-12-29"]);
+    const own = yield* company({ daysOff: [0, 1] });
+    assert.deepEqual(own.daysOff, [0, 1]);
+    assert.deepEqual(yield* first, [2, 1, "2026-12-29"]);
+    assert.deepEqual((yield* company({ country: "GB" })).daysOff, [0, 6]);
+  }).pipe(Effect.provide(STORES.database)),
 );

@@ -47,7 +47,7 @@ import {
   AvalonClockRow,
   useCheckIns,
 } from "./AvalonCheckIns";
-import { FormMessage, FormShell, NO_LINK, targetOf } from "./AvalonWorkFormScreens";
+import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { avalonClient, refreshAvalonBriefs } from "./state/avalonClient";
 
 interface Target {
@@ -271,7 +271,7 @@ function BriefForm(
       submit={AVALON_BRIEFS.save}
       saving={saving}
       canSave={invalid === null}
-      problem={problem === null ? null : { kind: "failed", text: problem }}
+      problem={problem}
       onSave={() => void send()}
     >
       <ListSection

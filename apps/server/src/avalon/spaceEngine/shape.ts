@@ -51,6 +51,7 @@ const FIELD: Shape = {
     as: "text",
     lasts: "formula",
     until: "text",
+    applies: { map: "names" },
     currency: "text",
     pattern: "text",
     at: "text",
@@ -246,6 +247,7 @@ const AUTOMATION: Shape = {
     when: {
       keys: {
         added: "text",
+        given: "text",
         moved: "text",
         to: "text",
         late: "text",

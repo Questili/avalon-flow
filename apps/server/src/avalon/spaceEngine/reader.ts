@@ -11,6 +11,7 @@ import { fieldNode, largest, placesOf, type C, type Node, type T } from "./lang.
 import { holding, recIn } from "./recList.ts";
 import { stateOf } from "./textShapes.ts";
 import type { Raw } from "./types.ts";
+import { FROM_1970, workdayAfter, workdaysIn, workWeekOf } from "./workdays.ts";
 
 export { largest, placesOf } from "./lang.ts";
 
@@ -367,6 +368,29 @@ function build(n: Node): Fn {
         const p = a(x, r);
         const q = b(x, r);
         return p === null || q === null ? null : dayNumber(q as string) - dayNumber(p as string);
+      };
+    }
+    case "workdays": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      return (x, r) => {
+        const p = a(x, r);
+        const q = b(x, r);
+        if (p === null || q === null) return null;
+        const [first, last] = [dayNumber(p as string), dayNumber(q as string)];
+        return workdaysIn(workWeekOf(x.s.company), first + FROM_1970, last + FROM_1970);
+      };
+    }
+    case "add_workdays": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      return (x, r) => {
+        const d = a(x, r) as string | null;
+        const q = b(x, r) as number | null;
+        if (d === null || q === null) return null;
+        const from = dayNumber(d);
+        const to = workdayAfter(workWeekOf(x.s.company), from + FROM_1970, q);
+        return to === null ? null : moved(d, BigInt(to - FROM_1970 - from) * 86400n);
       };
     }
     case "in": {

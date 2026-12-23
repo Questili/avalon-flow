@@ -36,6 +36,7 @@ import {
   engineDayAfter,
   engineFilterChoices,
   engineFilterOf,
+  engineFindsKind,
   engineGrouped,
   engineSorted,
   engineToggled,
@@ -64,6 +65,7 @@ function filterItem(input: {
   readonly list: AvalonListLook;
   readonly query: AvalonViewQuery;
   readonly people: ReadonlyMap<string, string>;
+  readonly picked: ReadonlyMap<string, string>;
   readonly currency: string;
   readonly now: Date;
   readonly zone: string | null;
@@ -81,9 +83,9 @@ function filterItem(input: {
   const choices = engineFilterChoices(
     column,
     input.list.block.rows,
-    { yes: gt`Yes`, no: gt`No` },
+    { yes: gt`Yes`, no: gt`No`, chosen: gt`Chosen earlier` },
     held?.is?.filter((one): one is string => one !== null),
-    input.people,
+    type._tag === "person" ? input.people : input.picked,
   );
   const values = choices?.kind === "values" ? choices.of : [];
   const spans =
@@ -114,7 +116,9 @@ function filterItem(input: {
         ? { title: gt`From and to…`, selected: ranged }
         : type._tag === "text"
           ? { title: gt`Contains…`, selected: held?.contains !== undefined }
-          : null;
+          : engineFindsKind(column) !== null
+            ? { title: gt`Choose…`, selected: false }
+            : null;
   const blanks = [
     { id: "blank", title: gt`Blank`, blank: true },
     { id: "filled", title: gt`Not blank`, blank: false },
@@ -280,6 +284,8 @@ export function EngineListHead(props: {
   readonly onTab: (place: string, list: string) => void;
   readonly state: EngineListState;
   readonly people: ReadonlyMap<string, string>;
+  /** Names of the records picked in a filter here, by id. */
+  readonly picked: ReadonlyMap<string, string>;
   /** What an amount is typed in. */
   readonly currency: string;
   readonly onAsk: (ask: EngineListAsk) => void;
@@ -342,6 +348,7 @@ export function EngineListHead(props: {
           list,
           query,
           people: props.people,
+          picked: props.picked,
           currency: props.currency,
           now: props.now,
           zone: props.zone,

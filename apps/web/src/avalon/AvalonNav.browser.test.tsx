@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
-import type { AvalonPlaces } from "@t3tools/client-runtime/avalon/avalonPlaces";
 import {
   EnvironmentId,
   AvalonOrgId,
@@ -40,7 +39,6 @@ const fixture = vi.hoisted(() => ({
   engine: null as unknown,
   chief: false,
   owner: null as unknown,
-  places: null as unknown,
   ask: vi.fn(async (): Promise<string | null> => null),
   waits: {} as Readonly<Record<string, number>>,
 }));
@@ -124,15 +122,10 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => {
 });
 
 vi.mock(import("./avalonPlacesAtom"), async (importOriginal) => {
-  const places = Atom.make<AvalonPlaces>({ destinations: [], answered: false }).pipe(
-    Atom.keepAlive,
-  );
-  fixture.places = places;
   const owner = Atom.make(true).pipe(Atom.keepAlive);
   fixture.owner = owner;
   return {
     ...(await importOriginal()),
-    avalonPlacesAtom: () => places,
     avalonOwnerLevelHereAtom: (() => owner) as never,
   };
 });
@@ -165,17 +158,12 @@ const setup = (
     spaces?: ReadonlyArray<AvalonEngineCard>;
     drafts?: ReadonlyArray<AvalonEngineDraftCard>;
     chief?: boolean;
-    destinations?: AvalonPlaces["destinations"];
   },
 ) => {
   setEngineNavPrefs(engineNavStorageKey(target, "person-rhea"), EMPTY_ENGINE_NAV_PREFS);
   appAtomRegistry.set(fixture.engine as Atom.Writable<unknown>, {
     spaces: options?.spaces ?? DEFAULT_SPACES,
     drafts: options?.drafts ?? [],
-  });
-  appAtomRegistry.set(fixture.places as Atom.Writable<AvalonPlaces>, {
-    destinations: options?.destinations ?? ["chats", "tasks", "money", "clients", "files"],
-    answered: true,
   });
   fixture.chief = options?.chief ?? true;
   fixture.ask.mockClear();
@@ -342,7 +330,8 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
     await userEvent.click(group.getByRole("button", { name: "Actions for Alpha" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Hide for me" }));
     await vi.waitFor(() =>
-      expect(directNames()).toEqual(["Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta"]),
+      // One past the limit is shown, not folded away on its own.
+      expect(directNames()).toEqual(["Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta"]),
     );
     const hiddenFold = group.getByRole("button", { name: /Hidden/ });
     await expect.element(hiddenFold).toBeVisible();

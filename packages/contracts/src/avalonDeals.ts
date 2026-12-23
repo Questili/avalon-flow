@@ -1,28 +1,15 @@
-import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
-import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt } from "./baseSchemas.ts";
 import { AvalonRequestId } from "./avalonSchemas.ts";
-import { AvalonChatError, AvalonOrgId, AvalonText, AvalonTrimmedText } from "./avalonChat.ts";
+import { AvalonOrgId, AvalonText, AvalonTrimmedText } from "./avalonChat.ts";
 import { AvalonDay, AvalonMoney } from "./avalonMoney.ts";
 import {
-  AvalonRecord,
-  AvalonRecordChange,
   AvalonRecordId,
   AvalonRecordKey,
-  AvalonPartyCreateInput,
-  AvalonPartyDetail,
   AvalonRecordRef,
   AvalonWorkPrincipal,
 } from "./avalonWork.ts";
-
-/**
- * Deals: what we hope to win from a client or prospect, and the company's stages they move
- * through. Stored as entries of the built-in `deals` list; every rule is the host's (`deals.ts`).
- */
-
-const AVALON_DEAL_STAGES_MAX = 12;
 export const AvalonDealStageId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/));
 export type AvalonDealStageId = typeof AvalonDealStageId.Type;
 export const AvalonDealStageName = AvalonTrimmedText.check(
@@ -242,24 +229,6 @@ export const AvalonDealsResult = Schema.Struct({
 });
 export type AvalonDealsResult = typeof AvalonDealsResult.Type;
 
-export const AvalonDealPageInput = Schema.Struct({ orgId: AvalonOrgId, key: AvalonRecordKey });
-export type AvalonDealPageInput = typeof AvalonDealPageInput.Type;
-export const AvalonDealPage = Schema.Struct({
-  deal: AvalonDealRow,
-  stages: Schema.Array(AvalonDealStage),
-  notes: AvalonText,
-  /** Newest first, at most 50, as far as the reader may read them. */
-  changes: Schema.Array(AvalonRecordChange),
-  /** Open follow-ups linked to it, soonest first. */
-  steps: Schema.Array(AvalonDealNext),
-  /** Its client's quotes the reader may see and link, newest first; only when it may edit. */
-  quotes: Schema.optional(Schema.Array(AvalonDealQuote)),
-  /** Promises linked to it that the reader sees, not dropped: ours, then theirs, each by day. */
-  promises: Schema.optional(Schema.Array(AvalonRecord)),
-  seq: NonNegativeInt,
-});
-export type AvalonDealPage = typeof AvalonDealPage.Type;
-
 /** A follow-up: a task we owe the client, held by whoever makes it, linked to the deal. */
 export const AvalonDealStepInput = Schema.Struct({
   title: Title,
@@ -268,29 +237,6 @@ export const AvalonDealStepInput = Schema.Struct({
   dueAllDay: Schema.optional(Schema.Boolean),
 });
 export type AvalonDealStepInput = typeof AvalonDealStepInput.Type;
-
-export const AvalonDealCreateInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** A client's or prospect's key; a vendor is refused. */
-  party: AvalonRecordKey,
-  title: Title,
-  /** Default the first stage. */
-  stage: Schema.optional(AvalonDealStageId),
-  value: Schema.optional(AvalonMoney),
-  expectedOn: Schema.optional(AvalonDay),
-  /** Default the client's own. */
-  source: Schema.optional(Source),
-  /** Default whoever adds it. */
-  owner: Schema.optional(AvalonWorkPrincipal),
-  sensitive: Schema.optional(Schema.Boolean),
-  notes: Schema.optional(AvalonText.check(Schema.isMaxLength(4_000))),
-  /** A quote of the same client to link. */
-  quote: Schema.optional(AvalonRecordKey),
-  /** Its first next step, made in the same step. */
-  next: Schema.optional(AvalonDealStepInput),
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonDealCreateInput = typeof AvalonDealCreateInput.Type;
 
 /** Only the fields given change; `null` clears one. `owner` hands it over. */
 export const AvalonDealUpdateInput = Schema.Struct({
@@ -326,35 +272,6 @@ export const AvalonDealMoveInput = Schema.Struct({
   to: AvalonDealMove,
 });
 export type AvalonDealMoveInput = typeof AvalonDealMoveInput.Type;
-export const AvalonDealResult = Schema.Struct({
-  deal: AvalonDealRow,
-  /** Winning it made its prospect a client, in the same step. */
-  becameClient: Schema.optional(Schema.Literal(true)),
-});
-export type AvalonDealResult = typeof AvalonDealResult.Type;
-
-/** A new client's first deal, made with it: what it is and about how much. */
-export const AvalonPartyFirstDeal = Schema.Struct({
-  title: Title,
-  value: AvalonMoney,
-  /** Default the first stage. */
-  stage: Schema.optional(AvalonDealStageId),
-  expectedOn: Schema.optional(AvalonDay),
-  next: Schema.optional(AvalonDealStepInput),
-});
-export type AvalonPartyFirstDeal = typeof AvalonPartyFirstDeal.Type;
-/** A new client and its deal in one step when Deals is on. */
-export const AvalonPartyWithDealCreateInput = Schema.Struct({
-  ...AvalonPartyCreateInput.fields,
-  deal: AvalonPartyFirstDeal,
-  acceptDealLeftOut: Schema.optional(Schema.Literal(true)),
-});
-export type AvalonPartyWithDealCreateInput = typeof AvalonPartyWithDealCreateInput.Type;
-export const AvalonPartyWithDealResult = Schema.Union([
-  Schema.Struct({ party: AvalonPartyDetail, deal: AvalonDealRow }),
-  Schema.Struct({ party: AvalonPartyDetail, dealLeftOut: AvalonTrimmedText }),
-]);
-export type AvalonPartyWithDealResult = typeof AvalonPartyWithDealResult.Type;
 
 export const AvalonDealAddStepInput = Schema.Struct({
   orgId: AvalonOrgId,
@@ -363,9 +280,6 @@ export const AvalonDealAddStepInput = Schema.Struct({
   clientRequestId: AvalonRequestId,
 });
 export type AvalonDealAddStepInput = typeof AvalonDealAddStepInput.Type;
-
-export const AvalonDealStagesInput = Schema.Struct({ orgId: AvalonOrgId });
-export type AvalonDealStagesInput = typeof AvalonDealStagesInput.Type;
 export const AvalonDealStagesResult = Schema.Struct({
   stages: Schema.Array(AvalonDealStage),
   /** The stages' version; a change names the one it was made on. */
@@ -380,105 +294,3 @@ export const AvalonDealStagesResult = Schema.Struct({
   quietDays: Schema.optional(NonNegativeInt),
 });
 export type AvalonDealStagesResult = typeof AvalonDealStagesResult.Type;
-
-export const AVALON_DEAL_QUIET_DAYS_MAX = 365;
-/** "A deal goes quiet after N days": written to the playbook that sets it. Owner and co-owners. */
-export const AvalonDealQuietDaysSetInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: AVALON_DEAL_QUIET_DAYS_MAX })),
-});
-export type AvalonDealQuietDaysSetInput = typeof AvalonDealQuietDaysSetInput.Type;
-/**
- * The whole list in its new order: a stage without an id is new. A stage left out is removed, and
- * its open deals move to `moveTo[id]`, each logged.
- */
-export const AvalonDealStagesSetInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  rev: NonNegativeInt,
-  stages: Schema.Array(
-    Schema.Struct({ id: Schema.optional(AvalonDealStageId), name: AvalonDealStageName }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(AVALON_DEAL_STAGES_MAX)),
-  moveTo: Schema.optional(Schema.Record(AvalonDealStageId, AvalonDealStageId)),
-});
-export type AvalonDealStagesSetInput = typeof AvalonDealStagesSetInput.Type;
-
-const AVALON_DEAL_WS_METHODS = {
-  deals: "avalon.work.deals",
-  deal: "avalon.work.deal",
-  createDeal: "avalon.work.createDeal",
-  createPartyWithDeal: "avalon.work.createPartyWithDeal",
-  updateDeal: "avalon.work.updateDeal",
-  moveDeal: "avalon.work.moveDeal",
-  dealStep: "avalon.work.dealStep",
-  dealStages: "avalon.work.dealStages",
-  setDealStages: "avalon.work.setDealStages",
-  setDealQuietDays: "avalon.work.setDealQuietDays",
-} as const;
-
-const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
-export const AvalonDealRpcs = [
-  Rpc.make(AVALON_DEAL_WS_METHODS.deals, {
-    payload: AvalonDealsInput,
-    success: AvalonDealsResult,
-    error,
-  }),
-  Rpc.make(AVALON_DEAL_WS_METHODS.deal, {
-    payload: AvalonDealPageInput,
-    success: AvalonDealPage,
-    error,
-  }),
-  Rpc.make(AVALON_DEAL_WS_METHODS.createDeal, {
-    payload: AvalonDealCreateInput,
-    success: AvalonDealResult,
-    error,
-  }),
-  Rpc.make(AVALON_DEAL_WS_METHODS.createPartyWithDeal, {
-    payload: AvalonPartyWithDealCreateInput,
-    success: AvalonPartyWithDealResult,
-    error,
-  }),
-  Rpc.make(AVALON_DEAL_WS_METHODS.updateDeal, {
-    payload: AvalonDealUpdateInput,
-    success: AvalonDealResult,
-    error,
-  }),
-  Rpc.make(AVALON_DEAL_WS_METHODS.moveDeal, {
-    payload: AvalonDealMoveInput,
-    success: AvalonDealResult,
-    error,
-  }),
-  Rpc.make(AVALON_DEAL_WS_METHODS.dealStep, {
-    payload: AvalonDealAddStepInput,
-    success: AvalonDealResult,
-    error,
-  }),
-  Rpc.make(AVALON_DEAL_WS_METHODS.dealStages, {
-    payload: AvalonDealStagesInput,
-    success: AvalonDealStagesResult,
-    error,
-  }),
-  Rpc.make(AVALON_DEAL_WS_METHODS.setDealStages, {
-    payload: AvalonDealStagesSetInput,
-    success: AvalonDealStagesResult,
-    error,
-  }),
-  Rpc.make(AVALON_DEAL_WS_METHODS.setDealQuietDays, {
-    payload: AvalonDealQuietDaysSetInput,
-    success: AvalonDealStagesResult,
-    error,
-  }),
-] as const;
-
-export const AVALON_DEAL_RPC_SCOPES = {
-  // A teammate's session reaches deals; the service shows and changes only what is theirs.
-  [AVALON_DEAL_WS_METHODS.deals]: AuthAvalonChatScope,
-  [AVALON_DEAL_WS_METHODS.deal]: AuthAvalonChatScope,
-  [AVALON_DEAL_WS_METHODS.createDeal]: AuthAvalonChatScope,
-  [AVALON_DEAL_WS_METHODS.createPartyWithDeal]: AuthAvalonChatScope,
-  [AVALON_DEAL_WS_METHODS.updateDeal]: AuthAvalonChatScope,
-  [AVALON_DEAL_WS_METHODS.moveDeal]: AuthAvalonChatScope,
-  [AVALON_DEAL_WS_METHODS.dealStep]: AuthAvalonChatScope,
-  [AVALON_DEAL_WS_METHODS.dealStages]: AuthAvalonChatScope,
-  [AVALON_DEAL_WS_METHODS.setDealStages]: AuthAvalonChatScope,
-  [AVALON_DEAL_WS_METHODS.setDealQuietDays]: AuthAvalonChatScope,
-} as const;

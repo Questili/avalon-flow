@@ -1,7 +1,7 @@
 import type { AvalonEngineListBlock } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { avalonSchedule } from "../react/avalonWorkHooks.ts";
+import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import { avalonPicked, type AvalonPicked } from "./picks.ts";
 
 const TYPING_MS = 250;

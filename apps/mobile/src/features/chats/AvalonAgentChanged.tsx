@@ -1,5 +1,4 @@
 import { useMessages } from "gt-react-native";
-import { avalonIsDealKey } from "@t3tools/client-runtime/avalon/avalonDeals";
 import { formatAvalonWhen } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
@@ -55,13 +54,7 @@ export function AvalonAgentChanged(props: {
     const base = { environmentId, orgId };
     if (change.registerId === "docs")
       navigation.navigate("AvalonDoc", { ...base, doc: change.key });
-    else if (change.registerId === "clients")
-      navigation.navigate("AvalonClient", { ...base, party: change.key });
-    else if (change.registerId === "projects")
-      navigation.navigate("AvalonProject", { ...base, project: change.key });
-    else if (avalonIsDealKey(change.key))
-      navigation.navigate("AvalonDeal", { ...base, deal: change.key });
-    else navigation.navigate("AvalonWorkItem", { ...base, task: change.key });
+    else navigation.navigate("AvalonRecordLanding", { ...base, key: change.key });
   };
   const run = async (seq: number, done: string) => {
     setBusy(seq);

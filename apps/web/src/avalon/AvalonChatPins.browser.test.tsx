@@ -1,12 +1,10 @@
 import {
   EnvironmentId,
-  AVALON_COMPANY_CHAT_TEAM_ID,
   AvalonChatId,
   AvalonChatPinId,
   AvalonMemberId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonRecordKey,
   type AvalonChatMember,
   type AvalonChatPin,
   type AvalonChatSummary,
@@ -111,7 +109,6 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonChatPinsStrip } from "./AvalonChatPins";
-import { AvalonPinToChatDialog } from "./AvalonPinToChatDialog";
 
 const envId = EnvironmentId.make("env-1");
 const orgId = AvalonOrgId.make("org-1");
@@ -237,87 +234,5 @@ describe("pinned live cards on web", () => {
     await expect.element(unpinGone).toBeVisible();
     await userEvent.click(unpinGone);
     expect(host.unpinCalls).toEqual([{ chatId: "chat-1", pinId: "pin-gone" }]);
-  });
-
-  it("lists only writable chats in the picker and shows the server refusal verbatim", async () => {
-    const companyChatId = AvalonChatId.make("chat-company");
-    const guestChatId = AvalonChatId.make("chat-guest");
-    setup({
-      chats: [
-        {
-          chatId: guestChatId,
-          orgId,
-          kind: "team_group",
-          title: "Guests only",
-          teamId: null,
-          createdAt: "2026-11-20T00:00:00.000Z",
-          archivedAt: null,
-          members: [member("guest", guestChatId)],
-          lastSeq: 0,
-          lastMessageAt: null,
-          lastMessage: null,
-          unread: 0,
-        },
-        {
-          chatId: companyChatId,
-          orgId,
-          kind: "team_group",
-          title: "Tidewater Freight",
-          teamId: AVALON_COMPANY_CHAT_TEAM_ID,
-          createdAt: "2026-11-20T00:00:00.000Z",
-          archivedAt: null,
-          members: [member("owner", companyChatId)],
-          lastSeq: 0,
-          lastMessageAt: null,
-          lastMessage: null,
-          unread: 0,
-        },
-      ],
-      pinRefusal: {
-        reason: "not_allowed",
-        message: "Not everyone in this chat can see this, so it can't be pinned here.",
-      },
-    });
-    const onOpenChange = vi.fn();
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <AvalonPinToChatDialog
-          open
-          onOpenChange={onOpenChange}
-          environmentId={envId}
-          orgId={orgId}
-          recordKey={AvalonRecordKey.make("W-142")}
-          recordTitle="Check the cold room"
-        />
-      </AppAtomRegistryProvider>,
-    );
-
-    await expect.element(page.getByText("Guests only")).not.toBeInTheDocument();
-    const companyButton = page.getByRole("button", { name: "Tidewater Freight" });
-    await expect.element(companyButton).toBeVisible();
-    await userEvent.click(companyButton);
-
-    await expect
-      .element(
-        page.getByText("Not everyone in this chat can see this, so it can't be pinned here."),
-      )
-      .toBeVisible();
-    expect(host.pinCalls).toEqual([{ chatId: "chat-company", key: "W-142" }]);
-    expect(onOpenChange).not.toHaveBeenCalled();
-
-    host.pinRefusal = {
-      reason: "not_allowed",
-      message: "Not everyone in this chat can see this, so it can't be pinned here.",
-    };
-    await userEvent.click(companyButton);
-    await expect
-      .element(
-        page.getByText("Not everyone in this chat can see this, so it can't be pinned here."),
-      )
-      .toBeVisible();
-
-    host.pinRefusal = null;
-    await userEvent.click(companyButton);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

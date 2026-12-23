@@ -22,6 +22,7 @@ import { useAvalonListPull } from "./components/useAvalonListPull";
 import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
 import { engineAsksOf, engineFolded } from "./engine/enginePage";
 import { engineStageOf } from "./engine/engineUndo";
+import { useEngineMayImport } from "./engine/AvalonEngineImportScreen";
 import { AvalonEnginePage } from "./engine/AvalonEnginePage";
 import {
   dismissAvalonEngineDone,
@@ -91,6 +92,7 @@ export function AvalonHomeSpaceTab(props: {
     null,
   );
   const mayExport = useEngineMayExport(target.environmentId);
+  const mayImport = useEngineMayImport(target.environmentId);
   const manage = useEngineManageMenuItems(
     target,
     state._tag === "ready" ? state.value.space : null,
@@ -147,6 +149,11 @@ export function AvalonHomeSpaceTab(props: {
         target={target}
         place={{}}
         onExport={mayExport ? (list) => setExporting({ list }) : undefined}
+        onImport={
+          mayImport
+            ? (kind) => navigation.navigate("AvalonEngineImport", { ...target, space, kind })
+            : undefined
+        }
         send={send}
         bar={bar}
         manage={manage}

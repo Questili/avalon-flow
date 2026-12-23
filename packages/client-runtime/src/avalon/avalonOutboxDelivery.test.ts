@@ -10,7 +10,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
-import { avalonDocRef, avalonRecordRef, avalonSpaceRef } from "./avalonDocs.ts";
+import { avalonDocRef, avalonRecordRef } from "./avalonDocs.ts";
 import { createAvalonOutboxDelivery } from "./avalonOutboxDelivery.ts";
 
 describe("createAvalonOutboxDelivery", () => {
@@ -82,7 +82,12 @@ describe("createAvalonOutboxDelivery", () => {
         kind: "entry",
         number: "QST/26-27/014",
       }),
-      avalonSpaceRef({ space: "sales", page: "pipeline", title: "Sales" }),
+      {
+        _tag: "space" as const,
+        space: "sales",
+        page: "pipeline",
+        title: "Sales",
+      },
     ];
 
     await delivery.avalonOutbox.enqueue({

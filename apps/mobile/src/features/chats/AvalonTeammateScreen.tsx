@@ -29,7 +29,6 @@ import {
   type AvalonPersonId,
   type AvalonPersonPlaceSwitches,
   type AvalonPersonPlaces,
-  type AvalonRecordKey,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -47,11 +46,6 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import {
-  AVALON_PROJECT_PEOPLE,
-  AVALON_TEAMMATE_PROJECTS,
-  avalonTeammateProjects,
-} from "@t3tools/client-runtime/avalon/avalonWorkClients";
 import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -61,32 +55,25 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
-import { IconButton } from "../../components/ui/IconButton";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
-import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import { AvalonPageFold } from "./components/AvalonPageFold";
-import { AvalonHandOverRow } from "./components/AvalonAway";
-import { AvalonPersonTasks } from "./components/AvalonPersonTasks";
 import { AvalonDeviceList } from "./AvalonDevicesScreen";
 import { AvalonInviteLink } from "./components/AvalonInviteLink";
 import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { avalonClient } from "./state/avalonClient";
 import { AvalonPersonReachSections } from "./AvalonReachSections";
 import { refreshAvalonTeam, useAvalonTeam, type AvalonTeamTarget } from "./state/useAvalonTeam";
-import { useAvalonSectionNamed, useAvalonShell } from "./state/useAvalonShell";
-import { useAvalonOpenCounts, useAvalonProfiles } from "./state/useAvalonProfiles";
+import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import { AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
-import { useAvalonSeesClients } from "./state/avalonChatOnly";
 
 export type AvalonTeammateParams = {
   readonly environmentId: string;
@@ -228,9 +215,6 @@ function AvalonTeammateDetails(props: {
   );
   const offered = avalonTeammateActions(teammate, props.viewer, managesPeople);
   const profiles = useAvalonProfiles(props.target.environmentId, props.target.orgId).held;
-  const shell = useAvalonShell(props.target.environmentId);
-  const named = useAvalonSectionNamed(props.target.environmentId);
-  useAvalonOpenCounts(props.target);
   const profile = profiles?.profiles.find((held) => held.personId === teammate.personId) ?? null;
   const openTasks = avalonOwnerLevel(props.viewer) ? (profile?.load?.open ?? 0) : 0;
   const [busy, setBusy] = useState(false);
@@ -287,7 +271,6 @@ function AvalonTeammateDetails(props: {
 
   const shown = problem ?? props.problem;
   const page = avalonTeammatePage(teammate, props.viewer, managesPeople);
-  const seesClients = useAvalonSeesClients(props.target.environmentId);
   const away = profile === null ? null : avalonAwayLine(profile, { mine: false });
   const linkSection =
     offered.link === null ? null : (
@@ -357,7 +340,7 @@ function AvalonTeammateDetails(props: {
       {page.canDo && currentRole ? (
         <ListSection
           title={teammate.backAs === null ? AVALON_TEAM_COPY.canDo : AVALON_TEAM_COPY.canDoBack}
-          footer={named(m(currentRole.detail))}
+          footer={m(currentRole.detail)}
         >
           <Menu
             title={teammate.backAs === null ? AVALON_TEAM_COPY.canDo : AVALON_TEAM_COPY.canDoBack}
@@ -373,12 +356,7 @@ function AvalonTeammateDetails(props: {
               if (choice === undefined || busy) return;
               askKind(
                 choice.access,
-                avalonAccessChangeCopy(
-                  teammate.name,
-                  choice.access,
-                  teammate.backAs !== null,
-                  shell,
-                ),
+                avalonAccessChangeCopy(teammate.name, choice.access, teammate.backAs !== null),
               );
             }}
           >
@@ -437,38 +415,6 @@ function AvalonTeammateDetails(props: {
       ) : (
         page.folds.map((fold) => {
           switch (fold) {
-            case "tasks":
-              return (
-                <AvalonPageFold
-                  key={fold}
-                  title={AVALON_TEAMMATE_FOLDS.tasks}
-                  summary={teammate.load === "" ? null : teammate.load}
-                >
-                  <AvalonPersonTasks
-                    environmentId={props.target.environmentId}
-                    orgId={props.target.orgId}
-                    personId={personId}
-                    {...(offered.remove && openTasks > 0
-                      ? { footer: AVALON_HAND_OVER.removeOffer(openTasks, teammate.name) }
-                      : {})}
-                  >
-                    {profile === null || openTasks === 0 ? null : (
-                      <AvalonHandOverRow
-                        environmentId={props.target.environmentId}
-                        orgId={props.target.orgId}
-                        from={{ _tag: "person", personId: profile.personId }}
-                        fromName={profile.displayName}
-                      />
-                    )}
-                  </AvalonPersonTasks>
-                </AvalonPageFold>
-              );
-            case "projects":
-              // Projects are read through Clients: a teammate handed people without it reads none.
-              if (seesClients !== true) return null;
-              return (
-                <AvalonTeammateProjectsFold key={fold} target={props.target} personId={personId} />
-              );
             case "reach":
               return null;
             case "profile":
@@ -481,7 +427,6 @@ function AvalonTeammateDetails(props: {
                       navigation.navigate("AvalonProfile", {
                         ...props.target,
                         personId,
-                        over: "teammate",
                       })
                     }
                   />
@@ -510,33 +455,6 @@ function AvalonTeammateDetails(props: {
         </ListSection>
       ) : null}
     </>
-  );
-}
-
-/** Their projects, folded under a count. */
-function AvalonTeammateProjectsFold(props: {
-  readonly target: AvalonTeamTarget;
-  readonly personId: AvalonPersonId;
-}) {
-  const { environmentId, orgId } = props.target;
-  const read = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(
-        avalonClient.teammateProjects({ environmentId, input: { orgId, person: props.personId } }),
-      ),
-    ),
-  );
-  const count =
-    read === null
-      ? null
-      : avalonTeammateProjects(props.personId, read.theirs, read.open).rows.length;
-  return (
-    <AvalonPageFold
-      title={AVALON_TEAMMATE_FOLDS.projects}
-      summary={avalonFoldCount(count, "project", "projects")}
-    >
-      <AvalonTeammateProjects target={props.target} personId={props.personId} />
-    </AvalonPageFold>
   );
 }
 
@@ -580,7 +498,6 @@ function AvalonTeammatePlaces(props: {
   const m = useMessages();
   const { target, personId, places } = props;
   const { environmentId, orgId } = target;
-  const named = useAvalonSectionNamed(environmentId);
   const maySetPlaces = useAtomValue(avalonClient.personSetPlaces.permissionAtom(environmentId));
   const team = Option.getOrNull(
     AsyncResult.value(useAtomValue(avalonClient.people({ environmentId, input: { orgId } }))),
@@ -649,7 +566,7 @@ function AvalonTeammatePlaces(props: {
   const rows = [
     ...AVALON_PLACE_SWITCHES.map((entry) => ({
       key: entry.place as string,
-      label: named(entry.label),
+      label: entry.label,
       on: places[entry.place],
       change: (on: boolean) => void place(entry.place, on),
     })),
@@ -676,7 +593,7 @@ function AvalonTeammatePlaces(props: {
             className={index === 0 ? undefined : "border-t border-border-subtle"}
           >
             <ListRowLayout
-              label={named(entry.label)}
+              label={entry.label}
               detail={places[entry.place] ? AVALON_BRIEFS.on : AVALON_BRIEFS.off}
             />
           </View>
@@ -697,126 +614,6 @@ function AvalonTeammatePlaces(props: {
             />
           </View>
         ))}
-      </ListSection>
-    </View>
-  );
-}
-
-/** The projects a member is on, and the way to put them on one or take them off. */
-function AvalonTeammateProjects(props: {
-  readonly target: AvalonTeamTarget;
-  readonly personId: AvalonPersonId;
-}) {
-  const m = useMessages();
-  const navigation = useNavigation();
-  const { personId } = props;
-  const { environmentId, orgId } = props.target;
-  const query = avalonClient.teammateProjects({
-    environmentId,
-    input: { orgId, person: personId },
-  });
-  const result = useAtomValue(query);
-  const canChange = useAtomValue(avalonClient.workProjectPeople.permissionAtom(environmentId));
-  const people = useAtomCommand(avalonClient.workProjectPeople, { reportFailure: false });
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const read = Option.getOrNull(AsyncResult.value(result));
-  const view = read === null ? null : avalonTeammateProjects(personId, read.theirs, read.open);
-  const change = async (key: AvalonRecordKey, on: boolean) => {
-    setBusy(true);
-    setProblem(null);
-    const who = [{ _tag: "person" as const, personId }];
-    const outcome = await people({
-      environmentId,
-      input: { orgId, key, ...(on ? { add: who } : { remove: who }) },
-    });
-    if (AsyncResult.isFailure(outcome))
-      setProblem(
-        avalonFailureText(
-          squashAtomCommandFailure(outcome),
-          AVALON_PROJECT_PEOPLE.failed,
-          undefined,
-          m,
-        ),
-      );
-    appAtomRegistry.refresh(query);
-    setBusy(false);
-  };
-  return (
-    <View className="gap-2">
-      {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection
-        title={AVALON_TEAMMATE_PROJECTS.title}
-        footer={AVALON_TEAMMATE_PROJECTS.leadHint}
-      >
-        {view === null ? (
-          AsyncResult.isFailure(result) ? (
-            <View className="px-4 py-3">
-              <ErrorBanner
-                message={avalonFailureText(
-                  squashAtomCommandFailure(result),
-                  AVALON_TEAMMATE_PROJECTS.loadFailed,
-                  undefined,
-                  m,
-                )}
-              />
-            </View>
-          ) : (
-            <View className="items-center py-4">
-              <AppActivityIndicator />
-            </View>
-          )
-        ) : view.rows.length === 0 ? (
-          <View className="px-4 py-3">
-            <Text textRole="body" className="text-foreground-muted">
-              {AVALON_TEAMMATE_PROJECTS.none}
-            </Text>
-          </View>
-        ) : (
-          view.rows.map((row, index) => (
-            <View
-              key={row.key}
-              className={cn("flex-row items-center", index > 0 && "border-t border-border-subtle")}
-            >
-              <View className="min-w-0 flex-1">
-                <ListRow
-                  label={row.title}
-                  detail={row.line}
-                  onPress={() =>
-                    navigation.navigate("AvalonProject", { environmentId, orgId, project: row.key })
-                  }
-                />
-              </View>
-              {canChange && row.removable ? (
-                <View className="pr-2">
-                  <IconButton
-                    icon="xmark"
-                    accessibilityLabel={AVALON_TEAMMATE_PROJECTS.remove(row.title)}
-                    disabled={busy}
-                    onPress={() => void change(row.key, false)}
-                  />
-                </View>
-              ) : null}
-            </View>
-          ))
-        )}
-        {view === null || !canChange || view.addable.length === 0 ? null : (
-          <View className="border-t border-border-subtle">
-            <Menu
-              title={AVALON_TEAMMATE_PROJECTS.add}
-              accessibilityLabel={AVALON_TEAMMATE_PROJECTS.add}
-              actions={view.addable.map((row) => ({ id: row.key, title: row.title }))}
-              onPressAction={({ nativeEvent }) => {
-                const row = view.addable.find((one) => one.key === nativeEvent.event);
-                if (row !== undefined && !busy) void change(row.key, true);
-              }}
-            >
-              <View pointerEvents="none">
-                <ListRowLayout icon="plus" label={AVALON_TEAMMATE_PROJECTS.add} disabled={busy} />
-              </View>
-            </Menu>
-          </View>
-        )}
       </ListSection>
     </View>
   );

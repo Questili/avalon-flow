@@ -668,12 +668,14 @@ export function avalonFigureLook(
       : figure.type;
   const text = avalonCellText(type, figure.value, context);
   const amounts = avalonAmountTexts(figure.value, context);
+  const partly = figure.partly ? resolver(context)(COPY.someHidden) : null;
   return {
     name: figure.name,
     label: figure.label,
     text,
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
     period: figure.period ?? null,
+    partly,
     from: figure.from ?? null,
     late: figure.late === true,
     spoken: [
@@ -681,6 +683,7 @@ export function avalonFigureLook(
       figure.label,
       figure.period,
       text ?? resolver(context)(COPY.none),
+      partly ?? undefined,
       figure.late ? resolver(context)(COPY.late) : undefined,
     ]
       .filter((one) => one !== undefined)
@@ -789,6 +792,13 @@ const cellsOf = (page: AvalonEnginePageView, block: RecordBlock, context: Avalon
     ),
   );
 };
+/** A blank field that goes with another choice than this record's has nothing to say here. */
+const applies = (block: RecordBlock, cell: AvalonCellLook) =>
+  cell.text !== null ||
+  (cell.column.applies ?? []).every((by) => {
+    const said = block.row.cells[by.field];
+    return typeof said !== "string" || by.is.includes(said);
+  });
 const leads = (block: RecordBlock, cell: AvalonCellLook) =>
   cell.text !== null && block.lead?.includes(cell.name) === true;
 
@@ -798,7 +808,8 @@ function recordLook(
   context: AvalonLookContext,
 ): AvalonRecordLook {
   const cells = cellsOf(page, block, context).filter(
-    (one) => (one.text !== null || one.column.editable) && !leads(block, one),
+    (one) =>
+      (one.text !== null || one.column.editable) && !leads(block, one) && applies(block, one),
   );
   const quiet = cells.filter((one) => saysNothing(one, block.row.cells[one.name]));
   // What the Space works out for itself and comes to nothing is only looked for, never read.

@@ -2,8 +2,8 @@ import type { AvalonEngineRoleLine } from "@t3tools/contracts";
 
 import type { C, CGrant, Node } from "../lang.ts";
 import { heldIn } from "../roles.ts";
-import { allReads } from "../sight.ts";
-import { covers, isYesNo, whichOf, type Which } from "./ruleWords.ts";
+import { allReads, maySet } from "../sight.ts";
+import { covers, isYesNo, NAMES_THEM, orElse, whichOf, type Which } from "./ruleWords.ts";
 import {
   capital,
   fieldWord,
@@ -31,6 +31,25 @@ const thoseWords = (which: Which, more: Array<string>) => {
 };
 const groups = (some: ReadonlyArray<Which>, more: Array<string>) =>
   some.map((one) => thoseWords(one, more)).join(". Also ");
+
+/** A line read at a glance; a longer one gives way to `brief` and waits behind it whole. */
+const LONGEST_LINE = 18;
+/** A few words less aren't worth leaving anything out. */
+const WORTH_IT = 0.8;
+/** Which records in a few words: "Those that name them, or marked shared. Not every private one." */
+const briefWords = (some: ReadonlyArray<Which>): string | undefined => {
+  const which = [...new Set(some.flatMap((one) => one.brief))];
+  if (which.length === 0) return undefined;
+  const kept = some.flatMap((one) => one.kept ?? []);
+  const marks = [...new Set(kept.flatMap((one) => one.marks))];
+  const those = `Those ${orElse(which)}`;
+  if (kept.length === 0) return those;
+  if (marks.length === 0) return `${those}, except some a rule here keeps back`;
+  // One kept back from some of them may still be open to them another way.
+  if (kept.length < some.length) return `${those}. Not every one ${orElse(marks)}`;
+  const others = kept.some((one) => one.more) ? " or kept back by another rule" : "";
+  return `${those}, but none ${either(marks)}${others}`;
+};
 
 type Held = { readonly grant: CGrant; readonly which: ReadonlyArray<Which> | "all" | undefined };
 
@@ -124,13 +143,19 @@ const sayKind = (
   const every = wide.some((one) => one.which === "all");
   const known = wide.flatMap((one) => (Array.isArray(one.which) ? one.which : []));
   const behind = c.kinds[kind]!.follows.map((link) => fieldWord(def, kind, link));
+  const whole = known.length ? capital(groups(known, more)) : "";
+  const brief = wordCount(whole) > LONGEST_LINE ? briefWords(known) : undefined;
+  const isBrief = brief !== undefined && wordCount(brief) < wordCount(whole) * WORTH_IT;
+  if (isBrief) more.unshift(`Sees: ${whole}.`);
   const sees = [
     every
       ? behind.length
         ? "Those"
         : "All of them"
       : known.length
-        ? capital(groups(known, more))
+        ? isBrief
+          ? brief
+          : whole
         : "Some, picked by a rule here",
     ...(!every && known.length && wide.some((one) => one.which === undefined)
       ? [". Also some picked by a rule here"]
@@ -184,7 +209,19 @@ const sayKind = (
     ];
     if (does.length === 0) continue;
     const on = acts.steps.length > 0 || extra.length > 0 ? "on " : "";
-    can.push(narrowed(listed(does), on, one, everywhere, more));
+    const doing = narrowed(listed(does), on, one, everywhere, more);
+    if (wordCount(doing) <= LONGEST_LINE) can.push(doing);
+    else {
+      const which = Array.isArray(one.which)
+        ? one.which.flatMap((group: Which) => group.brief)
+        : [];
+      // Not every way of being named on one lets them act, so that is left to the whole line.
+      const short = `those ${orElse(which)}`;
+      const isSaid =
+        which.length > 0 && !which.includes(NAMES_THEM) && wordCount(short) <= LONGEST_LINE;
+      can.push(`${listed(does)} ${on}${isSaid ? short : "only some of those"}`);
+      more.push(`Can: ${capital(doing)}.`);
+    }
   }
   // A mark the rule itself goes by is no secret: whatever they open answers it.
   const asked = new Set(grants.flatMap((one) => (one.see ? namesIn(one.see) : [])));
@@ -193,12 +230,21 @@ const sayKind = (
       !held.some((one) => shows(one.grant, name)) &&
       !(asked.has(name) && isYesNo(typeOf(c, kind, name))),
   );
+  // What they see, may change the rest of, and can't change: the plainest way two roles differ.
   const acting = held.filter((one) => one.grant.do.has("edit"));
-  const fixed = [...new Set(acting.flatMap((one) => [...one.grant.fixed]))].filter((name) =>
-    acting.every((one) => one.grant.fixed.has(name) || !shows(one.grant, name)),
-  );
-  if (fixed.length)
-    more.push(`Can't change ${listed(fixed.map((name) => fieldWord(def, kind, name)))}.`);
+  const fixed = acting.length
+    ? Object.values(c.kinds[kind]!.fields)
+        .filter(
+          ({ name, d }) =>
+            !d.auto &&
+            d.type !== "serial" &&
+            !hidden.includes(name) &&
+            !acting.some((one) => maySet(c, one.grant, kind, name)),
+        )
+        .map(({ name }) => fieldWord(def, kind, name))
+    : [];
+  if (fixed.length > 0 && fixed.length < NAMED) can.push(`Can't change ${either(fixed)}`);
+  else if (fixed.length > 0) more.push(`Can't change ${either(fixed)}.`);
   const full = [...new Set(held.flatMap((one) => [...one.grant.full]))];
   return {
     sees: `${sees}.`,
@@ -257,12 +303,17 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<Avalo
     ),
     ([kind]) => kind,
   );
+  const asked = new Set([role, ...brings]);
   for (const [kind, all] of kinds) {
-    const line = sayKind(
+    const said = sayKind(
       c,
       kind,
       all.map(([, grant]) => grant),
     );
+    const waits = c.kinds[kind]!.waits.some((one) => one.who === undefined && asked.has(one.on));
+    const line = waits
+      ? { ...said, can: `${said.can ?? ""} Is asked about them until someone answers.`.trim() }
+      : said;
     const key = JSON.stringify(line);
     // Kinds with the same rights are named together.
     const same = lines.find((one) => one.key === key);

@@ -231,7 +231,7 @@ describe("the Avalon web app's settings", () => {
   it("over Avalon Flow, search finds no coding page", () => {
     const over = (codingPagesHidden: boolean) =>
       SETTINGS_SEARCH_ITEMS.filter(
-        avalonSettingsSearchHidden({ host: true, dealsOn: true, codingPagesHidden }, false),
+        avalonSettingsSearchHidden({ host: true, codingPagesHidden }, false),
       ).map((item) => item.to);
     expect(over(true)).toEqual(
       expect.arrayContaining(["/settings/devices", "/settings/worktrees"]),
@@ -242,7 +242,7 @@ describe("the Avalon web app's settings", () => {
 
   it("draws every row of every page in T3 Code's own build", () => {
     expect(avalonSettingsShown(SETTINGS_SEARCH_ITEMS, false)).toBe(SETTINGS_SEARCH_ITEMS);
-    const hidden = avalonSettingsSearchHidden({ host: true, dealsOn: true }, false);
+    const hidden = avalonSettingsSearchHidden({ host: true }, false);
     expect(SETTINGS_SEARCH_ITEMS.filter(hidden)).toEqual([]);
     const anchors = [
       ...SETTINGS_SEARCH_ITEMS.map((item) => item.id),

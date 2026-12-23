@@ -14,7 +14,6 @@ import {
   type EnvironmentId,
   type AvalonEmbed,
   type AvalonUiRef,
-  type AvalonUiSubscribeInput,
   type AvalonMessageLink,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -93,7 +92,6 @@ function AvalonInAppLink(
       );
     case "record": {
       const place = avalonChatRecordPlace(to);
-      if (place === null) return <span>{label}</span>;
       return (
         <Link
           to={place.to}
@@ -144,8 +142,6 @@ interface PageText extends Where {
   readonly body: string;
   readonly embeds: ReadonlyArray<AvalonEmbed> | undefined;
   readonly ui?: readonly AvalonUiRef[] | undefined;
-  readonly uiTarget?: Pick<AvalonUiSubscribeInput, "chatId" | "messageId"> | undefined;
-  readonly onUiReply?: ((text: string) => void) | undefined;
 }
 
 /** A stretch of a page: its words with their links, and each figure in its place. */
@@ -164,8 +160,6 @@ function AvalonPageText(props: PageText & { readonly markdown: string }) {
           environmentId={props.environmentId}
           orgId={AvalonOrgId.make(props.orgId)}
           embed={piece.embed}
-          uiTarget={props.uiTarget}
-          onUiReply={props.onUiReply}
         />
       </div>
     ),

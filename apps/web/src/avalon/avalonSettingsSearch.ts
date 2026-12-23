@@ -3,21 +3,14 @@ import {
   type AvalonSettingsPage,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 
-import { AVALON_BANK_SENDERS } from "@t3tools/client-runtime/avalon/avalonBankSenders";
 import { AVALON_BILL_SENDERS } from "@t3tools/client-runtime/avalon/avalonBillSenders";
 import { AVALON_CHATS_SETTLE } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { AVALON_MAIL_RULES } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { AVALON_MESSAGE_ALERTS } from "@t3tools/client-runtime/avalon/avalonMessageAlerts";
 import { AVALON_CHAT_OPENS_IN } from "./avalonChatOpensInCopy";
+import { AVALON_WORKDAYS } from "@t3tools/client-runtime/avalon/avalonWorkdays";
 import { msg } from "gt-react";
-import {
-  Building2Icon,
-  CalendarCheckIcon,
-  CircleUserIcon,
-  LayoutListIcon,
-  PlugIcon,
-  TrendingUpIcon,
-} from "lucide-react";
+import { Building2Icon, CalendarCheckIcon, CircleUserIcon, PlugIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type {
@@ -29,16 +22,12 @@ import type {
 export type AvalonSettingsPath =
   | "/settings/company"
   | "/settings/check-ins"
-  | "/settings/deals"
-  | "/settings/sections"
   | "/settings/avalon-connections"
   | "/settings/avalon-profile";
 
 export const AVALON_SETTINGS_SECTION_LABELS: Readonly<Record<AvalonSettingsPath, string>> = {
   "/settings/company": msg("Company details"),
   "/settings/check-ins": msg("Check-ins"),
-  "/settings/deals": msg("Prospects"),
-  "/settings/sections": msg("Spaces"),
   "/settings/avalon-connections": msg("Connections"),
   "/settings/avalon-profile": msg("Profile"),
 };
@@ -48,8 +37,6 @@ export const AVALON_SETTINGS_SECTION_ICONS: Readonly<
 > = {
   "/settings/company": Building2Icon,
   "/settings/check-ins": CalendarCheckIcon,
-  "/settings/deals": TrendingUpIcon,
-  "/settings/sections": LayoutListIcon,
   "/settings/avalon-connections": PlugIcon,
   "/settings/avalon-profile": CircleUserIcon,
 };
@@ -59,8 +46,6 @@ export const AVALON_SETTINGS_CATEGORY_SCOPES: Readonly<
 > = {
   "/settings/company": null,
   "/settings/check-ins": null,
-  "/settings/deals": null,
-  "/settings/sections": null,
   "/settings/avalon-connections": null,
   "/settings/avalon-profile": null,
 };
@@ -114,10 +99,10 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["avalon legal name address gstin pan tax bank account ifsc upi invoice"],
   },
   {
-    id: "avalon-bank-senders",
-    title: AVALON_BANK_SENDERS.title,
-    to: "/settings/avalon-connections",
-    searchTerms: ["avalon bank alert address sender email mail transactions account"],
+    id: "avalon-working-days",
+    title: AVALON_WORKDAYS.title,
+    to: "/settings/company",
+    searchTerms: ["avalon holidays days off weekend working week time off leave company details"],
   },
   {
     id: "avalon-bill-senders",
@@ -208,21 +193,7 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     title: AVALON_CHAT_OPENS_IN.label,
     to: "/settings/avalon-profile",
     searchTerms: [
-      "avalon open details record file task client project spaces side panel main view beside chat full page where",
-    ],
-  },
-  {
-    id: "avalon-deals",
-    title: "Pipeline stages",
-    to: "/settings/deals",
-    searchTerms: ["avalon prospects deals stages pipeline stages won lost sales quiet prospect"],
-  },
-  {
-    id: "avalon-sections",
-    title: "Spaces",
-    to: "/settings/sections",
-    searchTerms: [
-      "avalon sections spaces turn off on clients projects money invoices quotes prospects deals rename call patients donors",
+      "avalon open details record file spaces side panel main view beside chat full page where",
     ],
   },
   // Pages the app's Settings never had: each is found by name and opens in Avalon's Settings.
@@ -255,8 +226,6 @@ export { avalonSettingsPageHolding };
 const AVALON_SETTINGS_PATH_PAGES: Readonly<Record<AvalonSettingsPath, AvalonSettingsPage>> = {
   "/settings/company": "company",
   "/settings/check-ins": "check-ins",
-  "/settings/deals": "deals",
-  "/settings/sections": "sections",
   "/settings/avalon-connections": "connections",
   "/settings/avalon-profile": "profile",
 };
@@ -289,20 +258,18 @@ const AVALON_SEARCH_IDS: ReadonlySet<string> = new Set(
 
 /**
  * What the app's settings search leaves out for Avalon: Avalon's own settings without a host running
- * Avalon, Deal stages while Deals is off, in the Avalon web app the coding settings, and over Avalon the
+ * Avalon, in the Avalon web app the coding settings, and over Avalon the
  * coding pages the sidebar leaves out (`codingPagesHidden`).
  */
 export const avalonSettingsSearchHidden =
   (
     avalon: {
       readonly host: boolean;
-      readonly dealsOn: boolean;
       readonly codingPagesHidden?: boolean;
     },
     avalonOnly = AVALON_WEB_ONLY,
   ) =>
   (item: SettingsSearchItem): boolean =>
     (AVALON_SEARCH_IDS.has(item.id) && !avalon.host) ||
-    (item.id === "avalon-deals" && !avalon.dealsOn) ||
     (avalonOnly && (AVALON_CODING_SETTINGS.has(item.to) || avalonSettingHidden(item.id, true))) ||
     (avalon.codingPagesHidden === true && AVALON_CODING_SETTINGS.has(item.to));

@@ -9,7 +9,8 @@ import { kindWords } from "./words.ts";
 /** More names than this and nobody reads them, so the rest are counted. */
 const NAMED = 3;
 
-const anyOf = (names: ReadonlyArray<string>) => {
+/** "Asha, Dev or Rhea", and an owner when nobody else is. */
+export const anyOf = (names: ReadonlyArray<string>) => {
   if (names.length === 0) return "An owner";
   const shown = names.length > NAMED ? names.slice(0, NAMED - 1) : names;
   const rest = names.length - shown.length;

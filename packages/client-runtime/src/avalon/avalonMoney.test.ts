@@ -1,14 +1,4 @@
-import {
-  AvalonChatError,
-  AvalonListId,
-  AvalonOrgId,
-  AvalonRecordId,
-  type AvalonListDefinition,
-  type AvalonMoneySummary,
-} from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
-import { mSource, type M, type Msg } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -27,310 +17,17 @@ import {
   avalonCountryCardRegion,
   avalonCountryName,
 } from "./avalonCompanyProfile.ts";
+import { avalonDatesMonth, avalonMonthWeekdays, avalonWeekStartsOn } from "./avalonDates.ts";
 import {
-  avalonDatesMonth,
-  avalonMonthWeekdays,
-  avalonMonthWindow,
-  avalonReadDates,
-  avalonWeekStartsOn,
-  avalonZonedDayStart,
-} from "./avalonDates.ts";
-import {
-  AVALON_LIST_DEFAULT_FILTER,
-  avalonListFilterParam,
-  avalonListQuery,
-} from "./avalonLists.ts";
-import {
-  AVALON_MONEY_BLOCKS,
-  avalonListSettingsOnPhone,
-  avalonMoneyAgent,
-  avalonMoneyHeadline,
-  avalonMoneyListChips,
-  avalonMoneyView,
-} from "./avalonMoney.ts";
-
-// Invented clients and figures only.
-const inr = (minor: number) => [{ minor, currency: "INR" }];
-const list = (id: string): AvalonListDefinition => ({
-  list: AvalonListId.make(id),
-  name: id as AvalonListDefinition["name"],
-  prefix: "X",
-  builtIn: false,
-  states: ["open", "waiting", "done", "dropped"],
-  stateLabels: {},
-  defaultState: "open",
-  categories: [],
-  fields: [],
-  sensitive: true,
-  amount: true,
-  currency: "INR",
-  archivedAt: null,
-  rev: 0,
-  open: 0,
-});
-const months = Array.from({ length: 12 }, (_, index) =>
-  index === 0 ? "2025-12" : `2026-${String(index).padStart(2, "0")}`,
-);
-const summary: AvalonMoneySummary = {
-  asOf: "2026-11-12T06:00:00.000Z",
-  timeZone: "Asia/Kolkata",
-  thisMonth: "2026-11",
-  lastMonth: "2026-10",
-  financialYear: "FY2026-27",
-  owed: {
-    total: [...inr(21_000_000), { minor: 250_000, currency: "USD" }],
-    overdue: inr(6_000_000),
-    invoices: 3,
-    overdueInvoices: 1,
-    byClient: [
-      {
-        party: { recordId: AvalonRecordId.make("rec"), key: "C-1", title: "Acme Foods" as never },
-        owed: inr(6_000_000),
-        overdue: inr(6_000_000),
-        invoices: 1,
-        oldestOverdueDays: 45,
-      },
-    ],
-  },
-  received: { thisMonth: inr(4_000_000), lastMonth: [] },
-  receivedThisFinancialYear: inr(90_000_000),
-  spent: {
-    thisMonth: {
-      total: inr(4_821_000),
-      byCategory: [
-        { category: "travel" as never, total: inr(4_000_000) },
-        { category: null, total: inr(821_000) },
-      ],
-    },
-    lastMonth: { total: inr(3_000_000), byCategory: [] },
-  },
-  spentThisFinancialYear: inr(30_000_000),
-  upcoming: [],
-  upcomingTotal: 0,
-  series: months.map((month) => ({
-    month,
-    received: month === "2026-11" ? [...inr(4_000_000), { minor: 100, currency: "USD" }] : [],
-    spent: month === "2026-11" ? inr(4_821_000) : [],
-  })),
-};
+  AVALON_WORKDAYS,
+  avalonHolidaysRead,
+  avalonWorkdaysDraftOf,
+  avalonWorkdaysInput,
+  avalonWorkdaysRead,
+} from "./avalonWorkdays.ts";
+import { avalonMoneyAgent } from "./avalonMoney.ts";
 
 describe("the Money summary", () => {
-  it("opens the entries behind each figure, and only where their list exists", () => {
-    const view = avalonMoneyView(summary, [list("invoices"), list("expenses")]);
-    expect(view.owed.lines).toEqual(["₹2,10,000", "$2,500"]);
-    expect(view.overdue.open?.filter).toMatchObject({ show: "waiting", late: true });
-    expect(view.clients[0]).toMatchObject({
-      name: "Acme Foods",
-      overdue: "₹60,000 overdue by 45 days",
-      open: { list: "invoices", filter: { show: "waiting", party: { key: "C-1" } } },
-    });
-    expect(view.received.note).toBe("Nothing last month");
-    expect(view.received.open?.filter.paid).toEqual({ from: "2026-11-01", to: "2026-11-30" });
-    expect(view.categories[0]!.open).toMatchObject({
-      list: "expenses",
-      filter: { show: "done", category: "travel", spent: { from: "2026-11-01" } },
-    });
-    expect(view.yearSpent.open?.filter.spent).toEqual({ from: "2026-04-01", to: "2027-03-31" });
-    // The phone carries it in a link: what the figure counts arrives whole, and asks the host so.
-    const spentYear = view.yearSpent.open!.filter;
-    expect(avalonListFilterParam(JSON.stringify(spentYear))).toEqual(spentYear);
-    expect(
-      avalonListQuery(AvalonOrgId.make("org"), AvalonListId.make("expenses"), spentYear),
-    ).toMatchObject({
-      states: ["done"],
-      kept: true,
-      spentFrom: "2026-04-01",
-      spentTo: "2027-03-31",
-    });
-    // Two currencies moved, so two charts: they never share an axis.
-    expect(view.charts.map((chart) => chart.unit)).toEqual([
-      { kind: "money", currency: "INR" },
-      { kind: "money", currency: "USD" },
-    ]);
-    expect(view.months[0]).toMatchObject({ month: "2026-11", received: "₹40,000 and $1" });
-    expect(avalonMoneyView(summary, []).owed.open).toBeNull();
-    // Archived, Expenses still counts in Spent, so Spent still opens it.
-    const archived = { ...list("expenses"), archivedAt: "2026-11-02T00:00:00.000Z" };
-    expect(avalonMoneyView(summary, [list("invoices"), archived]).yearSpent.open?.list).toBe(
-      "expenses",
-    );
-    // Owing clients past those sent are one row, which loads them.
-    expect(view.clientsMore).toBeNull();
-    expect(
-      avalonMoneyView({ ...summary, owed: { ...summary.owed, byClientMore: 12 } }, []).clientsMore,
-    ).toBe("12 more clients");
-    // A company that renamed Clients reads its own word in Avalon's rows, never in a client's name.
-    const patients = {
-      rev: 1,
-      sections: [{ id: "clients" as const, on: true, name: "Patients", noun: "patient" }],
-    };
-    const typed = {
-      ...summary.owed,
-      byClient: [{ ...summary.owed.byClient[0]!, party: null }],
-      byClientMore: 1,
-    };
-    const renamed = avalonMoneyView({ ...summary, owed: typed }, [], patients);
-    expect([renamed.clients[0]!.name, renamed.clientsMore]).toEqual([
-      "No patient",
-      "1 more patient",
-    ]);
-    expect(avalonMoneyView(summary, [], patients).clients[0]!.name).toBe("Acme Foods");
-    // TDS stands on its own, never inside Received.
-    expect([view.tdsDeducted, view.yearTdsDeducted]).toEqual([null, null]);
-    const withTds = avalonMoneyView(
-      {
-        ...summary,
-        tdsDeducted: { thisMonth: inr(1_000_000), lastMonth: [] },
-        tdsDeductedThisFinancialYear: inr(1_000_000),
-      },
-      [list("invoices")],
-    );
-    expect(withTds.tdsDeducted).toMatchObject({ label: "Tax withheld", lines: ["₹10,000"] });
-    expect(withTds.received.lines).toEqual(view.received.lines);
-    // Bills to pay stand beside what is owed, and open kept To-pay expenses.
-    expect([view.toPay, view.dueSoon]).toEqual([null, null]);
-    const withBills = avalonMoneyView(
-      {
-        ...summary,
-        toPay: {
-          total: [...inr(1_500_000), { minor: 20_000, currency: "USD" }],
-          dueSoon: inr(1_500_000),
-          bills: 3,
-          dueSoonBills: 2,
-          lateBills: 1,
-        },
-      },
-      [list("invoices"), list("expenses")],
-    );
-    expect(withBills.toPay).toMatchObject({
-      label: "To pay",
-      lines: ["₹15,000", "$200"],
-      note: "3 bills",
-      late: false,
-      open: { list: "expenses", filter: expect.objectContaining({ show: "open", kept: true }) },
-    });
-    expect(withBills.dueSoon).toMatchObject({
-      label: "Due within 7 days",
-      lines: ["₹15,000"],
-      note: "1 late",
-      late: true,
-      open: { list: "expenses", filter: expect.objectContaining({ show: "open", kept: true }) },
-    });
-    expect(
-      avalonListQuery(
-        AvalonOrgId.make("org"),
-        AvalonListId.make("expenses"),
-        withBills.toPay!.open!.filter,
-      ),
-    ).toMatchObject({ states: ["open"], kept: true });
-    const notLate = avalonMoneyView(
-      {
-        ...summary,
-        toPay: {
-          total: inr(500_000),
-          dueSoon: inr(500_000),
-          bills: 1,
-          dueSoonBills: 1,
-          lateBills: 0,
-        },
-      },
-      [],
-    );
-    expect(notLate.toPay).toMatchObject({ note: "1 bill", open: null });
-    expect(notLate.dueSoon).toMatchObject({ note: "1 bill", late: false, open: null });
-    const noneSoon = avalonMoneyView(
-      {
-        ...summary,
-        owed: { total: [], overdue: [], invoices: 0, overdueInvoices: 0, byClient: [] },
-        received: { thisMonth: [], lastMonth: [] },
-        receivedThisFinancialYear: [],
-        spent: {
-          thisMonth: { total: [], byCategory: [] },
-          lastMonth: { total: [], byCategory: [] },
-        },
-        spentThisFinancialYear: [],
-        series: [],
-        toPay: {
-          total: inr(500_000),
-          dueSoon: [],
-          bills: 1,
-          dueSoonBills: 0,
-          lateBills: 0,
-        },
-      },
-      [],
-    );
-    expect(noneSoon.empty).toBe(false);
-    expect(noneSoon.dueSoon).toMatchObject({ lines: ["Nothing"], note: null, late: false });
-    expect(avalonMoneyHeadline(summary)[0]).toBe("₹2,10,000 and $2,500 owed to us");
-    // Past the newest suggestions shown, each list's rest opens on its suggestions only.
-    const suggesting = avalonMoneyView(
-      {
-        ...summary,
-        suggested: [
-          {
-            record: { key: "INV-9", rev: 1, title: "Guess", list: "invoices" },
-            listName: "Invoices",
-          },
-        ] as never,
-        suggestedLists: [
-          { list: "invoices", listName: "Invoices", count: 21 },
-          { list: "expenses", listName: "Expenses", count: 1 },
-          { list: "quotes", listName: "Quotes", count: 0 },
-        ] as never,
-      },
-      [list("invoices")],
-    );
-    expect(suggesting.suggestedMore).toEqual([
-      {
-        label: "20 more in Invoices",
-        open: { list: "invoices", filter: expect.objectContaining({ kept: false, show: "all" }) },
-      },
-      {
-        label: "1 more in Expenses",
-        open: { list: "expenses", filter: expect.objectContaining({ kept: false }) },
-      },
-    ]);
-  });
-
-  it("opens every expense from one row that says what went out this month", () => {
-    const expenses = { ...list("expenses"), name: "Expenses" as AvalonListDefinition["name"] };
-    const one = avalonMoneyView(summary, [expenses]).expenses;
-    expect(one).toEqual({
-      label: "Expenses",
-      summary: "₹48,210 spent this month",
-      open: { list: "expenses", filter: AVALON_LIST_DEFAULT_FILTER },
-    });
-    const spent = (total: AvalonMoneySummary["spent"]["thisMonth"]["total"]) =>
-      avalonMoneyView(
-        { ...summary, spent: { ...summary.spent, thisMonth: { total, byCategory: [] } } },
-        [expenses],
-      ).expenses?.summary;
-    expect(spent([...inr(4_821_000), { minor: 12_000, currency: "USD" }])).toBe(
-      "₹48,210 and $120 spent this month",
-    );
-    expect(spent([])).toBe("Nothing spent this month");
-    // No Expenses list to open, no row.
-    expect(avalonMoneyView(summary, [list("invoices")]).expenses).toBeNull();
-  });
-
-  it("names and opens the company's own financial year", () => {
-    const calendar = avalonMoneyView(
-      { ...summary, financialYear: "FY2026", financialYearStartMonth: 1 },
-      [list("expenses")],
-    );
-    expect(calendar.yearLabel).toBe("FY 2026, January to December");
-    expect(calendar.yearSpent.open?.filter.spent).toEqual({
-      from: "2026-01-01",
-      to: "2026-12-31",
-    });
-    const july = avalonMoneyView({ ...summary, financialYearStartMonth: 7 }, [list("expenses")]);
-    expect(july.yearLabel).toBe("FY 2026–27, July to June");
-    expect(july.yearSpent.open?.filter.spent).toEqual({ from: "2026-07-01", to: "2027-06-30" });
-    // A host from before company years says none: April to March, as it always was.
-    expect(avalonMoneyView(summary, []).yearLabel).toBe("FY 2026–27, April to March");
-  });
-
   it("asks the agent that keeps the books, never a retired one", () => {
     const leads = [
       { name: "Finance", domain: "finance", retired: {} },
@@ -340,43 +37,9 @@ describe("the Money summary", () => {
     expect(avalonMoneyAgent(leads)?.name).toBe("Ledger");
     expect(avalonMoneyAgent(leads.slice(0, 2))?.name).toBe("Chief of staff");
   });
-
-  it("puts In the bank at the top ahead of Owed and To look at", () => {
-    expect(AVALON_MONEY_BLOCKS.slice(0, 5)).toEqual(["ledgers", "bank", "owed", "look", "recent"]);
-  });
-
-  it("keeps the settings of Avalon's own money lists for the computer", () => {
-    expect(
-      ["invoices", "expenses", "receipts", "quotes", "dates", "jobs"].map((id) =>
-        avalonListSettingsOnPhone(list(id)),
-      ),
-    ).toEqual([false, false, false, false, true, true]);
-    expect(avalonListSettingsOnPhone({ ...list("work"), builtIn: true })).toBe(false);
-  });
 });
 
 describe("dates", () => {
-  it.each([
-    [new AvalonChatError({ reason: "not_allowed", message: "Money is off." }), "refused"],
-    [new Error("socket closed"), "failed"],
-  ])("distinguishes a Dates read failure: %s", async (error, tag) => {
-    const result = await avalonReadDates(async () => AsyncResult.failure(Cause.fail(error)), {
-      orgId: AvalonOrgId.make("org-tidewater"),
-      ...avalonMonthWindow("2026-12", "UTC"),
-    });
-    expect(result).toEqual({ _tag: tag });
-  });
-
-  it("starts a month where the owner is, whatever zone the device is in", () => {
-    expect(avalonZonedDayStart("2026-11-01", "Asia/Kolkata").toISOString()).toBe(
-      "2026-10-31T18:30:00.000Z",
-    );
-    expect(avalonMonthWindow("2026-12", "Asia/Kolkata")).toEqual({
-      from: "2026-11-30T18:30:00.000Z",
-      to: "2026-12-31T18:30:00.000Z",
-    });
-  });
-
   it.each([
     ["en-GB", "Mon", [26, 27, 28, 29, 30, 31, 1], 6, 3],
     ["en-US", "Sun", [1, 2, 3, 4, 5, 6, 7], 5, 4],
@@ -407,6 +70,79 @@ describe("dates", () => {
       ).toEqual(["2026-11-12"]);
     },
   );
+});
+
+describe("working days", () => {
+  const read = (text: string) => avalonHolidaysRead(text, mSource);
+  const profile = {
+    rev: 4,
+    daysOff: [5, 6],
+    holidays: [
+      { day: "2026-12-25", name: "Christmas" },
+      { day: "2027-01-26", name: "Republic Day" },
+    ],
+  } as never;
+
+  it("reads holidays however a list or a sheet writes them, in order", () => {
+    const pasted = [
+      "Christmas Day\tFriday\t25 December 2026",
+      "",
+      '1,"Friday, April 3, 2026",Good Friday',
+      "2026-01-26 Republic Day",
+      "15/08/2026 – Independence Day",
+      "20th Oct 2026 (Tuesday): Dussehra",
+      "Boxing Day, 26-Dec-2026",
+    ].join("\r\n");
+    expect(read(pasted)).toEqual({
+      ok: true,
+      holidays: [
+        { day: "2026-01-26", name: "Republic Day" },
+        { day: "2026-04-03", name: "Good Friday" },
+        { day: "2026-08-15", name: "Independence Day" },
+        { day: "2026-10-20", name: "Dussehra" },
+        { day: "2026-12-25", name: "Christmas Day" },
+        { day: "2026-12-26", name: "Boxing Day" },
+      ],
+    });
+  });
+
+  it("never guesses a day, and says which line it can't read", () => {
+    const said = (text: string) => {
+      const answer = read(text);
+      return answer.ok ? answer.holidays : answer.problem;
+    };
+    expect(said("2026-12-25 Christmas\n04/05/2026 Spring")).toBe(
+      "Line 2: 04/05/2026 could be two days. Write 2026-05-04 or 2026-04-05.",
+    );
+    expect(said("05/05/2026 Spring")).toEqual([{ day: "2026-05-05", name: "Spring" }]);
+    for (const text of ["15 August Independence Day", "2026-02-30 Nothing", "Date\tHoliday"])
+      expect(said(text), text).toMatch(/^Line 1: write the day with its year/);
+    expect(said("2026-12-25")).toBe("Line 1: add the holiday's name after the day.");
+    expect(said("2026-12-25 A\n25 Dec 2026 B")).toBe("Line 2: 2026-12-25 is already listed.");
+  });
+
+  it("sends only what changed and keeps a day to work", () => {
+    const draft = avalonWorkdaysDraftOf(profile);
+    const input = (change: Partial<typeof draft>) =>
+      avalonWorkdaysInput("org" as never, profile, { ...draft, ...change }, mSource);
+    expect(input({})).toEqual({ ok: true, input: null });
+    expect(input({ daysOff: [0] })).toEqual({
+      ok: true,
+      input: { orgId: "org", rev: 4, daysOff: [0] },
+    });
+    expect(input({ holidays: "" })).toEqual({
+      ok: true,
+      input: { orgId: "org", rev: 4, holidays: [] },
+    });
+    expect(input({ daysOff: [0, 1, 2, 3, 4, 5, 6] })).toEqual({
+      ok: false,
+      problem: AVALON_WORKDAYS.noDayLeft,
+    });
+    // oxlint-disable-next-line effecttsgo/global-date -- A fixed clock for the next holiday.
+    const lines = avalonWorkdaysRead(profile, new Date("2026-12-26T12:00Z"), mSource);
+    expect(lines.off).toBe("Friday, Saturday");
+    expect(lines.holidays).toMatch(/^2 listed, the last on .*2027.*\. Next: Republic Day, /);
+  });
 });
 
 describe("company details", () => {
@@ -700,74 +436,5 @@ describe("company details", () => {
     const tax = glance(nz).find((section) => section.title === "Tax")?.rows;
     expect(tax).toEqual(["Country: New Zealand", "Tax charged: Invented levy at 15%"]);
     expect(JSON.stringify(glance(nz))).not.toMatch(/GST|IFSC/);
-  });
-});
-
-describe("Money's list tabs", () => {
-  const tabs = (def: AvalonListDefinition, filter = AVALON_LIST_DEFAULT_FILTER) =>
-    avalonMoneyListChips(def, filter, "2026-11")?.map((chip) => ({
-      label: chip.label,
-      selected: chip.selected,
-    }));
-
-  it("names Invoices and Quotes by what a person looks for, each one of today's status filters", () => {
-    expect(tabs(list("invoices"))).toEqual([
-      { label: "Owing", selected: false },
-      { label: "Drafts", selected: false },
-      { label: "Paid", selected: false },
-      { label: "All", selected: true },
-    ]);
-    const owing = avalonMoneyListChips(
-      list("invoices"),
-      AVALON_LIST_DEFAULT_FILTER,
-      "2026-11",
-    )?.[0];
-    expect(owing?.filter).toEqual({ ...AVALON_LIST_DEFAULT_FILTER, show: "waiting" });
-    expect(tabs(list("quotes"), { ...AVALON_LIST_DEFAULT_FILTER, show: "waiting" })).toEqual([
-      { label: "Awaiting acceptance", selected: true },
-      { label: "Accepted", selected: false },
-      { label: "Closed", selected: false },
-      { label: "All", selected: false },
-    ]);
-  });
-
-  it("gives Expenses this month's spending as a tab, the same filter Money's figure opens", () => {
-    const expenses = { ...list("expenses"), states: ["open", "done", "dropped"] as const };
-    const chips =
-      avalonMoneyListChips(expenses as never, AVALON_LIST_DEFAULT_FILTER, "2026-11") ?? [];
-    expect(chips.map((chip) => chip.label)).toEqual(["To pay", "November", "All"]);
-    const month = chips[1]!.filter;
-    expect(month).toMatchObject({ show: "done", spent: { from: "2026-11-01", to: "2026-11-30" } });
-    expect(tabs(expenses as never, month)?.map((chip) => chip.selected)).toEqual([
-      false,
-      true,
-      false,
-    ]);
-    // Leaving the month for To pay drops the month with it.
-    expect(chips[0]!.filter).toMatchObject({ show: "open", spent: null });
-  });
-
-  it("keeps a narrowing no tab names on its own chip while it is on", () => {
-    const invoices = { ...list("invoices"), dueLabel: "Due" } as AvalonListDefinition;
-    expect(tabs(invoices, { ...AVALON_LIST_DEFAULT_FILTER, late: true })).toEqual([
-      { label: "Owing", selected: false },
-      { label: "Drafts", selected: false },
-      { label: "Paid", selected: false },
-      { label: "All", selected: false },
-      { label: "Overdue", selected: true },
-    ]);
-    // Each tab, and the chip beside them, is read from the catalog.
-    const marked = ((message: string | Msg) => `«${mSource(message)}»`) as M;
-    const late = { ...AVALON_LIST_DEFAULT_FILTER, late: true };
-    expect(
-      [invoices, list("quotes")]
-        .flatMap((def) => avalonMoneyListChips(def, late, "2026-11", marked) ?? [])
-        .map((chip) => chip.label)
-        .filter((label) => !label.startsWith("«")),
-    ).toEqual([]);
-  });
-
-  it("leaves every other list to its own status chips", () => {
-    expect(avalonMoneyListChips(list("vendors"), AVALON_LIST_DEFAULT_FILTER, "2026-11")).toBeNull();
   });
 });

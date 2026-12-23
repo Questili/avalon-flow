@@ -57,9 +57,8 @@ import type { AvalonSinceLookedView } from "@t3tools/client-runtime/avalon/avalo
 import { AvalonEmbedView } from "./AvalonEmbedView";
 import { AvalonSinceLookedLine } from "./AvalonSinceLookedLine";
 import { useAvalonDocLabel } from "./AvalonConfirm";
-import { AvalonDocFileCard } from "./AvalonInvoice";
+import { AvalonDocFileCard } from "./AvalonDocFileCard";
 import { useNowMinuteMs } from "./useAvalonClock";
-import { useAvalonShell } from "./useAvalonShell";
 import type { AvalonWorkDirectory, AvalonWorkTarget } from "./useAvalonWork";
 
 const HEADINGS = "h1,h2,h3,h4,h5,h6";
@@ -274,8 +273,7 @@ export function AvalonDocReader(
   const isGeneratedFile = avalonDocIsGeneratedFile(doc);
   const old = doc.version.version !== doc.latest.version;
   const previous = avalonDocPrevious(doc.version);
-  const shell = useAvalonShell(props.environmentId);
-  const privacy = doc.readers === undefined ? avalonDocPrivacy(doc, shell) : null;
+  const privacy = doc.readers === undefined ? avalonDocPrivacy(doc) : null;
   const label = useAvalonDocLabel(props, doc);
   const displayBody = stripDuplicateLeadingH1(doc.body, doc.title);
 

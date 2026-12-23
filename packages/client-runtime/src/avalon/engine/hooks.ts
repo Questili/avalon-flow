@@ -11,7 +11,6 @@ import type {
   AvalonEngineListBlock,
   AvalonEnginePageInput,
   AvalonEnginePageView,
-  AvalonEnginePublishCard,
   AvalonEngineRow,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -20,7 +19,7 @@ import type { M } from "gt-i18n";
 import { useEffect, useMemo, useState } from "react";
 
 import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
-import { avalonSchedule } from "../react/avalonWorkHooks.ts";
+import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import { avalonFailure } from "../avalonAnswers.ts";
@@ -370,23 +369,13 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   }
 
   /**
-   * A Space being built: where it stands, its page over made-up records, its check and going live.
-   * A check that is already running is heard again by whoever comes back.
+   * A Space being built: where it stands, and its check. A check that is already running is
+   * heard again by whoever comes back.
    */
-  function useAvalonEngineDraft(
-    target: AvalonScreenTarget,
-    ask: {
-      readonly draftId: string;
-      readonly screen?: string | undefined;
-      readonly record: string | null;
-    },
-  ) {
+  function useAvalonEngineDraft(target: AvalonScreenTarget, draftId: string) {
     const { environmentId, orgId } = target;
-    const { draftId, screen, record } = ask;
     const scope = useAvalonLiveScope(target);
     const [asked, setAsked] = useState<{ readonly rev: number; readonly ask: number } | null>(null);
-    const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
     const { viewer } = scope;
     const draftAtom: Read<AvalonEngineDraftView> =
       viewer === null
@@ -395,17 +384,6 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const draft = avalonWorkReadState(useAtomValue(draftAtom));
     const refresh = useAtomRefresh(draftAtom);
     const view = draft._tag === "ready" ? draft.value : null;
-    const pageAtom = (more: { readonly screen?: string; readonly record?: string }) =>
-      viewer === null || view === null || view.problems.length > 0
-        ? (waitingAtom as Read<AvalonEnginePageView>)
-        : client.engineDraftPage({
-            environmentId,
-            input: { orgId, draftId, viewer, rev: view.rev, ...more },
-          });
-    const homeAtom = pageAtom(screen === undefined ? {} : { screen });
-    const recordAtom = record === null ? homeAtom : pageAtom({ record });
-    const home = avalonWorkReadState(useAtomValue(homeAtom));
-    const opened = avalonWorkReadState(useAtomValue(recordAtom));
     const wanted = asked !== null && asked.rev === view?.rev ? asked.ask : 0;
     const listens = viewer !== null && view !== null && (wanted > 0 || view.checking === true);
     const heard = useAtomValue(
@@ -427,40 +405,11 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     return {
       draft,
       refresh,
-      home,
-      opened,
-      refreshPage: useAtomRefresh(record === null ? homeAtom : recordAtom),
       /** Null when no check is running and none was asked for here. */
       progress: failed ? null : progress,
       checking: listens && !failed && progress?._tag !== "finished",
-      busy,
-      problem: problem ?? failure,
-      check: () => {
-        setProblem(null);
-        setAsked({ rev: view?.rev ?? 0, ask: (asked?.ask ?? 0) + 1 });
-      },
-      publish: async (card: AvalonEnginePublishCard, answer: string | undefined) => {
-        setBusy(true);
-        setProblem(null);
-        const result = await avalonListSend({
-          online: () => app.avalonHostConnected(environmentId),
-          send: () =>
-            runAvalonCommand(app.registry, client.enginePublish, {
-              environmentId,
-              input: {
-                orgId,
-                draftId: card.draftId,
-                checkId: card.checkId,
-                ...(answer === undefined ? {} : { answer }),
-              },
-            }),
-        });
-        setBusy(false);
-        if (!result.ok) setProblem(result.problem);
-        setAsked(null);
-        refresh();
-        return result.ok ? { asks: result.value.asks ?? [] } : null;
-      },
+      problem: failure,
+      check: () => setAsked({ rev: view?.rev ?? 0, ask: (asked?.ask ?? 0) + 1 }),
     };
   }
 

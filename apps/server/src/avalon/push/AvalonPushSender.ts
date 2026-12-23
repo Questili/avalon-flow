@@ -1672,7 +1672,7 @@ const make = Effect.gen(function* () {
   ): AvalonPushData => ({
     kin: 1,
     orgId,
-    deepLink: `/kin/${host}/${segment(orgId)}/work`,
+    deepLink: `/avalon/${host}/${segment(orgId)}/waiting`,
     ...(withdraw.length === 0 ? {} : { withdraw }),
   });
 

@@ -4,7 +4,7 @@ import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { avalonDockShownBadges, avalonPhoneDockSymbol } from "../avalonBar";
 import type { AvalonPhoneDockIcons } from "../avalonPhoneDock";
-import type { AvalonAnyDockTab } from "./AvalonDock";
+import type { AvalonPhoneDockTab } from "../avalonPhoneDock";
 import { avalonDockNativeTab } from "./avalonDockTitles";
 
 export interface AvalonDockBarColors {
@@ -20,7 +20,7 @@ export interface AvalonDockBarColors {
  * Android's dock drawn with the app's own symbols, for what its native bar can't draw: each
  * Space's icon, and badges. iOS's native bar draws both itself.
  */
-export function AvalonDockBar<Tab extends string = AvalonAnyDockTab>(props: {
+export function AvalonDockBar<Tab extends string = AvalonPhoneDockTab>(props: {
   readonly tabs: ReadonlyArray<Tab>;
   readonly selectedTab: Tab;
   readonly onSelect: (tab: Tab) => void;

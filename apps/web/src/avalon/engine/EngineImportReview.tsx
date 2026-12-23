@@ -1,9 +1,16 @@
 import {
+  avalonImportCanBlank,
+  avalonImportRowsNamed,
+  avalonImportWithCell,
+  avalonImportWithColumn,
+  avalonImportWithRows,
+  type AvalonImportAnswers,
+} from "@t3tools/client-runtime/avalon/engine/importing";
+import {
   AVALON_CURRENCY_CODES,
   type AvalonEngineTransferCheck,
   type AvalonEngineTransferLinkAsk,
   type AvalonEngineTransferLookAlike,
-  type AvalonEngineTransferMapping,
   type AvalonEngineTransferPreviewRow,
   type AvalonEngineTransferRowProblem,
 } from "@t3tools/contracts";
@@ -33,33 +40,13 @@ import {
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 
-type PerRow = Readonly<Record<string, Readonly<Record<string, string>>>>;
-
-/** Everything the person has settled about a file so far. */
-export interface ImportAnswers {
-  readonly mapping?: AvalonEngineTransferMapping;
-  readonly edits: PerRow;
-  readonly links: PerRow;
-  readonly skipRows: ReadonlyArray<number>;
-  readonly keepBoth: ReadonlyArray<number>;
-}
-export const NO_ANSWERS: ImportAnswers = { edits: {}, links: {}, skipRows: [], keepBoth: [] };
-
 const CURRENCIES = [...AVALON_CURRENCY_CODES];
-const withRows = (had: ReadonlyArray<number>, more: ReadonlyArray<number>) => [
-  ...new Set([...had, ...more]),
-];
-const withCell = (had: PerRow, row: number, field: string, value: string): PerRow => ({
-  ...had,
-  [String(row)]: { ...had[String(row)], [field]: value },
-});
-
 interface AskProps {
   readonly check: AvalonEngineTransferCheck;
-  readonly answers: ImportAnswers;
+  readonly answers: AvalonImportAnswers;
   readonly busy: boolean;
   /** Settles something, and has the file checked again with it. */
-  readonly onAnswer: (change: Partial<ImportAnswers>) => void;
+  readonly onAnswer: (change: Partial<AvalonImportAnswers>) => void;
 }
 
 /** What a check found, and everything to settle before the rows can come in. */
@@ -67,7 +54,7 @@ export function EngineImportReview(props: AskProps) {
   const gt = useGT();
   const { check, answers, busy, onAnswer } = props;
   const skip = (rows: ReadonlyArray<number>) =>
-    onAnswer({ skipRows: withRows(answers.skipRows, rows) });
+    onAnswer({ skipRows: avalonImportWithRows(answers.skipRows, rows) });
   return (
     <>
       {check.notices.map((notice) => (
@@ -131,9 +118,7 @@ function Columns({ check, busy, onAnswer }: AskProps) {
                 value={column.target}
                 onValueChange={(next) => {
                   if (typeof next !== "string") return;
-                  const columns = [...mapping.columns];
-                  columns[column.index] = next;
-                  onAnswer({ mapping: { ...mapping, columns } });
+                  onAnswer({ mapping: avalonImportWithColumn(mapping, column.index, next) });
                 }}
               >
                 <SelectTrigger
@@ -318,7 +303,9 @@ function Links({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
             key={`${ask.row}:${ask.field}`}
             ask={ask}
             busy={busy}
-            onPick={(id) => onAnswer({ links: withCell(answers.links, ask.row, ask.field, id) })}
+            onPick={(id) =>
+              onAnswer({ links: avalonImportWithCell(answers.links, [ask.row], ask.field, id) })
+            }
             onSkip={() => onSkip([ask.row])}
           />
         ))}
@@ -398,7 +385,9 @@ function LookAlikes({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
                 size="xs"
                 variant="ghost"
                 disabled={busy}
-                onClick={() => onAnswer({ keepBoth: withRows(answers.keepBoth, lookAlikeRows) })}
+                onClick={() =>
+                  onAnswer({ keepBoth: avalonImportWithRows(answers.keepBoth, lookAlikeRows) })
+                }
               >
                 {gt`Add all`}
               </Button>
@@ -415,7 +404,7 @@ function LookAlikes({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
             key={one.row}
             one={one}
             busy={busy}
-            onKeep={() => onAnswer({ keepBoth: withRows(answers.keepBoth, [one.row]) })}
+            onKeep={() => onAnswer({ keepBoth: avalonImportWithRows(answers.keepBoth, [one.row]) })}
             onSkip={() => onSkip([one.row])}
           />
         ))}
@@ -487,10 +476,11 @@ function Problems({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
             key={`${one.row}:${one.field ?? ""}:${one.value}:${one.say}`}
             one={one}
             busy={busy}
+            blank={avalonImportCanBlank(check, one)}
             onFix={(field, value) =>
-              onAnswer({ edits: withCell(answers.edits, one.row, field, value) })
+              onAnswer({ edits: avalonImportWithCell(answers.edits, one.rows, field, value) })
             }
-            onSkip={() => onSkip([one.row])}
+            onSkip={() => onSkip(one.rows)}
           />
         ))}
       </ul>
@@ -505,6 +495,7 @@ function Problems({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
 
 function ProblemRow(props: {
   readonly one: AvalonEngineTransferRowProblem;
+  readonly blank: boolean;
   readonly busy: boolean;
   readonly onFix: (field: string, value: string) => void;
   readonly onSkip: () => void;
@@ -513,9 +504,16 @@ function ProblemRow(props: {
   const { one, busy } = props;
   const { field } = one;
   const [draft, setDraft] = useState(one.value);
+  const { first, more } = avalonImportRowsNamed(one.rows);
+  const rows =
+    one.rows.length === 1
+      ? gt`Row ${{ row: one.row }}`
+      : more === 0
+        ? gt`Rows ${{ rows: first }}`
+        : gt`Rows ${{ rows: first }} and ${{ count: more }} more`;
   const skip = (
     <Button size="xs" variant="ghost" type="button" disabled={busy} onClick={props.onSkip}>
-      {gt`Skip row`}
+      {one.rows.length === 1 ? gt`Skip row` : gt`Skip ${{ count: one.rows.length }} rows`}
     </Button>
   );
   return (
@@ -524,9 +522,7 @@ function ProblemRow(props: {
         <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">
-            {one.fieldLabel === undefined
-              ? gt`Row ${{ row: one.row }}`
-              : gt`Row ${{ row: one.row }}, ${{ field: one.fieldLabel }}`}
+            {[rows, one.fieldLabel].filter(Boolean).join(", ")}
           </p>
           <p className="text-xs text-muted-foreground wrap-anywhere">{one.say}</p>
         </div>
@@ -552,6 +548,17 @@ function ProblemRow(props: {
           <Button size="xs" variant="outline" type="submit" disabled={busy}>
             {gt`Use this`}
           </Button>
+          {props.blank ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              type="button"
+              disabled={busy}
+              onClick={() => props.onFix(field, "")}
+            >
+              {gt`Leave it empty`}
+            </Button>
+          ) : null}
           {skip}
         </form>
       )}

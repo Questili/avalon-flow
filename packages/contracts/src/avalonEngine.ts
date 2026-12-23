@@ -103,6 +103,11 @@ export const AvalonEngineCell = Schema.NullOr(
 );
 export type AvalonEngineCell = typeof AvalonEngineCell.Type;
 
+/** It goes with these choices of other fields, all of them to hold. Else it is drawn only once filled in. */
+const Applies = Schema.optional(
+  Schema.Array(Schema.Struct({ field: Name, is: Schema.Array(Schema.String) })),
+);
+
 export const AvalonEngineColumn = Schema.Struct({
   name: Name,
   label: Words,
@@ -115,6 +120,7 @@ export const AvalonEngineColumn = Schema.Struct({
   late: Schema.optional(Schema.Union([Schema.Literal(true), Schema.Array(Schema.String)])),
   /** The date that ends the stay this one starts. It is in each row's `cells` even with no column. */
   until: Schema.optional(Name),
+  applies: Applies,
 });
 export type AvalonEngineColumn = typeof AvalonEngineColumn.Type;
 
@@ -127,6 +133,7 @@ export const AvalonEngineFormField = Schema.Struct({
   signed: Schema.optional(Schema.Boolean),
   /** The form asks for this under More, not at first. */
   more: Schema.optional(Schema.Boolean),
+  applies: Applies,
 });
 export type AvalonEngineFormField = typeof AvalonEngineFormField.Type;
 
@@ -197,6 +204,8 @@ export const AvalonEngineFigure = Schema.Struct({
   ),
   /** It counts something late, and there is some now. */
   late: Schema.optional(Schema.Boolean),
+  /** This person opens records it leaves out: what it adds up is hidden from them there. */
+  partly: Schema.optional(Schema.Boolean),
 });
 export type AvalonEngineFigure = typeof AvalonEngineFigure.Type;
 

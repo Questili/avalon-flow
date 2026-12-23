@@ -5,20 +5,13 @@ import type {
   AvalonLeadsListResult,
   AvalonMessageRef,
 } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
 
-import { avalonRecordRef, avalonSpaceRef } from "./avalonDocs.ts";
+import { avalonRecordRef } from "./avalonDocs.ts";
 import type { AvalonDocAsk, AvalonPendingRef } from "./avalonPendingRef.ts";
 import { avalonMessageableAgents } from "./avalonPeopleChat.ts";
 import { avalonSetUpChief } from "./avalonSetUp.ts";
 
 export type AvalonAskRecordKind = "task" | "client" | "project" | "doc" | "entry";
-
-export const AVALON_ASK_RECORD = {
-  askWho: "Ask an agent",
-  ask: (name: string) => `Ask ${name}`,
-  askSpace: msg("Ask about this Space"),
-} as const;
 
 /** An agent the viewer can message, and their chat with it when they have one already. */
 export interface AvalonAskAgent {
@@ -119,31 +112,10 @@ export function avalonAskRecordRef(record: {
   });
 }
 
-/** Builds a structured viewport reference for a Space (or one of its pages). */
-export function avalonAskSpaceRef(space: {
-  readonly space: string;
-  readonly page?: string | null;
-  readonly title: string;
-}): AvalonMessageRef {
-  return avalonSpaceRef(space);
-}
-
 /** Wraps a doc, record, or Space reference as a pending composer attachment. */
 export function avalonAskPendingRef(
   ref: AvalonMessageRef,
   intent: AvalonDocAsk = "ask",
 ): AvalonPendingRef {
   return { ref, intent };
-}
-
-/**
- * Record context now travels as a structured `AvalonPendingRef` (`avalonAskRecordRef`), never injected
- * into message body text so mail-derived titles are never laundered into plain user text.
- */
-export function avalonAskRecordDraft(_record: {
-  readonly key: string;
-  readonly title: string;
-  readonly number?: unknown;
-}): string {
-  return "";
 }

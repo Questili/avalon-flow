@@ -1,4 +1,8 @@
-import type { AvalonEngineWaitItem, AvalonEngineWaitsResult } from "@t3tools/contracts";
+import {
+  AvalonOrgId,
+  type AvalonEngineWaitItem,
+  type AvalonEngineWaitsResult,
+} from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -6,7 +10,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { DAY_MS } from "../../durations.ts";
 import { holdsFor, type Hold } from "../../pulse/holds.ts";
-import { ANY, type C, type CKind, type Node, type Wait } from "../lang.ts";
+import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
+import { ANY, asksWho, type C, type CKind, type Node, type Wait } from "../lang.ts";
+import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { PRIVATE } from "../service/shapes.ts";
@@ -15,6 +21,7 @@ import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
 import { Query, type Statement } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
+import { holding } from "../store/held.ts";
 import { peopleNames } from "../store/titles.ts";
 import type { Company, SpaceStore, Who } from "../types.ts";
 
@@ -23,7 +30,7 @@ const SHOWN: Lens = { id: "shown", only: new Map() };
 /** The company's own truth, for deciding whether something is so. Never for words a person reads. */
 export const EVERYTHING: Who = { id: "", owner: true, roles: [] };
 
-/** One record waiting on one person, as `who` may know it. */
+/** One record waiting on someone, as `who` may know it. */
 export interface SpaceWaitItem {
   readonly space: string;
   readonly spaceName: string;
@@ -32,7 +39,10 @@ export interface SpaceWaitItem {
   readonly id: string;
   readonly wait: string;
   readonly title: string;
-  readonly holder: string;
+  /** Whoever it waits on: several for a role, whom only an owner is told, and others whether they are one. */
+  readonly holders: ReadonlyArray<string>;
+  /** Set when it waits on a role. */
+  readonly role?: string;
   readonly by: string | null;
   readonly say: string | undefined;
   /** `open` waits with no day of its own; `undated` could have one and doesn't yet. */
@@ -55,6 +65,15 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
   }
   const used = yield* sql<{ code: string }>`SELECT code FROM avalon_engine_currencies
     WHERE org_id = ${orgId} ORDER BY code`;
+  const asksRoles = Object.values(company.c.kinds).some((kind) =>
+    kind.waits.some((wait) => wait.who === undefined),
+  );
+  const here = new Set(
+    !asksRoles
+      ? []
+      : (yield* sql<{ id: string }>`SELECT person_id AS id FROM avalon_people
+          WHERE org_id = ${orgId} AND removed_at IS NULL`).map((one) => one.id),
+  );
   return {
     c: company.c,
     company,
@@ -62,6 +81,10 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
     names: namesOf(catalog),
     currencies: used.map((one) => one.code),
     facts: yield* companyFacts(orgId),
+    holding: asksRoles
+      ? [...(yield* holding(orgId, company.c))].filter(([person]) => here.has(person))
+      : [],
+    owners: asksRoles ? yield* ownerLevelPeople(AvalonOrgId.make(orgId)) : new Set<string>(),
   };
 });
 type Room = Effect.Success<ReturnType<typeof roomFor>>;
@@ -195,6 +218,8 @@ const waitingOver = (
   wait: Wait,
   title: Node | undefined,
   ids?: ReadonlyArray<string>,
+  /** Leaves `while` to `askedOver`, which asks it of each person in turn. */
+  asked = false,
 ) => {
   const src = over(
     room,
@@ -206,17 +231,126 @@ const waitingOver = (
     ids,
   );
   if (src === undefined) return undefined;
-  const holder = src.is(wait.who);
+  const holder = wait.who && src.is(wait.who);
   return {
     ...src,
     holder,
     open: [
       `COALESCE(${src.is(kind.done!)}, 0) <> 1`,
-      wait.while !== undefined && `COALESCE(${src.is(wait.while)}, 0) = 1`,
-      `${holder} IS NOT NULL`,
+      !asked && wait.while !== undefined && `COALESCE(${src.is(wait.while)}, 0) = 1`,
+      holder !== undefined && `${holder} IS NOT NULL`,
     ],
   };
 };
+
+/**
+ * Whom each record is asked of by a wait on a role: everyone whose role opens it to them and whom
+ * `while` doesn't leave out, else the owners by the same test. `on` alone, when only they matter.
+ */
+const askedOver = Effect.fn("SpaceWaits.asked")(function* (
+  room: Room,
+  moment: string,
+  kind: CKind,
+  wait: Wait,
+  input: {
+    readonly on?: string | undefined;
+    readonly ids?: ReadonlyArray<string> | undefined;
+    /** Also only what is so in the company's own truth, not just as each of them sees it. */
+    readonly truly: boolean;
+  },
+) {
+  const { on, ids } = input;
+  const asked = new Map<string, Array<string>>();
+  const role = heldIn(kind.space, wait.on);
+  const holders = room.holding.flatMap(([person, roles]) => (roles.includes(role) ? [person] : []));
+  const roles = withAlso(room.c, [role]);
+  const openAs = Effect.fnUntraced(function* (who: Who) {
+    const src = waitingOver(room, who, moment, kind, wait, undefined, ids);
+    if (src === undefined) return [];
+    return (yield* run<{ id: string }>(src.select(`${idOf(src.a)} AS id`, src.open))).map(
+      (row) => row.id,
+    );
+  });
+  // The others matter to an owner only for what none of them is asked.
+  const fallsTo = on === undefined || room.owners.has(on);
+  for (const person of holders) {
+    if (!fallsTo && person !== on) continue;
+    const owner = room.owners.has(person);
+    const seen = yield* openAs({ id: person, owner, roles: owner ? [] : roles });
+    const so =
+      owner || !input.truly || seen.length === 0
+        ? undefined
+        : new Set(yield* openAs({ id: person, owner: true, roles: [] }));
+    for (const id of seen)
+      if (so === undefined || so.has(id)) asked.set(id, [...(asked.get(id) ?? []), person]);
+  }
+  if (!fallsTo) return asked;
+  const taken = new Set(asked.keys());
+  for (const person of on === undefined ? room.owners : [on])
+    for (const id of yield* openAs({ id: person, owner: true, roles: [] }))
+      if (!taken.has(id)) asked.set(id, [...(asked.get(id) ?? []), person]);
+  return asked;
+});
+
+type WaitRow = {
+  readonly id: string;
+  readonly holders: ReadonlyArray<string>;
+  readonly due: string | null;
+  readonly title: string | number | null;
+};
+/** What waits by one rule, whom on and until when, as `who` may know it. */
+const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
+  room: Room,
+  who: Who,
+  moment: string,
+  kind: CKind,
+  wait: Wait,
+  input: {
+    readonly title?: Node | undefined;
+    readonly on?: string | undefined;
+    readonly dueBy?: string | undefined;
+    readonly ids?: ReadonlyArray<string> | undefined;
+  },
+) {
+  const { on, dueBy } = input;
+  const asked =
+    wait.who === undefined
+      ? yield* askedOver(room, moment, kind, wait, { on, ids: input.ids, truly: who.owner })
+      : undefined;
+  const ids =
+    asked === undefined
+      ? input.ids
+      : [...asked].flatMap(([id, some]) => (on === undefined || some.includes(on) ? [id] : []));
+  const none = { rows: [] as ReadonlyArray<WaitRow>, mayHaveDay: false };
+  if (asked !== undefined && ids!.length === 0) return none;
+  const isAsked = wait.while !== undefined && asked !== undefined && asksWho(room.c, wait.while);
+  const src = waitingOver(room, who, moment, kind, wait, input.title, ids, isAsked);
+  if (src === undefined) return none;
+  const by = src.maybe(wait.until);
+  const rows = yield* run<Omit<WaitRow, "holders"> & { readonly holder: string | null }>(
+    src.select(
+      `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${by} AS due, ${src.words(input.title)} AS title`,
+      [
+        ...src.open,
+        on !== undefined && src.holder !== undefined && `${src.holder} = ${src.q.bind(on)}`,
+        dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`,
+      ],
+    ),
+  );
+  return {
+    rows: rows.map(({ holder, due, ...row }): WaitRow => {
+      const all = holder === null ? (asked?.get(row.id) ?? []) : [holder];
+      return {
+        ...row,
+        due: due === "" ? null : due,
+        // Who holds a role is for owners to know.
+        holders: asked === undefined || who.owner ? all : all.filter((one) => one === who.id),
+      };
+    }),
+    // Someone who can't read the day still has it waiting on them.
+    mayHaveDay: by !== "NULL",
+  };
+});
 
 const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
@@ -302,28 +436,13 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
                   kind.name,
                   titleField,
                 );
-          const src = waitingOver(room, who, moment, kind, wait, title, input.ids);
-          if (src === undefined) continue;
-          const by = src.maybe(wait.until);
-          // Someone who can't read the day still has it waiting on them.
-          const mayHaveDay = by !== "NULL";
-          const rows = yield* run<{
-            id: string;
-            holder: string;
-            due: string | null;
-            title: string | number | null;
-          }>(
-            src.select(
-              `${idOf(src.a)} AS id, ${src.holder} AS holder, ${by} AS due, ${src.words(title)} AS title`,
-              [
-                ...src.open,
-                input.on !== undefined && `${src.holder} = ${src.q.bind(input.on)}`,
-                input.dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(input.dueBy)}`,
-              ],
-            ),
-          );
-          for (const row of rows) {
-            const due = row.due === "" ? null : row.due;
+          const { rows, mayHaveDay } = yield* rowsOver(room, who, moment, kind, wait, {
+            title,
+            on: input.on,
+            dueBy: input.dueBy,
+            ids: input.ids,
+          });
+          for (const { due, ...row } of rows)
             found.push({
               space: kind.space,
               spaceName,
@@ -331,7 +450,8 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               kindLabel,
               id: row.id,
               wait: wait.name,
-              holder: row.holder,
+              holders: row.holders,
+              ...(wait.who === undefined ? { role: wait.on } : {}),
               by: due,
               say: wait.say,
               ...(due === null && mayHaveDay
@@ -339,7 +459,6 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
                 : standing(due, moment)),
               titled: { raw: row.title, holds: title?.ty.t },
             });
-          }
         }
       }
       const words = yield* readTitles(
@@ -384,8 +503,12 @@ export const readSharedSpaceWaits = Effect.fn("SpaceWaits.readShared")(function*
       const theirs = new Map(seen.map((item) => [`${item.id}\0${item.wait}`, item]));
       shared = shared.flatMap((item) => {
         const other = theirs.get(`${item.id}\0${item.wait}`);
-        if (other === undefined || other.by !== item.by || other.holder !== item.holder) return [];
-        return [other.title === item.title ? item : { ...item, title: item.kindLabel }];
+        if (other === undefined || other.by !== item.by) return [];
+        const holders = item.holders.filter((one) => other.holders.includes(one));
+        // By name it is one person or another. By role it is the same wait, whoever each knows of.
+        if (item.role === undefined && holders.length === 0) return [];
+        const title = other.title === item.title ? item.title : item.kindLabel;
+        return [{ ...item, title, holders }];
       });
     }
     if (shared.length === 0) return [];
@@ -461,13 +584,19 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
       for (const { kind } of waitingKinds(room.company, room.catalog))
         for (const wait of kind.waits) {
           if (wait.until === undefined) continue;
+          const add = (holder: string) =>
+            holders.set(holder, (holders.get(holder) ?? new Set()).add(kind.name));
+          if (wait.who === undefined) {
+            const asked = yield* askedOver(room, moment, kind, wait, { truly: true });
+            for (const holder of new Set([...asked.values()].flat())) add(holder);
+            continue;
+          }
           const src = waitingOver(room, EVERYTHING, moment, kind, wait, undefined);
           if (src === undefined) continue;
           const rows = yield* run<{ holder: string }>(
             src.select(`DISTINCT ${src.holder} AS holder`, src.open),
           );
-          for (const { holder } of rows)
-            holders.set(holder, (holders.get(holder) ?? new Set()).add(kind.name));
+          for (const { holder } of rows) add(holder);
         }
       return holders;
     }),
@@ -493,26 +622,19 @@ export const readWaitLoads = Effect.fn("SpaceWaits.loads")(function* (
       >();
       for (const { kind } of waitingKinds(room.company, room.catalog))
         for (const wait of kind.waits) {
-          const src = waitingOver(room, EVERYTHING, moment, kind, wait, undefined);
-          if (src === undefined) continue;
-          const rows = yield* run<{ id: string; holder: string; due: string | null }>(
-            src.select(
-              `${idOf(src.a)} AS id, ${src.holder} AS holder, ${src.maybe(wait.until)} AS due`,
-              src.open,
-            ),
-          );
-          for (const row of rows) {
-            const due = row.due === "" ? null : row.due;
-            const mine = held.get(row.holder) ?? {
-              open: new Set(),
-              late: new Set(),
-              soon: new Set(),
-            };
-            held.set(row.holder, mine);
-            mine.open.add(row.id);
-            if (standing(due, moment).state === "late") mine.late.add(row.id);
-            if (due !== null && due.slice(0, 10) <= soon) mine.soon.add(row.id);
-          }
+          const { rows } = yield* rowsOver(room, EVERYTHING, moment, kind, wait, {});
+          for (const { id, due, holders } of rows)
+            for (const holder of holders) {
+              const mine = held.get(holder) ?? {
+                open: new Set(),
+                late: new Set(),
+                soon: new Set(),
+              };
+              held.set(holder, mine);
+              mine.open.add(id);
+              if (standing(due, moment).state === "late") mine.late.add(id);
+              if (due !== null && due.slice(0, 10) <= soon) mine.soon.add(id);
+            }
         }
       return new Map(
         [...held].map(([id, one]) => [

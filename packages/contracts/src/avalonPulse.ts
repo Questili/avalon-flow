@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { AvalonRequestId } from "./avalonSchemas.ts";
 import { AvalonAgentId, AvalonChatError, AvalonOrgId, AvalonPersonId } from "./avalonChat.ts";
 import { CanonicalUtcTimestamp, AvalonMemoryItemId } from "./avalonLead.ts";
 import { AvalonCurrency, AvalonDay, AvalonMoney } from "./avalonMoney.ts";
@@ -109,10 +108,11 @@ export type AvalonPulseFamily = typeof AvalonPulseFamily.Type;
 export const AvalonPulseWake = Schema.Literals(["now", "sweep", "brief"]);
 export type AvalonPulseWake = typeof AvalonPulseWake.Type;
 
-/** Who should act: an agent, a person, or the owner. */
+/** Who should act: an agent, a person, any one of several people, or the owner. */
 export const AvalonPulseActor = Schema.Union([
   Schema.TaggedStruct("agent", { agentId: AvalonAgentId }),
   Schema.TaggedStruct("person", { personId: AvalonPersonId }),
+  Schema.TaggedStruct("people", { personIds: Schema.Array(AvalonPersonId) }),
   Schema.TaggedStruct("owner", {}),
 ]);
 export type AvalonPulseActor = typeof AvalonPulseActor.Type;
@@ -259,7 +259,7 @@ export type AvalonPulseRead = typeof AvalonPulseRead.Type;
 export const AvalonPulseScreenRead = Schema.Struct({
   ...AvalonPulseRead.fields,
   outline: Schema.optional(AvalonPulseOutline),
-  /** Tasks' own Needs you count (`avalon.work.list` by move), on a stream that asked for it. */
+  /** Tasks' own Needs you count by move, on a stream that asked for it. */
   tasksNeedsYou: Schema.optional(NonNegativeInt),
 });
 export type AvalonPulseScreenRead = typeof AvalonPulseScreenRead.Type;
@@ -403,33 +403,6 @@ export const AvalonGoal = Schema.Struct({
   behind: Schema.Boolean,
 });
 export type AvalonGoal = typeof AvalonGoal.Type;
-
-export const AvalonGoalsInput = Schema.Struct({ orgId: AvalonOrgId });
-export type AvalonGoalsInput = typeof AvalonGoalsInput.Type;
-export const AvalonGoalsResult = Schema.Struct({
-  goals: Schema.Array(AvalonGoal),
-  asOf: CanonicalUtcTimestamp,
-});
-export type AvalonGoalsResult = typeof AvalonGoalsResult.Type;
-
-/** Adds a goal, or with `key` and `rev` changes one; `state` marks it reached or drops it. */
-export const AvalonGoalSaveInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: Schema.optional(AvalonRecordKey),
-  rev: Schema.optional(NonNegativeInt),
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
-  measure: AvalonGoalMeasure,
-  /** As written: "40 lakh", "₹40,00,000", "12". */
-  target: TrimmedNonEmptyString.check(Schema.isMaxLength(60)),
-  /** A manual goal's number now. */
-  current: Schema.optional(Schema.NullOr(Schema.Finite)),
-  unit: Schema.optional(Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(40)))),
-  startsOn: AvalonDay,
-  dueOn: AvalonDay,
-  state: Schema.optional(Schema.Literals(["open", "done", "dropped"])),
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonGoalSaveInput = typeof AvalonGoalSaveInput.Type;
 
 // Check-ins: the times an agent looks over the pulse, set in Avalon Settings or in chat.
 
@@ -576,8 +549,6 @@ export const AvalonPulseRpcs = [
     success: AvalonPulseAsideResult,
     error,
   }),
-  Rpc.make("avalon.goals.list", { payload: AvalonGoalsInput, success: AvalonGoalsResult, error }),
-  Rpc.make("avalon.goals.save", { payload: AvalonGoalSaveInput, success: AvalonGoal, error }),
   Rpc.make("avalon.checkIns.list", {
     payload: AvalonCheckInsInput,
     success: AvalonCheckInsResult,
@@ -610,8 +581,6 @@ export const AVALON_PULSE_RPC_SCOPES = {
   "avalon.pulse.subscribe": AuthAvalonChatScope,
   "avalon.pulse.handle": AuthAvalonChatScope,
   "avalon.pulse.aside": AuthAvalonChatScope,
-  "avalon.goals.list": AuthAvalonChatScope,
-  "avalon.goals.save": AuthAvalonChatScope,
   "avalon.checkIns.list": AuthAvalonChatScope,
   "avalon.checkIns.save": AuthAvalonChatScope,
   "avalon.checkIns.act": AuthAvalonChatScope,

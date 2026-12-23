@@ -1,12 +1,12 @@
 import { avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
 import { useAtomValue } from "@effect/atom-react";
+import { avalonNewSpaceAsk } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { avalonChatListRows } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import {
   type AvalonInboxState,
   AVALON_WAITING_TITLE,
   selectAvalonInboxView,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import type { AvalonPlaces } from "@t3tools/client-runtime/avalon/avalonPlaces";
 import { avalonSetUpChief } from "@t3tools/client-runtime/avalon/avalonSetUp";
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import type { AvalonSynced } from "@t3tools/client-runtime/avalon/avalonStreams";
@@ -15,7 +15,7 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   BellIcon,
   CalendarClockIcon,
@@ -32,13 +32,11 @@ import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonClient } from "./avalonClient";
 import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
-import { avalonPlacesAtom } from "./avalonPlacesAtom";
 import { AvalonWorkStateIcon } from "./AvalonWorkStateIcon";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonOpenAgentChat } from "./useAvalonOpenChat";
 import { avalonScheduled } from "./useAvalonScheduled";
 
-const noPlacesAtom = Atom.make<AvalonPlaces | null>(null);
 const noEngineAtom: ReturnType<typeof avalonEngineShownAtom> = Atom.make({
   spaces: [],
   drafts: [],
@@ -53,7 +51,6 @@ const MAX_DIGIT_SHORTCUT = 9;
 export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const navigate = useNavigate();
   const target = avalonHostKeptTarget(useAvalonHost());
-  const shown = useAtomValue(target === null ? noPlacesAtom : avalonPlacesAtom(target));
   const canSchedule = useAtomValue(
     avalonScheduled.listRead.permissionAtom(target?.environmentId ?? null),
   );
@@ -62,12 +59,8 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const gt = useGT();
 
   if (target === null) return [];
-  const destinations = shown?.destinations ?? [];
-  if (destinations.length === 0 && engine.spaces.length === 0 && engine.drafts.length === 0)
-    return [];
 
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
-  const hasFiles = destinations.includes("files");
   const ordered = orderEngineSpaces(avalonSpacePlaces(engine.spaces), navPrefs.prefs);
 
   const row = (
@@ -102,35 +95,27 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       },
       { description: shortcutFor(slot++) },
     ),
-  ];
-
-  if (hasFiles) {
-    items.push(
-      row(
+    row(
+      "files",
+      gt`Files: every document and file, in its folder`,
+      FolderIcon,
+      [
+        "go",
+        "open",
         "files",
-        gt`Files: every document and file, in its folder`,
-        FolderIcon,
-        [
-          "go",
-          "open",
-          "files",
-          "folders",
-          "docs",
-          "documents",
-          "notes",
-          "pdf",
-          "upload",
-          "playbooks",
-        ],
-        async () => {
-          await navigate({ to: "/avalon/$environmentId/$orgId/files", params: target });
-        },
-        { description: shortcutFor(slot++) },
-      ),
-    );
-  }
-
-  items.push(
+        "folders",
+        "docs",
+        "documents",
+        "notes",
+        "pdf",
+        "upload",
+        "playbooks",
+      ],
+      async () => {
+        await navigate({ to: "/avalon/$environmentId/$orgId/files", params: target });
+      },
+      { description: shortcutFor(slot++) },
+    ),
     row(
       "waiting",
       AVALON_WAITING_TITLE,
@@ -141,7 +126,7 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       },
       { description: shortcutFor(slot++) },
     ),
-  );
+  ];
 
   for (const space of ordered.visible) {
     const shortcut = shortcutFor(slot++);
@@ -263,6 +248,7 @@ export function useAvalonCreateRows(_overAvalon: boolean): ReadonlyArray<Command
   const host = useAvalonHost();
   const target = avalonHostKeptTarget(host);
   const gt = useGT();
+  const m = useMessages();
   const openAgentChat = useAvalonOpenAgentChat();
   const leadsRead = useAtomValue(
     target === null
@@ -283,7 +269,7 @@ export function useAvalonCreateRows(_overAvalon: boolean): ReadonlyArray<Command
           target.environmentId,
           target.orgId,
           chief.agentId,
-          gt({ context: "chat box, the person finishes the sentence" })`I'd like a new Space for `,
+          avalonNewSpaceAsk(m, ""),
         );
         if (problem !== null) toastManager.add({ type: "error", title: problem });
       },

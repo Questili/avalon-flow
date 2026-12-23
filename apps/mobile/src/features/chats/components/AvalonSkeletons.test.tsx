@@ -80,11 +80,7 @@ vi.mock("../state/useAvalonReconnect", () => ({
 import { AVALON_SLOW_LOAD_COPY } from "@t3tools/client-runtime/avalon/avalonScreenState";
 
 import { AvalonLoadingView } from "./AvalonScreenState";
-import {
-  AvalonDetailSkeleton,
-  AvalonMoneyHeroSkeleton,
-  AvalonWorkRowSkeletons,
-} from "./AvalonSkeletons";
+import { AvalonDetailSkeleton, AvalonWorkRowSkeletons } from "./AvalonSkeletons";
 
 const count = (html: string, pattern: RegExp) => (html.match(pattern) ?? []).length;
 
@@ -92,7 +88,6 @@ describe("an Avalon skeleton while a screen loads", () => {
   it("is announced once, with the loading screen's own label, whichever shape it draws", () => {
     for (const skeleton of [
       <AvalonWorkRowSkeletons key="rows" />,
-      <AvalonMoneyHeroSkeleton key="money" />,
       <AvalonDetailSkeleton key="detail" />,
     ]) {
       const html = renderToStaticMarkup(

@@ -38,7 +38,7 @@ import { useAvalonBottomInset } from "../components/AvalonScrollView";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
 import { useAvalonListPull } from "../components/useAvalonListPull";
 import { avalonHaptics } from "../avalonHaptics";
-import { targetOf } from "../AvalonWorkFormScreens";
+import { targetOf } from "../components/AvalonFormShell";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
@@ -117,8 +117,7 @@ function History(props: {
   const gone = page._tag === "gone" || page._tag === "refused";
   const history = useAvalonEngineHistory(target, {
     record,
-    rev: about?.about?.row.rev ?? 0,
-    saves: about?.seq ?? 0,
+    seq: about?.seq ?? 0,
     enabled: about !== null,
   });
   const pull = useAvalonListPull(history.loading, () => {
@@ -295,9 +294,12 @@ function Entry(props: {
   const { entry } = props;
   const gt = useGT();
   const [all, setAll] = useState(false);
-  const line = avalonEngineHistoryLine(entry, props.now, {
+  const m = useMessages();
+  const line = avalonEngineHistoryLine(entry, {
+    now: props.now,
     zone: props.zone ?? undefined,
     locale: props.locale,
+    m,
   });
   const by = [
     line.who,

@@ -3,28 +3,15 @@ import {
   AVALON_RECORD_CHANGES_CAP,
   type AvalonDocDetail,
   type AvalonDocLatestSlim,
-  type AvalonPersonId,
   type AvalonProjectPage,
-  type AvalonRecordChange,
-  type AvalonRecordComment,
-  type AvalonRecordDetail,
   type AvalonRecordId,
-  type AvalonRecordKey,
-  type AvalonWorkActor,
-  type AvalonWorkHistoryItem,
   avalonWhenFormat,
 } from "@t3tools/contracts";
 
 import { avalonCivilDay, avalonCivilDaysBetween } from "./avalonDays.ts";
-import {
-  avalonWorkActorName,
-  avalonWorkChangeText,
-  avalonWorkName,
-  type AvalonWorkNames,
-} from "./avalonWork.ts";
+import { avalonWorkActorName, avalonWorkName, type AvalonWorkNames } from "./avalonWork.ts";
 
 const SUMMARY_MAX = 80;
-const TITLE_MAX = 48;
 
 const weekdayFormat = avalonWhenFormat("weekday", { zone: "UTC" });
 const dateFormat = avalonWhenFormat("date", { zone: "UTC" });
@@ -81,50 +68,6 @@ const clamp = (text: string, max: number): string => {
   return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
 };
 
-const isDirectByMe = (actor: AvalonWorkActor, me: AvalonPersonId | null): boolean =>
-  me !== null && actor._tag === "person" && actor.personId === me;
-
-type ChangeList = Parameters<typeof avalonWorkChangeText>[3];
-const KNOWN_LISTS: ReadonlySet<string> = new Set([
-  "work",
-  "clients",
-  "contacts",
-  "projects",
-  "invoices",
-  "receipts",
-]);
-
-const changeListOf = (list: string | undefined): ChangeList =>
-  list !== undefined && KNOWN_LISTS.has(list) ? (list as ChangeList) : "work";
-
-/** Who did a change when an agent acted for someone: for the reader, "<Agent>, for you"; for others, "<Person>, via <Agent>". */
-function formatChangeText(
-  change: AvalonRecordChange,
-  names: AvalonWorkNames,
-  now: Date,
-  list: ChangeList,
-  notesWord: string,
-): string {
-  const full = avalonWorkChangeText(change, names, now, list, notesWord);
-  if (change.by._tag !== "agent" || change.askedBy === undefined) return full;
-  const actor = avalonWorkActorName(change.by, names);
-  if (!full.startsWith(`${actor} `)) return full;
-  const rest = full.slice(actor.length + 1);
-  if (change.askedBy === names.me) return `${actor}, for you, ${rest}`;
-  const person = avalonWorkName({ _tag: "person", personId: change.askedBy }, names);
-  return `${person}, via ${actor}, ${rest}`;
-}
-
-function formatCommentText(comment: AvalonRecordComment, names: AvalonWorkNames): string {
-  const actor = avalonWorkActorName(comment.by, names);
-  if (comment.by._tag === "agent" && comment.askedBy !== undefined) {
-    if (comment.askedBy === names.me) return `${actor}, for you, commented`;
-    const person = avalonWorkName({ _tag: "person", personId: comment.askedBy }, names);
-    return `${person}, via ${actor}, commented`;
-  }
-  return `${actor} commented`;
-}
-
 const DOC_FALLBACK_VERB: Record<AvalonDocLatestSlim["kind"], string> = {
   created: "wrote it",
   edited: "updated it",
@@ -151,21 +94,6 @@ function formatDocVersionText(version: AvalonDocLatestSlim, names: AvalonWorkNam
     return byAgentFor === null ? `${who} ${verb}` : `${who}, ${verb}`;
   }
   return `${who}: ${clamp(said, SUMMARY_MAX)}`;
-}
-
-function formatProjectItemText(
-  item: AvalonWorkHistoryItem,
-  projectKey: AvalonRecordKey,
-  names: AvalonWorkNames,
-  now: Date,
-): string {
-  const list = changeListOf(
-    item.record.list === "milestones" || item.record.list === "goals" ? "work" : item.record.list,
-  );
-  const base = formatChangeText(item, names, now, list, "notes");
-  if (item.record.key === projectKey) return base;
-  const title = clamp(item.record.title, TITLE_MAX);
-  return title === "" ? base : `${base} (${title})`;
 }
 
 const OPENS_LABEL: Record<AvalonSinceLookedOpens["kind"], string> = {
@@ -241,90 +169,6 @@ function buildView(input: {
   };
 }
 
-/** Newest displayed ISO time on an entry, for `avalon.work.looked`. Null on older hosts or keyed reads. */
-export function avalonEntryLookedUpTo(
-  item: Pick<AvalonRecordDetail, "lookedAt" | "createdAt" | "updatedAt" | "changes" | "comments">,
-): string | null {
-  if (item.lookedAt === undefined) return null;
-  let bestIso: string | null = null;
-  let bestMs = Number.NEGATIVE_INFINITY;
-  const consider = (iso: string) => {
-    const ms = Date.parse(iso);
-    if (!Number.isNaN(ms) && ms > bestMs) {
-      bestMs = ms;
-      bestIso = iso;
-    }
-  };
-  consider(item.createdAt);
-  consider(item.updatedAt);
-  for (const change of item.changes) consider(change.at);
-  for (const comment of item.comments ?? []) consider(comment.at);
-  return bestIso;
-}
-
-/** What changed on a task, milestone or list entry since `pinnedLookedAt`. Null when nothing qualifies. */
-export function avalonEntrySinceLooked(
-  item: Pick<AvalonRecordDetail, "list" | "changes" | "comments" | "olderComments">,
-  pinnedLookedAt: string | null | undefined,
-  names: AvalonWorkNames,
-  now: Date,
-): AvalonSinceLookedView | null {
-  if (pinnedLookedAt == null) return null;
-  const markMs = Date.parse(pinnedLookedAt);
-  if (Number.isNaN(markMs)) return null;
-
-  const list = changeListOf(item.list);
-  const notesWord = item.list === undefined ? "brief" : "notes";
-  const events: Array<{ readonly at: number; readonly order: number; readonly text: string }> = [];
-
-  for (const change of item.changes) {
-    const at = Date.parse(change.at);
-    if (Number.isNaN(at) || at <= markMs) continue;
-    if (isDirectByMe(change.by, names.me)) continue;
-    events.push({
-      at,
-      order: change.seq,
-      text: formatChangeText(change, names, now, list, notesWord),
-    });
-  }
-
-  for (const comment of item.comments ?? []) {
-    if (comment.removed !== undefined) continue;
-    const at = Date.parse(comment.at);
-    if (Number.isNaN(at) || at <= markMs) continue;
-    if (isDirectByMe(comment.by, names.me)) continue;
-    events.push({
-      at,
-      order: comment.seq,
-      text: formatCommentText(comment, names),
-    });
-  }
-
-  if (events.length === 0) return null;
-  events.sort((a, b) => b.at - a.at || b.order - a.order);
-
-  const oldestChange = item.changes.at(-1);
-  const oldestComment = item.comments?.[0];
-  const changesCapped =
-    item.changes.length >= AVALON_RECORD_CHANGES_CAP &&
-    oldestChange !== undefined &&
-    Date.parse(oldestChange.at) > markMs;
-  const commentsCapped =
-    item.olderComments === true &&
-    oldestComment !== undefined &&
-    Date.parse(oldestComment.at) > markMs;
-
-  return buildView({
-    lookedAt: pinnedLookedAt,
-    total: events.length,
-    capped: changesCapped || commentsCapped || events.length >= AVALON_RECORD_CHANGES_CAP,
-    lines: events.map((event) => event.text),
-    opens: { kind: "history" },
-    names,
-    now,
-  });
-}
-
 /** `upTo` for a doc, only when showing the current latest version on a host that tracks looks. */
 export function avalonDocLookedUpTo(
   doc: Pick<AvalonDocDetail, "lookedAt" | "version" | "latest">,
@@ -361,39 +205,6 @@ export function avalonDocSinceLooked(
     capped: false,
     lines: sinceLooked.versions.map((version) => formatDocVersionText(version, names)),
     opens: { kind: "diff", from: sinceLooked.from, to },
-    names,
-    now,
-  });
-}
-
-/** `upTo` for a project page (`asOf`), or null on older hosts / keyed reads. */
-export function avalonProjectLookedUpTo(
-  page: Pick<AvalonProjectPage, "lookedAt" | "asOf">,
-): string | null {
-  if (page.lookedAt === undefined) return null;
-  return Number.isNaN(Date.parse(page.asOf)) ? null : page.asOf;
-}
-
-/** What changed on a project since `pinnedLookedAt`, from the host's filtered `sinceLooked`. */
-export function avalonProjectSinceLooked(
-  page: Pick<AvalonProjectPage, "project">,
-  pinnedLookedAt: string | null | undefined,
-  sinceLooked: AvalonProjectPage["sinceLooked"],
-  names: AvalonWorkNames,
-  now: Date,
-  options?: { readonly opensHistory?: boolean },
-): AvalonSinceLookedView | null {
-  if (pinnedLookedAt == null || sinceLooked === undefined) return null;
-  if (sinceLooked.total <= 0 || sinceLooked.items.length === 0) return null;
-  return buildView({
-    lookedAt: pinnedLookedAt,
-    total: sinceLooked.total,
-    capped: false,
-    lines: sinceLooked.items.map((item) =>
-      formatProjectItemText(item, page.project.key, names, now),
-    ),
-    opens:
-      options?.opensHistory === false ? { kind: "projectThisWeek" } : { kind: "projectHistory" },
     names,
     now,
   });

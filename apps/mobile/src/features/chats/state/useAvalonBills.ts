@@ -4,7 +4,6 @@ import { avalonHookApp } from "./avalonHookApp";
 import { useAvalonPagedList } from "./useAvalonWork";
 
 export const {
-  useAvalonBillBatches,
   useAvalonBillBatchesList,
   useAvalonBillBatch,
   useAvalonBillActions,

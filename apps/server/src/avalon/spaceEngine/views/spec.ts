@@ -60,6 +60,9 @@ export interface ResolvedListSpec {
   readonly views: ReadonlyArray<AvalonEngineViewMode>;
   readonly boardBy?: string | undefined;
   readonly calendarOn?: string | undefined;
+  /** What the Space itself groups and places this list by. The two above are what a reader could pick. */
+  readonly by?: string | undefined;
+  readonly on?: string | undefined;
   readonly list?: CList | undefined;
   readonly linked?: { readonly field: string; readonly to: string } | undefined;
   readonly from?: string | undefined;
@@ -212,6 +215,8 @@ const enrichSpec = (
   const views = [...new Set([...declared, ...ALL_MODES.filter(allowed)])];
   return {
     ...raw,
+    by: raw.by === boardBy ? raw.by : undefined,
+    on: raw.on === calendarOn ? raw.on : undefined,
     show,
     views: views.length === 0 ? ["rows"] : views,
     ...(boardBy === undefined ? {} : { boardBy }),
@@ -266,6 +271,7 @@ export const resolveListSpec = Effect.fn("SpaceViews.resolveListSpec")(function*
     const field = about && linksTo(room, one.list.kind, about.kind)[0]?.name;
     if (field !== undefined && !room.rights.reads(one.list.kind, field)) return [];
     const words = room.c.kinds[one.list.kind]!;
+    const source = homeOf(room, one.list.kind);
     return [
       enrichSpec(room, {
         id: one.id,
@@ -283,6 +289,7 @@ export const resolveListSpec = Effect.fn("SpaceViews.resolveListSpec")(function*
           : { insteadOf: `${one.id.slice(0, one.id.lastIndexOf("."))}.${one.block.instead_of}` }),
         list: one.list,
         ...(field === undefined ? {} : { linked: { field, to: about!.id } }),
+        ...(source === undefined || source.space === outline.space ? {} : { from: source.name }),
         size: isPast(room.c, one.list) ? SHORT_PAGE : FIRST_PAGE,
         withAdd: about !== undefined,
         about,
@@ -476,8 +483,7 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
   const columns = [
     ...new Set([
       ...spec.show,
-      ...(spec.boardBy === undefined ? [] : [spec.boardBy]),
-      ...(spec.calendarOn === undefined ? [] : [spec.calendarOn]),
+      ...(spec.by === undefined ? [] : [spec.by]),
       ...(group === undefined ? [] : [group]),
     ]),
   ].map((name) => columnOf(c, rights, spec.kind, name));
@@ -520,8 +526,8 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
     kind: spec.kind,
     views: blockViews.length === 0 ? ["rows"] : blockViews,
     columns,
-    ...(spec.boardBy === undefined ? {} : { by: spec.boardBy }),
-    ...(spec.calendarOn === undefined ? {} : { on: spec.calendarOn }),
+    ...(spec.by === undefined ? {} : { by: spec.by }),
+    ...(spec.on === undefined ? {} : { on: spec.on }),
     ...(lasts === undefined ? {} : { lasts }),
     can,
     ...(Object.keys(facts).length === 0 ? {} : { facts }),

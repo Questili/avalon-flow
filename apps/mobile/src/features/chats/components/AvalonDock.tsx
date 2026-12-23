@@ -1,10 +1,6 @@
-import type { AvalonDockTab } from "@t3tools/client-runtime/avalon/avalonJoin";
-
 import type { AvalonPhoneDockIcons, AvalonPhoneDockTab } from "../avalonPhoneDock";
 
-export type AvalonAnyDockTab = AvalonPhoneDockTab | AvalonDockTab;
-
-export interface AvalonDockProps<Tab extends string = AvalonAnyDockTab> {
+export interface AvalonDockProps<Tab extends string = AvalonPhoneDockTab> {
   readonly tabs: ReadonlyArray<Tab>;
   readonly selectedTab: Tab;
   readonly onSelect: (tab: Tab) => void;
@@ -17,7 +13,7 @@ export interface AvalonDockProps<Tab extends string = AvalonAnyDockTab> {
 }
 
 /** The Avalon home's dock; each platform draws the native bar its workspace uses. */
-export function AvalonDock<Tab extends string = AvalonAnyDockTab>(_props: AvalonDockProps<Tab>) {
+export function AvalonDock<Tab extends string = AvalonPhoneDockTab>(_props: AvalonDockProps<Tab>) {
   return null;
 }
 

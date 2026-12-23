@@ -127,6 +127,8 @@ const tail = (column: string) =>
   `CASE WHEN instr(${column}, '~') > 0 THEN substr(${column}, instr(${column}, '~')) ELSE '' END`;
 /** An old record's id wherever it stands in a text. */
 const NAMED = /rec_[A-Za-z0-9]+/g;
+/** A name made of an id, such as `recipe:invoice:rec_…`: one word, and no address or JSON. */
+const KEY = /^(?![[{"])(?!.*:\/\/)\S+$/;
 const newId = (old: string) => `(SELECT i.id FROM avalon_engine_moved m
   JOIN avalon_engine_ids i ON i.org_id = m.org_id AND i.rid = m.rid
   WHERE m.org_id = ?1 AND m.old_id = ${old})`;
@@ -196,20 +198,20 @@ export const repoint = Effect.fn("SpaceMovein.repoint")(function* (
       continue;
     }
     if (holds === "own" || column === SCOPE_NAME) continue;
-    if (holds === undefined) {
-      const found = yield* count(name, `(${alone} OR (${worded}))`);
-      if (found > 0)
-        wrong.push(`${place} names ${found} old records and the ledger doesn't say so`);
-    }
     const texts = yield* sql.unsafe<{ text: string }>(
       `SELECT ${at} AS text FROM ${quoted(name)}
         WHERE org_id = ? AND typeof(${at}) = 'text' AND instr(${at}, 'rec_') > 0`,
       [orgId],
     );
-    const written = texts.filter((one) =>
-      one.text.match(NAMED)?.some((id) => moved.has(id)),
-    ).length;
-    if (written > 0) inside[place] = written;
+    const written = texts.filter((one) => one.text.match(NAMED)?.some((id) => moved.has(id)));
+    if (written.length === 0) continue;
+    // Something the app goes by, unlike a sentence or a card, would stop opening what it names.
+    const keys = holds === undefined ? written.filter((one) => KEY.test(one.text)) : [];
+    if (keys.length > 0)
+      wrong.push(
+        `${place} goes by an old entry's id in ${keys.length} rows, and the move doesn't know how`,
+      );
+    inside[place] = written.length;
   }
   return { columns, inside, wrong } satisfies Repointed;
 });

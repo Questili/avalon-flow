@@ -1,6 +1,7 @@
 // Runs a definition's own stories through decide() and the formula reader.
 import type { CompanyDetails } from "./companyDetails.ts";
 import type { C, Def, Node, T } from "./lang.ts";
+import { WEEK } from "./workdays.ts";
 import {
   curAt,
   cx,
@@ -77,6 +78,24 @@ type Seen = {
   refused?: (rule: string) => void;
   done?: (cmds: ReadonlyArray<Cmd>, wrote: ReadonlyArray<Rec>) => void;
 };
+/** What is wrong with the days off and holidays a story gives its company. */
+const restProblem = (given: Given): string | undefined => {
+  const { days_off: off, holidays } = given;
+  if (off !== undefined) {
+    if (!Array.isArray(off)) return "days_off needs a list, such as [sat, sun].";
+    const odd = off.find((day) => !WEEK.includes(day));
+    if (odd !== undefined)
+      return `there is no day "${String(odd)}". days_off takes ${WEEK.join(", ")}.`;
+    if (new Set(off).size === WEEK.length) return "days_off leaves no day to work.";
+  }
+  if (holidays !== undefined) {
+    if (!Array.isArray(holidays)) return "holidays needs a list of days, such as [2026-12-25].";
+    const isDay = (day: unknown) => /^\d{4}-\d\d-\d\d$/.test(String(day));
+    const odd = holidays.find((day) => !isDay(day) || addDate(String(day), 0, "days") !== day);
+    if (odd !== undefined) return `"${String(odd)}" isn't a day. Write holidays as 2026-12-25.`;
+  }
+  return undefined;
+};
 function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
   const wrong: string[] = [];
   // `today` is a day, or a moment when the hour matters.
@@ -85,6 +104,8 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
     ...(ex.today.length > 10 ? { now: ex.today } : {}),
     ...(ex.company ? { company: ex.company as CompanyDetails } : {}),
   };
+  const odd = restProblem(ex.company ?? {});
+  if (odd !== undefined) return [`story ${story}: ${odd}`];
   const home = homeOf(s);
   const ids: Record<string, string> = {};
   const who: Who = { id: ex.me ?? "owner", owner: true, roles: [] };

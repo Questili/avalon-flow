@@ -13,7 +13,7 @@ import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { useAvalonPreventRemove } from "../avalonFormNavigation";
-import { NO_LINK, targetOf } from "../AvalonWorkFormScreens";
+import { NO_LINK, targetOf } from "../components/AvalonFormShell";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../state/useAvalonMoney";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";

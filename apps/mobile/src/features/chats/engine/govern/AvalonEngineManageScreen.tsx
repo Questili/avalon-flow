@@ -9,10 +9,12 @@ import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListRow } from "../../../../components/ui/ListRow";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { AvalonWorkFrame } from "../../components/AvalonWorkPieces";
-import { targetOf } from "../../AvalonWorkFormScreens";
+import { targetOf } from "../../components/AvalonFormShell";
 import { useAvalonHostAt } from "../../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineIcon } from "../engineIcon";
+import { EngineRulesByChat } from "../EngineRulesByChat";
+import { useEngineAskChief } from "../useEngineBuild";
 import { useAvalonEngineSpaces } from "../useAvalonEngine";
 import { EngineArchivedBody } from "./EngineArchived";
 import { EngineGovernAutomations } from "./EngineGovernAutomations";
@@ -135,6 +137,8 @@ function Manage({ target, params }: ManageProps) {
     case null:
       return (
         <Parts
+          target={target}
+          online={online}
           name={shared.spaceName}
           paused={card?.paused}
           inside={inside}
@@ -191,7 +195,9 @@ function Manage({ target, params }: ManageProps) {
 
 /** Every part of running a Space, and the Spaces inside it, each run the same way. */
 function Parts(props: {
+  readonly target: AvalonWorkTarget;
   readonly name: string;
+  readonly online: boolean;
   readonly paused: boolean | undefined;
   readonly inside: ReadonlyArray<AvalonEngineCard>;
   readonly refresh: () => void;
@@ -200,6 +206,7 @@ function Parts(props: {
 }) {
   const { paused, inside, onPart } = props;
   const gt = useGT();
+  const chief = useEngineAskChief(props.target);
   return (
     <GovernPage title={gt`Manage ${{ name: props.name }}`} spaceName={null} refresh={props.refresh}>
       {() => (
@@ -228,6 +235,7 @@ function Parts(props: {
               onPress={() => onPart("status")}
             />
           </ListSection>
+          <EngineRulesByChat name={props.name} draft={false} chief={chief} online={props.online} />
           {inside.length === 0 ? null : (
             <ListSection title={gt`Inside it`} footer={gt`Each is managed on its own.`}>
               {inside.map((one) => (

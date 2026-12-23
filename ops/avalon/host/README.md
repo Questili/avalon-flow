@@ -289,6 +289,8 @@ If a host already runs the right commit built without the name (the tab says T3 
 
 Before deploying, run the release check on this Mac: [Releasing Avalon Flow](../../../docs/operations/avalon-release.md).
 
+The update that first brings Spaces also moves the company's lists: [rehearse it, then agree to it](../../../docs/operations/avalon-release.md#the-release-that-moves-the-lists-into-spaces). To undo that one, use the `update.sh --back-to` command it printed, not the steps below.
+
 To roll back: `ln -sfn ~/avalon-builds/<previous-sha> ~/avalon-current.new && mv -T ~/avalon-current.new ~/avalon-current && systemctl --user restart avalon-server`. Use the absolute path `update.sh` printed, with no trailing slash. If the build you leave had migrated the database, stop the server first and copy the newest `~/avalon-update-backups/statev2-*.sqlite` over `~/.t3/userdata/statev2.sqlite`, after moving that file and its `-wal` and `-shm` aside. If the Node version changed, re-run `sudo /root/avalon-ops/ops/avalon/host/setup.sh`, which rewrites `AVALON_NODE_VERSION` from `~/avalon-current`.
 
 ### A host from before the rename

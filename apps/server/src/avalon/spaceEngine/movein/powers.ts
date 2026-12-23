@@ -6,7 +6,7 @@ import { parse } from "yaml";
 import { allowedNextStates } from "./old/listMoves.ts";
 import { listDef } from "./old/registers.ts";
 import { allSeeClients, projectsOn, teamCan, teamLists } from "./old/teamView.ts";
-import { type LeftOut, leftovers } from "../compare/left.ts";
+import { entries, type LeftOut, leftovers } from "../compare/left.ts";
 import type { Member, Opened } from "../compare/members.ts";
 import type { C, Def } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
@@ -313,7 +313,7 @@ export const comparePowers = (input: {
       told.leave(
         topic,
         `${member.id}|${at}`,
-        `${member.name}: ${what} in ${many(kind)} (${rows.size})`,
+        `${member.name}: ${what}, on ${entries(rows.size)} in ${many(kind)}`,
       );
     }
   }

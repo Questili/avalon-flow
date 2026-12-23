@@ -5,9 +5,6 @@ import * as Struct from "effect/Struct";
 
 import * as Avalon from "./avalonChat.ts";
 import { AVALON_FIGURE_SCHEME, AVALON_MESSAGE_PAGES_MAX } from "./avalonEmbed.ts";
-import { AvalonCheckRun } from "./avalonApprovals.ts";
-import { AvalonListUpdateInput } from "./avalonFinance.ts";
-import { AvalonPushRegisterDeviceInput } from "./avalonPush.ts";
 import { AuthAvalonChatScope, AuthAvalonTasksScope, sessionGrantsScope } from "./auth.ts";
 import { AVALON_RPC_AGGREGATES, avalonRpcAccess } from "./avalonRpcs.ts";
 import { IsoDateTime, AvalonText, AvalonTrimmedText } from "./baseSchemas.ts";
@@ -897,45 +894,6 @@ describe("Avalon chat contracts", () => {
   });
 
   it.each([
-    { schema: Avalon.AvalonChat, value: { ...chat, title: "a\u0000b" } },
-    { schema: Avalon.AvalonOrg, value: { ...org, name: "a\u0000b" } },
-    { schema: Avalon.AvalonPerson, value: { ...person, displayName: "a\u0000b" } },
-    { schema: Avalon.AvalonPerson, value: { ...person, githubLogin: "a\u0000b" } },
-    { schema: Avalon.AvalonAgent, value: { ...agent, displayName: "a\u0000b" } },
-    { schema: Avalon.AvalonWidget, value: { ...widget, type: "a\u0000b" } },
-    { schema: Avalon.AvalonWidget, value: { ...widget, feed: { kind: "a\u0000b", key: "key" } } },
-    { schema: Avalon.AvalonWidget, value: { ...widget, feed: { kind: "kind", key: "a\u0000b" } } },
-    ...["title", "model", "lastError"].map((field) => ({
-      schema: Avalon.AvalonTaskCardState,
-      value: { ...task, [field]: "a\u0000b" },
-    })),
-    { schema: AvalonCheckRun, value: { name: "a\u0000b", required: true, status: "passed" } },
-    {
-      schema: AvalonPushRegisterDeviceInput,
-      value: {
-        orgId: "org",
-        token: "a".repeat(64),
-        platform: "ios",
-        apsEnvironment: "production",
-        deviceLabel: "a\u0000b",
-      },
-    },
-    ...["a\u0000b", "a\nb", "a\tb", "a\u0007b", "a\u009fb"].flatMap((label) => [
-      {
-        schema: AvalonListUpdateInput,
-        value: { orgId: "org", list: "dates", rev: 1, name: label },
-      },
-      {
-        schema: AvalonListUpdateInput,
-        value: { orgId: "org", list: "dates", rev: 1, categoryLabels: { gst: label } },
-      },
-    ]),
-  ])("rejects NUL text %#", ({ schema, value }) => {
-    const codec: Schema.Codec<unknown> = schema;
-    expect(() => Schema.decodeSync(codec)(value)).toThrow();
-  });
-
-  it.each([
     { schema: Avalon.AvalonMessagesReactInput, value: { messageId: "m", emoji: "🦄", on: true } },
     {
       schema: Avalon.AvalonChoiceCardState,
@@ -945,16 +903,6 @@ describe("Avalon chat contracts", () => {
   ])("rejects out-of-range values %#", ({ schema, value }) => {
     const codec: Schema.Codec<unknown> = schema;
     expect(() => Schema.decodeSync(codec)(value)).toThrow();
-  });
-
-  it("a list update's null still stops a watch once it has crossed the wire as JSON", () => {
-    const decode = Schema.decodeUnknownSync(Schema.toCodecJson(AvalonListUpdateInput));
-    const base = { orgId: "org", list: "stock", rev: 1 };
-    expect(decode({ ...base, remindOn: null, check: null })).toEqual({
-      ...base,
-      remindOn: null,
-      check: null,
-    });
   });
 
   it.each([0, 101, 1.5])("rejects history limit %s", (limit) => {

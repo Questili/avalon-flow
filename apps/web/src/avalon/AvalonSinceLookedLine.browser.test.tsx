@@ -39,14 +39,6 @@ vi.mock(import("./useAvalonOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAvalonOwnerLevel: () => true,
 }));
-vi.mock(import("./useAvalonShell"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useAvalonShell: () => null,
-}));
-vi.mock(import("./AvalonWorkShareRow"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  AvalonWorkShareRow: () => null,
-}));
 vi.mock(import("./AvalonConfirm"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAvalonDocLabel: () => ({
@@ -190,9 +182,7 @@ describe("AvalonDocPage since-looked line", () => {
           linkTo={() => ""}
           placeTitle="Docs"
           inPane={false}
-          onOpenKey={() => {}}
-          onOpenClient={() => {}}
-          onOpenProject={() => {}}
+          onOpenRecord={() => {}}
         />
       </AppAtomRegistryProvider>,
       { router: "/avalon/env-1/tidewater/docs/D-3" },
@@ -320,9 +310,7 @@ describe("AvalonDocPage since-looked line", () => {
           linkTo={() => ""}
           placeTitle="Files"
           inPane={false}
-          onOpenKey={() => {}}
-          onOpenClient={() => {}}
-          onOpenProject={() => {}}
+          onOpenRecord={() => {}}
         />
       </AppAtomRegistryProvider>
     );

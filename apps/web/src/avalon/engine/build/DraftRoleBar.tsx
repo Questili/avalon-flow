@@ -1,3 +1,4 @@
+import { AVALON_DRAFT_OWNER } from "@t3tools/client-runtime/avalon/engine/drafts";
 import type { AvalonEngineDraftRole } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { RotateCcwIcon, ShieldCheckIcon } from "lucide-react";
@@ -6,8 +7,6 @@ import { Button } from "../../../components/ui/button";
 import { Toggle, ToggleGroup } from "../../../components/ui/toggle-group";
 import { SpaceSurface } from "../../space/surfaces";
 import { EngineRoleLines } from "../EngineRoleSays";
-
-export const OWNER_DRAFT_ROLE = "__owner__";
 
 /** Role switcher and sample-sandbox controls above a draft's live preview page. */
 export function DraftRoleBar(props: {
@@ -67,7 +66,7 @@ export function DraftRoleBar(props: {
         )}
       </div>
 
-      {active === undefined ? null : active.id === OWNER_DRAFT_ROLE ? (
+      {active === undefined ? null : active.id === AVALON_DRAFT_OWNER ? (
         <p className="text-sm text-muted-foreground">{gt`Sees and can do everything in this Space.`}</p>
       ) : (
         <EngineRoleLines key={active.id} lines={active.says} />

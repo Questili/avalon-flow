@@ -7,7 +7,6 @@ import { useAvalonPagedList } from "./useAvalonWork";
 
 export const {
   useAvalonDocLabelAction,
-  useAvalonWhatWeSell,
   useAvalonWhatWeSellAnswer,
   useAvalonWhatWeSellStart,
   useAvalonDoc,

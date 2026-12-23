@@ -36,6 +36,7 @@ import { readPreparedConnection } from "../state/session";
 import { AvalonBrandSection } from "./AvalonBrand";
 import { AvalonCountryCombobox } from "./AvalonCountryCombobox";
 import { AvalonTemplatesSection } from "./AvalonTemplates";
+import { AvalonWorkdaysSection } from "./AvalonWorkdays";
 import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
@@ -49,7 +50,7 @@ import {
 } from "./settings/AvalonSettingsLayout";
 import { AvalonGateFailed } from "./AvalonWorkParts";
 import { avalonHostConnected, useAvalonGate, useAvalonHost } from "./useAvalonHost";
-import { useAvalonCompanyProfile, useAvalonCountryNeeded } from "./useAvalonMoney";
+import { useAvalonCompanyProfile, useAvalonCountryNeeded } from "./useAvalonCompany";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 /**
@@ -199,6 +200,7 @@ function Profile(
           ]}
         />
       </AvalonSettingsSection>
+      <AvalonWorkdaysSection {...props} canEdit={canEdit} />
       <AvalonBrandSection {...props} profile={profile} onRefresh={props.onRefresh} />
       <AvalonTemplatesSection environmentId={environmentId} orgId={orgId} />
       {editing ? <ProfileDialog {...props} onClose={() => setEditing(false)} /> : null}

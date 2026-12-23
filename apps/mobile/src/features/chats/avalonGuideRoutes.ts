@@ -16,8 +16,6 @@ export function avalonGuideTeamRoute(target: AvalonGuideActionTarget, companyCon
       return "AvalonScheduled" as const;
     case "settings:connections":
       return companyConnections ? ("AvalonConnections" as const) : ("AvalonMyMailbox" as const);
-    case "settings:sections":
-      return "AvalonSections" as const;
     case "settings:team":
       return "AvalonTeam" as const;
     default:

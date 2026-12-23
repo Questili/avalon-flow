@@ -1,5 +1,4 @@
 import { useAvalonTaskControls } from "@t3tools/client-runtime/avalon/react/avalonTaskControls";
-import { AVALON_PLACE_PATH } from "./avalonPlacePaths";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
@@ -22,7 +21,6 @@ import {
   avalonDeferralReceipt,
   avalonMailRuleReceipt,
   avalonMemoryChangesReceipt,
-  avalonMoneyInReceipt,
   avalonOwnerCheckReceipt,
   avalonTaskCardWithoutThread,
   type AvalonDigestCardView,
@@ -32,11 +30,6 @@ import {
   type AvalonTaskTone,
   AVALON_CARD_COPY,
 } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
-import {
-  AVALON_MONEY_IN_COPY,
-  avalonMoneyInShown,
-  type AvalonMoneyInCheckView,
-} from "@t3tools/client-runtime/avalon/avalonMoneyInCheck";
 import {
   avalonAddressPieces,
   avalonChoiceCardActions,
@@ -75,7 +68,6 @@ import {
   AVALON_CHOICE_DRAFT_COPY,
   AVALON_CHOICE_OPEN_LABEL,
   type AvalonChoiceDraftView,
-  type AvalonChoiceOpen,
   type AvalonSendEditBusy,
   type AvalonChoiceCardStatus,
   type AvalonChoiceCardView,
@@ -156,7 +148,7 @@ import { AvalonFoldText } from "./AvalonFold";
 import { avalonCardFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { avalonDocPreviewFile, openAvalonDoc, useAvalonOpenHere } from "./AvalonFilePreview";
-import type { AvalonPlaceSearch } from "./avalonPlaces";
+import { AVALON_BILLS_PATH, AVALON_RECORD_PATH } from "./avalonPlaceSearch";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -210,8 +202,6 @@ import { AvalonCountryCard } from "./AvalonCountryCard";
 import { AvalonHostTroubleCard } from "./AvalonHostTroubleCard";
 import { Breakable } from "./AvalonBreakable";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { AvalonStatementPasswordCard, AvalonStatementReviewCard } from "./AvalonStatementCards";
-import { AvalonUiBlock } from "./AvalonUiBlock";
 import { AvalonVisual } from "./AvalonVisual";
 import { avalonClient } from "./avalonClient";
 import { avalonKeepFocus } from "./avalonFocus";
@@ -285,7 +275,6 @@ function useWidgetPost(environmentId: EnvironmentId) {
  */
 export const AvalonCard = memo(function AvalonCard(props: {
   readonly widget: AvalonWidget | undefined;
-  readonly onUiReply?: ((text: string) => void) | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly viewerPersonId: AvalonPersonId | null;
@@ -341,20 +330,6 @@ export const AvalonCard = memo(function AvalonCard(props: {
       );
     case "country":
       return <AvalonCountryCard country={view.country} environmentId={props.environmentId} />;
-    case "ui":
-      return (
-        <AvalonUiBlock
-          environmentId={props.environmentId}
-          input={{
-            orgId: view.widget.orgId,
-            chatId: view.widget.chatId,
-            messageId: view.widget.messageId,
-            figureId: view.ref.figureId,
-          }}
-          figure={view.ref}
-          onReply={props.onUiReply}
-        />
-      );
     case "chart":
       return (
         <CardFrame>
@@ -390,12 +365,6 @@ export const AvalonCard = memo(function AvalonCard(props: {
           readOnly={props.readOnly === true}
         />
       );
-    case "statement_review":
-      return <AvalonStatementReviewCard review={view.review} environmentId={props.environmentId} />;
-    case "statement_password":
-      return (
-        <AvalonStatementPasswordCard password={view.password} environmentId={props.environmentId} />
-      );
     case "secret_request":
       // T3's own card, as in a coding thread: the value goes to T3's store, never to this chat.
       return (
@@ -413,8 +382,6 @@ export const AvalonCard = memo(function AvalonCard(props: {
           ownerLevel={ownerLevel !== false}
         />
       );
-    case "money_in_check":
-      return <AvalonMoneyInCheckCard check={view.check} />;
     case "host_trouble":
       return <AvalonHostTroubleCard widget={view.widget} environmentId={props.environmentId} />;
     case "mail_rule":
@@ -535,7 +502,10 @@ type TaskCardProps = {
   readonly readOnly: boolean;
 };
 
+const AVALON_OPEN_RECORD = msg("Open its record");
+
 export function AvalonTaskDetails({ task, environmentId, readOnly }: TaskCardProps) {
+  const m = useMessages();
   return (
     <>
       {task.workKey === null ? null : (
@@ -545,13 +515,12 @@ export function AvalonTaskDetails({ task, environmentId, readOnly }: TaskCardPro
             variant="outline"
             render={
               <Link
-                to={AVALON_PLACE_PATH.tasks}
-                params={{ environmentId, orgId: task.orgId }}
-                search={{ task: task.workKey }}
+                to={AVALON_RECORD_PATH}
+                params={{ environmentId, orgId: task.orgId, record: task.workKey }}
               />
             }
           >
-            {task.workKey}
+            {m(AVALON_OPEN_RECORD)}
           </Button>
         </div>
       )}
@@ -980,9 +949,9 @@ function AvalonBillBatchCard(props: {
                 variant="outline"
                 render={
                   <Link
-                    to="/avalon/$environmentId/$orgId/money"
+                    to={AVALON_BILLS_PATH}
                     params={{ environmentId: props.environmentId, orgId: bills.orgId }}
-                    search={{ bills: bills.batchId }}
+                    search={{ batch: bills.batchId }}
                   />
                 }
               >
@@ -1039,53 +1008,6 @@ function AvalonDigestCard(props: { readonly digest: AvalonDigestCardView }) {
       </ul>
       {digest.more === null ? null : <p className="text-xs text-muted-foreground">{digest.more}</p>}
     </CardFrame>
-  );
-}
-
-/** A check of money in against the bank: read-only, so a newer check only quiets it. */
-function AvalonMoneyInCheckCard(props: { readonly check: AvalonMoneyInCheckView }) {
-  const { check } = props;
-  const m = useMessages();
-  const [open, setOpen] = useState(false);
-  const shown = avalonMoneyInShown(check, open);
-  const tone = check.superseded ? "text-muted-foreground" : "text-foreground";
-  const body = (
-    <CardFrame label={check.accessibilityLabel}>
-      {check.superseded ? (
-        <p className="text-xs font-medium text-muted-foreground">
-          {AVALON_MONEY_IN_COPY.superseded}
-        </p>
-      ) : null}
-      <p className={cn("font-medium", tone)}>{check.title}</p>
-      {check.changes === null ? null : <p className="text-muted-foreground">{check.changes}</p>}
-      {shown.rows.length === 0 ? null : (
-        <ul className="flex flex-col gap-1.5">
-          {shown.rows.map((row) => (
-            <li key={row.key} className="flex flex-col gap-0.5">
-              {row.heading === null ? null : (
-                <p className="pt-1 text-xs font-medium text-muted-foreground">{row.heading}</p>
-              )}
-              <p className={cn("break-words", tone)}>{row.text}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {shown.toggle === null ? null : (
-        <div>
-          <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
-            {shown.toggle}
-          </Button>
-        </div>
-      )}
-    </CardFrame>
-  );
-  const receipt = avalonMoneyInReceipt(check, m);
-  return receipt === null ? (
-    body
-  ) : (
-    <AvalonReceiptLine {...receipt} accessibilityLabel={check.accessibilityLabel}>
-      {body}
-    </AvalonReceiptLine>
   );
 }
 
@@ -1546,13 +1468,6 @@ function AvalonChoiceCard(props: {
                   ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
                   : null)}
             </p>
-            {choice.outcome?.open == null ? null : (
-              <AvalonChoiceOpenLink
-                open={choice.outcome.open}
-                environmentId={environmentId}
-                orgId={choice.orgId}
-              />
-            )}
             {phase === "open" || props.closedAt === null ? null : (
               <time className="text-xs text-muted-foreground" dateTime={props.closedAt}>
                 {new Date(props.closedAt).toLocaleString()}
@@ -2225,40 +2140,6 @@ function AvalonSendDetail(props: {
  * The card's picture, such as a logo to confirm, at a bounded size on a mid grey that a white
  * logo and a black one both stand out on. Its bytes load from the viewer's signed asset URL.
  */
-/** Opens what a tap made where it lives: a list in Money, Clients or its own page. */
-function AvalonChoiceOpenLink(props: {
-  readonly open: AvalonChoiceOpen;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: string;
-}) {
-  const { open } = props;
-  const params = { environmentId: props.environmentId, orgId: props.orgId };
-  const search: AvalonPlaceSearch =
-    open.subscriptions === true ? { subscriptions: true } : { list: open.list };
-  return (
-    <Button
-      size="xs"
-      variant="outline"
-      render={
-        open.place === "money" ? (
-          <Link to="/avalon/$environmentId/$orgId/money" params={params} search={search} />
-        ) : open.place === "clients" ? (
-          <Link to="/avalon/$environmentId/$orgId/clients" params={params} search={search} />
-        ) : open.subscriptions === true ? (
-          <Link to="/avalon/$environmentId/$orgId/money" params={params} search={search} />
-        ) : (
-          <Link
-            to="/avalon/$environmentId/$orgId/list/$list"
-            params={{ ...params, list: open.list }}
-          />
-        )
-      }
-    >
-      {AVALON_CHOICE_OPEN_LABEL}
-    </Button>
-  );
-}
-
 /** A teammate's sent-up draft, rendered as a doc is; a long one opens under Show all. */
 function AvalonChoiceDraft(props: {
   readonly draft: AvalonChoiceDraftView;

@@ -22,7 +22,7 @@ import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
-import { avalonSchedule } from "../react/avalonWorkHooks.ts";
+import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import type { AvalonEngineListPlace } from "./hooks.ts";
 import {
   AVALON_VIEW_QUERY,

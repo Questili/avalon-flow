@@ -76,7 +76,8 @@ import { AvalonAgentReach } from "./AvalonReach";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
 import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
-import { AVALON_PLACE_PATH } from "./avalonPlaces";
+import { avalonChatRecordPlace } from "./avalonPlaces";
+import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import type { AvalonAgentPageTarget } from "./avalonAgentPageLink";
 import { AvalonLoadFailed } from "./AvalonWorkParts";
 import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
@@ -435,7 +436,7 @@ function AgentPageBody(props: {
             {page.playbooks.map((playbook) => (
               <li key={playbook.key}>
                 <Link
-                  to={AVALON_PLACE_PATH.files}
+                  to={AVALON_FILES_PATH}
                   params={{ environmentId, orgId }}
                   search={{ doc: playbook.key }}
                   onClick={props.onClose}
@@ -722,7 +723,7 @@ function AgentCharacter(props: {
               onClick={() => {
                 props.onClose();
                 void navigate({
-                  to: AVALON_PLACE_PATH.files,
+                  to: AVALON_FILES_PATH,
                   params: { environmentId, orgId },
                   search: { doc: character.key, history: true },
                 });
@@ -879,13 +880,7 @@ function AgentInHand(props: {
 }
 
 const changePlace = (change: AvalonAgentChange) =>
-  change.registerId === "docs"
-    ? { to: AVALON_PLACE_PATH.files, search: { doc: change.key } }
-    : change.registerId === "clients"
-      ? { to: AVALON_PLACE_PATH.clients, search: { client: change.key } }
-      : change.registerId === "projects"
-        ? { to: AVALON_PLACE_PATH.clients, search: { project: change.key } }
-        : { to: AVALON_PLACE_PATH.tasks, search: { task: change.key } };
+  avalonChatRecordPlace({ key: change.key, kind: change.registerId === "docs" ? "doc" : "entry" });
 
 /** The agent's last changes to records, read from `avalon_record_changes`, each with its way back. */
 function AgentChanged(props: {
@@ -944,7 +939,7 @@ function AgentChanged(props: {
                 </span>
                 <Link
                   to={place.to}
-                  params={{ environmentId, orgId }}
+                  params={{ environmentId, orgId, ...place.params }}
                   search={place.search}
                   onClick={props.onClose}
                   className="text-sm break-words text-foreground underline-offset-4 hover:underline"

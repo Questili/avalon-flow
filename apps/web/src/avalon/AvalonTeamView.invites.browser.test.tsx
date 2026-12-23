@@ -10,7 +10,6 @@ import { AvalonTeamView } from "./AvalonTeamView";
 const host = vi.hoisted(() => ({
   people: null as unknown,
   invites: null as unknown,
-  tasks: null as unknown,
   /** Each invite cancel sent, by invite id. */
   cancels: [] as Array<string>,
   /** The host's answer to a cancel: null takes it, else a refusal reason. */
@@ -57,12 +56,7 @@ vi.mock("./avalonPictures", async () => {
   };
 });
 vi.mock("./useAvalonWork", () => ({
-  useAvalonOpenCounts: () => undefined,
   useAvalonWorkDirectory: () => ({ names: new Map() }),
-}));
-vi.mock("./useAvalonShell", () => ({
-  useAvalonShell: () => null,
-  useAvalonSectionNamed: () => (text: string) => text,
 }));
 vi.mock(import("@t3tools/client-runtime/avalon/avalonAccess"), async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
@@ -74,7 +68,6 @@ vi.mock("./useAvalonFiles", () => ({ avalonFiles: {} }));
 vi.mock("./AvalonAvatar", () => ({ AvalonAvatar: () => null, AvalonInitials: () => null }));
 vi.mock("./AvalonAway", () => ({
   AvalonAwayRow: () => null,
-  AvalonHandOverButton: () => <button type="button">Give all open tasks to…</button>,
 }));
 vi.mock("./AvalonDevices", () => ({
   AvalonMyDevices: () => null,
@@ -85,6 +78,9 @@ vi.mock("./AvalonGithubLogin", () => ({
   AvalonGithubLoginRow: () => null,
   AvalonTeammateStatus: () => null,
 }));
+// Their Spaces read the engine; its own tests cover them.
+vi.mock("./engine/EnginePersonSpaces", () => ({ EnginePersonSpaces: () => null }));
+vi.mock("./engine/avalonEngineHooks", () => ({}));
 vi.mock("./AvalonReach", () => ({ AvalonPersonReach: () => null, AvalonReachList: () => null }));
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
@@ -118,7 +114,6 @@ vi.mock("./avalonClient", async () => {
   };
   const people = Atom.make(() => answer(host.people));
   const invites = Atom.make(() => answer(host.invites));
-  const tasks = Atom.make(() => answer(host.tasks));
   const projects = Atom.make(R.success({ theirs: [], open: [] }));
   const reach = Atom.make(R.success({ limits: [] }));
   const allowed = Atom.make(true);
@@ -132,7 +127,6 @@ vi.mock("./avalonClient", async () => {
     avalonClient: {
       people: () => people,
       invites: () => invites,
-      personTasks: () => tasks,
       teammateProjects: () => projects,
       reach: () => reach,
       inviteCreate: cmd("avalon:invite:create"),
@@ -162,7 +156,6 @@ function setup(input: {
 }) {
   host.people = input.people;
   host.invites = input.invites ?? { invites: [] };
-  host.tasks = { _tag: "loading" };
   host.cancels = [];
   host.refuse = input.refuse ?? null;
 }

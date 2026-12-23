@@ -1,3 +1,4 @@
+import type { AvalonImportCalls } from "@t3tools/client-runtime/avalon/engine/importing";
 import type { AvalonMailActs } from "@t3tools/client-runtime/avalon/engine/mailPlan";
 import type { AvalonSavedFile } from "@t3tools/client-runtime/avalon/engine/transfer";
 import {
@@ -26,7 +27,6 @@ import { Menu, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { EngineExportPanel } from "./EngineExport";
 import { EngineImportPanel } from "./EngineImport";
 import { EngineMailFeeds } from "./EngineManageMail";
-import type { EngineImportCalls } from "./engineTransferCalls";
 import { EngineTransferItems } from "./EngineTransferMenu";
 
 const target = { environmentId: "env" as EnvironmentId, orgId: AvalonOrgId.make("org") };
@@ -74,7 +74,7 @@ function directory() {
     undone: null,
     ...over,
   });
-  const calls: EngineImportCalls = {
+  const calls: AvalonImportCalls = {
     statement: async ({ password }) => {
       const said = password === undefined ? null : Redacted.value(password);
       opened.push(said);
@@ -135,6 +135,7 @@ function directory() {
           : [
               {
                 row: 2,
+                rows: [2],
                 line: 3,
                 field: "email",
                 fieldLabel: "Email",

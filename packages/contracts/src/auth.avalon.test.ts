@@ -14,7 +14,6 @@ import {
 } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { AvalonCacheDailyInput } from "./avalonHostCare.ts";
-import { AvalonBankSenderRpcs } from "./avalonBankSenders.ts";
 import {
   AVALON_RPC_AGGREGATES,
   AVALON_RPC_SCOPES,
@@ -59,14 +58,6 @@ it("decodes a coding-agent key's scope without allowing a pairing grant to mint 
   expect(isGrantScope(AuthAvalonChatScope)).toBe(true);
 });
 
-it.each(AvalonBankSenderRpcs)(
-  "guards $._tag for owners and co-owners with the Avalon chat grant",
-  ({ _tag }) => {
-    expect(clientRpcRequiredScopes(_tag, undefined)).toEqual([AuthAvalonChatScope]);
-    expect(avalonRpcAccess(_tag)).toBe("owner_level");
-  },
-);
-
 it("requires the person scope for avalon.work.looked even in the avalon-work aggregate", () => {
   const method = "avalon.work.looked";
   expect(avalonRpcAccess(method)).toBe("person");
@@ -95,19 +86,6 @@ it("requires the Usage grant and the owner level for daily cache figures, with a
   for (const localDate of ["2026-02-29", "2026-02-30", "2026-13-01", "2026-11-28T00:00:00Z", null])
     expect(accepts({ localDate })).toBe(false);
 });
-
-it.each(["avalon.work.recordPayment", "avalon.work.voidPayment"] as const)(
-  "%s takes the books: seeing Money alone records nothing",
-  (tag) => {
-    const access = avalonRpcAccess(tag);
-    expect(access).toBe("handover:books");
-    if (access === undefined) throw new Error("Missing access entry");
-    expect(avalonAccessAllows("co_owner", access)).toBe(true);
-    expect(avalonAccessAllows("member", access)).toBe(false);
-    expect(avalonAccessAllows("member", access, [{ thing: "money" }])).toBe(false);
-    expect(avalonAccessAllows("member", access, [{ thing: "books" }])).toBe(true);
-  },
-);
 
 it.each([
   ["avalon.memory.readRules", "handover:agents"],

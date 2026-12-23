@@ -21,9 +21,17 @@ import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { readCatalog } from "../store/catalog.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
-import { seenChanges, type SeenChange } from "./changes.ts";
+import type { Cmd } from "../types.ts";
+import { seenChanges, underOf, type SeenChange } from "./changes.ts";
 import { requestKey } from "../store/requestKey.ts";
-import { buildHistoryEntry, collectHistoryRefs, planUndo, type HistoryLookup } from "./describe.ts";
+import {
+  buildHistoryEntry,
+  collectHistoryRefs,
+  planUndo,
+  type HistoryLookup,
+  type UndoPlan,
+} from "./describe.ts";
+import { whoMay, whyNot } from "./whyNot.ts";
 
 const WrittenJson = Schema.fromJsonString(
   Schema.Array(
@@ -58,6 +66,22 @@ const refusalReasonOf = (rule: string): UndoRefusalReason => {
       return "rule";
   }
 };
+
+/** What an Undo's commands do, as rights name it. */
+const actsOf = (commands: ReadonlyArray<Cmd>) =>
+  commands.slice(0, 1).map((command) => (command.do === "move" ? command.by : command.do));
+
+/** A plan's own reason, with who may do it when this person may not. */
+const refusedWords = Effect.fnUntraced(function* (
+  one: SpaceAsker,
+  viewer: Viewer,
+  about: Held["row"],
+  plan: Extract<UndoPlan, { readonly ok: false }>,
+) {
+  return plan.acts === undefined
+    ? plan.say
+    : `${plan.say} ${yield* whoMay(one, viewer.c, about.id, plan.acts)} can.`;
+});
 
 type Line = SeenChange & { readonly entry: AvalonEngineHistoryEntry };
 
@@ -105,9 +129,10 @@ export const makeSpaceHistory = () => {
     let before = ask.before;
     let left = 0;
     let some = false;
+    const under = yield* underOf(viewer, about, ask.under);
     do {
       const wanted = ask.limit - lines.length;
-      const found = yield* seenChanges(viewer, about, { under: ask.under, before, limit: wanted });
+      const found = yield* seenChanges(viewer, about, { under, before, limit: wanted });
       const refs = collectHistoryRefs(viewer.c, found.items);
       const [titles, people, files, wakeups, keys] = yield* Effect.all([
         viewer.titles(refs.records),
@@ -159,7 +184,7 @@ export const makeSpaceHistory = () => {
             ask.before === undefined
               ? (yield* linesOf(viewer, one, about, { under: false, limit: 1 })).lines[0]?.change
               : undefined;
-          return { company, about: about.row, latest, ...page };
+          return { company, viewer, about: about.row, latest, ...page };
         }),
       ),
     );
@@ -176,7 +201,7 @@ export const makeSpaceHistory = () => {
       limit: Math.min(MAX_LIMIT, Math.max(1, Math.trunc(input.limit ?? DEFAULT_LIMIT))),
     });
     if (found === undefined) return yield* notTheirs;
-    const { company, about, latest, lines, left, before } = found;
+    const { company, viewer, about, latest, lines, left, before } = found;
 
     let undo: AvalonEngineUndoOffer | undefined;
     if (input.before === undefined) {
@@ -205,11 +230,16 @@ export const makeSpaceHistory = () => {
                   seq: plan.seq,
                   until: plan.until,
                   allowed: false,
-                  why: "ask" in dry ? "A similar record already exists." : dry.no,
+                  why: yield* whyNot(one, viewer, about, actsOf(plan.commands), dry),
                 };
         }
       } else if (plan.isMine && plan.withinWindow) {
-        undo = { seq: plan.seq, until: plan.until, allowed: false, why: plan.say };
+        undo = {
+          seq: plan.seq,
+          until: plan.until,
+          allowed: false,
+          why: yield* refusedWords(one, viewer, about, plan),
+        };
       }
     }
 
@@ -267,7 +297,7 @@ export const makeSpaceHistory = () => {
         : yield* notTheirs;
     if (before !== undefined) return before;
 
-    const { company, about, latest } = found;
+    const { company, viewer, about, latest } = found;
     const paused = isPausedFor(company, about.kind);
     if (paused !== undefined) {
       return {
@@ -290,7 +320,7 @@ export const makeSpaceHistory = () => {
       return {
         _tag: "refused",
         reason: plan.reason,
-        say: plan.say,
+        say: yield* refusedWords(one, viewer, about, plan),
       } satisfies AvalonEngineUndoResult;
 
     const outcome = yield* one.store.act(one.org, one.who, {
@@ -305,16 +335,10 @@ export const makeSpaceHistory = () => {
         wrote: outcome.wrote.map(({ id, kind, rev }) => ({ id, kind, rev })),
         say: plan.say,
       } satisfies AvalonEngineUndoResult;
-    if ("ask" in outcome)
-      return {
-        _tag: "refused",
-        reason: "rule",
-        say: "A similar record already exists.",
-      } satisfies AvalonEngineUndoResult;
     return {
       _tag: "refused",
-      reason: refusalReasonOf(outcome.rule),
-      say: outcome.no,
+      reason: "ask" in outcome ? "rule" : refusalReasonOf(outcome.rule),
+      say: yield* whyNot(one, viewer, about, actsOf(plan.commands), outcome),
     } satisfies AvalonEngineUndoResult;
   });
 

@@ -22,7 +22,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonBillSenders";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
 import { Button } from "../../components/ui/button";
@@ -32,8 +32,7 @@ import { AvalonConfirm } from "../AvalonConfirm";
 import { avalonClient } from "../avalonClient";
 import { AvalonGateFailed } from "../AvalonWorkParts";
 import { avalonHostConnected, useAvalonGate } from "../useAvalonHost";
-import { useAvalonBillSenders } from "../useAvalonMoney";
-import { useAvalonSectionOn } from "../useAvalonShell";
+import { useAvalonBillSenders } from "../useAvalonCompany";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 import { AvalonSenderAddress } from "./AvalonSenderAddress";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./AvalonSettingsControls";
@@ -111,8 +110,6 @@ export function AvalonBillSendersSection(props: AvalonWorkTarget) {
   const [query, setQuery] = useState("");
   const [notReadingOpen, setNotReadingOpen] = useState(false);
   const [allShown, setAllShown] = useState(false);
-  const moneyOn = useAvalonSectionOn(environmentId, "money");
-  const moneyOffId = useId();
 
   if (!permissions.visible || state._tag === "refused") return null;
 
@@ -208,12 +205,6 @@ export function AvalonBillSendersSection(props: AvalonWorkTarget) {
     </Button>
   ) : undefined;
   const question = ask === null ? null : avalonBillSenderConfirm(ask.action, ask.address);
-  const moneyOff = moneyOn ? null : (
-    <p id={moneyOffId} role="note" className="px-4 py-3 text-pretty text-sm text-muted-foreground">
-      {AVALON_BILL_SENDERS.moneyOff}
-    </p>
-  );
-
   const senderRow = (row: AvalonBillSenderRowView) => (
     <BillSenderRow
       key={row.address}
@@ -222,7 +213,6 @@ export function AvalonBillSendersSection(props: AvalonWorkTarget) {
       busy={busy !== null}
       onAct={(action) => setAsk({ action, address: row.address })}
       reading={reading.has(row.address)}
-      readOffReason={moneyOn ? null : moneyOffId}
       readLine={readLines[row.address] ?? null}
       onReadSince={() => {
         const since = readLines[row.address]?.since ?? avalonBillSenderSinceDefault(now);
@@ -235,18 +225,12 @@ export function AvalonBillSendersSection(props: AvalonWorkTarget) {
     <>
       {total === 0 ? (
         section(
-          <>
-            {moneyOff}
-            <AvalonSettingsEmpty action={addButton}>
-              {AVALON_BILL_SENDERS.empty}
-            </AvalonSettingsEmpty>
-          </>,
+          <AvalonSettingsEmpty action={addButton}>{AVALON_BILL_SENDERS.empty}</AvalonSettingsEmpty>,
         )
       ) : (
         <>
           {section(
             <>
-              {moneyOff}
               {total < LIST.searchFrom && addButton === undefined ? null : (
                 <div className="flex items-center gap-2 px-4 py-3">
                   {total < LIST.searchFrom ? null : (
@@ -378,7 +362,6 @@ function BillSenderRow(props: {
   readonly onAct: (action: AvalonBillSenderAction) => void;
   readonly reading: boolean;
   /** Set while Money is off: the id of the line that says why Read since waits. */
-  readonly readOffReason: string | null;
   readonly readLine: ReadLine | null;
   readonly onReadSince: () => void;
 }) {
@@ -422,9 +405,8 @@ function BillSenderRow(props: {
                       key="readSince"
                       size="xs"
                       variant="outline"
-                      disabled={props.reading || props.readOffReason !== null}
+                      disabled={props.reading}
                       aria-busy={props.reading}
-                      aria-describedby={props.readOffReason ?? undefined}
                       aria-label={`${props.reading ? AVALON_BILL_SENDERS.readSince.working : AVALON_BILL_SENDERS.readSince.open} ${row.address}`}
                       onClick={props.onReadSince}
                     >

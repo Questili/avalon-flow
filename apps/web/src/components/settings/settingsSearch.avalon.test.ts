@@ -25,19 +25,12 @@ it("finds Avalon's own Profile settings only where a host runs Avalon", () => {
     isWslSettingsRowVisible: false,
     hasThreadAutoSettlement: false,
   };
-  const first = (
-    query: string,
-    hasAvalonHost: boolean,
-    avalonSectionsOff: ReadonlyArray<string> = [],
-  ) =>
+  const first = (query: string, hasAvalonHost: boolean) =>
     searchSettings(
       query,
       filterAvailableSettingsSearchItems({
         ...availability,
-        isHidden: avalonSettingsSearchHidden(
-          { host: hasAvalonHost, dealsOn: !avalonSectionsOff.includes("deals") },
-          false,
-        ),
+        isHidden: avalonSettingsSearchHidden({ host: hasAvalonHost }, false),
       }),
     )[0];
   expect(first("quiet", true)).toMatchObject({
@@ -49,11 +42,6 @@ it("finds Avalon's own Profile settings only where a host runs Avalon", () => {
   expect(first("quiet", false)?.id).not.toBe("avalon-quiet-hours");
   expect(first("legal name", true)?.id).toBe("company-details");
   expect(first("legal name", false)?.id).not.toBe("company-details");
-  expect(first("bank alert address", true)).toMatchObject({
-    id: "avalon-bank-senders",
-    to: "/settings/avalon-connections",
-  });
-  expect(first("bank alert address", false)?.id).not.toBe("avalon-bank-senders");
   // Mail rules and the sender lists live under What agents do with company mail on Connections.
   expect(first("mail rules", true)).toMatchObject({
     id: "avalon-mail-rules",
@@ -65,18 +53,11 @@ it("finds Avalon's own Profile settings only where a host runs Avalon", () => {
     to: "/settings/avalon-connections",
   });
   expect(first("billing sender", false)?.id).not.toBe("avalon-bill-senders");
-  // Pipeline stages go with Prospects, and remain searchable by prospects, deals, or pipeline stages.
-  expect(first("pipeline stages", true)?.id).toBe("avalon-deals");
-  expect(first("prospects", true)?.id).toBe("avalon-deals");
-  expect(first("deals", true)?.id).toBe("avalon-deals");
-  expect(first("deal stages", true)?.id).toBe("avalon-deals");
-  expect(first("pipeline stages", true, ["deals"])?.id).not.toBe("avalon-deals");
-  expect(first("deal stages", true, ["deals"])?.id).not.toBe("avalon-deals");
   // The Avalon web app hides General's thread notifications; the search finds Avalon's own instead.
   const avalonWeb = avalonSettingsShown(
     filterAvailableSettingsSearchItems({
       ...availability,
-      isHidden: avalonSettingsSearchHidden({ host: true, dealsOn: true }, false),
+      isHidden: avalonSettingsSearchHidden({ host: true }, false),
     }),
     true,
   );

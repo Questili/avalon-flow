@@ -20,6 +20,7 @@ import {
   type LucideIcon,
   MessagesSquareIcon,
   PlusIcon,
+  SearchIcon,
 } from "lucide-react";
 import { type KeyboardEvent, type ReactElement, useId, useState } from "react";
 
@@ -34,6 +35,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "../components/ui/sidebar";
+import { openCommandPalette } from "../commandPaletteBus";
 import { cn } from "../lib/utils";
 import { EngineArchivedSpaces } from "./engine/EngineArchived";
 import { EnginePlaceItems } from "./engine/EnginePlace";
@@ -45,7 +47,6 @@ import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPre
 import { avalonInboxUnreadAtom, avalonInboxWaitingCountAtom } from "./avalonListSwitch";
 import { useAvalonNewSpaceAsk } from "./avalonNavSpaces";
 import { useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
-import { useAvalonDestinations } from "./useAvalonDestinations";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { avalonScheduled } from "./useAvalonScheduled";
@@ -71,7 +72,7 @@ interface AvalonNavRow {
 }
 
 /**
- * Avalon Flow's sidebar navigation: Chats, Files, Waiting on you, then the company's own Spaces in
+ * Avalon Flow's sidebar navigation: Search, Chats, Files, Waiting on you, then the company's own Spaces in
  * the person's order with "+", followed by utilities. T3's coding threads are not offered here.
  */
 export function AvalonNav() {
@@ -84,7 +85,6 @@ function AvalonNavList(props: AvalonWorkTarget) {
   const { environmentId, orgId } = props;
   const gt = useGT();
   const m = useMessages();
-  const places = useAvalonDestinations(props);
   const unreadCount = useAtomValue(avalonInboxUnreadAtom(environmentId));
   const waitingCount = useAtomValue(avalonInboxWaitingCountAtom(environmentId));
   const spaceWaits = useAvalonOpenSpaceWaits(props);
@@ -99,7 +99,7 @@ function AvalonNavList(props: AvalonWorkTarget) {
     pathname === "/avalon" ||
     pathname === "/avalon/" ||
     /^\/avalon\/[^/]+\/[^/]+\/?$/.test(pathname);
-  const isFiles = /^\/avalon\/[^/]+\/[^/]+\/(?:files|docs)(?:$|[/?#])/.test(pathname);
+  const isFiles = /^\/avalon\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
   const isWaiting = /^\/avalon\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
   const engineAt = /^\/avalon\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
 
@@ -168,11 +168,16 @@ function AvalonNavList(props: AvalonWorkTarget) {
         }),
   };
 
-  const top: ReadonlyArray<AvalonNavRow> = [
-    chatsRow,
-    ...(places.destinations.includes("files") ? [filesRow] : []),
-    waitingRow,
-  ];
+  const searchRow: AvalonNavRow = {
+    id: "search",
+    icon: SearchIcon,
+    name: gt({ context: "sidebar, opens the search box" })`Search`,
+    active: false,
+    link: <button type="button" onClick={() => openCommandPalette()} />,
+    data: { "data-avalon-search": "" },
+  };
+
+  const top: ReadonlyArray<AvalonNavRow> = [searchRow, chatsRow, filesRow, waitingRow];
 
   const ordered = orderEngineSpaces(avalonSpacePlaces(engine.spaces), navPrefs.prefs);
 

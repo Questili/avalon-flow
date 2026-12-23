@@ -1,8 +1,6 @@
 import { avalonComputerNoticeId, avalonNoticesOnlyChat } from "@t3tools/contracts";
-import { AvalonSpacesScreen } from "./AvalonSpacesScreen";
 import { AVALON_MY_MAILBOX_COPY } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { AVALON_WAITING_TITLE } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import { AVALON_LISTS } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_RULES_COPY } from "@t3tools/client-runtime/avalon/avalonRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 import type { StaticScreenProps } from "@react-navigation/native";
@@ -11,29 +9,22 @@ import { pageRoute, sheetRoute } from "../layout/route-options";
 import { AvalonEngineFormScreen } from "./engine/AvalonEngineFormScreen";
 import { AvalonEngineHistoryScreen } from "./engine/AvalonEngineHistoryScreen";
 import { AvalonEngineManageScreen } from "./engine/govern/AvalonEngineManageScreen";
+import { AvalonEngineImportScreen } from "./engine/AvalonEngineImportScreen";
+import { AvalonEngineNewScreen, AvalonEngineStarterScreen } from "./engine/AvalonEngineNewScreen";
 import { AvalonEngineScreen } from "./engine/AvalonEngineScreen";
 import { AvalonAgentsScreen } from "./AvalonAgentsScreen";
 import { AvalonAllSpacesScreen } from "./AvalonAllSpacesSheet";
+import { AvalonRecordLandingScreen } from "./AvalonRecordLanding";
+import { AvalonSearchScreen } from "./AvalonSearchScreen";
 import { AvalonAppearanceScreen } from "./AvalonAppearanceScreen";
-import { AvalonBarPlacesScreen } from "./AvalonBarPlacesScreen";
-import { AvalonBarScreen } from "./AvalonBarScreen";
 import { AvalonGuidesScreen } from "./AvalonGuidesScreen";
 import { AvalonChatScreen } from "./AvalonChatScreen";
 import { AvalonChatsScreen, AvalonCompanyChatsScreen } from "./AvalonChatsScreen";
-import { AvalonClientScreen } from "./AvalonClientScreen";
-import { AvalonBankSenderAddScreen } from "./AvalonBankSenders";
 import { AvalonBillSenderAddScreen } from "./AvalonBillSenders";
 import { AvalonCompanyScreen } from "./AvalonCompanyScreen";
+import { AvalonWorkdaysFormScreen } from "./AvalonWorkdays";
 import { AvalonHostScreen } from "./AvalonHostScreen";
-import { AvalonDealEditScreen } from "./AvalonDealEditScreen";
-import { AvalonDealNewScreen } from "./AvalonDealNewScreen";
-import { AvalonDealScreen } from "./AvalonDealScreen";
-import { AvalonRecordLandingScreen } from "./AvalonRecordLanding";
-import { AvalonDealsConcernScreen } from "./AvalonDealsConcernScreen";
-import { AvalonDealStagesScreen } from "./AvalonDealsSettings";
 import { AvalonScheduledItemScreen, AvalonScheduledScreen } from "./AvalonScheduledScreen";
-import { AvalonSectionsScreen } from "./AvalonSectionsScreen";
-import { AvalonImportScreen } from "./AvalonImportScreen";
 import {
   AvalonConnectionAddScreen,
   AvalonConnectionEditScreen,
@@ -51,66 +42,31 @@ import { AvalonGitHubConnectScreen } from "./connections/AvalonGitHubConnect";
 import { AvalonFileMoveScreen, AvalonFileNameScreen } from "./AvalonFileSheets";
 import { AvalonFilesScreen } from "./AvalonFilesScreen";
 import { AvalonFileScreen } from "./AvalonFileScreen";
-import { AvalonListsScreen } from "./AvalonListsScreen";
 import { AvalonDocScreen } from "./AvalonDocScreen";
-import {
-  AvalonDocChangesScreen,
-  AvalonDocHistoryScreen,
-  AvalonSearchScreen,
-} from "./AvalonDocVersionScreens";
+import { AvalonDocChangesScreen, AvalonDocHistoryScreen } from "./AvalonDocVersionScreens";
 import { AvalonGroupFormScreen } from "./AvalonGroupFormScreen";
-import { AvalonListNewScreen } from "./AvalonListNewScreen";
 import { AvalonPeoplePickScreen } from "./AvalonPeoplePickScreen";
 import { AvalonGroupScreen } from "./AvalonGroupScreen";
 import { AvalonLeadFormScreen } from "./AvalonLeadFormScreen";
-import { AvalonListSettingsScreen, AvalonPaymentScreen } from "./AvalonListEntry";
-import { AvalonEntryEditScreen } from "./AvalonListEntryEdit";
-import { AvalonListEntryNewScreen } from "./AvalonListEntryNew";
-import { AvalonDatesScreen, AvalonListScreen } from "./AvalonListScreen";
 import { AvalonLeadScreen } from "./AvalonLeadScreen";
 import { AvalonMemoryScreen } from "./AvalonMemoryScreen";
 import { AvalonRulesScreen } from "./AvalonRulesScreen";
-import { AvalonRatesScreen } from "./AvalonMoneyEstimate";
-import { AvalonSubscriptionsScreen } from "./AvalonSubscriptions";
-import { AvalonProjectLeadScreen } from "./AvalonProjectLeadScreen";
-import { AvalonProjectPeopleScreen } from "./AvalonProjectPeopleScreen";
-import { AvalonProjectScreen } from "./AvalonProjectScreen";
 import { AvalonNotificationsScreen } from "./AvalonNotificationsScreen";
 import { AvalonSettingsScreen } from "./AvalonSettings";
 import { AvalonThisPhoneScreen } from "./AvalonThisPhoneScreen";
 import { AvalonBriefFormScreen } from "./AvalonBriefs";
 import { AvalonCheckInFormScreen } from "./AvalonCheckIns";
-import { AvalonGoalFormScreen } from "./AvalonGoals";
 import { AvalonInviteScreen } from "./AvalonInviteScreen";
-import { AvalonReceiptApplyScreen, AvalonReceiptNewScreen } from "./AvalonInvoice";
-import {
-  AvalonBillFixScreen,
-  AvalonExpenseNewScreen,
-  AvalonInvoiceNewScreen,
-} from "./AvalonMoneyForms";
+import { AvalonBillFixScreen } from "./AvalonBillFixScreen";
 import { AvalonBillsAddScreen, AvalonBillsScreen } from "./AvalonBills";
 import { AvalonSharedFileScreen } from "./AvalonSharedFileScreen";
 import { AvalonJoinScreen } from "./AvalonJoinScreen";
 import { AvalonRecoverScreen } from "./AvalonRecoverScreen";
-import { AvalonBudgetScreen } from "./AvalonMoneyAnswers";
-import { AvalonMoneyPageScreen } from "./AvalonMoneyPages";
 import { AvalonTeamScreen } from "./AvalonTeamScreen";
 import { AvalonDevicesScreen } from "./AvalonDevicesScreen";
 import { AvalonProfileEditScreen, AvalonProfileScreen } from "./AvalonProfileScreen";
 import { AvalonTeammateScreen } from "./AvalonTeammateScreen";
 import { AvalonWaitingScreen } from "./AvalonWaitingScreen";
-import { AvalonWorkAssignScreen } from "./AvalonWorkAssignScreen";
-import { AvalonWorkHandBackScreen } from "./AvalonWorkHandBackScreen";
-import {
-  AvalonClientFormScreen,
-  AvalonContactFormScreen,
-  AvalonMilestoneFormScreen,
-  AvalonProjectFormScreen,
-} from "./AvalonWorkFormScreens";
-import { AvalonTouchFormScreen } from "./AvalonTouchFormScreen";
-import { AvalonWorkItemScreen } from "./AvalonWorkItemScreen";
-import { AvalonWorkNewScreen } from "./AvalonWorkNewScreen";
-import { AvalonWorkScreen } from "./AvalonWorkScreen";
 
 /** Previously delivered links can name the notices router, its former group sheet or a DM event. */
 function ChatRoute(props: Parameters<typeof AvalonChatScreen>[0]) {
@@ -151,11 +107,7 @@ function EngineDraftRoute(
 export const AVALON_SCREENS = {
   AvalonChats: createNativeStackScreen({
     screen: AvalonChatsScreen,
-    // Numbers left the app: its old links, a number's too, open Chats.
-    linking: {
-      path: "kin",
-      alias: ["kin/:environmentId/:orgId/numbers", "kin/:environmentId/:orgId/numbers/:number"],
-    },
+    linking: "kin",
     options: pageRoute({ title: "Avalon Flow" }),
   }),
   // A Settings page: the name puts it in the Settings tab, beside the list on wide layouts.
@@ -182,21 +134,24 @@ export const AVALON_SCREENS = {
   }),
   AvalonAllSpaces: createNativeStackScreen({
     screen: AvalonAllSpacesScreen,
+    // The addresses the fixed screens had, which are Spaces now.
+    linking: {
+      path: "kin/:environmentId/:orgId/spaces",
+      alias: [
+        "kin/:environmentId/:orgId/work",
+        "kin/:environmentId/:orgId/lists",
+        "kin/:environmentId/:orgId/lists/:list",
+        "kin/:environmentId/:orgId/dates",
+        "kin/:environmentId/:orgId/subscriptions",
+        "kin/:environmentId/:orgId/space/:space",
+        "kin/:environmentId/:orgId/settings/bar",
+        "kin/:environmentId/:orgId/settings/deals",
+        "kin/:environmentId/:orgId/settings/sections",
+        "kin/:environmentId/:orgId/numbers",
+        "kin/:environmentId/:orgId/numbers/:number",
+      ],
+    },
     options: sheetRoute({ detent: 0.75 }),
-  }),
-  AvalonBar: createNativeStackScreen({
-    screen: AvalonBarScreen,
-    linking: "kin/:environmentId/:orgId/settings/bar",
-    options: pageRoute({ itemStyle: "standard" }),
-  }),
-  AvalonBarPlaces: createNativeStackScreen({
-    screen: AvalonBarPlacesScreen,
-    options: pageRoute(),
-  }),
-  AvalonSpace: createNativeStackScreen({
-    screen: AvalonSpacesScreen,
-    linking: "kin/:environmentId/:orgId/space/:space",
-    options: pageRoute(),
   }),
   AvalonEngine: createNativeStackScreen({
     screen: AvalonEngineScreen,
@@ -222,6 +177,33 @@ export const AVALON_SCREENS = {
       path: "kin/:environmentId/:orgId/engine/:draft/draft",
       alias: ["kin/:environmentId/:orgId/app/:draft/draft"],
     },
+    options: pageRoute(),
+  }),
+  // A link that names a record alone, by its number or the key it had before Spaces.
+  AvalonRecordLanding: createNativeStackScreen({
+    screen: AvalonRecordLandingScreen,
+    linking: {
+      path: "kin/:environmentId/:orgId/records/:key",
+      alias: [
+        "kin/:environmentId/:orgId/records/:kind/:key",
+        "kin/:environmentId/:orgId/work/:key",
+        "kin/:environmentId/:orgId/clients/:key",
+        "kin/:environmentId/:orgId/projects/:key",
+        "kin/:environmentId/:orgId/deals/:key",
+      ],
+    },
+    options: pageRoute(),
+  }),
+  AvalonEngineNew: createNativeStackScreen({
+    screen: AvalonEngineNewScreen,
+    options: pageRoute(),
+  }),
+  AvalonEngineStarter: createNativeStackScreen({
+    screen: AvalonEngineStarterScreen,
+    options: pageRoute(),
+  }),
+  AvalonEngineImport: createNativeStackScreen({
+    screen: AvalonEngineImportScreen,
     options: pageRoute(),
   }),
   AvalonEngineHistory: createNativeStackScreen({
@@ -255,61 +237,6 @@ export const AVALON_SCREENS = {
     linking: "kin/:environmentId/:orgId/rules",
     options: pageRoute({ title: AVALON_RULES_COPY.title }),
   }),
-  AvalonWork: createNativeStackScreen({
-    screen: AvalonWorkScreen,
-    linking: "kin/:environmentId/:orgId/work",
-    options: pageRoute({ title: "Tasks" }),
-  }),
-  AvalonWorkItem: createNativeStackScreen({
-    screen: AvalonWorkItemScreen,
-    linking: "kin/:environmentId/:orgId/work/:task",
-    options: pageRoute({ title: "Task" }),
-  }),
-  AvalonLists: createNativeStackScreen({
-    screen: AvalonListsScreen,
-    linking: "kin/:environmentId/:orgId/lists",
-    options: pageRoute({ title: AVALON_LISTS.title }),
-  }),
-  AvalonList: createNativeStackScreen({
-    screen: AvalonListScreen,
-    linking: "kin/:environmentId/:orgId/lists/:list",
-    options: pageRoute({ title: "List" }),
-  }),
-  // In the bank, the month, the next 30 days, To look at and set-up: Money's home opens each.
-  AvalonMoneyPage: createNativeStackScreen({
-    screen: AvalonMoneyPageScreen,
-    options: pageRoute({ title: "Money" }),
-  }),
-  AvalonDates: createNativeStackScreen({
-    screen: AvalonDatesScreen,
-    linking: "kin/:environmentId/:orgId/dates",
-    options: pageRoute({ title: "All dates" }),
-  }),
-  // Full sheets, so the keyboard never covers what is being typed.
-  AvalonPayment: createNativeStackScreen({
-    screen: AvalonPaymentScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonBudget: createNativeStackScreen({
-    screen: AvalonBudgetScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonReceiptNew: createNativeStackScreen({
-    screen: AvalonReceiptNewScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonListEntryNew: createNativeStackScreen({
-    screen: AvalonListEntryNewScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonInvoiceNew: createNativeStackScreen({
-    screen: AvalonInvoiceNewScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonExpenseNew: createNativeStackScreen({
-    screen: AvalonExpenseNewScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
   AvalonBillFix: createNativeStackScreen({
     screen: AvalonBillFixScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
@@ -327,35 +254,13 @@ export const AVALON_SCREENS = {
     linking: "kin/:environmentId/:orgId/bills",
     options: pageRoute({ title: "Bills added" }),
   }),
-  AvalonReceiptApply: createNativeStackScreen({
-    screen: AvalonReceiptApplyScreen,
-    options: sheetRoute({ detent: 0.75 }),
-  }),
-  AvalonEntryEdit: createNativeStackScreen({
-    screen: AvalonEntryEditScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonListSettings: createNativeStackScreen({
-    screen: AvalonListSettingsScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonSubscriptions: createNativeStackScreen({
-    screen: AvalonSubscriptionsScreen,
-    linking: "kin/:environmentId/:orgId/subscriptions",
-    options: pageRoute({ title: "Subscriptions" }),
-  }),
-  // A full sheet, so the keyboard never covers the rate being typed.
-  AvalonRates: createNativeStackScreen({
-    screen: AvalonRatesScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
   AvalonCompany: createNativeStackScreen({
     screen: AvalonCompanyScreen,
     linking: "kin/:environmentId/:orgId/company",
     options: pageRoute({ title: "Company details" }),
   }),
-  AvalonBankSenderAdd: createNativeStackScreen({
-    screen: AvalonBankSenderAddScreen,
+  AvalonWorkdaysForm: createNativeStackScreen({
+    screen: AvalonWorkdaysFormScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   AvalonBillSenderAdd: createNativeStackScreen({
@@ -417,64 +322,6 @@ export const AVALON_SCREENS = {
     screen: AvalonOwnConnectionKeyScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
-  AvalonWorkAssign: createNativeStackScreen({
-    screen: AvalonWorkAssignScreen,
-    options: sheetRoute({ detent: 0.75 }),
-  }),
-  AvalonWorkHandBack: createNativeStackScreen({
-    screen: AvalonWorkHandBackScreen,
-    options: sheetRoute({ detent: 0.6 }),
-  }),
-  AvalonWorkNew: createNativeStackScreen({
-    screen: AvalonWorkNewScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonClient: createNativeStackScreen({
-    screen: AvalonClientScreen,
-    linking: "kin/:environmentId/:orgId/clients/:party",
-    options: pageRoute({ title: "Client" }),
-  }),
-  AvalonProject: createNativeStackScreen({
-    screen: AvalonProjectScreen,
-    linking: "kin/:environmentId/:orgId/projects/:project",
-    options: pageRoute({ title: "Project" }),
-  }),
-  AvalonRecordLanding: createNativeStackScreen({
-    screen: AvalonRecordLandingScreen,
-    linking: "kin/:environmentId/:orgId/records/:kind/:key",
-    options: pageRoute(),
-  }),
-  AvalonDeal: createNativeStackScreen({
-    screen: AvalonDealScreen,
-    linking: "kin/:environmentId/:orgId/deals/:deal",
-    options: pageRoute({ title: "Deal" }),
-  }),
-  AvalonDealNew: createNativeStackScreen({
-    screen: AvalonDealNewScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonDealEdit: createNativeStackScreen({
-    screen: AvalonDealEditScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonDealsConcern: createNativeStackScreen({
-    screen: AvalonDealsConcernScreen,
-    options: pageRoute(),
-  }),
-  AvalonDealStages: createNativeStackScreen({
-    screen: AvalonDealStagesScreen,
-    linking: "kin/:environmentId/:orgId/settings/deals",
-    options: pageRoute({ title: "Deals" }),
-  }),
-  AvalonSections: createNativeStackScreen({
-    screen: AvalonSectionsScreen,
-    linking: "kin/:environmentId/:orgId/settings/sections",
-    options: pageRoute({ title: "Sections" }),
-  }),
-  AvalonImport: createNativeStackScreen({
-    screen: AvalonImportScreen,
-    options: pageRoute({ title: "Import a file" }),
-  }),
   AvalonDoc: createNativeStackScreen({
     screen: AvalonDocScreen,
     linking: "kin/:environmentId/:orgId/docs/:doc",
@@ -529,10 +376,6 @@ export const AVALON_SCREENS = {
     linking: "kin/:environmentId/:orgId/search",
     options: pageRoute(),
   }),
-  AvalonGoalForm: createNativeStackScreen({
-    screen: AvalonGoalFormScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
   AvalonCheckInForm: createNativeStackScreen({
     screen: AvalonCheckInFormScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
@@ -541,38 +384,10 @@ export const AVALON_SCREENS = {
     screen: AvalonBriefFormScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
-  AvalonClientForm: createNativeStackScreen({
-    screen: AvalonClientFormScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonContactForm: createNativeStackScreen({
-    screen: AvalonContactFormScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonTouchForm: createNativeStackScreen({
-    screen: AvalonTouchFormScreen,
-    options: sheetRoute({ detent: 0.75 }),
-  }),
-  AvalonProjectForm: createNativeStackScreen({
-    screen: AvalonProjectFormScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonMilestoneForm: createNativeStackScreen({
-    screen: AvalonMilestoneFormScreen,
-    options: sheetRoute({ detent: 0.6 }),
-  }),
   AvalonTeam: createNativeStackScreen({
     screen: AvalonTeamScreen,
     linking: "kin/:environmentId/:orgId/team",
     options: pageRoute({ title: "Team" }),
-  }),
-  AvalonProjectLead: createNativeStackScreen({
-    screen: AvalonProjectLeadScreen,
-    options: sheetRoute({ detent: 0.75 }),
-  }),
-  AvalonProjectPeople: createNativeStackScreen({
-    screen: AvalonProjectPeopleScreen,
-    options: sheetRoute({ detent: 0.75 }),
   }),
   AvalonTeammate: createNativeStackScreen({
     screen: AvalonTeammateScreen,
@@ -641,10 +456,6 @@ export const AVALON_SCREENS = {
   }),
   AvalonGroupForm: createNativeStackScreen({
     screen: AvalonGroupFormScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  AvalonListNew: createNativeStackScreen({
-    screen: AvalonListNewScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   AvalonCompanyChats: createNativeStackScreen({

@@ -106,19 +106,15 @@ function AvalonTurnReceiptList(props: {
         return (
           <li key={row.id} className="flex items-start gap-2 py-1.5">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              {place === null ? (
-                name
-              ) : (
-                <Link
-                  to={place.to}
-                  params={{ environmentId, orgId: props.orgId, ...place.params }}
-                  search={place.search}
-                  onClick={props.onOpenEntry}
-                  className="flex min-w-0 items-baseline gap-1.5 rounded-sm text-sm outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
-                >
-                  {name}
-                </Link>
-              )}
+              <Link
+                to={place.to}
+                params={{ environmentId, orgId: props.orgId, ...place.params }}
+                search={place.search}
+                onClick={props.onOpenEntry}
+                className="flex min-w-0 items-baseline gap-1.5 rounded-sm text-sm outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
+              >
+                {name}
+              </Link>
               <span className="text-xs text-muted-foreground">
                 {undone ? `${row.what} · ${AVALON_AGENT_CHANGES.undone}` : row.what}
               </span>

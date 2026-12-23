@@ -18,7 +18,7 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
   useAvalonGate: () => null,
   avalonHostConnected: () => true,
 }));
-vi.mock(import("./useAvalonMoney"), async (importOriginal) => ({
+vi.mock(import("./useAvalonCompany"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAvalonCompanyProfile: (() => ({
     state: { _tag: "ready", value: host.profile },
@@ -155,5 +155,35 @@ describe("Settings → Company details form", () => {
     await expect.element(country).toHaveValue("Japan");
     await userEvent.click(companyForm().getByRole("button", { name: "Save details" }));
     expect(host.saved).toEqual([{ orgId: "org-1", rev: 3, country: "JP" }]);
+  });
+
+  it("takes a pasted list of holidays, names the line it can't read, and saves only what changed", async () => {
+    setup();
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonCompanyProfileSettings />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByText("Saturday, Sunday")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Edit working days" }));
+    const form = page.getByRole("dialog", { name: "Edit working days" });
+    await userEvent.click(form.getByRole("button", { name: "Saturday" }));
+    const holidays = form.getByRole("textbox", { name: "Holidays" });
+    await userEvent.fill(holidays, "26 January 2027\tRepublic Day\n04/05/2027\tSpring");
+    const save = form.getByRole("button", { name: "Save working days" });
+    await userEvent.click(save);
+    await expect.element(form.getByText(/^Line 2: 04\/05\/2027 could be two days/)).toBeVisible();
+    expect(host.saved).toEqual([]);
+    await userEvent.fill(holidays, "26 January 2027\tRepublic Day");
+    await userEvent.click(save);
+    await expect.element(form).not.toBeInTheDocument();
+    expect(host.saved).toEqual([
+      {
+        orgId: "org-1",
+        rev: 3,
+        daysOff: [0],
+        holidays: [{ day: "2027-01-26", name: "Republic Day" }],
+      },
+    ]);
   });
 });

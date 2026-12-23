@@ -1,5 +1,3 @@
-import type { AvalonDestination } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import type { AvalonPlaces } from "@t3tools/client-runtime/avalon/avalonPlaces";
 import {
   EnvironmentId,
   AvalonAgentId,
@@ -31,7 +29,7 @@ const groupsSeen = vi.hoisted(() => ({
   values: [] as Array<ReadonlyArray<string>>,
   shortcuts: new Map<string, string | undefined>(),
 }));
-const placesSeen = vi.hoisted(() => ({ atom: null as unknown, owner: null as unknown }));
+const placesSeen = vi.hoisted(() => ({ owner: null as unknown }));
 const engineSeen = vi.hoisted(() => ({ atom: null as unknown }));
 
 vi.mock(import("./engine/avalonEngineHooks"), async (importOriginal) => {
@@ -49,13 +47,10 @@ vi.mock(import("./engine/avalonEngineHooks"), async (importOriginal) => {
 
 vi.mock(import("./avalonPlacesAtom"), async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
-  const places = Atom.make<AvalonPlaces>({ destinations: [], answered: true }).pipe(Atom.keepAlive);
-  placesSeen.atom = places;
   const owner = Atom.make(true).pipe(Atom.keepAlive);
   placesSeen.owner = owner;
   return {
     ...(await importOriginal()),
-    avalonPlacesAtom: () => places,
     avalonOwnerLevelHereAtom: (() => owner) as never,
   };
 });
@@ -157,7 +152,6 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       ...actual.avalonClient,
       inbox: () => inbox,
       leads: () => leads,
-      workRead: gated(actual.avalonClient.workRead),
       search: {
         ...actual.avalonClient.search,
         run: (_registry: unknown, { input }: { input: { text: string; messages?: true } }) =>
@@ -206,7 +200,6 @@ import {
 const chatsPath = `/avalon/${target.environmentId}/${target.orgId}/chat-chief`;
 
 function setup(
-  destinations: ReadonlyArray<AvalonDestination>,
   spaces: ReadonlyArray<AvalonEngineCard> = [],
   drafts: ReadonlyArray<AvalonEngineDraftCard> = [],
 ) {
@@ -217,10 +210,6 @@ function setup(
   appAtomRegistry.set(placesSeen.owner as Atom.Writable<boolean>, true);
   appAtomRegistry.set(grants.atom as Atom.Writable<boolean>, false);
   appAtomRegistry.set(engineSeen.atom as Atom.Writable<unknown>, { spaces, drafts });
-  appAtomRegistry.set(placesSeen.atom as Atom.Writable<AvalonPlaces>, {
-    destinations,
-    answered: true,
-  });
 }
 
 async function renderPalette(path = chatsPath) {
@@ -240,7 +229,6 @@ const onMac = () => vi.spyOn(Navigator.prototype, "platform", "get").mockReturnV
 describe("Avalon Flow's rows in the command palette", () => {
   it("lists Chats, Files, Waiting on you, and live Spaces in personal order with zero legacy entries", async () => {
     setup(
-      ["chats", "tasks", "money", "clients", "files"],
       [makeSpace("bookings", "Bookings"), makeSpace("stock", "Stock", true)],
       [{ draftId: "draft-1", name: "Suppliers", changes: false }],
     );
@@ -282,7 +270,7 @@ describe("Avalon Flow's rows in the command palette", () => {
   });
 
   it("finds chats and messages and opens Settings inside Avalon Flow", async () => {
-    setup(["chats", "files"]);
+    setup();
     appAtomRegistry.set(grants.atom as Atom.Writable<boolean>, true);
     await using screen = await renderPalette();
 

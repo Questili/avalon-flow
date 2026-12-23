@@ -1,4 +1,3 @@
-import { avalonIsDealKey } from "@t3tools/client-runtime/avalon/avalonDeals";
 import { useNavigation } from "@react-navigation/native";
 import {
   avalonBodyMarkdown,
@@ -20,7 +19,6 @@ import {
   type EnvironmentId,
   type AvalonEmbed,
   type AvalonUiRef,
-  type AvalonUiSubscribeInput,
   type AvalonMessageLink,
   type AvalonMessageLinkTarget,
 } from "@t3tools/contracts";
@@ -83,15 +81,9 @@ export function useAvalonOpenTarget(environmentId: EnvironmentId, orgId: string)
             space: to.space,
             record: to.key,
           });
-        return to.kind === "client"
-          ? navigation.navigate("AvalonClient", { ...where, party: to.key })
-          : to.kind === "project"
-            ? navigation.navigate("AvalonProject", { ...where, project: to.key })
-            : to.kind === "doc"
-              ? navigation.navigate("AvalonDoc", { ...where, doc: to.key })
-              : avalonIsDealKey(to.key)
-                ? navigation.navigate("AvalonDeal", { ...where, deal: to.key })
-                : navigation.navigate("AvalonWorkItem", { ...where, task: to.key });
+        return to.kind === "doc"
+          ? navigation.navigate("AvalonDoc", { ...where, doc: to.key })
+          : navigation.navigate("AvalonRecordLanding", { ...where, key: to.key });
     }
   };
 }
@@ -147,8 +139,6 @@ type PageText = Omit<Parameters<typeof AvalonLinkedText>[0], "markdown"> & {
   readonly body: string;
   readonly embeds: ReadonlyArray<AvalonEmbed> | undefined;
   readonly ui?: readonly AvalonUiRef[] | undefined;
-  readonly uiTarget?: Pick<AvalonUiSubscribeInput, "chatId" | "messageId"> | undefined;
-  readonly onUiReply?: ((text: string) => void) | undefined;
   /** Where a figure's file is; null draws figures as their titles, as a draft does. */
   readonly where: { readonly environmentId: EnvironmentId; readonly orgId: string } | null;
 };
@@ -165,8 +155,6 @@ function AvalonPageText(props: PageText & { readonly markdown: string }) {
           environmentId={where.environmentId}
           orgId={AvalonOrgId.make(where.orgId)}
           embed={piece.embed}
-          uiTarget={props.uiTarget}
-          onUiReply={props.onUiReply}
         />
       )}
     </Fragment>

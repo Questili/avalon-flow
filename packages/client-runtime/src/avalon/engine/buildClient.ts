@@ -28,7 +28,7 @@ import { retryWhileAvalonUnavailable } from "../avalonStreams.ts";
 import { subscribeAvalonDynamic } from "../avalonSubscription.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
-import { avalonSchedule } from "../react/avalonWorkHooks.ts";
+import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import { useAvalonPicks } from "./pickHooks.ts";
 import { makeAvalonEngineTaps } from "./act.ts";
 import type { AvalonEngineListPlace } from "./hooks.ts";
