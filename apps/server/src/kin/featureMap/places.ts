@@ -36,6 +36,31 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "bell",
+    "name": "Notifications, a list of what the app told you, each opening what it is about",
+    "synonyms": [
+      "Reminders",
+      "Alerts",
+      "What is due or late"
+    ],
+    "web": [
+      "home",
+      "button:Notifications"
+    ],
+    "phone": [
+      "tab:chats",
+      "KinBell"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "The one place for what the app tells one person: given, due or late records, automations, follow-ups, devices and access. Each line is worked out for its reader when read, and leaves when its record is done or no longer theirs to see. Pushes about it come from here.",
+    "form": false
+  },
+  {
     "id": "chat-agent",
     "name": "Talk to an agent",
     "web": [
@@ -345,7 +370,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Through the agent, which reads repos, PRs and runs with gh and posts as Avalon Flow's GitHub App where it is installed, else as the owner's login (Settings, Connections). Teammates can request reviews of watched repos in direct and group chats when everyone there can see the repo; the review posts on the asked PR and its receipt goes to the asker's direct chat. Teammates can also link watched PRs to visible Work tasks. Listing repos and changing watch settings stay owner-level.",
+    "note": "Through the agent, which reads repos, PRs and runs with gh and posts as Avalon Flow's GitHub App where it is installed, else as the owner's login (Settings, Connections). Teammates can request reviews of watched repos in direct and group chats when everyone there can see the repo; the review posts on the asked PR and its receipt goes to the asker's direct chat. Teammates can also link watched PRs to tasks they can open. Listing repos and changing watch settings stay owner-level.",
     "form": false
   },
   {
@@ -781,7 +806,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Everyone who reads Work has Files; each sees the docs and folders they may open (Money only with Money, From mail only for the owners). A doc or file opens in place; Back returns to the folder.",
+    "note": "Everyone has Files; each sees the docs and folders they may open (Money only for the owners and whoever can see money papers, From mail only for the owners). A doc or file opens in place; Back returns to the folder.",
     "form": false
   },
   {
@@ -1538,7 +1563,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "It asks the name; what the new person will see (Money, Clients) starts at the usual and sits behind More, whose line says it. The owner or a co-owner can change it there; it is kept with the invite and given when they join. A name that matches someone already on the team or an open invite is a warning, never a block.",
+    "note": "It asks the name; whether the new person can see money papers starts at the usual and sits behind More, whose line says it. Each Space's roles are given in that Space. The owner or a co-owner can change it there; it is kept with the invite and given when they join. A name that matches someone already on the team or an open invite is a warning, never a block.",
     "form": true
   },
   {
@@ -1592,7 +1617,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Owners hold every one. On a teammate's page each is a switch beside Money and Clients; a shared mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to the asker if an owner, else to the owners; the tap applies it once.",
+    "note": "Owners hold every one. On a teammate's page each is a switch below money papers; a shared mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to the asker if an owner, else to the owners; the tap applies it once.",
     "form": false
   },
   {
@@ -1831,6 +1856,7 @@ export const KIN_PLACES = [
     ],
     "phone": [
       "tab:chats",
+      "KinWaiting",
       "KinAllSpaces",
       "KinEngineNew",
       "KinEngineStarter"
@@ -1932,6 +1958,7 @@ export const KIN_PLACES = [
     ],
     "phone": [
       "tab:chats",
+      "KinWaiting",
       "KinAllSpaces"
     ],
     "roles": {
@@ -2152,7 +2179,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/kin/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. Settings → Profile on the web and phone shows the same section.",
+    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/kin/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It finds, adds, changes and moves records in the Spaces the person can open, by their roles there; for owners it also writes and checks a Space draft, which only an owner's tap in the app publishes. It can read chats and posted replies to agent requests, read the full cards waiting on the person, ask an agent and send a marked message in an existing teammate or group chat. Its messages never count as the person's own words or answer a card. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app, and so does what waits for a person's tap, posted money included. No direct tool sends money or mail, or manages connections or the host. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. Settings → Profile on the web and phone shows the same section.",
     "form": false
   },
   {
