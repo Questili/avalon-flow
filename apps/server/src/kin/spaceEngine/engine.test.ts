@@ -1157,6 +1157,14 @@ roles:
     expect(said(hires(paid, `    rules: { settled: { say: "x", is: "fee > 0" } }`))).toContain(
       "Another rule of",
     );
+    // A plain rule holds whoever saves next. It is asked only when what it reads changes, so it may
+    // go by the company's details as they are then.
+    const rule = (is: string) =>
+      said(hires(paid, `    rules: { fair: { say: "x", is: "${is}" } }`));
+    expect(rule("by = me")).toContain(
+      "kinds.hires.rules.fair: This has to stay true whatever changes, but it goes by who is making a change (`me`)",
+    );
+    for (const is of ["blank(company.state)", "workdays(on, on) > 0"]) expect(rule(is)).toBe("");
   });
 });
 
