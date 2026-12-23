@@ -199,6 +199,7 @@ const shapes = (
     for (const name of five(names)) if (name !== "") (out[name] ??= []).push(sort);
   return out;
 };
+const PAPERS = new Set(["invoices", "quotes", "credit_notes", "receipts"]);
 const PAPER = "number file billToName billToAddress billToTaxNumber billToPlace billToEmail";
 /** What each field of the app's own lists has to be for its screens to show it. */
 const SHAPES: Readonly<Record<string, ReturnType<typeof shapes>>> = {
@@ -361,9 +362,6 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
       ] as const;
     }),
   );
-  /** The state a client is in, where its tax number or its own words tell that. */
-  const stateIn = (own: Readonly<Record<string, unknown>> | undefined) =>
-    sellsFrom === null ? undefined : homeStateOf(s(own?.gstin), s(own?.placeOfSupply))?.name;
   const at = new Map(rows.map((row) => [String(row.record_id), row]));
   const byKey = new Map(rows.map((row) => [String(row.key), row]));
   const fieldOf = (row: Row | undefined, key: string) =>
@@ -433,13 +431,33 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
       return [String(one.record_id), String(one.number)] as const;
     }),
   );
-  const made = new Map(
-    (yield* sql<{ id: string; file: string }>`SELECT j.entry_record_id AS id,
-        v.file_attachment_id AS file
-      FROM kin_doc_jobs j JOIN kin_docs d ON d.org_id = j.org_id AND d.origin_key = j.doc_origin
-      JOIN kin_doc_versions v ON v.org_id = d.org_id AND v.record_id = d.record_id
-      WHERE j.org_id = ${orgId} AND j.entry_record_id IS NOT NULL
-        AND v.file_attachment_id IS NOT NULL ORDER BY v.version`).map((one) => [one.id, one.file]),
+  const madeFor = new Map(
+    (yield* all("kin_doc_jobs", "worker_id")).flatMap((one) =>
+      one.entry_record_id == null ? [] : [[String(one.worker_id), String(one.entry_record_id)]],
+    ),
+  );
+  /** Each page of a doc that was made of an entry says so itself, with the job that made it. */
+  const papers = Map.groupBy(
+    (yield* all("kin_doc_versions", "created_at, record_id, version")).flatMap((one) => {
+      const file = json(one.file_json);
+      const entry = isObject(file) ? madeFor.get(String(file.workerId)) : undefined;
+      return entry === undefined || !isObject(file) || one.file_attachment_id == null
+        ? []
+        : [{ entry, file: String(one.file_attachment_id), sent: file.number != null }];
+    }),
+    (one) => one.entry,
+  );
+  const printedTax = new Map(
+    (yield* all("kin_doc_job_figures", "rendered_at, worker_id")).map((one) => [
+      String(one.entry_record_id),
+      one,
+    ]),
+  );
+  const taxedByClient = new Map(
+    (yield* all("kin_issued_numbers", "register_id, seq")).map((one) => [
+      String(one.record_id),
+      one.tax_by_customer === 1,
+    ]),
   );
   const waited = new Map(
     (yield* sql<{ id: string; since: number }>`SELECT r.record_id AS id,
@@ -552,6 +570,8 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
       }
       case "texts":
         return Array.isArray(value) ? value.map(String) : [String(value)];
+      case "files":
+        return (Array.isArray(value) ? value : [value]).map(String);
       case "people":
         return (Array.isArray(value) ? value : [value]).map((one) => bare(String(one)));
       case "person":
@@ -1069,7 +1089,14 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
     );
     const one = entry(row, kind, cur);
     const number = one.text("number") ?? numbers.get(id) ?? null;
-    const file = one.text("file") ?? made.get(id) ?? null;
+    const pages = [...new Map((papers.get(id) ?? []).map((page) => [page.file, page])).values()];
+    const waits = row.state === "open";
+    const file =
+      one.text("file") ?? (waits ? null : (pages.filter((page) => page.sent).at(-1)?.file ?? null));
+    if (PAPERS.has(String(row.register_id))) {
+      const others = pages.map((page) => page.file).filter((page) => page !== file);
+      if (others.length > 0) one.more("Earlier pages", "earlier_pages", others, "fields.file");
+    }
     const dayOf = (ms: unknown) => (typeof ms === "number" ? day(ms) : null);
     /** A due time a day has no place for. */
     const dueTime = () => {
@@ -1646,40 +1673,113 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
         });
     if (kind === "invoices" || kind === "quotes") {
       const given = yield* entryInputs(orgId, String(row.key), { includeTypedDraft: true });
-      const rate = given.gstRate == null ? 0 : Number(given.gstRate);
       const raw = Array.isArray(given.lines) ? (given.lines as ReadonlyArray<Row>) : [];
+      const client = fieldsOf.get(String(row.party_id));
+      const buyer = {
+        number: s(client ? client.gstin : own.billToTaxNumber),
+        place: s(client ? client.placeOfSupply : own.billToPlace),
+      };
+      const theirState = homeStateOf(buyer.number, buyer.place)?.name;
+      const india = seller.country === "IN";
+      const overseas = india && !buyer.number && !!buyer.place && theirState === undefined;
+      const usual = india ? Number(given.gstRate ?? 18) : Number(seller.tax?.rate ?? 0);
+      const noTax =
+        seller.taxRegistered === false ||
+        (india && !seller.gstin) ||
+        (taxedByClient.get(id) ?? client?.accountsForTax === "true") ||
+        (overseas && given.exportUnderLut !== false);
+      const atHome = theirState !== undefined && theirState === sellsFrom;
       const priced = raw.map((line) => {
         const amount = parseAmount(String(line.rate), cur);
         return {
           line,
-          qty: Number(line.quantity),
-          rate: "money" in amount ? amount.money.minor : Number.NaN,
+          qty: Number(line.quantity ?? 1),
+          each:
+            "money" in amount && amount.money.currency === cur ? amount.money.minor : Number.NaN,
+          rate: line.taxRate == null ? usual : Number(line.taxRate),
         };
       });
-      const net = priced.reduce((sum, line) => sum + Math.round(line.qty * line.rate), 0);
-      const oneRate = raw.every((line) => line.taxRate == null || Number(line.taxRate) === rate);
-      // Within a state the tax is two halves, each rounded by itself.
-      const halves =
-        sellsFrom !== null && stateIn(fieldsOf.get(String(row.party_id))) === sellsFrom;
-      const tax = halves ? 2 * Math.round((net * rate) / 200) : Math.round((net * rate) / 100);
+      const net = priced.reduce((sum, one) => sum + Math.round(one.qty * one.each), 0);
+      const byRate = [...Map.groupBy(priced, (one) => one.rate)].map(
+        ([at, some]) =>
+          [at, some.reduce((sum, one) => sum + Math.round(one.qty * one.each), 0)] as const,
+      );
+      const adds = (tax: (sum: number, at: number) => number) =>
+        byRate.reduce((sum, [at, part]) => sum + tax(part, at), 0);
+      const whole = adds((sum, at) => Math.round((sum * at) / 100));
+      const halves = adds((sum, at) => 2 * Math.round((sum * at) / 200));
+      const within = adds((sum, at) => sum - Math.round((sum * 100) / (100 + at)));
+      const page = printedTax.get(id);
+      const typed = own.tax;
+      const known =
+        isMoney(typed) && typed.currency === cur
+          ? typed.minor
+          : page?.total_minor === row.amount_minor && page?.currency === cur
+            ? Number(page.tax_minor)
+            : null;
+      const plainly = seller.tax?.pricesInclude === true && !india;
+      /** What each way of charging comes to, and the tax in it. */
+      const sums = {
+        none: [net, 0],
+        halves: [net + halves, halves],
+        whole: [net + whole, whole],
+        within: [net, within],
+      } as const;
+      const first = noTax ? "none" : atHome ? "halves" : plainly ? "within" : "whole";
+      const fitting = ([first, "halves", "whole", "within", "none"] as const).filter((way) => {
+        const [total, tax] = sums[way];
+        return (
+          Number.isFinite(total) &&
+          (row.amount_minor === null || total === row.amount_minor) &&
+          (known === null || tax === known)
+        );
+      });
+      const way =
+        raw.length === 0 || (row.amount_minor === null && row.state !== "open")
+          ? undefined
+          : fitting[0];
+      const taxes = way === undefined ? (known === null ? !noTax : known > 0) : way !== "none";
+      const put = (field: string, value: Value) =>
+        void made_.cells.set(field, { value, from: [{ row: id, at: "lines" }] });
+      made_.cells.set("typed_tax", {
+        value: known,
+        from: [{ row: id, at: typed === undefined ? "lines" : "fields.tax" }],
+      });
+      put("tax_percent", taxes ? usual : 0);
+      put("export_taxed", yes(taxes && overseas));
+      put(
+        "prices_include_tax",
+        yes(way === undefined || way === "none" ? plainly : way === "within"),
+      );
+      put("code", seller.sac ?? null);
+      put("message", s(given.notes)?.trim() || null);
+      const address = s(given.billTo)?.trim();
+      if (address) put("bill_to_address", address);
       if (kind === "invoices")
         // Nobody reads this today, so nobody can lose it.
-        made_.cells.set("tax_parts", { value: halves ? 2 : 1, from: [] });
-      const stands = oneRate && net + tax === row.amount_minor;
-      made_.cells.set("tax_percent", {
-        value: raw.length > 0 && stands ? rate : 0,
-        from: [{ row: id, at: "lines" }],
-      });
-      if (raw.length > 0 && !stands) tell(oneRate ? "lines_total" : "lines_tax", id);
-      if (stands)
-        for (const { line, qty, rate: each } of priced)
+        made_.cells.set("tax_parts", {
+          value: (way === undefined || way === "none" ? atHome : way === "halves") ? 2 : 1,
+          from: [],
+        });
+      else if (way === "halves" && halves !== whole && own.billToPlace == null)
+        put("bill_to_place", sellsFrom);
+      if (raw.length > 0 && way === undefined) tell("lines_total", id);
+      if (way !== undefined && row.amount_minor === null) tell("lines_priced", id);
+      if (way === undefined && known === null && row.amount_minor !== null && taxes && usual > 0)
+        tell("tax_worked_out", id);
+      if (way !== undefined)
+        for (const { line, qty, each } of priced)
           under(kind === "invoices" ? "lines" : "quote_lines", made_, row, cur, {
             [kind === "invoices" ? "invoice" : "quote"]: [{ ref: made_ }, []],
             what: [line.description ?? null, ["lines"]],
-            code: [line.sac ?? null, ["lines"]],
+            code: [line.sac ?? seller.sac ?? null, ["lines"]],
             qty: [qty, ["lines"]],
             unit: [line.unit ?? null, ["lines"]],
             rate: [each, ["lines"]],
+            tax_percent: [
+              !taxes || usual === 0 || line.taxRate == null ? null : Number(line.taxRate),
+              ["lines"],
+            ],
           });
     }
     for (const pay of paymentsOn.get(id) ?? []) {

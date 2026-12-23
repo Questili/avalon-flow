@@ -123,8 +123,12 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
     names: { entry_record_id: "id", payload_json: "inside", result_json: "inside" },
   },
   kin_doc_files: { is: "stays", names: { record_id: "id" } },
-  kin_doc_jobs: { is: "stays", names: { entry_record_id: "id" } },
-  kin_doc_versions: { is: "stays", names: { record_id: "id" } },
+  // A job's own name: `typed-invoice:<id>`, `recipe:<recipe>:<id>`. Its figures and pages go by it.
+  kin_doc_jobs: {
+    is: "stays",
+    names: { entry_record_id: "id", worker_id: "inside", doc_origin: "inside" },
+  },
+  kin_doc_versions: { is: "stays", names: { record_id: "id", origin_key: "inside" } },
   kin_events: { is: "stays", names: { json: "inside", dedupe_key: "inside" } },
   kin_file_changes: { is: "stays", names: { source_key: "inside" } },
   kin_files: { is: "stays", names: { record_id: "id", role: "word:id", source_key: "word:id" } },
@@ -152,6 +156,8 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
     is: "stays",
     names: {
       record_id: "own",
+      // The job a page was made by, so the next page of it is its next version.
+      origin_key: "inside",
       party_id: "id",
       project_id: "id",
       notes: "inside",

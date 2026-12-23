@@ -101,12 +101,17 @@ export const LEFT = {
   lines_total: say(
     "changed",
     "Lines that don't come to the amount of their invoice or quote",
-    "The amount came over and stands. The lines are on its PDF.",
+    "The amount came over and stands. The lines are on its old PDF, which came over with it. If you want them here as well, put its amount or its lines right in today's app before you update.",
   ),
-  lines_tax: say(
+  lines_priced: say(
     "changed",
-    "Lines with different tax rates on one invoice or quote",
-    "The amount came over and stands. The lines are on its PDF.",
+    "Invoices and quotes with lines and no amount yet",
+    "Their lines came over and the amount is worked out from them. Look at each before you issue it.",
+  ),
+  tax_worked_out: say(
+    "changed",
+    "Invoices and quotes with an amount and no word about the tax in it",
+    "Each says how much of its amount is tax at the rate today's PDF would print. If one had no tax in it, correct its tax.",
   ),
   every_few_days: say(
     "changed",
