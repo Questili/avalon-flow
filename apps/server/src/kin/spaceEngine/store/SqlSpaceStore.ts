@@ -241,7 +241,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   ) {
     if (!session) return;
     const plan = sharedPassPlans(live.c).get(kind);
-    if (!plan) return;
+    // Working a whole kind out beforehand only pays when it is read more than once.
+    if (!plan || (session.uses.get(kind) ?? 2) < 2) return;
     const lensId = who.owner ? "open" : "shown";
     const passKey = `${kind}:${lensId}`;
     const triedKey = `pass:${passKey}`;
