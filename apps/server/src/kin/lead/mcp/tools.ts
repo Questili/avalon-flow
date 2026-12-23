@@ -282,7 +282,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("memory_read", {
     ...shared,
     description:
-      "Open one memory item by its id or its path in the index. Where others read, only what the team may know.",
+      "Open a memory item; id is its id or its index path. Where others read, only what the team may know.",
     parameters: Lead.ReadInput,
     success: Lead.ReadResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
