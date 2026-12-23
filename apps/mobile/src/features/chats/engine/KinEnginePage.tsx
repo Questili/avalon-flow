@@ -75,7 +75,8 @@ import { useKinBottomInset } from "../components/KinScrollView";
 import { kinTabActions, kinTabFoot, useKinTab } from "../components/KinTab";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
-import { EngineListHead, type EngineListAsk } from "./EngineListHead";
+import { EngineListHead } from "./EngineListHead";
+import { engineListMenu, engineListMenus, type EngineListAsk } from "./engineListMenu";
 import { EngineFilterSheet, EngineLinkFilterSheet, EngineViewSheet } from "./EngineListSheets";
 import {
   EngineListStates,
@@ -467,8 +468,54 @@ function Page(
               onImport(states.map(({ block }) => block.kind).find((one) => imports.includes(one))),
           },
         ];
+  /** Every linked record's name this page knows: those on the list's rows, and those picked here. */
+  const linked = ({ block }: EngineListState) => {
+    const names = new Map(picked);
+    for (const row of block.rows)
+      for (const cell of Object.values(row.cells))
+        if (cell !== null && typeof cell === "object" && cell._tag === "links")
+          for (const one of cell.to) if (one.id !== null) names.set(one.id, one.title);
+    return names;
+  };
+
+  const looks = items.flatMap((item) => {
+    const state = item.kind === "head" ? lists.get(item.list.id) : undefined;
+    if (item.kind !== "head" || state === undefined) return [];
+    const { list } = item;
+    return [
+      {
+        id: list.id,
+        title: list.label,
+        ...engineListMenu({
+          list,
+          state,
+          people: props.people,
+          picked: linked(state),
+          currency: props.currency,
+          onAsk: (one) => setAsking([list.id, one]),
+          onSelect:
+            fixed || props.place === null || !mayMany
+              ? undefined
+              : () => choose(list.id, KIN_MANY_NONE),
+          onFill:
+            fixed || props.onFill === undefined || !mayMany
+              ? undefined
+              : (field) => props.onFill?.({ block: list.id, query: state.query }, field),
+          now: new Date(now),
+          zone,
+          today: clock.isoDay,
+          fixed: draft !== undefined,
+          onRecord: about !== null,
+          gt,
+          m,
+        }),
+      },
+    ];
+  });
+  const menuOf = new Map(looks.map((one) => [one.id, one]));
+  const lookItems = engineListMenus(looks);
   const grave = more.filter(ends);
-  const moreItems: ReadonlyArray<AppBarMenuItem> = [
+  const actItems: ReadonlyArray<AppBarMenuItem> = [
     ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
     ...(about === null || draft !== undefined
@@ -485,19 +532,23 @@ function Page(
     ...(exportItems.length === 0
       ? []
       : [{ id: "export", title: gt`Export`, icon: "square.and.arrow.up", items: exportItems }]),
-    ...(props.manage && props.manage.length > 0
-      ? more.length > 0 || importItems.length > 0 || exportItems.length > 0
-        ? [{ id: "govern:group", inline: true, items: props.manage }]
-        : props.manage
-      : []),
+    ...(props.manage ?? []),
     ...(grave.length > 0 ? [{ id: "ends", inline: true, items: grave.map(menuItem) }] : []),
   ];
+  // A Space's page is mostly looked through, and a record's is mostly acted on.
+  const parts = (about === null ? [lookItems, actItems] : [actItems, lookItems]).filter(
+    (part) => part.length > 0,
+  );
+  const moreItems =
+    parts.length < 2
+      ? parts.flat()
+      : parts.map((part, at) => ({ id: `part:${at}`, inline: true, items: part }));
   const menus: ReadonlyArray<AppBarMenu> = [
     ...(adds.length > 1
       ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: adds.map(menuItem) }]
       : []),
     ...(moreItems.length > 0
-      ? [{ title: gt`More actions`, icon: "ellipsis" as const, items: moreItems }]
+      ? [{ title: gt`More`, icon: "ellipsis" as const, items: moreItems }]
       : []),
   ];
   const searches =
@@ -506,16 +557,6 @@ function Page(
     props.place !== null &&
     page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
-
-  /** Every linked record's name this page knows: those on the list's rows, and those picked here. */
-  const linked = ({ block }: EngineListState) => {
-    const names = new Map(picked);
-    for (const row of block.rows)
-      for (const cell of Object.values(row.cells))
-        if (cell !== null && typeof cell === "object" && cell._tag === "links")
-          for (const one of cell.to) if (one.id !== null) names.set(one.id, one.title);
-    return names;
-  };
 
   const headButton = (doable: KinEngineDoable) => {
     const loading = acts.busy !== null && acts.doing === doable.label;
@@ -579,25 +620,10 @@ function Page(
             tabs={item.tabs}
             onTab={tabs.pick}
             state={state}
-            people={props.people}
-            picked={linked(state)}
-            currency={props.currency}
-            onAsk={(ask) => setAsking([item.list.id, ask])}
-            onSelect={
-              fixed || props.place === null || !mayMany
-                ? undefined
-                : () => choose(item.list.id, KIN_MANY_NONE)
-            }
-            onFill={
-              fixed || props.onFill === undefined || !mayMany
-                ? undefined
-                : (field) => props.onFill?.({ block: item.list.id, query: state.query }, field)
-            }
+            chosen={menuOf.get(item.list.id)?.chosen ?? []}
             now={new Date(now)}
             zone={zone}
-            today={clock.isoDay}
             fixed={draft !== undefined}
-            onRecord={about !== null}
           />
         );
       }
