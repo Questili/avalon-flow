@@ -1,7 +1,6 @@
 import type {
   AvalonEngineQuickAddInput,
   AvalonEngineQuickAddOption,
-  AvalonEngineResolveKeyInput,
   AvalonEngineSearchHit,
   AvalonEngineSearchInput,
   AvalonEngineSearchResult,
@@ -37,7 +36,7 @@ export const AVALON_ENGINE_SEARCH_INITIAL: AvalonEngineSearchState = {
   failed: null,
 };
 
-/** RPC commands for engine-wide search, quick-add options, and short-key resolution. */
+/** RPC commands for engine-wide search and quick-add options. */
 export function makeAvalonEngineSearchClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
@@ -57,15 +56,6 @@ export function makeAvalonEngineSearchClient<R, ER>(
     >(runtime, {
       label: "avalon:engine:quickAdd",
       tag: "avalon.engine.quickAdd",
-    }),
-    engineResolveKey: createAvalonRpcCommand<
-      R,
-      ER,
-      "avalon.engine.resolveKey",
-      AvalonEngineResolveKeyInput
-    >(runtime, {
-      label: "avalon:engine:resolveKey",
-      tag: "avalon.engine.resolveKey",
     }),
   };
 }
