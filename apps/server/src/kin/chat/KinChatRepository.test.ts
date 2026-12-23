@@ -1,4 +1,5 @@
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
+import { publishStarters, worksInTasks } from "../spaceEngine/tasks.testkit.ts";
 import * as DateTime from "effect/DateTime";
 import { EventId } from "@t3tools/contracts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
@@ -171,18 +172,16 @@ const seed = Effect.gen(function* () {
 
 describe("KinChatRepository", () => {
   it.effect(
-    "only the person in a direct chat can point at their own Space, not a coding key or another person",
+    "a person can point at a Space everyone in the chat opens, a coding key never can",
     () =>
       Effect.gen(function* () {
         const repo = yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const body = JSON.stringify({ pages: [], name: "My launch" });
-        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
-        VALUES (${orgId}, 'mine-launch', ${personId}, 1, ${body}, ${personId}, 'rpc', 0)`;
+        yield* publishStarters(orgId, personId);
+        yield* worksInTasks(orgId, personId, personId);
         const send = (id: string) =>
-          repo.insertMessage({ ...message(id), refs: [{ _tag: "space", space: "mine-launch" }] });
+          repo.insertMessage({ ...message(id), refs: [{ _tag: "space", space: "tasks" }] });
         assert.deepStrictEqual((yield* send("owner-view")).refs, [
-          { _tag: "space", space: "mine-launch", title: "My launch" },
+          { _tag: "space", space: "tasks", title: "Tasks" },
         ]);
         assert.include(
           yield* Effect.flip(send("key-view").pipe(Effect.provideService(CodingAgentCall, "key"))),
