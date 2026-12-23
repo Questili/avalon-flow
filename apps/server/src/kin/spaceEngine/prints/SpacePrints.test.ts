@@ -382,6 +382,12 @@ describe("a record's PDF from an agent", () => {
           [[card!.key, 2]],
         );
         assert.lengthOf(lastSheet!.data.tables[0]!.rows, 2);
+        // One the owner deleted stays deleted: asked again, it is a new file.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_docs SET state = 'dropped' WHERE key = ${card!.key}`;
+        const fresh = (yield* asksForPdf(rhea, chat, { record })).documents[0];
+        assert.notStrictEqual(fresh?.key, card!.key);
+        assert.strictEqual(fresh?.version, 1);
         const wrong = yield* asksForPdf(rhea, chat, { record, print: "poster" }).pipe(Effect.flip);
         assert.include(wrong.message, "There is: invoice.");
       }).pipe(Effect.provide(agentLayer())),

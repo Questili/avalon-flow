@@ -6498,10 +6498,10 @@ const make = Effect.gen(function* () {
   });
 
   /** A mail's attached records as PDFs of what they say now. */
-  const recordsPrinted = (turn: Turn, tool: string, args: Readonly<Record<string, unknown>>) =>
+  const recordsPrinted = (turn: Turn, args: Readonly<Record<string, unknown>>) =>
     // Loaded here: printing a record draws its own send card with this module.
     Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts")).pipe(
-      Effect.flatMap(({ freshPdfs }) => freshPdfs(turn, tool, args)),
+      Effect.flatMap(({ freshPdfs }) => freshPdfs(turn, args)),
       provideSql,
     );
 
@@ -6553,7 +6553,7 @@ const make = Effect.gen(function* () {
               account: row.accountLabel,
               sendAs: sendAsOf(row),
               tool: tool.name,
-              args: yield* recordsPrinted(turn, tool.name, args),
+              args: yield* recordsPrinted(turn, args),
               fileOf: (id) =>
                 mailFiles === undefined
                   ? Effect.fail(noFiles)

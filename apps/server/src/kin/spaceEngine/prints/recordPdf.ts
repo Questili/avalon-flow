@@ -178,7 +178,6 @@ export const fileRecordPdf = Effect.fn("KinRecordPdf.file")(function* (
  */
 export const freshPdfs = Effect.fn("KinRecordPdf.fresh")(function* (
   lead: Lead,
-  tool: string,
   args: Readonly<Record<string, unknown>>,
 ) {
   if (!Array.isArray(args.attachments) || Option.isNone(yield* printsHere)) return args;
@@ -193,7 +192,10 @@ export const freshPdfs = Effect.fn("KinRecordPdf.fresh")(function* (
       if (doc !== undefined && made === null) return key;
       const ref = yield* resolveRecordRef(lead.orgId, made?.[1] ?? key);
       if (ref === undefined || printsOf(ref.cKind.d, ref.kind).size === 0) return key;
-      const { written } = yield* fileRecordPdf(lead, tool, { record: ref.id, print: made?.[2] });
+      const { written } = yield* fileRecordPdf(lead, "kin_connection_call", {
+        record: ref.id,
+        print: made?.[2],
+      });
       return written.row.key;
     }),
   );
