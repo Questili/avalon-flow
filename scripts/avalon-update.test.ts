@@ -231,6 +231,115 @@ tail -n1 calls`);
     ]);
   });
 
+  it("adopt-kin-host.sh leaves the server on while a backup runs", () => {
+    const { out, said } = onFakeHost(String.raw`
+source "$(dirname "$SCRIPT")/adopt-kin-host.sh"; set +e
+unset -f git mv
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Rhea GIT_AUTHOR_EMAIL=rhea@ambermill.test
+export GIT_COMMITTER_NAME=Rhea GIT_COMMITTER_EMAIL=rhea@ambermill.test
+git init -q -b main "$HOME/origin" && git -C "$HOME/origin" commit -q --allow-empty -m old
+git clone -q "$HOME/origin" "$HOME/t3code"
+cd "$HOME" && mkdir -p .config/kin
+systemctl() { case "$*" in *"show -P MainPID kin-backup") echo 7 ;; *"show -P MainPID"*) echo 0 ;; *) echo "$*" >>"$HOME/calls" ;; esac; }
+(set -euo pipefail; adopt_home "$(git -C origin rev-parse HEAD)") 2>&1; echo "status $?"
+grep -E 'able --now' calls; ls -A .config`);
+    expect(out, said).toEqual([
+      "adopt-kin-host.sh: kin-backup is still running. No file moved, and what this stopped is on again.",
+      "status 1",
+      "--user disable --now kin-backup.timer",
+      "--user enable --now kin-backup.timer",
+      "kin",
+    ]);
+  });
+
+  it("adopt-kin-host.sh copies what sandboxed agents wrote before it deletes their old folder", () => {
+    const { out, said } = onFakeHost(String.raw`
+source "$(dirname "$SCRIPT")/adopt-kin-host.sh"; set +e
+unset -f mv sleep
+OLD_AGENT="$HOME/kin-agent" NEW_AGENT="$HOME/avalon-agent" ACCOUNT=kin SCRIPT_DIR="$HOME/ops"
+OLD="$OLD_AGENT/work" NEW="$NEW_AGENT/work"
+mkdir -p "$OLD/quiet" "$OLD/busy" "$OLD/both" "$NEW" "$SCRIPT_DIR" "$HOME/kin-builds/old" "$HOME/avalon-builds/new"
+mkdir -p "$HOME/.config/avalon" "$HOME/.config/systemd/user/avalon-server.service.d"
+touch "$HOME/.config/avalon/avalon-server.env"
+ln -sfn "$HOME/kin-builds/old" "$HOME/avalon-current"
+for name in quiet busy both; do echo 1 >"$OLD/$name/plan.md"; done
+id() { case "$*" in -u) echo 0 ;; "-u kin") echo 1000 ;; *) return 1 ;; esac; }
+in_home() { shift; (set -euo pipefail; "$@"); }
+adopt_home() { :; }
+getent() { echo "kin:x:1000:1000::$HOME:/bin/bash"; }
+runuser() { shift 3; "$@"; }
+# Nothing outside this throwaway home.
+rm() { local a mine=(); for a; do case "$a" in "$HOME"/* | [!/]*) mine+=("$a") ;; esac; done; command rm "${"$"}{mine[@]}"; }
+setup() { printf '#!/bin/sh
+exit %s
+' "$1" >"$SCRIPT_DIR/setup.sh"; chmod +x "$SCRIPT_DIR/setup.sh"; }
+run() { (set -euo pipefail; main "$@") >"$HOME/said" 2>&1; echo "$* status $?, $(grep -c 'now update' "$HOME/said") now update"; }
+plans() { (cd "$1" && grep -r . . | sort | tr '
+' ' '); echo; }
+setup 1; run; plans "$NEW"
+setup 0; run; plans "$NEW"
+# Until update.sh ends, agents still write in the old sandbox; after it, in the new one.
+echo 2 >"$OLD/busy/plan.md"; echo 2 >"$OLD/both/plan.md"; mkdir "$OLD/late"; echo 1 >"$OLD/late/plan.md"
+ln -sfn "$HOME/avalon-builds/new" "$HOME/avalon-current"
+echo 3 >"$NEW/both/plan.md"; echo 2 >"$NEW/quiet/plan.md"
+run; plans "$NEW"
+echo 3 >"$OLD/late/plan.md"; echo 4 >"$OLD/both/plan.md"
+mv "$NEW" "$NEW.away"; run --finish; ls "$OLD" | tr '
+' ' '; echo; mv "$NEW.away" "$NEW"
+run --finish; plans "$NEW"; [ -e "$OLD" ] || echo "old sandbox gone"`);
+    const copied = "./both/plan.md:1 ./busy/plan.md:1 ./quiet/plan.md:1 ";
+    const after = (late: number, both: number) =>
+      `./both/from-before-the-update/plan.md:${both} ./both/plan.md:3 ./busy/plan.md:2 ./late/plan.md:${late} ./quiet/plan.md:2 `;
+    expect(out, said).toEqual([
+      "status 1, 0 now update",
+      "",
+      " status 0, 1 now update",
+      copied,
+      " status 0, 0 now update",
+      after(1, 2),
+      "--finish status 1, 0 now update",
+      "both busy late quiet ",
+      "--finish status 0, 0 now update",
+      after(3, 4),
+      "old sandbox gone",
+    ]);
+  });
+
+  it("update-kin-host.sh deploys a fix from its branch, and never a renamed build", () => {
+    const { out, said } = onFakeHost(String.raw`
+unset -f git mv
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Rhea GIT_AUTHOR_EMAIL=rhea@ambermill.test
+export GIT_COMMITTER_NAME=Rhea GIT_COMMITTER_EMAIL=rhea@ambermill.test
+cd "$HOME"
+at() { git -C origin rev-parse "$1"; }
+git init -q -b main origin && mkdir -p origin/ops/kin/host
+# Stands in for the old updater: only origin/main counts, and it hands over to a changed copy.
+cat >origin/ops/kin/host/update.sh <<'OLD'
+fetch_deploy_ref() { echo refs/remotes/origin/main; }
+main() { echo "$COPY copy deploys $(git -C "$KIN_REPO" log -1 --format=%s "$1") from $(fetch_deploy_ref)"; }
+COPY=old
+OLD
+git -C origin add -A && git -C origin commit -qm last-kin
+git clone -q origin t3code && ln -s builds/old kin-current
+git -C origin checkout -qb fix && sed -i s/=old/=fixed/ origin/ops/kin/host/update.sh && git -C origin commit -qam fix
+git -C origin checkout -q main && git -C origin mv ops/kin ops/avalon && git -C origin commit -qm renamed
+run() { bash "$(dirname "$SCRIPT")/update-kin-host.sh" "$@" 2>&1 | grep -E 'copy deploys|Nothing changed' | sed -E "s/[0-9a-f]{40}/<sha>/"; git -C t3code log -1 --format=%s; }
+run main "$(at main)"
+run fix "$(at main)"
+run fix "$(at fix)"
+rm kin-current; run fix "$(at fix)"`);
+    expect(out, said).toEqual([
+      "update-kin-host.sh: <sha> is a build from after the rename. Move the host first (adopt-kin-host.sh). Nothing changed.",
+      "last-kin",
+      "update-kin-host.sh: <sha> is not on origin/fix. Nothing changed.",
+      "last-kin",
+      "fixed copy deploys fix from refs/remotes/origin/fix",
+      "fix",
+      "update-kin-host.sh: This host has moved, or isn't one from before the rename; use ~/t3code/ops/avalon/host/update.sh. Nothing changed.",
+      "fix",
+    ]);
+  });
+
   it("update.sh reads and restores a database that still has the kin tables", () => {
     const { out, said } = onFakeHost(String.raw`
 sqlite3 "$DB" "ALTER TABLE avalon_sql_migrations RENAME TO kin_sql_migrations;
@@ -328,6 +437,9 @@ cat "$SITE"`);
       "/oauth/token",
       "/api/auth/session",
       "/avalon/invites/accept",
+      "/kin/invites/accept",
+      "/api/kin/invites/accept",
+      "/api/kin/recovery/redeem",
       "/api/avalon/invites/app",
       "/api/avalon/recovery/redeem",
       "/avalon/github/hook",

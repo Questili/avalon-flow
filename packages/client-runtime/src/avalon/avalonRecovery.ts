@@ -1,6 +1,6 @@
 import { AVALON_RECOVERY_REDEEM_ROUTE, AvalonRecoveryRedeemResult } from "@t3tools/contracts";
 import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
-import { AVALON_INVITE_LINK_PATH } from "@t3tools/shared/avalonJoinLink";
+import { AVALON_INVITE_SENT_PATH } from "@t3tools/shared/avalonJoinLink";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
@@ -72,7 +72,7 @@ const avalonRecoveryProblem = (status: number | null) =>
 export const avalonRecoverySignInLink = (origin: string, result: AvalonRecoveryRedeemResult) =>
   result.signIn === "pair"
     ? `${origin}/pair#${new URLSearchParams([["token", result.credential]])}`
-    : `${origin}${AVALON_INVITE_LINK_PATH}#${result.credential}`;
+    : `${origin}${AVALON_INVITE_SENT_PATH}#${result.credential}`;
 
 const decodeResult = Schema.decodeUnknownSync(AvalonRecoveryRedeemResult);
 

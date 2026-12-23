@@ -25,37 +25,35 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
     const auth = yield* EnvironmentAuth;
-    yield* router.add(
-      "POST",
-      AVALON_RECOVERY_REDEEM_ROUTE,
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        // The phone sends no Origin; a page elsewhere may not spend a code it was shown.
-        if (!(yield* auth.isBrowserOriginAllowed(request))) return answer(403);
-        // A JSON body also keeps plain cross-site forms out.
-        if (
-          request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !==
-          "application/json"
-        )
-          return answer(415);
-        if (Number(request.headers["content-length"] ?? "0") > MAX_BODY_BYTES) return answer(413);
-        const avalon = yield* AvalonServer;
-        if (Option.isNone(avalon.services)) return answer(503);
-        const input = yield* request.json.pipe(
-          Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
-          Effect.flatMap(decode),
-          Effect.orElseSucceed(() => ({ code: "" })),
-        );
-        const outcome = yield* Recovery.make.pipe(
-          Effect.flatMap((recovery) => recovery.redeem(input.code)),
-          Effect.provideService(EnvironmentAuth, auth),
-          Effect.provideContext(avalon.services.value),
-        );
-        if (outcome._tag === "refused") return answer(400);
-        return yield* HttpServerResponse.json(outcome.result, {
-          headers: { "cache-control": "no-store" },
-        });
-      }).pipe(Effect.orElseSucceed(() => answer(500))),
-    );
+    const redeem = Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      // The phone sends no Origin; a page elsewhere may not spend a code it was shown.
+      if (!(yield* auth.isBrowserOriginAllowed(request))) return answer(403);
+      // A JSON body also keeps plain cross-site forms out.
+      if (
+        request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json"
+      )
+        return answer(415);
+      if (Number(request.headers["content-length"] ?? "0") > MAX_BODY_BYTES) return answer(413);
+      const avalon = yield* AvalonServer;
+      if (Option.isNone(avalon.services)) return answer(503);
+      const input = yield* request.json.pipe(
+        Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
+        Effect.flatMap(decode),
+        Effect.orElseSucceed(() => ({ code: "" })),
+      );
+      const outcome = yield* Recovery.make.pipe(
+        Effect.flatMap((recovery) => recovery.redeem(input.code)),
+        Effect.provideService(EnvironmentAuth, auth),
+        Effect.provideContext(avalon.services.value),
+      );
+      if (outcome._tag === "refused") return answer(400);
+      return yield* HttpServerResponse.json(outcome.result, {
+        headers: { "cache-control": "no-store" },
+      });
+    }).pipe(Effect.orElseSucceed(() => answer(500)));
+    // A phone app from before the rename asks at the old address and refuses to follow a redirect.
+    for (const path of [AVALON_RECOVERY_REDEEM_ROUTE, "/api/kin/recovery/redeem"] as const)
+      yield* router.add("POST", path, redeem);
   }),
 );

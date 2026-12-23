@@ -21,6 +21,7 @@ Running a client company's host (day one, updates, a lost device, restores, move
 | `update.sh`                                           | As `avalon`: builds the named commit in its own worktree, syncs agent toolchains into `/var/lib/avalon-agent/tools`, runs contract tests, then switches `~/avalon-current` to it and restarts. Also does the first build (`--sync-tools` refreshes tools alone).                                       |
 | `restore.sh`, `restore.md`                            | As `avalon`: stages and checks a backup (SQLite integrity/FKs, migration heads, UUID `environment-id` format/match, referenced blobs, regular files/dirs only), moves existing data aside on `--replace-existing`, swaps safely under a lock, starts services, and runs `health.sh`. See `restore.md`. |
 | `adopt-kin-host.sh`                                   | As root, once: moves a host set up under the name Kin onto today's names (see [A host from before the rename](#a-host-from-before-the-rename)).                                                                                                                                                        |
+| `update-kin-host.sh`                                  | As `kin`, on a host not moved yet: deploys an urgent fix from its own branch (see [An urgent fix before the move](#an-urgent-fix-before-the-move)).                                                                                                                                                    |
 | `retire-workers.sh`                                   | As root, once: removes what the retired workers installed and lists what they left in avalon's files; keeps the GitHub App.                                                                                                                                                                            |
 | `clean-temp.sh`, `avalon-temp-clean.{service,timer}`  | Hourly: removes avalon's old temporary files (see Storage).                                                                                                                                                                                                                                            |
 | `wipe-company.sh`                                     | As `avalon`: dry-runs or wipes one leaving client company's data on the host after exact company-name confirmation, then prints and saves a secret-free receipt and operator checklist.                                                                                                                |
@@ -293,19 +294,30 @@ To roll back: `ln -sfn ~/avalon-builds/<previous-sha> ~/avalon-current.new && mv
 
 ### A host from before the rename
 
-Until it is moved, such a host refuses every renamed release, urgent fixes included: its `update.sh` says that origin/main doesn't contain the updater, and changes nothing. The move happens once. Do steps 1 to 4 in one sitting at a quiet moment, because the server is down for part of it. Send or dismiss open mail cards first: a card left open must be made again after the update.
+Until it is moved, such a host's own `update.sh` refuses every commit: it says that origin/main doesn't contain the updater, and changes nothing. An urgent fix goes in with `update-kin-host.sh` ([below](#an-urgent-fix-before-the-move)). The move happens once. Do steps 1 to 4 in one sitting at a quiet moment, because the server is down for part of it. Send or dismiss open mail cards first: a card left open must be made again after the update.
 
 The host keeps its `kin` account. Every script here accepts it, so where these pages say to sign in or run something as `avalon`, use `kin` on that host.
 
 1. As root, make the clone: `git clone --branch main https://github.com/Questili/avalon-flow /root/avalon-ops`, then `git -C /root/avalon-ops checkout -B main <commit>` with the commit the release check passed.
-2. As root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh`. It stops the server, moves the files, adds the `AVALON_*` settings, runs `setup.sh`, which starts the build you had, and prints the next command. If it stops half way, run it again.
+2. As root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh`. It stops the server, moves the files, adds the `AVALON_*` settings, runs `setup.sh`, which starts the build you had, copies the sandboxed agents' files, and prints the next command. While a backup runs it changes nothing and leaves the server on: run it again when the backup is done. If it stops for any other reason, or `setup.sh` reports a problem, fix what it says and run this script again, not `setup.sh` alone.
 3. As `kin`, run the command it printed. When the new build first starts it converts the names of the database's tables, of Avalon's settings and of its key binding, once. It changes nothing people or agents wrote. If it isn't healthy, `update.sh` goes back to the old build, with the database, settings and key bindings from before.
-4. If the host has a public address, run `public-address.sh <name>` again as root, so nginx limits the new addresses.
+4. As root, run `adopt-kin-host.sh` again. Until the update ended, agents still wrote in the old sandbox, and this copies what changed. A folder that changed in both places keeps the new files, with the old ones in its `from-before-the-update` folder. Then, if the host has a public address, run `public-address.sh <name>` again as root, so nginx limits the new addresses.
 5. Check a backup: `systemctl --user start avalon-backup`, then the newest `avalon-<date>` folder.
 6. Release the phone app that asks for level 5 or higher right after the update: the older one can only say that it needs an update. Links and unused invites with `/kin/` in them still open. Avalon Flow moves the webhook of a GitHub App it set up by itself, and the old address also works. Scripts that call the `kin` command need `avalon`.
-7. Once the new build has run well for a few days, as root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish`. It deletes the old builds, the old agent sandbox and the `KIN_*` settings, and restarts the server. You can't go back to an old build after this.
+7. Once the new build has run well for a few days, as root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish`. It copies any agent files still missing, then deletes the old builds, the old agent sandbox and the `KIN_*` settings, and restarts the server. You can't go back to an old build after this.
 
 The data folder `~/.t3/userdata/kin` stays: the server keeps using that name.
+
+#### An urgent fix before the move
+
+Start the fix's branch from `59dd241f5`, the last commit before the rename, or from the last such fix the host runs. Push it, run the release check on its commit, then as `kin` on the host:
+
+```bash
+git -C ~/t3code fetch origin main
+bash -c "$(git -C ~/t3code show FETCH_HEAD:ops/avalon/host/update-kin-host.sh)" _ <branch> <commit>
+```
+
+It fetches that branch, refuses a renamed commit before the clone moves, and runs the fix's own `update.sh`. Put the same fix on `main` too: `adopt-kin-host.sh` later moves the clone to the release, and can't tell whether the release has it. Keep the branch on origin until then.
 
 ## Backups
 
