@@ -130,7 +130,7 @@ for _ in $(seq 1 30); do
   [[ -n "$(relay_pushes)" ]] && break
   sleep 1
 done
-expect_in "$(relay_pushes)" "channel avalon.quiet" "the relay didn't push quietly"
+expect_in "$(relay_pushes)" "channel kin.quiet" "the relay didn't push quietly"
 
 night="$(checkin "Told $RUN e" "$ZONE")"
 ran "$night"
