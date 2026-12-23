@@ -3,6 +3,7 @@ import {
   type KinChatId,
   type KinChatMember,
   type KinChatPin,
+  type KinChatTaskRef,
   type KinOrgId,
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
@@ -73,6 +74,10 @@ export const KIN_PINS_COPY = {
     count === 1 ? "Show pinned item" : `Show all ${count} pinned items`,
 } as const;
 
+/** The step a record is on, in its Space's words; null for one that has no steps and isn't done. */
+export const kinRecordStep = ({ stage, state }: Pick<KinChatTaskRef, "stage" | "state">) =>
+  stage ?? (stage === null && state === "open" ? null : KIN_TASK_STATE_WORDS[state]);
+
 const daysText = (days: number) => kinCount(days, "day");
 const lateText = (days: number) => `${daysText(days)} late`;
 
@@ -86,14 +91,14 @@ export const kinPinView = (pin: KinChatPin, now: Date, names: KinPinZones): KinP
     return { title: "A pin you can't open", line: null, tone: "muted", opens: null };
 
   const { title } = pin;
+  const step = kinRecordStep(pin);
   const opens = { key: pin.key, space: pin.space };
   if (pin.state === "done" || pin.state === "dropped")
-    return { title, line: KIN_TASK_STATE_WORDS[pin.state], tone: "muted", opens };
+    return { title, line: step, tone: "muted", opens };
   const days = kinWorkDueDays(pin, names, now);
   return {
     title,
-    line:
-      days === null ? KIN_TASK_STATE_WORDS[pin.state] : days < 0 ? lateText(-days) : taskDue(days),
+    line: days === null ? step : days < 0 ? lateText(-days) : taskDue(days),
     tone: pin.late || (days !== null && days < 0) ? "late" : "normal",
     opens,
   };

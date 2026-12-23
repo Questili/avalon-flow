@@ -54,10 +54,10 @@ export function KinChatTaskPin(props: {
           <Text textRole="footnote" className="font-t3-medium text-foreground">
             {state}
           </Text>
-          {holder === null ? null : ` · ${holder}`}
+          {holder === null ? null : `${state === null ? "" : " · "}${holder}`}
           {due === null ? null : (
             <>
-              {" · "}
+              {state === null && holder === null ? null : " · "}
               <Text
                 textRole="footnote"
                 className={cn(view.late ? "text-danger-foreground" : "text-foreground-muted")}

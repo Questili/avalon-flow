@@ -95,6 +95,7 @@ it.effect("a record is pinned only where everyone can open it, and shows as they
       space: "tasks",
       title: "Juniper board pack 73451",
       state: "open",
+      stage: "Not started",
       late: false,
     });
     if (pinned?._tag !== "record") return assert.fail("Expected a record pin");
