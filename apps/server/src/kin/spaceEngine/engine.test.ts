@@ -1470,11 +1470,32 @@ roles:
       decide(c, made, ana, [{ do: "edit", id: "jobs:1", with: given }]);
     expect(edit({ place: "places:2", what: "Paint it" })).toMatchObject({ ok: true });
     // She still opens the job as its holder, but not as someone who moves jobs.
-    expect(edit({ place: null })).toMatchObject({ no: "You can't empty place here." });
+    expect(edit({ place: null })).toMatchObject({
+      no: `Your role doesn't let you empty "Place". An owner can.`,
+    });
     expect(edit({ place: "places:3" })).toMatchObject({
-      no: "You can't change place to that.",
+      no: `Your role doesn't let you make this change to "Place". An owner can.`,
       field: "place",
     });
+  });
+  it("lets whoever holds a task pass it on, and says who gave it", () => {
+    const c = company(...starters.map((one) => starter(one).body));
+    const as = (id: string): Who => ({ id, owner: false, roles: [...withAlso(c, ["team"])] });
+    const give = (state: State, by: string, to: string) =>
+      saved(decide(c, state, as(by), [{ do: "edit", id: "tasks:1", with: { owner: to } }]));
+    const task = (state: State) => recIn(state.by.tasks!, "tasks:1")!.f;
+    const given = saved(
+      decide(c, empty(c, TODAY), as("zoya"), [add("tasks", { what: "Resize", owner: "arjun" })]),
+    );
+    expect(task(given)).toMatchObject({ asked_by: "zoya", given_by: "zoya" });
+    const back = give(given, "arjun", "zoya");
+    expect(task(back)).toMatchObject({ owner: "zoya", asked_by: "zoya", given_by: "arjun" });
+    // Passed on to someone else, it is out of the hands of whoever had it before.
+    const onward = give(back, "zoya", "dev");
+    expect(task(onward)).toMatchObject({ owner: "dev", given_by: "zoya" });
+    expect(
+      decide(c, onward, as("arjun"), [{ do: "edit", id: "tasks:1", with: { owner: "arjun" } }]),
+    ).toHaveProperty("no");
   });
   it("lets whoever hid a record show it again, and nobody else", () => {
     const c = company(...starters.map((one) => starter(one).body));

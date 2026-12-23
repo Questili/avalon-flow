@@ -26,7 +26,7 @@ kinds:
         }
       owner: { words: Assigned to, type: person, agents: true, need: true, start: "me" }
       asked_by: { words: Asked by, type: person, auto: true, start: "me" }
-      given_by: { words: Given by, type: person, auto: true }
+      given_by: { words: Given by, type: person, who_set: owner }
       with: { words: With, type: person, many: true, agents: true }
       due: { words: Due, type: date, time: true }
       urgent: { words: Urgent, type: choice, of: ["yes", "no"], start: "'no'" }
