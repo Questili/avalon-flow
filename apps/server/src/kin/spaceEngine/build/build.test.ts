@@ -879,6 +879,76 @@ it("a card for a changed Space says what is new to its people, and nothing that 
   ]);
 });
 
+it("names everything a role isn't shown on what it opens, money first", () => {
+  const hiring = (viewer: string, more = "") => `space: hiring
+name: Hiring
+kinds:
+  roles:
+    fields:
+      name: {type: text, need: true}
+  candidates:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      interview_notes: {type: text}
+      pay: {type: money, words: Pay offered}
+      reason: {type: text, words: Why turned down}
+      notes: {type: text}
+${more}    stages: {applied: {}, hired: {}}
+    moves:
+      hire: {from: [applied], to: hired}
+roles:
+  hiring_viewer:
+    roles: {see: all, do: []}
+${viewer}`;
+  const sees = (show: string) => `    candidates: {see: all, show: ${show}, do: []}\n`;
+  const side = (body: string) => {
+    const { c, sources, problems } = readWhole([], { space: "hiring", body });
+    assert.deepStrictEqual(problems, []);
+    return sideOf(c!, sources);
+  };
+  const said = (from: string, to: string) =>
+    cardLines({
+      before: side(from),
+      after: side(to),
+      look: [],
+      held: new Set(["hiring/hiring_viewer"]),
+      naming: { home: "INR" },
+    });
+  const good = hiring(sees("[name, stage]"));
+  const cant = "Can't see pay offered, interview notes, why turned down and notes on candidates.";
+  assert.deepStrictEqual(said(hiring(""), good).brief, [
+    `Hiring viewer will see all candidates. ${cant}`,
+  ]);
+  // One that forgot to hide the notes reads differently.
+  assert.deepStrictEqual(said(hiring(""), hiring(sees("[name, stage, notes]"))).brief, [
+    "Hiring viewer will see all candidates. Can't see pay offered, interview notes and why turned down on candidates.",
+  ]);
+  assert.deepStrictEqual(said(good, hiring(sees("all"))).lines, [
+    "Hiring viewer will see pay offered, interview notes, why turned down and notes on candidates.",
+  ]);
+  assert.deepStrictEqual(said(hiring(sees("all")), good).lines, [
+    "Hiring viewer will no longer see pay offered, interview notes, why turned down and notes on candidates.",
+  ]);
+  const more = "      phone: {type: text}\n      email: {type: text}\n";
+  assert.deepStrictEqual(said(good, hiring(sees("[name, stage]"), more)).lines, [
+    "Adds phone and email to candidates.",
+    "Hiring viewer can't see phone and email on candidates.",
+  ]);
+  // More than a line holds is counted, never left out.
+  const five = "[name, stage, phone, email, reason]";
+  const long =
+    more + "      agency: {type: text}\n      fee: {type: money}\n      visa: {type: text}\n";
+  assert.deepStrictEqual(said(hiring("", long), hiring(sees(five), long)).brief, [
+    "Hiring viewer will see all candidates. Can't see all amounts, interview notes, notes, agency and visa on candidates.",
+  ]);
+  const six = `${long}      school: {type: text}\n      city: {type: text}\n`;
+  assert.deepStrictEqual(said(hiring("", six), hiring(sees(five), six)).brief, [
+    "Hiring viewer will see all candidates. Can't see all amounts, interview notes, notes, agency and 3 other details on candidates.",
+    "Look at it first for the rest.",
+  ]);
+});
+
 it("parse refusals include snippets and space_check lists every missed slip with pasteable examples", () => {
   const badFormulas = [
     ['stage = "done"', "single quotes"],

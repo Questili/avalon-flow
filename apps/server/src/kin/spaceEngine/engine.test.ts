@@ -920,8 +920,8 @@ describe("a role that brings another", () => {
         of: "Jobs",
         sees: "Those looked after by them, or with them in helpers, except any marked “owners only”.",
         can: "Add. Edit and use “mark done”, except on those that are only with them in helpers. Can't change looked after by, helpers or owners only.",
-        hides: "All amounts, asked by, code and phone",
-        hidden: ["Price", "Cost", "Asked by", "Code", "Phone"],
+        hides: "All amounts, asked by, stage, code and phone",
+        hidden: ["Price", "Cost", "Asked by", "Stage", "Code", "Phone"],
       },
       { of: "Notes", sees: "Those whose job they can open." },
     ]);

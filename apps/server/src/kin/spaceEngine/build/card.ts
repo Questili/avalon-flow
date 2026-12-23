@@ -2,6 +2,7 @@ import { testsIn, walk, type C, type Def, type Node } from "../lang.ts";
 import { asOffered, givesName, heldIn, isWhole, joined, widened } from "../roles.ts";
 import { maySet } from "../sight.ts";
 import { itselfSays } from "./can.ts";
+import { cantSee, hiddenOn, hiddenWords, moneyFirst } from "./roleWords.ts";
 import { whichOf } from "./ruleWords.ts";
 import {
   capital,
@@ -24,7 +25,13 @@ const WORDS = 60;
 const REST = "Look at it first for the rest.";
 
 /** What a role may newly see or do, with a shorter way to say it when the card is full. */
-type Access = { readonly who: string; readonly long: string; readonly short: string };
+type Access = {
+  readonly who: string;
+  readonly long: string;
+  readonly short: string;
+  /** Whether even the long way counts some of what stays hidden. */
+  readonly counts: boolean;
+};
 export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
 export type Side = {
   readonly c: C;
@@ -83,26 +90,23 @@ const opensMore = (before: Side, after: Side, role: string, kind: string): boole
   );
 };
 
-/** The amounts a role isn't shown on records it opens, or only on some: what an owner most wants to be sure of. */
-const withheld = (side: Side, role: string, kind: string): string => {
-  const shown = visible(side, role, kind);
-  const { fields, values } = side.c.kinds[kind]!;
-  const amounts = [...Object.keys(fields), ...Object.keys(values)].filter(
-    (name) => typeOf(side.c, kind, name)?.t === "money",
-  );
-  const say = (names: ReadonlyArray<string>) =>
-    names.map((name) => fieldWord(side.def, kind, name));
-  const none = say(amounts.filter((name) => !shown.has(name)));
-  const partly = say(
-    amounts.filter(
-      (name) => shown.has(name) && !isWhole(side.c.roles[role]![kind]!, givesName(name)),
+/** What a role isn't shown on records it opens, or only on some: what an owner most wants to be sure of. */
+const withheld = (side: Side, role: string, kind: string): ReadonlyArray<string> => {
+  const grants = side.c.roles[role]![kind]!;
+  const many = manyOf(side.def, kind);
+  const none = hiddenOn(side.c, kind, grants);
+  const [whole, partly] = [true, false].map((is) =>
+    [...visible(side, role, kind)].filter(
+      (name) => !none.includes(name) && isWhole(grants, givesName(name)) === is,
     ),
-  );
-  const said = [
-    ...(none.length ? [`but not ${either(none)}`] : []),
-    ...(partly.length ? [`${listed(partly)} only on some`] : []),
-  ];
-  return said.length ? ` (${said.join(", ")})` : "";
+  ) as [string[], string[]];
+  const say = (names: ReadonlyArray<string>, on: string) =>
+    names.length
+      ? [
+          `${cantSee(hiddenWords(side.c, kind, names, names === none ? [...whole, ...partly] : whole).hides)} on ${on}.`,
+        ]
+      : [];
+  return [...say(none, many), ...say(partly, `some ${many}`)];
 };
 
 /** Who sees or does more than today, one entry for each role. */
@@ -113,6 +117,7 @@ function accessOf(before: Side, after: Side, holds: Holds): ReadonlyArray<Access
     const some: string[] = [];
     const fields: string[] = [];
     const acts: string[] = [];
+    const hidden: string[] = [];
     for (const [kind, held] of Object.entries(grants)) {
       if (!holds(role, kind)) continue;
       const grant = joined(held);
@@ -125,14 +130,17 @@ function accessOf(before: Side, after: Side, holds: Holds): ReadonlyArray<Access
           `${listed(whole.map((name) => fieldWord(after.def, kind, name)))} on ${many}, counting what they can't open`,
         );
       if (was === undefined) {
-        (every ? all : some).push(`${many}${withheld(after, role, kind)}`);
+        (every ? all : some).push(many);
+        hidden.push(...withheld(after, role, kind));
         continue;
       }
-      if (opensMore(before, after, role, kind))
+      if (opensMore(before, after, role, kind)) {
         if (every) all.push(many);
         else some.push(`other ${many}`);
+        hidden.push(...withheld(after, role, kind));
+      }
       const saw = visible(before, role, kind);
-      const more = [...visible(after, role, kind)].filter(
+      const more = moneyFirst(after.c, kind, [...visible(after, role, kind)]).filter(
         (name) =>
           !saw.has(name) &&
           (exists(before, kind, name) || typeOf(after.c, kind, name)?.t === "money"),
@@ -174,12 +182,16 @@ function accessOf(before: Side, after: Side, holds: Holds): ReadonlyArray<Access
     ];
     out.push({
       who,
-      long: `${[
-        ...(sees.length ? [`${who} will see ${listed(sees)}`] : []),
-        ...(acts.length ? [`${sees.length ? "and " : `${who} `}can ${listed(acts)}`] : []),
-      ].join(" ")}.`,
+      counts: hidden.some((line) => line.includes("other details")),
+      long: [
+        `${[
+          ...(sees.length ? [`${who} will see ${listed(sees)}`] : []),
+          ...(acts.length ? [`${sees.length ? "and " : `${who} `}can ${listed(acts)}`] : []),
+        ].join(" ")}.`,
+        ...hidden,
+      ].join(" "),
       short: kinds.length
-        ? `${who} will see ${listed([...kinds, ...(fields.length ? ["more details"] : [])])}.`
+        ? `${who} will see ${listed([...kinds, ...(fields.length ? ["more details"] : [])])}${hidden.length ? ", but not everything on them" : ""}.`
         : `${who} will ${sees.length ? "see" : "do"} more here.`,
     });
   }
@@ -267,7 +279,7 @@ function stopsOf(before: Side, after: Side, isNew: IsNew, holds: Holds) {
         continue;
       }
       const sees = visible(after, role, kind);
-      const unseen = [...visible(before, role, kind)].filter(
+      const unseen = moneyFirst(before.c, kind, [...visible(before, role, kind)]).filter(
         (name) => !sees.has(name) && exists(after, kind, name),
       );
       if (unseen.length)
@@ -327,7 +339,7 @@ function stopsOf(before: Side, after: Side, isNew: IsNew, holds: Holds) {
 }
 
 /** What there is to fill in that wasn't there, and what only the rest of it adds. */
-function addsOf(before: Side, after: Side, isNew: IsNew) {
+function addsOf(before: Side, after: Side, isNew: IsNew, holds: Holds) {
   const adds: string[] = [];
   const quiet: string[] = [];
   for (const [kind, now] of Object.entries(after.def.kinds)) {
@@ -343,6 +355,14 @@ function addsOf(before: Side, after: Side, isNew: IsNew) {
     const fresh = Object.entries(now.fields).filter(([name]) => was.fields[name] === undefined);
     const words = (some: typeof fresh) => some.map(([name]) => fieldWord(after.def, kind, name));
     adds.push(...say(words(fresh.filter(([, field]) => !field.auto))));
+    for (const [role, { [kind]: grants }] of Object.entries(after.c.roles)) {
+      if (grants === undefined || givenOn(before, role, kind) === undefined) continue;
+      const hidden = hiddenOn(after.c, kind, grants).filter((name) => !exists(before, kind, name));
+      if (hidden.length && holds(role, kind))
+        adds.push(
+          `${cantSee(hiddenWords(after.c, kind, hidden, []).hides, roleWord(role))} on ${many}.`,
+        );
+    }
     quiet.push(
       ...say([
         ...words(fresh.filter(([, field]) => field.auto)),
@@ -558,7 +578,7 @@ function brief(
   ];
   const way = access.length ? ways.findIndex((lines) => total([...lines, ...people]) <= WORDS) : 0;
   const lines = [...ways.at(way)!, ...people];
-  let cut = way !== 0;
+  let cut = way !== 0 || access.some((say) => say.counts);
   for (const line of others) {
     const left = WORDS - total(lines);
     if (lines.length < LINES && wordCount(line) <= left) {
@@ -605,7 +625,7 @@ export function cardLines(input: {
   const stops = stopsOf(before, after, isNew, holds);
   const works = worksOf(input.before, input.after);
   const totals = totalsOf(input.before, input.after);
-  const { adds, quiet } = addsOf(before, after, isNew);
+  const { adds, quiet } = addsOf(before, after, isNew, holds);
   const itself = itselfSays({
     ...input.naming,
     c: input.after.c,
