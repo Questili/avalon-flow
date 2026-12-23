@@ -27,13 +27,13 @@ import {
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
-import { outlinesFor } from "../service/compose.ts";
+import { governingSpaces, outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { ownTitle, UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { peopleNames } from "../store/titles.ts";
 import { labelOf as wordLabel, optionLabel, partLabel } from "../service/words.ts";
-import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
+import type { Cmd, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
@@ -231,29 +231,6 @@ export const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
   } satisfies FormatLookup;
 });
 
-/** Collects every Space whose version governs these kinds: their own Spaces plus Spaces that use them. */
-const sealedSpacesFor = (company: Company, kinds: ReadonlySet<string>) => {
-  const touched = new Set<string>();
-  for (const kind of kinds) {
-    const held = company.c.kinds[kind];
-    if (held === undefined) continue;
-    touched.add(held.space);
-    // A Space that adds a field here, or keeps the kind a field links to.
-    for (const field of Object.values(held.fields)) {
-      if (field.from !== undefined) touched.add(field.from);
-      if (field.ty.t === "link" || field.ty.t === "links") {
-        const targetSpace = company.c.kinds[field.ty.to]?.space;
-        if (targetSpace !== undefined) touched.add(targetSpace);
-      }
-    }
-  }
-  for (const held of Object.values(company.c.kinds))
-    for (const rule of held.rules)
-      if (rule.reads.some((read) => kinds.has(read.kind))) touched.add(held.space);
-  return outlinesFor(company)
-    .filter((outline) => touched.has(outline.space))
-    .map((outline) => ({ space: outline.space, name: outline.name, version: outline.version }));
-};
 const kindsOf = (plan: Pick<SpaceActPlan, "commands" | "revs">) =>
   new Set([
     ...plan.commands.flatMap((cmd) =>
@@ -670,7 +647,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     target: targets.has(row.id),
     cells: agreedOf(c, row),
   }));
-  const spaces = sealedSpacesFor(company, kindsOf({ commands, revs }));
+  const spaces = governingSpaces(company, kindsOf({ commands, revs }));
 
   const naming = (verbs: string, { noun, title }: (typeof said)[number]) =>
     title ? `${verbs} ${noun} “${title}”` : `${verbs} ${noun}`;
@@ -844,7 +821,7 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
       );
   }
   if (company.definition !== plan.definition)
-    for (const current of sealedSpacesFor(company, kindsOf(plan)))
+    for (const current of governingSpaces(company, kindsOf(plan)))
       if (!plan.spaces.some((one) => one.space === current.space))
         return offered(`${nameOf(current)} was added since this card was made`, updated);
 
