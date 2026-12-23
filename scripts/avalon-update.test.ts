@@ -286,12 +286,14 @@ adopt_clone() { git init -q "$HOME/t3code"; mkdir -p "$HOME/t3code/ops/avalon/ho
 CODE=0a1b2c3d
 run_update() {
   local build="$HOME/avalon-builds/$RELEASE"
+  find "$HOME" -maxdepth 0 >/dev/null || return 1
   case "${"$"}{2:-}" in
     --rehearse) mkdir -p "$build/apps/server/dist"; touch "$build/apps/server/dist/.built"; echo "$CODE" >"$build/.rehearsed"; echo "the list, $CODE" ;;
     --agreed) [ ! -e "$HOST/broken" ] || return 1; ln -sfn "$build" "$HOME/avalon-current"; systemctl --user start avalon-server ;;
   esac
 }
-run() { (set -euo pipefail; main "$@") >said 2>&1; echo "$* status $?"; cat said >&2; }
+# From a folder the account can't enter, like root's own. GNU find fails there.
+run() { mkdir shut; (cd shut; chmod 0 .; set -euo pipefail; main "$@") >said 2>&1; echo "$* status $?"; rmdir shut; cat said >&2; }
 undo() { ln -sfn "$HOST/home/kin-builds/old" home/avalon-current; }
 wrote() { mkdir -p "$1/$2"; echo "$3" >"$1/$2/plan.md"; }
 plans() { (cd "$NEW" && find . -type f -printf '%P:' -exec cat {} \; | LC_ALL=C sort | tr '\n' ' '); echo; }
@@ -312,10 +314,10 @@ wrote "$OLD" agent 1
 (SPACE_HEADROOM=$((1 << 60)); run --agreed "$CODE"); state
 # The first copy is there; what is written after it no longer fits.
 systemctl_real="$(declare -f systemctl)"; eval "systemctl_was\${systemctl_real#systemctl}"
-systemctl() { systemctl_was "$@" || return; case "$*" in *"stop kin-server"*) wrote "$OLD" agent 2; touch full ;; esac; }
-df() { command df "$@" | if [ -e full ]; then awk '{ print $1, $2, $3, 0 }'; else cat; fi; }
+systemctl() { systemctl_was "$@" || return; case "$*" in *"stop kin-server"*) wrote "$OLD" agent 2; touch "$HOST/full" ;; esac; }
+df() { command df "$@" | if [ -e "$HOST/full" ]; then awk '{ print $1, $2, $3, 0 }'; else cat; fi; }
 run --agreed "$CODE"; state; tail -n1 said
-command rm full; unset -f df
+command rm "$HOST/full"; unset -f df
 touch broken; run --agreed "$CODE"; state; tail -n1 said
 command rm broken; run --agreed "$CODE"; state; plans; run --agreed "$CODE"`);
       expect(out, said).toEqual([

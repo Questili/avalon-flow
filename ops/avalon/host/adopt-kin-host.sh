@@ -394,7 +394,8 @@ move_host() {
     ! { [ -f /etc/avalon-agent/version ] && systemctl is-active --quiet avalon-agent.socket; }; then
     die "the agents' sandbox couldn't be set up; setup.sh says why above. The server still runs. Put that right, then run this again."
   fi
-  in_home "$ACCOUNT" run_update --sync-tools
+  in_home "$ACCOUNT" run_update --sync-tools ||
+    die "couldn't copy the agents' tools to $NEW_AGENT/tools. Nothing stopped. Free disk space or fix what is said above, then run this again."
   # Copied now, and only what has changed once more when nothing runs. Nothing uses the new sandbox yet.
   if [ -f /etc/systemd/system/avalon-agent.slice ]; then systemctl stop avalon-agent.slice; fi
   copy_work old
@@ -438,6 +439,8 @@ main() {
     --agreed) [ -n "${2:-}" ] || die "add the code the rehearsal printed: --agreed <code>. Nothing changed." ;;
     *) die "run it with --rehearse first: it stops nothing, and prints what to run next." ;;
   esac
+  # The account can't enter /root, where this is usually typed, and find fails in a folder it can't return to.
+  cd /
   # What a killed run started holds it too, until that has ended.
   exec 9>"$LOCK"
   flock -n 9 || die "this script is running already, or a run that was cut off is still ending. Nothing changed. Wait a minute, then run the same command again."
