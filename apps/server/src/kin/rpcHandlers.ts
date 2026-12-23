@@ -46,7 +46,6 @@ import { makeKinPushHandlers } from "./push/rpcHandlers.ts";
 import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
 import { retiredRpcs } from "./retiredRpcs.ts";
 import { makeKinLevelAndAuditHandlers } from "./levelAndAuditHandlers.ts";
-import { BankAlertReader } from "./work/statements/BankAlertReader.ts";
 import { KinDecisionModel } from "./connections/marking.ts";
 import { makeKinBillSenderHandlers } from "./bills/billMail/rpcHandlers.ts";
 import { makeKinHostHandlers } from "./host/rpcHandlers.ts";
@@ -187,7 +186,6 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
 ) {
   const kin = yield* Effect.serviceOption(KinServer);
   const sessions = yield* Effect.serviceOption(SessionStore);
-  const bankReader = yield* Effect.serviceOption(BankAlertReader);
   const decisionModel = yield* Effect.serviceOption(KinDecisionModel);
   const services = Option.flatMap(kin, (kin) => kin.services);
   const touchMemberSession = makeMemberSessionTouch(session, Option.getOrUndefined(sessions));
@@ -251,19 +249,9 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
           );
           if (reads) return Effect.andThen(check, NodeSqliteClient.readOnly(effect));
           const authorized = Effect.andThen(check, effect);
-          let provided = authorized;
-          if (
-            Option.isSome(bankReader) &&
-            (tag === "kin.widgets.act" ||
-              tag === "kin.bankSenders.add" ||
-              tag === "kin.bankSenders.approve")
-          ) {
-            provided = Effect.provideService(provided, BankAlertReader, bankReader.value);
-          }
-          if (Option.isSome(decisionModel) && tag.startsWith("kin.connections.")) {
-            provided = Effect.provideService(provided, KinDecisionModel, decisionModel.value);
-          }
-          return provided;
+          return Option.isSome(decisionModel) && tag.startsWith("kin.connections.")
+            ? Effect.provideService(authorized, KinDecisionModel, decisionModel.value)
+            : authorized;
         };
   }
   // Every entry keeps its handler's signature; only a refusal is added, typed as the group's error.

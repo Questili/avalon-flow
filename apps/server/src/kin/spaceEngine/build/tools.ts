@@ -26,7 +26,7 @@ import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
-import { chiefRequest } from "../../spaces/chief.ts";
+import { chiefRequest } from "../../work/chiefRequest.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";

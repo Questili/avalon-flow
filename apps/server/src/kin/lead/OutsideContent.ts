@@ -284,8 +284,6 @@ export const OUTSIDE_TOOLS = {
   space_find: "allowed",
   space_do: "allowed",
   space_trigger: "allowed",
-  statement_read: "allowed",
-  statement_rows: "allowed",
   bills_add: "allowed",
   bills_list: "allowed",
   bill_set: "allowed",

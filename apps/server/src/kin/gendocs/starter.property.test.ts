@@ -3,16 +3,11 @@ import * as Arbitrary from "effect/Arbitrary";
 import * as Schema from "effect/Schema";
 
 import { computeData } from "./compute.ts";
-import { parseRecipe, type Recipe, type Value } from "./recipe.ts";
-import { STARTER_FILES } from "./starter.ts";
+import type { Recipe, Value } from "./recipe.ts";
+import { billedRecipe } from "./recipes.testkit.ts";
 
 // Invented companies, GSTINs and figures only.
-const recipe = (name: string): Recipe => {
-  const parsed = parseRecipe(STARTER_FILES[`recipes/${name}/RECIPE.md`]!);
-  if ("reason" in parsed) throw new Error(parsed.reason);
-  return parsed;
-};
-const RECIPES = [recipe("invoice"), recipe("quotation")];
+const RECIPES = [billedRecipe];
 
 type Money = { readonly minor: number; readonly currency: string };
 type Figures = {

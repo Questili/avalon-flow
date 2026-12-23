@@ -1,7 +1,6 @@
-import type { KinOrgId, KinWorkPrincipal } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-
+import type { KinOrgId, KinWorkPrincipal } from "@t3tools/contracts";
 import { accessSql } from "../people/KinAccess.ts";
 import { principalOfText } from "./projectSpine.ts";
 
@@ -51,6 +50,7 @@ export const shownName = (
 export type ToolNamer = <W extends KinWorkPrincipal | null>(
   who: W,
 ) => W extends null ? undefined : string;
+
 export const toolNamer =
   (names: ToolNames, reader: ToolReader): ToolNamer =>
   <W extends KinWorkPrincipal | null>(who: W) =>

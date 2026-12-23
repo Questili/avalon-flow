@@ -1,8 +1,7 @@
-import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { KinOrgId } from "@t3tools/contracts";
 import { getPublicSuffix } from "tldts";
-
 import { readProfile } from "../companyProfile.ts";
 import { last4 } from "./bankList.ts";
 

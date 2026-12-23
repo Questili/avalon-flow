@@ -2,6 +2,7 @@ import {
   KinBankSenderRpcs,
   KinChatError,
   KinDealRpcs,
+  KinDocsRpcs,
   KinFinanceRpcs,
   KinImportRpcs,
   KinMoneyAnswerRpcs,
@@ -18,16 +19,19 @@ import * as Effect from "effect/Effect";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Stream from "effect/Stream";
 
-/** What the company's own settings still ask of a group whose other calls are retired. */
+/** The company's settings, a record's chat and a doc's looked mark, of groups whose other calls are retired. */
 const KEPT = [
   "kin.work.companyProfile",
   "kin.work.setCompanyProfile",
   "kin.work.answerCountryCard",
+  "kin.work.discuss",
   "kin.work.exportLink",
+  "kin.work.looked",
 ] as const;
 type Kept = (typeof KEPT)[number];
 
 type GoalTag = "kin.goals.list" | "kin.goals.save";
+type DocTag = "kin.docs.setDefaultRecipe";
 const isGoal = (tag: string): tag is GoalTag => tag.startsWith("kin.goals.");
 const every = [
   ...KinWorkRpcs,
@@ -42,6 +46,7 @@ const every = [
   ...KinSpaceRpcs,
   ...KinUiRpcs,
   ...KinPulseRpcs.filter((rpc) => isGoal(rpc._tag)),
+  ...KinDocsRpcs.filter((rpc) => rpc._tag === "kin.docs.setDefaultRecipe"),
 ];
 type Tag = Exclude<
   | (
@@ -57,7 +62,8 @@ type Tag = Exclude<
       | (typeof KinSpaceRpcs)[number]
       | (typeof KinUiRpcs)[number]
     )["_tag"]
-  | GoalTag,
+  | GoalTag
+  | DocTag,
   Kept
 >;
 

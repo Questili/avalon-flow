@@ -1,10 +1,9 @@
 import * as Effect from "effect/Effect";
-
+import type * as BankAlertReader from "./BankAlertReader.ts";
 import { isReplyOrForward } from "../../connections/MailSignals.ts";
 import type { MailAuthResults } from "../../connections/MailProvider.ts";
 import { dmarcPassedFor, senderCheck } from "../../connections/MailText.ts";
 import type { AlertMail, AlertReading, AlertRejection } from "./bankAlerts.ts";
-import type * as BankAlertReader from "./BankAlertReader.ts";
 import { printedAccountEndings, verifyBankAlert } from "./bankAlertGuard.ts";
 
 const rejected = (reason: AlertRejection): AlertReading => ({ _tag: "rejected", reason });
@@ -24,6 +23,7 @@ export const authenticationRejection = (
       : "unverified";
 
 const MAX_TEXT = 20_000;
+
 const unsure = { _tag: "rejected", reason: "unparsed", unsure: true } as const;
 
 export const readApprovedAlert = Effect.fn("KinBankAlerts.readApproved")(function* (

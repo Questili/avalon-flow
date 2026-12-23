@@ -1,6 +1,4 @@
 import type { KinListField } from "@t3tools/contracts";
-import type * as SqlClient from "effect/sql/SqlClient";
-
 import { fieldText, type FieldValues } from "./lists.ts";
 
 /**
@@ -11,14 +9,16 @@ import { fieldText, type FieldValues } from "./lists.ts";
  */
 
 export const FUNDED_BY = "fundedBy";
+
 export const REIMBURSEMENT = "reimbursement";
+
 export const REPAID_ON = "repaidOn";
-export const REPAYMENT_FIELDS_UNAVAILABLE =
-  "Reimbursement or Repaid on is retired or missing from Expenses";
+
 /** The address an import gave for who paid personally; read to show and match who it was. */
 export const IMPORTED_PARTNER = "paidPersonallyBy";
 
 const REIMBURSEMENT_STATES = ["owed", "repaid", "not reimbursable"] as const;
+
 export type ReimbursementState = (typeof REIMBURSEMENT_STATES)[number];
 
 /** The Expenses template's fields for it, in the order a form shows them. */
@@ -35,11 +35,14 @@ export const REIMBURSEMENT_FIELDS: ReadonlyArray<KinListField> = [
 ];
 
 type InUse = ReadonlyArray<{ readonly key: string; readonly retired?: true | undefined }>;
+
 const inUse = (fields: InUse, key: string) =>
   fields.some((field) => field.key === key && !field.retired);
+
 /** Whether Expenses can record that a partner was paid back. */
 export const recordsRepayment = (fields: InUse) =>
   inUse(fields, REIMBURSEMENT) && inUse(fields, REPAID_ON);
+
 /** Funded by means owed until repaid, so it is never in use without both repayment fields. */
 export const fundingStranded = (fields: InUse) =>
   inUse(fields, FUNDED_BY) && !recordsRepayment(fields);
@@ -72,17 +75,6 @@ export const fundingKeyRefusal = (
     ? `Funded by needs Reimbursement (a choice of ${REIMBURSEMENT_STATES.join(", ")}) and Repaid on (a date) beside it, so what is owed can be marked paid back. Add all three, or name it differently.`
     : undefined;
 };
-
-/** Said when Funded by would be in use with nowhere to mark the partner paid back. */
-export const FUNDING_NEEDS_REPAYMENT =
-  "Funded by needs Reimbursement and Repaid on in use too: without them nobody can be marked paid back, so the money stays owed. Stop using Funded by first, or keep all three. Nothing was changed.";
-/** Said when the repayment fields would go while an expense is still owed to a partner. */
-export const REPAYMENTS_STILL_OWED =
-  "Some expenses are still owed to whoever paid for them. Mark those paid back in Money first, then stop using these fields. Nothing was changed.";
-
-/** Said when Expenses has no Funded by field to record it in: a list holds at most 20 fields. */
-export const NO_ROOM_FOR_FUNDING =
-  "Expenses has no room for Funded by: a list holds at most 20 fields, so who paid from their own money can't be recorded.";
 
 export type Funding =
   | { readonly by: "company" }
@@ -120,43 +112,8 @@ export const fundingOf = (fields: FieldValues): Funding => {
   };
 };
 
-const valueOf = (sql: SqlClient.SqlClient, key: string) =>
-  sql`json_extract(r.fields_json, ${`$.${key}`})`;
-
-/** An expense `r` a partner funded: `fundingOf` in SQL, case-sensitive like it (GLOB, not LIKE). */
-export const partnerFunded = (sql: SqlClient.SqlClient) =>
-  sql`(COALESCE(${valueOf(sql, FUNDED_BY)}, '') GLOB 'person:*'
-    OR COALESCE(${valueOf(sql, REIMBURSEMENT)}, '') IN ('owed', 'repaid'))`;
-
-/** An expense `r` the company still owes the partner who funded it. */
-export const owedToPartner = (sql: SqlClient.SqlClient) =>
-  sql`(${partnerFunded(sql)} AND COALESCE(${valueOf(sql, REIMBURSEMENT)}, 'owed') = 'owed')`;
-
-/** An expense `r` an import says a partner paid, with no funder or reimbursement said yet. */
-export const unsaidImport = (sql: SqlClient.SqlClient) =>
-  sql`(${valueOf(sql, FUNDED_BY)} IS NULL AND ${valueOf(sql, REIMBURSEMENT)} IS NULL
-    AND trim(COALESCE(${valueOf(sql, IMPORTED_PARTNER)}, '')) <> '')`;
-
-/** A repaid expense `r`'s repaid day, `YYYY-MM-DD`, or null. */
-export const repaidDay = (sql: SqlClient.SqlClient) =>
-  sql`substr(${valueOf(sql, REPAID_ON)}, 1, 10)`;
-
 /** Why a `fundedBy` value is refused: only a person pays from their own money. */
 export const fundedByRefusal = (value: unknown) =>
   typeof value === "string" && !value.startsWith("person:")
     ? "Funded by takes the person who paid from their own money, not an agent."
     : undefined;
-
-/**
- * Whether an expense `r` was company cash out: the company paid it, or paid its partner back.
- * One a partner gave, or is still owed for, never left the company's accounts.
- */
-export const companyCashOut = (sql: SqlClient.SqlClient) =>
-  sql`(NOT ${partnerFunded(sql)} OR COALESCE(${valueOf(sql, REIMBURSEMENT)}, '') = 'repaid')`;
-
-/**
- * The day a company-cash-out expense `r` left the accounts when that isn't its own date: a
- * partner's repaid day, `YYYY-MM-DD`. NULL for the company's own, or a repaid one with no day.
- */
-export const partnerRepaidDay = (sql: SqlClient.SqlClient) =>
-  sql`CASE WHEN ${partnerFunded(sql)} THEN ${repaidDay(sql)} END`;

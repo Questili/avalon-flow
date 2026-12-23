@@ -23,7 +23,6 @@ import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as KinAttachmentStore from "../chat/KinAttachmentStore.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import * as KinChatLayer from "../chat/layer.ts";
-import * as KinShell from "../shell/KinShell.ts";
 import * as Operations from "./Operations.ts";
 
 const at = "2026-11-15T09:00:00.000Z";
@@ -40,7 +39,7 @@ const memberSession: AuthenticatedSession = {
   scopes: [AuthKinChatScope],
 };
 
-const baseLayer = Layer.mergeAll(Operations.layer, KinShell.layer).pipe(
+const baseLayer = Operations.layer.pipe(
   Layer.provideMerge(KinChatLayer.layerWithWork),
   Layer.provideMerge(
     KinAttachmentStore.layer.pipe(

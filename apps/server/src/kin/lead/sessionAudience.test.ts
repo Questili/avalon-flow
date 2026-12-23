@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { KinOrgId } from "@t3tools/contracts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -7,8 +7,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { shellFor, shellsFor } from "../shell/listSections.ts";
-import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { sessionAudience } from "./sessionAudience.ts";
 
 const orgId = KinOrgId.make("org");
@@ -72,58 +70,4 @@ it.effect("a chat wake reads list sections once for all its members", () =>
     // What still costs one read per member is their link-access stamp, nothing of the sections.
     assert.strictEqual(many - few, 3);
   }),
-);
-
-it.effect("each viewer's shell read together is the shell read alone", () =>
-  Effect.gen(function* () {
-    yield* seed(2);
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'mate-1'`;
-    yield* scopesNamed(orgId);
-    yield* sql`UPDATE kin_records SET team_shared = 1 WHERE record_id = 'rental-3'`;
-    yield* scopesNamed(orgId);
-    const viewers = [
-      KIN_OWNER_LEVEL,
-      viewerOfPeople([KinPersonId.make("mate-0")]),
-      viewerOfPeople([KinPersonId.make("mate-1")]),
-      viewerOfPeople([KinPersonId.make("mate-0"), KinPersonId.make("mate-1")]),
-      viewerOfPeople([]),
-    ];
-    const together = yield* shellsFor(orgId, viewers);
-    const alone = yield* Effect.forEach(viewers, (viewer) => shellFor(orgId, viewer));
-    assert.deepStrictEqual(together, alone);
-    const lists = together.map(({ sections }) =>
-      sections.map(({ id }) => id).filter((id) => id.startsWith("list:")),
-    );
-    assert.deepStrictEqual(lists, [
-      ["list:rentals", "list:bookings"],
-      ["list:rentals", "list:bookings"],
-      ["list:bookings"],
-      ["list:bookings"],
-      ["list:bookings"],
-    ]);
-  }).pipe(Effect.provide(makeMigratedSqliteLayer())),
-);
-
-it.effect("a chat of hundreds reads the same sections as each member alone", () =>
-  Effect.gen(function* () {
-    yield* seed(400);
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE kin_records SET team_shared = 1 WHERE record_id = 'rental-3'`;
-    yield* scopesNamed(orgId);
-    yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'mate-399'`;
-    yield* scopesNamed(orgId);
-    const viewers = [
-      KIN_OWNER_LEVEL,
-      ...Array.from({ length: 400 }, (_, i) => viewerOfPeople([KinPersonId.make(`mate-${i}`)])),
-    ];
-    const together = yield* shellsFor(orgId, viewers);
-    const listsOf = (shell: (typeof together)[number]) =>
-      shell.sections.map(({ id }) => id).filter((id) => id.startsWith("list:"));
-    for (const index of [0, 1, 16, 17, 200, 399, 400])
-      assert.deepStrictEqual(together[index], yield* shellFor(orgId, viewers[index]!), `${index}`);
-    assert.deepStrictEqual(listsOf(together[399]!), ["list:rentals", "list:bookings"]);
-    assert.deepStrictEqual(listsOf(together[400]!), ["list:bookings"]);
-    assert.isString(yield* sessionAudience(orgId, "chat"));
-  }).pipe(Effect.provide(makeMigratedSqliteLayer())),
 );

@@ -4,7 +4,6 @@ import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
-  AuthKinChatScope,
   AuthSessionId,
   AuthStandardClientScopes,
   EnvironmentId,
@@ -64,13 +63,8 @@ import { KinLevelGate } from "./LevelGate.ts";
 import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
-import { movedNotices, tellHolding } from "../work/assignNotices.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { KinFiles } from "../files/KinFiles.ts";
-import * as OwnerWork from "../work/ownerWork.ts";
 import { reholdAfter } from "../triggers/quietHold.ts";
-import * as People from "../people/KinPeople.ts";
-import { SessionStore } from "../../auth/SessionStore.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { listedOnSharedThread } from "./SharedTools.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
@@ -602,62 +596,6 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
           return [];
         }
 
-        const runWork = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-          effect.pipe(Effect.provide(Layer.succeedContext(services)));
-        const title = "Check the delivery paperwork";
-        const task = yield* runWork(
-          OwnerWork.create([checkPush === "self-task" ? arjun : owner], {
-            orgId,
-            title,
-            urgent: phase === "urgent",
-            clientRequestId: "delivery-task",
-          }),
-        );
-        if (checkPush === "self-task") {
-          const wakeupId = yield* startAgentWakeup({
-            orgId,
-            agentId: chief,
-            threadId,
-            event: (base) => ({
-              ...base,
-              _tag: "pulse",
-              provenance: { _tag: "system" },
-              factKeys: [],
-              origin: { agentId: chief, chatId: arjunsChat, personId: arjun.personId },
-            }),
-          });
-          const row = yield* Context.get(services, KinRecords).get(orgId, task.key);
-          assert.isDefined(row);
-          yield* runWork(
-            tellHolding({ orgId, agentId: chief, wakeupId }, movedNotices(undefined, row!)),
-          );
-          const body = yield* posted(title);
-          if (phase === "night" || phase === "off") expectQuiet([body]);
-          else expectRings([body]);
-        } else if (checkPush === "hand-back" || checkPush === "kept-task") {
-          const sourceEventId = yield* says(owner, ownerChat, "Give Arjun the delivery paperwork.");
-          const given = yield* call("record_assign", {
-            sourceEventId,
-            tasks: [{ key: task.key, to: "Arjun Rao", reason: "He booked the slot" }],
-          });
-          assert.isTrue(given.ok, JSON.stringify(given.value));
-          const body = yield* posted(title);
-          if (checkPush === "hand-back")
-            yield* runWork(OwnerWork.handBack([arjun], { orgId, key: task.key }));
-          if (phase === "night" || phase === "off") expectQuiet([body]);
-          else expectRings([body]);
-        } else {
-          yield* runWork(OwnerWork.assign([owner], { orgId, key: task.key, to: arjun }));
-          const body = yield* posted(title);
-          if (phase === "urgent") {
-            expectRings([body]);
-          } else {
-            // Tasks-screen assignments coalesce for 1 minute before ringing.
-            yield* TestClock.adjust("2 minutes");
-            yield* release;
-            assert.isNotEmpty(pushes);
-          }
-        }
         return [];
       }
 
@@ -1029,22 +967,6 @@ it.effect("an urgent LevelGate question rings during quiet hours", () =>
 it.effect("an ordinary LevelGate question posts now and rings when hours begin", () =>
   routes("off", "question").pipe(Effect.asVoid),
 );
-it.effect("an urgent Tasks-screen assignment rings during quiet hours", () =>
-  routes("urgent", "screen-task").pipe(Effect.asVoid),
-);
-it.effect("an ordinary Tasks-screen assignment posts now and rings when hours begin", () =>
-  routes("off", "screen-task").pipe(Effect.asVoid),
-);
-it.effect("a task notice from one's own turn does not ring at opening", () =>
-  routes("off", "self-task").pipe(Effect.asVoid),
-);
-it.effect("an agent assignment handed back before opening does not ring at opening", () =>
-  routes("off", "hand-back").pipe(Effect.asVoid),
-);
-it.effect("an agent assignment they still hold rings at opening", () =>
-  routes("off", "kept-task").pipe(Effect.asVoid),
-);
-
 it.effect("outside their working hours, every route still posts immediately", () =>
   Effect.map(routes("off"), (outcomes) => assert.deepStrictEqual(outcomes, expected(ROUTES))),
 );
@@ -1887,7 +1809,7 @@ it.effect(
           ],
         });
         assert.isTrue(created.ok, JSON.stringify(created.value));
-        const [, proof, prices, venues, poster, flyer, banner] = (
+        const [, proof, prices, , poster, flyer, banner] = (
           created.value.records as ReadonlyArray<{ key: string }>
         ).map((record) => record.key);
 
@@ -1952,13 +1874,6 @@ it.effect(
           told: ["Zoya Sheikh"],
           tasks: [{ key: prices, to: "Zoya Sheikh" }],
         });
-        const handed = yield* OwnerWork.handOver([owner], {
-          orgId,
-          from: { _tag: "person", personId: owner.personId },
-          to: { _tag: "person", personId: zoyaId },
-          keys: [venues!],
-        }).pipe(Effect.provide(Layer.succeedContext(services)));
-        assert.deepStrictEqual(handed, { keys: [venues], kept: 0 });
         const signed = yield* says(owner, ownerChat, "Tell Zoya the client signed.");
         const relayed = yield* call("kin_relay", {
           to: "Zoya",
@@ -2032,166 +1947,6 @@ it.effect(
         assert.isUndefined(yield* awayUntil);
       }).pipe(Effect.provide(layer)),
     ),
-);
-
-/**
- * Arjun writes in his chat that he is off and sets it on his Profile; minutes later the owner and a
- * co-owner give him tasks on their screens and Chief of staff gives two more. Then he is back: by
- * his date, by "I'm back", or across a restart after the walk's clock tool moved stored times.
- */
-const awayThenBack = (how: "date" | "early" | "restart") =>
-  Effect.andThen(
-    // Thursday 19 Nov, 09:38 in India.
-    TestClock.setTime(Date.UTC(2026, 10, 19, 4, 8)),
-    Effect.gen(function* () {
-      const services = Option.getOrThrow((yield* Kin.KinServer).services);
-      const identity = Context.get(services, KinIdentity);
-      const chats = Context.get(services, KinChatService);
-      // Profile's own service, as `kin.people.updateProfile` calls it.
-      const people = yield* People.KinPeople.pipe(
-        Effect.provide(
-          People.layer.pipe(
-            Layer.provide(
-              Layer.mock(SessionStore)({ cookieName: "kin", legacyCookieName: undefined }),
-            ),
-            Layer.provide(Layer.succeedContext(services)),
-          ),
-        ),
-      );
-      const work = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        effect.pipe(Effect.provide(Layer.succeedContext(services)));
-      const sql = yield* SqlClient.SqlClient;
-      const sessionOf = (id: string) =>
-        ({
-          sessionId: AuthSessionId.make(id),
-          subject: "browser",
-          method: "browser-session-cookie",
-          scopes: id === "owner" ? AuthStandardClientScopes : [AuthKinChatScope],
-        }) as const;
-      yield* pairSession(AuthSessionId.make("owner"));
-      const owner = (yield* identity.resolve(sessionOf("owner")))[0]!;
-      const { orgId } = owner;
-      yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'Asia/Kolkata', '08:30',
-          '18:30', '03:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')
-        ON CONFLICT (org_id) DO UPDATE SET time_zone = 'Asia/Kolkata'`;
-      yield* sql`UPDATE kin_people SET display_name = 'Rhea Kapoor' WHERE person_id = ${owner.personId}`;
-      for (const [id, name, access] of [
-        ["arjun", "Arjun Rao", "member"],
-        ["zoya", "Zoya Sheikh", "member"],
-        ["meera", "Meera Iyer", "co_owner"],
-      ] as const) {
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
-            access, time_zone)
-          VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, ${access}, 'Asia/Kolkata')`;
-        yield* signIn(orgId, id);
-      }
-      const arjunId = KinPersonId.make("arjun");
-      const arjun = { _tag: "person" as const, orgId, personId: arjunId };
-      const meera = (yield* identity.resolve(sessionOf("meera-session")))[0]!;
-      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-        VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${owner.personId}, ${at})`;
-      yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
-      const ownerChat = (yield* chats.createDirect(owner, { orgId, agentId: chief })).chatId;
-      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
-          worker_projects_json, owner_chat_id, domain)
-        VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
-          'chief-of-staff')`;
-      yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
-        VALUES (${orgId}, ${chief}, ${owner.personId}, 0)`;
-      const arjunsChat = (yield* chats.createDirect(arjun, { orgId, agentId: chief })).chatId;
-      const says = Effect.fn("test.says")(function* (body: string) {
-        const message = yield* chats.send(owner, {
-          chatId: ownerChat,
-          body,
-          clientMessageId: body,
-        });
-        return `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
-      });
-      const created = yield* call("record_create", {
-        sourceEventId: yield* says("Set up the reminder work."),
-        records: [
-          { title: "Invented reminder wording", owner: "Rhea Kapoor" },
-          { title: "Invented clinic list", owner: "Rhea Kapoor" },
-          { title: "Invented opt-out link", owner: "Rhea Kapoor" },
-          { title: "Invented phone number screen", owner: "Rhea Kapoor" },
-        ],
-      });
-      assert.isTrue(created.ok, JSON.stringify(created.value));
-      const [wording, clinics, optOut, phone] = (
-        created.value.records as ReadonlyArray<{ key: string }>
-      ).map((record) => record.key);
-      const keys = [wording!, clinics!, optOut!, phone!];
-
-      // His own words in his chat, and the date on his Profile, as he sets it there.
-      yield* chats.send(arjun, {
-        chatId: arjunsChat,
-        body: "I'm off till Monday 23 Nov.",
-        clientMessageId: "off",
-      });
-      const set = yield* people.updateProfile(sessionOf("arjun-session"), {
-        orgId,
-        personId: arjunId,
-        awayUntil: "2026-11-23",
-      });
-      assert.propertyVal(set, "awayUntil", "2026-11-23");
-
-      // Minutes later: the owner and a co-owner on the Tasks screen, then Chief of staff.
-      yield* TestClock.adjust("1 minute");
-      const toArjun = { _tag: "person", personId: arjunId } as const;
-      yield* work(OwnerWork.assign([owner], { orgId, key: wording!, to: toArjun }));
-      yield* work(OwnerWork.assign([meera], { orgId, key: clinics!, to: toArjun }));
-      const arjunReads = sql<{ body: string }>`SELECT m.body FROM kin_messages m
-        JOIN kin_chat_members c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
-          AND c.principal_kind = 'person' AND c.person_id = ${arjunId}
-        WHERE m.org_id = ${orgId} ORDER BY m.created_at, m.seq`.pipe(
-        Effect.map((rows) => rows.filter((row) => keys.some((key) => row.body.includes(key)))),
-      );
-      const toldOn = (who: typeof owner, key: string) =>
-        work(OwnerWork.get([who], { orgId, key })).pipe(Effect.map((one) => one.toldWhenBack));
-      // Assignments post immediately even while away (no kin_held_posts withholding).
-      const given = yield* call("record_assign", {
-        sourceEventId: yield* says("Give Arjun the opt-out link and the phone number screen."),
-        tasks: [
-          { key: optOut, to: "Arjun Rao", reason: "He built the reminders" },
-          { key: phone, to: "Arjun Rao", reason: "He built the reminders" },
-        ],
-      });
-      assert.deepStrictEqual(given.value, {
-        told: ["Arjun Rao"],
-        tasks: [
-          { key: optOut, to: "Arjun Rao" },
-          { key: phone, to: "Arjun Rao" },
-        ],
-      });
-      assert.isUndefined(yield* toldOn(owner, phone!));
-      // Tasks-screen assignments coalesce for 1 minute in kin-task-news, then deliver immediately.
-      yield* TestClock.adjust("2 minutes");
-      yield* deliverHeld(orgId, chats);
-      assert.isUndefined(yield* toldOn(owner, wording!));
-      assert.isUndefined(yield* toldOn(meera, clinics!));
-      assert.isNotEmpty(yield* arjunReads);
-      assert.isEmpty(
-        yield* sql`SELECT hold_id FROM kin_held_posts WHERE org_id = ${orgId} AND person_id = ${arjunId}
-          AND delivered_at IS NULL AND substr(kind, 1, 14) != 'kin-task-news:'`,
-      );
-      if (how === "early") {
-        yield* people.updateProfile(sessionOf("arjun-session"), {
-          orgId,
-          personId: arjunId,
-          awayUntil: null,
-        });
-      }
-    }).pipe(Effect.provide(layer)),
-  );
-
-it.effect("a task given to someone away waits for their date, as one message", () =>
-  awayThenBack("date"),
-);
-it.effect("a task given to someone away reaches them once when they end it early", () =>
-  awayThenBack("early"),
-);
-it.effect("a task given to someone away reaches them once after a restart past their date", () =>
-  awayThenBack("restart"),
 );
 
 it.effect("an agent sends a Files item only to people who can already open it", () =>

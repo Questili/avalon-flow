@@ -140,8 +140,7 @@ import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
 import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
-import { answerShellChange } from "../shell/changes.ts";
-import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
+import { KinRefreshHub, KinRefreshObserver } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
 import { chatRefsFor, recordRefOf } from "./recordChat.ts";
@@ -206,7 +205,6 @@ import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { CodingAgentTap, tapper } from "../work/keyCall.ts";
-import { captureChatPromises } from "../work/chatPromises.ts";
 import { canManageGroup, chatShared, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
@@ -1069,7 +1067,6 @@ const make = Effect.gen(function* () {
   const clearedAt = (clearedSeq: number) => (clearedSeq > 0 ? { clearedSeq } : {});
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
-  const refreshWork = yield* KinWorkRefresh;
   // Absent outside the server's layer: a chat list then hears no change of role while open.
   const refreshes = yield* Effect.serviceOption(KinRefreshHub);
   const resumeInbox = makeInboxResume();
@@ -1849,19 +1846,6 @@ const make = Effect.gen(function* () {
       const chat = yield* requireRecord(repo.getChat(member));
       yield* floor.open(stampedMessage, chat);
       if (
-        input.clientId?.kind === "send" &&
-        input.keySource === undefined &&
-        !input.silent &&
-        stampedMessage.kind === "text" &&
-        stampedMessage.origin === undefined &&
-        stampedMessage.widgetId === null
-      ) {
-        yield* captureChatPromises(stampedMessage, stampedMessage.author.personId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(toPersistenceSqlError("KinChatService.captureChatPromises")),
-        );
-      }
-      if (
         chat.kind !== "direct" &&
         stampedMessage.kind === "text" &&
         stampedMessage.origin === undefined &&
@@ -2345,11 +2329,9 @@ const make = Effect.gen(function* () {
     const changed =
       asked === undefined
         ? undefined
-        : yield* answerShellChange(asked).pipe(
-            Effect.filterOrElse(Predicate.isNotUndefined, () => answerChange(asked)),
+        : yield* answerChange(asked).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(KinRefreshObserver, refresh),
-            Effect.provideService(KinWorkRefresh, refreshWork),
             Effect.mapError(cardTapError),
           );
     if (sealed !== undefined && onChoice === undefined)
@@ -3260,7 +3242,7 @@ const make = Effect.gen(function* () {
     const request = yield* (
       identity._tag === "agent" ? decodeAgentSend(input) : decodeSend(input)
     ).pipe(Effect.mapError(() => invalidState));
-    const { member, taskRecordId } = yield* memberAndTaskFor(identity, request.chatId);
+    const member = yield* memberFor(identity, request.chatId);
     yield* canWrite(identity, member);
     if (identity._tag === "person") yield* answerable(identity, request.chatId);
     // A lead posts text; only a person's message can be files alone, or point at a doc.
@@ -3365,30 +3347,7 @@ const make = Effect.gen(function* () {
       keySource: input.keySource,
       ...(input.replies === false ? { replies: false as const } : {}),
     });
-    const senderRead =
-      identity._tag === "person"
-        ? yield* moveMarks(member, message.seq, true)
-        : { moved: false, previousSeq: 0 };
-    if (taskRecordId !== null) {
-      const otherPeople = (yield* sql<{
-        personId: string;
-      }>`SELECT DISTINCT person_id AS "personId"
-        FROM kin_chat_members
-        WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId}
-          AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL
-          AND member_id != ${member.memberId}`.pipe(
-        Effect.mapError(toPersistenceSqlError("KinChatService.sendTaskRefreshMembers")),
-      )).map((row) => row.personId);
-      const notifyPeople =
-        identity._tag === "person" && senderRead.moved && senderRead.previousSeq < message.seq - 1
-          ? [...new Set([...otherPeople, identity.personId])]
-          : otherPeople;
-      if (notifyPeople.length > 0) {
-        yield* sql.afterCommit(
-          refreshWork(identity.orgId, [taskRecordId], notifyPeople).pipe(Effect.ignore),
-        );
-      }
-    }
+    if (identity._tag === "person") yield* moveMarks(member, message.seq, true);
     // A reply someone waits on doesn't use up the hourly room for unprompted notices.
     if (
       Option.isNone(existing) &&
@@ -3953,7 +3912,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     markUnread: Effect.fn("KinChatService.markUnread")(function* (caller, input) {
       const identity = yield* personFor(caller, input);
-      const { member, taskRecordId } = yield* memberAndTaskFor(identity, input.chatId);
+      const member = yield* memberFor(identity, input.chatId);
       const seq = yield* repo.markUnread({ ...member, updatedAt: yield* now });
       if (seq === undefined) return;
       yield* hub.publish({
@@ -3963,10 +3922,6 @@ const make = Effect.gen(function* () {
         memberId: member.memberId,
         seq,
       });
-      if (taskRecordId !== null)
-        yield* sql.afterCommit(
-          refreshWork(identity.orgId, [taskRecordId], [identity.personId]).pipe(Effect.ignore),
-        );
     }, transaction),
     pin: Effect.fn("KinChatService.pin")(function* (caller, input) {
       const identity = yield* personFor(caller, input);
@@ -5208,13 +5163,8 @@ const make = Effect.gen(function* () {
     ),
     markRead: Effect.fn("KinChatService.markRead")(function* (identity, input) {
       identity = yield* identityFor(identity, input);
-      const { member, taskRecordId } = yield* memberAndTaskFor(identity, input.chatId);
-      const { moved } = yield* moveMarks(member, input.seq, false);
-      if (moved && identity._tag === "person" && taskRecordId !== null) {
-        yield* sql.afterCommit(
-          refreshWork(identity.orgId, [taskRecordId], [identity.personId]).pipe(Effect.ignore),
-        );
-      }
+      const member = yield* memberFor(identity, input.chatId);
+      yield* moveMarks(member, input.seq, false);
     }, transaction),
     typing: Effect.fn("KinChatService.typing")(function* (identity, input) {
       identity = yield* identityFor(identity, input);

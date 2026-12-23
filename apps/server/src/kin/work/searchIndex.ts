@@ -1,6 +1,6 @@
-import { KIN_SENSITIVE_FIELDS, type KinDocKind } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import { KIN_SENSITIVE_FIELDS, type KinDocKind } from "@t3tools/contracts";
 
 /**
  * Work and Docs search, in the database the rows live in. Each entry has a `public` row (title,
@@ -20,25 +20,19 @@ const sensitiveField = (sql: SqlClient.SqlClient) =>
       WHERE g.org_id = r.org_id AND g.register_id = r.register_id
         AND json_extract(f.value, '$.sensitive') = 1)`,
   ]);
+
 /** Fields that hold who is on it as ids, which are no one's words (`KinSearch.shown`). */
 const ID_FIELDS = ["members", "attendees", "alsoOn", "draftFor"];
+
 const fieldText = (sql: SqlClient.SqlClient, sensitive: boolean) =>
   sql`COALESCE((SELECT group_concat(j.value, ' ') FROM json_each(r.fields_json) j
     WHERE j.key NOT IN ${sql.in(ID_FIELDS)}
       AND ${sensitive ? sensitiveField(sql) : sql`NOT ${sensitiveField(sql)}`}), '')`;
-export const teamListSearchText = (sql: SqlClient.SqlClient) =>
-  sql`r.notes || ' ' || COALESCE((SELECT group_concat(j.value, ' ')
-    FROM json_each(r.fields_json) j
-    JOIN kin_registers g ON g.org_id = r.org_id AND g.register_id = r.register_id
-    JOIN json_each(g.definition_json, '$.fields') f ON json_extract(f.value, '$.key') = j.key
-    WHERE j.key NOT IN ${sql.in(ID_FIELDS)}
-      AND j.type <> 'object'
-      AND json_extract(f.value, '$.sensitive') = 0
-      AND json_extract(f.value, '$.type') <> 'money'), '')`;
 
 export const stepText = (sql: SqlClient.SqlClient) => sql`CASE WHEN r.register_id = 'work'
   THEN COALESCE((SELECT group_concat(json_extract(step.value, '$.title'), ' ')
     FROM json_each(r.steps_json) step), '') ELSE '' END`;
+
 const latestBody = (sql: SqlClient.SqlClient) => sql`COALESCE((SELECT v.body FROM kin_doc_versions v
     WHERE v.org_id = r.org_id AND v.record_id = r.record_id ORDER BY v.version DESC LIMIT 1), '')`;
 
@@ -53,6 +47,7 @@ const DOC_KIND_WORDS: Record<Exclude<KinDocKind, "other">, string> = {
   playbook: "playbook playbooks",
   policy: "policy policies",
 };
+
 export const docKindWords = (sql: SqlClient.SqlClient) => {
   const cases = Object.entries(DOC_KIND_WORDS).map(
     ([kind, words]) => sql`WHEN ${kind} THEN ${words}`,

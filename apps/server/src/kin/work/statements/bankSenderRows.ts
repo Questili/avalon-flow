@@ -1,41 +1,33 @@
-import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-
+import type { KinOrgId } from "@t3tools/contracts";
 import { normalizeAddress } from "../../connections/MailSignals.ts";
 import { shortHash } from "../../shortHash.ts";
 import { MAIL_PRESETS } from "../../connections/mailProviders.ts";
 import { DAY_MS } from "../../durations.ts";
 
-export const quietBankSenderAddresses = Effect.fn("KinBankSenders.quietAddresses")(function* (
-  orgId: KinOrgId,
-  moneyOn: boolean,
-) {
-  if (moneyOn) return new Set<string>();
-  const rows = yield* list(orgId);
-  return new Set(
-    rows
-      .filter((row) => row.state === "candidate" || row.state === "approved")
-      .map((row) => row.address),
-  );
-});
-
 const ending = /^\d{4}$/;
+
 const AccountsJson = Schema.fromJsonString(
   Schema.Array(Schema.String.check(Schema.isPattern(ending))),
 );
+
 const decodeAccounts = Schema.decodeUnknownOption(AccountsJson);
+
 export const encodeAccounts = Schema.encodeEffect(AccountsJson);
+
 export const accountsOf = (value: string): ReadonlyArray<string> =>
   Option.getOrElse(decodeAccounts(value), () => []);
+
 export const endingsOf = (accounts: ReadonlyArray<string>) =>
   accounts.length > 0 && accounts.every((account) => ending.test(account))
     ? [...new Set(accounts)].toSorted()
     : undefined;
 
 type SenderState = "candidate" | "approved" | "declined" | "removed";
+
 type MatchedFrom = "company_details" | "statement" | "settings" | "carried";
 
 interface SenderRow {
@@ -186,48 +178,3 @@ export const pruneHeldAlerts = Effect.fn("KinBankSenders.pruneHeld")(function* (
 export const companyAlertMailbox = (sql: SqlClient.SqlClient) =>
   sql`c.person_id IS NULL AND c.state = 'active' AND c.removed_at IS NULL AND c.paused_at IS NULL
     AND c.preset IN ${sql.in(MAIL_PRESETS)}`;
-
-const decodeHeldEnds = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Array(Schema.String)),
-);
-
-export const liveHeldMail = Effect.fn("KinBankSenders.liveHeldMail")(function* (
-  orgId: KinOrgId,
-  now: number,
-  withEndings?: {
-    readonly address?: string | undefined;
-    readonly from?: number;
-    readonly through?: number;
-  },
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    address: string;
-    mailbox: string | null;
-    count: number;
-    first: number;
-    endings: string;
-  }>`
-    SELECT a.sender_address AS address, c.account_label AS mailbox,
-      COUNT(*) AS count, MIN(a.sent_at) AS first,
-      ${
-        withEndings === undefined
-          ? sql`'[]'`
-          : sql`json_group_array(DISTINCT COALESCE(a.reference, json_array(a.account) || ''))`
-      } AS endings
-    FROM kin_bank_alerts a
-    JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
-    WHERE a.org_id = ${orgId} AND a.outcome = 'held' AND a.sender_address IS NOT NULL
-      AND a.sent_at BETWEEN ${Math.max(now - HELD_ALERT_WINDOW, withEndings?.from ?? -Infinity)}
-        AND ${Math.min(now, withEndings?.through ?? Infinity)}
-      AND ${companyAlertMailbox(sql)}
-      ${withEndings?.address === undefined ? sql`` : sql`AND a.sender_address = ${withEndings.address}`}
-    GROUP BY a.sender_address, c.account_label ORDER BY a.sender_address, c.account_label`;
-  return rows.map(({ endings, ...row }) => ({
-    ...row,
-    endings:
-      withEndings === undefined
-        ? []
-        : Option.getOrElse(decodeHeldEnds(endings), () => []).flatMap(accountsOf),
-  }));
-});

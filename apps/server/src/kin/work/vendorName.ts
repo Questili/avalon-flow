@@ -1,5 +1,6 @@
 const DOCUMENT_WORD =
   /^(?:tax\s+)?(?:receipts?|invoices?|bills?|statements?)(?:\s*(?:no\.?|number|#)?\s*[\w\-/]*\d[\w\-/]*)?$/i;
+
 const FILE_NAME =
   /\.(?:jpe?g|png|gif|heic|heif|webp|tiff?|bmp|pdf|docx?|xlsx?|csv|txt)$|^(?:img|dsc|pxl|scan|screenshot)[\s_-]*\d/i;
 

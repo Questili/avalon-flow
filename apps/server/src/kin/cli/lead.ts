@@ -28,8 +28,6 @@ import * as KinEnabled from "../KinEnabled.ts";
 import type * as Provision from "../lead/KinLeadProvision.ts";
 import { announceToServer, cliChanges } from "./announce.ts";
 import { characterCommand } from "./characterCommand.ts";
-import { importCommand } from "./importCommand.ts";
-import { statementCommand } from "./statementCommand.ts";
 import { moveinCommand } from "../spaceEngine/movein/command.ts";
 import { blocksCommand } from "./blocksCommand.ts";
 import { chatsCommand } from "./chatsCommand.ts";
@@ -320,11 +318,9 @@ export const kinCommand = Command.make("kin").pipe(
         characterCommand,
       ]),
     ),
-    importCommand,
     peopleCommand,
     pulseCommand,
     blocksCommand,
-    statementCommand,
     chatsCommand,
     moveinCommand,
   ]),

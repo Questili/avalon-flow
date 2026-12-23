@@ -32,7 +32,6 @@ import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinToolchain } from "../gendocs/toolchain.ts";
 import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
-import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as ServerConfig from "../../config.ts";
@@ -192,7 +191,6 @@ it.effect("starts configured Kin with the real prompt and the runner's pinned me
         KinLeadToolkit,
         KinCompanyToolkit,
         KinDocsToolkit,
-        KinStatementToolkit,
         KinDocumentToolkit,
         KinPulseToolkit,
         KinWebPageToolkit,

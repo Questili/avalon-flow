@@ -12,7 +12,6 @@ import { KinWebPageToolkit } from "./mcp/webPageTool.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
-import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinCompanyToolkit } from "./mcp/companyTools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import { Memory } from "../memory/Memory.ts";
@@ -260,8 +259,6 @@ it.effect(
         bill_cut: "confined bills turn, never the owner carry seat",
         bill_read: "confined bills turn, never the owner carry seat",
         bills_list: "outside read",
-        statement_read: "ends carry: sensitive read",
-        statement_rows: "ends carry: sensitive read",
         people_update: "write-only",
         away_set: "write-only",
         agent_update: "write-only",
@@ -331,7 +328,6 @@ it.effect(
         KinLeadToolkit,
         KinCompanyToolkit,
         KinDocsToolkit,
-        KinStatementToolkit,
         KinBillToolkit,
         KinDocumentToolkit,
         KinPulseToolkit,

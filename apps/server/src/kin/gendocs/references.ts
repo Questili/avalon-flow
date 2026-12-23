@@ -7,7 +7,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 
 import { readProfile } from "../work/companyProfile.ts";
 import { chatFiles, fileNamed, readStoredFile, sniffImage } from "./brand.ts";
@@ -176,8 +175,8 @@ const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unkno
 const folded = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 
 /**
- * The company's or a client's real details in a sample, which must be invented: its tax ids, bank
- * details, names and clients' names and tax ids as Kin stores them. `undefined` when none is there.
+ * The company's real details in a sample, which must be invented: its names, tax ids and bank
+ * details. `undefined` when none is there.
  */
 export const sampleLeak = Effect.fn("KinDocReferences.sampleLeak")(function* (
   orgId: KinOrgId,
@@ -187,12 +186,7 @@ export const sampleLeak = Effect.fn("KinDocReferences.sampleLeak")(function* (
   if (parsed === undefined || parsed._tag === "None") return undefined;
   const texts = textsOf(parsed.value).map(folded).join("\n");
   if (texts === "") return undefined;
-  const sql = yield* SqlClient.SqlClient;
   const profile = yield* readProfile(orgId);
-  const clients = yield* sql<{ title: string; gstin: string | null }>`SELECT title,
-      json_extract(fields_json, '$.gstin') AS gstin
-    FROM kin_records WHERE org_id = ${orgId} AND register_id = 'clients'
-    ORDER BY record_id LIMIT 5000`;
   const real = [
     profile.legalName,
     profile.tradeName,
@@ -200,7 +194,6 @@ export const sampleLeak = Effect.fn("KinDocReferences.sampleLeak")(function* (
     profile.pan,
     profile.bank.accountNumber,
     profile.bank.upi,
-    ...clients.flatMap((client) => [client.title, client.gstin]),
   ]
     .filter((one): one is string => typeof one === "string")
     .map(folded)
@@ -208,5 +201,5 @@ export const sampleLeak = Effect.fn("KinDocReferences.sampleLeak")(function* (
   const found = real.find((one) => texts.includes(one));
   return found === undefined
     ? undefined
-    : "its sample.json holds the company's or a client's real details; a sample is invented: use made-up names, numbers and amounts";
+    : "its sample.json holds the company's real details; a sample is invented: use made-up names, numbers and amounts";
 });

@@ -8,8 +8,10 @@ import {
 } from "@t3tools/contracts";
 
 const yes = (value: boolean) => (value ? "yes" : "no");
+
 const money = (value: KinSpaceValue): value is KinMoney =>
   typeof value === "object" && value !== null && "minor" in value;
+
 const truth = (value: KinSpaceValue) => value === "yes" || value === "no";
 
 function evaluate(

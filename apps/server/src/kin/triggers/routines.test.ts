@@ -2,10 +2,8 @@ import { assert, it } from "@effect/vitest";
 import { KinOrgId, KinPersonId, KinTriggerId, type KinTriggerSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as KinRecords from "../work/KinRecords.ts";
 import { dayIn } from "../work/money.ts";
@@ -130,7 +128,7 @@ it.effect("an invalid saved company zone reads as unset and the owner can replac
 // Play-test (Nov 2026): the owner's device set the company's zone to its own, and every all-day
 // day read one later for everyone.
 it.effect(
-  "a new company zone keeps each all-day day, the first one after the host's too; a time stays, a failure keeps the old zone, open Work hears",
+  "a new company zone keeps each all-day day, the first one after the host's too; a time stays, a failure keeps the old zone",
   () =>
     Effect.gen(function* () {
       yield* seed();
@@ -156,8 +154,6 @@ it.effect(
         owner: me,
         dueAt: timed,
       });
-      const work = yield* Stream.toQueue(records.changes(orgA), { capacity: "unbounded" });
-      const first = yield* Queue.take(work);
       const read = Effect.gen(function* () {
         const zone = yield* ownerZone(orgA);
         const at = (yield* records.get(orgA, due.key))!.dueAt!;
@@ -172,7 +168,6 @@ it.effect(
         yield* routines.setTimeZone(orgA, zone);
         assert.deepStrictEqual(yield* read, ["2026-11-27", true, timed], zone);
       }
-      assert.isAbove((yield* Queue.take(work)).seq, first.seq);
       // A re-anchor that fails takes the zone change with it: the zone and the days agree.
       yield* sql`CREATE TRIGGER refuse_due BEFORE UPDATE OF due_at ON kin_records
         BEGIN SELECT RAISE(ABORT, 'refused'); END`;

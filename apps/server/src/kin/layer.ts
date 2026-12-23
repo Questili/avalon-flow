@@ -34,13 +34,10 @@ import * as Option from "effect/Option";
 import * as KinChat from "./chat/layer.ts";
 import * as KinAttachmentStore from "./chat/KinAttachmentStore.ts";
 import * as KinPush from "./push/layer.ts";
-import * as KinPushDispatch from "./push/KinPushDispatch.ts";
 import * as KinHostCare from "./host/KinHostCare.ts";
 import * as LevelControl from "./levels/LevelControl.ts";
 import * as MemoryChanges from "./memory/MemoryChanges.ts";
-import * as KinImport from "./work/KinImport.ts";
 import * as Bills from "./bills/bills.ts";
-import * as KinRecords from "./work/KinRecords.ts";
 import * as ReferenceRates from "./work/referenceRates.ts";
 import { KinChatHub } from "./chat/KinChatHub.ts";
 import { KinChatService } from "./chat/KinChatServiceKey.ts";
@@ -95,8 +92,6 @@ import * as McpGateway from "./connections/McpGateway.ts";
 
 import { followSpaces } from "./access/followSpaces.ts";
 import { nameOrgScopes } from "./access/KinScopes.ts";
-import * as KinNumbers from "./numbers/KinNumbers.ts";
-import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
 import * as KinScopes from "./access/KinScopes.ts";
 import * as BlobStore from "./storage/BlobStore.ts";
@@ -183,11 +178,6 @@ const enabled = Layer.effect(
     const kinFiles = yield* KinFiles.KinFiles;
     yield* (yield* Connections.KinConnections).attachFiles(kinFiles);
     yield* kinFiles.keepSwept(owner.orgId).pipe(Effect.provide(services), Effect.forkIn(scope));
-    // What pushes told of a task is withdrawn once it is done, dropped or handed on.
-    yield* KinPushDispatch.settleTasks(
-      owner.orgId,
-      (yield* KinRecords.KinRecords).changes(owner.orgId),
-    );
     const files = yield* Effect.context<FileSystem.FileSystem | ServerConfig>();
     yield* chat.attachMailRuleTap((input) => mailRuleTap(input).pipe(Effect.provide(services)));
     // Receipt and statement cards' answers carry out their work here, in the tap's transaction.
@@ -240,7 +230,6 @@ const enabled = Layer.effect(
       KinRefusedModels.layer,
       LevelControl.layer,
       MemoryChanges.layer,
-      KinImport.layer,
       Render.layer.pipe(
         Layer.provideMerge(Workspace.layer),
         Layer.provideMerge(
@@ -293,7 +282,6 @@ const enabled = Layer.effect(
         ),
       ),
     ).pipe(
-      Layer.merge(KinShell.layer),
       Layer.merge(Spaces.layer),
       Layer.merge(KinOutsideMedia.layer),
       Layer.merge(fenceLayer),
@@ -313,7 +301,6 @@ const enabled = Layer.effect(
       ),
       Layer.merge(KinFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(KinScheduled.layer),
-      Layer.merge(KinNumbers.layer),
       Layer.merge(OwnerNotices.layer),
       Layer.merge(ReferenceRates.layer.pipe(Layer.provide(EgressGuard.layer))),
       Layer.provideMerge(KinChat.layerWithWork),

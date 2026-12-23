@@ -108,8 +108,7 @@ import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { KinPushSender } from "../push/KinPushSender.ts";
 import { loads } from "../lead/peopleRead.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
-import { KIN_OWNER_LEVEL, ledProjects, placesOf, viewerOfPeople } from "../work/teamView.ts";
-import { shellFor } from "../shell/listSections.ts";
+import { ledProjects, placesOf } from "../work/teamView.ts";
 import { accessOf, accessSql, isOwnerHimself, isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
 import { KIN_NO_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
@@ -2095,10 +2094,6 @@ export const make = Effect.gen(function* () {
         : { clients: places.clients, docs: true, money: places.money },
       leads: [],
       refused,
-      shell: yield* shellFor(
-        input.orgId,
-        all ? KIN_OWNER_LEVEL : viewerOfPeople([caller.personId]),
-      ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       ...(yield* companyMoney(input.orgId).pipe(
         Effect.map(({ homeCurrency, country, financialYearStartMonth }) => ({
           homeCurrency,

@@ -1,7 +1,6 @@
-import type { KinCurrencyRate, KinMoney, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-
+import type { KinCurrencyRate, KinMoney, KinOrgId } from "@t3tools/contracts";
 import { aboutTotal, dayIn } from "./money.ts";
 import { countedPayment, keyWithheld, ownerZone } from "./recordRows.ts";
 import { effectiveRates } from "./referenceRates.ts";
@@ -50,28 +49,6 @@ export const recordedRate = Effect.fn("KinRecordedRate.read")(function* (
         day: row.day,
       } satisfies RecordedRate);
 });
-
-const andList = new Intl.ListFormat("en");
-const plural = (days: ReadonlyArray<string>, one: string, many: string) =>
-  `${days.length === 1 ? one : many} ${andList.format(days)}`;
-
-/** The rates an estimate used, each source with its days, as an agent says them. */
-export const ratesWords = (about: {
-  readonly rateDays: ReadonlyArray<string>;
-  readonly typedDays?: ReadonlyArray<string> | undefined;
-  readonly referenceDays?: ReadonlyArray<string> | undefined;
-}) =>
-  andList.format([
-    ...(about.rateDays.length === 0
-      ? []
-      : [`rates the company was paid at on ${andList.format(about.rateDays)}`]),
-    ...(about.typedDays === undefined
-      ? []
-      : [plural(about.typedDays, "a rate the owner typed as of", "rates the owner typed as of")]),
-    ...(about.referenceDays === undefined
-      ? []
-      : [plural(about.referenceDays, "a reference rate of", "reference rates of")]),
-  ]);
 
 /**
  * Totals in `home` at the newest settled rate for each currency. While the company has reference

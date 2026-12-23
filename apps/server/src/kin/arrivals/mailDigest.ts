@@ -40,10 +40,8 @@ import { directChat } from "../lead/directChat.ts";
 import { driverOf, isDevServer, leadModelProblem } from "../lead/leadModels.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
 import { makeSmallModel } from "../reader/smallModel.ts";
-import { sectionOnFor } from "../shell/KinShell.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine, cutText } from "../text.ts";
-import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { mailRuleHeaderFacts } from "./ruleMatch.ts";
 import { wakeablePlaybookMail, type PlaybookMail } from "./rulePlaybook.ts";
@@ -624,7 +622,6 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
     for (const change of found.changes) named.add(change.messageId);
   }
   const ownAddresses = new Set(found.addresses.map((address) => normalizeAddress(address)));
-  const quiet = yield* quietBankSenderAddresses(orgId, yield* sectionOnFor(orgId, "money"));
   const results =
     named.size === 0
       ? []
@@ -638,7 +635,7 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
     .filter((arrival) => {
       const from = normalizeAddress(arrival.fromAddress) ?? "";
       const floor = owed.get(arrival.messageId)?.since ?? since;
-      return arrival.receivedAt >= floor && !ownAddresses.has(from) && !quiet.has(from);
+      return arrival.receivedAt >= floor && !ownAddresses.has(from);
     })
     .toSorted((a, b) => a.receivedAt - b.receivedAt);
   const listed = arrived.slice(0, OUTSIDE_PER_EVENT);

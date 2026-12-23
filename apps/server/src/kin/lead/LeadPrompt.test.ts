@@ -62,7 +62,6 @@ import { SESSION_REFUSAL } from "./Audience.ts";
 import { githubTriggerText } from "../github/eventPrompt.ts";
 import { postedResult } from "../github/GitHubWatch.ts";
 import { billTurnText } from "../bills/billTurn.ts";
-import { feedTurnText } from "../numbers/words.ts";
 import { isEveningCheckIn, isMorningCheckIn, WEEKLY_RULE, wantsWeekly } from "../pulse/weekly.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
@@ -5251,7 +5250,6 @@ it.each([
   ],
   ["a GitHub review trigger", githubTriggerText("tidewater/portal", reviewTrigger)],
   ["bills", billTurnText([{ id: "B1", image: true, name: "receipt.png" }], ["Travel"])],
-  ["a number feed", feedTurnText([{ key: "G-1", name: "DAU" }], "PostHog", "2026-11-20")],
 ])("%s that may end quietly is told to end with kin_skip", (_seat, text) => {
   expect(text).toContain("kin_skip");
   expect(text).not.toContain("NO_REPLY");

@@ -8,6 +8,8 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import { zipStream } from "../../work/zipStream.ts";
@@ -69,6 +71,65 @@ const readableColumns = (
     .map((name) => columnOf(c, rights, kindName, name));
 };
 
+/** Every record of a kind this person can open, a page at a time, in the order of its own list. */
+export const recordPages = (asker: SpaceAsker, kindName: string) =>
+  Stream.paginate(undefined as string | undefined, (cursor) =>
+    asker.store
+      .list(asker.org, asker.who, {
+        kind: kindName,
+        size: PAGE_SIZE,
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+      .pipe(
+        Effect.map(
+          (page) =>
+            [
+              page === undefined || page.rows.length === 0 ? [] : [page.rows],
+              Option.fromUndefinedOr(page?.next),
+            ] as const,
+        ),
+      ),
+  );
+
+/** A kind's records as CSV: the line of labels, then each page's lines. `ids` puts each record's id first. */
+export const kindCsv = (
+  asker: SpaceAsker,
+  c: C,
+  rights: Rights,
+  kindName: string,
+  ids = false,
+): Stream.Stream<{ readonly csv: string; readonly rows: number }, SqlError> => {
+  const kind = c.kinds[kindName]!;
+  const columns = readableColumns(c, rights, kindName);
+  const own = kind.cur === "@";
+  const head = writeCsv(
+    [...(ids ? ["Id"] : []), ...columns.map((col) => col.label), ...(own ? ["Currency"] : [])],
+    [],
+  );
+  return Stream.make({ csv: head, rows: 0 }).pipe(
+    Stream.concat(
+      recordPages(asker, kindName).pipe(
+        Stream.mapEffect((rows) =>
+          Effect.map(lookupFor(asker, c, rows), (lookup) => ({
+            csv: csvLines(
+              rows.map((row) => [
+                ...(ids ? [{ text: row.id }] : []),
+                ...columns.map((col) => {
+                  const held = col.name === "stage" ? row.stage : row.cells[col.name];
+                  const cell = cellOf(typeIn(kind, col.name)!, held, row.currency, lookup);
+                  return formatCellForCsv(cell, col.type);
+                }),
+                ...(own ? [{ text: row.currency ?? "" }] : []),
+              ]),
+            ),
+            rows: rows.length,
+          })),
+        ),
+      ),
+    ),
+  );
+};
+
 const exportKindCsv = Effect.fn("SpaceTransfer.exportKind")(function* (
   asker: SpaceAsker,
   c: C,
@@ -77,45 +138,32 @@ const exportKindCsv = Effect.fn("SpaceTransfer.exportKind")(function* (
   kindName: string,
   fits: ReturnType<typeof measured>,
 ) {
-  const kind = c.kinds[kindName]!;
-  const columns = readableColumns(c, rights, kindName);
-  const own = kind.cur === "@";
-  const parts = [writeCsv([...columns.map((col) => col.label), ...(own ? ["Currency"] : [])], [])];
+  const parts: Array<string> = [];
   let rows = 0;
-  let cursor: string | undefined;
-  do {
-    const page = yield* asker.store.list(asker.org, asker.who, {
-      kind: kindName,
-      size: PAGE_SIZE,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    if (page === undefined) break;
-    const lookup = yield* lookupFor(asker, c, page.rows);
-    const csv = csvLines(
-      page.rows.map((row) => [
-        ...columns.map((col) => {
-          const held = col.name === "stage" ? row.stage : row.cells[col.name];
-          const cell = cellOf(typeIn(kind, col.name)!, held, row.currency, lookup);
-          return formatCellForCsv(cell, col.type);
-        }),
-        ...(own ? [{ text: row.currency ?? "" }] : []),
-      ]),
-    );
-    if (!fits(csv)) return yield* tooBig;
-    if (page.rows.length > 0) parts.push(csv);
-    rows += page.rows.length;
-    cursor = page.next;
-  } while (cursor !== undefined);
+  yield* kindCsv(asker, c, rights, kindName).pipe(
+    Stream.runForEach((page) =>
+      Effect.suspend(() => {
+        if (page.rows > 0 && !fits(page.csv)) return Effect.fail(tooBig);
+        parts.push(page.csv);
+        rows += page.rows;
+        return Effect.void;
+      }),
+    ),
+  );
   return {
     kind: kindName,
-    label: kindWords(kindName, kind.d as { words?: unknown }).many,
+    label: labelOfKind(c, kindName),
     fileName: `${safeSlug(space)}-${safeSlug(kindName)}-${asker.today}.csv`,
     rows,
     csv: parts.join("\r\n"),
   };
 });
 
-const lookupFor = Effect.fnUntraced(function* (
+/** What a kind's records are called together, such as Clients. */
+export const labelOfKind = (c: C, kindName: string) =>
+  kindWords(kindName, c.kinds[kindName]!.d as { words?: unknown }).many;
+
+export const lookupFor = Effect.fnUntraced(function* (
   asker: SpaceAsker,
   c: C,
   rows: ReadonlyArray<RawRow>,

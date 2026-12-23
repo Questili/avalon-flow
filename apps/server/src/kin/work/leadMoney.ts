@@ -1,3 +1,9 @@
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import {
   KinChatError,
   KinCompanyBank,
@@ -11,23 +17,8 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
-import * as Clock from "effect/Clock";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { KinToolText } from "./leadSchemas.ts";
-import * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
-
 import { takeLogo } from "../gendocs/brand.ts";
-import {
-  attachReceiptCard,
-  cardLines,
-  proposeReceipt,
-  type ReceiptRequest,
-  type Snapshot,
-  snapshotOf,
-} from "../gendocs/receiptProposals.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { turnAsker, turnChat } from "../lead/Audience.ts";
 import { fileReadThisTurn, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
@@ -41,14 +32,11 @@ import {
   changesInvoiceFacts,
   proposeChange,
   replaceOlderChanges,
+  notRegisteredFact,
 } from "./companyProfile.ts";
 import { admitted, type Lead, leadTool, retryKey, sourceOf, writerFor } from "./leadWork.ts";
-import { notRegisteredFact } from "./companyProfile.ts";
-import { dayIn } from "./money.ts";
-import { ownerZone } from "./recordRows.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { ownTypedTurn } from "../lead/awaySet.ts";
-import { choiceExpired } from "../widgets/choiceCard.ts";
 
 /** The lead tools for lists and money. Model-facing text lives in `mcp/tools.ts`. */
 
@@ -113,140 +101,8 @@ export const askOwner = Effect.fn("KinOwnerCards.ask")(function* (
   return widget.widgetId;
 });
 
-/**
- * Money an agent was told of, put to the owner on the receipt card, whose Confirm alone records
- * it (`receiptProposals.ts`). The same ask in the same turn is the same proposal and card.
- */
-export const proposeMoney = Effect.fn("KinOwnerCards.proposeMoney")(function* (
-  lead: Lead,
-  request: ReceiptRequest,
-  question: string,
-  preparedSnapshot?: Snapshot,
-) {
-  const chat = yield* turnChat(lead);
-  if (chat === undefined)
-    return yield* new KinChatError({
-      reason: "not_allowed",
-      message: "This turn has no chat to ask the owner in.",
-    });
-  // Every new card names the payer and the invoice as the owner knows them.
-  const asked: ReceiptRequest = { ...request, version: 2 };
-  const snapshot = preparedSnapshot ?? (yield* snapshotOf(lead.orgId, asked));
-  const now = yield* Clock.currentTimeMillis;
-  const proposal = yield* proposeReceipt({
-    orgId: lead.orgId,
-    agentId: lead.agentId,
-    wakeupId: lead.wakeupId,
-    chatId: chat.chatId,
-    request: asked,
-    snapshot,
-    now,
-  });
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    state: string;
-    snapshot: string;
-    closed: number;
-    updatedAt: string | null;
-    untilAnswered: number | null;
-    detail: string | null;
-    noBankEvidence: number | null;
-    outsideText: number | null;
-  }>`SELECT p.state, p.snapshot_json AS snapshot, w.closed_at IS NOT NULL AS closed,
-      w.updated_at AS "updatedAt", json_extract(w.state_json, '$.untilAnswered') AS "untilAnswered",
-      json_extract(w.state_json, '$.detail') AS detail,
-      json_extract(p.request_json, '$.noBankEvidence') AS "noBankEvidence",
-      json_extract(p.request_json, '$.outsideText') AS "outsideText"
-    FROM kin_receipt_proposals p
-    LEFT JOIN kin_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id
-    WHERE p.org_id = ${lead.orgId} AND p.proposal_id = ${proposal}`;
-  if (request.received !== undefined && row !== undefined && row.state !== "open")
-    return yield* new KinChatError({
-      reason: "conflict",
-      message:
-        "The owner already answered the card for this same payment in this turn, so nothing more was recorded. Don't ask again unless they do.",
-    });
-  if (request.takeBack !== undefined && row !== undefined && row.state !== "open")
-    return yield* new KinChatError({
-      reason: "conflict",
-      message:
-        "The owner already answered the card for taking this payment back in this turn, so nothing more changed. Don't ask again unless they do.",
-    });
-  if (request.correct !== undefined && row !== undefined && row.state !== "open")
-    return yield* new KinChatError({
-      reason: "conflict",
-      message:
-        "The owner already answered this correction card in this turn, so nothing more changed. Don't ask again unless they do.",
-    });
-  // A card that closed or stopped taking taps is never put to the agent as there to confirm.
-  if (
-    row?.updatedAt != null &&
-    (row.closed === 1 ||
-      choiceExpired(
-        {
-          updatedAt: row.updatedAt,
-          state: row.untilAnswered === 1 ? { untilAnswered: true } : {},
-        },
-        yield* Clock.currentTimeMillis,
-      ))
-  )
-    return yield* new KinChatError({
-      reason: "conflict",
-      message:
-        request.takeBack !== undefined
-          ? "The owner's card for taking this payment back closed before they answered it, so nothing changed. Ask them to take it back themselves on the invoice in Money."
-          : request.correct !== undefined
-            ? "The owner's correction card closed before they answered it, so nothing changed. Ask them to correct it themselves in Money."
-            : `The owner's card for this ${request.received === undefined ? "money" : "payment"} closed before they answered it, so nothing was recorded. Ask them to record it themselves in Money.`,
-    });
-  // Asked again, it is the card already drawn, as it was drawn: its first figures stand. One
-  // never shown is drawn only while those first figures are still the records'.
-  if (row !== undefined && row.detail === null && row.snapshot !== stableStringify(snapshot))
-    return yield* new KinChatError({
-      reason: "conflict",
-      message:
-        "The figures changed while Avalon Flow was asking the owner, so no card was shown and nothing changed. Ask them to do this themselves in Money.",
-    });
-  const noBankEvidence = row?.noBankEvidence === 1;
-  const outsideText = row?.outsideText === 1;
-  const { noBankEvidence: _computedEvidence, outsideText: _computedOutside, ...firstAsk } = asked;
-  const shown =
-    row?.detail == null
-      ? cardLines(
-          snapshot,
-          {
-            ...firstAsk,
-            ...(noBankEvidence ? { noBankEvidence: true } : {}),
-            ...(outsideText ? { outsideText: true } : {}),
-          },
-          firstAsk.correct === undefined
-            ? ""
-            : dayIn(now, yield* ownerZone(lead.orgId)).slice(0, 7),
-        )
-      : row.detail.split("\n");
-  const card = yield* askOwner(
-    lead,
-    {
-      chatId: chat.chatId,
-      clientMessageId: `kin-receipt:${proposal}`,
-      question,
-      detail: shown.join("\n"),
-      yes: "Confirm",
-      no: "Cancel",
-    },
-    (widgetId) => attachReceiptCard({ orgId: lead.orgId, proposalId: proposal, widgetId }),
-  ).pipe(
-    Effect.catchTags({
-      KinChatError: (error) =>
-        Effect.logWarning("Kin couldn't show a receipt card", { reason: error.reason }).pipe(
-          Effect.as(undefined),
-        ),
-    }),
-  );
-  return { proposal, shown, card, noBankEvidence };
-});
-
 const ProfileText = Schema.NullOr(KinToolText(500));
+
 export const ProfileInput = Schema.Struct({
   sourceEventId: Schema.optional(TrimmedNonEmptyString),
   rates: Schema.optional(Schema.Boolean),
@@ -285,6 +141,7 @@ export const ProfileInput = Schema.Struct({
     }),
   ),
 });
+
 export const ProfileResult = Schema.Struct({
   profile: Schema.Record(Schema.String, Schema.Unknown),
   rev: Schema.Number,
@@ -299,6 +156,7 @@ export const ProfileResult = Schema.Struct({
   countryNeeded: Schema.optional(Schema.String),
   sensitive: Schema.Literal(true),
 });
+
 const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof ProfileInput.Type) {
   yield* admitted(lead, "company_profile", input);
   const {
@@ -417,4 +275,5 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
     sensitive: true as const,
   };
 });
+
 export const profile = leadTool("KinWorkTools.profile", runProfile);

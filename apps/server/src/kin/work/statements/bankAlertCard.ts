@@ -1,8 +1,7 @@
-import { type KinChoiceOutcome, type KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-
+import { type KinChoiceOutcome, type KinOrgId, KinPersonId } from "@t3tools/contracts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { cutLine } from "../../text.ts";
 import { liveLead } from "../../lead/orgLeads.ts";
@@ -16,6 +15,7 @@ import { sendersOf } from "./bankSenderRows.ts";
 
 /** A dismissed alert: not read again, and no longer told as unreadable. */
 export const DISMISSED_ALERT = "dismissed";
+
 export const SHOWN_ALERT = "shown";
 
 const amountOf = (alert: BankAlert) =>

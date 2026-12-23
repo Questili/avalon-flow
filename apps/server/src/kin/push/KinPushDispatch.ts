@@ -13,9 +13,8 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
-import { reconnect } from "../followDomainEvents.ts";
 import { KinPushSender } from "./KinPushSender.ts";
-import { cardTopic, chatTopic, taskTopic } from "./KinPushTopics.ts";
+import { cardTopic, chatTopic } from "./KinPushTopics.ts";
 
 const phaseOf = (widget: KinWidget) =>
   typeof widget.state === "object" && widget.state !== null && "phase" in widget.state
@@ -196,37 +195,6 @@ const make = Effect.gen(function* () {
       }),
     ),
   ).pipe(Effect.forkScoped);
-});
-
-/**
- * A task done, dropped or handed on settles what pushes told of it: its own topic, and Kin's
- * notices and quiet-hours bundles that name it among others, found by its key. Runs for as long as the caller's scope, from Kin's layer, which holds
- * the tasks service this layer sits beside.
- */
-export const settleTasks = Effect.fn("KinPushDispatch.settleTasks")(function* <E>(
-  orgId: KinOrgId,
-  changes: Stream.Stream<{ readonly key?: string | undefined }, E>,
-) {
-  const sender = yield* KinPushSender;
-  yield* Stream.runForEach(changes, (tick) =>
-    tick.key === undefined
-      ? Effect.void
-      : sender.settle(orgId, { topics: [taskTopic(tick.key)], keys: [`task:${tick.key}`] }).pipe(
-          // One task's alerts left up; the rest still settle.
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin push couldn't settle a task's alerts", {
-              orgId,
-              key: tick.key,
-              cause,
-            }),
-          ),
-        ),
-  ).pipe(
-    Effect.sandbox,
-    Effect.tapError((cause) => Effect.logWarning("Kin push stopped following tasks", { cause })),
-    reconnect("task push"),
-    Effect.forkScoped,
-  );
 });
 
 export const layer = Layer.effectDiscard(make);

@@ -28,12 +28,7 @@ import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
-import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as Provision from "../lead/KinLeadProvision.ts";
-import * as KinShell from "../shell/KinShell.ts";
-import * as KinRecords from "../work/KinRecords.ts";
-import * as Money from "../work/ownerMoney.ts";
-import { defineList, proposalFor } from "../work/registers.ts";
 import { newCompanyProfileJson, setProfile } from "../work/companyProfile.ts";
 import { KinIdentity } from "./KinIdentity.ts";
 import * as RefreshHub from "./KinRefreshHub.ts";
@@ -45,10 +40,6 @@ const layer = Provision.layer.pipe(
   Layer.provideMerge(ServerSettings.layerTest({})),
 );
 const paired = Layer.effectDiscard(pairSession("phone")).pipe(Layer.provideMerge(layer));
-const withRecords = KinRecords.layer.pipe(
-  Layer.provideMerge(KinEventQueue.layer),
-  Layer.provideMerge(paired),
-);
 const owner: Provision.LeadCreator = {
   _tag: "session",
   session: {
@@ -240,17 +231,6 @@ describe("KinRefreshHub", () => {
           moneyStatements: (heard.moneyStatements ?? 0) + 1,
         });
         assert.strictEqual(yield* Queue.size(priyaSees), 0);
-        yield* KinShell.KinShell.use((shell) =>
-          shell.set(me.orgId, me.personId, 0, [{ id: "deals", on: false }]),
-        ).pipe(Effect.provide(KinShell.layer));
-        yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
-        assert.deepStrictEqual(yield* Queue.take(priyaSees), {
-          ...moved,
-          company: 1,
-          stop: 1,
-          shell: 1,
-          pulse: 1,
-        });
         // The owner seals charts: she hears only that the rule moved, so her open charts load
         // again under it; the list of websites stays the owner level's read.
         yield* sql.withTransaction(
@@ -261,8 +241,6 @@ describe("KinRefreshHub", () => {
           ...moved,
           company: 1,
           stop: 1,
-          shell: 1,
-          pulse: 1,
           visualHosts: 1,
         });
       }).pipe(Effect.scoped, Effect.provide(paired)),
@@ -339,41 +317,6 @@ describe("KinRefreshHub", () => {
           assert.property(seen, "leads");
         }
       }).pipe(Effect.withTracer(tracer), Effect.scoped, Effect.provide(paired)),
-  );
-
-  it.effect("moves a member's list refresh when team sharing opens or closes a list", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const { owner: rhea } = yield* KinIdentity;
-      const { orgId } = rhea;
-      const arjun = { ...rhea, personId: KinPersonId.make("arjun") };
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
-        VALUES (${arjun.personId}, ${orgId}, 'arjun', 'Arjun', '2026-11-09T00:00:00.000Z')`;
-      const refreshes = subscribeRefreshes([arjun], { orgId });
-      const queue = yield* Stream.toQueue(refreshes, { capacity: "unbounded" });
-      const first = yield* Queue.take(queue);
-      yield* defineList(orgId, yield* proposalFor(orgId, { name: "Bookings" }), 0);
-      assert.deepStrictEqual(yield* Stream.runHead(refreshes), Option.some(first));
-      assert.strictEqual(yield* Queue.size(queue), 0);
-      const change = (team: boolean, rev: number) => {
-        const input = { orgId, list: "bookings", rev, team };
-        return Money.updateList([rhea], input);
-      };
-      // Who sees it moved: their lists, their list sections and their pulse are each told.
-      yield* change(true, 1);
-      const at = (step: number) => ({
-        workLists: (first.workLists ?? 0) + step,
-        shell: (first.shell ?? 0) + step,
-        pulse: (first.pulse ?? 0) + step,
-      });
-      const opened = at(1);
-      assert.deepInclude(Option.getOrThrow(yield* Stream.runHead(refreshes)), opened);
-      yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
-      assert.deepInclude(yield* Queue.take(queue), opened);
-      yield* change(false, 2);
-      yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
-      assert.deepInclude(yield* Queue.take(queue), at(2));
-    }).pipe(Effect.scoped, Effect.provide(withRecords)),
   );
 
   it.effect("a member hears connections only when their own connections read changed", () => {

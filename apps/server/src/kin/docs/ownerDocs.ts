@@ -19,8 +19,6 @@ import {
   type KinOrgId,
   type KinPersonId,
   type KinRecipeClearLabelResult,
-  type KinRecipeDefaultInput,
-  type KinRecipeDefaultResult,
   type KinRecipeLabelInput,
   type KinRecipesInput,
   type KinRecipesResult,
@@ -30,6 +28,7 @@ import {
   KinRecordKey,
   type KinSearchInput,
   type KinSearchKind,
+  type KinWorkLookedInput,
   kinSlimDocRow,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
@@ -43,7 +42,6 @@ import { linksInto } from "../access/recordLinks.ts";
 import { KinDocFiling } from "../files/docFiling.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { makeDocument } from "../gendocs/make.ts";
-import { defaultRecipes, setDefaultRecipe as setDefault } from "../gendocs/recipeDefaults.ts";
 import { recipeLabelled, setLabel, undoRecipe as undoLabelled } from "../gendocs/recipeLabels.ts";
 import { KinWorkspace } from "../gendocs/workspace.ts";
 import { changedSections, outlineOf, patchOf } from "./docBody.ts";
@@ -58,7 +56,7 @@ import {
   docSeenBy,
 } from "./access.ts";
 import { recordNamed, recordsOpen } from "./homes.ts";
-import { docLookedAt } from "./looks.ts";
+import { docLook, docLookedAt } from "./looks.ts";
 import {
   docKindWords,
   docSearchIndexed,
@@ -89,6 +87,7 @@ import {
 import {
   chatLinksFor,
   iso,
+  notFound,
   principalId,
   type RecordRow,
   unavailable,
@@ -522,6 +521,24 @@ export const list = Effect.fn("KinDocs.list")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
+/** What changed since they looked starts after this. A coding agent's read never moves it. */
+export const looked = Effect.fn("KinOwnerDocs.looked")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinWorkLookedInput,
+) {
+  if ((yield* CodingAgentCall) !== undefined) return yield* notFound("with that id");
+  const upTo = yield* millis(input.upTo, "upTo");
+  const { person, teammate } = yield* viewerOf(people, input.orgId);
+  yield* docLook(
+    input.orgId,
+    person.personId,
+    input.recordId,
+    upTo,
+    teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL,
+  );
+  return {};
+});
+
 export const get = Effect.fn("KinDocs.get")(
   function* (
     people: ReadonlyArray<PersonIdentity>,
@@ -836,7 +853,6 @@ export const recipes = Effect.fn("KinDocs.recipes")(function* (
   yield* theOwner(people, input.orgId);
   const stored = yield* (yield* KinWorkspace).recipes(input.orgId);
   const labelled = yield* Effect.forEach(stored, (recipe) => recipeLabelled(input.orgId, recipe));
-  const defaults = yield* defaultRecipes(input.orgId, stored);
   return {
     recipes: stored.map((recipe, index) => ({
       name: recipe.name,
@@ -850,10 +866,9 @@ export const recipes = Effect.fn("KinDocs.recipes")(function* (
         ...(one.description === undefined ? {} : { description: one.description }),
       })),
       outputs: [...recipe.outputs],
-      list: recipe.list,
-      numbered: recipe.numbered,
+      list: null,
+      numbered: false,
       sensitive: recipe.sensitive,
-      ...(defaults.has(recipe.name) ? { default: true as const } : {}),
       ...(labelled[index] === true ? { labelled: true as const, files: [...recipe.files] } : {}),
       changedAt: recipe.changedAt === null ? null : iso(recipe.changedAt),
       changedBy: recipe.changed,
@@ -865,8 +880,8 @@ export const recipes = Effect.fn("KinDocs.recipes")(function* (
 const PREVIEW_BYTES = 5 * 1024 * 1024;
 
 /**
- * The owner's "Make invoice", "Preview" and "Export month": a recipe's document made in the call,
- * with no agent turn, filed as the owner's (or, for a preview, returned and never filed).
+ * A recipe's document made in the call, with no agent turn, filed as the owner's (or, for a
+ * preview, returned and never filed).
  */
 export const render = Effect.fn("KinDocs.render")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -882,7 +897,6 @@ export const render = Effect.fn("KinDocs.render")(function* (
   const made = yield* makeDocument({
     orgId: input.orgId,
     recipe: input.recipe,
-    entry: input.entry,
     given: input.inputs ?? {},
     doc: input.doc,
     title,
@@ -904,8 +918,8 @@ export const render = Effect.fn("KinDocs.render")(function* (
       title: doc.title,
       version: doc.version,
     })),
-    number: made.number,
-    draft: made.draft,
+    number: null,
+    draft: false,
     sensitive: made.sensitive,
     preview:
       input.preview === true
@@ -1029,18 +1043,4 @@ export const labelRecipe = Effect.fn("KinDocs.labelRecipe")(function* (
     input.sensitive,
     ownerAtSave(person, (yield* KinIdentity).owner),
   )) satisfies KinRecipeClearLabelResult;
-}, workFailure);
-
-/** The owner makes a recipe the one its list's documents are made with. */
-export const setDefaultRecipe = Effect.fn("KinDocs.setDefaultRecipe")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  input: KinRecipeDefaultInput,
-) {
-  const person = yield* theOwner(people, input.orgId);
-  return (yield* setDefault(
-    input.orgId,
-    input.recipe,
-    person.personId,
-    ownerAtSave(person, (yield* KinIdentity).owner),
-  )) satisfies KinRecipeDefaultResult;
 }, workFailure);

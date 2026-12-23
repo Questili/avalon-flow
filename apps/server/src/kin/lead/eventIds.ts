@@ -54,7 +54,6 @@ export const TURN_EVENT_TOOLS: ReadonlySet<string> = new Set([
   "kin_take_private",
   "memory_label",
   "memory_write",
-  "statement_read",
 ]);
 
 export const turnEventToolkit = <Tools extends ReadonlyArray<Tool.Any>>(...tools: Tools) =>

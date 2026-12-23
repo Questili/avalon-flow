@@ -6,6 +6,8 @@ import {
   KinOpenRpcs,
   KinPulseRpcs,
   KinRefreshRpcs,
+  type KinWorkDiscussInput,
+  type KinWorkLookedInput,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -18,6 +20,7 @@ import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { KinGroups } from "../chat/KinGroups.ts";
 import { searchMessages } from "../chat/messageSearch.ts";
 import { announceRefreshes, subscribeRefreshes } from "../chat/refreshes.ts";
 import { KinServer } from "../KinServer.ts";
@@ -33,6 +36,8 @@ import * as CountryAsk from "./countryAsk.ts";
 import * as Docs from "../docs/ownerDocs.ts";
 import * as DraftCards from "./draftCards.ts";
 import * as Export from "./exportBundle.ts";
+import { discuss } from "./taskDiscuss.ts";
+import { workFailure } from "./recordRows.ts";
 import * as Company from "./companyDetails.ts";
 import * as Bills from "../bills/bills.ts";
 import { retiredRpcs } from "../retiredRpcs.ts";
@@ -101,6 +106,7 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
     );
   return {
     ...docs.of({
+      ...retiredRpcs,
       "kin.docs.get": Effect.fn("KinDocs.rpc.get")(function* (input) {
         return yield* call((people) => Docs.get(people, input));
       }),
@@ -140,9 +146,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.docs.labelRecipe": Effect.fn("KinDocs.rpc.labelRecipe")(function* (input) {
         return yield* call((people) => Docs.labelRecipe(people, input));
       }),
-      "kin.docs.setDefaultRecipe": Effect.fn("KinDocs.rpc.setDefaultRecipe")(function* (input) {
-        return yield* call((people) => Docs.setDefaultRecipe(people, input));
-      }),
       "kin.docs.startWhatWeSell": Effect.fn("KinDocs.rpc.startWhatWeSell")(function* (input) {
         return yield* call((people) => Docs.startWhatWeSell(people, input));
       }),
@@ -155,6 +158,16 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
               ),
         );
       }),
+    }),
+    "kin.work.looked": Effect.fn("KinWork.rpc.looked")(function* (input: KinWorkLookedInput) {
+      return yield* call((people) => Docs.looked(people, input));
+    }),
+    "kin.work.discuss": Effect.fn("KinWork.rpc.discuss")(function* (input: KinWorkDiscussInput) {
+      return yield* call((people) =>
+        Effect.flatMap(KinGroups, (groups) => discuss(people, input, groups.withPerson)).pipe(
+          workFailure,
+        ),
+      );
     }),
     ...company.of({
       ...retiredRpcs,

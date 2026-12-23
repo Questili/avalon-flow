@@ -1725,16 +1725,6 @@ describe("clearing every chat in a company", () => {
         );
         for (const id of [upper, onRecord, files.receipt])
           assert.isTrue(yield* service.attachmentReadable(owner, id), id);
-        const detail = yield* Effect.gen(function* () {
-          const records = yield* KinRecords.KinRecords;
-          return yield* records.detail((yield* records.getById(orgId, "expense-1"))!);
-        }).pipe(
-          Effect.provideService(Identity.KinIdentity, company.identity),
-          Effect.provide(Layer.provideMerge(KinRecords.layer, KinEventQueue.layer)),
-        );
-        assert.deepStrictEqual(detail.files, [
-          { attachmentId: onRecord, name: "receipt.png", mimeType: "image/png" },
-        ]);
       }).pipe(Effect.provide(layer)),
   );
 

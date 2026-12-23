@@ -20,7 +20,6 @@ import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
-import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinHelpersToolkit } from "./helpersMcp.ts";
 import { KinCompanyToolkit } from "./mcp/companyTools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
@@ -34,7 +33,6 @@ export const KIN_TOOLKITS = [
   KinLeadToolkit,
   KinCompanyToolkit,
   KinPlaceToolkit,
-  KinStatementToolkit,
   KinBillToolkit,
   KinDocsToolkit,
   KinFilesReadToolkit,
@@ -144,8 +142,6 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   space_manage_ask: "Ask an owner to change a Space's roles, pause or archive it",
   space_publish_ask: "Ask an owner to publish a checked draft",
   space_trigger: "Set up, pause, remove or check Space triggers",
-  statement_read: "Read a bank or card statement someone sent",
-  statement_rows: "See a read statement's rows and matches",
   t3_attachment_prepare_upload: "Get an upload URL for a file",
   t3_background_wait: "Keep the thread open for a background command",
   t3_environment_links: "List the user's other linked machines",

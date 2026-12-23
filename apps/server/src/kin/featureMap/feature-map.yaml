@@ -1265,7 +1265,7 @@ features:
       anything is written. Earlier imports are listed with Undo. Also in the command palette, and
       on the host as `kin import`.
     proof:
-      - apps/server/src/kin/work/importFile.test.ts
+      - apps/server/src/kin/spaceEngine/transfer/csvFile.test.ts
       - packages/client-runtime/src/kin/kinImport.test.ts
       - apps/web/src/kin/KinImport.browser.test.tsx
     walk: [phone]

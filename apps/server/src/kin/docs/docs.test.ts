@@ -41,7 +41,6 @@ import { markOutside, outsideStamp } from "../lead/OutsideContent.ts";
 import { SHARED_TOOLS, sharedToolAllowed } from "../lead/SharedTools.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { keyHidden } from "../work/codingAgent.ts";
 import * as DocItems from "../files/docItems.ts";
 import * as KinFiles from "../files/KinFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
@@ -49,7 +48,6 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ServerConfig from "../../config.ts";
 import { KinDocsToolkit } from "./mcp/docTools.ts";
 import { sectionsOf } from "./docBody.ts";
-import { entriesShown, turnSensitive } from "../work/sensitiveReads.ts";
 import * as Docs from "./docs.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as LeadDocs from "./leadDocs.ts";
@@ -418,7 +416,7 @@ const lookedDoc = Effect.gen(function* () {
   });
   const seen = yield* edit("Checked the crate labels");
   const upTo = "1970-01-01T00:00:00.001Z";
-  yield* Work.looked(people, { orgId, recordId: first.recordId, upTo });
+  yield* OwnerDocs.looked(people, { orgId, recordId: first.recordId, upTo });
   const empty = yield* read;
   yield* TestClock.adjust(1);
   yield* OwnerDocs.restore(people, { ...ref, version: 1, latest: seen.version.version });
@@ -433,16 +431,6 @@ const lookedDoc = Effect.gen(function* () {
     keyed: yield* OwnerDocs.get(people, ref, { keyed: true }),
   };
 });
-
-it.effect("a prompt that shows a private doc marks its turn as one that read private words", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const made = yield* newDoc(plan, { sensitive: true });
-    yield* turn();
-    yield* entriesShown({ orgId, wakeupId: "wake", recordIds: [], keys: [made.row.key] });
-    assert.isTrue(yield* turnSensitive(orgId, "wake"));
-  }).pipe(Effect.provide(layer)),
-);
 
 it.effect("a doc returns a mark only for a person's current read", () =>
   Effect.gen(function* () {
@@ -3374,10 +3362,12 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       SELECT category, sensitive, marked_by_person_id AS marked FROM kin_docs
       WHERE org_id = ${orgId} AND key = ${first.key}`;
     assert.deepStrictEqual(kept, { category: "proposal", sensitive: 1, marked: null });
-    // A coding agent's key acting as her never carries it (`Docs.docRow` refuses what `keyHidden` names).
-    const [firstRow] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_docs
-      WHERE org_id = ${orgId} AND key = ${first.key}`;
-    assert.isTrue((yield* keyHidden(orgId, [firstRow!.id])).has(firstRow!.id));
+    // A coding agent's key acting as her never carries it.
+    const keyed = yield* OwnerDocs.list([mate], { orgId }, { keyed: true });
+    assert.notInclude(
+      keyed.docs.map((doc) => doc.key),
+      first.key,
+    );
 
     // The owner's edit by hand ends her read.
     const handEdited = yield* draft("Acme hand edit");

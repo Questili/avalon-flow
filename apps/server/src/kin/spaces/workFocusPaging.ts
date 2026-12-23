@@ -1,16 +1,7 @@
-import {
-  kinSpaceFilterValue,
-  type KinOrgId,
-  type KinRecordState,
-  type KinSpaceCustomField,
-  type KinSpaceField,
-  type KinSpaceFocus,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-
-import { storedPrincipal } from "../work/recordRows.ts";
+import type { KinOrgId } from "@t3tools/contracts";
 import {
   clientsPlaceSeenBy,
   crmSeenBy,
@@ -18,12 +9,7 @@ import {
   seenBy,
   type KinViewer,
 } from "../work/teamView.ts";
-import type { ToolNames } from "../work/toolNames.ts";
-import type { WorkList } from "./workSources.ts";
 
-const WORK_STATES: ReadonlyArray<KinRecordState> = ["open", "doing", "waiting", "done", "dropped"];
-const DATE_QUERY_RE = /^[0-9\-t:.z+]+$/;
-const KNOWN_WORK_FIELDS = new Set(["title", "state", "owner", "due", "updated", "party"]);
 // Match and hydrate one SQL batch of client ids. Wider searches use the exact full projection.
 export const CLIENT_LINK_CHUNK = 500;
 
@@ -75,184 +61,6 @@ export type WorkFocusPlan =
       readonly kind: "fallback";
       readonly preFilter: ReadonlyArray<ExactClause>;
     };
-
-const isAscii = (value: string) => /^[\x00-\x7f]*$/.test(value);
-
-const toPrincipal = (value: string): PrincipalFilter | null => {
-  const parsed = storedPrincipal(value);
-  if (parsed === null) return null;
-  return parsed._tag === "person"
-    ? { kind: "person", id: parsed.personId }
-    : { kind: "agent", id: parsed.agentId };
-};
-
-/**
- * Decide whether a work focus can be paged directly in SQL with exact totals and ordering.
- * Anything outside the exact subset falls back to exact JS residual filtering with sound pre-filters.
- */
-export function planWorkFocus(input: {
-  readonly list: WorkList;
-  readonly fields: ReadonlyArray<KinSpaceField>;
-  readonly focus: KinSpaceFocus | undefined;
-  readonly me: string;
-  readonly names: ToolNames | undefined;
-  readonly extra: readonly KinSpaceCustomField[];
-}): WorkFocusPlan {
-  const { list, fields, focus, me, names, extra } = input;
-  if (!focus || focus.list !== list) return { kind: "none" };
-  if (list !== "work") return { kind: "fallback", preFilter: [] };
-
-  const fieldMap = new Map(fields.map((field) => [field.name, field] as const));
-  if (focus.where?.some((clause) => !fieldMap.has(clause.field))) return { kind: "empty" };
-
-  const clauses: Array<ExactClause> = [];
-  let hasResidual = false;
-
-  if (focus.mine) {
-    const self = toPrincipal(me);
-    if (self === null) return { kind: "empty" };
-    clauses.push({ _tag: "ownerIs", principal: self });
-  }
-
-  for (const clause of focus.where ?? []) {
-    const wanted = kinSpaceFilterValue(clause, { me });
-    if (wanted === null) return { kind: "empty" };
-    const one = typeof wanted === "string" ? wanted : null;
-    if (clause.field === "state") {
-      switch (clause.op) {
-        case "empty":
-          return { kind: "empty" };
-        case "set":
-          break;
-        case "is":
-          if (one === null) return { kind: "empty" };
-          clauses.push({ _tag: "stateIs", value: one });
-          break;
-        case "not":
-          if (one !== null) clauses.push({ _tag: "stateNot", value: one });
-          break;
-        case "in": {
-          if (!Array.isArray(wanted)) return { kind: "empty" };
-          const values = [...new Set(wanted.filter((value) => value !== ""))];
-          if (values.length === 0) return { kind: "empty" };
-          clauses.push({ _tag: "stateIn", values });
-          break;
-        }
-        case "has": {
-          if (one === null) return { kind: "empty" };
-          const needle = one.toLowerCase();
-          const matched = WORK_STATES.filter((state) => state.includes(needle));
-          if (matched.length === 0) return { kind: "empty" };
-          clauses.push({ _tag: "stateIn", values: matched });
-          break;
-        }
-        case "before":
-        case "after":
-          hasResidual = true;
-          break;
-      }
-      continue;
-    }
-
-    if (clause.field === "owner") {
-      switch (clause.op) {
-        case "empty":
-          return { kind: "empty" };
-        case "set":
-          break;
-        case "is": {
-          if (one === null) return { kind: "empty" };
-          const principal = toPrincipal(one);
-          if (principal === null) return { kind: "empty" };
-          clauses.push({ _tag: "ownerIs", principal });
-          break;
-        }
-        case "not": {
-          if (one === null) break;
-          const principal = toPrincipal(one);
-          if (principal !== null) clauses.push({ _tag: "ownerNot", principal });
-          break;
-        }
-        case "in": {
-          if (!Array.isArray(wanted)) return { kind: "empty" };
-          const people = new Set<string>();
-          const agents = new Set<string>();
-          for (const entry of wanted) {
-            const principal = toPrincipal(entry);
-            if (principal === null) continue;
-            if (principal.kind === "person") people.add(principal.id);
-            else agents.add(principal.id);
-          }
-          if (people.size === 0 && agents.size === 0) return { kind: "empty" };
-          clauses.push({ _tag: "ownerIn", people: [...people], agents: [...agents] });
-          break;
-        }
-        case "has":
-        case "before":
-        case "after":
-          hasResidual = true;
-          break;
-      }
-      continue;
-    }
-
-    hasResidual = true;
-  }
-
-  if (hasResidual) return { kind: "fallback", preFilter: clauses };
-
-  const query = focus.query?.trim().toLowerCase() ?? "";
-  if (query === "") return { kind: "exact", clauses, query: null };
-
-  // SQLite lower() folds ASCII only; non-ASCII queries and custom space fields use exact fallback.
-  if (
-    !isAscii(query) ||
-    extra.length > 0 ||
-    names === undefined ||
-    !fields.every((field) => KNOWN_WORK_FIELDS.has(field.name))
-  ) {
-    return { kind: "fallback", preFilter: clauses };
-  }
-
-  const matchedStates: Array<string> = [];
-  const stateField = fieldMap.get("state");
-  if (stateField !== undefined) {
-    const optionById = new Map(
-      (stateField.options ?? []).map((option) => [option.id, option.name] as const),
-    );
-    for (const state of WORK_STATES) {
-      const label = optionById.get(state) ?? state;
-      if (label.toLowerCase().includes(query)) matchedStates.push(state);
-    }
-  }
-
-  const matchedPeople: Array<string> = [];
-  const matchedAgents: Array<string> = [];
-  if (fieldMap.has("owner")) {
-    for (const [id, name] of names.people) {
-      if (name.toLowerCase().includes(query)) matchedPeople.push(id);
-    }
-    for (const [id, name] of names.agents) {
-      if (name.toLowerCase().includes(query)) matchedAgents.push(id);
-    }
-  }
-
-  const dateQuery = DATE_QUERY_RE.test(query);
-  return {
-    kind: "exact",
-    clauses,
-    query: {
-      query,
-      checkTitle: fieldMap.has("title"),
-      checkDue: dateQuery && fieldMap.has("due"),
-      checkUpdated: dateQuery && fieldMap.has("updated"),
-      checkParty: fieldMap.has("party"),
-      matchedStates,
-      matchedPeople,
-      matchedAgents,
-    },
-  };
-}
 
 /** Shared own-project visibility predicate so client projection and search use one rule. */
 export const onVisibleProject = (sql: SqlClient.SqlClient, orgId: KinOrgId, viewer: KinViewer) =>
