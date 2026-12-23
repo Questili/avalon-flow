@@ -12,7 +12,7 @@ import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/k
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
-  BellIcon,
+  ShieldAlertIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -144,7 +144,7 @@ function KinNavList(props: KinWorkTarget) {
   const waitingBadge = kinAttentionBadge(waitingCount + spaceWaits.total);
   const waitingRow: KinNavRow = {
     id: "waiting",
-    icon: BellIcon,
+    icon: ShieldAlertIcon,
     name: KIN_WAITING_TITLE,
     active: isWaiting,
     link: (

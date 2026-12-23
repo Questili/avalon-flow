@@ -1,4 +1,9 @@
-import { type KinChatError, type KinOrgId, KinPersonId } from "@t3tools/contracts";
+import {
+  type KinBellPage,
+  type KinChatError,
+  type KinOrgId,
+  KinPersonId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -13,7 +18,7 @@ import { MINUTE_MS } from "../durations.ts";
 import { KinPushSender } from "../push/KinPushSenderService.ts";
 import { settledAs } from "../spaceEngine/settled.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
-import { markBellRead, unreadBell } from "./bell.ts";
+import { markBellRead, readBell, unreadBell } from "./bell.ts";
 
 const EVERY = Duration.seconds(5);
 /** While records keep changing, how long one look at what still stands covers them. */
@@ -25,6 +30,12 @@ export class KinBell extends Context.Service<
   {
     /** Tells open screens what is new or gone, and rings whoever may be rung now. Never fails. */
     readonly tick: Effect.Effect<void>;
+    /** One page of what this person was told, newest first, from before `before`. */
+    readonly list: (
+      orgId: KinOrgId,
+      personId: KinPersonId,
+      before?: number,
+    ) => Effect.Effect<KinBellPage, KinChatError>;
     readonly markRead: (
       orgId: KinOrgId,
       personId: KinPersonId,
@@ -114,6 +125,12 @@ const make = Effect.gen(function* () {
     Effect.withSpan("KinBell.tick"),
   );
 
+  const list = Effect.fn("KinBell.list")(
+    (orgId: KinOrgId, personId: KinPersonId, before?: number) => readBell(orgId, personId, before),
+    settledAs("The bell didn't load"),
+    withSql,
+  );
+
   const markRead = Effect.fn("KinBell.markRead")(
     function* (orgId: KinOrgId, personId: KinPersonId, upTo: number) {
       if (!(yield* markBellRead(orgId, personId, upTo))) return;
@@ -127,7 +144,7 @@ const make = Effect.gen(function* () {
   if (yield* backgroundLoopsEnabled)
     yield* tick.pipe(Effect.repeat(Schedule.spaced(EVERY)), Effect.forkScoped);
 
-  return KinBell.of({ tick, markRead });
+  return KinBell.of({ tick, list, markRead });
 });
 
 export const layer = Layer.effect(KinBell, make);

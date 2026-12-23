@@ -11,6 +11,7 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { KinBell } from "./KinBell";
 import { KinChatList } from "./KinChatList";
 import { kinClient } from "./kinClient";
 import { KinDesktopAlerts } from "./KinDesktopAlerts";
@@ -228,6 +229,7 @@ export function KinNoChat() {
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
         <div className="ms-auto flex items-center gap-1 md:hidden">
+          <KinBell place="chats" />
           <KinSettingsButton />
           <KinNewLeadButton />
         </div>

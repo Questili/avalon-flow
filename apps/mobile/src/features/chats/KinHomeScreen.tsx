@@ -272,7 +272,6 @@ function KinHomeTabs(props: {
     primary: true,
     onPress: () => navigation.navigate("SettingsKin"),
   };
-  const chatActions: readonly AppBarAction[] = allSpaces ? [allSpaces, settings] : [settings];
 
   const renderTab = (id: KinPhoneDockTab) => {
     const body = kinPhoneTabBody({
@@ -321,7 +320,7 @@ function KinHomeTabs(props: {
     return (
       <KinChatsList
         bottomClearance={bottomClearance}
-        actions={chatActions}
+        actions={[settings]}
         {...(teammate ? { empty: KIN_TEAMMATE_WELCOME } : {})}
       />
     );

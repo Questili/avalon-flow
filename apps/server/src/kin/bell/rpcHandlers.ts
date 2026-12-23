@@ -10,7 +10,6 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
 import { activePersonIn } from "../spaceEngine/service/chatRefs.ts";
 import { settledAs } from "../spaceEngine/settled.ts";
-import { readBell } from "./bell.ts";
 import { KinBell } from "./KinBell.ts";
 
 const group = RpcGroup.make(...KinBellRpcs);
@@ -33,13 +32,11 @@ export const makeKinBellHandlers = Effect.fn("makeKinBellHandlers")(function* (
       Effect.provideService(SqlClient.SqlClient, sql),
       settled,
     );
-    return { sql, personId: person.personId, bell: Context.get(services.value, KinBell) };
+    return { personId: person.personId, bell: Context.get(services.value, KinBell) };
   });
   return group.of({
     "kin.bell.list": ({ orgId, before }) =>
-      Effect.flatMap(mine(orgId), ({ sql, personId }) =>
-        readBell(orgId, personId, before).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-      ).pipe(settled),
+      Effect.flatMap(mine(orgId), ({ bell, personId }) => bell.list(orgId, personId, before)),
     "kin.bell.read": ({ orgId, upTo }) =>
       Effect.flatMap(mine(orgId), ({ bell, personId }) =>
         bell.markRead(orgId, personId, upTo),

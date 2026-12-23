@@ -211,7 +211,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinWorkHandlers(session)),
     ...(yield* makeKinFilesHandlers(session)),
     ...(yield* makeKinScheduledHandlers(session)),
-    ...(yield* makeKinBellHandlers(session)),
+    ...onKinClock(yield* makeKinBellHandlers(session)),
     ...(yield* makeKinPushHandlers(session)),
     ...(yield* makeKinConnectionHandlers(session)),
     ...(yield* makeKinMailRuleHandlers(session)),

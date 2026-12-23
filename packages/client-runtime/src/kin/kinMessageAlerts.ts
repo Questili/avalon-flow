@@ -97,6 +97,7 @@ export function kinNoticeAction(
 }
 
 export const kinDesktopNoticeDestination = ({ data }: KinDesktopNotice) => {
+  if (data.landing?._tag === "bell") return data.landing;
   const to = kinNotificationDestination({ chatId: data.chatId, subject: data.subject });
   // A task chat's message names no subject: it lands at itself through `landing`.
   const landing = data.landing;

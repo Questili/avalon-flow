@@ -51,7 +51,7 @@ heard() { [[ "$(told | jq length)" -gt "$before" ]]; }
 eventually heard || fail "Arjun's phone never heard he was given $hers tasks"
 sleep 3
 [[ "$(told | jq length)" == "$((before + 1))" ]] || fail "Arjun's phone heard of it more than once: $(told)"
-expect_in "$(told | jq -r '.[-1].body')" "gave $hers tasks back to you" "the notice doesn't say how many"
+expect_in "$(told | jq -r '.[-1].title')" "$hers notifications" "the notice doesn't say how many"
 kv as owner rpc kin.engine.many.undo "{\"batch\":\"$batch\"}" >/dev/null
 eventually back || fail "Zoya didn't get her work back"
 pass "the owner gave Arjun all $hers of Zoya's records from her page and undid it; given again, his phone heard once; Arjun's count and hand-over leave her private task out"

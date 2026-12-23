@@ -65,6 +65,7 @@ import { KinSharedFileScreen } from "./KinSharedFileScreen";
 import { KinJoinScreen } from "./KinJoinScreen";
 import { KinRecoverScreen } from "./KinRecoverScreen";
 import { KinTeamScreen } from "./KinTeamScreen";
+import { KinBellScreen } from "./KinBellScreen";
 import { KinDevicesScreen } from "./KinDevicesScreen";
 import { KinProfileEditScreen, KinProfileScreen } from "./KinProfileScreen";
 import { KinTeammateScreen } from "./KinTeammateScreen";
@@ -232,6 +233,11 @@ export const KIN_SCREENS = {
       alias: ["kin/waiting"],
     },
     options: pageRoute({ title: KIN_WAITING_TITLE }),
+  }),
+  KinBell: createNativeStackScreen({
+    screen: KinBellScreen,
+    linking: "kin/:environmentId/:orgId/bell",
+    options: pageRoute(),
   }),
   KinMemory: createNativeStackScreen({
     screen: KinMemoryScreen,

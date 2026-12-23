@@ -1,3 +1,4 @@
+import { makeKinBellClient } from "@t3tools/client-runtime/kin/kinBellClient";
 import { makeKinClient } from "@t3tools/client-runtime/kin/kinClient";
 import { makeKinScreenReads } from "@t3tools/client-runtime/kin/kinScreenReads";
 import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
@@ -90,6 +91,9 @@ export const refreshKinAgents = kin.refreshKinAgents;
 export const refreshKinBriefs = kin.refreshKinBriefs;
 export const refreshKinHost = kin.refreshKinHost;
 export const refreshKinCacheDays = kin.refreshKinCacheDays;
+
+/** What Avalon Flow told this person, on this phone's connection. */
+export const kinBell = makeKinBellClient(connectionAtomRuntime);
 
 /** Push uses the phone's runtime; the rest is the shared client. */
 export const kinClient = {

@@ -44,6 +44,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinOnboardingCard } from "./KinOnboardingCard";
 import { KinTeamEntry } from "./KinTeamScreen";
+import { useKinBellAction } from "./state/useKinBellAction";
 import { KinPlaceEntries } from "./components/KinPlaceEntries";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinChatRow, KinChatRowSkeletons, type KinChatRowMute } from "./components/KinChatRow";
@@ -367,6 +368,7 @@ function useKinChatsBar(
   const environmentId = target?.environmentId ?? NO_ENVIRONMENT;
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
+  const bell = useKinBellAction(target);
   const base = { title: "Avalon Flow", ...bar };
   if (!target) return base;
   const message = {
@@ -404,6 +406,7 @@ function useKinChatsBar(
       ...(items.length === 1
         ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
         : []),
+      ...(bell === null ? [] : [bell]),
       ...(bar.actions ?? []),
     ],
     menus:
