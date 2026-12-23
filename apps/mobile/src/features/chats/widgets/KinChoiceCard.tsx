@@ -1225,23 +1225,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           {choice.send !== null && shownEdit === null && choice.send.folds ? (
             <SendFold send={choice.send} />
           ) : null}
-          {choice.spaceDraft === null || phase !== "open" ? null : (
-            <View className="flex-row">
-              <Button
-                tone="text"
-                size="compact"
-                label={gt`Look at it first`}
-                onPress={() =>
-                  navigation.navigate("KinEngine", {
-                    environmentId: String(environmentId),
-                    orgId: String(choice.orgId),
-                    space: choice.spaceDraft!,
-                    draft: choice.spaceDraft!,
-                  })
-                }
-              />
-            </View>
-          )}
           {choice.image === null ? null : (
             <ChoiceImage environmentId={environmentId} image={choice.image} />
           )}
@@ -1400,6 +1383,21 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                       />
                     </>
                   ) : null}
+                  {choice.spaceDraft === null ? null : (
+                    <Button
+                      tone="text"
+                      size="compact"
+                      label={gt`Look at it first`}
+                      onPress={() =>
+                        navigation.navigate("KinEngine", {
+                          environmentId: String(environmentId),
+                          orgId: String(choice.orgId),
+                          space: choice.spaceDraft!,
+                          draft: choice.spaceDraft!,
+                        })
+                      }
+                    />
+                  )}
                 </View>
               )}
             </>
