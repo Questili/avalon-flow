@@ -13,6 +13,7 @@ import * as SpaceTransfer from "./transfer/SpaceTransfer.ts";
 import * as SpaceTriggers from "./triggers/SpaceTriggers.ts";
 import * as SpaceWaits from "./waits/service.ts";
 import * as SpaceLive from "./live/SpaceLive.ts";
+import * as SpaceOutside from "./outside/SpaceOutside.ts";
 import * as SpaceViews from "./views/SpaceViews.ts";
 
 /** Everything Spaces do on their own. */
@@ -36,4 +37,5 @@ export const chatLayer = Layer.mergeAll(
   SpaceWaits.layer,
   SpaceTriggers.layer,
   SpaceFeeds.layer,
+  SpaceOutside.layer,
 );

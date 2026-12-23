@@ -887,6 +887,15 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
         ],
         "a guest share's token; guest sharing is locked off on a Kin host",
       ],
+      [
+        [
+          "GET /api/kin/out",
+          "POST /api/kin/out/page",
+          "POST /api/kin/out/send",
+          "POST /api/kin/out/file",
+        ],
+        "a link made for someone outside: its own token, never a session or a key",
+      ],
       [["GET /api/kin/visual-lib/*", "GET /api/assets/kin-fonts/*"], "public files, no data"],
       [["GET /api/kin/invites/app"], "public: names the app's link scheme, nothing else"],
       [

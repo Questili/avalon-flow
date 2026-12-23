@@ -128,6 +128,8 @@ const MEMBER = [
   // A definition's own roles decide what each person reads and does there.
   "kin.engine.act",
   "kin.engine.history",
+  "kin.engine.linkMake",
+  "kin.engine.linkTakeBack",
   "kin.engine.list",
   "kin.engine.live",
   "kin.engine.look",
@@ -140,6 +142,7 @@ const MEMBER = [
   "kin.engine.notes.list",
   "kin.engine.notes.remove",
   "kin.engine.notes.talk",
+  "kin.engine.outside",
   "kin.engine.page",
   "kin.engine.print",
   "kin.engine.quickAdd",

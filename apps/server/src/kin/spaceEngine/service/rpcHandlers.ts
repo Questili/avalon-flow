@@ -5,6 +5,7 @@ import {
   KinEngineViewRpcs,
   KinEngineSearchRpcs,
   KinEngineAdjustRpcs,
+  KinEngineOutsideRpcs,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -28,6 +29,7 @@ import { SpaceViews } from "../views/SpaceViews.ts";
 import { SpaceFeeds } from "../feeds/SpaceFeeds.ts";
 import { SpaceTriggers } from "../triggers/SpaceTriggers.ts";
 import { SpaceWaits } from "../waits/service.ts";
+import { SpaceOutside } from "../outside/SpaceOutside.ts";
 
 const group = RpcGroup.make(
   ...KinEngineRpcs,
@@ -35,6 +37,7 @@ const group = RpcGroup.make(
   ...KinEngineViewRpcs,
   ...KinEngineSearchRpcs,
   ...KinEngineAdjustRpcs,
+  ...KinEngineOutsideRpcs,
 );
 const disabled = new KinChatError({
   reason: "disabled",
@@ -95,6 +98,18 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
         input,
         sessionUploadOwner(session),
       );
+    }),
+    "kin.engine.outside": Effect.fn("SpaceEngine.rpc.outside")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceOutside).out(people, input);
+    }),
+    "kin.engine.linkMake": Effect.fn("SpaceEngine.rpc.linkMake")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceOutside).make(people, input);
+    }),
+    "kin.engine.linkTakeBack": Effect.fn("SpaceEngine.rpc.linkTakeBack")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceOutside).takeBack(people, input);
     }),
     "kin.engine.history": Effect.fn("SpaceEngine.rpc.history")(function* (input) {
       const { engine, people } = yield* services;

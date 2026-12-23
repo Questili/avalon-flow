@@ -19,6 +19,12 @@ import { KinEngineSearchRpcs, KIN_ENGINE_SEARCH_RPC_SCOPES } from "./kinEngineSe
 import { KIN_ENGINE_NOTES_RPC_ACCESS, KIN_ENGINE_NOTES_RPC_SURFACES } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_ADJUST_RPC_SCOPES, KinEngineAdjustRpcs } from "./kinEngineAdjust.ts";
 import {
+  KIN_ENGINE_OUTSIDE_RPC_ACCESS,
+  KIN_ENGINE_OUTSIDE_RPC_AGGREGATES,
+  KIN_ENGINE_OUTSIDE_RPC_SCOPES,
+  KinEngineOutsideRpcs,
+} from "./kinEngineOutside.ts";
+import {
   KinEngineLiveRpcs,
   KIN_ENGINE_LIVE_RPC_ACCESS,
   KIN_ENGINE_LIVE_RPC_AGGREGATES,
@@ -275,6 +281,7 @@ export const KinRpcs = [
   ...KinEngineFeedRpcs,
   ...KinEngineSearchRpcs,
   ...KinEngineAdjustRpcs,
+  ...KinEngineOutsideRpcs,
   ...KinEngineLiveRpcs,
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
@@ -314,6 +321,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_ENGINE_FEED_RPC_SCOPES,
   ...KIN_ENGINE_SEARCH_RPC_SCOPES,
   ...KIN_ENGINE_ADJUST_RPC_SCOPES,
+  ...KIN_ENGINE_OUTSIDE_RPC_SCOPES,
   ...KIN_ENGINE_LIVE_RPC_SCOPES,
   ...KIN_TASKS_KEY_RPC_SCOPES,
   ...KIN_VISUAL_RPC_SCOPES,
@@ -577,6 +585,7 @@ const KIN_RPC_ACCESS = {
   "kin.engine.build.tryReset": "owner_level",
   "kin.engine.build.watch": "owner_level",
   ...KIN_ENGINE_VIEW_RPC_ACCESS,
+  ...KIN_ENGINE_OUTSIDE_RPC_ACCESS,
   ...KIN_ENGINE_NOTES_RPC_ACCESS,
   "kin.engine.adjustRead": "owner_level",
   "kin.engine.adjustPreview": "owner_level",
@@ -942,6 +951,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.undo": "kin-spaces",
   ...KIN_ENGINE_LIVE_RPC_AGGREGATES,
   ...KIN_ENGINE_VIEW_RPC_AGGREGATES,
+  ...KIN_ENGINE_OUTSIDE_RPC_AGGREGATES,
   "kin.engine.draftSave": "kin-spaces",
   "kin.engine.draft": "kin-spaces",
   "kin.engine.draftPage": "kin-spaces",

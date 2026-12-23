@@ -56,6 +56,7 @@ import type { SpaceLive } from "./spaceEngine/live/SpaceLive.ts";
 import type { SpaceRecords } from "./spaceEngine/service/SpaceRecords.ts";
 import type { SpaceViews } from "./spaceEngine/views/SpaceViews.ts";
 import type { SpaceFeeds } from "./spaceEngine/feeds/SpaceFeeds.ts";
+import type { SpaceOutside } from "./spaceEngine/outside/SpaceOutside.ts";
 import type { SpaceTriggers } from "./spaceEngine/triggers/SpaceTriggers.ts";
 import type { SpaceWaits } from "./spaceEngine/waits/service.ts";
 import type { KinWhy } from "./agentReasons/KinWhy.ts";
@@ -86,6 +87,7 @@ export type Services =
   | SpaceViews
   | SpaceTriggers
   | SpaceFeeds
+  | SpaceOutside
   | SpaceWaits
   | KinFiles
   | KinScheduled

@@ -8,6 +8,7 @@ import * as KinExportHttp from "./work/exportHttp.ts";
 import * as KinFilesHttp from "./files/http.ts";
 import * as Spaces from "./spaceEngine/layer.ts";
 import * as KinOutsideMediaHttp from "./media/http.ts";
+import * as SpaceOutsideHttp from "./spaceEngine/outside/http.ts";
 import * as KinOutsideMedia from "./media/KinOutsideMedia.ts";
 import * as KinVisualFonts from "./visualFonts.ts";
 import * as KinGitHubAppSetupHttp from "./github/appSetupHttp.ts";
@@ -423,6 +424,7 @@ export const layerRoutes = Layer.mergeAll(
   KinExportHttp.layer,
   KinFilesHttp.layer,
   KinOutsideMediaHttp.layer,
+  SpaceOutsideHttp.layer,
   KinGitHubAppSetupHttp.layer,
   KinGitHubHookHttp.layer,
 );

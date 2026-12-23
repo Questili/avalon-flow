@@ -177,6 +177,19 @@ Automations (top-level): what the Space does by itself from the moment it is pub
   late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late. tell goes to each one's bell: use it only to tell others, or earlier.
   needs: mail, calendar, or what a connection is called. Until it is connected the automation waits; the owner sees Connect on the card.
 
+People outside the company (top-level outside): what a link lets someone with no account see and do. Say to the owner exactly what they will see. Only a person makes a link, by a tap on the record (or on the Space, for a form); you never can
+  outside:
+    apply: {words: Work with us, add: applications, asks: [name, email, cv], by: [hiring]} # a form: adds one record, shows nothing back. asks must cover every needed field; text, number, money, date, choice and file only. by: roles that may make links beside owners
+    approval:                                           # one record to look at and answer
+      words: Your quote
+      of: quotes
+      where: "stage != 'draft'"                         # opens only while this holds, by what is on the record itself
+      show: [number, client_name, total]                # these and nothing else. Values come out as an owner reads them. Never a link field: add a value such as client_name: "client.name"
+      lists: {quote_lines: {show: [what, amount]}}      # its parts, or a kind linked to it: {invoices: {show: [number, owed, pdf], where: "stage != 'draft'", sort: -due}}
+      do: [accept, decline]                             # moves of this Space that make no other record; what they ask and offer is the form, so ask a name there
+      days: 14                                          # how long a link lives; 30 when left out
+  me is nobody there. A rule that can stop them and goes by anything the link doesn't show fails the check until it says tell: true, or is left out: unique: [email] on a form tells a stranger who applied.
+
 Formulas
   Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
   if(test, a, b); round(x) (keeps money type; a money value or figure that divides, or multiplies by decimals, needs it); blank(x); not blank(x); days(a, b);

@@ -234,6 +234,7 @@ import KinDocs from "./migrations/K320_KinDocs.ts";
 import RecordScopes from "./migrations/K321_RecordScopes.ts";
 import DropUnread from "./migrations/K322_DropUnread.ts";
 import Bell from "./migrations/K323_Bell.ts";
+import OutsideLinks from "./migrations/K324_OutsideLinks.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -569,6 +570,7 @@ const migrations = {
   "321_RecordScopes": RecordScopes,
   "322_DropUnread": DropUnread,
   "323_Bell": Bell,
+  "324_OutsideLinks": OutsideLinks,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

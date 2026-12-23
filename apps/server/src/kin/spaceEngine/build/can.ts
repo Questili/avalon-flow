@@ -1,3 +1,4 @@
+import { doorLabel } from "../outside/says.ts";
 import type { KinEngineCan, KinEngineNeed } from "@t3tools/contracts";
 
 import type { Automation } from "../automations.ts";
@@ -71,13 +72,19 @@ export function canOf(input: {
     ),
     (one) => one.role,
   );
+  const doors = Object.values(c.doors).filter((door) => mine.has(door.space));
+  const outside = doors.length
+    ? ` People outside, only by a link: ${listed(doors.map((door) => doorLabel(c, door)))}.`
+    : "";
   const again = kinds.filter((kind) => kind.repeat?.every !== undefined);
   return {
-    sees: byRole.length
-      ? `Owners, ${listed(byRole)}.`
-      : roles
-        ? "Only owners, until you give someone a role."
-        : "Only owners.",
+    sees: `${
+      byRole.length
+        ? `Owners, ${listed(byRole)}.`
+        : roles
+          ? "Only owners, until you give someone a role."
+          : "Only owners."
+    }${outside}`,
     itself: [
       ...(dated.length
         ? [

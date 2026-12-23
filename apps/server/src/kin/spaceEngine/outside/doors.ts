@@ -34,6 +34,8 @@ export type DoorList = {
   readonly kind: string;
   /** The field that ties each to the record the link is for. */
   readonly link: string;
+  /** They are parts of it, so all of them are shown. */
+  readonly part: boolean;
   readonly show: ReadonlyArray<string>;
   readonly sort?: { readonly name: string; readonly down: boolean };
 };
@@ -267,7 +269,7 @@ function shown(d: Def, x: DoorDef, at: string, world: DoorWorld) {
             `${kind}.${name} is worked out from other records, so it could come out wrong for someone outside. Show it on ${k.name}.`,
           );
       }
-      return { kind, link: l.part.field, show: names, ...sorted };
+      return { kind, link: l.part.field, part: true, show: names, ...sorted };
     }
     if (l.part) throw new Problem(p, `${kind} are part of ${l.part.to}, not of ${k.name}.`);
     const links = Object.values(l.fields).filter((f) => f.ty.t === "link" && f.ty.to === k.name);
@@ -291,7 +293,7 @@ function shown(d: Def, x: DoorDef, at: string, world: DoorWorld) {
     };
     const only = one.where === undefined ? undefined : steady(one.where, `${p}.where`, l, world);
     (grants[kind] ??= []).push(grant(p, both(tied, only), names, inFull(l, names), []));
-    return { kind, link: link.name, show: names, ...sorted };
+    return { kind, link: link.name, part: false, show: names, ...sorted };
   });
   return { kind: k.name, adds: false, show, lists: read, does, grants };
 }

@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { resolveAttachmentPathById } from "../../../attachmentStore.ts";
 import type { PendingUploadOwner } from "../../../assets/AttachmentUpload.ts";
@@ -77,6 +78,8 @@ export type OutsideAct = {
   readonly via: string;
   /** The mark on every word and file of it. */
   readonly outside: string;
+  /** Asked again in the transaction that saves it, so nothing is saved once the link is over. */
+  readonly still: Effect.Effect<boolean, SqlError, SqlClient.SqlClient>;
 };
 
 /** Undoes the filing of files whose write was refused, and carries that answer out. */
@@ -102,7 +105,9 @@ export class SpaceFiles extends Context.Service<
     /** An agent's act, whose new files keep the mark of what its turn read outside the company. */
     readonly agentAct: (ask: AgentAct) => Effect.Effect<Outcome, KinChatError>;
     /** The act of someone outside, whose words and files are all marked as theirs. */
-    readonly outsideAct: (ask: OutsideAct) => Effect.Effect<Outcome, KinChatError>;
+    readonly outsideAct: (
+      ask: OutsideAct,
+    ) => Effect.Effect<Outcome | { readonly gone: true }, KinChatError>;
     /**
      * Keeps a record's PDF in the field that asks for it: one file for each record and field, with
      * a new version each time it is printed. False when it isn't theirs to save, or the field holds
@@ -189,9 +194,10 @@ const make = Effect.gen(function* () {
           const batch = own.newBatch();
           for (const { file, content } of ready) {
             const sourceKey = `${FROM_ATTACHMENT}${file.key}`;
-            // An agent's key is its turn's own, so one filed under it before is the same call again.
+            // An agent's key is its turn's own, and one from outside its page's, so one filed under it
+            // before is the same call again.
             const [before] =
-              actor._tag === "agent"
+              actor._tag !== "person"
                 ? yield* own.rowsBy(sql`f.org_id = ${orgId} AND f.source_key = ${sourceKey}`)
                 : [];
             const name = checkName(file.name);
@@ -303,8 +309,13 @@ const make = Effect.gen(function* () {
   const outsideAct: SpaceFiles["Service"]["outsideAct"] = Effect.fn("SpaceFiles.outsideAct")(
     function* (ask) {
       const { orgId, who, requestId, via, outside } = ask;
-      const write = (commands: ReadonlyArray<Cmd>, newFiles: ReadonlySet<string>) =>
-        records.act(orgId, who, { requestId, via, outside, commands, newFiles });
+      const write = Effect.fnUntraced(function* (
+        commands: ReadonlyArray<Cmd>,
+        newFiles: ReadonlySet<string>,
+      ) {
+        if (!(yield* ask.still)) return { gone: true } as const;
+        return yield* records.act(orgId, who, { requestId, via, outside, commands, newFiles });
+      }, sql.withTransaction);
       if (ask.files.length === 0) return yield* write(ask.commands, new Set());
       return yield* put(
         {
@@ -317,11 +328,11 @@ const make = Effect.gen(function* () {
           outside,
         },
         write,
-        // A send that was saved before keeps its files as they are, so these copies go.
-        (done) => "ok" in done && !done.repeat,
+        (done) => "ok" in done,
       );
     },
     settled,
+    Effect.provideService(SqlClient.SqlClient, sql),
   );
 
   const keepPrint: SpaceFiles["Service"]["keepPrint"] = Effect.fn("SpaceFiles.keepPrint")(

@@ -9,6 +9,8 @@ import type { Automation } from "../automations.ts";
 import { testsIn, walk, type C, type Def, type Node } from "../lang.ts";
 import { asOffered, givesName, isWhole, joined, widened } from "../roles.ts";
 import { maySet } from "../sight.ts";
+import { type Door } from "../outside/doors.ts";
+import { doorLabel, doorSays, makersSay } from "../outside/says.ts";
 import { shortHash } from "../../shortHash.ts";
 import { treeOf } from "./body.ts";
 import { automationLine } from "./can.ts";
@@ -274,6 +276,9 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         gone.push(`${fieldWord(before!.def, kind, name)} on ${many}`);
   }
   const lost: string[] = [];
+  for (const [key, door] of Object.entries(before?.c.doors ?? {}))
+    if (after.c.doors[key] === undefined)
+      lost.push(`The links “${doorLabel(before!.c, door)}” that are out stop working.`);
   for (const [role, grants] of Object.entries(before?.c.roles ?? {}))
     for (const kind of Object.keys(grants)) {
       const was = givenOn(before, role, kind)!;
@@ -649,7 +654,33 @@ function accessCard(
   ];
 }
 
-/** One card, or two when it can't all be said at once: who sees more comes first, on its own. */
+/** Every part of a door that matters, however it is written. */
+const doorWritten = (door: Door | undefined, days = door?.days) =>
+  door &&
+  JSON.stringify({ ...door, days, words: undefined, at: undefined }, (_, value: unknown) =>
+    value instanceof Set ? [...value].toSorted() : value,
+  );
+/**
+ * What links let people outside do from now on that they couldn't, one line each. It is never cut
+ * short: nobody else in the company would see what went out.
+ */
+function outsideOf(before: Side | undefined, after: Side): ReadonlyArray<string> {
+  return Object.entries(after.c.doors).flatMap(([key, door]) => {
+    const was = before?.c.doors[key];
+    if (was !== undefined && doorWritten(was) === doorWritten(door)) return [];
+    const days =
+      door.adds && door.days === undefined ? "" : ` for ${plural(door.days ?? 30, "day")}`;
+    // How long one lives is settled when it is made.
+    const isAsIs = was === undefined || doorWritten(was, 0) === doorWritten(door, 0);
+    const out = isAsIs ? "" : " Links already out change too.";
+    return [
+      `People outside, by the link “${doorLabel(after.c, door)}”${days}: ${doorSays(after.c, door)} ${makersSay(door)}${out}`,
+    ];
+  });
+}
+const LINES_OUTSIDE = 2;
+
+/** One card, or more when it can't all be said at once: who sees more comes first, on its own. */
 export function cardLines(input: {
   readonly before: Side | undefined;
   readonly after: Side;
@@ -680,6 +711,11 @@ export function cardLines(input: {
   );
   const opens = [...said.access, ...said.people];
   const groups = [opens, ...others].filter((says) => says.length);
+  const outside = outsideOf(input.before, input.after);
+  const first = Array.from({ length: Math.ceil(outside.length / LINES_OUTSIDE) }, (_, i) =>
+    outside.slice(i * LINES_OUTSIDE, (i + 1) * LINES_OUTSIDE),
+  );
+  if (!groups.length && first.length) return first;
   if (!groups.length)
     return [
       [
@@ -689,9 +725,9 @@ export function cardLines(input: {
       ],
     ];
   const whole = groups.map((says) => oneLine(says, "long"));
-  if (fits(whole)) return [whole];
+  if (fits(whole)) return [...first, whole];
   const who = opens.length ? [accessCard(said.access, said.people)] : [];
-  return [...who, ...(others.length ? [fitted(others)] : [])];
+  return [...first, ...who, ...(others.length ? [fitted(others)] : [])];
 }
 
 type Question = NonNullable<KinEnginePublishCard["question"]> & { readonly right: string };
