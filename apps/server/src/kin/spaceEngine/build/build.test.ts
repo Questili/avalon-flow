@@ -2473,4 +2473,9 @@ it("tells the story behind its question with what each record belongs to", () =>
   const asked = questionOf(def, compile([def]).c, "INR")!.ask;
   assert.include(asked, "- New rooms “Hill”, beds 2.");
   assert.include(asked, "- New guests, room Hill, nights 3.");
+  assert.notInclude(asked, "Today is");
+  // What is late depends on the story's own day, which isn't the day the owner reads it.
+  const loans = compileSources([{ space: "loans", body: GUIDE_EXAMPLE }]);
+  const late = questionOf(loans.c.def, loans.c, "INR")!.ask;
+  assert.include(late, "Say this happens:\n- Today is Tue, 22 Dec 2026.\n");
 });
