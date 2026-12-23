@@ -156,7 +156,6 @@ const over = (
   const src = q.from(
     kind.name,
     (a) => [
-      q.live(kind.name, a, mine, many),
       ...q.narrowed(kind.name, a, {
         holds: known.holds.flatMap((node) => (node ? [{ node, lens: lenses.get(node) }] : [])),
         ...(known.over ? { over: { node: known.over, lens: lenses.get(known.over) } } : {}),
@@ -171,7 +170,7 @@ const over = (
     ],
     [...lenses].map(([node, lens]) => ({ node, lens })),
     // Sums are worked out for the records these leave, never for the whole kind.
-    { filtered: true },
+    { filtered: true, picked: !many, baseLens: { live: true, lens: mine } },
   );
   const at = src.place;
   const shownIf = (node: Node, text: (lens: Lens | undefined) => string) => {

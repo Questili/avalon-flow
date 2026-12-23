@@ -259,8 +259,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     kind: string,
   ) {
     if (!session?.uses) return;
-    const plan = sharedPassPlans(live.c).get(kind);
-    if (!plan) return;
+    const plan = sharedPassPlans(live.c).get(kind) ?? { values: [], fields: [] };
+    if (plan.values.length === 0 && who.owner) return;
     const lensId = who.owner ? "open" : "shown";
     const passKey = `${kind}:${lensId}`;
     const triedKey = `pass:${passKey}`;
@@ -342,7 +342,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           (ask.filters === undefined || ask.filters.length === 0)
         )
           yield* preparePass(session, live, who, query, ask.kind);
-        const size = Math.min(MOST, Math.max(1, Math.trunc(ask.size ?? PAGE)));
+        const size = Math.min(MOST, Math.max(0, Math.trunc(ask.size ?? PAGE)));
         const { cursor, size: _, ...same } = ask;
         const asked = fingerprint([same, live.definition]).slice(0, 12);
         const after = cursor === undefined ? undefined : fromCursor(cursor, asked);
@@ -351,12 +351,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const [page, sums] = pageAndSums(yield* run(plan.asked));
         const shown = page.slice(0, size);
         const rids = shown.map((row) => row.rid as number);
-        const found = new Map(
-          (yield* rowsOf(ask.kind, query().records(ask.kind, { rids }), live.c, who)).map((one) => [
-            one.rid,
-            one.row,
-          ]),
-        );
+        const rows =
+          rids.length === 0
+            ? []
+            : yield* rowsOf(ask.kind, query().records(ask.kind, { rids }), live.c, who);
+        const found = new Map(rows.map((one) => [one.rid, one.row]));
         const last = shown.at(-1);
         const { group } = plan;
         const answer: ListAnswer = {
