@@ -327,7 +327,7 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   }
 };
 
-/** What was sent as it is kept: words that have one way of being written, written that way. */
+/** What was sent as it is kept: nothing but spaces is left empty, and words with one way of being written get it. */
 const tidied = (k: CKind, s: State, vals: Record<string, Cell>): Record<string, Cell> => {
   const one = (as: string | undefined, v: string) => {
     const read = v.length > LONGEST ? undefined : readText(as, v, s.company?.country);
@@ -335,7 +335,9 @@ const tidied = (k: CKind, s: State, vals: Record<string, Cell>): Record<string, 
   };
   return Object.fromEntries(
     Object.entries(vals).map(([name, v]) => {
-      const as = k.fields[name]?.d.as;
+      const field = k.fields[name];
+      if (field?.ty.t === "text" && typeof v === "string" && !v.trim()) return [name, null];
+      const as = field?.d.as;
       if (as === undefined) return [name, v];
       if (typeof v === "string") return [name, one(as, v)];
       return [name, Array.isArray(v) ? v.map((x) => (typeof x === "string" ? one(as, x) : x)) : v];

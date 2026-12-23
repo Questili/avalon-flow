@@ -1323,6 +1323,25 @@ figures:
   );
 });
 
+it("takes words that are only spaces as nothing written", () => {
+  const { c } = compile({
+    space: "names",
+    name: "Names",
+    kinds: {
+      names: { fields: { name: { type: "text", need: true }, note: { type: "text" } } },
+    },
+    roles: {},
+  } as unknown as Def);
+  const s = empty(c, "2026-12-22");
+  const add = (name: string, note: string) =>
+    decide(c, s, { id: "rhea", owner: true, roles: [] }, [
+      { do: "add", kind: "names", with: { name, note } },
+    ]);
+  expect(add("", "Hi")).toMatchObject({ rule: "needs", field: "name" });
+  expect(add("  ", "Hi")).toMatchObject({ rule: "needs", field: "name" });
+  const kept = add("Ana", " ");
+  expect("ok" in kept && kept.state.by.names![0]!.f.note).toBe(null);
+});
 it("lets a role take a step that makes a record, and says when it never could", () => {
   const boxes = (moved: string, rows: string) => `space: boxes
 name: Boxes
