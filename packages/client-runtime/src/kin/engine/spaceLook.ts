@@ -917,6 +917,9 @@ const applies = (block: RecordBlock, cell: KinCellLook) =>
     const said = block.row.cells[by.field];
     return typeof said !== "string" || by.is.includes(said);
   });
+/** Worked out only to say late or not: the head of the record's own page says that by its day. */
+const isLateMark = (page: KinEnginePageView, cell: KinCellLook) =>
+  page.about !== undefined && cell.column.worked && cell.column.late !== undefined && isYesNo(cell);
 const leads = (block: RecordBlock, cell: KinCellLook) =>
   cell.text !== null && block.lead?.includes(cell.name) === true;
 
@@ -927,7 +930,10 @@ function recordLook(
 ): KinRecordLook {
   const cells = cellsOf(page, block, context).filter(
     (one) =>
-      (one.text !== null || one.column.editable) && !leads(block, one) && applies(block, one),
+      (one.text !== null || one.column.editable) &&
+      !leads(block, one) &&
+      !isLateMark(page, one) &&
+      applies(block, one),
   );
   const quiet = cells.filter((one) => saysNothing(one, block.row.cells[one.name]));
   // What the Space works out for itself and comes to nothing is only looked for, never read.

@@ -268,6 +268,41 @@ describe("spaceLook", () => {
     expect(late("behind")).toBeNull();
   });
 
+  it("leaves out of a record's fields what only says late again", () => {
+    const page = KIN_ENGINE_SAMPLES.invoiceRecord;
+    const yesNo = ["yes", "no"].map((id) => ({ id, label: id }));
+    const worked = {
+      type: { _tag: "choice" as const, of: yesNo },
+      worked: true,
+      editable: false,
+    };
+    const look = spaceLook(
+      {
+        ...page,
+        blocks: page.blocks.map((one) =>
+          one._tag === "record"
+            ? {
+                ...one,
+                columns: [
+                  ...one.columns,
+                  { ...worked, name: "overdue", label: "Overdue", late: true as const },
+                  { ...worked, name: "large", label: "Large" },
+                ],
+                row: { ...one.row, cells: { ...one.row.cells, overdue: "yes", large: "yes" } },
+              }
+            : one,
+        ),
+      },
+      context,
+    );
+    const names = look.blocks.flatMap((one) =>
+      one._tag === "record" ? [...one.fields, ...one.folded].map(({ name }) => name) : [],
+    );
+    expect(look.head?.late).toBe("7 days late");
+    expect(names).toContain("large");
+    expect(names).not.toContain("overdue");
+  });
+
   it("warns in the definition's own word, and says when none are left", () => {
     const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const worked = { worked: true, editable: false } as const;
