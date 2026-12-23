@@ -328,6 +328,9 @@ describe("spaceLook", () => {
       ["Left 0"],
       ["Left 3"],
     ]);
+    const outOf = columns.map((one) => (one.name === "left" ? { ...one, label: "Out of 5" } : one));
+    const rated = kinListLook({ ...list!, columns: outOf, rows, count: 2, facts: {} }, context);
+    expect(rated.rows[1]!.second.map(({ text }) => text)).toEqual(["Out of 5: 3"]);
   });
 
   it("calls a count that is marked by its own name, never Late", () => {

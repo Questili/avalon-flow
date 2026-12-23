@@ -289,8 +289,11 @@ const saysNothing = (cell: KinCellLook, value: KinEngineRow["cells"][string] | u
   cell.text === null ||
   (isYesNo(cell) && (value === "no" || value === false)) ||
   (cell.column.worked && isNothing(value));
+/** "Days 3", and "Rating out of 5: 4" where the label ends in a number of its own. */
+const withLabel = (label: string, text: string | null) =>
+  `${label}${/\d$/.test(label) ? ":" : ""} ${text}`;
 const labelled = (cell: KinCellLook) =>
-  bare(cell) ? `${cell.label} ${cell.text}` : (cell.text ?? "");
+  bare(cell) ? withLabel(cell.label, cell.text) : (cell.text ?? "");
 
 /**
  * What a definition calls the thing it marks: a choice such as "Overdue", the name of what is a
@@ -439,7 +442,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
         other.name !== name && other.type._tag === "number" && other.type.unit === type.unit,
     );
   const named = (one: KinCellLook) =>
-    isTwin(one) && one.text !== null ? `${one.label} ${one.text}` : labelled(one);
+    isTwin(one) && one.text !== null ? withLabel(one.label, one.text) : labelled(one);
   // Beside another amount, or in place of the list's own, an amount has to say which it is.
   const isOneOfSome =
     last?.name !== plan.trailing?.name ||
