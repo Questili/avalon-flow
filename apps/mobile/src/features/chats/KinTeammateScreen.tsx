@@ -35,7 +35,6 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
-import { KIN_HAND_OVER } from "@t3tools/client-runtime/kin/kinHandOver";
 import { KIN_BRIEFS } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { kinActiveDevices } from "@t3tools/client-runtime/kin/kinDevices";
@@ -68,6 +67,7 @@ import { KinAvatar } from "./components/KinAvatar";
 import { KinPageFold } from "./components/KinPageFold";
 import { KinDeviceList } from "./KinDevicesScreen";
 import { KinInviteLink } from "./components/KinInviteLink";
+import { EngineHeldSection } from "./engine/EngineMany";
 import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { kinClient } from "./state/kinClient";
 import { KinPersonReachSections } from "./KinReachSections";
@@ -212,7 +212,6 @@ function KinTeammateDetails(props: {
   const offered = kinTeammateActions(teammate, props.viewer, managesPeople);
   const profiles = useKinProfiles(props.target.environmentId, props.target.orgId).held;
   const profile = profiles?.profiles.find((held) => held.personId === teammate.personId) ?? null;
-  const openTasks = kinOwnerLevel(props.viewer) ? (profile?.load?.open ?? 0) : 0;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -236,10 +235,7 @@ function KinTeammateDetails(props: {
     const copy = kinRemoveAccessCopy(teammate.name);
     Dialog.confirm({
       title: copy.title,
-      message:
-        openTasks === 0
-          ? copy.detail
-          : `${copy.detail}\n\n${KIN_HAND_OVER.removeOffer(openTasks, teammate.name)}`,
+      message: copy.detail,
       confirmText: copy.confirm,
       destructive: true,
       onConfirm: () => void actions.removeAccess(personId),
@@ -435,6 +431,9 @@ function KinTeammateDetails(props: {
           }
         })
       )}
+      {personId !== null && kinOwnerLevel(props.viewer) ? (
+        <EngineHeldSection target={props.target} person={personId} name={teammate.name} />
+      ) : null}
       {page.remove ? (
         <ListSection>
           <ListActionRow

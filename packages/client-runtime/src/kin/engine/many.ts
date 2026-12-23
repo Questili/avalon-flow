@@ -30,6 +30,7 @@ import {
   type KinFormContext,
 } from "./forms.ts";
 import { kinCaller, type KinCall } from "./importing.ts";
+import type { KinViewQuery } from "./lists.ts";
 import type { KinExportList } from "./transfer.ts";
 
 /** The words for one change to many. What the records are called comes from their Space. */
@@ -77,6 +78,16 @@ export const KIN_MANY_COPY = {
     msg`${{ count }} put back. ${{ stayed }} stayed as they are: ${{ say }}`,
   handOver: msg("Hand over"),
   whoTakes: msg("Who takes them?"),
+  youHold: (count: number, spaces: number) =>
+    spaces === 1
+      ? msg`${plural(
+          { count },
+          {
+            one: part`You look after ${{ count }} open record in 1 Space`,
+            other: part`You look after ${{ count }} open records in 1 Space`,
+          },
+        )}`
+      : msg`You look after ${{ count }} open records in ${{ spaces }} Spaces`,
   held: (name: string, count: number, spaces: number) =>
     spaces === 1
       ? msg`${plural(
@@ -139,6 +150,21 @@ export interface KinManyChosen {
 }
 export const KIN_MANY_NONE: KinManyChosen = { all: false, ids: new Set() };
 export const KIN_MANY_ALL: KinManyChosen = { all: true, ids: new Set() };
+
+/** What was chosen in a list, under the search and filters it was chosen in. */
+export interface KinManyHeld {
+  readonly under: string;
+  readonly what: KinManyChosen;
+}
+type Narrowing = Pick<KinViewQuery, "search" | "filters">;
+const kinManyUnder = ({ search, filters }: Narrowing) => JSON.stringify([search, filters]);
+export const kinManyHold = (query: Narrowing, what: KinManyChosen): KinManyHeld => ({
+  under: kinManyUnder(query),
+  what,
+});
+/** Another search or filter holds other records, so what was chosen before is let go. */
+export const kinManyHeld = (query: Narrowing, held: KinManyHeld | undefined): KinManyChosen =>
+  held?.under === kinManyUnder(query) ? held.what : KIN_MANY_NONE;
 
 export const kinManyHas = ({ all, ids }: KinManyChosen, id: string) => ids.has(id) !== all;
 export const kinManyCount = ({ all, ids }: KinManyChosen, total: number) =>
@@ -424,28 +450,33 @@ export function useKinManyForm(
   };
 }
 
-/** What a person still looks after, read again whenever `at` changes. Null until it is known. */
-export function useKinHeld(
-  calls: KinManyCalls,
-  orgId: KinOrgId,
-  person: string,
-  at: number,
-): KinEngineManyHeld | null {
-  const [held, setHeld] = useState<{
+/** What a person still looks after in the Spaces the reader can open. Null until it is known. */
+export function useKinHeld(calls: KinManyCalls, orgId: KinOrgId, person: string) {
+  const [at, setAt] = useState(0);
+  const [read, setRead] = useState<{
     readonly person: string;
     readonly at: number;
-    readonly value: KinEngineManyHeld;
+    readonly held: KinEngineManyHeld;
   }>();
-  const read = useEffectEvent(() => calls.held({ orgId, person }));
+  const ask = useEffectEvent(() => calls.held({ orgId, person }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the count from the host when the page opens and after a handover
   useEffect(() => {
     let current = true;
-    void read().then((answer) => {
-      if (current && answer.ok) setHeld({ person, at, value: answer.value });
+    void ask().then((answer) => {
+      if (current && answer.ok) setRead({ person, at, held: answer.value });
     });
     return () => {
       current = false;
     };
   }, [person, at]);
-  return held?.person === person ? held.value : null;
+  const held = read?.person === person && read.held.count > 0 ? read.held : null;
+  return { held, reread: () => setAt((count) => count + 1) };
 }
+
+/** "Rhea still looks after 14 records in 3 Spaces", said to Rhea herself as "You". */
+export const kinHeldLine = (held: KinEngineManyHeld, name: string | null, m: M) =>
+  m(
+    name === null
+      ? KIN_MANY_COPY.youHold(held.count, held.spaces.length)
+      : KIN_MANY_COPY.held(name, held.count, held.spaces.length),
+  );

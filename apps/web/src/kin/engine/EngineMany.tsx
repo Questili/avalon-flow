@@ -3,6 +3,7 @@ import {
   KIN_MANY_ALL,
   KIN_MANY_COPY,
   KIN_MANY_NONE,
+  kinHeldLine,
   kinManyCount,
   kinManyNames,
   kinManySays,
@@ -32,7 +33,7 @@ import {
 import { toastKinUndo } from "../kinUndoToast";
 import { randomUUID } from "../../lib/utils";
 import { KinSettingsFormDialog } from "../settings/KinSettingsControls";
-import { KinSettingsRow } from "../settings/KinSettingsLayout";
+import { KinSettingsRow, KinSettingsSection } from "../settings/KinSettingsLayout";
 import { useKinHostAt } from "../useKinHost";
 import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { EngineField } from "./EngineForm";
@@ -265,40 +266,46 @@ export function EngineManyDialog(props: {
 export function EngineHeldRow(props: {
   readonly target: KinWorkTarget;
   readonly person: string;
-  readonly name: string;
+  /** Null for the reader's own. */
+  readonly name: string | null;
+  /** It is the only thing in its section, which then goes with it. */
+  readonly alone?: boolean;
 }) {
   const { name, person, target } = props;
   const m = useMessages();
   const online = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
   const [giving, setGiving] = useState(false);
-  const [saves, setSaves] = useState(0);
   const may = useMayChangeMany(target.environmentId);
-  const held = useKinHeld(manyCalls(target.environmentId), target.orgId, person, saves);
-  const say = useSaid(() => setSaves((count) => count + 1));
+  const { held, reread } = useKinHeld(manyCalls(target.environmentId), target.orgId, person);
+  const say = useSaid(reread);
+  if (held === null) return null;
+  const line = kinHeldLine(held, name, m);
+  const row = (
+    <KinSettingsRow
+      title={line}
+      wrap
+      detail={held.what}
+      control={
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!may || !online}
+          onClick={() => setGiving(true)}
+        >
+          {m(KIN_MANY_COPY.handOver)}
+        </Button>
+      }
+    />
+  );
   return (
     <>
-      {held === null || held.count === 0 ? null : (
-        <KinSettingsRow
-          title={m(KIN_MANY_COPY.held(name, held.count, held.spaces.length))}
-          wrap
-          detail={held.what}
-          control={
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!may || !online}
-              onClick={() => setGiving(true)}
-            >
-              {m(KIN_MANY_COPY.handOver)}
-            </Button>
-          }
-        />
-      )}
+      {props.alone === true ? <KinSettingsSection>{row}</KinSettingsSection> : row}
       {giving ? (
         <GiveDialog
-          {...props}
+          target={target}
+          person={person}
           online={online}
-          title={held === null ? "" : m(KIN_MANY_COPY.held(name, held.count, held.spaces.length))}
+          title={line}
           onSaved={say}
           onClose={() => setGiving(false)}
         />
@@ -307,14 +314,14 @@ export function EngineHeldRow(props: {
   );
 }
 
-function GiveDialog(
-  props: Parameters<typeof EngineHeldRow>[0] & {
-    readonly title: string;
-    readonly online: boolean;
-    readonly onSaved: (title: string, saved: KinManySaved) => void;
-    readonly onClose: () => void;
-  },
-) {
+function GiveDialog(props: {
+  readonly target: KinWorkTarget;
+  readonly person: string;
+  readonly title: string;
+  readonly online: boolean;
+  readonly onSaved: (title: string, saved: KinManySaved) => void;
+  readonly onClose: () => void;
+}) {
   const { person, target } = props;
   const gt = useGT();
   const m = useMessages();

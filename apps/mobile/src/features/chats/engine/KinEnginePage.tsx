@@ -3,6 +3,16 @@ import { kinActEnds, kinActLeads, kinActsBeside } from "@t3tools/client-runtime/
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import {
+  KIN_MANY_NONE,
+  kinManyHas,
+  kinManyHeld,
+  kinManyHold,
+  kinManyPick,
+  kinManyToggle,
+  type KinManyChosen,
+  type KinManyHeld,
+} from "@t3tools/client-runtime/kin/engine/many";
+import {
   kinExportList,
   kinImportKinds,
   type KinExportList,
@@ -57,6 +67,7 @@ import {
   type EngineListState,
   type EnginePlace,
 } from "./EngineLists";
+import { EngineManyBar, EngineManySheet, useMayChangeMany } from "./EngineMany";
 import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
@@ -147,15 +158,25 @@ function Page(
   const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(NO_NAMES);
   const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
+  const [choosing, setChoosing] = useState<{
+    readonly list: string;
+    readonly held: KinManyHeld;
+  } | null>(null);
+  const [changing, setChanging] = useState(false);
+  const mayMany = useMayChangeMany(props.target.environmentId);
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const tab = useKinTab();
-  useHardwareBack(holding !== null || acts.answer !== null, () => {
+  useHardwareBack(holding !== null || acts.answer !== null || choosing !== null, () => {
     if (acts.answer !== null) {
       if (acts.busy === null) acts.clear();
       return true;
     }
     if (holding !== null) {
       setHolding(null);
+      return true;
+    }
+    if (choosing !== null) {
+      setChoosing(null);
       return true;
     }
     return false;
@@ -189,7 +210,11 @@ function Page(
       const state = block._tag === "list" ? lists.get(block.id) : undefined;
       return state === undefined
         ? block
-        : kinViewLook(state, context, { about: page.about?.row, undated: gt`No date` }).look;
+        : // Records are chosen from rows: a board and a calendar show only some of a list at once.
+          kinViewLook(block.id === choosing?.list ? { ...state, view: "rows" } : state, context, {
+            about: page.about?.row,
+            undated: gt`No date`,
+          }).look;
     }),
   };
   const clock = kinWhenParts(now, zone ?? "UTC");
@@ -259,7 +284,34 @@ function Page(
       );
     }
   };
+  const choosingIn = choosing === null ? undefined : lists.get(choosing.list);
+  const chosen =
+    choosing === null || choosingIn === undefined
+      ? KIN_MANY_NONE
+      : kinManyHeld(choosingIn.query, choosing.held);
+  const choose = (list: string, what: KinManyChosen) => {
+    const state = lists.get(list);
+    if (state !== undefined) setChoosing({ list, held: kinManyHold(state.query, what) });
+  };
+  const listOf = ({ block, query }: EngineListState) =>
+    kinExportList(
+      {
+        space: page.space.space,
+        screen: page.screen.id,
+        ...(props.place?.record === undefined ? {} : { record: props.place.record }),
+      },
+      block,
+      query,
+    );
   const rowActs: EngineRowActs = {
+    choosing:
+      choosing === null
+        ? undefined
+        : {
+            list: choosing.list,
+            has: (id) => kinManyHas(chosen, id),
+            onToggle: (row) => choose(choosing.list, kinManyToggle(chosen, row.id)),
+          },
     busy: acts.busy,
     onOpen: (row) => onOpen(row.row),
     onAct: (doable, row) => act(doable, row.row),
@@ -339,21 +391,10 @@ function Page(
       : [
           ...states
             .filter(({ block }) => about === null || block.count > 0)
-            .map(({ block, query }) => ({
-              id: `export:${block.id}`,
-              title: block.label,
-              onPress: () =>
-                onExport(
-                  kinExportList(
-                    {
-                      space: page.space.space,
-                      screen: page.screen.id,
-                      ...(place.record === undefined ? {} : { record: place.record }),
-                    },
-                    block,
-                    query,
-                  ),
-                ),
+            .map((state) => ({
+              id: `export:${state.block.id}`,
+              title: state.block.label,
+              onPress: () => onExport(listOf(state)),
             })),
           ...(about === null
             ? [
@@ -486,6 +527,11 @@ function Page(
             picked={linked(state)}
             currency={props.currency}
             onAsk={(ask) => setAsking([item.list.id, ask])}
+            onSelect={
+              fixed || props.place === null || !mayMany
+                ? undefined
+                : () => choose(item.list.id, KIN_MANY_NONE)
+            }
             now={new Date(now)}
             zone={zone}
             today={clock.isoDay}
@@ -655,7 +701,7 @@ function Page(
           data={unused === null ? items : NOTHING_YET}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
-          extraData={{ page, busy: acts.busy, tabs, locale }}
+          extraData={{ page, busy: acts.busy, tabs, locale, choosing }}
           estimatedItemSize={64}
           onEndReached={() => {
             if (trailingFoot?.kind !== "foot") return;
@@ -742,7 +788,18 @@ function Page(
             <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
           </View>
         )}
-        {acts.problem === null ? props.over : null}
+        {choosing !== null && choosingIn !== undefined ? (
+          <EngineManyBar
+            chosen={chosen}
+            total={choosingIn.block.count}
+            bottom={bottomInset + (tab?.bottomClearance ?? 0) + 12}
+            onChoose={(what) => choose(choosing.list, what)}
+            onChange={() => setChanging(true)}
+            onClose={() => setChoosing(null)}
+          />
+        ) : acts.problem === null ? (
+          props.over
+        ) : null}
       </ScreenContent>
       {answer === null ? null : (
         <EngineAnswerSheet
@@ -754,6 +811,21 @@ function Page(
             onOpen(row);
           }}
           onKeepBoth={() => void acts.keepBoth()}
+        />
+      )}
+      {!changing || choosingIn === undefined ? null : (
+        <EngineManySheet
+          target={props.target}
+          space={page.space.space}
+          pick={kinManyPick(page.space.space, listOf(choosingIn), chosen)}
+          onChanged={() => {
+            for (const state of lists.values()) state.showNew();
+          }}
+          onSaved={() => {
+            setChanging(false);
+            setChoosing(null);
+          }}
+          onClose={() => setChanging(false)}
         />
       )}
       {asking === null || asked === undefined ? null : asking[1].kind === "view" ? (

@@ -7,9 +7,12 @@ import {
   KIN_MANY_COPY,
   KIN_MANY_NONE,
   kinManyHas,
+  kinManyHeld,
+  kinManyHold,
   kinManyPick,
   kinManyToggle,
   type KinManyChosen,
+  type KinManyHeld,
 } from "@t3tools/client-runtime/kin/engine/many";
 import { kinViewLook } from "@t3tools/client-runtime/kin/engine/viewLook";
 import { kinBoardDrop, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
@@ -79,7 +82,7 @@ export function EngineList(props: {
   const [searching, setSearching] = useState(props.state.query.search !== undefined);
   const [linkLabels, setLinkLabels] = useState<Readonly<Record<string, string>>>({});
 
-  const [chosen, setChosen] = useState<{ readonly of: string; readonly what: KinManyChosen }>();
+  const [chosen, setChosen] = useState<KinManyHeld>();
   const [changing, setChanging] = useState(false);
 
   const livePlace = state.still === true ? undefined : state.place;
@@ -105,11 +108,9 @@ export function EngineList(props: {
   const retry = views.live ? views.retry : state.retry;
   const hold = views.live ? views.hold : state.hold;
 
-  // Another search or filter holds other records, so what was chosen under this one is let go.
-  const asked = JSON.stringify([ask.search, ask.filters]);
   const picking = chosen !== undefined && livePlace !== undefined;
-  const picked = chosen?.of === asked ? chosen.what : KIN_MANY_NONE;
-  const choose = (what: KinManyChosen) => setChosen({ of: asked, what });
+  const picked = kinManyHeld(ask, chosen);
+  const choose = (what: KinManyChosen) => setChosen(kinManyHold(ask, what));
 
   // Records are chosen from rows: a board's cards move and a calendar's days repeat them.
   const shape: EngineShape = picking && views.view !== "table" ? "rows" : views.view;
