@@ -672,6 +672,15 @@ describe("SpaceTransfer", () => {
         "shuts",
       ]);
       assert.isTrue(matched.ready, JSON.stringify([matched.problems, matched.asks]));
+      // What will be kept shows, not what was typed.
+      assert.deepStrictEqual(matched.preview[1]!.values, {
+        name: "Dev sick",
+        who: "Dev Patel",
+        sort: "Sick",
+        given: "6",
+        opens: "1 Jan 2026",
+        shuts: "31 Dec 2026",
+      });
 
       // Two amounts could each be the one asked for, so neither is taken.
       const twice = "Name\tEmployee\tSort\tA\tB\nOne\tZoya\tSick\t4\t5\nTwo\tDev\tSick\t4\t5";
