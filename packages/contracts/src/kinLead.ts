@@ -396,30 +396,6 @@ export const KinLeadRetireInput = Schema.Struct({
 });
 export type KinLeadRetireInput = typeof KinLeadRetireInput.Type;
 
-/** Who besides its owner may message a lead. Only the lead's owner reads or changes it. */
-export const KinLeadAccessInput = Schema.Struct({ orgId: KinOrgId, agentId: KinAgentId });
-export type KinLeadAccessInput = typeof KinLeadAccessInput.Type;
-export const KinLeadAccessChangeInput = Schema.Struct({
-  orgId: KinOrgId,
-  agentId: KinAgentId,
-  personId: KinPersonId,
-});
-export type KinLeadAccessChangeInput = typeof KinLeadAccessChangeInput.Type;
-export const KinLeadAccessResult = Schema.Struct({
-  /** The team agent: everyone in the company may message it, whoever `people` names. */
-  everyone: Schema.optional(Schema.Boolean),
-  people: Schema.Array(
-    Schema.Struct({
-      personId: KinPersonId,
-      displayName: TrimmedNonEmptyString,
-      since: Schema.toEncoded(CanonicalUtcTimestamp),
-      /** Owners: they message every agent, row or not. An older server leaves it out. */
-      ownerLevel: Schema.optional(Schema.Boolean),
-    }),
-  ),
-});
-export type KinLeadAccessResult = typeof KinLeadAccessResult.Type;
-
 /** Either side of a pair the owner may restrict: a person, or an agent paired with a person. */
 export const KinReachParty = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("person"), personId: KinPersonId }),

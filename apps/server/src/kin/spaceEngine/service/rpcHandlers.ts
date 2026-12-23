@@ -27,7 +27,6 @@ import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 import { SpaceFeeds } from "../feeds/SpaceFeeds.ts";
 import { SpaceTriggers } from "../triggers/SpaceTriggers.ts";
-import { SpaceWaits } from "../waits/service.ts";
 
 const group = RpcGroup.make(
   ...KinEngineRpcs,
@@ -380,10 +379,6 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.triggerRuns": Effect.fn("SpaceEngine.rpc.triggerRuns")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceTriggers).runs(people, input);
-    }),
-    "kin.engine.waits": Effect.fn("SpaceEngine.rpc.waits")(function* (input) {
-      const { context, people } = yield* services;
-      return yield* Context.get(context, SpaceWaits).waits(people, input.orgId);
     }),
   });
 });

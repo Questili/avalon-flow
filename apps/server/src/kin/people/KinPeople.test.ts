@@ -3558,7 +3558,14 @@ it.effect(
       });
       const access = (person: { readonly personId: KinPersonId }, to: "co_owner" | "member") =>
         service.setAccess(ownerSession, { orgId, personId: person.personId, access: to });
-      const grant = { editor, orgId, agentId: finance };
+      const reach = (personId: KinPersonId, restricted: boolean) =>
+        LeadProvision.reachSet({
+          editor,
+          orgId,
+          a: { kind: "person", personId },
+          b: { kind: "agent", agentId: finance },
+          restricted,
+        });
       const chatWith = (person: { readonly personId: KinPersonId }, agentId: KinAgentId) =>
         sql<{
           chatId: KinChatId;
@@ -3625,7 +3632,7 @@ it.effect(
       // Restricted from Finance as a member, then made a co-owner: the restriction binds again
       // once she is a member.
       const meera = yield* join("Meera");
-      yield* LeadProvision.disallow({ ...grant, personId: meera.personId });
+      yield* reach(meera.personId, true);
       yield* access(meera, "co_owner");
       {
         const { chatId } = yield* chatWith(meera, finance);
@@ -3655,7 +3662,7 @@ it.effect(
         yield* access(meera, "member");
       }
       // Lifted: open again.
-      yield* LeadProvision.allow({ ...grant, personId: meera.personId });
+      yield* reach(meera.personId, false);
       assert.include(yield* chatWith(meera, finance), { role: "member", leftAt: null });
 
       // Never restricted: a co-owner made a member keeps writing to every agent.
@@ -3709,7 +3716,7 @@ it.effect(
       });
       // A co-owner restricted from Finance while a member comes back a member, restricted.
       const arjun = yield* join("Arjun");
-      yield* LeadProvision.disallow({ ...grant, personId: arjun.personId });
+      yield* reach(arjun.personId, true);
       yield* access(arjun, "co_owner");
       const arjunFinance = (yield* chatWith(arjun, finance)).chatId;
       yield* send(arjun, arjunFinance);
@@ -5244,9 +5251,6 @@ it.effect(
         "kin.people.removeAccess",
         "kin.reach.list",
         "kin.reach.set",
-        "kin.lead.access.list",
-        "kin.lead.access.grant",
-        "kin.lead.access.revoke",
       ])
         assert.strictEqual(kinRpcAccess(tag), kinHandoverAccess("people"), tag);
       assert.strictEqual(kinRpcAccess("kin.people.setOwnerName"), "owner_level");
@@ -5472,18 +5476,6 @@ it.effect(
         (yield* LeadProvision.reachList({ editor: raviEditor, orgId })).limits.length,
         0,
       );
-      yield* LeadProvision.disallow({
-        editor: raviEditor,
-        orgId,
-        agentId: chief,
-        personId: meera.personId,
-      });
-      assert.strictEqual(
-        (yield* LeadProvision.access({ editor: raviEditor, orgId, agentId: chief })).people.some(
-          (p) => p.personId === meera.personId,
-        ),
-        false,
-      );
 
       // Refused when the target is an owner, co-owner, or removed co-owner.
       for (const ownerTarget of [ownerId, co.personId, goneCo.personId]) {
@@ -5634,7 +5626,7 @@ it.effect(
       });
       assert.strictEqual(liftOwn._tag, "refused");
       if (liftOwn._tag === "refused") assert.include(liftOwn.message, "Ask an owner");
-      // Through kin.lead.access.grant too: no letting themselves back to an agent.
+      // Through a card's yes too: no letting themselves back to an agent.
       const grantOwn = yield* LeadProvision.allow({
         editor: raviEditor,
         orgId,

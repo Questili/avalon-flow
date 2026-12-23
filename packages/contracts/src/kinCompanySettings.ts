@@ -101,7 +101,6 @@ export type KinCompanySettingsRead = typeof KinCompanySettingsRead.Type;
 
 const KinError = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 export const KinCompanySettingsRpcs = [
-  // No screen asks this now. Phone apps from before Spaces still do (their Company screen).
   Rpc.make("kin.companySettings.get", {
     payload: KinCompanySettingsGetInput,
     success: KinCompanySettingsRead,

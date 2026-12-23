@@ -279,12 +279,6 @@ const dmarcPass = (verdicts: ReadonlyArray<Verdict>, domain: string) =>
 const dmarcFailed = (verdicts: ReadonlyArray<Verdict>) =>
   verdicts.some(({ method, result }) => method === "dmarc" && result === "fail");
 
-/** The receiving server's DMARC pass for exactly this From domain. */
-export const dmarcPassedFor = (results: MailAuthResults, domain: string) => {
-  const { vouches, verdicts } = receiverVerdicts(results);
-  return vouches && !dmarcFailed(verdicts) && dmarcPass(verdicts, domain);
-};
-
 const verdictOf = (verdicts: ReadonlyArray<Verdict>, fromDomain: string | null) => {
   const passes = (method: string, domain: (props: Map<string, string>) => string | undefined) =>
     fromDomain !== null &&
