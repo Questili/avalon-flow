@@ -78,6 +78,11 @@ describe("spaceLook", () => {
       blocks: [{ _tag: "buttons" as const, id: "do", can }],
     };
     expect(spaceLook(page, context).can.main).toBe(pay);
+    // An accepted quote is done, and its invoice is still to be made.
+    const make = { ...move("bill", "accepted"), makes: "bills" };
+    const row = { ...about.row, done: true };
+    const made = { ...page, blocks: [], about: { ...page.about, row, can: [...can, make] } };
+    expect(spaceLook(made, context).can.main).toBe(make);
   });
 
   it("leads an unused Space to the record that needs no other first", () => {

@@ -113,9 +113,17 @@ checked and versioned with everything else, and written out in words on the publ
 - **`needs`** names the kind of connected app an agent can't do without. Until that person or the
   company has it, the automation waits; it doesn't fail or pile up work. What happened while it
   waited is counted in its history and not replayed.
+- **A waiting agent holds no words from the Space.** Between queueing and its turn a chat can gain
+  a reader and a record can change hands, so what happened is read when the turn starts, for whoever
+  is in the chat then (`triggers/wakeNow.ts`). If someone there can't read it, or the record was
+  taken back, there is no turn and the history says why.
+- **Giving an agent a record opens that record, not the giver.** The agent works in Spaces with the
+  giver's rights, but their own mailbox, connections and keys stay closed: they asked for none of
+  those. These turns count towards the hour like any the automation starts.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
-  (`triggers/deliver.ts`). That can't be read off a definition, because it depends on what the agent
+  (`triggers/deliver.ts`). Agents may pass work on to one another; it stops where it comes back to
+  one it already woke. That can't be read off a definition, because it depends on what the agent
   asks for, so the compiler refuses only what is certain: two that do the same, one that repeats the
   app's own reminder, one that watches the parts of a record.
 

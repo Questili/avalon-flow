@@ -3,6 +3,7 @@ import {
   KinChoiceCardState,
   KinChatError,
   type KinOrgId,
+  type KinWidget,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Option from "effect/Option";
@@ -71,6 +72,42 @@ export const undismissQuestion = Effect.fn("KinQuestionDismissed.undismiss")(fun
 
 const decodeCard = Schema.decodeUnknownOption(KinChoiceCardState);
 
+/**
+ * Whether a card is an agent's plain question to this one person, or holds a button that acts.
+ * A kind of card nobody decided about is "acts". `undefined`: it no longer waits for them.
+ */
+export const plainQuestion = Effect.fn("KinQuestionDismissed.plainQuestion")(function* (
+  widget: KinWidget | undefined,
+  personId: string,
+) {
+  const card =
+    widget?.type === "choice" &&
+    widget.closedAt === null &&
+    widget.awaiting.some((one) => one === personId)
+      ? Option.getOrUndefined(decodeCard(widget.state))
+      : undefined;
+  if (widget === undefined || card === undefined || card.answer !== null) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+  const [asked] =
+    card.askId === undefined
+      ? yield* sql<{ plain: number }>`SELECT draft_json IS NULL AS plain FROM kin_questions
+          WHERE org_id = ${widget.orgId} AND person_id = ${personId} AND state = 'open'
+            AND kind = 'card'
+            AND (widget_id = ${widget.widgetId} OR raise_widget_id = ${widget.widgetId})`
+      : yield* sql<{ plain: number }>`SELECT
+            json_extract(request_key, '$[0]') = 'agent' AND protected = 0 AS plain
+          FROM kin_asks WHERE org_id = ${widget.orgId} AND ask_id = ${card.askId}
+            AND person_id = ${personId} AND ending IS NULL AND expires_at > ${now}`;
+  if (asked === undefined && card.askId !== undefined) return undefined;
+  return asked?.plain === 1 &&
+    widget.awaiting.length === 1 &&
+    card.send === undefined &&
+    (yield* sealedOptions(widget.orgId, widget.widgetId)).size === 0
+    ? ("plain" as const)
+    : ("acts" as const);
+});
+
 export const dismissAllQuestions = Effect.fn("KinQuestionDismissed.dismissAll")(function* (
   person: PersonIdentity,
   chat: Pick<KinChatService["Service"], "act" | "resolveWaiting">,
@@ -85,15 +122,8 @@ export const dismissAllQuestions = Effect.fn("KinQuestionDismissed.dismissAll")(
       let dismissed = 0;
       let skipped = 0;
       const textMessages = new Set<string>();
-      const legacyQuestions = new Set<string>();
       for (const row of yield* openFor(person.orgId, person.personId)) {
-        if (row.kind === "card") {
-          if (row.draft === null) {
-            if (row.widgetId !== null) legacyQuestions.add(row.widgetId);
-            if (row.raiseWidgetId !== null) legacyQuestions.add(row.raiseWidgetId);
-          }
-          continue;
-        }
+        if (row.kind === "card") continue;
         const changed = yield* dismissQuestion({
           ...person,
           now,
@@ -137,31 +167,10 @@ export const dismissAllQuestions = Effect.fn("KinQuestionDismissed.dismissAll")(
             widgetId: item.widgetId,
           }),
         );
-        if (
-          widget?.type !== "choice" ||
-          widget.closedAt !== null ||
-          !widget.awaiting.includes(person.personId)
-        )
-          continue;
-        const card = Option.getOrUndefined(decodeCard(widget.state));
-        if (card === undefined || card.answer !== null) continue;
-        let ordinary = legacyQuestions.has(item.widgetId);
-        if (card.askId !== undefined) {
-          const [ask] = yield* sql<{ ordinary: number }>`SELECT
-              json_extract(request_key, '$[0]') = 'agent' AND protected = 0 AS ordinary
-            FROM kin_asks WHERE org_id = ${person.orgId}
-              AND ask_id = ${card.askId} AND person_id = ${person.personId} AND ending IS NULL
-              AND expires_at > ${now}`;
-          if (ask === undefined) continue;
-          ordinary = ask.ordinary === 1;
-        }
+        const kind = yield* plainQuestion(widget, person.personId);
+        if (widget === undefined || kind === undefined) continue;
         // An untracked host card can block later work until someone chooses an option.
-        if (
-          widget.awaiting.length !== 1 ||
-          !ordinary ||
-          card.send !== undefined ||
-          (yield* sealedOptions(person.orgId, item.widgetId)).size > 0
-        ) {
+        if (kind === "acts") {
           skipped += 1;
           continue;
         }

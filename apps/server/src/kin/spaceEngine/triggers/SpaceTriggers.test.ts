@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   KinAgentId,
   KinChatId,
+  KinEvent,
   KinOrgId,
   KinPersonId,
   ProviderInstanceId,
@@ -17,6 +18,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -61,7 +63,9 @@ import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { readBell } from "../../bell/bell.ts";
 import * as SpaceTriggers from "./SpaceTriggers.ts";
 import { spaceTriggerHandlers, spaceTriggerTool, TRIGGER_OWNER_REFUSED } from "./tools.ts";
-import { stillWanted, triggerMaker } from "./wake.ts";
+import { triggerMaker } from "./wake.ts";
+import { mailboxPerson, readingPerson, workingFor } from "../../connections/turnMailbox.ts";
+import { isTriggerWake, wakeNow } from "./wakeNow.ts";
 
 const orgId = KinOrgId.make("org-trig");
 const rhea = KinPersonId.make("rhea");
@@ -247,6 +251,14 @@ const queuedEvents = Effect.fnUntraced(function* () {
     ORDER BY received_at ASC, event_id ASC`;
 });
 
+const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(KinEvent));
+/** What a queued wake says when its turn starts, or undefined when it starts none. */
+const asItRuns = Effect.fnUntraced(function* (queued: { readonly json: string } | undefined) {
+  const event = decodeEvent(queued?.json);
+  assert.isTrue(isTriggerWake(event));
+  return isTriggerWake(event) ? (yield* wakeNow(event))?.checkIn?.what : undefined;
+});
+
 describe("SpaceTriggers", () => {
   it.effect(
     "fires added, stage, late, and figure triggers once each across restarts with quiet run logs",
@@ -321,8 +333,11 @@ describe("SpaceTriggers", () => {
         yield* writeLoan(rhea, true, [{ do: "move", id: lensId, by: "hand_out" }]);
         yield* triggers.tickOrg(orgId);
         yield* triggers.tickOrg(orgId);
-        for (const person of [rhea, zoya])
-          assert.include(yield* bellOf(person), "Cinema lens · Equipment Loans · Checked out");
+        assert.include(yield* bellOf(rhea), "Cinema lens · Equipment Loans · Checked out");
+        assert.include(
+          yield* bellOf(zoya),
+          "Cinema lens · Equipment Loans · New loan · Check the kit list. · Checked out",
+        );
         assert.lengthOf(yield* toldTo(rhea), 1);
         assert.lengthOf(yield* toldTo(zoya), 2);
 
@@ -334,7 +349,7 @@ describe("SpaceTriggers", () => {
         assert.lengthOf(yield* toldTo(rhea), 2);
         assert.strictEqual(
           (yield* bellOf(rhea)).at(-1),
-          "Cinema lens · Equipment Loans · Was due 22 Dec",
+          "Cinema lens · Equipment Loans · Checked out · Was due 22 Dec",
         );
 
         // Figure crossing: add a 250.00 deposit -> total 650.00 > 500.00 -> fires once.
@@ -480,12 +495,12 @@ describe("SpaceTriggers", () => {
         assert.lengthOf(events1, 1);
         const parsed1 = JSON.parse(events1[0]!.json) as {
           origin?: { personId?: string };
-          checkIn?: { what?: string };
         };
         assert.strictEqual(parsed1.origin?.personId, rhea);
-        assert.include(parsed1.checkIn?.what ?? "", "Camera A");
-        assert.include(parsed1.checkIn?.what ?? "", firstId);
-        assert.include(parsed1.checkIn?.what ?? "", "Review the new loan.");
+        const what1 = yield* asItRuns(events1[0]);
+        assert.include(what1, "Camera A");
+        assert.include(what1, firstId);
+        assert.include(what1, "Review the new loan.");
 
         // Claim event into wakeup `wake-a` to simulate the agent running trigger A's turn.
         yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
@@ -702,9 +717,9 @@ describe("SpaceTriggers", () => {
       yield* triggers.tickOrg(orgId);
       assert.deepStrictEqual(yield* bellOf(zoya), ["Loan · Equipment Loans · New loan"]);
       const [event] = yield* queuedEvents();
-      assert.include(event!.json, "a new loan");
-      for (const hidden of ["Gold mic", "777", DAY_1 + "\\n"])
-        assert.notInclude(event!.json, hidden);
+      const what = yield* asItRuns(event);
+      assert.include(what, "a new loan");
+      for (const hidden of ["Gold mic", "777", DAY_1 + "\n"]) assert.notInclude(what, hidden);
       assert.lengthOf(
         (yield* triggers.runs(as(rhea), { orgId, triggerId: wakes.triggerId })).runs,
         1,
@@ -793,6 +808,18 @@ describe("SpaceTriggers", () => {
         assert.lengthOf(yield* toldTo(zoya), 61);
         assert.strictEqual((yield* bellOf(zoya)).at(-1), "12 new loans · Equipment Loans");
 
+        // Two looks at once take turns, so the second starts from what the first sent.
+        yield* TestClock.adjust("2 hours");
+        yield* add(1, "Rope");
+        yield* Effect.all(
+          [triggers.tickOrg(orgId), Effect.andThen(add(6, "Winch"), triggers.tickOrg(orgId))],
+          { concurrency: "unbounded" },
+        );
+        assert.deepStrictEqual((yield* bellOf(zoya)).slice(-2), [
+          "Rope 0 · Equipment Loans · New loan",
+          "6 new loans · Equipment Loans",
+        ]);
+
         // Every run is there to read, a page at a time, though they share one moment.
         const first = yield* triggers.runs(as(rhea), { orgId, triggerId: trigger.triggerId });
         const rest =
@@ -804,8 +831,8 @@ describe("SpaceTriggers", () => {
                 before: first.next,
               })).runs;
         const keys = [...first.runs, ...rest].map((one) => one.fireKey);
-        assert.lengthOf(keys, 62);
-        assert.strictEqual(new Set(keys).size, 62);
+        assert.lengthOf(keys, 64);
+        assert.strictEqual(new Set(keys).size, 64);
         assert.include(
           [...first.runs, ...rest].map((one) => one.summary).join(),
           "60 notifications",
@@ -904,7 +931,7 @@ describe("SpaceTriggers", () => {
       ]);
       yield* triggers.tickOrg(orgId);
       const [event] = yield* queuedEvents();
-      const what = (JSON.parse(event!.json) as { checkIn: { what: string } }).checkIn.what;
+      const what = (yield* asItRuns(event)) ?? "";
       const lines = what.split("\n");
       assert.include(lines[0], "Check the deposit.");
       assert.lengthOf(
@@ -918,13 +945,67 @@ describe("SpaceTriggers", () => {
       yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'wake-w' WHERE event_id = ${event!.eventId}`;
       const turn = { orgId, agentId: lead, wakeupId: "wake-w" };
       assert.strictEqual(yield* triggerMaker(turn), rhea);
-      assert.isTrue(yield* stillWanted(orgId, event!.eventId));
       yield* triggers.pause(as(rhea), { orgId, triggerId: trigger.triggerId, paused: true });
       assert.isNull(yield* triggerMaker(turn));
-      assert.isFalse(yield* stillWanted(orgId, event!.eventId));
+      assert.isUndefined(yield* asItRuns(event));
       yield* triggers.pause(as(rhea), { orgId, triggerId: trigger.triggerId, paused: false });
       yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${rhea}`;
       assert.isNull(yield* triggerMaker(turn));
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("a waiting wake is written when it runs, for whoever is in the chat then", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      const wake = (when: Parameters<typeof triggers.create>[1]["when"]) =>
+        triggers.create(as(rhea), {
+          orgId,
+          space: "loans",
+          when,
+          action: { _tag: "agent_turn", agentId: lead, chatId: teamChat, say: "Look." },
+        });
+      const added = yield* wake({ _tag: "added", kind: "loans" });
+      yield* wake({ _tag: "figure", figure: "active_deposits", side: "above", threshold: 50000 });
+      const zoyaThere = (there: boolean) =>
+        sql`UPDATE kin_chat_members SET left_at = ${there ? null : `${DAY_1}T09:00:00.000Z`}
+          WHERE member_id = 'm-zoya-team'`;
+      const open = { deposit: 60000, private: "no" };
+      yield* zoyaThere(false);
+      const { wrote } = yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { ...open, item: "Gold mic", private: "yes" } },
+        { do: "add", kind: "loans", with: { ...open, item: "Lamp" } },
+      ]);
+      yield* triggers.tickOrg(orgId);
+      const queued = yield* queuedEvents();
+      assert.lengthOf(queued, 3);
+      // What waits holds nothing from the Space.
+      for (const { json } of queued)
+        for (const words of ["Gold mic", "Lamp", "1,200", "1200"]) assert.notInclude(json, words);
+      const saidNow = Effect.fnUntraced(function* () {
+        const all: Array<string> = [];
+        for (const one of queued) all.push(((yield* asItRuns(one)) ?? "").replace(/\n+/g, " "));
+        return all.toSorted().join("\n");
+      });
+      const alone = yield* saidNow();
+      assert.include(alone, "Gold mic");
+      assert.include(alone, "Lamp");
+      assert.match(alone, /1,?200/);
+
+      yield* writeLoan(rhea, true, [
+        { do: "edit", id: wrote[1]!.id, with: { item: "Lantern", deposit: 70000 } },
+      ]);
+      yield* zoyaThere(true);
+      const both = yield* saidNow();
+      assert.include(both, "Lantern");
+      for (const words of ["Gold mic", "Lamp", "1,200", "1,300", "1300"])
+        assert.notInclude(both, words);
+      const { runs } = yield* triggers.runs(as(rhea), { orgId, triggerId: added.triggerId });
+      assert.include(
+        runs.map((run) => run.summary),
+        "The agent was not asked after all: someone in that chat can't open this record.",
+      );
     }).pipe(Effect.provide(baseLayer)),
   );
 
@@ -940,7 +1021,9 @@ describe("SpaceTriggers", () => {
         action: { _tag: "agent_turn", agentId: lead, say: "Check the deposit." },
       });
       const shownIn = Effect.fnUntraced(function* (wakeupId: string) {
-        const eventIds = (yield* queuedEvents()).slice(-1).map((one) => one.eventId);
+        const last = (yield* queuedEvents()).at(-1);
+        yield* asItRuns(last);
+        const eventIds = [last!.eventId];
         yield* inheritOutside({ orgId, wakeupId, eventIds });
         const woken = yield* outsideStamp({ orgId, wakeupId });
         return woken && renderSource(woken, true);
@@ -1178,7 +1261,10 @@ describe("SpaceTriggers", () => {
         assert.lengthOf(yield* toldTo(zoya), 1);
         yield* TestClock.setTime(Date.parse("2027-01-07T10:00:00.000Z"));
         yield* triggers.tickOrg(orgId);
-        assert.strictEqual((yield* bellOf(zoya)).at(-1), "Crane · Equipment Loans · Due 10 Jan");
+        // One row for the loan, with both things she hasn't read.
+        assert.deepStrictEqual(yield* bellOf(zoya), [
+          "Crane · Equipment Loans · New loan · Check the kit. · Due 10 Jan",
+        ]);
 
         // Switched off here it stays off through the next version; only the Space can take it out.
         const off = { orgId, triggerId: one("new").triggerId };
@@ -1290,8 +1376,9 @@ describe("SpaceTriggers", () => {
         "Equipment Loans: new loan “Dolly”. Asked the agent.",
       ]);
       const [event] = yield* queuedEvents();
-      assert.include(event!.json, "Draft a thank you note.");
-      assert.include(event!.json, "Dolly");
+      const what = yield* asItRuns(event);
+      assert.include(what, "Draft a thank you note.");
+      assert.include(what, "Dolly");
     }).pipe(Effect.provide(baseLayer)),
   );
 
@@ -1317,11 +1404,10 @@ describe("SpaceTriggers", () => {
       const event = JSON.parse(woken[0]!.json) as {
         chatId: string;
         origin: { personId: string };
-        checkIn: { what: string };
       };
       assert.strictEqual(event.chatId, zoyaChat);
       assert.strictEqual(event.origin.personId, zoya);
-      assert.include(event.checkIn.what, "Zoya gave you loan “Crane”.");
+      assert.include(yield* asItRuns(woken[0]), "Zoya gave you loan “Crane”.");
       assert.lengthOf(yield* toldTo(zoya), 0);
 
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
@@ -1329,6 +1415,20 @@ describe("SpaceTriggers", () => {
       yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'wake-g' WHERE event_id = ${woken[0]!.eventId}`;
       const turn = { orgId, agentId: lead, wakeupId: "wake-g" };
       assert.strictEqual(yield* triggerMaker(turn), zoya);
+      // It works in Spaces as her, and what is her own stays closed: nobody asked for that.
+      assert.strictEqual(yield* workingFor(turn), zoya);
+      assert.isNull(yield* mailboxPerson(turn));
+      assert.isNull(yield* readingPerson(turn));
+
+      // Taken back before its turn: there is nothing to do.
+      const [crane] = yield* sql<{ id: string }>`SELECT record_id AS id
+        FROM kin_engine_trigger_fires WHERE record_id IS NOT NULL LIMIT 1`;
+      yield* writeLoan(rhea, true, [{ do: "edit", id: crane!.id, with: { holder: zoya } }]);
+      assert.isUndefined(yield* asItRuns(woken[0]));
+      yield* writeLoan(zoya, false, [{ do: "edit", id: crane!.id, with: { holder: lead } }]);
+      assert.include(yield* asItRuns(woken[0]), "Crane");
+      yield* triggers.tickOrg(orgId);
+      yield* sql`DELETE FROM kin_events WHERE state = 'queued'`;
 
       // What it takes on in its own turn, and what comes from someone it has no chat with, wake nothing.
       yield* give("Dolly", "turn:wake-g");
@@ -1343,6 +1443,74 @@ describe("SpaceTriggers", () => {
 
       yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${zoya}`;
       assert.isNull(yield* triggerMaker(turn));
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("agents given work by one another stop at a loop, and at what an hour may hold", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      const ops = KinAgentId.make("ops-1");
+      const at = `${DAY_1}T00:00:00.000Z`;
+      const opsChat = KinChatId.make("chat-zoya-ops");
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${ops}, ${orgId}, 'Ops', 'lead', ${rhea}, ${at})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, title, last_seq, created_at)
+        VALUES (${opsChat}, ${orgId}, 'direct', ${directKey(zoya, ops)}, 'Ops', 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('m-zoya-ops', ${orgId}, ${opsChat}, 'person', ${zoya}, NULL, 'member', ${at}),
+          ('m-ops', ${orgId}, ${opsChat}, 'agent', NULL, ${ops}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, domain, level_since, thread_id,
+          models_json, worker_projects_json, owner_chat_id)
+        VALUES (${ops}, ${orgId}, 'Ops', 'ops', 0, 'ops-thread', '{}', '[]', ${opsChat})`;
+      yield* publishLoans(
+        2,
+        "  yours: { when: { given: loans, to: holder }, tell: holder }\n",
+        rhea,
+        LOANS_YAML.replace("type: person, start: me", "type: person, agents: true, start: me"),
+      );
+      yield* triggers.tickOrg(orgId);
+      yield* TestClock.adjust("1 minute");
+      const give = (item: string, holder: string, via?: string) =>
+        writeLoan(zoya, false, [{ do: "add", kind: "loans", with: { item, holder } }], via);
+      const runLast = Effect.fnUntraced(function* (wakeupId: string, agentId: KinAgentId) {
+        const [event] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
+          FROM kin_events WHERE agent_id = ${agentId} AND state = 'queued'`;
+        assert.isDefined(event);
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+          VALUES (${wakeupId}, ${orgId}, ${agentId}, ${wakeupId}, 'test', 0, 'running', ${JSON.stringify([event!.eventId])}, 'shared')`;
+        yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = ${wakeupId}
+          WHERE event_id = ${event!.eventId}`;
+      });
+      yield* give("Crane", lead);
+      yield* triggers.tickOrg(orgId);
+      yield* runLast("wake-1", lead);
+      // Passing work on is fine. Its coming back is where it stops.
+      yield* give("Dolly", ops, "turn:wake-1");
+      yield* triggers.tickOrg(orgId);
+      yield* runLast("wake-2", ops);
+      yield* give("Easel", lead, "turn:wake-2");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 2);
+      const { triggerId } = (yield* triggers.list(as(rhea), { orgId })).triggers[0]!;
+      const said = Effect.map(triggers.runs(as(rhea), { orgId, triggerId }), ({ runs }) =>
+        runs.map((run) => run.summary).join("\n"),
+      );
+      assert.include(yield* said, "Chief was already woken by this work");
+
+      for (let n = 0; n < 24; n += 1) {
+        yield* TestClock.adjust("1 minute");
+        yield* give(`Stand ${n}`, lead);
+        yield* triggers.tickOrg(orgId);
+      }
+      assert.lengthOf(yield* queuedEvents(), 20);
+      assert.include(yield* said, "asked an agent 20 times in an hour");
+      yield* TestClock.adjust("1 hour");
+      yield* triggers.tickOrg(orgId);
+      const rest = (yield* queuedEvents()).slice(20);
+      assert.lengthOf(rest, 1);
+      assert.include(yield* asItRuns(rest[0]), "Zoya gave you 6 loans");
     }).pipe(Effect.provide(baseLayer)),
   );
 
@@ -1503,14 +1671,16 @@ describe("SpaceTriggers", () => {
       yield* triggers.tickOrg(orgId);
       yield* TestClock.adjust(`${2 * DAY_MS} millis`);
       yield* triggers.tickOrg(orgId);
-      assert.deepStrictEqual(yield* bellOf(rhea), [
+      // Two of them fire at once, in either order.
+      assert.sameMembers(yield* bellOf(rhea), [
         "20 new loans · Equipment Loans · Check the kit.",
         "20 new loans · Equipment Loans",
         "20 loans reached Checked out · Equipment Loans",
         "20 loans are late · Equipment Loans",
       ]);
       // Eight are hidden from Zoya, and no count she reads holds them.
-      assert.deepStrictEqual(yield* bellOf(zoya), [
+      // Two of them fire at once, in either order.
+      assert.sameMembers(yield* bellOf(zoya), [
         "12 new loans · Equipment Loans · Check the kit.",
         "12 new loans · Equipment Loans",
         "12 loans reached Checked out · Equipment Loans",
@@ -1518,8 +1688,9 @@ describe("SpaceTriggers", () => {
       ]);
       const events = yield* queuedEvents();
       assert.lengthOf(events, 1);
-      assert.include(events[0]!.json, "Records: loans:");
-      assert.notInclude(events[0]!.json, "Safe");
+      const what = yield* asItRuns(events[0]);
+      assert.include(what, "Records: loans:");
+      assert.notInclude(what, "Safe");
       const all = (yield* triggers.list(as(rhea), { orgId })).triggers;
       const runs = yield* triggers.runs(as(rhea), {
         orgId,
