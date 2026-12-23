@@ -14,6 +14,7 @@ import {
   type Rule,
   type Step,
   takenBy,
+  whoSet,
 } from "./lang.ts";
 import {
   cx,
@@ -479,7 +480,11 @@ function beyond(c: C, s: State, e: Eyes, was: Rec, now: Rec): string | undefined
  * fills in. Whoever this one began with, the next one began with too.
  */
 export const isKept = (k: CKind, f: Field): boolean =>
-  f.name !== k.repeat?.on && f.d.type !== "serial" && (!f.d.auto || f.start?.op === "me");
+  f.name !== k.repeat?.on &&
+  f.d.type !== "serial" &&
+  (!f.d.auto ||
+    f.start?.op === "me" ||
+    (f.d.who_set !== undefined && isKept(k, k.fields[f.d.who_set]!)));
 
 /**
  * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
@@ -588,17 +593,6 @@ export function draft(
       if (up && up in vals && vals[up] !== was!.f[up])
         return no("A part stays with its parent.", "locked", up);
       now = next;
-      const far = k.part ? undefined : beyond(c, s, e, was!, now);
-      if (far) {
-        const called = partLabel(k, far).toLowerCase();
-        return no(
-          vals[far] == null
-            ? `You can't empty ${called} here.`
-            : `You can't change ${called} to that.`,
-          "role",
-          far,
-        );
-      }
     } else {
       const m = k.d.moves?.[cmd.by];
       if (!m) return no("There is no such move.", "type");
@@ -641,6 +635,22 @@ export function draft(
       const rv = now.f[k.repeat.on];
       now = { ...now, anchorDay: typeof rv === "string" ? dayOfMonth(rv) : undefined };
     }
+  }
+  if (cmd.do !== "reverse")
+    for (const name of whoSet(k, Object.keys(now.f))) {
+      const set = k.fields[name]!.d.who_set!;
+      const start = k.fields[set]!.start;
+      const had = was ? was.f[set] : start && run(cx(c, s, who.id), start, now);
+      if (differs(had, now.f[set])) now.f[name] = who.id;
+    }
+  const far = cmd.do === "edit" && !k.part ? beyond(c, s, e, was!, now) : undefined;
+  if (far) {
+    const called = partLabel(k, far).toLowerCase();
+    return no(
+      vals[far] == null ? `You can't empty ${called} here.` : `You can't change ${called} to that.`,
+      "role",
+      far,
+    );
   }
   const isBlank = (v: Cell | undefined) => v == null || (Array.isArray(v) && !v.length);
   // What became needed after this was saved takes its fixed start, as a new one would. A locked

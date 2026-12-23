@@ -23,6 +23,7 @@ import { readingPerson } from "../../connections/turnMailbox.ts";
 import { KinServer } from "../../KinServer.ts";
 import { chatAsker, turnChat } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
+import { outsideRead } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
@@ -1096,7 +1097,14 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     input.commands as ReadonlyArray<Cmd>,
   );
   const { files } = given;
-  const { commands, tap } = yield* commandsOf(store, orgId, who, company, given.commands);
+  const { commands, tap } = yield* commandsOf(
+    store,
+    orgId,
+    who,
+    company,
+    given.commands,
+    call.lead !== null && (yield* outsideRead(call.lead)),
+  );
   const marked = [...tap, ...given.tap];
   // Anyone who may write in the Space chose the words that woke it, so nothing is saved on those alone.
   const waits = woken

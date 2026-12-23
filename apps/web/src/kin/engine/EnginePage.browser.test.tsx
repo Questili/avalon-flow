@@ -255,7 +255,10 @@ describe("EnginePage", () => {
       kind: "items",
       rev: 1,
       title: "Blue thread",
-      cells: { name: "Blue thread" },
+      cells: {
+        name: "Blue thread",
+        helpers: { _tag: "people" as const, who: [{ id: "person_zoya", name: "Zoya Khan" }] },
+      },
       can: ["edit", "sell", "scrap"],
     };
     const { space } = KIN_ENGINE_SAMPLES.emptySpace;
@@ -295,6 +298,10 @@ describe("EnginePage", () => {
             text("shelf", "Shelf"),
             text("maker", "Maker"),
             text("notes", "Notes"),
+            {
+              ...text("helpers", "Helpers"),
+              type: { _tag: "person" as const, many: true },
+            },
           ],
         },
       ],
@@ -311,6 +318,8 @@ describe("EnginePage", () => {
       </div>,
     );
     await expect.element(screen.getByText("Name", { exact: true })).toBeVisible();
+    // A field for several people that holds one still reads as a name.
+    await expect.element(screen.getByText("Zoya Khan", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Shelf", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "More details" }).click();
     await expect.element(screen.getByText("Shelf", { exact: true })).toBeVisible();

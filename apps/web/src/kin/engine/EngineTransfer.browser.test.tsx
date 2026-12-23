@@ -530,7 +530,7 @@ describe("a Space's import and export", () => {
     await expect.element(screen.getByText("Its rows add up to its balances.")).toBeVisible();
     expect(host.opened).toEqual([null, "river-1", "river-9"]);
     expect(host.checks.map((one) => one.source)).toEqual([
-      { _tag: "paste", text: "Name,Email\nOrbit Studio,a@o.test" },
+      { _tag: "paste", text: "Name,Email\nOrbit Studio,a@o.test", name: "october.pdf" },
     ]);
   });
 

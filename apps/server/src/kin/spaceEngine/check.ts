@@ -9,6 +9,7 @@ import {
   type Node,
   type Problem,
   takenBy,
+  whoSet,
 } from "./lang.ts";
 import {
   addDate,
@@ -57,6 +58,7 @@ import { playExamples } from "./examples.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { needNotes, roleNotes } from "./checker/roleNotes.ts";
+import { takesNotes } from "./takes.ts";
 import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
@@ -150,11 +152,14 @@ type Nd = {
   undos: number;
 };
 const J = JSON.stringify;
-const filledBy = (k: C["kinds"][string], move: string) => [
-  ...takenBy(k, move),
-  ...(k.d.moves?.[move]?.clears ?? []),
-  ...(k.sets[move] ?? []).map((one) => one.name),
-];
+const filledBy = (k: C["kinds"][string], move: string) => {
+  const names = [
+    ...takenBy(k, move),
+    ...(k.d.moves?.[move]?.clears ?? []),
+    ...(k.sets[move] ?? []).map((one) => one.name),
+  ];
+  return [...names, ...whoSet(k, names)];
+};
 const MOST_TRAITS = 1024;
 /** Situations gone through in a world even when everything in it has been seen at work. */
 const ENOUGH = 400;
@@ -1097,8 +1102,9 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   // 3. Parts nobody can use.
   out.exercised.dead += used.size;
   for (const { at, why } of unseen()) report("dead", at, why, () => []);
-  const known = new Set(old ? needNotes(old) : []);
-  out.notices = [...new Set([...out.notices, ...needNotes(c).filter((one) => !known.has(one))])];
+  const notesOf = (one: C) => [...needNotes(one), ...takesNotes(one)];
+  const known = new Set(old ? notesOf(old) : []);
+  out.notices = [...new Set([...out.notices, ...notesOf(c).filter((one) => !known.has(one))])];
   const roleWorlds = Object.values(c.roles).reduce(
     (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
     0,

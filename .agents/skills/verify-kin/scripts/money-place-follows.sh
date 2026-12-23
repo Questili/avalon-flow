@@ -1,23 +1,19 @@
 #!/usr/bin/env bash
-# Zoya has Money open while the owner switches her Money place on, then off: the open page follows each way without her navigating, and off reads as Money's one refusal.
+# Zoya has Invoices open while the owner gives her a role in it, then takes it away: the open page
+# follows each way without her navigating, and without the role it says only that it isn't hers.
 source "$(dirname "$0")/lib.sh"
-ZOYA="$(kv people | awk '$1 == "zoya" { print $NF }')"
-had="$(kv db "select sees_money from kin_people where person_id = '$ZOYA'" | tail -1)"
-place() { kv as owner rpc kin.people.setPlaces "{\"personId\":\"$ZOYA\",\"money\":$1}" >/dev/null; }
-trap 'place "$([[ $had == 1 ]] && echo true || echo false)"' EXIT
-place false
-kv as zoya web open money >/dev/null
-kv as zoya web wait "Money isn't on for you" >/dev/null || fail "Zoya, Money off, isn't told Money isn't hers"
-place true
-kv as zoya web wait "Figures shared with you and from your projects." >/dev/null || fail "Zoya's open Money page stays refused after the owner switched it on"
-place false
-kv as zoya web wait "Money isn't on for you" >/dev/null || fail "Zoya's open Money page keeps its figures after the owner switched it off"
-closed="$(kv as zoya web snapshot)"
-expect_not_in "$closed" "Figures shared with you and from your projects." "Zoya still sees the team summary after removal"
-expect_not_in "$closed" "Reports" "Zoya still sees Reports after removal"
-# Whichever read is refused first, the refusal is Money's one sentence: never a space's, the old owner-only one, or a load failure.
-expect_in "$closed" "Owners keep Money and decide who sees it." "the refusal doesn't say who decides"
-for other in "This space isn't open to you" "Only owners can open this" "Couldn't load" "Check your connection" "Retry"; do
-  expect_not_in "$closed" "$other" "Zoya's refusal reads \"$other\""
+trap 'role zoya invoices bookkeeper false' EXIT
+role zoya invoices bookkeeper false
+kv as zoya web open engine/invoices >/dev/null
+CLOSED="This Space isn't open to you"
+kv as zoya web wait "$CLOSED" >/dev/null || fail "Zoya, with no role in Invoices, isn't told it isn't hers"
+role zoya invoices bookkeeper true
+kv as zoya web wait "INV/26-27/001" >/dev/null || fail "Zoya's open page stays refused after the owner gave her the role"
+expect_in "$(kv as zoya web snapshot --full)" "47,200" "Zoya's role shows no amount"
+role zoya invoices bookkeeper false
+kv as zoya web wait "$CLOSED" >/dev/null || fail "Zoya's open page keeps its figures after the owner took the role away"
+closed="$(kv as zoya web snapshot --full)"
+for left in "INV/26-27/001" "47,200" "Couldn't load" "Check your connection"; do
+  expect_not_in "$closed" "$left" "Zoya's closed page still reads \"$left\""
 done
-pass "Zoya's open Money page follows the owner's switch on and off without navigating"
+pass "Zoya's open Invoices follows the owner giving and taking the role, without navigating"

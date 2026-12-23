@@ -47,7 +47,7 @@ kinds:
       suggested: { words: Suggested, type: choice, of: ["yes", "no"], auto: true, start: "'no'" }
       shared: { words: Shared with the team, type: choice, of: ["yes", "no"], start: "'no'" }
       private: { words: Private, type: choice, of: ["yes", "no"], start: "'no'" }
-      marked_by: { words: Marked private by, type: person, auto: true }
+      marked_by: { words: Marked private by, type: person, who_set: private }
       taken_out_by: { words: Taken out of its project by, type: person, auto: true }
       handed_back_by: { words: Handed back by, type: person, agents: true, auto: true }
       handed_back_on: { words: Handed back on, type: date, time: true, auto: true }
@@ -225,6 +225,7 @@ roles:
             shared,
             private,
             marked_by,
+            taken_out_by,
             handed_back_by,
             handed_back_on,
             client,

@@ -10,8 +10,10 @@ import {
   kinImportSums,
   type KinImportGiven,
 } from "@t3tools/client-runtime/kin/engine/importFile";
+import { kinImportSpaces } from "@t3tools/client-runtime/kin/engine/transfer";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import { kinListed } from "@t3tools/client-runtime/kin/kinList";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   formatKinWhen,
@@ -48,7 +50,7 @@ import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { pickEngineImportFile } from "./engineImportFile";
 import { kinImportGiven, type KinImportFrom } from "./importFile";
-import { EngineImportReview } from "./EngineImportReview";
+import { EngineImportReview, PickRow } from "./EngineImportReview";
 import { engineLocale } from "./enginePage";
 import { EngineWaiting } from "./EngineWaiting";
 import { useKinEngineSpaces } from "./useKinEngine";
@@ -96,7 +98,7 @@ function Load({ params, target }: { readonly target: KinWorkTarget; readonly par
   ) : (
     <Import
       target={target}
-      space={card}
+      spaces={kinImportSpaces(card, spaces.value.spaces)}
       kind={params.kind}
       given={
         params.file === undefined || params.name === undefined
@@ -109,11 +111,11 @@ function Load({ params, target }: { readonly target: KinWorkTarget; readonly par
 
 function Import(props: {
   readonly target: KinWorkTarget;
-  readonly space: KinEngineCard;
+  readonly spaces: ReadonlyArray<KinEngineCard>;
   readonly kind: string | undefined;
   readonly given: KinImportGiven | undefined;
 }) {
-  const { space, target } = props;
+  const { spaces, target } = props;
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
@@ -123,18 +125,30 @@ function Import(props: {
   const calls = importCalls(target.environmentId);
   const importing = useKinImport({
     orgId: target.orgId,
-    space,
+    spaces,
     kind: props.kind,
     given: props.given,
     online: online && may,
     calls,
     newId: kinHookApp.newId,
   });
-  const { applied, blocked, book, busy, kinds, locked, picked, problem, review, undone } =
-    importing;
-  const list = new Intl.ListFormat(engineLocale(useLocale()));
+  const {
+    applied,
+    blocked,
+    book,
+    busy,
+    into: space,
+    kinds,
+    locked,
+    picked,
+    problem,
+    review,
+    undone,
+  } = importing;
+  const locale = useLocale();
+  const list = (words: ReadonlyArray<string>) => kinListed(words, locale, m);
   const said = (sums: ReturnType<typeof kinImportSums>) =>
-    list.format(sums.each.map(({ count, label }) => m(KIN_IMPORT_FILE.sum(count, label))));
+    list(sums.each.map(({ count, label }) => m(KIN_IMPORT_FILE.sum(count, label))));
   const coming =
     review === null ? null : kinImportSums({ ...review.check, added: review.check.willAdd });
   const leftOut = review === null ? [] : kinImportLeftOut(review.check);
@@ -265,9 +279,7 @@ function Import(props: {
               <Text textRole="footnote" className="px-2 text-foreground">
                 {m(
                   KIN_IMPORT_FILE.leftOut(
-                    list.format(
-                      leftOut.map((one) => one.header || m(KIN_IMPORT_FILE.column(one.number))),
-                    ),
+                    list(leftOut.map((one) => one.header || m(KIN_IMPORT_FILE.column(one.number)))),
                     leftOut.length,
                   ),
                 )}
@@ -302,16 +314,15 @@ function Import(props: {
         <>
           {/* Where a file in hand goes was picked on the way here. */}
           {kinds.length < 2 || importing.given !== null ? null : (
-            <ListSection title={gt`Import into`}>
-              {kinds.map((one) => (
-                <ListChoiceRow
-                  key={one.kind}
-                  label={one.many}
-                  selected={one.kind === picked}
-                  disabled={busy !== null}
-                  onPress={() => importing.pickKind(one.kind)}
-                />
-              ))}
+            <ListSection>
+              <PickRow
+                label={gt`Import into`}
+                shown={kinds.find((one) => one.kind === picked)?.many ?? ""}
+                current={picked}
+                choices={kinds.map((one) => ({ id: one.kind, label: one.many }))}
+                disabled={busy !== null}
+                onPick={importing.pickKind}
+              />
             </ListSection>
           )}
           {importing.given === null || locked !== null ? null : (

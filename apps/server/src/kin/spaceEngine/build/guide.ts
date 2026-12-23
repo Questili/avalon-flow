@@ -85,6 +85,7 @@ Fields (under kinds.<k>.fields)
   code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27, counted afresh each year
   pdf: {type: file, print: invoice}                     # keeps the PDF each time that print (one of the kind's prints) is made
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
+  hidden_by: {type: person, who_set: private}           # the app writes who last changed that field, so a role can say "hidden_by = me"
   title: who                                            # on kind: the field people know one by. A text, or a person, link or date when no text names it
   asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
   tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes

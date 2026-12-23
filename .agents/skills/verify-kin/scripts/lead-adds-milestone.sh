@@ -1,47 +1,38 @@
 #!/usr/bin/env bash
-# Everyone on P-1 sees its milestones and adds one in the project page's More fold, lead or not: Arjun adds one and Dev and Zoya see it.
+# Everyone on a project sees its milestones and adds one from its page, lead or not: Arjun adds one
+# and Dev and Zoya see it. New task offers each the projects they are on, and the host refuses Zoya
+# a task under the one she isn't on.
 source "$(dirname "$0")/lib.sh"
 NAME="Pilot clinics live $RUN"
-# A project page opens short; its milestones sit under the More fold at its foot.
-project_more() {
-  kv as "$1" web open "clients?project=P-1" >/dev/null
-  kv as "$1" web wait "Tasks · " >/dev/null || fail "$1's project page never loaded"
-  kv as "$1" web click --name "More Milestones, note for every task, history, details" >/dev/null
-  kv as "$1" web wait "Add milestone" >/dev/null
+P1="Lumen Grove patient booking app"
+P2="Orbit Dental care retainer"
+project() {
+  kv as "$1" web open "engine/projects?record=projects:1" >/dev/null
+  kv as "$1" web wait "$2" >/dev/null || fail "$1's project page doesn't show $2"
 }
 for person in zoya arjun dev; do
-  project_more "$person"
-  page="$(kv as "$person" web snapshot)"
-  expect_in "$page" "Booking flow ready" "$person's project page doesn't show M-1"
-  expect_not_in "$page" "No milestones yet" "$person's project page says there are no milestones"
-  expect_in "$page" "Add milestone" "$person, on P-1, isn't offered Add milestone"
+  project "$person" "Booking flow ready"
+  expect_in "$(kv as "$person" web snapshot)" 'button "Add milestone"' "$person, on the project, isn't offered Add milestone"
 done
-project_more arjun
-kv as arjun web click --name "Add milestone" >/dev/null
+project arjun "Booking flow ready"
+kv as arjun web click --name "Add milestone" --within "$P1" --nth 1 >/dev/null
+kv as arjun web wait "Name" >/dev/null
 kv as arjun web type --name "Name" "$NAME" >/dev/null
-kv as arjun web click --name "Add milestone" >/dev/null
-kv as arjun web wait "$NAME" >/dev/null || fail "Arjun's new milestone isn't on P-1's page"
-expect_in "$(kv db "select project_id is not null from kin_records where register_id = 'milestones' and title = '$NAME'" | tail -1)" "1" "the milestone isn't filed under P-1"
-for person in dev zoya; do
-  project_more "$person"
-  kv as "$person" web wait "$NAME" >/dev/null || fail "$person doesn't see Arjun's milestone"
-done
-# New task offers the projects each works on (eef1b0595b), under its More fold: Dev both his,
-# Zoya P-1 and never P-2, which the host refuses her.
+kv as arjun web click --name "Add" --role button >/dev/null
+kv as arjun web wait "$NAME" >/dev/null || fail "Arjun's new milestone isn't on the project's page"
+for person in dev zoya; do project "$person" "$NAME"; done
+[[ "$(kv as dev rpc kin.engine.page '{"space":"projects","record":"projects:1"}' | grep -o "$NAME" | wc -l | tr -d ' ')" -ge 1 ]] ||
+  fail "the milestone isn't filed under the project"
+
 projects() {
-  kv as "$1" web open tasks >/dev/null
-  kv as "$1" web wait "Mine" >/dev/null
+  kv as "$1" web open engine/tasks >/dev/null
   kv as "$1" web click --name "New task" >/dev/null
-  kv as "$1" web click --name "More Repeats, client, project and notes" >/dev/null
+  kv as "$1" web click --name "More details" --role button >/dev/null
   kv as "$1" web click --name "Project" --role combobox >/dev/null
+  kv as "$1" web wait "$P1" >/dev/null || fail "$1's New task doesn't offer $P1"
   kv as "$1" web snapshot --full
 }
-options="$(projects dev)"
-expect_in "$options" 'option "Lumen Grove patient booking app"' "Dev's New task doesn't offer P-1, which he is on"
-expect_in "$options" 'option "Orbit Dental care retainer"' "Dev's New task doesn't offer P-2, which he is on"
-options="$(projects zoya)"
-expect_in "$options" 'option "Lumen Grove patient booking app"' "Zoya's New task doesn't offer P-1, which she is on"
-expect_not_in "$options" 'option "Orbit Dental care retainer"' "Zoya's New task offers P-2, which she isn't on"
-refused="$(kv as zoya rpc kin.work.create "{\"clientRequestId\":\"$SCRIPT-p2-$RUN\",\"title\":\"Not hers $RUN\",\"project\":\"P-2\"}" 2>&1 || true)"
-expect_in "$refused" "not_found" "the host filed Zoya's task under P-2, which she isn't on"
-pass "Zoya, Arjun and Dev see M-1 and Add milestone; Arjun added \"$NAME\" and Dev and Zoya see it; New task offers Dev P-1 and P-2, Zoya P-1 only, and the host refuses her P-2"
+expect_in "$(projects dev)" "$P2" "Dev's New task doesn't offer $P2, which he is on"
+expect_not_in "$(projects zoya)" "$P2" "Zoya's New task offers $P2, which she isn't on"
+refused zoya "[{\"do\":\"add\",\"kind\":\"tasks\",\"with\":{\"what\":\"Not hers $RUN\",\"project\":\"projects:2\"}}]" "Not found." "the host filed Zoya's task under a project she isn't on"
+pass "Arjun added \"$NAME\" and Dev and Zoya see it; New task offers Dev both projects, Zoya only hers, and the host refuses her the other"
