@@ -233,6 +233,19 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<RuleLine> => {
         ([name, test]) => [`always at ${stage} ${name}:${test.is}`, test.say, test.tell] as const,
       ),
     ),
+    ...Object.entries(def.kinds).flatMap(([by, { stages }]) =>
+      Object.entries(stages ?? {}).flatMap(([stage, one]) =>
+        one?.closes?.of[kind] === undefined
+          ? []
+          : [
+              [
+                `closes at ${by} ${stage}:${JSON.stringify(one.closes)}`,
+                one.closes.say,
+                one.closes.tell,
+              ] as const,
+            ],
+      ),
+    ),
     ...asked.flatMap(([act, tests]) =>
       testsIn(tests, "only_if").map(
         ([, test]) => [`only_if:${act}:${test.is}`, test.say, test.tell] as const,

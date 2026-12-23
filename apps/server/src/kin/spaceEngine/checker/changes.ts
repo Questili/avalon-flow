@@ -1,4 +1,6 @@
 // changes.ts: what a new version takes away or opens up, compared with the one that is live.
+import * as Equal from "effect/Equal";
+
 import { show, type C, type CKind, type Field } from "../lang.ts";
 import { print } from "../formula.ts";
 import { asOffered, givesName, isWhole, joined, widened } from "../roles.ts";
@@ -93,6 +95,20 @@ export function changesBetween(was: C, now: C): Changes {
         at: `kinds.${kind}.posted`,
         say: `Records that could${before.d.posted ? "n't" : ""} be changed now could${after.d.posted ? "n't" : ""}. Make a new kind instead.`,
       });
+    for (const [stage, names] of Object.entries(before.kept)) {
+      const kept = after.kept[stage] ?? [];
+      const loose = names.filter((name) => after.values[name] && !kept.includes(name));
+      const other = kept.filter(
+        (name) =>
+          before.values[name] && !Equal.equals(before.values[name].node, after.values[name]!.node),
+      );
+      if (loose.length)
+        notices.push(`${words(loose)} on ${words([kind])} at "${stage}" can change from now on.`);
+      if (other.length)
+        notices.push(
+          `${words(other)} on ${words([kind])} is worked out another way, also on those already at "${stage}".`,
+        );
+    }
     for (const stage of before.stages)
       if (!after.stages.includes(stage))
         problems.push({

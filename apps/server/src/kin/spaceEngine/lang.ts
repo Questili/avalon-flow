@@ -574,6 +574,9 @@ export const named = <X>(entries: Iterable<readonly [string, X]> = []): Record<s
   return out;
 };
 
+/** What people look for when they compare who is there with who did something. */
+const MISSING = (kind: string) =>
+  ` To find which ${kind} haven't done something, give each a row of its own first: a move that \`makes\` one with \`each\`, then list and count the rows still open.`;
 const PLACES = 2; // a number field that doesn't say
 const RATIO = 4; // a division that isn't rounded at once
 const MOST_PLACES = 10;
@@ -733,7 +736,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     stack: string[];
     dates?: boolean;
     space?: string | undefined;
-    outer?: { kind: string; space?: string | undefined } | undefined;
+    /** `within`: the sum it is asked in is itself inside another. */
+    outer?: { kind: string; space?: string | undefined; within?: boolean } | undefined;
     allowThis?: boolean;
     sameCur?: ReadonlyArray<readonly [string, string]> | undefined;
     group?: { item: { name: string; ty: T }; by: { name: string; ty: T } } | undefined;
@@ -1001,7 +1005,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           if (!b)
             throw new Problem(
               s.place,
-              'Name a field of this record after "this.", such as this.category.',
+              `Name a field of this record after "this.", such as this.category. Records that link to it are found without it.${s.outer?.within ? MISSING(s.outer.kind) : ""}`,
             );
           if (s.allowThis && s.kind) return lookup(s.kind, b, s);
           if (!s.outer)
@@ -1105,7 +1109,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           place: s.place,
           stack: s.stack,
           space: s.space,
-          outer: s.kind ? { kind: s.kind, space: s.space } : undefined,
+          outer: s.kind ? { kind: s.kind, space: s.space, within: !!s.outer } : undefined,
         };
         const spanScope: Scope = { ...s, allowThis: true };
         const isSize = r.fn === "min" || r.fn === "max";
@@ -1186,7 +1190,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           else if (!from && !usesThis)
             throw new Problem(
               s.place,
-              `${r.kind} has no link to ${s.kind}. Match records with \`from ... to ...\` or \`this.\` inside \`where\`.`,
+              `${r.kind} has no link to ${s.kind}. Match records with \`from ... to ...\` or \`this.\` inside \`where\`.${r.fn === "count" ? MISSING(r.kind) : ""}`,
             );
         }
         const isParents = (cur: string) =>

@@ -84,6 +84,11 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
     for (const rule of kind.rules) inspectNode(rule.node, other ? prefix : "used by a rule");
     for (const list of Object.values(kind.only))
       for (const rule of list) inspectNode(rule.node, other ? prefix : "used by a rule");
+    for (const { still } of kind.closings)
+      for (const move of still) {
+        const to = kind.d.moves?.[move]?.to;
+        if (to) pin(stages, `${kind.name}:${to}`, prefix);
+      }
     for (const val of Object.values(kind.values))
       inspectNode(val.node, other ? prefix : "used by a worked-out value");
     if (kind.done) inspectNode(kind.done, other ? prefix : "Says when records are finished");
@@ -106,6 +111,7 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
       }
     }
     for (const [stage, info] of Object.entries(kind.d.stages ?? {})) {
+      if (info?.closes) pin(stages, `${kind.name}:${stage}`, "Closes other records at this step");
       if (info?.locks) pin(stages, `${kind.name}:${stage}`, "Locks records at this step");
     }
   }

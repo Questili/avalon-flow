@@ -35,6 +35,7 @@ import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
 import { itselfSays } from "./build/can.ts";
+import { BILLS, SALON, STUDIO } from "./fixtures/firstMonths.ts";
 import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
@@ -2512,5 +2513,125 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
     expect(story('{ holidays: [2026-12-21], hours: ["18:00", "09:00"] }')).toContain(
       "opens and shuts",
     );
+  });
+});
+
+describe("what is kept as it was", () => {
+  const ana = (...roles: string[]): Who => ({ id: "ana", owner: false, roles });
+  /** Does each of these in turn, and stops at one that is refused. */
+  const after = (c: C, cmds: ReadonlyArray<Cmd>, from = empty(c, TODAY)) =>
+    cmds.reduce((s, cmd) => {
+      const done = decide(c, s, owner, [cmd]);
+      if (!("ok" in done)) throw new Error(JSON.stringify(done));
+      return done.state;
+    }, from);
+  const refused = (answer: Answer) => {
+    if (!("no" in answer)) throw new Error("It was let through.");
+    return answer;
+  };
+  const add = (kind: string, fields: Record<string, unknown>): Cmd => ({
+    do: "add",
+    kind,
+    with: fields,
+  });
+
+  it("tells whoever may know which month is closed, with it to open, and only its words to others", () => {
+    const c = company(STUDIO);
+    const month = { name: "November", starts: "2026-11-01", ends: "2026-11-30" };
+    const s = after(c, [
+      add("people", { name: "Ana", rate: 1000 }),
+      add("months", month),
+      add("hours", { what: "Logo", who: "people:1", day: "2026-11-30", spent: 1 }),
+      { do: "move", id: "months:1", by: "close" },
+    ]);
+    const late = [add("hours", { what: "Late", who: "people:1", day: "2026-11-02", spent: 1 })];
+    expect(refused(decide(c, s, owner, late))).toMatchObject({
+      no: "That month is closed.",
+      rule: "closed",
+      field: "day",
+    });
+    const fix: Cmd = { do: "edit", id: "hours:1", with: { spent: 2 } };
+    expect(refused(decide(c, s, owner, [fix])).fix).toEqual(["months:1"]);
+    expect(refused(decide(c, s, person("team"), [fix]))).toMatchObject({
+      no: "That month is closed.",
+      rule: "hidden",
+    });
+    // Opened, put right and closed again in one request, by whoever may.
+    const steps: ReadonlyArray<Cmd> = [
+      { do: "move", id: "months:1", by: "reopen" },
+      fix,
+      { do: "move", id: "months:1", by: "close" },
+    ];
+    expect(decide(c, s, owner, steps)).toMatchObject({ ok: true });
+  });
+
+  it("shuts what links to a sent bill, and its parts, but not the step that was left open", () => {
+    const c = company(BILLS);
+    const hour = { what: "Logo", who: "people:1", bill: "bills:1", spent: 1 };
+    const s = after(c, [
+      add("people", { name: "Ana", rate: 1000 }),
+      add("bills", { name: "First" }),
+      add("hours", hour),
+      add("hours", { ...hour, bill: null }),
+      add("notes", { hour: "hours:1", text: "Long" }),
+      { do: "move", id: "bills:1", by: "send" },
+    ]);
+    const stops: ReadonlyArray<Cmd> = [
+      { do: "edit", id: "hours:1", with: { bill: null } },
+      { do: "edit", id: "hours:2", with: { bill: "bills:1" } },
+      { do: "move", id: "hours:1", by: "agree" },
+      { do: "reverse", id: "hours:1" },
+      { do: "edit", id: "notes:1", with: { text: "Short" } },
+      add("notes", { hour: "hours:1", text: "More" }),
+    ];
+    for (const cmd of stops)
+      expect(refused(decide(c, s, owner, [cmd])), JSON.stringify(cmd)).toMatchObject({
+        no: "These hours are billed.",
+        rule: "closed",
+      });
+    expect(decide(c, s, owner, [{ do: "move", id: "hours:1", by: "praise" }])).toMatchObject({
+      ok: true,
+    });
+    // Whoever can't open bills reads no more than that a rule stops it, and the card says so.
+    const [first] = stops;
+    expect(refused(decide(c, s, person("team"), [first!])).no).toBe(PLAIN);
+    const notes = roleNotes(c, "team", proveRole(c, "team", checksOf(c).when)).join();
+    expect(notes).toContain("hours.closed. It only says a rule doesn't allow it");
+    expect(
+      refused(decide(c, s, owner, [{ do: "edit", id: "bills:1", with: { name: "x" } }])).no,
+    ).toBe("This is at “Sent”, where nothing can be changed.");
+  });
+
+  it("keeps a rate through a rise and takes the other's when it was somebody else", () => {
+    const c = company(STUDIO);
+    const s = after(c, [
+      add("people", { name: "Ana", rate: 1000 }),
+      add("people", { name: "Ben", rate: 2000 }),
+      add("hours", { what: "Logo", who: "people:1", spent: 1 }),
+      { do: "edit", id: "people:1", with: { rate: 1500 } },
+      { do: "edit", id: "hours:1", with: { what: "Site" } },
+    ]);
+    expect(s.by.hours![0]!.f.rate).toBe(1000);
+    const moved = after(c, [{ do: "edit", id: "hours:1", with: { who: "people:2" } }], s);
+    expect(moved.by.hours![0]!.f.rate).toBe(2000);
+  });
+
+  it("lets the desk finish a visit without a share to be seen, and its stylist see it", () => {
+    const c = company(SALON);
+    const visit = { client: "Bea", stylist: "stylists:1", starts: "2026-12-22T10:00" };
+    const s = after(c, [
+      add("stylists", { name: "Ana", person: "ana", share: 40 }),
+      add("visits", { ...visit, minutes: 30, price: 10_000 }),
+    ]);
+    const done = decide(c, s, person("desk"), [{ do: "move", id: "visits:1", by: "finish" }]);
+    if (!("ok" in done)) throw new Error(JSON.stringify(done));
+    const later = after(c, [{ do: "edit", id: "stylists:1", with: { share: 50 } }], done.state);
+    const [atDesk] = view(c, later, person("desk")).records.visits!;
+    expect(atDesk).toMatchObject({ client: "Bea" });
+    expect(Object.keys(atDesk!)).not.toContain("share_then");
+    expect(Object.keys(atDesk!)).not.toContain("earned");
+    expect(view(c, later, ana("stylist")).records.visits).toMatchObject([
+      { share_then: 40, earned: 4000 },
+    ]);
   });
 });

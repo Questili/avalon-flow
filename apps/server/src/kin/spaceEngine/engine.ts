@@ -54,7 +54,7 @@ import {
   topKind,
   type Eyes,
 } from "./sight.ts";
-import { partLabel } from "./service/words.ts";
+import { kindWords, partLabel, stageLabel } from "./service/words.ts";
 import { readText } from "./textShapes.ts";
 import { atOnce, type Turns } from "./turns.ts";
 import type { Cmd, Numbers, Refusal, Who } from "./types.ts";
@@ -400,6 +400,13 @@ export const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined =>
   if (k.d.stages?.[r.stage]?.locks) return r;
   return k.part ? lockedBy(c, s, find(s, r.f[k.part.field])) : undefined;
 };
+/** That it is locked, and by which step: its own, or that of what it is part of. */
+const lockedSay = (c: C, by: Rec, isOwn: boolean, isOpen: boolean) => {
+  const k = c.kinds[by.kind]!;
+  if (!isOwn && !isOpen) return "This is locked.";
+  const what = isOwn ? "This" : `The ${kindWords(k.name, k.d as never).one.toLowerCase()} it is in`;
+  return `${what} is at “${stageLabel(k, by.stage)}”, where nothing can be changed.`;
+};
 /** The closing that shuts this record, or one it is part of, and which of those. */
 export const closedBy = (
   c: C,
@@ -617,7 +624,7 @@ export function draft(
     const by = lockedBy(c, s, r);
     if (!by) return undefined;
     if (!made.has(by.id) && !showsStep(e, by)) return no(PLAIN, "hidden");
-    const answer = no("This is locked.", "locked");
+    const answer = no(lockedSay(c, by, by.id === r!.id, may(by)), "locked");
     return by.id !== r!.id && may(by) ? { ...answer, fix: [by.id] } : answer;
   };
   const stamp = momentOf(s);
@@ -995,17 +1002,11 @@ export function* decideInTurns(
     ] as const) {
       const hit = rec && !rec.undone ? closedBy(c, at, rec) : undefined;
       if (!hit || (move !== undefined && hit.closing.still.has(move))) continue;
-      return refusal(step, {
-        ...explain(
-          c,
-          at,
-          who,
-          ruleCheck(hit.closing.rule),
-          hit.rec,
-          rec === now ? sent : new Map(),
-        ),
-        step,
-      });
+      const { closing, rec: on } = hit;
+      const why = explain(c, at, who, ruleCheck(closing.rule), on, rec === now ? sent : new Map());
+      // The day they gave is what puts it there, though the month is what is closed.
+      const isTheirs = why.rule !== "hidden" && !!sent.get(on.id)?.fields.has(closing.field);
+      return refusal(step, { ...why, ...(isTheirs ? { field: closing.field } : {}), step });
     }
     return undefined;
   };
@@ -1383,7 +1384,7 @@ export function* decideInTurns(
       if (by && !showsStep(e, by)) return refusal(step, { no: PLAIN, rule: "hidden", at: k.name });
       if (by)
         return refusal(step, {
-          no: "This is locked.",
+          no: lockedSay(c, by, by.id === o.id, !e.see || e.see(by)),
           rule: "locked",
           ...(by.id !== o.id && (!e.see || e.see(by)) ? { fix: [by.id] } : {}),
         });
