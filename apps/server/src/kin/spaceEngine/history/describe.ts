@@ -22,7 +22,7 @@ import {
   typeIn,
   UNNAMED_FILE,
 } from "../service/shapes.ts";
-import { kindWords, partLabel, optionLabel, readable } from "../service/words.ts";
+import { kindWords, labelOf, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
 
 /** How long a person's own last act can be undone on the server. */
@@ -421,7 +421,9 @@ export const buildHistoryEntry = (input: {
     summary = own ? `Moved ${moved}` : `Moved ${targetRef} ${moved}`;
   } else {
     const what = joinLabels(changes.map((one) => one.label));
-    summary = own ? `Changed ${what}` : `Changed ${what} on ${targetRef}`;
+    const step = stepTaken(kind, all);
+    if (step !== undefined) summary = own ? step : `${step} on ${targetRef}`;
+    else summary = own ? `Changed ${what}` : `Changed ${what} on ${targetRef}`;
   }
 
   return {
@@ -435,6 +437,35 @@ export const buildHistoryEntry = (input: {
     summary,
     changes: change.op === "reverse" ? [] : changes,
   };
+};
+
+/**
+ * The step's own words when it left the stage alone and only one step could have changed just this.
+ * Known by a field only the app fills in, which no edit of a person's can change.
+ */
+const stepTaken = (
+  kind: CKind | undefined,
+  changes: ReadonlyArray<KinEngineHistoryFieldChange>,
+): string | undefined => {
+  const changed = new Set(changes.map((one) => one.field));
+  const fits = Object.entries(kind?.d.moves ?? {}).filter(([id, move]) => {
+    const sets = (kind?.sets[id] ?? []).map((one) => one.name);
+    const may = new Set([
+      ...sets,
+      ...(move.asks ?? []),
+      ...(move.offers ?? []),
+      ...(move.clears ?? []),
+    ]);
+    return (
+      sets.some((name) => kind?.fields[name]?.d.auto) &&
+      sets.every((name) => changed.has(name)) &&
+      [...changed].every((name) => may.has(name))
+    );
+  });
+  const [only, another] = fits;
+  return only === undefined || another !== undefined
+    ? undefined
+    : labelOf(only[0], only[1] as never);
 };
 
 type UndoRefusalReason = Extract<KinEngineUndoResult, { readonly _tag: "refused" }>["reason"];

@@ -329,9 +329,9 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A scheduled run or card tap past its time: tells the person it is running late and leaves
-   * the event queued, so the agent still does it and says it is late. False when it can't land
-   * anyway, so the caller gives it up as before. Idempotent on `lateNoticeId`.
+   * A scheduled run or card tap past its time: tells the person what holds it up, if anything, and
+   * leaves the event queued, so the agent still does it. False when it can't land anyway, so the
+   * caller gives it up as before. Idempotent on `lateNoticeId`.
    */
   const lateIn = Effect.fn("KinLeadDelivery.lateIn")(function* (delivery: Delivery, now: number) {
     const { orgId } = delivery;
@@ -375,6 +375,7 @@ const make = Effect.gen(function* () {
       );
       if (card === undefined || (yield* unreachedSchedule(delivery, card)) !== undefined)
         return false;
+      if (because === "") return true;
       const [agent] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_agents
         WHERE org_id = ${orgId} AND agent_id = ${delivery.agentId}`;
       const name = agent?.name ?? "The agent";

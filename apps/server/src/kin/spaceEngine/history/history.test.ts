@@ -628,6 +628,12 @@ describe("SpaceHistory over a made-up Space", () => {
           yield* act("rhea", [{ do: "add", kind: "loads", as: "it", with: { name: "Van 7" } }]),
           "it",
         );
+        // A step that leaves the stage alone is told by its own words, not by the field it filled in.
+        yield* act("rhea", [{ do: "move", id: load, by: "weigh" }]);
+        assert.strictEqual(
+          (yield* engine.history(as("rhea"), { orgId, record: load })).entries[0]?.summary,
+          "Record its weighing",
+        );
         const crate = idOf(
           yield* act("dev", [
             { do: "add", kind: "crates", as: "it", with: { name: "Lamps", load } },
@@ -690,10 +696,12 @@ kinds:
     words: { one: Load, many: Loads }
     fields:
       name: { type: text, need: true }
+      weighed_on: { type: date, auto: true }
     stages: { open: { words: Being packed }, sealed: { words: Sealed up, locks: true } }
     moves:
       seal: { from: [open], to: sealed }
       unseal: { from: [sealed], to: open }
+      weigh: { words: Record its weighing, from: [open], to: open, sets: { weighed_on: "today" } }
   crates:
     title: name
     words: { one: Crate, many: Crates }
