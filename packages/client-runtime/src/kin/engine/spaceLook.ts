@@ -972,7 +972,8 @@ export function kinUnused(
   readonly add: KinEngineDoable | null;
 } | null {
   const m = resolver(context);
-  // Every list and number this page has is closed to them, and a blank page would look broken.
+  // A total over the records they may open is left out while there are none, and a blank page would
+  // look broken.
   if (page.unused !== true)
     return page.about === undefined && page.blocks.every((one) => one._tag === "buttons")
       ? { title: m(COPY.pageClosed), detail: m(COPY.pageClosedAsk), add: null }
