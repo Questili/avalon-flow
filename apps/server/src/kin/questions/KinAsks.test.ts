@@ -947,7 +947,7 @@ it.effect("asks an owner with the files its asker sent, and with nobody else's w
     const before = (yield* asked).length;
     yield* markOutside(later, "mail:test", [{ k: "mail", id: "mail:test" }]);
     const refused = yield* call(later, { ...input, question: "With the mail?" }).pipe(Effect.flip);
-    assert.include(refused.message, "can only ask Zoya here");
+    assert.include(refused.message, "Send it with kin_relay instead");
 
     // Forwarded by her, or sent by someone else, a file is not her own.
     for (const change of [

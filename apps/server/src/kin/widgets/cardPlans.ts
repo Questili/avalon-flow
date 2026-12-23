@@ -548,6 +548,8 @@ const AskedPlan = Schema.Struct({
       itemId: Schema.String,
       replaces: Schema.optionalKey(Schema.String),
     }),
+    /** A follow-up saved with its outside mark: Yes clears the mark, No stops it. */
+    Schema.Struct({ do: Schema.Literal("remind"), itemId: Schema.String }),
     Schema.Struct({
       do: Schema.Literal("schedule"),
       itemId: Schema.String,

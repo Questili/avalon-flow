@@ -11,6 +11,7 @@ import {
   KinChatId,
   KinEvent,
   KinEventId,
+  formatKinWhen,
   KinMemoryItemId,
   KinPersonId,
   KinTimeZone,
@@ -19,6 +20,7 @@ import {
   MemoryItemHead,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import { textLocale } from "../work/companyProfile.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -873,7 +875,8 @@ const make = Effect.gen(function* () {
       !(yield* outsideToolAllowed(ctx, schedule ? "kin_schedule" : "kin_defer", input).pipe(
         provideSql,
       )) &&
-      (schedule || !(yield* typedReminder(ctx, input)))
+      // A follow-up to ask someone else waits on its card (`defer`); a chase would reach them untapped.
+      (schedule || (input.onDue !== "ask" && !(yield* typedReminder(ctx, input))))
     )
       return yield* invalid(OUTSIDE_REFUSAL);
     yield* checkSource(ctx, input.sourceEventId);
@@ -1993,8 +1996,13 @@ const make = Effect.gen(function* () {
         }),
       );
     }, Effect.mapError(failure)),
-    defer: Effect.fn("LeadMemory.defer")(function* (scope, input) {
+    defer: Effect.fn("LeadMemory.defer")(function* (scope, wanted) {
       const { ctx } = yield* turn(scope);
+      // What its card shows is all of what it asks them.
+      const input =
+        (yield* outsideStamp(ctx).pipe(provideSql)) === undefined
+          ? wanted
+          : { ...wanted, what: plainWords(wanted.what) };
       return yield* lockedSetup(
         ctx.orgId,
         ctx.agentId,
@@ -2161,6 +2169,27 @@ const make = Effect.gen(function* () {
               : undefined;
           const to = person === undefined ? "" : ` ${person.name}`;
           const selfWake = member !== undefined && input.onDue !== "remind";
+          const asker = yield* turnAsker(ctx).pipe(provideSql);
+          if (scheduled === "ask_follow_up" && deferOutside !== undefined && person !== undefined) {
+            if (asker === null) return yield* invalid(OUTSIDE_REFUSAL);
+            const clock = {
+              zone: yield* ownerZone(ctx.orgId).pipe(provideSql),
+              locale: yield* textLocale(ctx.orgId).pipe(provideSql),
+            };
+            const when = formatKinWhen(Date.parse(input.due), "dayTime", clock);
+            yield* holdAsked(ctx, {
+              personId: asker,
+              subject: `reminder:${id}`,
+              question: `Message ${person.name} on ${when}?`,
+              lines: [input.what],
+              yes: { label: "Set it", line: when },
+              no: { label: "Not now", line: "It isn't set" },
+              does: { do: "remind", itemId: id },
+              done: { title: "Set", text: `It reaches ${person.name} on ${when}.` },
+              kept: { title: "Not set", text: "Nothing goes out." },
+            }).pipe(provideSql);
+            return { itemId: id, scheduled, note: ON_THEIR_CARD };
+          }
           const set = selfWake
             ? "a check-back in this chat"
             : {

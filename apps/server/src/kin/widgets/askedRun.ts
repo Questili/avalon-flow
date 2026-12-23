@@ -4,12 +4,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { clearItemSource } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import * as CheckIns from "../pulse/checkIns.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { startHeld } from "../scheduled/controls.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
-import { scheduledMoved } from "../scheduled/wait.ts";
+import { scheduledId, scheduledMoved } from "../scheduled/wait.ts";
 import { SpaceTriggers } from "../spaceEngine/triggers/SpaceTriggers.ts";
 import { readSchedule } from "../triggers/kinSchedules.ts";
 import { waitingSchedule } from "./askedCard.ts";
@@ -73,6 +74,23 @@ const start = Effect.fn("KinAskedCard.start")(function* (
   return plan.says;
 });
 
+const remind = Effect.fn("KinAskedCard.remind")(function* (
+  { orgId, personId }: ActionTap,
+  plan: AskedPlan,
+  { itemId }: Does<"remind">,
+) {
+  if (plan.go) {
+    yield* clearItemSource(orgId, itemId);
+    return plan.says;
+  }
+  const service = yield* needed(yield* Effect.serviceOption(KinScheduled));
+  yield* service.delete(
+    { _tag: "person", orgId, personId },
+    { orgId, id: scheduledId("once", itemId) },
+  );
+  return plan.says;
+});
+
 const control = Effect.fn("KinAskedCard.control")(function* (
   tap: ActionTap,
   plan: AskedPlan,
@@ -119,6 +137,7 @@ export const runAsked = Effect.fn("KinAskedCard.run")(function* (tap: ActionTap,
     return yield* refused("Only the person who asked for this can answer it.");
   const { does } = plan;
   if (does.do === "start") return yield* start(tap, plan, does);
+  if (does.do === "remind") return yield* remind(tap, plan, does);
   if (!plan.go) return plan.says;
   if (does.do === "schedule") return yield* control(tap, plan, does);
   const people = [{ _tag: "person" as const, orgId, personId }];

@@ -928,6 +928,17 @@ export const snapshotSource = Effect.fn("KinOutsideContent.snapshotSource")(func
         ON CONFLICT (org_id, event_id) DO NOTHING`;
 });
 
+/** Its person read all of the item on a card and tapped: its words are theirs from then on. */
+export const clearItemSource = Effect.fn("KinOutsideContent.clearItemSource")(function* (
+  orgId: KinOrgId,
+  itemId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    VALUES (${orgId}, ${itemSourceKey(itemId)}, '')
+    ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = ''`;
+});
+
 /**
  * The stamp a schedule or deferral was made under: its own snapshot, or for one made before
  * snapshots, the stamp of the event that asked for it.
