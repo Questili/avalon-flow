@@ -94,6 +94,8 @@ export type FieldDef = {
   need_at?: string[];
   /** Filled by its start, a move or the app. No form asks for it. */
   auto?: boolean;
+  /** The field this person was the last to change. The app writes it, however that field changed. */
+  who_set?: string;
   /** What an agent writes in this field waits for a person's tap. */
   tap?: boolean;
   start?: string;
@@ -103,6 +105,8 @@ export type FieldDef = {
   to?: string;
   part?: boolean;
   many?: boolean;
+  /** A person field that takes an agent too. */
+  agents?: boolean;
   time?: boolean;
   unit?: string;
   signed?: boolean;
@@ -276,6 +280,13 @@ export type Field = {
   /** The choices of other fields it goes with, all of them to hold. */
   applies?: ReadonlyArray<{ readonly field: string; readonly is: ReadonlyArray<string> }>;
   from?: string;
+};
+/** The fields that say who last changed one of these. */
+export const whoSet = (k: CKind, names: Iterable<string>): string[] => {
+  const those = Object.values(k.fields).filter((f) => f.d.who_set !== undefined);
+  if (!those.length) return [];
+  const set = new Set(names);
+  return those.filter((f) => set.has(f.d.who_set!)).map((f) => f.name);
 };
 export type Wait = {
   name: string;
@@ -1331,7 +1342,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         kinds[k]!.fields[f] = {
           name: f,
           ty: fieldType(k, f, fd, `kinds.${k}.fields.${f}`),
-          d: fd,
+          d: fd.who_set === undefined ? fd : { ...fd, auto: true },
           ...(from ? { from } : {}),
         };
         if (fd.part) kinds[k]!.part = { field: f, to: fd.to! };
@@ -1406,6 +1417,16 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               "This is a word such as `today` or `me`, a set answer, a company detail such as `company.year_start`, or one thing a linked record says, such as `invoice.owed`. For a sum use `start`, which fills it in when it is left blank.",
             );
           f.suggest = node;
+        });
+      const { who_set: watched } = f.d;
+      if (watched !== undefined)
+        guard(() => {
+          const place = `${at}.fields.${f.name}.who_set`;
+          if (f.ty.t !== "person" || src !== undefined)
+            throw new Problem(place, "Only a field for one person, with no `start`, has this.");
+          const other = needs([watched], place).map((name) => ck.fields[name]!.d)[0]!;
+          if (other.auto || other.type === "serial")
+            throw new Problem(place, `"${watched}" is filled by the app, so nobody sets it.`);
         });
       if (f.d.auto && f.d.need && src === undefined)
         problems.push(

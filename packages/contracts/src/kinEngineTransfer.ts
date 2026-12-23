@@ -54,6 +54,8 @@ export const KinEngineTransferSource = Schema.Union([
   }),
   Schema.TaggedStruct("paste", {
     text: Schema.String.check(Schema.isMaxLength(KIN_IMPORT_MAX_FILE_BYTES)),
+    /** The file these rows were read from, when they were not pasted by hand. */
+    name: Schema.optional(Text),
   }),
 ]);
 export type KinEngineTransferSource = typeof KinEngineTransferSource.Type;

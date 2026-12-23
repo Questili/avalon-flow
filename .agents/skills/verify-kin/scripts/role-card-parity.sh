@@ -108,36 +108,22 @@ exercise scheduled_task "sch-$RUN" pause meera
 exercise deferral "def-later-$RUN" undo owner
 defer due 60
 
-# Let the actual due clock run during the contact checks. Restore Dev's Clients access on exit.
-had="$(rows "select sees_clients from kin_people where person_id = '$dev'")"
-[[ "$had" == 0 || "$had" == 1 ]] || fail "unknown Clients access for Dev"
-clients() { kv as owner rpc kin.people.setPlaces "{\"personId\":\"$dev\",\"clients\":$1}" >/dev/null; }
-if [[ "$had" == 0 ]]; then
-  trap 'clients false' EXIT
-  clients true
-fi
-log_touch() {
-  kv as "$1" rpc kin.work.logTouch "{\"party\":\"C-1\",\"kind\":\"call\",\"note\":\"$1 $RUN\",\"clientRequestId\":\"contact-$1-$RUN\"}" | jq -er .id
-}
-owner_touch="$(log_touch owner)"
-dev_touch="$(log_touch dev)"
-zoya_touch="$(log_touch zoya)"
-for who in owner meera dev zoya; do
-  keep "$who-party.json" kv as "$who" rpc kin.work.party '{"key":"C-1"}' |
-    jq -e --arg who "$who" --arg o "$owner_touch" --arg d "$dev_touch" --arg z "$zoya_touch" '
-      def can($id): [.touches[] | select(.id == $id and .logged) | .removable];
-      ($who == "owner" or $who == "meera") as $all |
-      can($o) == [$all] and can($d) == [$all or $who == "dev"] and can($z) == [$all or $who == "zoya"]' >/dev/null ||
-    fail "$who received missing or incorrect removable flags"
-done
-remove() { kv as "$1" rpc kin.work.removeTouch "{\"touchId\":\"$2\"}"; }
+# While the due clock runs: whoever logged a contact with a client can take it back, and owners any.
+trap 'role dev clients sales false' EXIT
+role dev clients sales true
+log_touch() { added "$1" touches "{\"client\":\"clients:1\",\"how\":\"$2\",\"at\":\"$at\",\"note\":\"$1 $RUN\"}"; }
+at="$(now_local)"
+owner_touch="$(log_touch owner call)"
+dev_touch="$(log_touch dev email)"
+zoya_touch="$(log_touch zoya message)"
+undo_touch() { printf '[{"do":"reverse","id":"%s"}]' "$1"; }
 for who in dev zoya; do
-  if result="$(remove "$who" "$owner_touch" 2>&1)"; then fail "$who removed the owner's contact"; fi
-  expect_in "$result" "not_allowed" "unexpected $who contact refusal: $result"
+  expect_in "$(record "$who" clients clients:1)" "owner $RUN" "$who doesn't see the owner's contact, so a refusal proves nothing"
+  refused "$who" "$(undo_touch "$owner_touch")" "You can't" "$who took back the owner's contact"
 done
-remove dev "$dev_touch" | jq -e .removed >/dev/null
-remove zoya "$zoya_touch" | jq -e .removed >/dev/null
-remove meera "$owner_touch" | jq -e .removed >/dev/null
+acted dev "$(undo_touch "$dev_touch")" >/dev/null
+acted zoya "$(undo_touch "$zoya_touch")" >/dev/null
+acted meera "$(undo_touch "$owner_touch")" >/dev/null
 
 kv as owner web wait "Snooze 10 min" --timeout 120 >/dev/null || fail "shared reminder never came due"
 check_views due

@@ -5,7 +5,7 @@ import {
   type KinNeedPicks,
   type KinRolePicks,
 } from "@t3tools/client-runtime/kin/engine/rolePeople";
-import { kinListWords } from "@t3tools/client-runtime/kin/kinListWords";
+import { kinListed } from "@t3tools/client-runtime/kin/kinList";
 import { kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import { KinPersonId } from "@t3tools/contracts";
@@ -68,7 +68,7 @@ export function EngineAskPeople(props: {
   const nameOf = (who: ReadonlyArray<string | null>) =>
     who.includes(null)
       ? null
-      : kinListWords(
+      : kinListed(
           read.team.filter((one) => who.includes(one.id)).map((one) => one.name),
           locale,
           m,

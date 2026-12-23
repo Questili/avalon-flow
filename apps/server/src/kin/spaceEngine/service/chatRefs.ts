@@ -511,13 +511,13 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
         if ((yield* store.record(orgId, who, id)) === undefined && (yield* counts(id)))
           return "it names a private record they can't see";
     }
-    // A field they can't read, on a record they may well open. An asker's words are never weighed
-    // against one, so no answer of theirs depends on what it says.
+    // Words in a field they can't read, on a record they may well open. An asker's words are never
+    // weighed against one, so no answer of theirs depends on what it says.
     const unread =
       askers.length > 0
         ? []
         : [...table.live.values()].filter(
-            ({ name, holds }) => holds === "text" && !reads(cKind.name, name),
+            ({ name }) => cKind.fields[name]?.ty.t === "text" && !reads(cKind.name, name),
           );
     for (const { field } of unread) {
       const said = `lower(replace(replace(t.${columnOf(field)}, char(13), ''), char(10), ' '))`;

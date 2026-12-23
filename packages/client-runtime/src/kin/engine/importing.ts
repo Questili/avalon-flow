@@ -174,7 +174,8 @@ export interface KinImportReview {
  */
 export function useKinImport(input: {
   readonly orgId: KinOrgId;
-  readonly space: Pick<KinEngineCard, "space" | "kinds" | "paused">;
+  /** Where rows can go, at least one: `kinImportSpaces`. */
+  readonly spaces: ReadonlyArray<KinEngineCard>;
   /** The kind to start on, when a list already says which. */
   readonly kind?: string | undefined;
   /** A file already in hand: it is checked as soon as this opens. */
@@ -184,9 +185,11 @@ export function useKinImport(input: {
   readonly newId: () => string;
 }) {
   const { calls, given, online, orgId } = input;
-  const { space, paused } = input.space;
-  const kinds = kinImportKinds(input.space);
+  const kinds = input.spaces.flatMap(kinImportKinds);
   const [picked, setPicked] = useState(input.kind ?? kinds[0]?.kind ?? "");
+  const into =
+    input.spaces.find((one) => one.kinds.some((kind) => kind.kind === picked)) ?? input.spaces[0]!;
+  const { space, paused } = into;
   const [review, setReview] = useState<KinImportReview | null>(null);
   const [applied, setApplied] = useState<KinEngineTransferApplied | null>(null);
   const [undone, setUndone] = useState<KinEngineTransferUndone | null>(null);
@@ -278,7 +281,8 @@ export function useKinImport(input: {
     const { said, sheet, sheets } = answer.value;
     setAdds(said ?? null);
     setBook(sheet === undefined || sheets === undefined ? null : { file, sheet, sheets });
-    return look({ _tag: "paste", text: answer.value.csv }, file.name, NO_ANSWERS);
+    const name = file.name.slice(-FILE_NAME_MAX);
+    return look({ _tag: "paste", text: answer.value.csv, name }, file.name, NO_ANSWERS);
   };
   const open = (source: KinEngineTransferSource, label: string) => {
     setAdds(null);
@@ -321,6 +325,8 @@ export function useKinImport(input: {
 
   return {
     kinds,
+    /** The Space the picked kind belongs to. */
+    into,
     picked,
     pickKind: setPicked,
     /** What is going on, one thing at a time. */

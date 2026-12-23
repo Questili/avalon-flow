@@ -1115,11 +1115,12 @@ describe("SpaceTriggers", () => {
     version: number,
     automations: string,
     by: KinPersonId = rhea,
+    base = LOANS_YAML,
   ) {
     const store = yield* SpaceRecords.SpaceRecords;
     const { definition } = yield* store.company(orgId);
     const pub = yield* store.publish(orgId, {
-      sources: [{ space: "loans", version, body: `${LOANS_YAML}automations:\n${automations}` }],
+      sources: [{ space: "loans", version, body: `${base}automations:\n${automations}` }],
       over: definition,
       checkId: `check-${version}`,
       by,
@@ -1291,6 +1292,57 @@ describe("SpaceTriggers", () => {
       const [event] = yield* queuedEvents();
       assert.include(event!.json, "Draft a thank you note.");
       assert.include(event!.json, "Dolly");
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("what a person gives an agent wakes it in their own chat, acting for them", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      yield* publishLoans(
+        2,
+        "  yours: { when: { given: loans, to: holder }, tell: holder }\n",
+        rhea,
+        LOANS_YAML.replace("type: person, start: me", "type: person, agents: true, start: me"),
+      );
+      yield* triggers.tickOrg(orgId);
+      const give = (item: string, via?: string) =>
+        writeLoan(zoya, false, [{ do: "add", kind: "loans", with: { item, holder: lead } }], via);
+      yield* give("Crane");
+      yield* triggers.tickOrg(orgId);
+      yield* triggers.tickOrg(orgId);
+      const woken = yield* queuedEvents();
+      assert.lengthOf(woken, 1);
+      const event = JSON.parse(woken[0]!.json) as {
+        chatId: string;
+        origin: { personId: string };
+        checkIn: { what: string };
+      };
+      assert.strictEqual(event.chatId, zoyaChat);
+      assert.strictEqual(event.origin.personId, zoya);
+      assert.include(event.checkIn.what, "Zoya gave you loan “Crane”.");
+      assert.lengthOf(yield* noticesIn(zoyaChat), 0);
+
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+        VALUES ('wake-g', ${orgId}, ${lead}, ${leadThreadId}, 'test', 0, 'running', ${JSON.stringify([woken[0]!.eventId])}, 'shared')`;
+      yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'wake-g' WHERE event_id = ${woken[0]!.eventId}`;
+      const turn = { orgId, agentId: lead, wakeupId: "wake-g" };
+      assert.strictEqual(yield* triggerMaker(turn), zoya);
+
+      // What it takes on in its own turn, and what comes from someone it has no chat with, wake nothing.
+      yield* give("Dolly", "turn:wake-g");
+      yield* triggers.tickOrg(orgId);
+      yield* sql`UPDATE kin_chats SET archived_at = ${`${DAY_1}T01:00:00.000Z`} WHERE chat_id = ${zoyaChat}`;
+      yield* give("Easel");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 1);
+      const { triggers: all } = yield* triggers.list(as(rhea), { orgId });
+      const { runs } = yield* triggers.runs(as(rhea), { orgId, triggerId: all[0]!.triggerId });
+      assert.include(runs[0]!.summary, "Chief has no chat with Zoya");
+
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${zoya}`;
+      assert.isNull(yield* triggerMaker(turn));
     }).pipe(Effect.provide(baseLayer)),
   );
 
