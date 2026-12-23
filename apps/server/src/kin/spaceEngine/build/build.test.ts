@@ -52,8 +52,11 @@ import { ENGINE_ID } from "../checker/engineId.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
 import { fullCheck } from "../checker/full.ts";
 import { playExamples } from "../examples.ts";
-import { compile } from "../lang.ts";
+import { compile, type Def } from "../lang.ts";
 import { parse, Problem } from "../parse.ts";
+import { randomly } from "../parity.ts";
+import { eyes, fieldFor, type State } from "../engine.ts";
+import { withAlso, withHeldRoles } from "../roles.ts";
 import { iconOf } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
@@ -65,6 +68,7 @@ import type { Cmd, SpaceStore } from "../types.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
+import { whoOpens } from "./can.ts";
 import { cardLines, sideOf } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
@@ -794,6 +798,14 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+/** Who has which role, as "zoya: visits/sales"; "all" is everyone. */
+const has = (...rows: ReadonlyArray<string>) =>
+  rows.map((row) => {
+    const [who, space, role] = row.split(/: |\//) as [string, string, string];
+    const name = `${who.charAt(0).toUpperCase()}${who.slice(1)}`;
+    return { space, role, person: who === "all" ? null : who, name };
+  });
+
 it("a card says what a removed step takes away, and that a list no longer follows another", () => {
   const side = (body: string) => {
     const { c, sources } = readWhole([{ space: "clients", version: 1, body: CLIENTS }], {
@@ -815,11 +827,11 @@ it("a card says what a removed step takes away, and that a list no longer follow
     before: side(live),
     after: side(next),
     look: [{ kind: "visits", count: 2, why: "Waiting is going away" }],
-    held: new Set(["visits/sales"]),
+    held: has("zoya: visits/sales"),
     naming: { home: "INR" },
   });
   assert.deepStrictEqual(lines, [
-    "Sales will see some other visits.",
+    "Zoya will see some other visits and can edit and use “finish” on other visits.",
     "Removes the step “waiting” on visits.",
     "2 visits need a look: Waiting is going away.",
   ]);
@@ -844,7 +856,7 @@ roles:
   desk:
     jobs: {see: all, show: [what, seats]}
 `;
-  const held = new Set(["jobs/desk"]);
+  const held = has("zoya: jobs/desk");
   const side = (body: string) => {
     const { c, sources } = readWhole([], { space: "jobs", body });
     return sideOf(c!, sources);
@@ -871,14 +883,14 @@ roles:
     "An agent can now use “hand back” on jobs without asking anyone.",
   ]);
   assert.deepStrictEqual(said("[what, seats]", "[what]"), [
-    "Desk will no longer see seats on jobs.",
+    "Zoya will no longer see seats on jobs.",
   ]);
   // More of it on some records only, and then on the rest.
   const own = (first: string) =>
     `jobs: [{see: all, show: [${first}]}, {see: "seats > 9", show: [what, seats], do: [edit]}]`;
   assert.deepStrictEqual(said("jobs: {see: all, show: [what, seats]}", own("what")), [
-    "Desk can edit some jobs.",
-    "Desk will no longer see seats on some jobs.",
+    "Zoya can edit some jobs.",
+    "Zoya will no longer see seats on some jobs.",
   ]);
   const wider = cardLines({
     before: side(live.replace("jobs: {see: all, show: [what, seats]}", own("what"))),
@@ -887,7 +899,7 @@ roles:
     held,
     naming: { home: "INR" },
   });
-  assert.deepStrictEqual(wider.lines, ["Desk will see seats on other jobs."]);
+  assert.deepStrictEqual(wider.lines, ["Zoya will see seats on other jobs."]);
   const fixed = "[what, seats], fixed: [seats], do: [add, edit]";
   const freed = cardLines({
     before: side(live.replace("[what, seats]", fixed)),
@@ -896,7 +908,7 @@ roles:
     held,
     naming: { home: "INR" },
   });
-  assert.deepStrictEqual(freed.lines, ["Desk can change seats on jobs."]);
+  assert.deepStrictEqual(freed.lines, ["Zoya can change seats on jobs."]);
   assert.deepStrictEqual(said("name: Jobs", "name: Work"), [
     "Changes only words or how pages are laid out.",
   ]);
@@ -931,7 +943,7 @@ kinds: {}
 figures:
   taken: "sum(payments.amount)"
 `;
-  const held = new Set(Array.from({ length: 10 }, (_, at) => `till/desk_${at}`));
+  const held = has(...Array.from({ length: 10 }, (_, at) => `p${at}: till/desk_${at}`));
   const side = (body: string, beside = board) => {
     const { c, sources, problems } = readWhole([{ space: "board", version: 1, body: beside }], {
       space: "till",
@@ -959,11 +971,8 @@ figures:
   assert.deepStrictEqual(changed(`{name: "'Shut'"}`, `{name: "'Open to all'"}`), [
     "“shut” does something different on sales.",
   ]);
-  const everyRole = changed(
-    "{see: all, show: [name, stage]}",
-    "{see: all, do: [add, edit, shut]}",
-  ).join(" ");
-  for (let at = 0; at < 10; at += 1) assert.include(everyRole, `Desk ${at}`);
+  const everybody = changed("{see: all, show: [name, stage]}", "{see: all, do: [add, edit, shut]}");
+  assert.include(everybody[0], "P0, P1, P2, P3, P4, P5, P6 and 3 others will see");
   const told = said(
     side(live, `${board}automations:\n  paid: {when: {figure: taken, above: 100}, tell: me}\n`),
   );
@@ -1001,7 +1010,7 @@ it("a card for a changed Space says what is new to its people, and nothing that 
       before: side(from),
       after: side(to),
       look: [],
-      held: new Set(held),
+      held: has(...held),
       naming: { home: "INR" },
     }).lines;
   const lines = [
@@ -1011,8 +1020,8 @@ it("a card for a changed Space says what is new to its people, and nothing that 
   ];
   // Nobody holds the role yet, so nobody will see anything.
   assert.deepStrictEqual(said([]), lines);
-  assert.deepStrictEqual(said(["loans/team"]), [
-    "Team will see deposit and deposit back on loans.",
+  assert.deepStrictEqual(said(["all: loans/team"]), [
+    "Everyone will see deposit and deposit back on loans.",
     ...lines,
   ]);
   assert.deepStrictEqual(said([], next, live), [
@@ -1074,11 +1083,11 @@ screens:
     before: side(live),
     after: side(next),
     look: [],
-    held: new Set(["rentals/desk"]),
+    held: has("zoya: rentals/desk"),
     naming: { home: "INR" },
   });
   const both = [
-    "Desk can use “hand out” and “hasn't left yet” on pieces.",
+    "Zoya can use “hand out” and “hasn't left yet” on pieces.",
     "Removed rule: “Nothing goes out on a Sunday.”",
     "Adds tag and day rate to gear, and the view “Out now”.",
     "New rule: “Say what it is and when it is due.”",
@@ -1124,62 +1133,440 @@ ${viewer}`;
       before: side(from),
       after: side(to),
       look: [],
-      held: new Set(["hiring/hiring_viewer"]),
+      held: has("dev: hiring/hiring_viewer"),
       naming: { home: "INR" },
     });
   const good = hiring(sees("[name, stage]"));
   const cant = "Can't see pay offered, interview notes, why turned down and notes on candidates.";
-  assert.deepStrictEqual(said(hiring(""), good).brief, [
-    `Hiring viewer will see all candidates. ${cant}`,
-  ]);
+  assert.deepStrictEqual(said(hiring(""), good).brief, [`Dev will see all candidates. ${cant}`]);
   // One that forgot to hide the notes reads differently.
   assert.deepStrictEqual(said(hiring(""), hiring(sees("[name, stage, notes]"))).brief, [
-    "Hiring viewer will see all candidates. Can't see pay offered, interview notes and why turned down on candidates.",
+    "Dev will see all candidates. Can't see pay offered, interview notes and why turned down on candidates.",
   ]);
   assert.deepStrictEqual(said(good, hiring(sees("all"))).lines, [
-    "Hiring viewer will see pay offered, interview notes, why turned down and notes on candidates.",
+    "Dev will see pay offered, interview notes, why turned down and notes on candidates.",
   ]);
   // Given to someone who opens them already, a second role says only what it adds.
   const rates = `${good}  rates:
     candidates: {see: all, show: [name, stage, pay], do: []}
 `;
-  const given = (has: ReadonlyArray<string>) =>
+  const given = (...held: ReadonlyArray<string>) =>
     cardLines({
       before: side(good),
       after: side(rates),
       look: [],
-      held: new Set(["hiring/hiring_viewer"]),
-      gives: {
-        space: "hiring",
-        to: new Map([["rates", [{ name: "Zoya", everyone: false, has }]]]),
-      },
+      held: has(...held),
+      gives: has("zoya: hiring/rates"),
       naming: { home: "INR" },
     }).lines[0];
-  assert.strictEqual(given(["hiring_viewer"]), "Zoya will see pay offered on candidates.");
   assert.strictEqual(
-    given([]),
+    given("zoya: hiring/hiring_viewer"),
+    "Zoya will see pay offered on candidates.",
+  );
+  assert.strictEqual(
+    given("all: hiring/hiring_viewer"),
+    "Zoya will see pay offered on candidates.",
+  );
+  assert.strictEqual(
+    given(),
     "Zoya will see all candidates. Can't see interview notes, why turned down and notes on candidates.",
   );
   assert.deepStrictEqual(said(hiring(sees("all")), good).lines, [
-    "Hiring viewer will no longer see pay offered, interview notes, why turned down and notes on candidates.",
+    "Dev will no longer see pay offered, interview notes, why turned down and notes on candidates.",
   ]);
   const more = "      phone: {type: text}\n      email: {type: text}\n";
   assert.deepStrictEqual(said(good, hiring(sees("[name, stage]"), more)).lines, [
     "Adds phone and email to candidates.",
-    "Hiring viewer can't see phone and email on candidates.",
+    "Dev can't see phone and email on candidates.",
   ]);
   // More than a line holds is counted, never left out.
   const five = "[name, stage, phone, email, reason]";
   const long =
     more + "      agency: {type: text}\n      fee: {type: money}\n      visa: {type: text}\n";
   assert.deepStrictEqual(said(hiring("", long), hiring(sees(five), long)).brief, [
-    "Hiring viewer will see all candidates. Can't see all amounts, interview notes, notes, agency and visa on candidates.",
+    "Dev will see all candidates. Can't see all amounts, interview notes, notes, agency and visa on candidates.",
   ]);
   const six = `${long}      school: {type: text}\n      city: {type: text}\n`;
   assert.deepStrictEqual(said(hiring("", six), hiring(sees(five), six)).brief, [
-    "Hiring viewer will see all candidates. Can't see all amounts, interview notes, notes, agency and 3 other details on candidates.",
+    "Dev will see all candidates. Can't see all amounts, interview notes, notes, agency and 3 other details on candidates.",
     "Look at it first for the rest.",
   ]);
+});
+
+it("a card tells each person what changes for them, whichever of their roles gives it", () => {
+  const live = `space: freelancers
+name: Freelancers
+kinds:
+  freelancers:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      trade: {type: text}
+      day_rate: {type: money}
+roles:
+  team:
+    freelancers: {see: all, show: [name, trade], do: []}
+  rates:
+    freelancers: {see: all, show: [name, day_rate], do: []}
+`;
+  const next = live
+    .replace("roles:", "  bookings:\n    title: what\n    fields: {what: {type: text}}\nroles:")
+    .replace(/ {2}rates:\n.*\n/, "    bookings: {see: all, do: []}\n");
+  const side = (body: string) => {
+    const { c, sources, problems } = readWhole([], { space: "freelancers", body });
+    assert.deepStrictEqual(problems, []);
+    return sideOf(c!, sources);
+  };
+  const said = (from: string, to: string, held: ReadonlyArray<string>) =>
+    cardLines({
+      before: side(from),
+      after: side(to),
+      look: [],
+      held: has(...held.map((one) => one.replace(": ", ": freelancers/"))),
+      naming: { home: "INR" },
+    });
+  assert.deepStrictEqual(said(live, next, ["all: team", "zoya: rates"]).lines, [
+    "Everyone will see all bookings.",
+    "Zoya will no longer see day rate on freelancers.",
+    "Adds bookings.",
+  ]);
+  // One role may shrink while another still gives the same.
+  const less = live.replace("[name, trade]", "[name]");
+  const twice = live.replace("[name, day_rate]", "[name, trade, day_rate]");
+  assert.deepStrictEqual(
+    said(twice, twice.replace("[name, trade]", "[name]"), ["all: team", "zoya: rates"]).lines,
+    ["Everyone but Zoya will no longer see trade on freelancers."],
+  );
+  assert.deepStrictEqual(said(live, less, ["zoya: team", "dev: team"]).lines, [
+    "Zoya and Dev will no longer see trade on freelancers.",
+  ]);
+  const six = ["zoya", "dev", "ines", "omar", "asha", "ravi"].map((one) => `${one}: team`);
+  assert.deepStrictEqual(said(live, less, six), {
+    lines: ["Zoya, Dev, Ines, Omar, Asha and Ravi will no longer see trade on freelancers."],
+    brief: [
+      "Zoya, Dev and 4 others will no longer see trade on freelancers.",
+      "Look at it first for the rest.",
+    ],
+  });
+  // More for everyone, and for one of them more again.
+  const more = live
+    .replace("[name, trade], do: []", "[name, trade], do: [add]")
+    .replace("[name, day_rate], do: []", "[name, day_rate], do: [edit]");
+  assert.deepStrictEqual(said(live, more, ["all: team", "zoya: rates"]).lines, [
+    "Everyone can add freelancers.",
+    "Zoya can also edit freelancers.",
+  ]);
+  // All of them, then only some.
+  const some = live.replace(
+    "{see: all, show: [name, trade]",
+    '{see: "blank(trade)", show: [name, trade]',
+  );
+  assert.deepStrictEqual(said(live, some, ["all: team"]).lines, [
+    "Everyone will no longer see some freelancers.",
+  ]);
+});
+
+it("a card for people with several roles is right about steps, totals over everything and fixed details", () => {
+  const live = `space: shop
+name: Shop
+kinds:
+  parts:
+    title: name
+    fields:
+      name: {type: text}
+      order: {type: link, to: orders}
+      cost: {type: number}
+  orders:
+    title: name
+    fields:
+      name: {type: text}
+      holder: {type: person}
+      place: {type: text}
+    values:
+      spent: "sum(parts.cost)"
+    stages: {open: {}, shut: {}}
+    moves:
+      shut: {from: [open], to: shut}
+      reopen: {from: [shut], to: open}
+roles:
+  desk:
+    orders: {see: "holder = me", show: [name, holder, place, stage], fixed: [place], do: [edit, shut]}
+  lead:
+    orders: {see: all, show: [name, holder, stage], do: [shut]}
+`;
+  const side = (body: string) => {
+    const { c, sources, problems } = readWhole([], { space: "shop", body });
+    assert.deepStrictEqual(problems, []);
+    return sideOf(c!, sources);
+  };
+  const said = (from: string, to: string, ...held: ReadonlyArray<string>) => {
+    assert.include(live, from);
+    return cardLines({
+      before: side(live),
+      after: side(live.replace(from, to)),
+      look: [],
+      held: has(...held),
+      naming: { home: "INR" },
+    }).lines;
+  };
+  const both = ["all: shop/desk", "zoya: shop/lead"];
+  assert.deepStrictEqual(said("[edit, shut]", "[edit]", ...both), [
+    "Everyone but Zoya can no longer use “shut” on orders.",
+  ]);
+  assert.deepStrictEqual(said("do: [shut]", "do: [shut, reopen]", ...both), [
+    "Zoya can use “reopen” on orders.",
+  ]);
+  assert.deepStrictEqual(said("fixed: [place], ", "", ...both), [
+    "Everyone can change place on orders.",
+  ]);
+  assert.deepStrictEqual(
+    said("stage], do: [shut]", "stage], in_full: [spent], do: [shut]", ...both),
+    ["Zoya will see spent on orders, counting what they can't open."],
+  );
+  // Another role shows the step on their own orders alone.
+  assert.deepStrictEqual(said("[name, holder, stage]", "[name, holder]", ...both), [
+    "Zoya will no longer see stage on some orders.",
+  ]);
+  assert.deepStrictEqual(said('"holder = me"', "all", ...both), [
+    "Everyone but Zoya will see all orders and can edit and use “shut” on other orders. Can't see spent on orders.",
+    "Zoya will see place on other orders and can edit other orders.",
+  ]);
+  // Nobody has the role that changes, or nobody has any.
+  assert.deepStrictEqual(said("do: [shut]", "do: [shut, reopen]", "all: shop/desk"), [
+    "Changes a role, but not what anyone sees or does now.",
+  ]);
+});
+
+it("who can open a new Space is said once for each person, with every role they have", () => {
+  const { c } = compile([
+    {
+      space: "jobs",
+      name: "Jobs",
+      kinds: { jobs: { fields: { name: { type: "text" } } } },
+      roles: { team: { jobs: { see: "all" } }, rates: { jobs: { see: "all" } } },
+    } as unknown as Def,
+  ]);
+  const opens = (...rows: ReadonlyArray<string>) => whoOpens(c, [c.def], has(...rows), true);
+  assert.strictEqual(
+    opens("zoya: jobs/team", "zoya: jobs/rates", "dev: jobs/team"),
+    "Owners, Zoya (Rates and Team) and Dev (Team) can open it.",
+  );
+  assert.strictEqual(
+    opens("all: jobs/team", "zoya: jobs/rates", "dev: jobs/team"),
+    "Owners, everyone (Team) and Zoya (also Rates) can open it.",
+  );
+});
+
+it("a card names a kind or a detail for someone exactly when what they really see of it changes", () => {
+  const KINDS = ["apples", "crates"];
+  const FIELDS: Readonly<Record<string, ReadonlyArray<string>>> = {
+    apples: ["name", "price", "note"],
+    crates: ["code", "worth", "size"],
+  };
+  const TESTS: Readonly<Record<string, ReadonlyArray<string | undefined>>> = {
+    apples: [
+      undefined,
+      "red = 'yes'",
+      "ripe = 'yes'",
+      "red = 'yes' or ripe = 'yes'",
+      "red = 'yes' and ripe = 'yes'",
+    ],
+    crates: [undefined, "full = 'yes'", "not blank(apple)"],
+  };
+  const PEOPLE = ["Zoya", "Dev", "Omar"];
+  const ROLES = ["one", "two", "three"];
+  const definition = (random: ReturnType<typeof randomly>, follows: boolean): Def =>
+    ({
+      space: "farm",
+      name: "Farm",
+      kinds: {
+        apples: {
+          title: "name",
+          fields: {
+            name: { type: "text" },
+            price: { type: "number" },
+            note: { type: "text" },
+            red: { type: "choice", of: ["yes", "no"] },
+            ripe: { type: "choice", of: ["yes", "no"] },
+          },
+        },
+        crates: {
+          title: "code",
+          ...(follows ? { follows: "apple" } : {}),
+          fields: {
+            code: { type: "text" },
+            size: { type: "number" },
+            full: { type: "choice", of: ["yes", "no"] },
+            apple: { type: "link", to: "apples" },
+          },
+          values: { worth: "apple.price" },
+        },
+      },
+      roles: Object.fromEntries(
+        ROLES.map((role) => [
+          role,
+          Object.fromEntries(
+            KINDS.filter(() => random.chance(0.7)).map((kind) => {
+              // Going with an apple they can't open and needing one, it would open nothing at all.
+              const tests = TESTS[kind]!.filter((test) => !follows || !test?.includes("apple"));
+              const see = random.one(tests);
+              const marks = kind === "apples" ? ["red", "ripe"] : ["full", "apple"];
+              const show = FIELDS[kind]!.filter(
+                (name, at) => at === 0 || (name !== "worth" && random.chance(0.5)),
+              );
+              return [
+                kind,
+                {
+                  see: see ?? "all",
+                  show: random.chance(0.2) ? "all" : [...show, ...marks],
+                  do: random.chance(0.4) ? ["edit"] : [],
+                },
+              ];
+            }),
+          ),
+        ]),
+      ),
+    }) as unknown as Def;
+  const yesNo = ["yes", "no"];
+  const rec = (kind: string, id: string, f: Record<string, unknown>) => ({
+    id,
+    kind,
+    rev: 1,
+    stage: "",
+    cur: "INR",
+    f,
+    by: "rhea",
+    at: "2026-12-22T00:00",
+    changed: "2026-12-22T00:00",
+    since: "2026-12-22T00:00",
+  });
+  const apples = yesNo.flatMap((red) =>
+    yesNo.map((ripe) =>
+      rec("apples", `apples:${red}${ripe}`, { name: "x", price: null, red, ripe }),
+    ),
+  );
+  const crates = [null, ...apples.map((one) => one.id)].flatMap((apple) =>
+    yesNo.map((full) =>
+      rec("crates", `crates:${apple?.slice(7)}${full}`, { code: "x", full, apple }),
+    ),
+  );
+  const world = { today: "2026-12-22", by: { apples, crates }, n: {} } as unknown as State;
+  /** What someone gets of each record: nothing, or its details and whether they may edit it. */
+  const sightOf = (def: Def, roles: ReadonlyArray<string>) => {
+    const { c, problems } = compile([def]);
+    assert.deepStrictEqual(problems, []);
+    const held = withHeldRoles(c);
+    const who = {
+      id: "p",
+      owner: false,
+      roles: withAlso(
+        held,
+        roles.map((one) => `farm/${one}`),
+      ),
+    };
+    const e = eyes(held, world, who);
+    return new Map(
+      [...apples, ...crates].map((one) => {
+        const r = one as unknown as Parameters<typeof fieldFor>[1];
+        const through = e.through(r);
+        const shown = FIELDS[one.kind]!.filter((name) => fieldFor(e, r, name) !== undefined);
+        const edits = through.some((grant) => grant.do.has("edit"));
+        return [r, through.length ? new Set([...shown, ...(edits ? ["edit"] : [])]) : undefined];
+      }),
+    );
+  };
+  type Sight = ReturnType<typeof sightOf>;
+  /** Kinds newly met, and details newly shown on records, each as the card would name it. */
+  const newly = (was: Sight, now: Sight) => {
+    const kinds = new Set<string>();
+    const onOpen = new Set<string>();
+    const anywhere = new Set<string>();
+    for (const [r, has] of now) {
+      if (has === undefined) continue;
+      const had = was.get(r);
+      if (had === undefined) kinds.add(r.kind);
+      for (const name of has) {
+        if (had?.has(name)) continue;
+        anywhere.add(`${name} on ${r.kind}`);
+        if (had !== undefined) onOpen.add(`${name} on ${r.kind}`);
+      }
+    }
+    return { kinds, onOpen, anywhere };
+  };
+  const isAbout = (line: string, name: string) => {
+    const who = /^(.*?),? (?:now and later, )?(?:will|can|may) /.exec(line)![1]!;
+    return who.startsWith("Everyone") ? !who.includes(name) : who.includes(name);
+  };
+  /** The kinds and details one person's lines name. */
+  const mentions = (lines: ReadonlyArray<string>) => {
+    const kinds = new Set<string>();
+    const names = new Set<string>();
+    for (const line of lines) {
+      const [sentence = ""] = line.split(/\.(?: |$)/);
+      const [seen = "", does = ""] = / see /.test(sentence)
+        ? sentence.replace(/^.*? see /, "").split(" and can ")
+        : ["", sentence.replace(/^.*?(?=edit )/, "")];
+      let waiting: string[] = [];
+      for (const item of seen.split(/, | and /).filter(Boolean)) {
+        const [, word = "", on] =
+          /^(?:all |some )?(?:other )?(\w+)(?: on (?:some |other )?(\w+))?$/.exec(item)!;
+        if (KINDS.includes(word)) kinds.add(word);
+        else waiting.push(word);
+        if (on === undefined) continue;
+        for (const name of waiting) names.add(`${name} on ${on}`);
+        waiting = [];
+      }
+      for (const [, on] of does.matchAll(/(?:edit|and)(?= (?:some |other )?(\w+))/g))
+        if (KINDS.includes(on!)) names.add(`edit on ${on}`);
+    }
+    return { kinds, names };
+  };
+  let changed = 0;
+  for (let seed = 1; seed <= 1500; seed += 1) {
+    const random = randomly(seed);
+    const follows = random.chance(0.4);
+    const [from, to] = [definition(random, follows), definition(random, follows)];
+    // Half the time only one role is written anew.
+    if (random.chance(0.5)) to.roles = { ...from.roles, two: to.roles!.two! };
+    const some = () => ROLES.filter(() => random.chance(0.35));
+    const team = some();
+    const own = new Map(PEOPLE.map((name) => [name, some()] as const));
+    const held = has(
+      ...team.map((role) => `all: farm/${role}`),
+      ...PEOPLE.flatMap((name) => own.get(name)!.map((role) => `${name}: farm/${role}`)),
+    );
+    const side = (def: Def) => ({ c: compile([def]).c, def, spaces: new Set(["farm"]) });
+    const { lines } = cardLines({
+      before: side(from),
+      after: side(to),
+      look: [],
+      held,
+      naming: { home: "INR" },
+    });
+    const people = lines.filter((line) => /^(?:Everyone|Zoya|Dev|Omar)\b/.test(line));
+    for (const name of [
+      ...PEOPLE.filter((one) => own.get(one)!.length),
+      ...(team.length ? ["Ines"] : []),
+    ]) {
+      const roles = [...new Set([...team, ...(own.get(name) ?? [])])];
+      const [was, now] = [sightOf(from, roles), sightOf(to, roles)];
+      const theirs = people.filter((line) => isAbout(line, name));
+      const isLoss = (line: string) => line.includes(" no longer ");
+      const where = `seed ${seed}, ${name}: ${JSON.stringify(theirs)}`;
+      for (const [real, told] of [
+        [newly(was, now), mentions(theirs.filter((line) => !isLoss(line)))],
+        [newly(now, was), mentions(theirs.filter(isLoss))],
+      ] as const) {
+        changed += real.kinds.size + real.onOpen.size;
+        assert.deepStrictEqual([...told.kinds].toSorted(), [...real.kinds].toSorted(), where);
+        for (const one of real.onOpen)
+          assert.isTrue(told.names.has(one), `${one} unsaid, ${where}`);
+        for (const one of told.names)
+          assert.isTrue(real.anywhere.has(one), `${one} untrue, ${where}`);
+      }
+    }
+  }
+  assert.isAbove(changed, 1000);
 });
 
 it("parse refusals include snippets and space_check lists every missed slip with pasteable examples", () => {

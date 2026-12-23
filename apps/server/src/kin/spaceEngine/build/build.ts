@@ -31,7 +31,6 @@ import { drawSpaces } from "../service/pageBuilder.ts";
 import type {
   CheckAsk,
   Company,
-  HeldRole,
   RolesGiven,
   Source,
   SpaceNote,
@@ -42,6 +41,7 @@ import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine 
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
+import { namedHolders } from "./peopleWords.ts";
 import {
   checkKeyOf,
   isAsked,
@@ -207,23 +207,6 @@ const spaceCard = Effect.fn("SpaceBuild.card")(function* (
   });
   return cards.find((card) => card.space === space);
 });
-
-/** What was given to people still here, by the name a card gives them. Owners hold no role. */
-type Holder = Pick<HeldRole, "space" | "role" | "person"> & {
-  readonly name: string;
-  readonly everyone: boolean;
-};
-export const namedHolders = (
-  held: ReadonlyArray<Pick<HeldRole, "space" | "role" | "person">>,
-  everyone: ReadonlyArray<CompanyPerson>,
-) =>
-  held.flatMap(({ space, role, person }): ReadonlyArray<Holder> => {
-    if (person === null) return [{ space, role, person, name: "everyone", everyone: true }];
-    const them = everyone.find(({ id }) => id === person);
-    return them?.here && !them.owner
-      ? [{ space, role, person, name: them.name, everyone: false }]
-      : [];
-  });
 
 export const makeSpaceBuild = (deps: BuildDeps) => {
   const { store, drafts } = deps;
@@ -728,7 +711,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     );
     const everyone = yield* deps.people(orgId);
     return [...Map.groupBy(namedHolders(held, everyone), (one) => one.role)].map(([role, some]) =>
-      some.some((one) => one.everyone)
+      some.some((one) => one.person === null)
         ? `Everyone on the team will have ${roleWord(role)} again.`
         : `${named([...new Set(some.map((one) => one.name))])} will have ${roleWord(role)} again.`,
     );
@@ -803,14 +786,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const given = namedHolders(
       gives.map((one) => ({ ...one, space: draft.space })),
       everyone,
-    ).map((one) => ({
-      ...one,
-      has: holders.flatMap((held) =>
-        held.space === draft.space && (held.everyone || held.person === one.person)
-          ? [held.role]
-          : [],
-      ),
-    }));
+    );
     const was = compileSources(state.against).c;
     const numbers = yield* Effect.forEach(
       Object.values(c.kinds).flatMap((kind) =>
@@ -837,8 +813,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       after: sideOf(c, awake),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
-      held: new Set(holders.map((one) => heldIn(one.space, one.role))),
-      gives: { space: draft.space, to: Map.groupBy(given, (one) => one.role) },
+      held: holders,
+      gives: given,
       people: [
         ...(unshared.length
           ? [

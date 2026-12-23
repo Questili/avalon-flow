@@ -316,7 +316,9 @@ definition and the check, never by the model. It is one card. For a change it sa
 will notice, worst first; what doesn't fit is on the draft, and the card says so. Who sees or does
 more is never what is left out, and whatever a role isn't shown on a kind it opens is named or
 counted, never passed over: an owner can't otherwise tell a good draft from one that forgot to hide
-something.
+something. Its lines are about people, not roles (`build/peopleWords.ts`): all that a person's roles and
+everyone's give together before, against after. A loss that rests on a test the host can't compare is
+said as "may".
 
 Someone who isn't an owner can still get a change going: their agent asks an owner on a card that
 names each new part. The owner's tap is their own ask for those parts and no others (`tappedBuilds`
