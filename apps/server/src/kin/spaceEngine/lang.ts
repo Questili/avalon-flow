@@ -266,7 +266,7 @@ export type Def = {
   /** Other Spaces' kinds this one reads, and the fields and values it adds to them. */
   uses?: Record<
     string,
-    { fields?: Record<string, FieldDef>; values?: Record<string, string> } | null
+    { fields?: Record<string, FieldDef>; values?: Record<string, Worked> } | null
   >;
   kinds: Record<string, KindDef>;
   figures?: Record<string, Worked>;
@@ -317,7 +317,7 @@ export type Wait = {
   name: string;
   on: string;
   by?: string;
-  /** The person a record names. Without one, `on` is a role: everyone who holds it, else the owners. */
+  /** The person a record names. Without one, `on` is a role: everyone who holds it, else the owners. `owners` nobody holds. */
   who?: Node;
   until?: Node;
   while?: Node;
@@ -504,6 +504,8 @@ const MOST_PLACES = 10;
 const MOST_STEPS = 20_000;
 /** The most steps waiting inside one another. The database refuses at 1,000 of its own. */
 const MOST_DEEP = 200;
+/** What a wait is on when it is the owners themselves, whom no definition names. */
+export const OWNERS = "owners";
 /** What `to` says when a link may point at anything. */
 export const ANY = "any record";
 /** How many parts each function takes. */
@@ -1026,7 +1028,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           outer: s.kind ? { kind: s.kind, space: s.space } : undefined,
         };
         const spanScope: Scope = { ...s, allowThis: true };
-        const reads = r.fn === "sum" ? ["money", "num"] : ["date"];
+        const isSize = r.fn === "min" || r.fn === "max";
+        const reads = r.fn === "sum" || isSize ? ["money", "num"] : ["date"];
         if (r.fn !== "count" && !r.item)
           throw new Problem(
             s.place,
@@ -1056,7 +1059,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             s.place,
             r.fn === "sum"
               ? `Can't add up ${r.kind}.${r.item}: it is ${show(item.ty)}.`
-              : `"${r.fn}" needs a date, but ${r.kind}.${r.item} is ${show(item.ty)}.`,
+              : `"${r.fn}" needs ${isSize ? "a number or an amount" : "a date"}, but ${r.kind}.${r.item} is ${show(item.ty)}.`,
           );
         const on = r.on ? want(type(r.on, inner), "date", s, "`on`") : undefined;
         const from = r.from ? want(type(r.from, spanScope), "date", s, "`from`") : undefined;
@@ -1115,6 +1118,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
                 ? "@" + ty.cur.slice(link.length + 2)
                 : "each"),
           };
+          if (isSize && ty.cur === "each")
+            throw new Problem(
+              s.place,
+              `"${r.fn}" can't compare amounts in several currencies. Add \`where currency = this.currency\`.`,
+            );
         }
         let each: Node | undefined;
         if (by && r.each) {
@@ -1143,7 +1151,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         }
         return {
           op: "agg",
-          fn: r.fn,
+          // The largest number is found as the latest date is.
+          fn: r.fn === "max" ? "latest" : r.fn === "min" ? "earliest" : r.fn,
           kind: r.kind,
           link,
           item: r.fn === "count" ? undefined : item,
@@ -1173,6 +1182,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             "count",
             "earliest",
             "latest",
+            "min",
+            "max",
             "first",
             "last",
           ]);
@@ -1814,10 +1825,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           const roles = rolesIn.get(homes.get(k)) ?? {};
           // A field called what a role is called too is the field, as it is in every formula.
           const isOwn = names(k).includes(w.on);
-          const isRole = !isOwn && Object.hasOwn(roles, w.on);
+          const isRole = !isOwn && (Object.hasOwn(roles, w.on) || w.on === OWNERS);
           if (/^[a-z]\w*$/.test(w.on) && !isOwn && !isRole && w.on !== "me")
             throw new Problem(p, `Nobody here is called "${w.on}".`, [
-              ...near(w.on, [...Object.keys(roles), ...names(k)]),
+              ...near(w.on, [...Object.keys(roles), ...names(k), OWNERS]),
             ]);
           const who = isRole ? undefined : formula(w.on, p, k);
           if (who && who.ty.t !== "person")

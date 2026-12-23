@@ -428,7 +428,9 @@ kinds:
     stages: { open: {}, paid: {} }
     moves: { pay: { from: [open], to: paid } }
     done: "stage = 'paid'"
-    waits: { on: added_by, by: due }
+    waits:
+      pay: { on: added_by, by: due }
+      agree: { on: owners, while: "amount > 100", say: Agree to it }
     repeats: { on: due, every: every, when: "due <= today" }
 roles:
   front_desk: { bills: { see: all, do: [add, pay] } }
@@ -443,6 +445,26 @@ roles:
     );
     return list!.rows.map(({ cells }) => `${cells.tenant} ${cells.due}`);
   });
+
+  it.effect("asks the owners, and only them, where a wait is on them", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(BILLS, false);
+      const bill = (tenant: string, amount: number): KinEngineCommand => ({
+        do: "add",
+        kind: "bills",
+        with: { tenant, amount, due: "2027-03-01" },
+      });
+      yield* actAs(zoya, [bill("Small", 5), bill("Large", 500)]);
+      const asked = Effect.fnUntraced(function* (person: KinPersonId) {
+        const store = yield* SpaceRecords.SpaceRecords;
+        const who = yield* store.who(orgId, { id: person, owner: person === rhea });
+        const all = yield* readSpaceWaits({ orgId, who, moment: `${TODAY}T10:00`, on: person });
+        return all.filter((one) => one.wait === "agree").map((one) => [one.title, one.role]);
+      });
+      assert.deepStrictEqual(yield* asked(rhea), [["Large", "owners"]]);
+      for (const person of [zoya, dev]) assert.deepStrictEqual(yield* asked(person), []);
+    }).pipe(Effect.provide(makeLayer())),
+  );
 
   it.effect("adds next month's once its day comes, and says nothing changed on this one", () =>
     Effect.gen(function* () {

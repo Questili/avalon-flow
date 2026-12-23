@@ -137,7 +137,8 @@ checked and versioned with everything else, and written out in words on the publ
    another Space is refused. When a draft uses a kind from another unpublished draft, both are
    checked and published together as one.
 6. An agent that drafts a second kind for something the company already has is stopped and shown the
-   first. Only a person can keep both.
+   first. It may say they are different things; the card then tells the owner there will be both, and
+   only their tap keeps them.
 7. Several records in several Spaces are saved together or not at all. Rules are checked once, at
    the end.
 

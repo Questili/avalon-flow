@@ -1916,6 +1916,62 @@ ${more}`;
   ]);
   expect(s.by.jobs![0]!.f).toMatchObject({ holder: null, last: "rhea" });
 });
+it("takes the best and the worst of a number, blank while there is none", () => {
+  const marks = (more = "", school = "") => `space: school
+name: School
+kinds:
+  pupils:
+    title: name
+    fields: { name: { type: text, need: true }, owner_note: { type: text } }
+    values: { best: "max(marks.mark)", worst: "min(marks.mark where mark > 0)" }
+  marks:
+    fields:
+      pupil: { type: link, to: pupils, need: true }
+      mark: { type: number, places: 1, signed: true }
+      seen: { type: choice, of: ["yes", "no"], start: "'no'" }
+    done: "seen = 'yes'"
+    waits: { on: ${more || "owners"} }
+figures: { top: "max(marks.mark)" }
+${school}`;
+  const c = company(marks());
+  const s = world(c, [
+    add("pupils", { name: "Ana" }, "a"),
+    add("pupils", { name: "Ben" }),
+    ...[71.5, null, -3, 64].map((mark) => add("marks", { pupil: "$a", mark })),
+  ]);
+  expect(["best", "worst"].map((name) => value(c, s, "pupils:1", name))).toEqual([71.5, 64]);
+  expect(value(c, s, "pupils:2", "best")).toBe(null);
+  expect(run(cx(c, s), c.figures.school__top!.node)).toBe(71.5);
+  expect(parity(c, [s]).differ).toBeUndefined();
+  expect(said(marks().replace("max(marks.mark)", "max(marks.seen)"))).toContain(
+    '"max" needs a number or an amount',
+  );
+  // It can wait on the owners by name, and only where no role is called that.
+  expect(view(c, s, owner).waits[0]).toMatchObject({ role: "owners" });
+  expect(said(marks("nobody"))).toContain('Nobody here is called "nobody"');
+  expect(said(marks("owners", "roles: { owners: { pupils: { see: all } } }"))).toContain(
+    "owners can't open marks",
+  );
+  // What one Space adds to another's kind is written as it is at home.
+  const more = `space: club
+name: Club
+uses:
+  pupils: { values: { hopeful: { is: "if(best > 60, 'yes', 'no')", words: Could join, late: true } } }
+kinds: {}
+`;
+  const both = company(marks(), more);
+  expect(both.kinds.pupils!.values.hopeful).toMatchObject({ late: true });
+  expect(value(both, s, "pupils:1", "hopeful")).toBe("yes");
+  const automations = canOf({
+    c,
+    spaces: ["school"],
+    people: [],
+    home: "INR",
+    needs: [],
+    agent: "",
+  });
+  expect(automations.itself).toEqual(["Asks the owners about marks until one of them answers."]);
+});
 it("asks whether something that is over should still be given new ones", () => {
   const sites = (stages: string, more = "") =>
     closedNotes(

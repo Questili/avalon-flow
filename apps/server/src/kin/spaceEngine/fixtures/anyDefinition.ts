@@ -284,6 +284,7 @@ function formulas(
           () => `workdays(${next("day")}, ${next("day")})`,
           () => `workhours(${moment()}, ${moment()})`,
           () => `count(${over((child) => ({ item: child }))})`,
+          () => `${one(["min", "max"])}(${over((child) => ({ item: of(child, "num") }))})`,
           () => summed("num"),
           () => picked("num"),
         ])();

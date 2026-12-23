@@ -7,6 +7,7 @@ import {
   type C,
   type Def,
   type FieldDef,
+  type Worked,
   type KindDef,
 } from "./lang.ts";
 import type { Source } from "./types.ts";
@@ -175,7 +176,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
               `${k} already has "${name}", from ${added.get(`${k}.${name}`) ?? homes.get(k)}.`,
             );
           else if (part === "values") {
-            (kind.values ??= named())[name] = String(x);
+            (kind.values ??= named())[name] = (isMap(x) ? bare(x) : String(x)) as Worked;
             added.set(`${k}.${name}`, d.space);
           } else if (!isMap(x) || typeof (x as FieldDef).type !== "string")
             report(at, "A field needs its type.");

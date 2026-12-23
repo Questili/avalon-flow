@@ -133,7 +133,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # A plain day at the end stays free for the next one, as at a hotel. When the last day is used up too (time off, a hire by the day): to: "last_day + 1"
   # each: [doctor, room, patient] instead of by: no two that share any ONE of them overlap. Never write an overlap as a count() rule.
   done: "stage = 'paid'"                                # every stage must be able to reach done
-  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}. on: a person field, or a role here: everyone who holds it until one of them acts, or the owners when nobody can
+  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}. on: a person field, or a role here: everyone who holds it until one of them acts, or the owners when nobody can; on: owners asks just them
   # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and on the move only_if "who != me". me = whoever is asked, so nobody is asked about their own. No by: it shows at once.
   repeats: {on: due, every: every, when: "owed = 0"}    # makes the next one, once, when \`when\` comes to be so by any save, on this record or another. "owed = 0 or due <= today" also brings it by itself on its day, paid or not. every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
   follows: client                                       # or [client, project]; hides record if viewer can't open linked one. A role that doesn't open clients too then shows none of these: say so to the owner, who gives both in one tap
@@ -184,7 +184,7 @@ Formulas
   workdays(first_day, last_day): days worked, both ends counted, without days off and holidays (Company details; past the last holiday listed, only days off): time off from Friday to Monday is 2. add_workdays(asked_on, 2): the day 2 working days later. In an example: company: {days_off: [sat, sun], holidays: [2026-12-25]};
   workhours(from, to) and add_workhours(asked_at, 4): the same in hours the company is open (hours: ["09:00", "18:00"] in an example's company), both on fields with time: true, as in "answer within 4 working hours". They can go in waits.by through a value;
   state_of(x): the state a place or tax number is in, blank for one abroad or that names none;
-  sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); ("on" ALWAYS before "where").
+  sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); max(k.f) and min(k.f) of a number or amount, blank with none; ("on" ALWAYS before "where").
   first(k.f on d) and last(k.f on d): the value on the oldest or newest record by d.
   sum(expenses.amount on bought from starts to ends where category = this.category) # both days count; this.x = the record the formula is on; no link needed
   sum(lines.amount by tax_rate as round(amount * tax_rate / 100)) # worked out once per tax_rate, then added

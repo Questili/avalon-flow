@@ -427,6 +427,10 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
       (one: { place: string }) => one.place === "kinds.buyers",
     );
     assert.include(stopped?.say, "Clients are already kept", second.text);
+    // Said to be something else, it goes on, and the owner reads of both before the tap.
+    assert.include(stopped?.say, '"keep": ["buyers"]');
+    const apart = yield* call("space_draft", { space: "visits", keep: ["buyers"] });
+    assert.notInclude(JSON.stringify(apart.json.problems), "already kept", apart.text);
 
     const first = yield* call("space_draft", { space: "visits", body: VISITS });
     assert.isFalse(first.json.ok, first.text);

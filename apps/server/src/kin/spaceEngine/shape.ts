@@ -304,7 +304,7 @@ const DEF: Shape = {
     name: "text",
     icon: { oneOf: KIN_ENGINE_ICONS },
     holds: "names",
-    uses: { map: { keys: { ...KIND.keys, values: { map: "formula" } } } }, // What it may not add is refused by name in company.ts.
+    uses: { map: KIND }, // What it may not add is refused by name in company.ts.
     kinds: { map: KIND },
     figures: { map: WORKED },
     roles: {

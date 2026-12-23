@@ -608,9 +608,9 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
     const first = n.fn === "earliest";
     return (x, r) => {
       const sub = within(x, r);
-      let best: string | null = null;
+      let best: string | number | null = null;
       for (const c of counted(x, n, r)) {
-        const v = it(sub, c) as string | null;
+        const v = it(sub, c) as string | number | null;
         if (v !== null && (best === null || (first ? v < best : v > best))) best = v;
       }
       return best;
