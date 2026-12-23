@@ -35,6 +35,9 @@ import {
   type LeadContextProvider,
 } from "./types.ts";
 
+const TAKE_BACK_RULE =
+  "Take back one that is settled or wrong now with kin_ask close; never tell them not to tap it.";
+
 export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
   {
     id: "questions.open",
@@ -159,6 +162,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
               quote(QUOTE_LABELS.eventData, { openAsks: askLines }, true),
             ),
           ),
+          partEntry(sharedPart(questionSectionPlaces.askedHere, TAKE_BACK_RULE)),
         );
       }
       return entries;

@@ -637,8 +637,13 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       for (const name of leadAmounts(c, one.kind)) {
         const amount = cells[name];
         const label = fieldLabel(held, name);
-        if (!isBlank(amount) && !lines.some((line) => line.label === label))
-          lines.unshift({ label, value: value(name, amount) });
+        if (isBlank(amount) || lines.some((line) => line.label === label)) continue;
+        const was = before?.cells[name];
+        lines.unshift({
+          label,
+          ...(isBlank(was) || sameRaw(was, amount) ? {} : { was: value(name, was) }),
+          value: value(name, amount),
+        });
       }
     if (lines.length === 0 && Object.keys(typed).length > 0)
       lines.push({ label: "Change", value: "Nothing. It already says this." });
