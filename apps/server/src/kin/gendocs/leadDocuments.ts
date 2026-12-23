@@ -12,6 +12,7 @@ import { recipeLabelled, undoRecipe as undoLabelled } from "./recipeLabels.ts";
 import { REFERENCE_CAPS } from "./references.ts";
 import { KinWorkspace } from "./workspace.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
+import { fileRecordPdf } from "../spaceEngine/prints/recordPdf.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 
 /**
@@ -21,21 +22,24 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 
 const recipeName = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/));
 export const DocumentInput = Schema.Struct({
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)).pipe(
-    Schema.annotateEncoded({
-      description: "Title the owner would use, e.g. October accounts pack.",
-    }),
-  ),
+  record: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))).annotate({
+    description: "Record id, for its own PDF, alone.",
+  }),
+  print: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))).annotate({
+    description: "Which page.",
+  }),
+  title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))).annotate({
+    description: "Leave out with record.",
+  }),
   recipe: Schema.optional(recipeName).annotate({
-    description: "Recipe from kin_recipes, or the one to write.",
+    description: "From kin_recipes, or the one to write.",
   }),
   doc: Schema.optional(KinRecordKey).annotate({
-    description: "Doc key to render with the report recipe; don't copy its text into inputs.",
+    description: "Doc key the report recipe lays out.",
   }),
   inputs: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   file: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))).annotate({
-    description:
-      "No recipe: full path to your PDF, PNG, JPEG, WebP, SVG, CSV, XLSX, DOCX, PPTX, Markdown, text or JSON.",
+    description: "Full path to your PDF, image, CSV, XLSX, DOCX, PPTX, Markdown, text or JSON.",
   }),
   writeRecipe: Schema.optional(Schema.Boolean),
   references: Schema.optional(
@@ -43,12 +47,13 @@ export const DocumentInput = Schema.Struct({
       Schema.isMaxLength(REFERENCE_CAPS.files),
     ),
   ).annotate({
-    description:
-      "First writeRecipe call: names of owner files to copy the look of (PDF, PNG, JPEG, WebP, SVG).",
+    description: "First writeRecipe call: names of owner files (PDF or image) to copy the look of.",
   }),
   sourceEventId: TurnEvent,
 });
-export type DocumentInput = typeof DocumentInput.Type;
+export type RecordInput = typeof DocumentInput.Type;
+/** A file no record names: the agent does. */
+export type DocumentInput = RecordInput & { readonly title: string };
 export const DocumentResult = Schema.Struct({
   recipe: Schema.NullOr(Schema.String),
   /** The docs made or filed, already shown as a card in the chat. */
@@ -203,6 +208,37 @@ export const make = leadTool("KinDocuments.make", (lead, input: DocumentInput) =
       })),
       ...(made.sensitive ? { sensitive: true as const } : {}),
       ...(made.documents.length === 0 ? {} : { next: filedLine(made.documents) }),
+    };
+  }),
+);
+
+/** `kin_document` with a record: its own page, as whoever asked could print it. */
+export const ofRecord = leadTool("KinDocuments.ofRecord", (lead, input: RecordInput) =>
+  Effect.gen(function* () {
+    yield* admitted(lead, "kin_document", input);
+    if (yield* isOrgPaused(lead.orgId)) return yield* denied(REFUSAL_WORDS.paused);
+    const { record, print, sourceEventId } = input;
+    if (record === undefined || (input.recipe ?? input.file ?? input.doc) !== undefined)
+      return yield* invalid("Nothing was made. record goes alone, or with print.");
+    const { answered } = yield* requesterOf(lead, sourceEventId);
+    const { written, sensitive } = yield* fileRecordPdf(
+      lead,
+      "kin_document",
+      { record, print },
+      answered === null
+        ? undefined
+        : {
+            messageId: answered.messageId,
+            author: { _tag: "person", personId: answered.personId },
+          },
+    );
+    yield* shown(lead, written, true);
+    const { key } = written.row;
+    return {
+      recipe: null,
+      documents: [{ key, title: written.row.title, version: written.version.version }],
+      ...(sensitive ? { sensitive: true as const } : {}),
+      next: `${filedLine([written.row])} To mail it, attach ${key}.`,
     };
   }),
 );

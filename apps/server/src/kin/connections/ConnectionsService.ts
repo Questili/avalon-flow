@@ -6497,6 +6497,14 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** A mail's attached records as PDFs of what they say now. */
+  const recordsPrinted = (turn: Turn, args: Readonly<Record<string, unknown>>) =>
+    // Loaded here: printing a record draws its own send card with this module.
+    Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts")).pipe(
+      Effect.flatMap(({ freshPdfs }) => freshPdfs(turn, args)),
+      provideSql,
+    );
+
   /**
    * An "Ask me" call runs nothing: what it would send is fixed, stored and shown whole on a card
    * in the owner's chat. Only the owner's tap on that card sends it (`answerAsk`, `sendAsk`).
@@ -6545,7 +6553,7 @@ const make = Effect.gen(function* () {
               account: row.accountLabel,
               sendAs: sendAsOf(row),
               tool: tool.name,
-              args,
+              args: yield* recordsPrinted(turn, args),
               fileOf: (id) =>
                 mailFiles === undefined
                   ? Effect.fail(noFiles)

@@ -136,15 +136,17 @@ const field = (args: unknown, name: string) =>
   Predicate.hasProperty(args, name) ? args[name] : undefined;
 
 /**
- * A recipe's file is made by Kin in the call; a file the agent made, or a recipe it writes, is not.
+ * A record's PDF and a recipe's file are made by Kin in the call; a file the agent made, or a
+ * recipe it writes, is not.
  * With `references` a recipe may only be started: `writeRecipe` checks whose they are and keeps none.
  */
-const recipeOnly: Condition = (_turn, args) => {
+const madeByKin: Condition = (_turn, args) => {
   const references = field(args, "references");
   return Effect.succeed(
-    typeof field(args, "recipe") === "string" &&
-      (field(args, "writeRecipe") === undefined ||
-        (Array.isArray(references) && references.length > 0)),
+    typeof field(args, "record") === "string" ||
+      (typeof field(args, "recipe") === "string" &&
+        (field(args, "writeRecipe") === undefined ||
+          (Array.isArray(references) && references.length > 0))),
   );
 };
 
@@ -289,7 +291,7 @@ export const OUTSIDE_TOOLS = {
   bill_recut: "allowed",
   bill_cut: "allowed",
   bill_read: "allowed",
-  kin_document: recipeOnly,
+  kin_document: madeByKin,
   kin_recipes: "allowed",
   kin_recipe_undo: "allowed",
   kin_connection_tools: "allowed",

@@ -97,7 +97,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   kin_connection_key: "Ask for a service's new key on a private card",
   kin_connection_note: "Save what a connected account is for",
   kin_connection_offer: "Offer the owner a service to connect",
-  kin_document: "Make a PDF, spreadsheet, deck, image or CSV",
+  kin_document: "Make a record's PDF, a report, sheet, deck",
   kin_github_comment: "Reply once on the issue that woke you",
   kin_github_diff: "Read more of the diff you are reviewing",
   kin_github_link: "Link a GitHub issue or PR to a record",
