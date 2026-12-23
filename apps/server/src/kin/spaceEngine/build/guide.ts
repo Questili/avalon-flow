@@ -63,143 +63,129 @@ examples:
 export const GUIDE = `A Space is one YAML definition. The app stores records, enforces rules and draws screens. Any unlisted key is refused.
 
 Flow
-1. Call space_map first. Link to existing kinds via \`uses\`; never duplicate one. Keep each Space focused (2–4 kinds) and link Spaces with \`uses:\` rather than cramming a whole company into one Space.
-2. Ask at most 3 questions that change rules or access, plus confirm 1 short numbered story (becomes an example).
-3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask. Only an owner's tap publishes. Never drop a live kind or stage.
+1. space_map first. Link to existing kinds with \`uses\`; never make a second one. Keep a Space to 2–4 kinds and link Spaces rather than cramming a company into one.
+2. Ask at most 3 questions, only ones that change rules or access, plus 1 short story with numbers to confirm (it becomes an example).
+3. space_draft until ok: true -> space_check -> space_publish_ask. Never drop a live kind or stage.
 
-Icon (top-level, after name): always set icon to the one closest to what the Space is about.
-  icon: ${KIN_ENGINE_ICONS.join(" | ")}
+icon (top-level, after name): always set the closest of
+  ${KIN_ENGINE_ICONS.join(" | ")}
 
 Fields (under kinds.<k>.fields)
   name: {type: text, need: true, as: email}             # as: phone | email | address | web | place | tax_number | bank_code | postcode; long: true
-                                                        # place: picked from the company country's states and other countries. The last three are checked where we know how that country writes them
   qty: {type: number, places: 0, unit: hrs, start: "1"} # places: 0..6 (default 2); signed: true allows <0
-  price: {type: money, tap: true}                       # >=0 unless signed: true; tap: true -> agent writes wait for tap
+  price: {type: money, tap: true}                       # >=0 unless signed: true; tap: true -> an agent's write waits for a tap
   due: {type: date, time: true, lasts: "minutes"}       # time: true for timestamps; lasts with unique stops overlaps
-  from: {type: date, until: to}                         # until: the last day of what starts here (leave, a booking, a shift). Lists read "Dec 28 – Dec 30" and a calendar shows it on each of its days. An \`apart\` with both days needs no until
-  place: {type: text, applies: {kind: [meeting]}}       # goes with those choices of another field only: forms and pages leave it out for others. For looks; a rule still needs only_if
-  kind: {type: choice, of: [a, b], start: "'a'"}        # choice values in formulas use single quotes: 'a'
-  who: {type: person, many: true, start: "me"}          # many: true works on text, person, link, file (not choice)
-  client: {type: link, to: clients, part: true}         # part: true = owned by parent (omit from roles); else use follows
-  paid: {type: money, suggest: "invoice.owed"}          # suggest: what the form offers when opened on that record; also today, now, me, a company detail or a set answer. Prefer it to start for days and amounts people should look at
-  code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27, counted afresh each year
-  pdf: {type: file, print: invoice}                     # keeps the PDF each time that print (one of the kind's prints) is made
+  from: {type: date, until: to}                         # until: the last day of what starts here (leave, a booking), so calendars show every day
+  place: {type: text, applies: {kind: [meeting]}}       # shown only for those choices of another field; a rule still needs only_if
+  kind: {type: choice, of: [a, b], start: "'a'"}        # in formulas choices take single quotes
+  who: {type: person, many: true, start: "me"}          # many: text, person, link, file (not choice)
+  client: {type: link, to: clients, part: true}         # part: true = owned by its parent (leave it out of roles); else use follows
+  paid: {type: money, suggest: "invoice.owed"}          # suggest: what the form offers; use it, not start, for days and amounts people should look at
+  code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27
+  pdf: {type: file, print: invoice}                     # keeps the PDF each time that print is made
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
-  hidden_by: {type: person, who_set: private}           # the app writes who last changed that field, so a role can say "hidden_by = me"
-  title: who                                            # on kind: the field people know one by. A text, or a person, link or date when no text names it; [product, branch] for one people know by two
-  asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
-  tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes
+  hidden_by: {type: person, who_set: private}           # the app writes who last changed that field
+On the kind
+  title: who                                            # the field people know one by; [product, branch] for one known by two
+  asks: [name, client, due]                             # 3-6 fields shown first on the form
+  tick: finish                                          # to-dos only: the circle in a list. A move that asks nothing, or a ["yes", "no"] choice. Never one that cancels, voids or closes
+  values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", words: Overdue, late: true}} # late: true shows in red on yes or above 0; late: [overdue] for some choices. Figures take the same
 
-How it looks
-  values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", words: Overdue, late: true}} # words: names it when its key would not read well. late: true shows it in red when it says yes, or when a number is above 0; late: [overdue] for some choices. Figures take the same.
-
-Printed pages (kinds.<k>.prints): [] for none, a list of names to lay a page out from the record's screen, or a map when a page goes to someone outside
+Printed pages (kinds.<k>.prints): [] for none, a list of names for the record's screen on paper, or a map when a page goes to someone outside
   prints:
     invoice:
-      heading: document                                 # a text value, when the page isn't always called the same. words: gives a fixed name
+      heading: document                                 # a text value; or words: for a fixed name
       stamps: {void: Void}                              # written across the page at that stage
       to: {words: Billed to, name: billed_name, show: [billed_address]}
       dates: [{show: issued, words: Date}, due]
-      facts: [{show: place, as: place}]                 # as: place adds a state's code, as in Karnataka (29)
-      lists: {items: {list: lines, show: [what, qty, rate, amount], none: {what: what, amount: total}}} # the first is above the totals. none: one row from the record when there are no lines
-      totals: [net, {show: tax, called: company.tax_name, at: tax_rate}, {show: total, big: true}, {show: received, less: true}, {show: owed, big: true}] # in this order. at: the rate beside the name; big: stands out
-      # one of totals may be a set for each answer the records of a list above give: {each: items, by: taxed_at, show: [{show: rate_tax, at: taxed_at}], none: [{show: tax, at: tax_rate}]}. show names values of those records; none: values of the record, for when there are no lines
+      facts: [{show: place, as: place}]                 # as: place adds a state's code
+      lists: {items: {list: lines, show: [what, qty, rate, amount], none: {what: what, amount: total}}} # none: one row from the record when there are no lines
+      totals: [net, {show: tax, called: company.tax_name, at: tax_rate}, {show: total, big: true}, {show: received, less: true}, {show: owed, big: true}]
+      # tax by rate, in place of one total: {each: items, by: taxed_at, show: [{show: rate_tax, at: taxed_at}], none: [{show: tax, at: tax_rate}]}
       in_words: [total]
       notes: [notes]
-      company: [address, tax_number, state, bank, upi, signature] # from Company details; name and logo are always there
+      company: [address, tax_number, state, bank, upi, signature] # name and logo are always there
       foot: Thank you.
-  Only names go here: work anything out in values. Empty lines and zero amounts are left out. Only someone who may read everything a page names is offered it.
+  Only names go here: work anything out in values. Empty lines and zero amounts are left out.
 
 Stages, posted facts, rules and overlaps (under kinds.<k>)
   stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
   moves:
     send: {from: [draft], to: sent, asks: [due], sets: {sent_on: "today"}, tap: true, only_if: {say: "Future only.", is: "due >= today"}}
-    done: {from: [planned], to: done, offers: [notes, photos]} # asks must be filled in; offers may be left empty
-    # sets only writes valid values of a field's type; clears empties fields.
+    done: {from: [planned], to: done, offers: [notes, photos]} # asks must be filled in; offers may stay empty
     reopen: {from: [sent, paid], to: previous, clears: [sent_on]} # previous = the stage it had before
-    bill: {from: [sent], to: sent, makes: {kind: invoices, link: order, once: true, with: {client: client}, parts: {from: order_lines, to: invoice_lines, with: {what: item, amount: amount}}}}
-    # makes: one save makes that record and copies its parts; once: true refuses a second.
-  posted: true                                          # add or reverse only, never edit; no stages/moves
+    bill: {from: [sent], to: sent, makes: {kind: invoices, link: order, once: true, with: {client: client}, parts: {from: order_lines, to: invoice_lines, with: {what: item, amount: amount}}}} # makes that record and copies its parts; once: true refuses a second
+  posted: true                                          # add or reverse only, never edit; no stages or moves
   same: [client, amount, paid_on]                       # asks "is it this one?" and lets a real duplicate through; or {fields: [...], where, say}. On posted kinds use this, NOT unique
-  currency: own                                         # or a link (currency: invoice); records take currency in with (not a list by/show field)
-  rules:                                                # ALWAYS true after every save; CANNOT read today or now
+  currency: own                                         # or a link (currency: invoice); a record's currency goes in with, not in show
+  rules:                                                # ALWAYS true after every save; can't read today or now
     ok: {say: "Overpaid.", is: "paid <= total"}
-  only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE on add (not edit) or on a move, on the record as the move leaves it (already at its new stage); MAY read today/now
-  stages: {settled: {always: {say: "It isn't paid.", is: "owed = 0"}}} # true for as long as it is at that stage: any save that would break it is refused, on this record or another (a payment reversed). Move the record back first. Like rules, no today, me or company
-  # tell: true on a rule, only_if, always, unique or apart: everyone it stops reads its say, even when it rests on records they can't open. Only when say gives nothing away
-  unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages; "Tea towel" and " tea TOWEL" are the same, accents too
-  # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save, instead of refusing.
-  apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # A plain day at the end stays free for the next one, as at a hotel. When the last day is used up too (time off, a hire by the day): to: "last_day + 1"
-  # each: [doctor, room, patient] instead of by: no two that share any ONE of them overlap. Never write an overlap as a count() rule.
+  only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE, on add or on a move (as the move leaves it); may read today or now
+  stages: {settled: {always: {say: "It isn't paid.", is: "owed = 0"}}} # true for as long as it is at that stage. Like rules, no today, me or company
+  # tell: true on any of these: everyone it stops reads its say, even when it rests on records they can't open
+  unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values)
+  # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save
+  apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # no two overlap for one doctor; each: [doctor, room] instead of by: for any one of them. A plain end day stays free, as at a hotel; when it is used up too: to: "last_day + 1". Never write an overlap as a count() rule
   done: "stage = 'paid'"                                # every stage must be able to reach done
-  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}. on: a person field, or a role here: everyone who holds it until one of them acts, or the owners when nobody can
-  # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and on the move only_if "who != me". me = whoever is asked, so nobody is asked about their own. No by: it shows at once.
-  repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
-  follows: client                                       # or [client, project]; hides record if viewer can't open linked one. A role that doesn't open clients too then shows none of these: say so to the owner, who gives both in one tap
+  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or a named map {pay: {...}, sign: {...}}. on: a person field, or a role: everyone who holds it, or the owners when nobody can
+  # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and only_if "who != me" on the move, so nobody approves their own
+  repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days
+  follows: client                                       # or [client, project]; hidden from whoever can't open the linked one, so give them a role that opens both
 
-One place for several Spaces (top-level holds)
-  holds: [invoices, spending]                           # they become tabs beside this Space's own pages; each keeps its own records, rules and roles. One holder each, one level.
-
-Cross-Space links (top-level uses)
-  uses:
-    clients: {}                                         # declare before linking or reading
-    clients: {fields: {tier: {type: text}}, values: {owed: "sum(invoices.owed)"}} # never need: true; can't alter home rules/roles
-
-Figures, roles and screens (top-level)
+Top-level
+  holds: [invoices, spending]                           # those Spaces become tabs beside this one's pages, each with its own records, rules and roles
+  uses:                                                 # declare before linking or reading
+    clients: {fields: {tier: {type: text}}, values: {owed: "sum(invoices.owed)"}} # or just {}; never need: true; can't alter home rules or roles
   figures:
-    paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" goes BEFORE "where"; enables "in 2026-12" & "by month"
-  roles:
-    staff:                                              # unlisted kinds/fields are hidden; owners see and do all
-      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all opens every one; show: all shows every field; in_full: a total over every record, also ones they can't open; fixed: shown, but this role never sets it. An add or edit has to leave a record this role still opens; a step may lead anywhere
-    crew:                                               # a list gives more on some records: here everyone's by name, and all of one's own. Each stands by itself, as if two roles
+    paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" BEFORE "where"; allows "in 2026-12" and "by month"
+  roles:                                                # unlisted kinds and fields are hidden; owners see and do all
+    staff:
+      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all, show: all; in_full: a total over every record, also ones they can't open; fixed: shown, never set by this role
+    crew:                                               # a list gives more on some records: everyone's by name, all of one's own
       orders: [{see: all, show: [name, stage]}, {see: "holder = me", show: all, do: [edit, send]}]
-    boss: {also: [staff], orders: {see: all, do: []}}     # whoever holds boss holds staff too, and only boss is offered to people. One role per kind of person, each enough by itself
-      # Omit part: true child kinds from roles; if a role must hide child fields, use follows: instead of part: true.
+    boss: {also: [staff], orders: {see: all, do: []}}   # holds staff too. One role per kind of person, each enough by itself
+    # Leave out part: true kinds; to hide child fields from a role, use follows: instead of part: true
   screens:
     home:
-      top: {figures: [paid in this_month, paid by month, paid by method]} # by a choice, text, person, link or date field, or stage
+      top: {figures: [paid in this_month, paid by month, paid by method]}
       do: {buttons: [add orders]}                       # include add <kind> for starting kinds
       open: {list: orders, where: "stage = 'open'", show: [name, due], as: [rows, board, calendar], by: stage, on: due, sort: due, total: amount}
-      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # tab beside open; "-" puts the newest or largest first
+      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # tab beside open; "-" newest or largest first
     order:
-      of: orders                                        # record detail screen: record takes a LIST of field names
-      info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3 of them, large under the name: what someone opens it to find out
+      of: orders                                        # a record's own screen: record takes a LIST of field names
+      info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3, shown large
       do: {buttons: [add payments, send]}
       lines: {list: order_lines, show: [item, qty, amount]}
-
-Automations (top-level): what the Space does by itself from the moment it is published, as the owner who published it
-  automations:
-    chase: {when: {late: orders, by: 10}, agent: "Draft a short, polite reminder and show it to me.", needs: [mail]} # asks the company's lead agent; anything it changes or sends still waits for a tap
-    soon: {when: {due: orders, within: 7}, tell: [me, staff, holder], say: "Keep it or cancel it?"} # me = the owner it acts as; a role here; a person field on the record
-    yours: {when: {given: orders, to: holder}, tell: holder} # added with someone there, or changed to them: "Rhea gave you order X"
-    asked: {when: {added: requests}, tell: approver} # and the answer: {when: {moved: requests, to: approved}, tell: who}. Whoever did it isn't told
+  automations:                                          # run from publishing on, as the owner who published
+    chase: {when: {late: orders, by: 10}, agent: "Draft a short, polite reminder and show it to me.", needs: [mail]} # wakes the lead agent; what it changes or sends still waits for a tap
+    soon: {when: {due: orders, within: 7}, tell: [me, staff, holder], say: "Keep it or cancel it?"} # me = that owner; a role; a person field
+    yours: {when: {given: orders, to: holder}, tell: holder}
   when is one of: {added: k} | {given: k, to: person field} | {moved: k, to: stage} | {late: k, by: 3} | {due: k, within: 7} | {figure: owed, above: 5000, in: this_month}
   late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late: automate only to tell others, earlier, or have an agent act.
-  needs: mail, calendar, or what a connection is called. Until it is connected the automation waits; the owner sees Connect on the card.
+  needs: mail, calendar, or what a connection is called; it waits until that is connected.
 
 Formulas
-  Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
-  if(test, a, b); round(x) (keeps money type; a money value or figure that divides, or multiplies by decimals, needs it); blank(x); not blank(x); days(a, b);
-  workdays(first_day, last_day): days worked, both ends counted, without days off and holidays (Company details; past the last holiday listed, only days off): time off from Friday to Monday is 2. add_workdays(asked_on, 2): the day 2 working days later. In an example: company: {days_off: [sat, sun], holidays: [2026-12-25]};
-  state_of(x): the state a place or tax number is in, blank for one abroad or that names none;
-  sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); ("on" ALWAYS before "where").
-  first(k.f on d) and last(k.f on d): the value on the oldest or newest record by d.
-  sum(expenses.amount on bought from starts to ends where category = this.category) # both days count; this.x = the record the formula is on; no link needed
+  Single quotes for text ('open'); + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
+  if(test, a, b); round(x) (keeps money type; money that is divided, or multiplied by decimals, needs it); blank(x); days(a, b);
+  workdays(first_day, last_day): both ends counted, without days off and holidays; add_workdays(asked_on, 2). In an example: company: {days_off: [sat, sun], holidays: [2026-12-25]};
+  state_of(x): the state a place or tax number is in;
+  sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); first(k.f on d), last(k.f on d): the oldest or newest record's value.
+  sum(expenses.amount on bought from starts to ends where category = this.category) # both days count; this.x = the record the formula is on
   sum(lines.amount by tax_rate as round(amount * tax_rate / 100)) # worked out once per tax_rate, then added
-  currency = the record's code: "where currency = this.currency" keeps a sum in one currency; "currency = advance.currency and amount <= advance.amount" compares two.
-  today, now (due < now fits dates and timestamps), me, added_by, added_at, changed_at, stage_since.
+  "where currency = this.currency" keeps a sum in one currency. Different currencies never add.
+  today, now, me, added_by, added_at, changed_at, stage_since.
   company.state, .country, .tax_registered, .tax_rate, .year_start, .year_end (its last day), .three_months_ago, .last_month_end, .home_currency, .name,
-    .tax_number, .tax_id_name (GSTIN, VAT number), .tax_name (GST, VAT), .state_tax_name (SGST; blank where a tax isn't split by state), .tax_code (its usual HSN or SAC), .export_undertaking, .prices_include_tax (yes or no). Any may be blank.
-  One hop through a link (item.name). Blank != 0, and a test on a blank is neither yes nor no: put not blank(x) and ... first. Different currencies never add.
-  Money formulas only use 0 or another money field (no non-zero money literals; store thresholds/fees as a money field on a record).
+    .tax_number, .tax_id_name (GSTIN, VAT number), .tax_name (GST, VAT), .state_tax_name (SGST), .tax_code (usual HSN or SAC), .export_undertaking, .prices_include_tax (yes or no). Any may be blank.
+  One hop through a link (item.name). Blank != 0, and a test on a blank is neither yes nor no: put not blank(x) and ... first.
+  Money formulas use only 0 or another money field: keep thresholds and fees as a money field on a record.
 
-Examples (space_check fails any rule/value/stage no example settles, and returns ready-to-paste examples)
+Examples (space_check fails any rule, value or stage no example settles, and returns ready-to-paste ones)
   steps: {add: k, as: a, with: {...}}, {edit: a, with: {...}}, {move: a, by: m, with: {...}, as: b}, {reverse: a}, # as on a move names the record it makes. A time is "2026-12-24T09:30"
     {together: [{add: ...}, {add: ...}]}, {day: 2026-12-25},
     {expect: {a.val: 10, a.done: false, paid: 500, "paid in 2026-12": 500}},
-    {refuse: {add: k, with: {...}}, because: rule_name} # because: rule/only_if name, the stage of an unnamed always, only_if, unique, apart, locked, needs, from, type.
-  Cover: every value & figure (for "on" money figures expect BOTH bare figure AND one "in YYYY-MM"; multi-currency as "47200 + 200 USD"),
-    record.done at every stage, 1 refusal per rule/only_if/unique/apart, boundary just inside & outside each test.
+    {refuse: {add: k, with: {...}}, because: rule_name} # or the stage of an unnamed always, only_if, unique, apart, locked, needs, from, type
+  Cover: every value and figure (an "on" money figure both bare AND "in YYYY-MM"; several currencies as "47200 + 200 USD"),
+    record.done at every stage, 1 refusal per rule, only_if, unique and apart, and just inside and outside each test.
 
 A complete Space that passes space_check:
 `;

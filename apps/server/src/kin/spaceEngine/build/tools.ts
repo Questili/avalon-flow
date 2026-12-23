@@ -1,5 +1,6 @@
 import {
   KinChatError,
+  type KinEngineCheckReport,
   KinEngineProblemLine,
   KinOrgId,
   NonNegativeInt,
@@ -85,12 +86,12 @@ export const ENGINE_SHARED_REFUSED =
   "Others read this chat, and each person sees different records. Ask me again in your own chat with me.";
 
 const SpaceId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/)).annotate({
-  description: "The Space's id, such as loans. Small letters, digits and _.",
+  description: "Its id, such as loans: small letters, digits and _.",
 });
 
 export const SpaceMapInput = Schema.Struct({
   space: Schema.optional(SpaceId).annotate({
-    description: "Only this Space, with its definition in full. A draft's, when it has one.",
+    description: "Only this Space, with its definition (a draft's, when it has one).",
   }),
 });
 const MapKind = Schema.Struct({
@@ -140,21 +141,20 @@ export const SpaceGuideResult = Schema.Struct({ guide: Schema.String, example: S
 export const SpaceDraftInput = Schema.Struct({
   space: SpaceId,
   body: Schema.optional(Schema.String.check(Schema.isMaxLength(200_000))).annotate({
-    description: "The whole definition as YAML. For a new Space, or to replace the draft.",
+    description: "The whole definition as YAML.",
   }),
   set: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
     description:
-      'Small changes by place: {"kinds.loans.fields.note": {"type": "text"}, "figures.late": "count(loans where late = \'yes\')"}. The place is what a problem names; lists count from 1.',
+      '{"kinds.loans.fields.note": {"type": "text"}, "figures.late": "count(loans where late = \'yes\')"}. The place is what a problem names; lists count from 1.',
   }),
   clear: Schema.optional(Schema.Array(Schema.String)).annotate({
-    description: 'Places to take away: ["kinds.loans.rules.enough"].',
+    description: '["kinds.loans.rules.enough"]',
   }),
   rev: Schema.optional(NonNegativeInt).annotate({
-    description: "The rev you last read; refused if someone changed the draft since.",
+    description: "The rev you last read.",
   }),
   version: Schema.optional(NonNegativeInt).annotate({
-    description:
-      "Alone: draft this earlier version again, from space_map. Records stay as they are.",
+    description: "Alone: draft this earlier version again. Records stay as they are.",
   }),
 });
 export const SpaceDraftResult = Schema.Struct({
@@ -168,9 +168,9 @@ export const SpaceDraftResult = Schema.Struct({
 export const SpaceCheckInput = Schema.Struct({ space: SpaceId });
 export const SpaceCheckResult = Schema.Struct({
   result: Schema.Literals(["passed", "failed", "unfinished", "checking"]),
-  problems: Schema.Array(KinEngineProblemLine),
-  notices: Schema.Array(Schema.String),
-  unchecked: Schema.Array(Schema.String),
+  problems: Schema.optional(Schema.Array(KinEngineProblemLine)),
+  notices: Schema.optional(Schema.Array(Schema.String)),
+  unchecked: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.String,
 });
 
@@ -197,14 +197,13 @@ export const SpaceManageAskInput = Schema.Struct({
     "bring_back",
   ]),
   into: Schema.optional(SpaceId).annotate({
-    description: "With move_into: the Space it becomes a tab of.",
+    description: "The Space it becomes a tab of.",
   }),
   role: Schema.optional(Schema.String).annotate({
-    description: "With give_role or take_role: a role from space_map, such as sales.",
+    description: "A role from space_map, such as sales.",
   }),
   person: Schema.optional(Schema.String).annotate({
-    description:
-      "With give_role or take_role: whose, by name, or everyone for the whole team now and later.",
+    description: "Whose, by name, or everyone for the whole team now and later.",
   }),
 });
 export const SpaceManageAskResult = Schema.Struct({
@@ -662,7 +661,7 @@ export const drafted = (
     problems,
     next: problems.length
       ? `Saved as a draft. Fix every problem at its place with set and clear, in one call.${hint}`
-      : "Saved as a draft; nothing is live. Run space_check next.",
+      : "Saved as a draft. Run space_check next.",
   };
 };
 
@@ -722,9 +721,7 @@ export const checkSpace = Effect.fn("SpaceEngineTools.checkSpace")(function* (
         return {
           result: "failed" as const,
           problems: wrong.map((say) => enrichCheckProblem(problem("examples", plain(say)))),
-          notices: [],
-          unchecked: ["The full search waits until every example step passes."],
-          next: "Fix these failing example steps in one space_draft call, then run space_check again.",
+          next: "The full search waits for these. Fix them in one space_draft call, then run space_check again.",
         };
       }
     }
@@ -743,32 +740,46 @@ export const checkSpace = Effect.fn("SpaceEngineTools.checkSpace")(function* (
     const at = progress ? ` (${progress.done}/${progress.of}: ${progress.say})` : "";
     return {
       result: "checking" as const,
-      problems: [],
-      notices: [],
-      unchecked: [],
       next: `Still checking${at}; it carries on by itself. Run space_check again for the answer. Changing the draft starts it over.`,
     };
   }
   const last = heard.value;
   if (Option.isNone(last) || last.value._tag !== "finished")
     return yield* invalid("The check stopped before it finished. Run it again.");
-  const { result, problems: rawProblems, notices, unchecked } = last.value.report;
-  const problems = rawProblems.map(enrichCheckProblem);
+  return checked(last.value.report);
+});
+
+/** What the check tells about itself, or about a rule the agent wrote: nothing to do next. */
+const TELLS_NOTHING_TO_DO =
+  /^(?:The check can't know |Only one of the |A refusal can tell |Tried with up to |What people could do was tried |A formula compares a number )|tried only together with what changed\.$| is told why by /;
+
+/** What space_check answers: what to do next, and what that rests on. Pure, so the evals answer with it too. */
+export const checked = ({
+  result,
+  problems,
+  notices,
+  unchecked,
+}: Pick<
+  KinEngineCheckReport,
+  "result" | "problems" | "notices" | "unchecked"
+>): typeof SpaceCheckResult.Type => {
+  const told = notices.filter((line) => !TELLS_NOTHING_TO_DO.test(line));
+  const left = unchecked.filter((line) => !TELLS_NOTHING_TO_DO.test(line));
   return {
     result,
-    problems,
-    notices,
-    unchecked,
+    ...(problems.length ? { problems: problems.map(enrichCheckProblem) } : {}),
+    ...(told.length ? { notices: told } : {}),
+    ...(result === "unfinished" && left.length ? { unchecked: left } : {}),
     next:
       result === "passed"
-        ? `Passed. Run space_publish_ask({"space": "${input.space}"}) to ask an owner.`
+        ? "Run space_publish_ask next."
         : result === "failed"
-          ? "Fix every problem and add any suggested examples (check the expected answers first) in one space_draft call, then run space_check again."
+          ? "Fix every problem and add the suggested examples (check their expected answers) in one space_draft call, then run space_check again."
           : unchecked.some((one) => /ran out of time/i.test(one))
-            ? `The check ran out of time before finishing, so it can't be published yet. Retry space_check({"space": "${input.space}"}) or split into smaller linked Spaces with uses:. Don't drop what the person asked for.`
-            : "No mistake was found, but there was too much to try, so it can't be published. unchecked says what was left out. Running space_check again gives the same answer: remove unused fields/dates or split into smaller linked Spaces with uses:, or tell the person it can't go live yet. Don't drop what they asked for to get a pass.",
+            ? "It ran out of time, so it can't be published yet. Run space_check again, or split it into smaller linked Spaces with uses:. Don't drop what the person asked for."
+            : "No mistake was found, but there was too much to try, so it can't be published, and running it again gives the same answer. Remove unused fields or dates, split it into smaller linked Spaces with uses:, or tell the person it can't go live yet. Don't drop what they asked for.",
   };
-});
+};
 
 const runPublishAsk = Effect.fnUntraced(function* (
   lead: Lead,
@@ -780,26 +791,22 @@ const runPublishAsk = Effect.fnUntraced(function* (
     const { checking, report, problems } = view.value;
     if (problems.length)
       return yield* invalid(
-        `The draft still has problems. Fix them with space_draft({"space": "${input.space}", "set": {...}}), then run space_check({"space": "${input.space}"}).`,
+        `The draft still has problems. Fix them with space_draft, then run space_check.`,
       );
     if (checking)
-      return yield* invalid(
-        `The check is still running. Wait for it with space_check({"space": "${input.space}"}) before asking to publish.`,
-      );
+      return yield* invalid(`The check is still running. Run space_check for its answer first.`);
     if (report === undefined)
-      return yield* invalid(
-        `This draft hasn't been checked as it is now. Run space_check({"space": "${input.space}"}) first.`,
-      );
+      return yield* invalid(`This draft hasn't been checked as it is now. Run space_check first.`);
     if (report.result === "failed")
       return yield* invalid(
-        `The last check found problems. Fix them with space_draft({"space": "${input.space}", ...}), then run space_check({"space": "${input.space}"}).`,
+        `The last check found problems. Fix them with space_draft, then run space_check.`,
       );
     if (report.result === "unfinished") {
       const timedOut = report.unchecked.some((one) => /ran out of time/i.test(one));
       return yield* invalid(
         timedOut
-          ? `The last check ran out of time, so it hasn't passed. Retry space_check({"space": "${input.space}"}) or split into smaller linked Spaces with uses:.`
-          : "The last check hit its state-space limit, so it hasn't passed. Running space_check again gives the same answer: simplify unused fields/dates or split into smaller linked Spaces with uses:, or tell the person it can't go live yet.",
+          ? "The last check ran out of time, so it hasn't passed. Run space_check again, or split it into smaller linked Spaces with uses:."
+          : "The last check had too much to try, so it hasn't passed, and running it again gives the same answer. Remove unused fields or dates, split it into smaller linked Spaces with uses:, or tell the person it can't go live yet.",
       );
     }
   }
@@ -810,7 +817,7 @@ const runPublishAsk = Effect.fnUntraced(function* (
     asked: true as const,
     cards: cards.map((card) => card.lines),
     ...(can === undefined ? {} : { can: canText(can).split("\n") }),
-    next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat, for an owner to tap. Nothing is live until then. ${
+    next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat. Nothing is live until an owner taps. ${
       cards.some((card) => card.question !== undefined)
         ? "It asks them one question; don't tell them the answer. "
         : ""
@@ -850,7 +857,7 @@ const runManageAsk = Effect.fnUntraced(function* (
   return {
     asked: true as const,
     card: `${shown.question}\n${shown.detail}`,
-    next: "The card is in this chat, for an owner to tap. Nothing changes until then. Don't repeat the card.",
+    next: "The card is in this chat. Nothing changes until an owner taps. Don't repeat the card.",
   };
 });
 
@@ -1280,7 +1287,7 @@ const unseenNote = Effect.fnUntraced(function* (
   const lines = [...new Set(shut.flat())];
   return lines.length === 0
     ? undefined
-    : `${lines.join(". ")}. It is saved, but they won't see it. Say so: an owner can give them a role that opens it, and what it is linked to.`;
+    : `${lines.join(". ")}. Say so: an owner can give them a role that opens it, and what it is linked to.`;
 });
 
 const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapInput.Type) {
@@ -1340,7 +1347,7 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
         ok: false as const,
         waiting: true as const,
         card: `${prepared.question}\n${prepared.detail}`,
-        say: "Waiting for a tap on the card in this chat. Nothing was saved yet. Don't repeat the card.",
+        say: "Not saved yet: it waits for a tap on the card in this chat. Don't repeat the card.",
       };
     }),
   });
@@ -1379,55 +1386,55 @@ const shared = {
 export const spaceMapTool = Tool.make("space_map", {
   ...shared,
   description:
-    "What this company keeps in the Spaces built for it: each Space, its kinds and fields, links between them, and figures. Start here to find, change or build. With space, also its whole definition. Read-only.",
+    "What this company keeps in its Spaces: kinds, fields, links and figures. Start here to find, change or build. With space, also its whole definition.",
   parameters: SpaceMapInput,
   success: SpaceMapResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceGuideTool = Tool.make("space_guide", {
   ...shared,
   description:
-    "One page on how to write a Space, with a whole example. Read it once before your first space_draft. Read-only.",
+    "How to write a Space, with a whole example. Read it once before your first space_draft.",
   success: SpaceGuideResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceDraftTool = Tool.make("space_draft", {
   ...shared,
   description:
-    "Build or change a Space when someone wants to keep track of something. Saves a draft; the live Space and its records stay as they are. Send body for a whole one, or set and clear for parts. Answers with every problem at once: its place, what is wrong and what fits there.",
+    "Build or change a Space when someone wants to keep track of something. Saves a draft; nothing live changes. Send body for a whole one, or set and clear for parts. Answers with every problem, its place and what fits there.",
   parameters: SpaceDraftInput,
   success: SpaceDraftResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceCheckTool = Tool.make("space_check", {
   ...shared,
   description:
-    "Test a draft fully: its examples, and a search for ways it could go wrong. May take minutes: if it answers checking, run it again. Problems come as steps a person could follow.",
+    "Test a draft: its examples, and a search for ways it could go wrong. If it answers checking, run it again.",
   parameters: SpaceCheckInput,
   success: SpaceCheckResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spacePublishAskTool = Tool.make("space_publish_ask", {
   ...shared,
   description:
-    "After space_check passes, ask an owner to publish the draft. The app writes the card. You can't publish; only their tap does.",
+    "After space_check passes, ask an owner to publish the draft. The app writes the card; only their tap publishes.",
   parameters: SpacePublishAskInput,
   success: SpacePublishAskResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceManageAskTool = Tool.make("space_manage_ask", {
   ...shared,
   description:
-    "Ask an owner to give or take someone's role in a live Space, move it into another as a tab or take it out, pause or resume it, archive it or bring it back. The app writes the card. You can't do any of these; only their tap does.",
+    "Ask an owner to give or take a role in a live Space, move it into another as a tab or out, pause, resume, archive or bring it back. The app writes the card; only their tap does it.",
   parameters: SpaceManageAskInput,
   success: SpaceManageAskResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceFindTool = Tool.make("space_find", {
   ...shared,
   description:
-    "Find records, read one (with parts and history), or read a figure as the asker sees it. count covers all matches. Read-only.",
+    "Find records, read one with its parts and history, or read a figure, as the asker sees them. count covers all matches.",
   parameters: SpaceFindInput,
   success: SpaceFindResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceDoTool = Tool.make("space_do", {
   ...shared,
   description:
-    "Add (with parts via $name), edit, move or reverse records in a Space, all or none. Tap-marked fields, moves and posted money post a card for a person's tap. Pass refusals on.",
+    "Add (with parts via $name), edit, move or reverse records in a Space, all or none. What needs a person's tap posts a card. Pass refusals on.",
   parameters: SpaceDoInput,
   success: SpaceDoResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
