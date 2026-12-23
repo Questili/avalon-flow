@@ -47,7 +47,6 @@ export type Parity = {
   readonly ms: number;
   readonly differ?: string;
 };
-const MOST_RECORDS = 200;
 /** How many states are made up for a definition besides those it is given. */
 const MADE_UP = 6;
 /** A stretch of days with records on both its ends, to ask every dated figure about. */
@@ -152,8 +151,6 @@ export function madeUp(c: C, seed: number, today: string): State {
     for (const f of Object.values(c.kinds[r.kind]!.fields)) r.f[f.name] = value(r, f);
   return s;
 }
-const RIDS = Array.from({ length: MOST_RECORDS }, (_, i) => i + 1);
-
 const numbersFor = (c: C): Names => {
   const kinds = Object.keys(c.kinds);
   const kind = (name: string) => kinds.indexOf(name) + 1;
@@ -240,7 +237,9 @@ function questions(
   moment: string,
   currencies: ReadonlyArray<string>,
   company: CompanyDetails,
+  most: number,
 ) {
+  const rids = Array.from({ length: most }, (_, i) => i + 1);
   const passes = new Map<string, PreparedPass>();
   const made = [...sharedPassPlans(c)].flatMap(([kind, plan], i) => {
     const table = `pass_${i}`;
@@ -273,7 +272,7 @@ function questions(
       }),
     );
     const lists = c.lists.flatMap((l) => {
-      const plan = query().list({ kind: l.kind, list: l.id }, undefined, MOST_RECORDS);
+      const plan = query().list({ kind: l.kind, list: l.id }, undefined, most);
       return plan ? [{ id: l.id, plan }] : [];
     });
     return { figures, lists };
@@ -282,7 +281,7 @@ function questions(
     .filter((kind) => who.owner || who.roles.some((role) => grantsKind(c, role, kind)))
     .map((kind) => ({
       kind,
-      asked: new Query(c, names, who, moment, currencies, company).records(kind, { rids: RIDS }),
+      asked: new Query(c, names, who, moment, currencies, company).records(kind, { rids }),
     }));
   return { plain: asking(), shared: passes.size > 0 ? asking(passes) : undefined, made, records };
 }
@@ -400,6 +399,8 @@ export function parity(
   const currencies = [
     ...new Set([...states, ...made].flatMap((s) => Object.values(s.by).flat()).map((r) => r.cur)),
   ];
+  // Every record of the fullest state is asked for: a company with many Spaces makes up hundreds.
+  const most = Math.max(1, ...[...states, ...made].map((s) => Object.values(s.by).flat().length));
   const asked = new Map<string, ReturnType<typeof questions>>();
   let screens = 0;
   let answers = 0;
@@ -422,7 +423,8 @@ export function parity(
       };
       const key = `${i} ${momentOf(s)} ${JSON.stringify(company)}`;
       let ask = asked.get(key);
-      if (!ask) asked.set(key, (ask = questions(c, names, who, momentOf(s), currencies, company)));
+      if (!ask)
+        asked.set(key, (ask = questions(c, names, who, momentOf(s), currencies, company, most)));
       const { plain, shared, records, made } = ask;
       const memory = fromMemory(c, s, who);
       const differs = (database: Answers, how = "") => {
