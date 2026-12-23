@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_COMPANY,
+  KIN_COMPANY_SETTINGS,
   kinCompanyCountrySuggestion,
   kinCompanyDraftEdit,
   kinCompanyDraftOf,
@@ -197,7 +198,6 @@ function Profile(
           waiting ? m(KIN_COMPANY.countryRequired) : null,
           profile.legalName === null ? m(KIN_COMPANY.templateName) : null,
           m(KIN_COMPANY.templateOptional),
-          m(KIN_COMPANY.finishOnComputer),
         ]
           .filter(Boolean)
           .join("\n")}
@@ -226,6 +226,15 @@ function Profile(
           );
         })
       )}
+      {canEdit ? (
+        <ListSection>
+          <ListActionRow
+            icon="pencil"
+            label={empty ? KIN_COMPANY_SETTINGS.add : KIN_COMPANY_SETTINGS.editTitle}
+            onPress={() => navigation.navigate("KinCompanyForm", { environmentId, orgId })}
+          />
+        </ListSection>
+      ) : null}
       <KinWorkdaysSection
         environmentId={environmentId}
         orgId={orgId}
