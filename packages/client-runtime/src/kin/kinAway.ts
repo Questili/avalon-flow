@@ -119,7 +119,7 @@ export const kinLeaveDraft = (profile: KinLeave, now: Date, zone: string | null)
     last: profile.awayUntil === undefined ? dayPlus(today, 6) : dayPlus(profile.awayUntil, -1),
   };
 };
-export type KinLeaveDraft = ReturnType<typeof kinLeaveDraft>;
+type KinLeaveDraft = ReturnType<typeof kinLeaveDraft>;
 
 /** A new first day takes the last day along when it would fall before it. */
 export const kinLeaveFirst = (draft: KinLeaveDraft, first: string): KinLeaveDraft => ({
