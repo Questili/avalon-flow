@@ -423,6 +423,8 @@ export const SpaceActPlan = Schema.Struct({
   definition: Schema.Number,
   revs: Schema.Array(SpaceActSealedRecord),
   files: Schema.optionalKey(Schema.Array(SpaceActFile)),
+  /** Its tap wakes the agent, which has more to do once this is saved. */
+  more: Schema.optionalKey(Schema.Literal(true)),
   button: Schema.String,
   line: Schema.String,
   agentName: Schema.String,

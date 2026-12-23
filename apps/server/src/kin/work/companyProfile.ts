@@ -719,6 +719,28 @@ export const replaceOlderChanges = Effect.fn("KinCompanyProfile.replaceOlderChan
   return older.map((row) => row.widgetId);
 });
 
+/** What this agent already asked for on a card that can still be confirmed, for its newer card to carry along. */
+export const waitingPatch = Effect.fn("KinCompanyProfile.waitingPatch")(function* (
+  orgId: KinOrgId,
+  agentId: string,
+  rev: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ patch: string }>`SELECT patch_json AS patch FROM kin_profile_changes
+    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND base_rev = ${rev} AND widget_id IS NOT NULL
+      AND applied_at IS NULL AND declined_at IS NULL AND substr(change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')
+    ORDER BY proposed_at DESC, change_id LIMIT 1`;
+  return row === undefined ? undefined : yield* decodePatch(row.patch);
+});
+
+/** The older ask with the newer over it, field by field. */
+export const patchOver = (older: ProfilePatch, newer: ProfilePatch): ProfilePatch => ({
+  ...older,
+  ...newer,
+  ...(older.bank === undefined ? {} : { bank: { ...older.bank, ...newer.bank } }),
+  ...(older.brand === undefined ? {} : { brand: { ...older.brand, ...newer.brand } }),
+});
+
 export const attachChangeCard = Effect.fn("KinCompanyProfile.attachChangeCard")(function* (
   orgId: KinOrgId,
   changeId: string,

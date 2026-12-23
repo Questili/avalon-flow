@@ -1564,6 +1564,7 @@ kinds:
     stages: {draft: {words: Draft}, sent: {words: Sent, locks: true}}
     moves:
       send: {words: Send, from: [draft], to: sent, tap: true}
+    values: {total: {is: "sum(quote_lines.price)"}}
     done: "stage = 'sent'"
   quote_lines:
     title: item
@@ -1576,6 +1577,8 @@ kinds:
 roles:
   writer:
     quotes: {see: all, show: [name, note], do: [add, edit]}
+screens:
+  quote: {of: quotes, info: {record: [name, total], lead: [total]}}
 `;
       const multiStore = makeMemoryStore({
         sources: [{ space: "quotes", version: 1, body: MULTI_CUR }],
@@ -1619,6 +1622,20 @@ roles:
       assert.include(batchCard.prepared.detail, "Draft → Sent");
       const batchDone = yield* tapped(rhea, batchCard, multiBuild);
       assert.strictEqual(batchDone.title, "Done");
+      // A step on a quote that is already there says what it is worth.
+      const drafted = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [
+          { do: "add", kind: "quotes", as: "q", with: { name: "Relaunch", currency: "USD" } },
+          { do: "add", kind: "quote_lines", with: { quote: "$q", item: "Copy", price: 40000 } },
+        ],
+      }).pipe(withMulti);
+      yield* tapped(rhea, drafted, multiBuild);
+      const sent = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [{ do: "move", id: "quotes:2", by: "send" }],
+      }).pipe(withMulti);
+      assert.include(sent.prepared.detail, "Total: $400");
 
       // Teammate with `writer` (may edit `note`, cannot see/edit `margin`) draws an edit on `note`;
       // owner (wider sight: sees `margin` and `stage`) taps it cleanly with zero false stale diff.

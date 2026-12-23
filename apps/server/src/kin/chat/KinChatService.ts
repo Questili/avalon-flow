@@ -2049,7 +2049,10 @@ const make = Effect.gen(function* () {
     // A question asked for another chat answers there: its tap starts no turn here.
     const runs =
       (sealed?.plan !== undefined &&
-        !(sealed.plan.kind === "space_publish" && sealed.plan.more === true)) ||
+        !(
+          (sealed.plan.kind === "space_publish" || sealed.plan.kind === "space_act") &&
+          sealed.plan.more === true
+        )) ||
       (choice !== null &&
         (yield* askedForCard(identity.orgId, widget.widgetId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),

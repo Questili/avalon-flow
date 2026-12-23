@@ -276,9 +276,10 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     readonly askerId: KinPersonId;
     readonly commands: ReadonlyArray<Cmd>;
     readonly files?: ReadonlyArray<SpaceActFile>;
+    readonly more?: true | undefined;
   },
 ) {
-  const { askerId, commands, files = [] } = input;
+  const { askerId, commands, files = [], more } = input;
   const chat = yield* turnChat(lead);
   if (chat === undefined)
     return yield* new KinChatError({
@@ -300,7 +301,8 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     commands,
     files,
   });
-  const { plan, question, detail, button, line } = prepared;
+  const { question, detail, button, line } = prepared;
+  const plan = more === true ? { ...prepared.plan, more } : prepared.plan;
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* KinLevelGate;
   const chatId = KinChatId.make(chat.chatId);

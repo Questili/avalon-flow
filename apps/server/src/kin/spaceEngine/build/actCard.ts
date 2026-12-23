@@ -11,6 +11,7 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -124,6 +125,18 @@ const fieldLabel = (held: CKind, name: string): string => {
   if (name === "stage") return "Step";
   return partLabel(held, name);
 };
+
+/** The amounts a record's own page leads with: what a step on it is really about. */
+const leadAmounts = (c: C, kind: string): ReadonlyArray<string> =>
+  Object.values(c.def.screens ?? {})
+    .filter((screen) => screen?.of === kind)
+    .flatMap((screen) => Object.values(screen ?? {}))
+    .flatMap((block) =>
+      Predicate.hasProperty(block, "lead") && Array.isArray(block.lead)
+        ? block.lead.filter(Predicate.isString)
+        : [],
+    )
+    .filter((name) => typeOf(c, kind, name)?.t === "money");
 
 type FormatLookup = {
   readonly c: C;
@@ -571,6 +584,21 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
         else lines.push({ label, was: value(name, prior), value: value(name, next, "Cleared") });
       }
     }
+    // Only where nothing else on the card could change it: the dry run doesn't work amounts out again.
+    const isJustStep =
+      groups.length === 1 &&
+      lines.some((line) => line.label === "Step") &&
+      Object.values(held.fields).every(
+        ({ name, ty }) =>
+          (ty.t !== "money" && ty.t !== "num") || sameRaw(before?.cells[name], cells[name]),
+      );
+    if (isJustStep)
+      for (const name of leadAmounts(c, one.kind)) {
+        const amount = before?.cells[name];
+        const label = fieldLabel(held, name);
+        if (!isBlank(amount) && !lines.some((line) => line.label === label))
+          lines.unshift({ label, value: value(name, amount) });
+      }
     if (lines.length === 0 && Object.keys(typed).length > 0)
       lines.push({ label: "Change", value: "Nothing. It already says this." });
     const verbs = capital(listed(one.verbs));

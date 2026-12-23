@@ -340,6 +340,10 @@ export const SpaceDoInput = Schema.Struct({
       }),
     ]),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  more: Schema.optional(Schema.Literal(true)).annotate({
+    description:
+      "You have more to do once this is saved: if it waits for a tap, the tap wakes you.",
+  }),
 });
 export const SpaceDoResult = Schema.Union([
   Schema.Struct({
@@ -1407,12 +1411,13 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
         askerId: asker.personId,
         commands,
         files,
+        more: input.more,
       });
       return {
         ok: false as const,
         waiting: true as const,
         card: `${prepared.question}\n${prepared.detail}`,
-        say: "Not saved yet: it waits for a tap on the card in this chat. Don't repeat the card.",
+        say: `Not saved yet: it waits for a tap on the card in this chat${input.more ? ", which wakes you to do the rest" : ". The tap doesn't wake you, so promise nothing after it"}. Don't repeat the card.`,
       };
     }),
   });

@@ -51,7 +51,7 @@ export const KeySpaceFindInput = Schema.Struct({
 });
 
 export const KeySpaceDoInput = Schema.Struct({
-  ...SpaceDoInput.fields,
+  commands: SpaceDoInput.fields.commands,
   requestId: Schema.optional(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
       description:
