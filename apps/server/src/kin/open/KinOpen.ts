@@ -20,8 +20,8 @@ import { screenFacts } from "../pulse/people.ts";
 import type { PulseReadResult, SharedPulseBasis } from "../pulse/sharedBasis.ts";
 import { iso, type SensedFact } from "../pulse/senses/shared.ts";
 import { validZone } from "../triggers/quietHold.ts";
-import { dayIn, timeIn } from "../work/money.ts";
-import { endOfDay, fieldDateAt, ownerZone } from "../work/recordRows.ts";
+import { timeIn } from "../work/money.ts";
+import { fieldDateAt, ownerZone } from "../work/recordRows.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { recordOfWait, waitKey } from "../spaceEngine/waits/facts.ts";
 import { readMySpaceWaits } from "../spaceEngine/waits/query.ts";
@@ -44,17 +44,16 @@ export type OpenViewer = {
 /** Why an open waiting row no longer counts: its card's approval, send or question settled. */
 export type WaitingSettled = "approval_not_live" | "send_not_open" | "question_settled";
 
-/** The person's day end: the start of tomorrow in their zone, or the company's. */
-export const dayEndFor = Effect.fn("KinOpen.dayEnd")(function* (
+/** The clocks a list turns by: the reader's own, and the company's, which a Space's dates are on. */
+export const zonesFor = Effect.fn("KinOpen.zones")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
-  at: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${personId} ORDER BY person_id`;
-  const zone = validZone(row?.zone) ?? (yield* ownerZone(orgId));
-  return endOfDay(dayIn(at, zone), zone) + 1;
+  const company = yield* ownerZone(orgId);
+  return [validZone(row?.zone) ?? company, company];
 });
 
 /** Of these open waiting rows, the ones whose card settled another way, and how. */

@@ -308,6 +308,8 @@ export type KinEnginePublished = typeof KinEnginePublished.Type;
 export const KinEnginePageView = Schema.Struct({
   space: KinEngineCard,
   screen: Schema.Struct({ id: Name, title: Schema.String }),
+  /** The company's day when this was drawn, or its story's on a draft: dates are read against it. */
+  today: Schema.optional(Schema.String),
   /** The newest change this page has seen. */
   seq: NonNegativeInt,
   /** The record this page is about, with everything this person may do to it. */
@@ -464,16 +466,6 @@ export const KinEngineCheckProgress = Schema.Union([
 ]);
 export type KinEngineCheckProgress = typeof KinEngineCheckProgress.Type;
 
-/** What a Space can do once it is live, in plain lines. */
-export const KinEngineCan = Schema.Struct({
-  sees: Words,
-  /** What it does by itself, one line each. */
-  itself: Schema.Array(Words),
-  /** Outside apps it works with. Empty when it connects to nothing. */
-  connects: Schema.Array(KinEngineNeed),
-});
-export type KinEngineCan = typeof KinEngineCan.Type;
-
 /** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
 export const KinEnginePublishCard = Schema.Struct({
   draftId: Schema.String,
@@ -481,13 +473,14 @@ export const KinEnginePublishCard = Schema.Struct({
   name: Words,
   /** It puts this earlier version back, as a new one. What people added since stays. */
   backTo: Schema.optional(NonNegativeInt),
-  /** Access first, at most five lines. */
-  lines: Schema.Array(Words).check(Schema.isMaxLength(5)),
-  /** On the last card: all this Space can do, with nothing left out. */
-  can: Schema.optional(KinEngineCan),
-  question: Schema.optional(Schema.Struct({ ask: Words, answers: Schema.Array(Words) })),
-  /** When there is more than fits one card: a tap on any but the last only says it was read. */
-  part: Schema.optional(Schema.Struct({ at: NonNegativeInt, of: NonNegativeInt })),
+  /** Nobody uses this Space yet. */
+  isNew: Schema.Boolean,
+  /** What people will notice, worst first: who sees or does more, then the rest. */
+  lines: Schema.Array(Words),
+  /** All a new Space does by itself, one line each. */
+  itself: Schema.Array(Words),
+  /** Outside apps it needs. */
+  connects: Schema.Array(KinEngineNeed),
 });
 export type KinEnginePublishCard = typeof KinEnginePublishCard.Type;
 export const KinEngineDraftView = Schema.Struct({
@@ -701,16 +694,6 @@ export const KinEngineRpcs = [
     error,
   }),
   Rpc.make("kin.engine.draft", { payload: Draft, success: KinEngineDraftView, error }),
-  /** The draft's own page over made-up records. Nothing real is read or written. */
-  Rpc.make("kin.engine.draftPage", {
-    payload: Schema.Struct({
-      ...Draft.fields,
-      screen: Schema.optional(Name),
-      record: Schema.optional(RecordId),
-    }),
-    success: KinEnginePageView,
-    error,
-  }),
   Rpc.make("kin.engine.check", {
     payload: Draft,
     success: KinEngineCheckProgress,
@@ -721,7 +704,6 @@ export const KinEngineRpcs = [
     payload: Schema.Struct({
       ...Draft.fields,
       checkId: Schema.String,
-      answer: Schema.optional(Words),
       /** Why, in the owner's own words. Kept with the version. */
       why: Schema.optional(Words.check(Schema.isMaxLength(200))),
     }),
@@ -828,7 +810,6 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.act": AuthKinChatScope,
   "kin.engine.draftSave": AuthKinChatScope,
   "kin.engine.draft": AuthKinChatScope,
-  "kin.engine.draftPage": AuthKinChatScope,
   "kin.engine.check": AuthKinChatScope,
   "kin.engine.publish": AuthKinChatScope,
   "kin.engine.pause": AuthKinChatScope,

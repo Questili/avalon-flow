@@ -116,10 +116,6 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { build, asker } = yield* building(input.orgId);
       return yield* build.draft(asker, input);
     }),
-    "kin.engine.draftPage": Effect.fn("SpaceEngine.rpc.draftPage")(function* (input) {
-      const { build, asker } = yield* building(input.orgId);
-      return yield* build.draftPage(asker, input);
-    }),
     "kin.engine.check": (input) =>
       Stream.unwrap(
         Effect.map(building(input.orgId), ({ build, asker }) => build.check(asker, input)),

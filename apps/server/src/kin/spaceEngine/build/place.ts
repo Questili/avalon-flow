@@ -2,7 +2,6 @@ import { parseDocument } from "yaml";
 
 import type { Def } from "../lang.ts";
 import type { Company, Source, SpaceNote } from "../types.ts";
-import type { Say } from "./card.ts";
 import { defsOf } from "./whole.ts";
 import { listed } from "./words.ts";
 
@@ -95,7 +94,7 @@ export function placed(company: Company, space: string, into: string | null, at?
 export function placeSays(
   before: ReadonlyArray<Source>,
   after: ReadonlyArray<Source>,
-): ReadonlyArray<Say> {
+): ReadonlyArray<string> {
   const [was, now] = [defsOf(before), defsOf(after)];
   return [...now.values()].flatMap((def) => {
     const had = was.get(def.space)?.holds ?? [];
@@ -107,6 +106,6 @@ export function placeSays(
     return [
       ...(into.length ? [`Puts ${listed(into)} inside ${def.name}, as tabs.`] : []),
       ...(out.length ? [`Takes ${listed(out)} out of ${def.name}.`] : []),
-    ].map((long): Say => ({ long, short: long }));
+    ];
   });
 }

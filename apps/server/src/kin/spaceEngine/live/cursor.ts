@@ -8,32 +8,38 @@ const PAYLOAD_BYTES = 8;
 
 /**
  * Seals `(orgId, personId, seq)` into a random-looking cursor so non-owners cannot read global
- * sequence numbers or count hidden writes between two events.
+ * sequence numbers or count hidden writes between two events. It opens only on the company's day
+ * it was sealed on: a page away while the day turned reads again, as its dates moved.
  */
 export interface LiveCursorCodec {
-  readonly seal: (orgId: string, personId: string, seq: number) => string;
-  readonly open: (orgId: string, personId: string, cursor: string) => number | undefined;
+  readonly seal: (orgId: string, personId: string, today: string, seq: number) => string;
+  readonly open: (
+    orgId: string,
+    personId: string,
+    today: string,
+    cursor: string,
+  ) => number | undefined;
 }
 
 export const makeLiveCursorCodec = (
   secret: Buffer = NodeCrypto.randomBytes(32),
 ): LiveCursorCodec => {
-  const aadOf = (orgId: string, personId: string) => Buffer.from(`${orgId}\0${personId}`, "utf8");
+  const aadOf = (...of: ReadonlyArray<string>) => Buffer.from(of.join("\0"), "utf8");
 
   return {
-    seal: (orgId, personId, seq) => {
+    seal: (orgId, personId, today, seq) => {
       const nonce = NodeCrypto.randomBytes(NONCE_BYTES);
       const plain = Buffer.alloc(PAYLOAD_BYTES);
       plain.writeBigUInt64BE(BigInt(Math.max(0, Math.trunc(seq))), 0);
       const cipher = NodeCrypto.createCipheriv("aes-256-gcm", secret, nonce, {
         authTagLength: TAG_BYTES,
       });
-      cipher.setAAD(aadOf(orgId, personId));
+      cipher.setAAD(aadOf(orgId, personId, today));
       const encrypted = Buffer.concat([cipher.update(plain), cipher.final()]);
       const tag = cipher.getAuthTag();
       return `${PREFIX}${Buffer.concat([nonce, encrypted, tag]).toString("base64url")}`;
     },
-    open: (orgId, personId, cursor) => {
+    open: (orgId, personId, today, cursor) => {
       if (!cursor.startsWith(PREFIX)) return undefined;
       try {
         const raw = Buffer.from(cursor.slice(PREFIX.length), "base64url");
@@ -44,7 +50,7 @@ export const makeLiveCursorCodec = (
         const decipher = NodeCrypto.createDecipheriv("aes-256-gcm", secret, nonce, {
           authTagLength: TAG_BYTES,
         });
-        decipher.setAAD(aadOf(orgId, personId));
+        decipher.setAAD(aadOf(orgId, personId, today));
         decipher.setAuthTag(tag);
         const plain = Buffer.concat([decipher.update(encrypted), decipher.final()]);
         const value = Number(plain.readBigUInt64BE(0));

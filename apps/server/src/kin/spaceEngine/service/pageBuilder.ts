@@ -457,6 +457,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
           ? (spaceCard.screens.find((one) => one.id === screen)?.label ?? outline.name)
           : titleOf(room.c, about, lookup),
     },
+    today: room.today,
     seq: room.company.seq ?? 0,
     ...(about === undefined ? {} : { about: aboutView(room, about, buttons, lookup) }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),

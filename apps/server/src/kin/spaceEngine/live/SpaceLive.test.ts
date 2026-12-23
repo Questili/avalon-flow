@@ -156,18 +156,18 @@ describe("SpaceLive (E4, E13, E14)", () => {
   it.effect("cursor codec seals opaque cursors bound to org and viewer", () =>
     Effect.sync(() => {
       const codec = makeLiveCursorCodec();
-      const c1 = codec.seal("org-1", "dev", 10);
-      const c2 = codec.seal("org-1", "dev", 16);
+      const c1 = codec.seal("org-1", "dev", TODAY, 10);
+      const c2 = codec.seal("org-1", "dev", TODAY, 16);
       assert.notStrictEqual(c1, c2);
       // Neither raw sequence nor simple difference is visible in the opaque token.
       assert.notInclude(c1, "10");
       assert.notInclude(c2, "16");
-      assert.strictEqual(codec.open("org-1", "dev", c1), 10);
-      assert.strictEqual(codec.open("org-1", "dev", c2), 16);
+      assert.strictEqual(codec.open("org-1", "dev", TODAY, c1), 10);
+      assert.strictEqual(codec.open("org-1", "dev", TODAY, c2), 16);
       // Bound to org and person: cannot be replayed by another viewer or org.
-      assert.isUndefined(codec.open("org-1", "nita", c1));
-      assert.isUndefined(codec.open("org-2", "dev", c1));
-      assert.isUndefined(codec.open("org-1", "dev", `${c1}tamper`));
+      assert.isUndefined(codec.open("org-1", "nita", TODAY, c1));
+      assert.isUndefined(codec.open("org-2", "dev", TODAY, c1));
+      assert.isUndefined(codec.open("org-1", "dev", TODAY, `${c1}tamper`));
     }),
   );
 
@@ -297,6 +297,33 @@ describe("SpaceLive (E4, E13, E14)", () => {
 
         yield* Fiber.interrupt(devFiber);
       }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect("an open page, and one that slept, asks again once the company's day turns", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(`${TODAY}T10:00:00Z`));
+      yield* seed;
+      const live = yield* SpaceLive.SpaceLive;
+      const heard: Array<KinEngineLiveEvent> = [];
+      yield* live.live(as("dev"), { orgId, space: "tasks" }).pipe(
+        Stream.runForEach((event) => Effect.sync(() => heard.push(event))),
+        Effect.forkChild,
+      );
+      yield* flushBursts;
+      yield* TestClock.adjust("1 hour");
+      assert.deepEqual(
+        heard.map((event) => event._tag),
+        ["ready"],
+      );
+      const resumed = live
+        .live(as("dev"), { orgId, space: "tasks", after: heard[0]!.cursor })
+        .pipe(Stream.take(1), Stream.runCollect);
+      assert.strictEqual((yield* resumed)[0]?._tag, "ready");
+      yield* TestClock.adjust("24 hours");
+      assert.lengthOf(heard, 2);
+      assert.isTrue(heard[1]?._tag === "changed" && heard[1].definition && heard[1].reload);
+      assert.strictEqual((yield* resumed)[0]?._tag, "changed");
+    }).pipe(Effect.provide(makeTestLayer())),
   );
 
   it.effect("E4 scale & wire budget: 25 subscribers on a 10,000-record Space", () =>

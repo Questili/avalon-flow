@@ -117,7 +117,7 @@ it.effect(
         info1.roles.map((r) => r.id),
         "staff",
       );
-      assert.isAbove(info1.sinceLive.length, 0);
+      assert.isEmpty(info1.sinceLive, "nothing is live to compare it with");
       assert.strictEqual(info1.sandboxDirty, false);
 
       // Owner sees both visits (including fee); staff role only sees Zoya's visit and no fee column.
@@ -173,4 +173,49 @@ it.effect(
       assert.strictEqual(info2.rev, 2);
       assert.isTrue(info2.sinceLast.some((line) => line.toLowerCase().includes("room")));
     }),
+);
+
+it.effect("sample records are read on the day their story ends", () =>
+  Effect.gen(function* () {
+    const { build, studio } = makeStudio();
+    const body = `space: warranties
+name: Warranties
+kinds:
+  warranties:
+    title: item
+    fields:
+      item: {type: text, need: true}
+      expires: {type: date, need: true}
+      owner: {type: person, need: true, start: "me"}
+    stages: {active: {}, closed: {}}
+    moves:
+      close: {from: [active], to: closed}
+      reopen: {from: [closed], to: active}
+    values:
+      expired: "if(stage = 'active' and expires < today, 'yes', 'no')"
+    done: "stage = 'closed'"
+    waits: {on: owner, by: expires, while: "stage = 'active'"}
+figures:
+  expired_count: "count(warranties where expired = 'yes')"
+screens:
+  home:
+    now: {figures: [expired_count]}
+    all: {list: warranties, show: [item, expires, stage], sort: expires}
+examples:
+  - say: A warranty expires once its day has passed.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {add: warranties, as: lap, with: {item: Studio laptop, expires: 2026-12-24}}
+      - {day: 2026-12-26}
+      - {expect: {expired_count: 1, lap.expired: "yes"}}
+`;
+    yield* build.draftSave(owner, { space: "warranties", body });
+    const page = yield* studio.tryPage(owner, { draftId: "warranties" });
+    assert.strictEqual(page.today, "2026-12-26");
+    const figures = page.blocks.find((block) => block._tag === "figures");
+    const list = page.blocks.find((block) => block._tag === "list");
+    assert.strictEqual(figures?._tag === "figures" ? figures.items[0]?.value : undefined, 1);
+    assert.strictEqual(list?._tag === "list" ? list.rows[0]?.late : undefined, true);
+  }),
 );

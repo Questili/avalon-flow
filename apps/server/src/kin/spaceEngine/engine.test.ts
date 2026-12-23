@@ -30,7 +30,7 @@ import { rightsOf } from "./service/rights.ts";
 import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
-import { canOf } from "./build/can.ts";
+import { itselfSays } from "./build/can.ts";
 import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
@@ -725,15 +725,7 @@ describe("waiting on a role", () => {
 
   it("says on the card and beside the role who is asked", () => {
     const c = company(LEAVE);
-    const { itself } = canOf({
-      c,
-      spaces: ["leave"],
-      people: [],
-      home: "INR",
-      needs: [],
-      agent: undefined,
-    });
-    expect(itself).toEqual([
+    expect(itselfSays({ c, spaces: ["leave"], home: "INR" })).toEqual([
       "Reminds whoever requests wait on: the day before, on the day and once late.",
       "Asks everyone with the role Approver about requests until one of them answers, or the owners when none of them can.",
       "Tells everyone with the role Approver when a request is added.",

@@ -1,10 +1,17 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { type KinEngineCheckProgress, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import {
+  KinChatId,
+  type KinEngineCheckProgress,
+  KinOrgId,
+  KinPersonId,
+  KinWidgetId,
+} from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -17,7 +24,9 @@ import { fullCheck } from "../checker/full.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { CheckAsk, Cmd } from "../types.ts";
-import { makeSpaceBuild } from "./build.ts";
+import { sealPlans } from "../../widgets/cardPlans.ts";
+import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
+import { followPublishCards } from "./chatCard.ts";
 import { sqlDrafts } from "./drafts.ts";
 import { makeJoinedChecks } from "./joinedChecks.ts";
 import { peopleIn } from "./layer.ts";
@@ -250,11 +259,8 @@ const setup = (customCheck?: (ask: CheckAsk, n: number) => Stream.Stream<KinEngi
       assert.deepEqual(saved.problems, []);
       const checked = yield* runCheck(space, who);
       assert.strictEqual(checked.report.result, "passed", JSON.stringify(checked.report.problems));
-      const { draft, cards } = yield* build.askToPublish(who, space);
-      for (const card of cards) {
-        const answer = card.question === undefined ? {} : { answer: draft.asked?.answer };
-        yield* build.publish(who, { draftId: space, checkId: card.checkId, ...answer });
-      }
+      const { card } = yield* build.askToPublish(who, space);
+      yield* build.publish(who, { draftId: space, checkId: card.checkId });
     });
     const seedLive = Effect.fnUntraced(function* (
       sources: ReadonlyArray<{
@@ -301,13 +307,9 @@ it.effect("upgrade to a stricter rule refuses when a live record breaks it", () 
     const checked = yield* runCheck("orders");
     // Even if check passes (or if it refuses early), publishing MUST NOT put v2 live over "Unpaid".
     if (checked.report.result === "passed") {
-      const { draft, cards } = yield* build.askToPublish(rhea, "orders");
-      const lastCard = cards.at(-1)!;
-      const answer = lastCard.question === undefined ? {} : { answer: draft.asked?.answer };
-      for (const card of cards.slice(0, -1))
-        yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
+      const { card } = yield* build.askToPublish(rhea, "orders");
       const err = yield* Effect.flip(
-        build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
+        build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
       );
       assert.include(err.message, "Unpaid");
       assert.include(err.message, "paid in full");
@@ -329,7 +331,7 @@ it.effect("upgrade tap refuses when a record written after check breaks v2's rul
     assert.deepEqual(saved.problems, []);
     const checked = yield* runCheck("orders");
     assert.strictEqual(checked.report.result, "passed", JSON.stringify(checked.report.problems));
-    const { draft, cards } = yield* build.askToPublish(rhea, "orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
 
     // Meanwhile, under v1, someone closes an unpaid order (legal in v1, breaks v2).
     const meanwhile = yield* act("rhea", [
@@ -338,12 +340,8 @@ it.effect("upgrade tap refuses when a record written after check breaks v2's rul
     ]);
     assert.strictEqual(meanwhile._tag, "done");
 
-    for (const card of cards.slice(0, -1))
-      yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
-    const lastCard = cards.at(-1)!;
-    const answer = lastCard.question === undefined ? {} : { answer: draft.asked?.answer };
     const err = yield* Effect.flip(
-      build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
+      build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
     );
     assert.include(err.message, "Meanwhile");
     assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
@@ -401,10 +399,7 @@ it.effect(
 
       yield* build.goBack(rhea, { space: "orders", version: 1 });
       assert.strictEqual((yield* runCheck("orders")).report.result, "passed");
-      const { cards } = yield* build.askToPublish(rhea, "orders");
-      const lastCard = cards.at(-1)!;
-      for (const card of cards.slice(0, -1))
-        yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
+      const { card } = yield* build.askToPublish(rhea, "orders");
 
       // Meanwhile someone packs Menus, so going back to v1 fails at tap time.
       assert.strictEqual(
@@ -412,21 +407,21 @@ it.effect(
         "done",
       );
       const failed = yield* Effect.flip(
-        build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId }),
+        build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
       );
       assert.include(failed.message, "Menus");
 
       // The draft is NOT live, so its card must still be shown (not hidden as already tapped).
       const afterFail = yield* build.draft(rhea, "orders");
       assert.isNotNull(afterFail.card, "publish card disappeared after a refused publish");
-      assert.strictEqual(afterFail.card?.checkId, lastCard.checkId);
+      assert.strictEqual(afterFail.card?.checkId, card.checkId);
 
       // Once Menus is closed, tapping the same card succeeds.
       assert.strictEqual(
         (yield* act("rhea", [{ do: "move", id: menusId, by: "close" }]))._tag,
         "done",
       );
-      const live = yield* build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId });
+      const live = yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
       assert.strictEqual(live.version, 3);
     }).pipe(Effect.provide(layer)),
 );
@@ -475,7 +470,7 @@ it.effect("a slow stale check does not overwrite a newer check or wipe its publi
     // Run fresh check #2 on orders (rev=1, def=1) and ask to publish.
     const fresh = yield* runCheck("orders");
     assert.strictEqual(fresh.report.result, "passed");
-    const { draft, cards } = yield* build.askToPublish(rhea, "orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
     assert.isNotNull((yield* build.draft(rhea, "orders")).card);
 
     // Now slow check #1 (def=0) finishes!
@@ -486,10 +481,7 @@ it.effect("a slow stale check does not overwrite a newer check or wipe its publi
     const view = yield* build.draft(rhea, "orders");
     assert.isDefined(view.report, "stale check wiped the newer passing report");
     assert.isNotNull(view.card, "stale check wiped the active publish card");
-    for (const card of cards) {
-      const answer = card.question === undefined ? {} : { answer: draft.asked?.answer };
-      yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId, ...answer });
-    }
+    yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
     assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
   }).pipe(Effect.provide(layer)),
 );
@@ -621,12 +613,10 @@ it.effect("two offline devices clash on stale rev and a stale publish tap change
     // Rhea checks & asks to publish PACKED; Meera publishes Clients first -> Rhea's tap is stale.
     yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PACKED });
     assert.strictEqual((yield* runCheck("orders")).report.result, "passed");
-    const { draft, cards } = yield* build.askToPublish(rhea, "orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
     yield* publishBody("clients", CLIENTS, meera);
-    const lastCard = cards.at(-1)!;
-    const answer = lastCard.question === undefined ? {} : { answer: draft.asked?.answer };
     const stale = yield* Effect.flip(
-      build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
+      build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
     );
     assert.include(stale.message, "out of date");
     assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
@@ -641,21 +631,13 @@ it.effect(
       const { store, engine, build, publishBody, runCheck, act } = yield* setup(passCheck);
       yield* build.draftSave(rhea, { space: "orders", body: ORDERS_V1 });
       assert.strictEqual((yield* runCheck("orders")).report.result, "passed");
-      const { draft, cards } = yield* build.askToPublish(rhea, "orders");
-      for (const card of cards.slice(0, -1))
-        yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
-      const lastCard = cards.at(-1)!;
-      const answer = lastCard.question === undefined ? {} : { answer: draft.asked?.answer };
+      const { card } = yield* build.askToPublish(rhea, "orders");
 
       // Rhea and Meera tap the final publish card concurrently -> strictly one version 1.
       const [a, b] = yield* Effect.all(
         [
-          Effect.exit(
-            build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
-          ),
-          Effect.exit(
-            build.publish(meera, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
-          ),
+          Effect.exit(build.publish(rhea, { draftId: "orders", checkId: card.checkId })),
+          Effect.exit(build.publish(meera, { draftId: "orders", checkId: card.checkId })),
         ],
         { concurrency: "unbounded" },
       );
@@ -694,28 +676,9 @@ it.effect(
 
 it.effect("what two people save on one draft at the same moment is all kept, or refused", () =>
   Effect.gen(function* () {
-    const { drafts, race, build, runCheck } = yield* setup(passCheck);
+    const { race, build, runCheck } = yield* setup(passCheck);
     yield* build.draftSave(rhea, { space: "orders", body: ORDERS_V1 });
     yield* runCheck("orders");
-    const { draft, cards } = yield* build.askToPublish(rhea, "orders");
-    const three = ["one", "two", "three"].map((checkId) => {
-      const { question: _, ...card } = cards[0]!;
-      return { ...card, checkId };
-    });
-    yield* drafts.save({ ...draft, asked: { ...draft.asked!, cards: three } }, draft);
-    const tap = (who: typeof rhea, checkId: string) =>
-      build.publish(who, { draftId: "orders", checkId });
-
-    // Meera reads and taps two cards between Rhea's look and Rhea's save.
-    race.between = tap(meera, "one").pipe(
-      Effect.andThen(tap(meera, "two")),
-      Effect.asVoid,
-      Effect.orDie,
-    );
-    yield* tap(rhea, "one");
-    assert.strictEqual((yield* build.draft(rhea, "orders")).card?.checkId, "three");
-    assert.deepEqual((yield* drafts.get(orgId, "orders"))?.asked?.tapped, ["one", "two"]);
-
     // A change of words made meanwhile is never written over.
     race.between = build
       .patch(meera, { space: "orders", set: { name: "Meera's orders" } })
@@ -734,13 +697,60 @@ it.effect("what two people save on one draft at the same moment is all kept, or 
     const first = yield* build.draftSave(rhea, mine);
     assert.strictEqual((yield* build.draftSave(rhea, mine)).rev, first.rev);
 
-    // Two owners tap the last card together: one version, and both are told it is live.
+    // Two owners tap the card together: one version, and both are told it is live.
     yield* runCheck("orders");
-    const last = (yield* build.askToPublish(rhea, "orders")).cards.at(-1)!;
-    const answer = (yield* drafts.get(orgId, "orders"))?.asked?.answer;
+    const { card } = yield* build.askToPublish(rhea, "orders");
     const tapLast = (who: typeof rhea) =>
-      build.publish(who, { draftId: "orders", checkId: last.checkId, answer });
+      build.publish(who, { draftId: "orders", checkId: card.checkId });
     race.publishing = tapLast(meera).pipe(Effect.asVoid, Effect.orDie);
     assert.strictEqual((yield* tapLast(rhea)).version, 1);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an open publish card closes by itself however its draft moves on or goes live", () =>
+  Effect.gen(function* () {
+    const { build, sql, runCheck, seedLive } = yield* setup();
+    const closed = yield* Queue.unbounded<readonly [string, string | undefined]>();
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    const post = Effect.fnUntraced(function* (id: string) {
+      yield* runCheck("orders");
+      const { card } = yield* build.askToPublish(rhea, "orders");
+      const chatId = KinChatId.make("chat");
+      yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+          revision, state_json, awaiting_json, updated_at)
+        VALUES (${id}, ${orgId}, ${chatId}, ${id}, 'native', 'choice', 1, '{}', '[]', ${at})`;
+      const plan = { kind: "space_publish" as const, draftId: "orders", checkId: card.checkId };
+      yield* sealPlans({
+        orgId,
+        chatId,
+        widgetId: KinWidgetId.make(id),
+        now: 0,
+        plans: [{ optionId: "option-1", plan }],
+      });
+      return card;
+    });
+    yield* build.draftSave(rhea, { space: "orders", body: ORDERS_V1 });
+    yield* post("edited");
+    yield* followPublishCards(orgId, {
+      closeReplaced: ({ widgetId, outcome }) =>
+        sql`UPDATE kin_widgets SET closed_at = ${at} WHERE widget_id = ${widgetId}`.pipe(
+          Effect.andThen(Queue.offer(closed, [widgetId, outcome?.title] as const)),
+          Effect.orDie,
+        ),
+    }).pipe(Effect.provideService(SpaceBuildHost, build), Effect.forkChild);
+
+    yield* build.draftSave(rhea, { space: "orders", body: `${ORDERS_V1}# Again.\n` });
+    assert.deepEqual(yield* Queue.take(closed), ["edited", "Out of date"]);
+
+    // Something else goes live, so what was checked is no longer what would be published.
+    yield* post("behind");
+    yield* seedLive([{ space: "clients", version: 1, body: CLIENTS }]);
+    assert.deepEqual(yield* Queue.take(closed), ["behind", "Out of date"]);
+
+    // Published from its own page, not from this card.
+    const { checkId } = yield* post("live");
+    yield* build.publish(rhea, { draftId: "orders", checkId });
+    assert.deepEqual(yield* Queue.take(closed), ["live", "Published"]);
+    assert.strictEqual(yield* Queue.size(closed), 0);
   }).pipe(Effect.provide(layer)),
 );

@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 
 import type { CompanyDetails } from "../companyDetails.ts";
 import { eyes, find, type Rec } from "../engine.ts";
+import { dayTurns, ownerZone } from "../../work/recordRows.ts";
 import { ANY, type C, type CGrant } from "../lang.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -399,7 +400,7 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
   readonly codec: LiveCursorCodec;
 }): Effect.fn.Return<KinEngineLiveEvent | null, SqlError, SqlClient.SqlClient> {
   const { asker, company, scope, rows, upToSeq, codec } = params;
-  const cursor = codec.seal(asker.org, asker.person.personId, upToSeq);
+  const cursor = codec.seal(asker.org, asker.person.personId, asker.today, upToSeq);
   if (rows.length === 0) return null;
 
   let definition = false;
@@ -606,7 +607,12 @@ const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (
   if (!definition && kinds.size === 0) return null;
   return {
     _tag: "changed",
-    cursor: params.codec.seal(params.asker.org, params.asker.person.personId, params.upToSeq),
+    cursor: params.codec.seal(
+      params.asker.org,
+      params.asker.person.personId,
+      params.asker.today,
+      params.upToSeq,
+    ),
     kinds: [...kinds],
     records: [...records],
     definition,
@@ -627,6 +633,16 @@ export const makeLiveStream = <E>(params: {
   Stream.unwrap(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const seal = ({ org, person, today }: SpaceAsker, seq: number) =>
+        params.codec.seal(org, person.personId, today, seq);
+      const reload = (asker: SpaceAsker, seq: number): KinEngineLiveEvent => ({
+        _tag: "changed",
+        cursor: seal(asker, seq),
+        kinds: [],
+        records: [],
+        definition: true,
+        reload: true,
+      });
       const initial = yield* params.resolveAsker;
       const company0 = yield* initial.store
         .company(initial.org)
@@ -649,27 +665,20 @@ export const makeLiveStream = <E>(params: {
       if (after === undefined && seq === undefined) {
         opening = {
           _tag: "ready",
-          cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
+          cursor: seal(initial, nowSeq),
         };
       } else {
         const afterSeq =
           after === undefined
             ? seq
-            : params.codec.open(initial.org, initial.person.personId, after);
+            : params.codec.open(initial.org, initial.person.personId, initial.today, after);
         if (afterSeq === undefined) {
-          // Cursor from before a host restart (or invalid): ask client for one clean reload.
-          opening = {
-            _tag: "changed",
-            cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
-            kinds: [],
-            records: [],
-            definition: true,
-            reload: true,
-          };
+          // Cursor from before a host restart or on an earlier day (or invalid): ask client for one clean reload.
+          opening = reload(initial, nowSeq);
         } else if (afterSeq >= nowSeq) {
           opening = {
             _tag: "ready",
-            cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
+            cursor: seal(initial, nowSeq),
           };
         } else {
           const caught = yield* evaluateBurst(params.burstCache, afterSeq, {
@@ -681,7 +690,7 @@ export const makeLiveStream = <E>(params: {
           }).pipe(Effect.mapError(params.onError));
           opening = caught ?? {
             _tag: "ready",
-            cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
+            cursor: seal(initial, nowSeq),
           };
         }
       }
@@ -723,7 +732,11 @@ export const makeLiveStream = <E>(params: {
         Stream.filter((event): event is KinEngineLiveEvent => event !== null),
       );
 
-      return Stream.concat(Stream.succeed(opening), updates).pipe(
+      // What is late or due moves with the company's day, though no record did.
+      const turns = dayTurns(Effect.map(ownerZone(initial.orgId), (zone) => [zone])).pipe(
+        Stream.mapEffect(() => Effect.map(params.resolveAsker, (asker) => reload(asker, lastSeq))),
+      );
+      return Stream.concat(Stream.succeed(opening), Stream.merge(updates, turns)).pipe(
         Stream.provideService(SqlClient.SqlClient, sql),
       );
     }),

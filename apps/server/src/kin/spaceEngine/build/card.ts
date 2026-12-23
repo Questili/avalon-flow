@@ -1,20 +1,9 @@
-import {
-  formatKinWhen,
-  KIN_TEXT_LOCALE,
-  kinCurrency,
-  type KinEnginePublishCard,
-} from "@t3tools/contracts";
-
-import type { Automation } from "../automations.ts";
 import { testsIn, walk, type C, type Def, type Node } from "../lang.ts";
-import { asOffered, givesName, isWhole, joined, widened } from "../roles.ts";
+import { asOffered, givesName, heldIn, isWhole, joined, widened } from "../roles.ts";
 import { maySet } from "../sight.ts";
-import { shortHash } from "../../shortHash.ts";
-import { treeOf } from "./body.ts";
-import { automationLine } from "./can.ts";
-import { stepsIn } from "./played.ts";
+import { itselfSays } from "./can.ts";
+import { whichOf } from "./ruleWords.ts";
 import {
-  amountText,
   capital,
   figureWord,
   fieldWord,
@@ -29,24 +18,13 @@ import {
   wordCount,
 } from "./words.ts";
 
-const LINES = 5;
-const WORDS = 40;
-/** Who sees what is the one thing nobody should have to guess, so its own card gets more room. */
-const ACCESS_WORDS = 70;
+/** What a chat card holds before it sends its reader to the draft, whose page has room for all of it. */
+const LINES = 6;
+const WORDS = 60;
+const REST = "Look at it first for the rest.";
 
-/** One thing to say, with a shorter way to say it when the card is full. */
-export type Say = { readonly long: string; readonly short: string };
-type Access = Say & { readonly who?: string };
-/** In the order an owner should read them. */
-type Said = {
-  readonly access: ReadonlyArray<Access>;
-  readonly adds: ReadonlyArray<Say>;
-  readonly people: ReadonlyArray<Say>;
-  readonly stops: ReadonlyArray<Say>;
-  readonly sends: ReadonlyArray<Say>;
-  readonly totals: ReadonlyArray<Say>;
-  readonly look: ReadonlyArray<Say>;
-};
+/** What a role may newly see or do, with a shorter way to say it when the card is full. */
+type Access = { readonly who: string; readonly long: string; readonly short: string };
 export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
 export type Side = {
   readonly c: C;
@@ -59,17 +37,13 @@ export const sideOf = (c: C, sources: ReadonlyArray<{ readonly space: string }>)
   def: c.def,
   spaces: new Set(sources.map((one) => one.space)),
 });
+/** Whether a kind belongs to a Space that goes live with this: nobody has lost or found anything there yet. */
+type IsNew = (kind: string) => boolean;
+/** Whether anyone holds a role where a kind lives. What a role nobody has may do is news to nobody. */
+type Holds = (role: string, kind: string) => boolean;
 /** How a line names what the definition leaves open: the company's currency and its agent. */
 export type Naming = { readonly home: string; readonly agent?: string | undefined };
 
-// A day has no zone: noon UTC names the same day everywhere.
-const dayText = (day: string) =>
-  formatKinWhen(Date.parse(`${day}T12:00:00Z`), "dayYear", {
-    zone: "UTC",
-    locale: KIN_TEXT_LOCALE,
-  });
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
 /** What a role gives on a kind, all its grants together. */
 const givenOn = (side: Side | undefined, role: string, kind: string) => {
   const grants = side?.c.roles[role]?.[kind];
@@ -132,7 +106,7 @@ const withheld = (side: Side, role: string, kind: string): string => {
 };
 
 /** Who sees or does more than today, one entry for each role. */
-function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> {
+function accessOf(before: Side, after: Side, holds: Holds): ReadonlyArray<Access> {
   const out: Access[] = [];
   for (const [role, grants] of Object.entries(after.c.roles)) {
     const all: string[] = [];
@@ -140,6 +114,7 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
     const fields: string[] = [];
     const acts: string[] = [];
     for (const [kind, held] of Object.entries(grants)) {
+      if (!holds(role, kind)) continue;
       const grant = joined(held);
       const was = givenOn(before, role, kind);
       const many = manyOf(after.def, kind);
@@ -153,14 +128,14 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
         (every ? all : some).push(`${many}${withheld(after, role, kind)}`);
         continue;
       }
-      if (opensMore(before!, after, role, kind))
+      if (opensMore(before, after, role, kind))
         if (every) all.push(many);
         else some.push(`other ${many}`);
-      const saw = visible(before!, role, kind);
+      const saw = visible(before, role, kind);
       const more = [...visible(after, role, kind)].filter(
         (name) =>
           !saw.has(name) &&
-          (exists(before!, kind, name) || typeOf(after.c, kind, name)?.t === "money"),
+          (exists(before, kind, name) || typeOf(after.c, kind, name)?.t === "money"),
       );
       for (const [on, names] of Map.groupBy(more, (name) =>
         isWhole(held, givesName(name)) ? many : `some ${many}`,
@@ -171,7 +146,7 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
           acts.push(
             actWord(after.def, kind, act, isWhole(held, (one) => one.do.has(act)) ? "" : "some "),
           );
-      const wider = widened(before!.c.roles[role]![kind]!, held, [...saw], (see) =>
+      const wider = widened(before.c.roles[role]![kind]!, held, [...saw], (see) =>
         meaningOf(after.c, see),
       );
       const further = wider.shows.filter((name) => exists(after, kind, name));
@@ -208,12 +183,6 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
         : `${who} will ${sees.length ? "see" : "do"} more here.`,
     });
   }
-  const fresh = Object.keys(after.c.kinds).filter((kind) => before?.c.kinds[kind] === undefined);
-  if (!out.length && fresh.length)
-    out.push({
-      long: `Only owners will see ${listed(fresh.map((kind) => manyOf(after.def, kind)))}.`,
-      short: "Only owners will see what is new.",
-    });
   return out;
 }
 
@@ -266,150 +235,130 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<RuleLine> => {
   ];
 };
 
-/** What people could do and no longer can, then what is newly refused. */
-function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
+/** What people could do and no longer can, what is refused or let through now, and who hears why. */
+function stopsOf(before: Side, after: Side, isNew: IsNew, holds: Holds) {
   const gone: string[] = [];
-  const rules: string[] = [];
-  for (const [kind, was] of Object.entries(before?.def.kinds ?? {})) {
+  const less: string[] = [];
+  for (const [kind, was] of Object.entries(before.def.kinds)) {
     const now = after.def.kinds[kind];
-    const many = manyOf(before!.def, kind);
+    const many = manyOf(before.def, kind);
     if (now === undefined) {
       gone.push(`all ${many}`);
       continue;
     }
     for (const stage of Object.keys(was.stages ?? {}))
       if (now.stages?.[stage] === undefined)
-        gone.push(`the step ${stage.replace(/_/g, " ")} on ${many}`);
+        gone.push(`the step ${stageWord(before.def, kind, stage)} on ${many}`);
+    for (const [move, { to }] of Object.entries(was.moves ?? {}))
+      if (now.moves?.[move] === undefined && now.stages?.[to] !== undefined)
+        gone.push(`“${moveWord(before.def, kind, move)}” on ${many}`);
     for (const [name, field] of Object.entries(was.fields))
       if (now.fields[name] === undefined && field !== undefined)
-        gone.push(`${fieldWord(before!.def, kind, name)} on ${many}`);
+        gone.push(`${fieldWord(before.def, kind, name)} on ${many}`);
   }
-  const lost: string[] = [];
-  for (const [role, grants] of Object.entries(before?.c.roles ?? {}))
+  for (const [role, grants] of Object.entries(before.c.roles))
     for (const kind of Object.keys(grants)) {
+      if (!holds(role, kind)) continue;
       const was = givenOn(before, role, kind)!;
       const now = givenOn(after, role, kind);
-      const many = manyOf(before!.def, kind);
+      const many = manyOf(before.def, kind);
       if (now === undefined) {
-        lost.push(`${roleWord(role)} will no longer see ${many}.`);
+        less.push(`${roleWord(role)} will no longer see ${many}.`);
         continue;
       }
       const sees = visible(after, role, kind);
-      const unseen = [...visible(before!, role, kind)].filter(
+      const unseen = [...visible(before, role, kind)].filter(
         (name) => !sees.has(name) && exists(after, kind, name),
       );
       if (unseen.length)
-        lost.push(
-          `${roleWord(role)} will no longer see ${listed(unseen.map((name) => fieldWord(before!.def, kind, name)))} on ${many}.`,
+        less.push(
+          `${roleWord(role)} will no longer see ${listed(unseen.map((name) => fieldWord(before.def, kind, name)))} on ${many}.`,
         );
       const fewer = widened(after.c.roles[role]![kind]!, grants[kind]!, [...sees], (see) =>
-        meaningOf(before!.c, see),
+        meaningOf(before.c, see),
       );
-      const partly = fewer.shows.filter((name) => exists(before!, kind, name));
+      const partly = fewer.shows.filter((name) => exists(before, kind, name));
       if (partly.length)
-        lost.push(
-          `${roleWord(role)} will no longer see ${listed(partly.map((name) => fieldWord(before!.def, kind, name)))} on some ${many}.`,
+        less.push(
+          `${roleWord(role)} will no longer see ${listed(partly.map((name) => fieldWord(before.def, kind, name)))} on some ${many}.`,
         );
       if (fewer.does.length)
-        lost.push(
-          `${roleWord(role)} can no longer ${listed(fewer.does.map((act) => actWord(before!.def, kind, act, "some ")))}.`,
+        less.push(
+          `${roleWord(role)} can no longer ${listed(fewer.does.map((act) => actWord(before.def, kind, act, "some ")))}.`,
         );
       const acts = [...was.do].filter((act) => !now.do.has(act));
       if (acts.length)
-        lost.push(
-          `${roleWord(role)} can no longer ${listed(acts.map((act) => actWord(before!.def, kind, act)))}.`,
+        less.push(
+          `${roleWord(role)} can no longer ${listed(acts.map((act) => actWord(before.def, kind, act)))}.`,
         );
     }
+  const rules: string[] = [];
   const dropped: string[] = [];
   const reworked: string[] = [];
   const told: string[] = [];
-  for (const kind of new Set([
-    ...Object.keys(after.def.kinds),
-    ...Object.keys(before?.def.kinds ?? {}),
-  ])) {
-    const had = before ? rulesOf(before.def, kind) : [];
+  for (const kind of new Set([...Object.keys(after.def.kinds), ...Object.keys(before.def.kinds)])) {
+    if (isNew(kind)) continue;
+    const had = rulesOf(before.def, kind);
     const has = rulesOf(after.def, kind);
     const fresh = has.filter(([key]) => !had.some(([was]) => was === key));
-    const gone = had.filter(([key]) => !has.some(([now]) => now === key));
+    const old = had.filter(([key]) => !has.some(([now]) => now === key));
     const same = ([key]: RuleLine, [other]: RuleLine) =>
       key.slice(0, key.indexOf(":")) === other.slice(0, other.indexOf(":")) &&
       !key.startsWith("only_if:");
     for (const one of fresh)
-      (gone.some((was) => was[1] === one[1] || same(was, one)) ? reworked : rules).push(one[1]);
+      (old.some((was) => was[1] === one[1] || same(was, one)) ? reworked : rules).push(one[1]);
     for (const [key, say, tell] of has)
       if (tell && !had.some(([was, , before]) => was === key && before)) told.push(say);
-    for (const one of gone)
+    for (const one of old)
       if (!fresh.some((now) => now[1] === one[1] || same(now, one))) dropped.push(one[1]);
   }
-  const quoted = (says: ReadonlyArray<string>) => says.map((say) => `“${say}”`).join(" ");
-  return [
-    ...(dropped.length
-      ? [
-          {
-            long: `No longer stopped: ${quoted(dropped)}`,
-            short: `Drops ${plural(dropped.length, "rule")}.`,
-          },
-        ]
-      : []),
-    ...(reworked.length
-      ? [
-          {
-            long: `Stops different things: ${quoted(reworked)}`,
-            short: `Changes ${plural(reworked.length, "rule")}.`,
-          },
-        ]
-      : []),
-    ...(gone.length
-      ? [
-          {
-            long: `Takes away ${listed(gone)}.`,
-            short: `Takes away ${plural(gone.length, "part")}.`,
-          },
-        ]
-      : []),
-    ...lost.map((long) => ({ long, short: long })),
-    ...(rules.length
-      ? [
-          {
-            long: `${rules.length === 1 ? "New rule" : "New rules"}: ${quoted(rules)}`,
-            short: `Adds ${plural(rules.length, "rule")}.`,
-          },
-        ]
-      : []),
-    ...(told.length
-      ? [
-          {
-            long: `Anyone stopped reads why, even about what they can't open: ${quoted(told)}`,
-            short: `Tells anyone stopped by ${plural(told.length, "rule")} why.`,
-          },
-        ]
-      : []),
-  ];
+  const quoted = (title: string, says: ReadonlyArray<string>) =>
+    says.length ? [`${title}: ${says.map((say) => `“${say}”`).join(" ")}`] : [];
+  return {
+    more: quoted("Anyone stopped reads why, even about what they can't open", told),
+    less,
+    stops: [
+      ...(gone.length ? [`Takes away ${listed(gone)}.`] : []),
+      ...quoted(rules.length === 1 ? "New rule" : "New rules", rules),
+      ...quoted("Stops different things", reworked),
+      ...quoted("No longer stopped", dropped),
+    ],
+  };
 }
 
-/** What people will find that wasn't there. A company's first Spaces are all new, so say nothing. */
-function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
-  if (before === undefined) return [];
-  const added: string[] = [];
-  const onto: string[] = [];
+/** What there is to fill in that wasn't there, and what only the rest of it adds. */
+function addsOf(before: Side, after: Side, isNew: IsNew) {
+  const adds: string[] = [];
+  const quiet: string[] = [];
   for (const [kind, now] of Object.entries(after.def.kinds)) {
+    if (isNew(kind)) continue;
     const was = before.def.kinds[kind];
     const many = manyOf(after.def, kind);
     if (was === undefined) {
-      added.push(many);
+      adds.push(`Adds ${many}.`);
       continue;
     }
-    const names = [
-      ...Object.keys(now.fields).filter((name) => was.fields[name] === undefined),
-      ...Object.keys(now.values ?? {}).filter((name) => was.values?.[name] === undefined),
-    ].map((name) => fieldWord(after.def, kind, name));
-    const steps = Object.keys(now.stages ?? {})
-      .filter((stage) => was.stages?.[stage] === undefined)
-      .map((stage) => `the step ${stage.replace(/_/g, " ")}`);
-    if (names.length + steps.length) onto.push(`Adds ${listed([...names, ...steps])} to ${many}.`);
+    const say = (names: ReadonlyArray<string>) =>
+      names.length ? [`Adds ${listed(names)} to ${many}.`] : [];
+    const fresh = Object.entries(now.fields).filter(([name]) => was.fields[name] === undefined);
+    const words = (some: typeof fresh) => some.map(([name]) => fieldWord(after.def, kind, name));
+    adds.push(...say(words(fresh.filter(([, field]) => !field.auto))));
+    quiet.push(
+      ...say([
+        ...words(fresh.filter(([, field]) => field.auto)),
+        ...Object.keys(now.values ?? {})
+          .filter((name) => was.values?.[name] === undefined)
+          .map((name) => fieldWord(after.def, kind, name)),
+        ...Object.keys(now.stages ?? {})
+          .filter((stage) => was.stages?.[stage] === undefined)
+          .map((stage) => `the step ${stageWord(after.def, kind, stage)}`),
+        ...Object.keys(now.moves ?? {})
+          .filter((move) => was.moves?.[move] === undefined)
+          .map((move) => `“${moveWord(after.def, kind, move)}”`),
+      ]),
+    );
   }
-  const lines = [...(added.length ? [`Adds ${listed(added)}.`] : []), ...onto];
-  return lines.map((long) => ({ long, short: long }));
+  return { adds, quiet };
 }
 
 const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks", "tick"]);
@@ -428,10 +377,10 @@ const doing = (value: unknown, own: ReadonlySet<string> = WORDS_ONLY): string =>
   );
 
 /** What works differently on records people already keep: how a field is filled, or what a step does. */
-function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
-  if (before === undefined) return [];
-  const out: Say[] = [];
-  const say = (long: string, short = long) => out.push({ long, short });
+function worksOf(before: Side, after: Side) {
+  const more: string[] = [];
+  const less: string[] = [];
+  const how: string[] = [];
   for (const [kind, was] of Object.entries(before.def.kinds)) {
     const now = after.def.kinds[kind];
     if (now === undefined) continue;
@@ -452,7 +401,7 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         ? [`add ${many}`]
         : []),
     ];
-    if (alone.length) say(`An agent may now do this without a person: ${listed(alone)}.`);
+    if (alone.length) more.push(`An agent may now do this without a person: ${listed(alone)}.`);
     const stays = (stage: string) => now.stages?.[stage] !== undefined;
     const unlocked = Object.entries(was.stages ?? {}).flatMap(([stage, one]) =>
       one?.locks && stays(stage) && !now.stages![stage]?.locks ? [stage] : [],
@@ -463,26 +412,27 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         ? [`${many} at ${listed(unlocked.map((stage) => stageWord(after.def, kind, stage)))}`]
         : []),
     ];
-    if (loose.length) say(`${capital(listed(loose))} can now be changed or removed.`);
-    const steps = [...new Set([...Object.keys(was.moves ?? {}), ...Object.keys(now.moves ?? {})])]
-      .filter((move) => {
-        const [had, has] = [was.moves?.[move], now.moves?.[move]];
-        // A step that is going away is said on its own, with every move that led there.
-        if (had && !has && !stays(had.to)) return false;
-        const bare = (one: typeof had) =>
-          one && {
-            ...one,
-            from: one.from.filter(stays).toSorted(),
-            only_if: undefined,
-            tap: undefined,
-            asks: undefined,
-            asked: one.asks,
-          };
-        return doing(bare(had)) !== doing(bare(has));
+    if (loose.length) more.push(`${capital(listed(loose))} can now be changed or removed.`);
+    const steps = Object.entries(was.moves ?? {})
+      .filter(([move, had]) => {
+        const has = now.moves?.[move];
+        // A step that is there on one side only is said on its own, with every move that led there.
+        const both = (stage: string) => stays(stage) && was.stages?.[stage] !== undefined;
+        const bare = (one: typeof had) => ({
+          ...one,
+          from: one.from.filter(both).toSorted(),
+          only_if: undefined,
+          tap: undefined,
+          asks: undefined,
+          asked: one.asks,
+        });
+        return has !== undefined && doing(bare(had)) !== doing(bare(has));
       })
-      .map((move) => moveWord(now.moves?.[move] ? after.def : before.def, kind, move));
+      .map(([move]) => `“${moveWord(after.def, kind, move)}”`);
     if (steps.length)
-      say(`Changes how ${many} move: ${listed(steps)}.`, `Changes how ${many} move.`);
+      how.push(
+        `${listed(steps)} ${steps.length === 1 ? "does" : "do"} something different on ${many}.`,
+      );
     const fields = Object.entries(was.fields)
       .filter(([name, field]) => {
         const has = now.fields[name];
@@ -491,9 +441,8 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
       })
       .map(([name]) => fieldWord(after.def, kind, name));
     if (fields.length)
-      say(
+      how.push(
         `Changes how ${listed(fields)} ${fields.length === 1 ? "is" : "are"} filled in on ${many}.`,
-        `Changes ${plural(fields.length, "field")} on ${many}.`,
       );
     const values = Object.keys(before.c.kinds[kind]?.values ?? {})
       .filter((name) => {
@@ -501,18 +450,24 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         return had && has && meaningOf(before.c, had.node) !== meaningOf(after.c, has.node);
       })
       .map((name) => fieldWord(after.def, kind, name));
-    if (values.length)
-      say(
-        `Works out ${listed(values)} on ${many} differently.`,
-        `Works out ${plural(values.length, "value")} on ${many} differently.`,
+    if (values.length) how.push(`Works out ${listed(values)} on ${many} differently.`);
+    if (was.done !== now.done) {
+      const { done } = after.c.kinds[kind]!;
+      const which = done && whichOf(after.c, kind, done);
+      how.push(
+        which?.length === 1 && which[0]!.those !== "" && which[0]!.except === undefined
+          ? `Only ${many} ${which[0]!.those} now count as finished.`
+          : `Changes when ${many} are finished.`,
       );
-    if (was.done !== now.done) say(`Changes when ${many} are finished.`);
+    }
     if (was.waits !== undefined && now.waits === undefined)
-      say(`No longer reminds people about ${many}.`);
+      how.push(`No longer reminds people about ${many}.`);
+    else if (was.waits !== undefined && doing(was.waits) !== doing(now.waits))
+      how.push(`Changes who is reminded about ${many}, or when.`);
     // Following fewer records opens more, which the lines on access say.
     const [followed, follows] = [before.c.kinds[kind]!.follows, after.c.kinds[kind]!.follows];
     if (follows.some((link) => !followed.includes(link)))
-      say(
+      less.push(
         `Hides ${many} from anyone who can't open their ${listed(follows.map((link) => fieldWord(after.def, kind, link)))}.`,
       );
     const both = Object.keys(was.stages ?? {}).filter(
@@ -527,9 +482,9 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         same,
         locks: both.map((one) => stages?.[one]),
       });
-    if (rest(was) !== rest(now)) say(`Changes how ${many} are kept.`);
+    if (rest(was) !== rest(now)) how.push(`Changes how ${many} are kept.`);
   }
-  return out;
+  return { more, less, how };
 }
 
 /** The definition without its labels, pages and stories: two that match here work the same. */
@@ -537,68 +492,7 @@ const workings = ({ def }: Side) =>
   doing({ ...def, screens: undefined, examples: undefined }, new Set([...WORDS_ONLY].slice(0, -1)));
 
 /** Whether anything but words, pages and examples is different. */
-export const worksAnew = (before: Side, after: Side) => workings(before) !== workings(after);
-
-function sendsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
-  const kinds: string[] = [];
-  for (const kind of Object.keys(after.def.kinds)) {
-    const waits = treeOf(after.def.kinds[kind]).waits;
-    const had = before === undefined ? undefined : treeOf(before.def.kinds[kind]).waits;
-    if (waits !== undefined && JSON.stringify(waits) !== JSON.stringify(had)) kinds.push(kind);
-  }
-  if (!kinds.length) return [];
-  const about = listed(kinds.map((kind) => manyOf(after.def, kind)));
-  return [
-    {
-      long: `Reminds people about ${about} waiting on them.`,
-      short: `Reminds people about ${about}.`,
-    },
-  ];
-}
-
-/** What a live company starts, stops or does differently by itself. A first Space's are all under it. */
-function itselfOf(before: Side | undefined, after: Side, naming: Naming): ReadonlyArray<Say> {
-  if (before === undefined) return [];
-  const key = (one: Automation) => `${one.space}.${one.name}`;
-  const does = ({ when, does }: Automation) => JSON.stringify([when, does]);
-  const had = new Map(before.c.automations.map((one) => [key(one), one]));
-  const has = new Map(after.c.automations.map((one) => [key(one), one]));
-  const line = (side: Side, one: Automation) =>
-    automationLine(side.c, one, naming.home, naming.agent);
-  const group = (title: string, short: string, side: Side, some: ReadonlyArray<Automation>) =>
-    some.length === 0
-      ? []
-      : [
-          {
-            long: `${title}: ${some.map((one) => line(side, one)).join(" ")}`,
-            short: `${short} ${plural(some.length, "thing")} it does by itself.`,
-          },
-        ];
-  // A Space that is new says all it does by itself below these lines.
-  return [
-    ...group(
-      "New by itself",
-      "Adds",
-      after,
-      [...has.values()].filter((one) => !had.has(key(one)) && before.spaces.has(one.space)),
-    ),
-    ...group(
-      "Different by itself",
-      "Changes",
-      after,
-      [...has.values()].filter((one) => {
-        const was = had.get(key(one));
-        return was !== undefined && does(was) !== does(one);
-      }),
-    ),
-    ...group(
-      "No longer by itself",
-      "Stops",
-      before,
-      [...had.values()].filter((one) => !has.has(key(one))),
-    ),
-  ];
-}
+const worksAnew = (before: Side, after: Side) => workings(before) !== workings(after);
 
 /** A formula with everything it leans on, so a change further down counts as a change here. */
 const meaningOf = (c: C, node: Node, seen: ReadonlySet<string> = new Set()): string => {
@@ -616,305 +510,130 @@ const meaningOf = (c: C, node: Node, seen: ReadonlySet<string> = new Set()): str
   );
 };
 
-function totalsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
+function totalsOf(before: Side, after: Side) {
   const added: string[] = [];
   const changed: string[] = [];
   for (const [name, figure] of Object.entries(after.c.figures)) {
-    const was = before?.c.figures[name];
-    if (was === undefined) added.push(figureWord(after.c, name));
-    else if (meaningOf(before!.c, was.node) !== meaningOf(after.c, figure.node))
+    const was = before.c.figures[name];
+    if (was === undefined) {
+      if (before.spaces.has(name.slice(0, name.indexOf("__"))))
+        added.push(figureWord(after.c, name));
+    } else if (meaningOf(before.c, was.node) !== meaningOf(after.c, figure.node))
       changed.push(figureWord(after.c, name));
   }
-  const gone = Object.keys(before?.c.figures ?? {})
+  const gone = Object.keys(before.c.figures)
     .filter((name) => after.c.figures[name] === undefined)
-    .map((name) => figureWord(before!.c, name));
-  return [
-    ...(changed.length
-      ? [
-          {
-            long: `Worked out differently: ${listed(changed)}.`,
-            short: `Changes ${plural(changed.length, "total")}.`,
-          },
-        ]
-      : []),
-    ...(gone.length
-      ? [
-          {
-            long: `No longer shown: ${listed(gone)}.`,
-            short: `Drops ${plural(gone.length, "total")}.`,
-          },
-        ]
-      : []),
-    ...(added.length
-      ? [
-          {
-            long: `New totals: ${listed(added)}.`,
-            short: `Adds ${plural(added.length, "total")}.`,
-          },
-        ]
-      : []),
-  ];
+    .map((name) => figureWord(before.c, name));
+  const say = (title: string, names: ReadonlyArray<string>) =>
+    names.length ? [`${title}: ${listed(names)}.`] : [];
+  return {
+    how: [...say("Worked out differently", changed), ...say("No longer shown", gone)],
+    quiet: say("New totals", added),
+  };
 }
 
-const lookOf = (after: Side, look: ReadonlyArray<NeedsLook>): ReadonlyArray<Say> =>
-  look.map(({ kind, count, why }) => {
-    const what = count === 1 ? oneOf(after.def, kind) : manyOf(after.def, kind);
-    return {
-      long: `${count} ${what} ${count === 1 ? "needs" : "need"} a look: ${why}.`,
-      short: `${count} ${what} ${count === 1 ? "needs" : "need"} a look.`,
-    };
-  });
+const lookOf = (after: Side, look: ReadonlyArray<NeedsLook>): ReadonlyArray<string> =>
+  look.map(({ kind, count, why }) =>
+    count === 1
+      ? `1 ${oneOf(after.def, kind)} needs a look: ${why}.`
+      : `${count} ${manyOf(after.def, kind)} need a look: ${why}.`,
+  );
 
 const total = (lines: ReadonlyArray<string>) =>
   lines.reduce((sum, line) => sum + wordCount(line), 0);
-const oneLine = (says: ReadonlyArray<Say>, which: keyof Say) =>
-  says.map((say) => say[which]).join(" ");
-
-/** The groups as lines in order, the least important shortened first until the card fits. */
-function fitted(groups: ReadonlyArray<ReadonlyArray<Say>>, words = WORDS): ReadonlyArray<string> {
-  const lines = groups.map((says) => oneLine(says, "long"));
-  for (let at = lines.length - 1; at >= 0 && total(lines) > words; at -= 1)
-    lines[at] = oneLine(groups[at]!, "short");
-  return lines;
-}
-const fits = (lines: ReadonlyArray<string>, words = WORDS) =>
-  lines.length <= LINES && total(lines) <= words;
-
-/** Every role on its own line; past the limit, all are named and the draft shows the detail. */
-function accessCard(
-  access: ReadonlyArray<Access>,
-  people: ReadonlyArray<Say>,
-): ReadonlyArray<string> {
-  const lines = fitted(
-    [...access, ...people].map((say) => [say]),
-    ACCESS_WORDS,
-  );
-  if (fits(lines, ACCESS_WORDS)) return lines;
-  const who = access.map((say) => say.who ?? say.short);
-  return [
-    `${who.length} roles will see or do more: ${listed(who)}.`,
-    ...(people.length ? [oneLine(people, "short")] : []),
-  ];
-}
-
-/** One card, or two when it can't all be said at once: who sees more comes first, on its own. */
-export function cardLines(input: {
-  readonly before: Side | undefined;
-  readonly after: Side;
-  readonly look: ReadonlyArray<NeedsLook>;
-  /** Who gets a role from this, or that nobody has one. */
-  readonly people?: ReadonlyArray<Say>;
-  /** Spaces it moves in or takes out. */
-  readonly places?: ReadonlyArray<Say>;
-  readonly naming: Naming;
-}): ReadonlyArray<ReadonlyArray<string>> {
-  const byRole = (side: Side): Side => ({ ...side, c: asOffered(side.c) });
-  const before = input.before && byRole(input.before);
-  const after = byRole(input.after);
-  const said: Said = {
-    access: accessOf(before, after),
-    adds: [...(input.places ?? []), ...addsOf(input.before, input.after)],
-    people: input.people ?? [],
-    stops: [...stopsOf(before, after), ...worksOf(input.before, input.after)],
-    sends: [
-      ...sendsOf(input.before, input.after),
-      ...itselfOf(input.before, input.after, input.naming),
-    ],
-    totals: totalsOf(input.before, input.after),
-    look: lookOf(input.after, input.look),
-  };
-  const others = [said.adds, said.stops, said.sends, said.totals, said.look].filter(
-    (says) => says.length,
-  );
-  const opens = [...said.access, ...said.people];
-  const groups = [opens, ...others].filter((says) => says.length);
-  if (!groups.length)
-    return [
-      [
-        input.before !== undefined && worksAnew(input.before, input.after)
-          ? "Changes how this works in a way this card can't name. Look at it first."
-          : "Changes only words or how pages are laid out.",
-      ],
-    ];
-  const whole = groups.map((says) => oneLine(says, "long"));
-  if (fits(whole)) return [whole];
-  const who = opens.length ? [accessCard(said.access, said.people)] : [];
-  return [...who, ...(others.length ? [fitted(others)] : [])];
-}
-
-type Question = NonNullable<KinEnginePublishCard["question"]> & { readonly right: string };
-
-const shuffled = (answers: ReadonlyArray<string>, seed: string) =>
-  [...answers].sort((a, b) =>
-    shortHash(`${seed}\0${a}`, 12).localeCompare(shortHash(`${seed}\0${b}`, 12)),
-  );
-
-type Asking = {
-  readonly ask: string;
-  readonly value: number;
-  readonly money: boolean;
-  readonly numbers: ReadonlyArray<number>;
-  /** How many facts the owner has to hold in mind to work it out. */
-  readonly facts: number;
-  /** The story's own sentence says the answer, so the question leaves that sentence out. */
-  readonly told: boolean;
-};
-
-const numbersIn = (text: string) =>
-  new Set((text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((one) => Number(one.replaceAll(",", ""))));
-
-const writtenIn = (home: string) => (value: number, money: boolean) =>
-  money ? amountText(Math.round(value * 10 ** kinCurrency(home).decimals), home) : String(value);
-
-/** Every number an example expects, each with the facts that lead to it. */
-function askings(
-  def: Def,
-  c: C,
-  example: NonNullable<Def["examples"]>[number],
-  written: ReturnType<typeof writtenIn>,
-) {
-  const out: Asking[] = [];
-  const steps = example.steps.flatMap(stepsIn);
-  // Its amounts would be shown in the company's own currency, which isn't what they are in.
-  if (steps.some((step) => treeOf(step.with).currency !== undefined)) return out;
-  const made = new Map<string, { kind: string; with: Record<string, unknown> }>();
-  const numbers = new Set<number>();
-  const facts: string[] = [];
-  // Whether something is late, or falls in this month, can't be told without the story's own day.
-  let dated = false;
-  const nameOf = (as: string): string => {
-    const record = made.get(as);
-    if (record === undefined) return as;
-    const said = (c.kinds[record.kind]?.title ?? []).flatMap((name) => {
-      const title = record.with[name];
-      if (typeof title !== "string") return [];
-      if (title !== as && made.has(title)) return [nameOf(title)];
-      return [typeOf(c, record.kind, name)?.t === "person" ? capital(title) : title];
-    });
-    return said.join(" · ") || `the ${oneOf(c.def, record.kind)}`;
-  };
-  for (const step of steps) {
-    if (step.day !== undefined) {
-      dated = true;
-      facts.push(`It is now ${dayText(String(step.day).slice(0, 10))}.`);
-      continue;
-    }
-    const given = treeOf(step.with);
-    const as = String(step.as ?? step.edit ?? step.move ?? step.reverse ?? "");
-    if (typeof step.add === "string") made.set(as, { kind: step.add, with: { ...given } });
-    const kind = made.get(as)?.kind;
-    if (kind !== undefined) {
-      const said = Object.entries(given).flatMap(([name, value]) => {
-        const type = typeOf(c, kind, name)?.t;
-        const word = fieldWord(c.def, kind, name);
-        if (value === null) return [`${word} cleared`];
-        if (type === "person" && !c.kinds[kind]?.title.includes(name))
-          return [`${word} ${capital(String(value))}`];
-        if (typeof value === "string" && made.has(value) && !c.kinds[kind]?.title.includes(name)) {
-          const title = nameOf(value);
-          return title.startsWith("the ") ? [] : [`${word} ${title}`];
-        }
-        if (type === "date") dated = true;
-        if (typeof value !== "number")
-          return type === "date"
-            ? [`${word} ${dayText(String(value).slice(0, 10))}`]
-            : type === "choice"
-              ? [`${word} ${String(value)}`]
-              : [];
-        numbers.add(value);
-        return type === "money" || type === "num"
-          ? [`${word} ${written(value, type === "money")}`]
-          : [];
-      });
-      if (step.move !== undefined)
-        facts.push(
-          `${capital(nameOf(as))}: ${[moveWord(c.def, kind, String(step.by)), ...said].join(", ")}.`,
-        );
-      else if (step.reverse !== undefined) facts.push(`${capital(nameOf(as))}: reversed.`);
-      else if (step.add !== undefined) {
-        const title = nameOf(as);
-        const what = `New ${oneOf(c.def, kind)}${title.startsWith("the ") ? "" : ` “${title}”`}`;
-        facts.push(`${[what, ...said].join(", ")}.`);
-      } else if (said.length) facts.push(`${capital(nameOf(as))}: ${said.join(", ")}.`);
-    }
-    for (const [name, value] of Object.entries(treeOf(step.expect))) {
-      if (typeof value !== "number") continue;
-      const [head = "", part] = name.split(".");
-      const record = made.get(head);
-      const type =
-        part === undefined
-          ? c.figures[`${def.space}__${head}`]?.node.ty
-          : record && typeOf(c, record.kind, part);
-      if (type?.t !== "money" && type?.t !== "num") continue;
-      const label =
-        part === undefined
-          ? `“${figureWord(c, `${def.space}__${head}`)}”`
-          : `“${fieldWord(c.def, record!.kind, part)}” on ${nameOf(head)}`;
-      const told = numbersIn(example.say).has(Math.abs(value));
-      out.push({
-        ask: [
-          // The story itself runs past this point, so it is told only when nothing has happened yet.
-          ...(facts.length
-            ? [
-                "Say this happens:",
-                ...(dated ? [`- Today is ${dayText(example.today.slice(0, 10))}.`] : []),
-                ...facts.map((fact) => `- ${fact}`),
-              ]
-            : [capital(example.say.trim())]),
-          `What should ${label} say then?`,
-        ].join("\n"),
-        value,
-        money: type.t === "money",
-        numbers: [...numbers],
-        facts: facts.length,
-        told,
-      });
-    }
-  }
-  return out;
-}
-
-/** What someone reading a card on a phone can hold in mind. */
-const FEW_FACTS = 5;
 
 /**
- * One example as a question that doesn't say what this Space answers. Money comes first, then a
- * number that isn't simply one of those given, then the shortest story. Nobody is asked about an
- * amount below zero, about nothing at all, or to follow a long story, while there is anything else to ask.
+ * As much as a chat card holds, in order. Who sees or does more is always there, every role by name;
+ * whatever else is left out is under "Look at it first".
  */
-export function questionOf(def: Def, c: C, home: string): Question | undefined {
-  const written = writtenIn(home);
-  const rank = (one: Asking) => [
-    one.facts > 0 ? 0 : 1,
-    one.value === 0 ? 1 : 0,
-    one.facts > FEW_FACTS ? 1 : 0,
-    one.value < 0 ? 1 : 0,
-    one.money ? 0 : 1,
-    one.numbers.includes(one.value) ? 1 : 0,
-    one.told ? 1 : 0,
-    one.facts,
+function brief(
+  access: ReadonlyArray<Access>,
+  people: ReadonlyArray<string>,
+  others: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const ways = [
+    access.map((say) => say.long),
+    access.map((say) => say.short),
+    [`${listed(access.map((say) => say.who))} will see or do more.`],
   ];
-  const [best] = (def.examples ?? [])
-    .flatMap((example) => askings(def, c, example, written))
-    .toSorted((a, b) => {
-      const mine = rank(a);
-      const theirs = rank(b);
-      const at = mine.findIndex((value, index) => value !== theirs[index]);
-      return at === -1 ? 0 : mine[at]! - theirs[at]!;
-    });
-  if (best === undefined) return undefined;
-  const { value, money } = best;
-  // Numbers from the story first: the mistakes people make are adding or missing one of them.
-  const story = best.numbers.toSorted((a, b) => Math.abs(a - value) - Math.abs(b - value));
-  const near = [...new Set([...story, value * 2, 0, value + 1])].filter(
-    (one) => one !== value && one >= 0,
-  );
-  return {
-    ask: best.ask,
-    answers: shuffled(
-      [value, ...near.slice(0, 2)].map((one) => written(one, money)),
-      best.ask,
-    ),
-    right: written(value, money),
+  const way = access.length ? ways.findIndex((lines) => total([...lines, ...people]) <= WORDS) : 0;
+  const lines = [...ways.at(way)!, ...people];
+  let cut = way !== 0;
+  for (const line of others) {
+    const left = WORDS - total(lines);
+    if (lines.length < LINES && wordCount(line) <= left) {
+      lines.push(line);
+      continue;
+    }
+    // The next most important is named as far as it goes.
+    if (lines.length < LINES && left > 5)
+      lines.push(`${line.split(/\s+/).slice(0, left).join(" ")}…`);
+    cut = true;
+    break;
+  }
+  return cut ? [...lines, REST] : lines;
+}
+
+/** What people will notice once this is live, worst first: all of it, and what of it a chat card holds. */
+export function cardLines(input: {
+  readonly before: Side;
+  readonly after: Side;
+  readonly look: ReadonlyArray<NeedsLook>;
+  /** The roles somebody has, as `heldIn` names them. */
+  readonly held: ReadonlySet<string>;
+  /** Who can open what is new here, or has a role again: said whatever else is left out. */
+  readonly people?: ReadonlyArray<string>;
+  /** Who its automations act as from now on. */
+  readonly acts?: ReadonlyArray<string>;
+  /** Spaces it moves in or takes out. */
+  readonly places?: ReadonlyArray<string>;
+  readonly naming: Naming;
+}): { readonly lines: ReadonlyArray<string>; readonly brief: ReadonlyArray<string> } {
+  const { people = [], acts = [], places = [] } = input;
+  const byRole = (side: Side): Side => ({ ...side, c: asOffered(side.c) });
+  const before = byRole(input.before);
+  const after = byRole(input.after);
+  const isNew: IsNew = (kind) => {
+    const home = after.c.kinds[kind]?.space;
+    return home !== undefined && !before.spaces.has(home);
   };
+  const holds: Holds = (role, kind) => {
+    const home = (after.c.kinds[kind] ?? before.c.kinds[kind])?.space;
+    return home !== undefined && !isNew(kind) && input.held.has(heldIn(home, role));
+  };
+  const access = accessOf(before, after, holds);
+  const stops = stopsOf(before, after, isNew, holds);
+  const works = worksOf(input.before, input.after);
+  const totals = totalsOf(input.before, input.after);
+  const { adds, quiet } = addsOf(before, after, isNew);
+  const itself = itselfSays({
+    ...input.naming,
+    c: input.after.c,
+    spaces: [...input.before.spaces],
+    was: { c: input.before.c, holds: (role, space) => input.held.has(heldIn(space, role)) },
+  });
+  const others = [
+    ...works.more,
+    ...stops.more,
+    ...stops.less,
+    ...works.less,
+    ...stops.stops,
+    ...lookOf(input.after, input.look),
+    ...works.how,
+    ...totals.how,
+    ...itself,
+    ...acts,
+    ...places,
+    ...adds,
+  ];
+  const said = [...access.map((say) => say.long), ...people, ...others];
+  if (said.length) return { lines: said, brief: brief(access, people, others) };
+  const rest = [...quiet, ...totals.quiet];
+  if (rest.length) return { lines: rest, brief: brief([], [], rest) };
+  const only = [
+    worksAnew(input.before, input.after)
+      ? "Changes how this works in a way this card can't name. Look at it first."
+      : "Changes only words or how pages are laid out.",
+  ];
+  return { lines: only, brief: only };
 }
