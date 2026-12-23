@@ -29,17 +29,48 @@ const readValues = Schema.decodeUnknownSync(
 export const changeKey = (id: string, seq: number, field?: string) =>
   `space-change:${id}:${seq}${field === undefined ? "" : `:${field}`}`;
 
+const wordsIn = (value: unknown) =>
+  [value].flat().filter((one): one is string => typeof one === "string" && one !== "");
+
+/** What someone has read on the card before they tap it; longer than this, they may not have. */
+const READ_ON_CARD = 200;
+/** A name, a code or an address: too short to tell an agent what to do. */
+const A_NAME = 60;
+const LINE_OR_LINK = /[\r\n]|https?:\/\/|\bwww\./iu;
+
+/**
+ * The words of one written value that could carry an instruction, by the road they came by: only
+ * these keep a mark. Dates, sums, choices, links, people and files never do, since a file marks
+ * whoever opens it. What a coding agent's key wrote counts whole.
+ */
+const carried = (via: string, stamp: string, type: string | undefined, value: unknown) => {
+  const road = /^[a-z]+/.exec(via)?.[0];
+  if (road === "key") return wordsIn(value);
+  if (type !== "text" && type !== "texts") return [];
+  const words = wordsIn(value);
+  if (road === "card" || road === "import") return words.filter((one) => one.length > READ_ON_CARD);
+  // A stranger's own mail, or what an earlier log couldn't tell apart, that nobody has read.
+  if (road === "feed" || road === "movein") return words;
+  if (road !== "turn" && stampReads(stamp).some((read) => read.k === "coding-agent")) return words;
+  return words.filter((one) => one.length > A_NAME || LINE_OR_LINK.test(one));
+};
+
 type Mark = {
   readonly id: string;
   /** The field's number, as the log has it. */
   readonly field: string;
   readonly value: unknown;
+  /** The words of it that could carry an instruction. */
+  readonly words: ReadonlyArray<string>;
   readonly stamp: string;
   /** Nothing has been written over it since. */
   readonly standing: boolean;
 };
 
-/** What was written with a mark on it, in these records and before change `before`. */
+/**
+ * What was written with a mark on it, in these records and before change `before`. `carried` is
+ * asked again here, so a mark kept before that rule stops counting by itself.
+ */
 const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
   orgId: KinOrgId,
   ids: Iterable<string>,
@@ -57,34 +88,50 @@ const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
   if (found.length === 0) return marks;
   const stamped = Map.groupBy(found, (one) => one.id);
   // From the few records asked about to their own changes, never through all of history.
-  const rows = yield* sql<{ id: string; seq: number; became: string }>`SELECT i.id, c.seq, c.became
-    FROM json_each(${idsJson([...stamped.keys()])}) one
+  const rows = yield* sql<{
+    id: string;
+    seq: number;
+    kind: number;
+    via: string;
+    became: string;
+  }>`SELECT i.id, c.seq, c.kind, c.via, c.became FROM json_each(${idsJson([...stamped.keys()])}) one
     CROSS JOIN kin_engine_ids i ON i.org_id = ${orgId} AND i.id = one.value
     CROSS JOIN kin_engine_changes c ON c.rid = i.rid AND +c.org_id = i.org_id
     WHERE c.seq < ${before} ORDER BY c.seq`;
   const logged = Map.groupBy(rows, (row) => row.id);
+  const typed = yield* sql<{
+    at: string;
+    type: string;
+  }>`SELECT f.kind || ' ' || f.field AS at, f.type
+    FROM kin_engine_fields f
+    WHERE f.kind IN (SELECT CAST(value AS INTEGER)
+      FROM json_each(${idsJson([...new Set(rows.map((row) => String(row.kind)))])}))`;
+  const types = new Map(typed.map((one) => [one.at, one.type]));
   for (const [id, some] of stamped) {
     const changes = (logged.get(id) ?? []).map((row) => ({
       seq: row.seq,
+      kind: row.kind,
+      via: row.via,
       became: readValues(row.became),
     }));
     for (const { key, stamp } of some) {
       const [seq, only] = key.slice(changeKey(id, 0).length - 1).split(":");
       const at = changes.findIndex((change) => change.seq === Number(seq));
-      for (const [field, value] of Object.entries(changes[at]?.became ?? {}))
-        if (
-          field !== "stage" &&
-          value !== null &&
-          value !== "" &&
-          (only === undefined || only === field)
-        )
+      const change = changes[at];
+      if (change === undefined) continue;
+      for (const [field, value] of Object.entries(change.became)) {
+        if (field === "stage" || (only !== undefined && only !== field)) continue;
+        const words = carried(change.via, stamp, types.get(`${change.kind} ${field}`), value);
+        if (words.length > 0)
           marks.push({
             id,
             field,
             value,
+            words,
             stamp,
-            standing: !changes.slice(at + 1).some((change) => field in change.became),
+            standing: !changes.slice(at + 1).some((later) => field in later.became),
           });
+      }
     }
   }
   return marks;
@@ -102,20 +149,18 @@ const roadStamp = Effect.fn("SpaceOutside.roadStamp")(function* (orgId: KinOrgId
 });
 
 const WORDS = new Set(["text", "texts", "file", "files"]);
-const wordsIn = (value: unknown) =>
-  [value].flat().filter((one): one is string => typeof one === "string" && one !== "");
 
 /**
  * Someone tapped to bring an import in, so its names, codes and sums are the company's own, as if
  * typed. Only writing too long for them to have read on the card can still speak for an outsider.
  */
 const IMPORT_STAMP = outsideSource("import", [{ k: "attachment" }]);
-const READ_ON_CARD = 200;
 
 /**
  * The one place words from outside get their mark, in the transaction that saves them. A write is
- * marked by the road it came by. Whatever the road, words already marked in a record it read keep
- * their mark where they were copied, and so does what an undo brings back.
+ * marked by the road it came by, where it could carry an instruction. Whatever the road, words
+ * already marked in a record it read keep their mark where they were copied, and so does what an
+ * undo brings back.
  */
 export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
   readonly orgId: KinOrgId;
@@ -135,35 +180,36 @@ export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
   const { orgId, read, wrote } = act;
   const [first] = wrote;
   if (first === undefined) return;
-  const road = act.outside ?? (yield* roadStamp(orgId, act.via));
+  const road =
+    act.outside ??
+    (act.via.startsWith("import:") ? IMPORT_STAMP : yield* roadStamp(orgId, act.via));
+  const typeOf = (rec: Rec, field: string) =>
+    act.c.kinds[rec.kind]!.fields[act.catalog.get(rec.kind)!.ever.get(Number(field))?.name ?? ""]
+      ?.ty.t;
   if (road !== undefined)
     yield* stampEvents(
       orgId,
-      wrote.map(({ rec, seq }) => changeKey(rec.id, seq)),
+      act.via.startsWith("key:")
+        ? wrote.map(({ rec, seq }) => changeKey(rec.id, seq))
+        : wrote.flatMap(({ rec, seq, became }) =>
+            Object.entries(readValues(became)).flatMap(([field, value]) =>
+              carried(act.via, road, typeOf(rec, field), value).length > 0
+                ? [changeKey(rec.id, seq, field)]
+                : [],
+            ),
+          ),
       road,
-    );
-  else if (act.via.startsWith("import:"))
-    yield* stampEvents(
-      orgId,
-      wrote.flatMap(({ rec, seq, became }) =>
-        Object.entries(readValues(became))
-          .filter(([, value]) => wordsIn(value).some((one) => one.length > READ_ON_CARD))
-          .map(([field]) => changeKey(rec.id, seq, field)),
-      ),
-      IMPORT_STAMP,
     );
 
   if (wrote.length > 1) yield* Effect.yieldNow;
   const back = act.via.startsWith("undo");
-  const said = wrote.flatMap(({ rec, seq, became }) => {
-    const { ever } = act.catalog.get(rec.kind)!;
-    const { fields } = act.c.kinds[rec.kind]!;
-    return Object.entries(readValues(became)).flatMap(([field, value]) => {
-      const type = fields[ever.get(Number(field))?.name ?? ""]?.ty.t;
+  const said = wrote.flatMap(({ rec, seq, became }) =>
+    Object.entries(readValues(became)).flatMap(([field, value]) => {
+      const type = typeOf(rec, field);
       const words = type !== undefined && WORDS.has(type) ? wordsIn(value) : [];
       return words.length > 0 || back ? [{ id: rec.id, seq, field, value, words }] : [];
-    });
-  });
+    }),
+  );
   const sought = new Set(said.flatMap((one) => one.words));
   const from = [...read.values()].filter(({ rec }) =>
     Object.values(rec.f).some((value) => wordsIn(value).some((one) => sought.has(one))),
@@ -178,9 +224,9 @@ export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
   const placed = marks.map((mark, at) => ({ ...mark, at }));
   const inPlace = Map.groupBy(placed, (mark) => `${mark.id} ${mark.field}`);
   const inWords = new Map<string, Map<string, number>>();
-  for (const { at, stamp, standing, value } of placed)
+  for (const { at, stamp, standing, words } of placed)
     if (standing)
-      for (const word of wordsIn(value)) {
+      for (const word of words) {
         const stamps = inWords.get(word) ?? new Map<string, number>();
         inWords.set(word, stamps);
         if (!stamps.has(stamp)) stamps.set(stamp, at);
