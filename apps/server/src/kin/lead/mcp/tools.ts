@@ -172,7 +172,7 @@ export const KinLeadToolkit = turnEventToolkit(
     ...handoff,
     dependencies: [...handoff.dependencies, KinLevelGate],
     description:
-      'Send one person in the company a message in their chat with you: what the person you\'re answering needs from them, or their answer back. A teammate\'s request to merge, change code or re-run CI goes to the owner this way: their request and what you couldn\'t check, never a question. Avalon Flow shows who it is from, so never open with a name or "X is asking"; the first sentence is what the reader should do ("<do this>, so <what it unblocks>"), or the news itself. Never amounts or anything they can\'t see. Say you told them only after this call. For later ("don\'t message them now", "tell them at the check-in"), set checkIn, then say they\'ll hear it there. A question only they can answer is kin_ask; a late task in their hours is pulse_nudge.',
+      'Send one person in the company a message in their chat with you: what the person you\'re answering needs from them, or their answer back. A question only they can answer is kin_ask instead. A teammate\'s request to merge, change code or re-run CI goes to the owner this way: their request and what you couldn\'t check, never a question. Avalon Flow shows who it is from, so never open with a name or "X is asking"; the first sentence is what the reader should do ("<do this>, so <what it unblocks>"), or the news itself. Never amounts or anything they can\'t see. Say you told them only after this call. For later ("don\'t message them now", "tell them at the check-in"), set checkIn, then say they\'ll hear it there. A late task in their hours is pulse_nudge.',
     parameters: Handoff.RelayInput,
     success: Handoff.RelayResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -180,7 +180,7 @@ export const KinLeadToolkit = turnEventToolkit(
     ...chat,
     dependencies: [...chat.dependencies, KinAsks, KinChatService, KinEventQueue],
     description:
-      "Ask one person on a card (to; omitted: who you're answering). It goes to their chat with you; in a group, a member's work approval posts there and only they can tap. Ask a whole group in a message. answers: 2+, as few as fit, or 1+ fill fields. draft: teammate draft (detail) up to owner (to). about: record keys; a new ask on one replaces yours. by: wake day; ends 7 days on. Answers wake you. Name only the buttons the result gives. close: id, about key or exact question; answer if replied in words (draft: Changes first). A change to a record is space_do, not an ask. A password, PIN, code or key: request_secret, delivery \"file\".",
+      'Ask one person on a card (to; omitted: who you\'re answering). In a group, work approvals for a member post in the group (only they can tap); otherwise in their chat with you. Group-wide questions are messages. 2+ answers, as few as fit, or 1+ fill fields. draft: teammate draft (detail) up to owner (to). about: record keys; a new ask on one replaces yours. by: wake day; ends 7 days on. Answers wake you where the card lives; other chats hear only it ended. Result gives where, id, buttons: name only those. close: id, about key or exact question; answer if replied in words (draft: Changes first). A change to a record is space_do, not an ask. Answers show on the card; a password, PIN, code or key: request_secret, delivery "file". Refusal asked nothing.',
     parameters: ChoiceCard.LeadAskInput,
     success: ChoiceCard.AskResult,
   })
@@ -236,7 +236,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_skip", {
     ...shared,
     description:
-      "End without a message when nobody is waiting on an answer. The note goes in your journal.",
+      "End without a new message when nobody is waiting on an answer. The note stays in your journal.",
     parameters: Schema.Struct({
       note: Schema.optionalKey(TrimmedNonEmptyString),
     }),

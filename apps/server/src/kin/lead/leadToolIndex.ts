@@ -77,7 +77,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   delegate_task: "Deep research, comparisons or code in a child thread; its result wakes you",
   device_list: "List simulators and emulators",
   doc_link: "Link a doc to a record or doc",
-  doc_move: "Re-file a doc, change its kind or owner, or trash it",
+  doc_move: "Re-file, re-own or trash (archived: true) a doc",
   doc_rewrite: "Replace most or all of a doc",
   docs_search: "Search docs by words or key",
   files_list: "List or search Files, or the bin",
