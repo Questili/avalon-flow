@@ -243,6 +243,7 @@ describe("EnginePage", () => {
         can: [
           { id: "count", kind: "items", label: "Count it", asks: [], confirm: false },
           { id: "rename", kind: "items", label: "Rename", asks: [], confirm: true, to: "held" },
+          { id: "lend", kind: "items", label: "Lend it", asks: [], confirm: false },
           { id: "scrap", kind: "items", label: "Scrap", asks: [], confirm: true, to: "scrapped" },
         ],
       },
