@@ -1,17 +1,12 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
-  formatKinMoney,
   KIN_DOC_KINDS,
   KIN_LISTS_NEVER_TEAM,
-  KIN_SENSITIVE_FIELDS,
-  KinChatError,
   KinFieldValue,
-  type KinMoney,
   type KinRecordState,
   type KinWorkListName,
 } from "@t3tools/contracts";
-import { withArticle } from "../article.ts";
 
 /**
  * The built-in lists and what each allows. Code depends on each, so they are fixed here; the
@@ -171,16 +166,6 @@ export const TEAM_LIST_RESERVED = [...Object.keys(LISTS), ...KIN_LISTS_NEVER_TEA
 export const listNameOf = (registerId: string) =>
   registerId === "deals" ? { listName: "deals" as const } : {};
 
-/** Which of an entry's own fields are sensitive whatever its label says (design 4.9). */
-export const sensitiveFields = (list: ListName): ReadonlyArray<string> =>
-  list === "clients"
-    ? KIN_SENSITIVE_FIELDS.clients
-    : list === "contacts"
-      ? KIN_SENSITIVE_FIELDS.contacts
-      : list === "projects"
-        ? KIN_SENSITIVE_FIELDS.projects
-        : [];
-
 export type FieldValue = KinFieldValue;
 
 export const isBuiltIn = (id: string): id is ListName => Object.hasOwn(LISTS, id);
@@ -190,8 +175,6 @@ export type FieldValues = Readonly<Record<string, FieldValue>>;
 const FieldsJson = Schema.fromJsonString(Schema.Record(Schema.String, KinFieldValue));
 
 const decodeFields = Schema.decodeUnknownOption(FieldsJson);
-
-export const encodeFieldValues = Schema.encodeEffect(FieldsJson);
 
 export const parseFields = (json: string): FieldValues =>
   Option.getOrElse(decodeFields(json), () => ({}));
@@ -205,66 +188,3 @@ export const fieldList = (fields: FieldValues, key: string): ReadonlyArray<strin
   const value = fields[key];
   return Array.isArray(value) ? (value as ReadonlyArray<string>) : [];
 };
-
-/** How a field's value reads in the change log. */
-export const shownField = (value: FieldValue | null | undefined) =>
-  value === null || value === undefined
-    ? null
-    : typeof value === "string"
-      ? value
-      : isMoney(value)
-        ? formatKinMoney(value.minor, value.currency, { cents: "always" })
-        : value.join(", ");
-
-export const isMoney = (value: FieldValue): value is KinMoney =>
-  typeof value === "object" && "currency" in value;
-
-const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
-
-/** Refuses a state, category or field the list does not have. */
-export const checkFor = (
-  list: ListName,
-  input: {
-    readonly state?: KinRecordState | undefined;
-    readonly category?: string | null | undefined;
-    readonly fields?: Readonly<Record<string, FieldValue | null>> | undefined;
-  },
-) => {
-  const def = LISTS[list];
-  if (input.state !== undefined && !def.states.includes(input.state))
-    return invalid(
-      `${withArticle(def.noun, "A")} is ${def.states.join(", ")}; ${input.state} is for tasks.`,
-    );
-  if (
-    input.category !== undefined &&
-    input.category !== null &&
-    !def.categories.includes(input.category)
-  )
-    return invalid(
-      def.categories.length === 0
-        ? `${withArticle(def.noun, "A")} has no category.`
-        : `${withArticle(def.noun, "A")}'s kind is ${def.categories.join(" or ")}.`,
-    );
-  const extra = Object.keys(input.fields ?? {}).filter((key) => !def.fields.includes(key));
-  if (extra.length > 0) return invalid(`${withArticle(def.noun, "A")} has no ${extra.join(", ")}.`);
-  // Sight reads these with `json_each`, which takes one text value as one person.
-  for (const [key, who] of PEOPLE_FIELDS) {
-    const value = input.fields?.[key];
-    if (
-      value !== undefined &&
-      value !== null &&
-      (!Array.isArray(value) ||
-        value.some((text) => typeof text !== "string" || !PRINCIPAL_TEXT.test(text)))
-    )
-      return invalid(`${who} is a list of person:<id> and agent:<id>.`);
-  }
-  return undefined;
-};
-
-/** Fields that say who sees an entry: each a list of `person:<id>` and `agent:<id>`. */
-const PEOPLE_FIELDS = [
-  ["members", "Who is on a project"],
-  ["attendees", "Who is at a meeting"],
-] as const;
-
-const PRINCIPAL_TEXT = /^(person|agent):[^\s:]+$/;

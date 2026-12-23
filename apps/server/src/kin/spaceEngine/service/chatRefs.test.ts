@@ -143,6 +143,7 @@ kinds:
     fields:
       name: { type: text, need: true }
       email: { type: text, as: email }
+      terms: { type: text, long: true }
   people_there:
     title: name
     words: { one: Contact, many: Contacts, add: New contact }
@@ -193,7 +194,7 @@ kinds:
     done: "stage = 'void'"
 roles:
   clerk:
-    accounts: { see: "1 = 1", show: all, do: [add] }
+    accounts: { see: "1 = 1", show: [name, email], do: [add] }
     people_there: { see: "private = 'no'", show: all, do: [add] }
     bills: { see: "private = 'no'", show: all, do: [add, send_out] }
 `;
@@ -898,7 +899,12 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         requestId: "seed-words",
         via: "test",
         commands: [
-          { do: "add", kind: "accounts", as: "acc", with: { name: "Orbit" } },
+          {
+            do: "add",
+            kind: "accounts",
+            as: "acc",
+            with: { name: "Orbit", terms: "Pays in\nsixty days, 5,500 a visit" },
+          },
           { do: "add", kind: "people_there", with: { name: "Asha Verma", account: "$acc" } },
           {
             do: "add",
@@ -916,6 +922,11 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         "a private record",
       );
       assert.include((yield* unreadableBy(orgId, dev, "Is it 9,100 now?")) ?? "", "a sum");
+      // A field of a record she opens, but may not read, says no more than one she can't open.
+      const repeated = "Orbit pays in sixty days, 5,500 a visit, ok?";
+      assert.include((yield* unreadableBy(orgId, dev, repeated)) ?? "", "a field they can't see");
+      assert.include((yield* unreadableBy(orgId, dev, "Is it 5500 each?")) ?? "", "a field they");
+      assert.isUndefined(yield* unreadableBy(orgId, dev, repeated, dev));
       // Her own words never tell the asker that a record hidden from her exists.
       assert.isUndefined(yield* unreadableBy(orgId, dev, "Did Kabir Anand reply?", dev));
     }).pipe(Effect.provide(testLayer)),

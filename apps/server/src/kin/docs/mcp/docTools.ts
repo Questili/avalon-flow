@@ -11,7 +11,6 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
-import { KinRecords } from "../../work/KinRecords.ts";
 import * as Docs from "../leadDocs.ts";
 import { PageMarks } from "../../work/pageMarks.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
@@ -34,7 +33,6 @@ const shared = {
   dependencies: [
     McpInvocationContext,
     ThreadManagementService,
-    KinRecords,
     KinIdentity,
     KinLevelGate,
     SqlClient.SqlClient,

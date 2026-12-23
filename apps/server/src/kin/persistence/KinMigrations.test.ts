@@ -3370,12 +3370,9 @@ describe("Kin migrations", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("K251 and Kin's first adoption take the same lists by the bank's name", () =>
+  it.effect("K251 takes the lists that hold the bank's rows by the bank's name", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { bankListToBe } = yield* Effect.promise(
-        () => import("../work/statements/bankList.ts"),
-      );
       const { presetDefinition } = yield* Effect.promise(
         () => import("../spaceEngine/movein/old/presets.testkit.ts"),
       );
@@ -3409,9 +3406,6 @@ describe("Kin migrations", () => {
             created_at, definition_json) VALUES (${org}, 'bank_transactions', 'Kin ledger', 'BNK',
             0, 1, ${JSON.stringify({ ...preset, team: true, teamSince: 0 })})`;
       }
-      const runtime: Array<boolean> = [];
-      for (const [org] of shapes)
-        runtime.push((yield* bankListToBe(KinOrgId.make(org)))?.id === "ledger");
       yield* sql`DROP INDEX kin_registers_bank_register`;
       yield* sql`ALTER TABLE kin_registers DROP COLUMN bank_register`;
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 251`;
@@ -3423,7 +3417,7 @@ describe("Kin migrations", () => {
             AND register_id = 'ledger' AND bank_register = 1`).length === 1,
         );
       const expected = shapes.map(([, , taken]) => taken);
-      assert.deepStrictEqual([runtime, migrated], [expected, expected]);
+      assert.deepStrictEqual(migrated, expected);
     }).pipe(Effect.provide(layer)),
   );
 

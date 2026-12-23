@@ -7,18 +7,13 @@ import {
   type KinCurrencyRate,
   type KinMoney,
   type KinMoneyAbout,
-  type KinOrgId,
   formatKinWhen,
   KIN_TEXT_LOCALE,
   parseKinMoney,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
 
-import { homeCurrency } from "./companyProfile.ts";
 import { fixedPointRate } from "./rateText.ts";
-import { countedEntry } from "./recordRows.ts";
 
 /**
  * Exact money: integer minor units per ISO currency, parsed, summed and grouped in code with
@@ -163,25 +158,10 @@ export const shiftMonth = (month: string, count: number) => {
 const CHECK_IT = "Check it, or pass confirmed true if it is right.";
 const EMPTY_LIST_MAJOR = 10_000_000n;
 
-/** The largest counted amount of a list in one currency, but for `except`; 0 when none. */
-export const largestIn = Effect.fn("KinMoney.largestIn")(function* (
-  orgId: KinOrgId,
-  list: string,
-  currency: string,
-  except?: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ largest: number | null }>`SELECT MAX(r.amount_minor) AS largest
-    FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = ${list}
-      AND r.currency = ${currency} AND r.amount_minor >= 0 AND ${countedEntry(sql)}
-      AND r.record_id <> ${except ?? ""}`;
-  return BigInt(row?.largest ?? 0);
-});
-
 /**
  * Why an amount an agent or an import is about to save reads like a slip: over a thousand times
  * the largest counted entry of its list in its currency, or with none there, over 10 million in
- * the home currency. A person's form asks the same once (`askSlip`).
+ * the home currency.
  */
 export const farAbove = (
   listName: string,
@@ -199,32 +179,6 @@ export const farAbove = (
     ? `${formatMoney(money)} is far above what ${listName} holds so far. ${CHECK_IT}`
     : undefined;
 };
-
-/**
- * A person's form's amount `farAbove` flags, refused with the list's name and its largest entry
- * (null when it holds none) for the form to ask; saved again with `amountConfirmed`, it stands.
- */
-export const askSlip = Effect.fn("KinMoney.askSlip")(function* (
-  orgId: KinOrgId,
-  def: { readonly id: string; readonly name: string },
-  money: KinMoney,
-  except?: string,
-) {
-  if (money.minor < 0) return;
-  const largest = yield* largestIn(orgId, def.id, money.currency, except);
-  if (farAbove(def.name, money, largest, yield* homeCurrency(orgId)) === undefined) return;
-  return yield* new KinChatError({
-    reason: "invalid_state",
-    message:
-      largest > 0n
-        ? `${formatMoneyPlain(money)} is far above anything in ${def.name} so far (the largest is ${formatKinMoney(largest, money.currency)}). Check the amount.`
-        : `${formatMoneyPlain(money)} is far above what ${def.name} holds so far. Check the amount.`,
-    farAbove: {
-      list: def.name,
-      largest: largest > 0n ? { minor: Number(largest), currency: money.currency } : null,
-    },
-  });
-});
 
 /** One unit price times its decimal quantity, rounded half up once in minor units. */
 export const pricedQuantity = (text: string, minor: number) => {

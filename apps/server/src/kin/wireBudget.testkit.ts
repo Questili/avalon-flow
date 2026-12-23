@@ -18,7 +18,6 @@ import * as KinEventQueue from "./lead/KinEventQueue.ts";
 import { KinLevelGate } from "./lead/LevelGate.ts";
 import * as KinPersistence from "./persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
-import * as KinRecords from "./work/KinRecords.ts";
 
 // The wire budget's invented company: three kinds of person, shared with
 // scripts/kin-company-scale.ts, which adds 22 more and their chats.
@@ -95,7 +94,7 @@ const gate = Layer.mock(KinLevelGate)({
   ask: () => Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
 });
 export const layerStoredIn = (storage: "memory" | "file") =>
-  Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
+  Layer.mergeAll(identity, gate).pipe(
     Layer.provideMerge(RefreshHub.layer),
     Layer.provideMerge(KinEventQueue.layer),
     Layer.provideMerge(KinPersistence.layer),

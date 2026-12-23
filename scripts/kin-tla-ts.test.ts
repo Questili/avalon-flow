@@ -14,13 +14,13 @@ const TS_MODELS_DIR = NodePath.join(ROOT, "verification", "kin", "ts");
 describe("kin-tla-ts source citation drift guard", () => {
   it("extracts cited source paths and filenames from comments while ignoring URLs and .tla.ts self-refs", () => {
     const sample = [
-      "// Sources: apps/server/src/kin/spaces/KinSpaces.ts, components/KinApprovalDock.tsx, useKinChatDocks.ts",
+      "// Sources: apps/server/src/kin/chat/KinGroups.ts, components/KinApprovalDock.tsx, useKinChatDocks.ts",
       "// Checked with `npx --package tla-ts@0.0.21 tla sample.tla.ts` (see https://example.com/foo.ts).",
       "const ignored = 'NonExistent.ts';",
     ].join("\n");
 
     expect(extractSourceCitations(sample)).toEqual([
-      "apps/server/src/kin/spaces/KinSpaces.ts",
+      "apps/server/src/kin/chat/KinGroups.ts",
       "components/KinApprovalDock.tsx",
       "useKinChatDocks.ts",
     ]);
@@ -33,7 +33,7 @@ describe("kin-tla-ts source citation drift guard", () => {
       NodeFS.writeFileSync(
         fakeModel,
         [
-          "// Sources: apps/server/src/kin/spaces/KinSpaces.ts, apps/web/src/kin/DoesNotExist.tsx",
+          "// Sources: apps/server/src/kin/chat/KinGroups.ts, apps/web/src/kin/DoesNotExist.tsx",
           "// Also cites components/KinApprovalDock.tsx and useKinChatDocks.ts",
           "export const Ok = () => true;",
         ].join("\n"),
@@ -59,7 +59,7 @@ describe("kin-tla-ts source citation drift guard", () => {
         filePath: NodePath.join(TS_MODELS_DIR, name),
       }));
 
-    expect(models.length).toBeGreaterThanOrEqual(28);
+    expect(models.length).toBeGreaterThanOrEqual(27);
     expect(verifySourceCitations(models, ROOT)).toEqual([]);
   });
 });

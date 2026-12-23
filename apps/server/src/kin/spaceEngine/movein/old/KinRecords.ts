@@ -101,7 +101,6 @@ import {
 } from "./billTo.ts";
 import {
   addUp,
-  askSlip,
   dayIn,
   financialYearOf,
   formatMoney,
@@ -172,8 +171,10 @@ import {
 import { checkInitialState, checkStateMove } from "./listMoves.ts";
 import { contactEmailsOk, contactFields } from "./contactDetails.ts";
 import { BANK_CREDIT_ORIGIN, bankStates, findBankList } from "./bankList.ts";
-import { CODING_AGENT_NAME, CodingAgentTap, markedKey } from "../../../work/keyCall.ts";
-import { keyRefusal, moneyOf } from "../../../work/keyGuard.ts";
+import { askSlip } from "./slips.ts";
+import { CODING_AGENT_NAME } from "./codingAgent.ts";
+import { CodingAgentTap, CodingAgentCall } from "../../../work/keyCall.ts";
+import { keyRefusal, moneyOf } from "./keyGuard.ts";
 import { cleanTags } from "./tags.ts";
 import { notAVendor } from "./vendorName.ts";
 import {
@@ -1292,7 +1293,7 @@ const make = Effect.gen(function* () {
       wakeup_id: writer.wakeupId ?? null,
       chat_id: writer.chatId ?? null,
       asked_by_person_id: writer.actor._tag === "agent" ? (writer.askedBy ?? null) : null,
-      coding_agent_key: (yield* markedKey(writer)) ?? null,
+      coding_agent_key: writer.codingAgentKey ?? (yield* CodingAgentCall) ?? null,
     };
   });
 
@@ -1627,7 +1628,7 @@ const make = Effect.gen(function* () {
     )
       return false;
     if (assignedBy === null) return false;
-    const codingAgentKey = yield* markedKey(writer);
+    const codingAgentKey = writer.codingAgentKey ?? (yield* CodingAgentCall);
     const [lead] = yield* sql<{ memberId: string; ownerPersonId: string }>`
       SELECT m.member_id AS "memberId", a.owner_person_id AS "ownerPersonId"
       FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
@@ -2137,7 +2138,7 @@ const make = Effect.gen(function* () {
       category !== "vendor" &&
       distinctFrom !== undefined &&
       writer.actor._tag === "person" &&
-      (yield* markedKey(writer)) === undefined;
+      (writer.codingAgentKey ?? (yield* CodingAgentCall)) === undefined;
     const detail = !clientForm
       ? sql`NULL`
       : seenBy === undefined
@@ -2161,7 +2162,7 @@ const make = Effect.gen(function* () {
     const [row] = matches;
     if (row !== undefined) {
       // Through a coding agent's key, one it can't reach is named by nothing.
-      if (row.sensitive === 1 && (yield* markedKey(writer)) !== undefined)
+      if (row.sensitive === 1 && (writer.codingAgentKey ?? (yield* CodingAgentCall)) !== undefined)
         return yield* new KinChatError({
           reason: "conflict",
           message: "Another entry already has that name.",
@@ -2415,7 +2416,10 @@ const make = Effect.gen(function* () {
     const kept =
       startsConfirmed &&
       !(writer.actor._tag === "agent" && list === "expenses" && state === "open");
-    if ((yield* markedKey(writer)) !== undefined && (yield* CodingAgentTap) === undefined) {
+    if (
+      (writer.codingAgentKey ?? (yield* CodingAgentCall)) !== undefined &&
+      (yield* CodingAgentTap) === undefined
+    ) {
       const refused = keyRefusal({
         list,
         money: moneyOf(def),
@@ -2956,7 +2960,10 @@ const make = Effect.gen(function* () {
                 ...given,
                 fields: yield* cleanTags(orgId, row.registerId, given.fields).pipe(provideSql),
               };
-        if ((yield* markedKey(writer)) !== undefined && (yield* CodingAgentTap) === undefined) {
+        if (
+          (writer.codingAgentKey ?? (yield* CodingAgentCall)) !== undefined &&
+          (yield* CodingAgentTap) === undefined
+        ) {
           const stored = parseFields(row.fieldsJson);
           const listed = yield* listDef(orgId, row.registerId).pipe(provideSql);
           const refused = keyRefusal({
@@ -3563,7 +3570,8 @@ const make = Effect.gen(function* () {
           list === "work" &&
           wanted === "done" &&
           !isClosed(row.state) &&
-          (writer.actor._tag === "agent" || (yield* markedKey(writer)) !== undefined)
+          (writer.actor._tag === "agent" ||
+            (writer.codingAgentKey ?? (yield* CodingAgentCall)) !== undefined)
             ? yield* sql<{ personId: string }>`SELECT person_id AS "personId" FROM kin_questions
                 WHERE org_id = ${orgId} AND state = 'open'
                   AND (' ' || about || ' ') LIKE ${`% ${row.key} %`}
@@ -3611,7 +3619,10 @@ const make = Effect.gen(function* () {
               AND r.register_id IN ('work', 'projects') AND r.state NOT IN ${sql.in(CLOSED)}
             ORDER BY r.created_at, r.key`;
           // Through a coding agent's key, what it can't reach is not named or counted.
-          if (open.length > 0 && (yield* markedKey(writer)) !== undefined) {
+          if (
+            open.length > 0 &&
+            (writer.codingAgentKey ?? (yield* CodingAgentCall)) !== undefined
+          ) {
             const shown = open.filter((one) => one.withheld !== 1).map((one) => one.key);
             return yield* new KinChatError({
               reason: "invalid_state",
@@ -4201,7 +4212,10 @@ const make = Effect.gen(function* () {
   ) {
     return yield* transaction(
       Effect.gen(function* () {
-        if (input.kind === "url" && (yield* markedKey(writer)) !== undefined) {
+        if (
+          input.kind === "url" &&
+          (writer.codingAgentKey ?? (yield* CodingAgentCall)) !== undefined
+        ) {
           const row = yield* byId(orgId, recordId).pipe(provideSql);
           if (row === undefined) return yield* notFound(recordId);
           const listed = yield* listDef(orgId, row.registerId).pipe(provideSql);

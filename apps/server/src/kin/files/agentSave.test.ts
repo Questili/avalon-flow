@@ -37,8 +37,6 @@ import { list, read } from "./agentReads.ts";
 import * as Organise from "./agentOrganise.ts";
 import { KinFilesSaveToolkit } from "./mcp/saveTool.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
-import * as KinEventQueue from "../lead/KinEventQueue.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
 
 import {
@@ -1746,8 +1744,6 @@ test("findWebAddress reads a host however it is spelled before skipping a file i
     assert.strictEqual(yield* find("münchen.example"), "https://münchen.example/x");
   }));
 
-const recordsForFiles = KinRecords.layer.pipe(Layer.provide(KinEventQueue.layer));
-
 test("an outside read leaves filing to one owner tap and one undo batch", () =>
   Effect.gen(function* () {
     const { files, roleOf, upload } = yield* setup;
@@ -2002,11 +1998,7 @@ test("a shared turn organises a file for its asker and brings it back with both 
       }
       yield* files.bringBack(orgId, member, id, changes.find((change) => change.op === "make")!.id);
       assert.strictEqual(yield* textOf(id), "First");
-    }).pipe(
-      Effect.provide(recordsForFiles),
-      Effect.provideService(KinFiles, files),
-      Effect.provide(turn.identity),
-    );
+    }).pipe(Effect.provideService(KinFiles, files), Effect.provide(turn.identity));
   }));
 
 test("restore reports the new folder and owners-only audience even when the turn loses access", () =>
@@ -2019,7 +2011,6 @@ test("restore reports the new folder and owners-only audience even when the turn
     yield* files.trash(orgId, owner, [id]);
     yield* files.trash(orgId, owner, [folder.id]);
     const result = yield* Organise.restore(turn.scope, { id }).pipe(
-      Effect.provide(recordsForFiles),
       Effect.provideService(KinFiles, files),
       Effect.provide(turn.identity),
     );
@@ -2118,11 +2109,7 @@ test("a shared turn cannot organise a hidden file, its enclosing folder or anoth
       );
       assert.isUndefined((yield* files.get(orgId, owner, { id: hidden.id })).item.trashed);
       assert.isUndefined((yield* files.get(orgId, owner, { id: publicFile.id })).item.trashed);
-    }).pipe(
-      Effect.provide(recordsForFiles),
-      Effect.provideService(KinFiles, files),
-      Effect.provide(turn.identity),
-    );
+    }).pipe(Effect.provideService(KinFiles, files), Effect.provide(turn.identity));
   }));
 
 // Files a turn sends with a message (`chatFiles.ts`): a copy goes only to people who can already
