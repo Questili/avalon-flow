@@ -22,6 +22,7 @@ import {
   kinEngineTime,
   kinEngineToday,
 } from "./cells.ts";
+import { kinActLeads } from "./act.ts";
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
 import type {
   KinActionsLook,
@@ -762,6 +763,7 @@ function barsLook(
  * One button stands out. A change of fields never does, nor does an act that asks first and ends
  * the record, such as cancelling it. Once a record is done, adding to it, correcting it and ending
  * it don't either, nor does anything its own page doesn't put forward: a paid invoice asks for nothing.
+ * A step on comes before a step back, and a way out that jumps past others is never urged.
  */
 function pageActions(page: KinEnginePageView): KinActionsLook {
   const { about } = page;
@@ -778,10 +780,19 @@ function pageActions(page: KinEnginePageView): KinActionsLook {
   const settled = (one: KinEngineDoable) =>
     done &&
     (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about?.stage));
-  const main =
-    (done ? buttons : all).find(
-      (one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one),
-    ) ?? null;
+  const open = (done ? buttons : all).filter(
+    (one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one),
+  );
+  const put = open.filter((one) => buttons.includes(one));
+  const stages = (page.space.kinds.find((kind) => kind.kind === about?.row.kind)?.stages ?? []).map(
+    (one) => one.id,
+  );
+  const urged = (put.length > 0 ? put : open).filter(
+    (one) => about === undefined || kinActLeads(one, stages, about.stage),
+  );
+  const back = (one: KinEngineDoable) =>
+    one.to !== undefined && stages.indexOf(one.to) < stages.indexOf(about?.stage ?? "");
+  const main = urged.find((one) => !back(one)) ?? urged[0] ?? null;
   const rest = all.filter((one) => one !== main);
   // What ends the record is never in the middle of a menu, where a finger could slip onto it.
   return { main, more: [...rest.filter((one) => !ends(one)), ...rest.filter(ends)] };

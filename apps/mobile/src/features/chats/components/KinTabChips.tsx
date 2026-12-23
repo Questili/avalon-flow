@@ -25,7 +25,7 @@ export function KinTabChips(props: {
   const gt = useGT();
   const row = useRef<ScrollViewInstance>(null);
   const sizes = useRef({ shown: 0, all: 0, chips: new Map<string, LayoutRectangle>() });
-  const revealed = useRef<string | undefined>(undefined);
+  const moved = useRef(false);
   /** Brings a chip to the middle, as far as the row goes: it may stand beside something else. */
   const reveal = (id: string | undefined, animated: boolean) => {
     const { shown, all, chips } = sizes.current;
@@ -33,12 +33,11 @@ export function KinTabChips(props: {
     if (chip === undefined || shown === 0 || all <= shown) return;
     const x = chip.x + (chip.width - shown) / 2;
     row.current?.scrollTo({ x: Math.max(0, Math.min(x, all - shown)), animated });
-    revealed.current = id;
   };
   const chosen = props.tabs.find((tab) => tab.selected)?.id;
-  // Once: a count that changes later doesn't take back where someone scrolled to.
+  // Sizes arrive one at a time, so each asks again until a finger has moved the row.
   const start = () => {
-    if (revealed.current !== chosen) reveal(chosen, false);
+    if (!moved.current) reveal(chosen, false);
   };
   return (
     <View accessibilityLabel={props.label}>
@@ -48,6 +47,9 @@ export function KinTabChips(props: {
         showsHorizontalScrollIndicator={false}
         className="-mx-4"
         contentContainerStyle={{ paddingHorizontal: EDGE, gap: 8 }}
+        onScrollBeginDrag={() => {
+          moved.current = true;
+        }}
         // The row is drawn anew on each page, so the page's own chip may start out of sight.
         onLayout={({ nativeEvent: { layout } }) => {
           sizes.current.shown = layout.width;

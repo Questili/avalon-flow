@@ -57,6 +57,29 @@ describe("spaceLook", () => {
     expect(draft!.lead).toEqual({ _tag: "none" });
   });
 
+  it("urges the step on, wherever the page lists the way out and the step back", () => {
+    const { invoiceRecord } = KIN_ENGINE_SAMPLES;
+    const about = invoiceRecord.about!;
+    const pay = about.can.find((one) => one.id === "add")!;
+    const move = (id: string, to: string) => ({ ...pay, id, asks: [], to });
+    const kinds = invoiceRecord.space.kinds.map((kind) =>
+      kind.kind === about.row.kind
+        ? {
+            ...kind,
+            stages: ["sent", "accepted", "billed", "lost"].map((id) => ({ id, label: id })),
+          }
+        : kind,
+    );
+    const can = [move("refuse", "lost"), move("back", "sent"), pay];
+    const page = {
+      ...invoiceRecord,
+      space: { ...invoiceRecord.space, kinds },
+      about: { ...about, stage: "accepted", can },
+      blocks: [{ _tag: "buttons" as const, id: "do", can }],
+    };
+    expect(spaceLook(page, context).can.main).toBe(pay);
+  });
+
   it("leads an unused Space to the record that needs no other first", () => {
     const { emptySpace } = KIN_ENGINE_SAMPLES;
     const buttons = emptySpace.blocks.find((one) => one._tag === "buttons")!;
