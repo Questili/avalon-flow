@@ -21,6 +21,7 @@ client or a task is. If one ever has to, the design has failed.
 | Posted          | Can be added and reversed, never edited. For things that happened: money, stock, attendance.                                                                                               |
 | Removed         | One added by mistake can go: by an owner, or by whoever added it while nobody has changed it. Refused while it is locked or anything links to it. Its parts go too, and its history stays. |
 | Rule, `only_if` | A rule holds after every save on every record touched; `only_if` is asked once when adding or making a move.                                                                               |
+| `closes`        | A stage that shuts records of other kinds: those dated within its own days, or that link to it. They can't be added, changed or removed until a move opens it again.                       |
 | `waits`         | Who a record waits on, until when, and while what holds. Ranked first on pages, reminded about, and checked so nothing waits on nobody.                                                    |
 | Automation      | Something the Space does by itself: `when` a thing happens, `tell` people or ask the `agent`.                                                                                              |
 | Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                                                             |
@@ -45,6 +46,18 @@ stored today.
 with columns named by field number. The database itself then refuses a wrong type or a link to
 nothing, and no word from a definition ever becomes part of a query. In testing, records held as
 JSON gave a wrong total without any error.
+
+**A closed total is kept by its formula, not by a copy.** While a record is at a stage that `closes`
+others, what it adds up must not move. Totals are never stored, so the definition is refused unless
+everything such a total reads is shut with it: the closed records' own fields, their parts and its own.
+A rate on another record is not, which is why a rate that matters later is kept on the record itself,
+by `start` or a move's `sets`. The checker then does everything anybody could do while it is closed and
+compares. A value that is meant to go on changing is named in `live`, and a move that may still happen
+in `still`. Only a move opens it again, given to a role like any other.
+
+**A kept value belongs to the record its link leads to.** It stays as it was when that record changes,
+and is taken again when the link itself does. That is what lets a role be shown a kept rate exactly
+where it is shown the rate it came from, while whoever recorded it is shown neither.
 
 **Rules may not read today's date.** Such a rule would start failing at midnight with nobody doing
 anything. "Late" is a value. A condition that matters only at the moment of an add or move is

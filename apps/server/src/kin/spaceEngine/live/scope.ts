@@ -65,6 +65,8 @@ const addKindDependencies = (
       addFormulaKinds(c, value.node, kind, fullKinds);
     }
   }
+  // What can be done to one goes by whatever closes it.
+  for (const { rule } of k.closings) addFormulaKinds(c, rule.node, kind, kinds);
   // Visibility dependencies: `follows`, `part`, and `see:` reads.
   const recordSightParent = (parentKind: string) => {
     if (!c.kinds[parentKind]) return;

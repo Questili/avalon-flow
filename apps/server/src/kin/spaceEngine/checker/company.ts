@@ -500,6 +500,13 @@ export class Company {
         }
         return { lin: this.amount("today", 0, false), timed };
       }
+      case "company": {
+        if (n.name !== "last_month_end") return this.unknown(n, o, v, env);
+        const day = this.ev({ op: "today", ty: n.ty }, o, v, env) as Num;
+        const out = this.amount(`last_month_end(${keyOf(day.lin)})`, 0, false);
+        this.learn(plus(plus(day.lin, out, -1), count(1).lin, -1));
+        return { lin: out };
+      }
       case "me":
         return { sym: "me" };
       case "stage":

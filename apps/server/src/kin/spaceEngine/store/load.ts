@@ -17,11 +17,13 @@ import {
 import {
   ANY,
   type C,
+  type CKind,
   type Field,
   type Makes,
   type Node,
   type Read,
   type Step,
+  takenAgain,
   walk,
   whoSet,
 } from "../lang.ts";
@@ -432,6 +434,17 @@ export class Loader {
     });
     for (const one of own) yield* this.#formula(ids, one, kind);
   }
+  /** What says whether these, or what they are part of, are closed. */
+  *#shut(ids: Ids, kind: string): Reads<void> {
+    let now = ids;
+    let k = this.c.kinds[kind];
+    while (k) {
+      for (const { rule } of k.closings) yield* this.#follow(now, rule.reads);
+      if (!k.part) return;
+      now = yield* this.#up(now, k.part.field);
+      k = this.c.kinds[k.part.to];
+    }
+  }
   /** Every record a step may make one for, with what says whether it does. */
   *#each(ids: Ids, kind: string, each: NonNullable<Makes["each"]>): Reads<Ids> {
     yield* this.#all(each.kind);
@@ -474,6 +487,7 @@ export class Loader {
         judge(all.indexOf(check), yield* this.#back(self, steps, from));
       }
     for (const rule of k.only.add ?? []) yield* this.#follow(self, rule.reads);
+    yield* this.#shut(self, kind);
     if (k.unique || k.apart) yield* this.#all(kind);
   }
 
@@ -559,6 +573,15 @@ export class Loader {
       const kind = this.#fresh.get(idOf[at]!)?.kind ?? this.recs.get(idOf[at]!)?.rec.kind;
       return kind === undefined ? undefined : c.kinds[kind];
     };
+    /** What each of these fills in again, by the links it is given. */
+    const again = (k: CKind, cmd: Cmd) =>
+      cmd.do === "edit" || cmd.do === "move"
+        ? takenAgain(k, [
+            ...Object.keys(cmd.with ?? {}),
+            ...(cmd.do === "move" ? (k.d.moves?.[cmd.by]?.clears ?? []) : []),
+            ...(cmd.do === "move" ? (k.sets[cmd.by] ?? []).map((one) => one.name) : []),
+          ])
+        : [];
     for (const [at, cmd] of commands.entries()) {
       const k = kindAt(at);
       if (!k) continue;
@@ -575,6 +598,7 @@ export class Loader {
         for (const field of Object.values(k.fields))
           if (!field.start && !values.has(field.name) && field.d.type !== "serial")
             values.set(field.name, new Set([BLANK]));
+      for (const { name } of again(k, cmd)) this.#unknown.add(`${id}\0${name}`);
       if (cmd.do === "move") {
         const step = k.d.moves?.[cmd.by];
         for (const name of [
@@ -592,8 +616,9 @@ export class Loader {
       if (!k) continue;
       const id = idOf[at]!;
       if (cmd.do === "add") yield* this.#started(id, new Set(Object.keys(cmd.with ?? {})));
-      if (cmd.do !== "move") continue;
-      const sets = yield* this.#copied(new Set([id]), k.name, k.name, k.sets[cmd.by] ?? []);
+      const fills = [...(cmd.do === "move" ? (k.sets[cmd.by] ?? []) : []), ...again(k, cmd)];
+      if (fills.length === 0) continue;
+      const sets = yield* this.#copied(new Set([id]), k.name, k.name, fills);
       const values = this.#given.get(id)!;
       for (const [name, held] of sets)
         values.set(name, new Set([...(values.get(name) ?? []), ...held]));
@@ -637,7 +662,7 @@ export class Loader {
     for (const some of sorts.values()) {
       const { cmd, k } = some[0]!;
       const ids = new Set(some.map((one) => one.id));
-      const sets = cmd.do === "move" ? (k.sets[cmd.by] ?? []) : [];
+      const sets = [...(cmd.do === "move" ? (k.sets[cmd.by] ?? []) : []), ...again(k, cmd)];
       for (const one of sets) yield* this.#formula(ids, one.node, k.name);
       const changed =
         cmd.do === "add" || cmd.do === "reverse"
@@ -660,6 +685,7 @@ export class Loader {
         }
       const step = cmd.do === "move" ? cmd.by : cmd.do;
       for (const rule of k.only[step] ?? []) yield* this.#follow(ids, rule.reads);
+      yield* this.#shut(ids, k.name);
       if (cmd.do === "add" && k.same) {
         for (const id of ids) yield* this.#alike(new Set([id]), k.name, k.same.fields);
         if (k.same.where) {
@@ -727,6 +753,7 @@ export class Loader {
               yield* this.#follow(hit, wCheck.reads);
             }
           yield* this.#sight(allOf);
+          yield* this.#shut(allOf, k.name);
         }
       } else yield* this.#follow(ids, check.reads);
     }

@@ -1,6 +1,7 @@
 // closedNotes.ts: records that are over and can still be given new ones, such as a bill for a closed site.
 import * as Schema from "effect/Schema";
 
+import { looseFigures, stoppedMoves } from "../closes.ts";
 import { ANY, type C, type CKind } from "../lang.ts";
 import { cx, empty, run } from "../reader.ts";
 import { allReads } from "../sight.ts";
@@ -62,3 +63,21 @@ export function closedNotes(c: C): string[] {
     });
   });
 }
+
+/** What a closing stops that its author may not have thought of, and what it leaves free. */
+export const closingNotes = (c: C): string[] => [
+  ...stoppedMoves(c).map(({ by, stage, kind, moves }) => {
+    const { still } = c.kinds[by]!.d.stages![stage]!.closes!;
+    const set = {
+      [`kinds.${by}.stages.${stage}.closes.still`]: {
+        ...still,
+        [kind]: [...(still?.[kind] ?? []), ...moves],
+      },
+    };
+    return `Once one of the ${by} is ${stage}, ${kind} in it can't do this any more: ${moves.join(", ")}. If they still should: ${toJson({ set })}`;
+  }),
+  ...looseFigures(c).map(
+    ({ figure, by, from }) =>
+      `The figure ${figure} can still change for days that ${by} closed, because it goes by ${from}. Keep that on the record when it happens, with a \`start\` or a move's \`sets\``,
+  ),
+];

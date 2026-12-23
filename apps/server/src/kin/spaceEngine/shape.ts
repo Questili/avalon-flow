@@ -27,6 +27,18 @@ const TEST: Shape = {
   need: ["say", "is"],
 };
 const ONLY_IF: Shape = { either: [TEST, { map: TEST }], say: "`say` and `is`, or named ones" };
+const CLOSES: Shape = {
+  keys: {
+    of: { map: "text" },
+    from: "text",
+    to: "text",
+    say: "text",
+    tell: "flag",
+    still: { map: "names" },
+    live: "names",
+  },
+  need: ["of", "say"],
+};
 const WAIT: Shape = {
   keys: { on: "text", by: "text", while: "formula", say: "text" },
   need: ["on"],
@@ -160,7 +172,7 @@ const KIND: { keys: Record<string, Shape> } = {
     currency: "text",
     follows: { either: ["text", "names"], say: "a link, or a list of them" },
     fields: { map: FIELD },
-    stages: { map: { keys: { locks: "flag", words: WORDS, always: ONLY_IF } } },
+    stages: { map: { keys: { locks: "flag", words: WORDS, always: ONLY_IF, closes: CLOSES } } },
     moves: { map: MOVE },
     asks: "names",
     tick: "text",

@@ -10,7 +10,19 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
-import { curAt, decide, empty, eyes, find, run, view, type Rec, type State } from "../engine.ts";
+import * as FIRST_MONTHS from "../fixtures/firstMonths.ts";
+import {
+  closedFor,
+  curAt,
+  decide,
+  empty,
+  eyes,
+  find,
+  run,
+  view,
+  type Rec,
+  type State,
+} from "../engine.ts";
 import { ANY, type C, type T } from "../lang.ts";
 import type { Ahead, Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
@@ -408,6 +420,12 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   hires: [HIRES],
   dues: [DUES],
   turns: [TURNS],
+  ...Object.fromEntries(
+    Object.entries(FIRST_MONTHS).map(([name, body]) => {
+      const space = name.toLowerCase();
+      return [space, [{ space, version: 1, body }]];
+    }),
+  ),
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),
@@ -599,6 +617,11 @@ const sameAnswers = Effect.fn(function* (
         ...asCells(find(s, row.id as string)!, row),
       })),
       `${at}: ${kind}`,
+    );
+    assert.deepStrictEqual(
+      got?.rows.map((row) => row.closed ?? []),
+      rows?.map((row) => closedFor(e, find(s, row.id as string)!)),
+      `${at}: ${kind} closed`,
     );
   }
   for (const list of c.lists) {

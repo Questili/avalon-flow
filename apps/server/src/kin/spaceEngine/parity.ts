@@ -9,6 +9,8 @@ import type { CompanyDetails } from "./companyDetails.ts";
 import {
   byField,
   byMonth,
+  closedFor,
+  find,
   empty,
   eyes,
   homeOf,
@@ -33,7 +35,7 @@ import {
   type Statement,
 } from "./sql.ts";
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
-import { pageAndSums, tallied } from "./store/answers.ts";
+import { pageAndSums, tallied, toRow } from "./store/answers.ts";
 import { sharedPassPlans } from "./store/readSession.ts";
 import { withAlso } from "./roles.ts";
 import type { Raw } from "./types.ts";
@@ -334,9 +336,12 @@ function fromMemory(c: C, s: State, who: Who): Answers {
     out[`screens.${id} rows`] = l.rows.map((r) => r.id);
   }
   for (const [kind, rows] of Object.entries(v.records))
-    for (const row of rows)
+    for (const row of rows) {
+      const shut = closedFor(eye, find(s, row.id as string)!);
+      if (shut.length) out[`${kind} ${row.id as string} closed`] = shut;
       for (const [name, value] of Object.entries(row))
         out[`${kind} ${row.id as string}.${name}`] = answer(value);
+    }
   return out;
 }
 const isRecord = (name: string) => !name.startsWith("figures.") && !name.startsWith("screens.");
@@ -364,6 +369,8 @@ function fromDatabase(
   return out;
 }
 function recordsFromDatabase(
+  c: C,
+  who: Who,
   asked: ReturnType<typeof questions>["records"],
   all: (q: Statement) => Row[],
 ): Answers {
@@ -371,6 +378,8 @@ function recordsFromDatabase(
   for (const { kind, asked: q } of asked)
     for (const row of all(q)) {
       out[`${kind} ${row.id as string}.id`] = row.id;
+      const { closed } = toRow(c, who, kind, q, row).row;
+      if (closed) out[`${kind} ${row.id as string} closed`] = closed;
       for (const { name, ty, at } of q.columns)
         if (!(`g${at}` in row) || row[`g${at}`] === 1)
           out[`${kind} ${row.id as string}.${name}`] = answer(fromSql(ty, row[`c${at}`]));
@@ -446,7 +455,7 @@ export function parity(
       const compared = () => {
         const first = differs({
           ...fromDatabase(plain, all, idOf),
-          ...recordsFromDatabase(records, all),
+          ...recordsFromDatabase(c, who, records, all),
         });
         if (first || !shared) return first;
         for (const one of made) store.all(one.make);

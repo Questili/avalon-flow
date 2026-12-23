@@ -1,7 +1,16 @@
 // wayOut.ts: every unfinished record needs a way to a finished step that nothing in the company can block.
 // It is looked for in the rules themselves, for any company at all, so no company has to be built to find it.
 import { linkedKind } from "../world.ts";
-import { takenBy, whoSet, type C, type CKind, type Field, type Node, type T } from "../lang.ts";
+import {
+  takenAgain,
+  takenBy,
+  whoSet,
+  type C,
+  type CKind,
+  type Field,
+  type Node,
+  type T,
+} from "../lang.ts";
 import { isKept as goesOn } from "../engine.ts";
 import { withFilled } from "./always.ts";
 import {
@@ -416,6 +425,13 @@ export function waysOut(now: C, live?: C): WaysOut {
         const id = ids.get(act.of)!;
         const touched = (names: Iterable<string>) =>
           new Set([...names].map((name) => `${kind.name}.${name}`));
+        const again = (changed: Iterable<string>, own: ReadonlyArray<string> = []) => {
+          for (const { name, node, isStart } of takenAgain(kind, changed))
+            if (!own.includes(name)) {
+              const f = kind.fields[name]!;
+              fillIn([[name, isStart ? worked(node, f, id) : p.anything(f.ty, !f.d.signed)]]);
+            }
+        };
         if (act.do === "edit") {
           const agreed = Object.keys(act.fills).filter((name) => isAgreed(kind.fields[name]!));
           if (isOnward && agreed.length) {
@@ -431,6 +447,7 @@ export function waysOut(now: C, live?: C): WaysOut {
             set: given,
             touch: touched([...given.keys(), "changed_at"]),
           });
+          again(given.keys());
           signed(kind, given.keys());
           const wrong = comesAgain(kind, id, v0) ?? saved(v0);
           if (wrong) return wrong;
@@ -473,6 +490,10 @@ export function waysOut(now: C, live?: C): WaysOut {
         if (refused) return refused;
         for (const { name, node } of kind.sets[act.by!] ?? [])
           fillIn([[name, worked(node, kind.fields[name]!, id)]]);
+        again(
+          given.keys(),
+          (kind.sets[act.by!] ?? []).map((one) => one.name),
+        );
         fillIn(clears.map((name) => [name, null]));
         for (const f of Object.values(kind.fields))
           if (f.d.type === "serial" && f.d.at === act.by) fillIn([[f.name, p.something()]]);

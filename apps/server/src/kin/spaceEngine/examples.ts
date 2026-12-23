@@ -224,6 +224,11 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
     const node: Node | undefined = k.values[field]?.node ?? k.facts[field];
     const ty = (node ?? k.fields[field])?.ty;
     if (!ty) return undefined;
+    if (ty.t === "link") {
+      const to = node ? run(x, node, r) : (r.f[field] ?? null);
+      // A story knows a record by the name it gave it.
+      return to === want ? to : (Object.keys(ids).find((name) => ids[name] === to) ?? to);
+    }
     const currency = ty.t === "money" && ty.cur !== "each" ? curAt(s, r, ty.cur) : null;
     const cents = ty.t === "money" && ty.cur === "home" ? home : (currency ?? home);
     return told(ty, node ? run(x, node, r) : (r.f[field] ?? null), cents);

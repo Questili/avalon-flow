@@ -9,6 +9,7 @@ import { compile, type Def } from "../lang.ts";
 import { unnoticed } from "../mutate.ts";
 import { parity } from "../parity.ts";
 import { compileSources } from "../company.ts";
+import * as FIRST_MONTHS from "../fixtures/firstMonths.ts";
 import { load, PLANTS } from "../plants.ts";
 import { starterSources } from "../starters/starters.ts";
 import { waysOut } from "./wayOut.ts";
@@ -557,6 +558,88 @@ examples:
     const report = fullCheck(askAbout("kennel", def, "full"));
     expect(report.problems.map((one) => one.place)).toContain("kennel: kinds.payments.rules.odd");
     expect(report.result).toBe("failed");
+  });
+});
+
+describe("what a company asks for in its first months", () => {
+  const { STUDIO, SALON, BILLS, SOCIETY, FACTORY } = FIRST_MONTHS;
+  const named = Object.entries({ SOCIETY, STUDIO, SALON, FACTORY });
+  const full = (body: string) =>
+    fullCheck({
+      sources: [{ space: /space: (\w+)/.exec(body)![1]!, version: 1, body }],
+      before: [],
+      depth: "full",
+    });
+  it.each(named)("%s can be written, used over two months and published", (_, body) => {
+    const report = full(body);
+    expect(report.problems).toEqual([]);
+    expect(report.result).toBe("passed");
+  });
+
+  const wrongs = (body: string, swap: ReadonlyArray<readonly [string, string]>) => {
+    const written = swap.reduce((text, [from, to]) => {
+      expect(text).toContain(from);
+      return text.replace(from, to);
+    }, body);
+    return compile(yaml(written) as unknown as Def).problems.map((p) => `${p.place}: ${p.message}`);
+  };
+  it.each([
+    [STUDIO, "spent * rate", "spent * who.rate", "it goes by people.rate"],
+    [
+      STUDIO,
+      "reopen: {from: [closed], to: open}",
+      "reopen: {from: [open], to: open}",
+      "Nothing opens one again",
+    ],
+    [STUDIO, "sum(hours.spent on day from starts to ends)", "sum(hours.spent)", "has no link"],
+    [
+      STUDIO,
+      "hours.spent on day from starts to ends",
+      "hours.spent on day from starts to ends + 1",
+      "hours outside the days it closes",
+    ],
+    [STUDIO, "locks: true, ", "", "Add `locks: true`"],
+    [STUDIO, "still: {hours: [bill]}", "still: {hours: [pay]}", 'has no move "pay"'],
+    [
+      STUDIO,
+      'on day from starts to ends)"\n      worth',
+      "on day from starts to ends where stage = 'logged')\"\n      worth",
+      '"bill" changes stage',
+    ],
+    [BILLS, "round(spent * rate)", "round(spent * who.rate)", "it goes by people.rate"],
+    [FACTORY, "of: {output: counts_on}", "of: {output: item}", "Name a day on output"],
+  ])("refuses at drafting a closing that couldn't keep its word %#", (body, from, to, says) => {
+    const [first = "", ...more] = wrongs(body, [[from, to]]);
+    expect([first, ...more].join(" | ")).toContain(says);
+  });
+
+  it("sees a closed total move when the engine lets it", () => {
+    const def = yaml(STUDIO) as unknown as Def;
+    expect(check(def, { limits: SMALL }).exercised.closed).toBeGreaterThan(0);
+    const found = check(def, { limits: SMALL, faults: ["closed can change"] }).found;
+    expect(found.some((one) => one.law === "closed")).toBe(true);
+  });
+
+  it("shows a kept share only to whoever is shown where it came from", () => {
+    const holes = (...swap: ReadonlyArray<readonly [string, string]>) => {
+      const body = swap.reduce((text, [from, to]) => text.replace(from, to), SALON);
+      return full(body).problems.filter((one) => one.place.includes("share_then"));
+    };
+    expect(holes()).toEqual([]);
+    // Every visit, or somebody else's share: then what the desk fills in would tell them.
+    expect(holes(['visits: {see: "stylist.person = me"}', "visits: {see: all}"])).not.toEqual([]);
+    expect(holes(['{see: "person = me"}', '{see: "person = me", show: [name]}'])).not.toEqual([]);
+  });
+
+  it("points whoever looks for the ones missing at a row for each", () => {
+    const missing = wrongs(SOCIETY, [
+      ["count(receipts where stage = 'unread')", "count(flats) - count(receipts)"],
+    ]);
+    expect(missing.join()).toContain("give each a row of its own first");
+    const figure = "flats_not_paid: \"count(flats where unpaid = 'yes')\"";
+    const by = SOCIETY.replace(figure, 'flats_not_paid: "count(flats) - count(receipts)"');
+    const { notices } = check(yaml(by) as unknown as Def, { limits: SMALL });
+    expect(notices.join()).toContain("not which");
   });
 });
 

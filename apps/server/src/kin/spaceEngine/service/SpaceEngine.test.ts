@@ -21,6 +21,7 @@ import { setProfile } from "../../work/companyProfile.ts";
 import budget from "../../kinWireBudget.json" with { type: "json" };
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { wireBytes } from "../../wireBudget.testkit.ts";
+import { FACTORY, STUDIO } from "../fixtures/firstMonths.ts";
 import { starterSources } from "../starters/starters.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
@@ -953,6 +954,66 @@ screens:
         ["record"],
       );
     }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect.each(["memory", "database"] as const)(
+  "offers no change to what a month closed, and links to the cheapest, in the %s store",
+  (kept) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const publish = Effect.fnUntraced(function* (space: string, body: string) {
+        const { definition, sources: live } = yield* store.company(orgId);
+        const sources = [...live, { space, version: 1, body }];
+        const ask = { sources, over: definition, checkId: space, by: "rhea" };
+        const done = yield* store.publish(orgId, ask);
+        assert.isTrue(done.ok, JSON.stringify(done));
+      });
+      yield* publish("studio", STUDIO);
+      const month = { name: "November", starts: "2026-11-01", ends: "2026-11-30" };
+      const hour = { what: "Logo", who: "$ana", day: "2026-11-30", spent: 1 };
+      const saved = yield* act("rhea", [
+        { do: "add", kind: "people", as: "ana", with: { name: "Ana", rate: 1000 } },
+        { do: "add", kind: "months", as: "nov", with: month },
+        { do: "add", kind: "hours", as: "old", with: hour },
+        { do: "add", kind: "hours", as: "new", with: { ...hour, day: "2026-12-01" } },
+      ]);
+      const offered = Effect.fnUntraced(function* () {
+        const { about, blocks } = yield* page("rhea", "studio", idOf(saved, "old"));
+        const list = (yield* page("rhea", "studio")).blocks.find(
+          (block) => block._tag === "list" && block.kind === "hours",
+        );
+        assert.isDefined(list, JSON.stringify(blocks));
+        const rows = list?._tag === "list" ? list.rows : [];
+        const can = (name: string) => rows.find((row) => row.id === idOf(saved, name))?.can;
+        return { page: about?.can.map((one) => one.id), old: can("old"), new: can("new") };
+      });
+      const before = yield* offered();
+      assert.sameMembers([...before.old!], ["edit", "bill"]);
+      assert.includeMembers([...before.page!], ["edit", "bill", "reverse"]);
+      yield* act("rhea", [{ do: "move", id: idOf(saved, "nov"), by: "close" }]);
+      const closed = yield* offered();
+      assert.deepEqual([closed.old, closed.page], [["bill"], ["bill"]]);
+      assert.deepEqual(closed.new, before.new);
+
+      // Each kind is one Space's: the studio has months, and Invoices has quotes.
+      yield* publish(
+        "factory",
+        FACTORY.replaceAll("months", "periods").replaceAll("quotes", "prices"),
+      );
+      const bought = yield* act("rhea", [
+        { do: "add", kind: "suppliers", as: "ace", with: { name: "Ace" } },
+        { do: "add", kind: "suppliers", as: "bolt", with: { name: "Bolt" } },
+        { do: "add", kind: "items", as: "nail", with: { name: "Nail" } },
+        { do: "add", kind: "prices", with: { item: "$nail", supplier: "$ace", price: 12 } },
+        { do: "add", kind: "prices", with: { item: "$nail", supplier: "$bolt", price: 10 } },
+      ]);
+      const items = (yield* page("rhea", "factory")).blocks.find(
+        (block) => block._tag === "list" && block.kind === "items",
+      );
+      assert.include(JSON.stringify(items), `"id":"${idOf(bought, "bolt")}"`);
+      assert.notInclude(JSON.stringify(items), idOf(bought, "ace"));
+    }).pipe(Effect.provide(STORES[kept])),
 );
 
 it.effect("counts working days by the company's own days off and holidays, as they are now", () =>

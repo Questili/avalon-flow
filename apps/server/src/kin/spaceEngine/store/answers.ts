@@ -21,6 +21,7 @@ export const toRow = (
     cells[name] =
       typeof currency === "string" && typeof value === "number" ? { [currency]: value } : value;
   }
+  const closed = c.kinds[kind]!.closings.flatMap((_, at) => (row[`x${at}`] === 1 ? [at] : []));
   return {
     rid: row.rid as number,
     row: {
@@ -30,6 +31,7 @@ export const toRow = (
       stage: typeof cells.stage === "string" ? cells.stage : null,
       currency: c.kinds[kind]!.cur === "home" ? null : (row.cur as string),
       cells,
+      ...(closed.length > 0 ? { closed } : {}),
       ...(who.owner
         ? {}
         : {

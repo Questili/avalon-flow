@@ -31,6 +31,16 @@ export function trapsIn(c: C): Traps {
           `"${move}" sends one of the ${k.name} back to the step it was at before ${before.map((stage) => `"${stage}"`).join(" or ")}. ${stay}`,
         );
     }
+  for (const [name, { node }] of Object.entries(c.figures)) {
+    if (node.op !== "bin" || node.o !== "-") continue;
+    const [all, some] = [node.a, node.b];
+    if (all.op !== "agg" || some.op !== "agg" || all.fn !== "count" || some.fn !== "count")
+      continue;
+    if (all.kind === some.kind) continue;
+    notices.push(
+      `The figure ${name} says how many ${all.kind} are missing and not which. To list them and remind them, give each one a row first: a move that \`makes\` ${some.kind} with \`each\`, then list and count the rows still open`,
+    );
+  }
   /** Who brings each role, by its Space: two may each have a role called the same. */
   const bringers = new Map<string, string[]>();
   for (const [held, brings] of Object.entries(c.also))

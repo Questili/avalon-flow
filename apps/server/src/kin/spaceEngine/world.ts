@@ -86,6 +86,7 @@ export function atomsOf(c: C): Record<string, Atom[]> {
     if (k.done) go(k.done, k.name);
     for (const r of Object.values(k.only).flat()) go(r.node, k.name);
     for (const w of k.waits) if (w.while) go(w.while, k.name);
+    for (const one of k.closings) go(one.rule.node, k.name);
     if (k.unique?.where) go(k.unique.where, k.name);
   }
   for (const f of Object.values(c.figures)) go(f.node, "");
@@ -96,6 +97,7 @@ export function atomsOf(c: C): Record<string, Atom[]> {
 const governing = (k: CKind): Node[] => [
   ...k.rules.map((r) => r.node),
   ...(k.done ? [k.done] : []),
+  ...k.closings.map((one) => one.rule.node),
   ...Object.values(k.only).flatMap((rs) => rs.map((r) => r.node)),
   ...k.waits.flatMap((w) => [...(w.who ? [w.who] : []), ...(w.while ? [w.while] : [])]),
   ...(k.unique?.where ? [k.unique.where] : []),

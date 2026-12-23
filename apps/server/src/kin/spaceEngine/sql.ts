@@ -1923,6 +1923,13 @@ export class Query {
         ? []
         : [`(${a}.rev = 1 AND ${a}.added_by = ${this.bind(this.who.id)}) AS as_added`]),
       ...grants.map((grant, at) => `${this.through([grant], kind, a) ?? "1"} AS r${at}`),
+      ...k.closings.flatMap(({ rule }, at) => {
+        const have = this.lensFor(rule.node, kind);
+        if (!have) return [];
+        const seen = have.lens && this.through(this.#grantsIn(have.lens, kind), kind, a);
+        const isShut = `COALESCE(NOT ${this.expr(rule.node, src.place, have)}, 0)`;
+        return [`${joined([seen, isShut])} AS x${at}`];
+      }),
     ];
     for (const [at, { col }] of cols.entries()) {
       parts.push(`${this.given(col, src.place)} AS c${at}`);
