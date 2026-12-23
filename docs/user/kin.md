@@ -342,7 +342,8 @@ people, agents stay quiet. To ask an agent in the same message, type `@` and sel
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
 People in a group can ask its agents to talk things through; only owners can have an agent
 start work there. Anyone can give an agent a task, and it then works with that person's
-access, never more.
+access, never more. Giving it a task doesn't open your own mailbox or connections to it; ask it in
+your chat when it should use them.
 
 In a group, an agent won't show something to people who can't see it. Ask about an invoice there
 and it answers you privately instead.

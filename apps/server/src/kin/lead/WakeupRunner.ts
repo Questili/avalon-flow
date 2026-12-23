@@ -76,7 +76,7 @@ import { askTurnText } from "../questions/KinAsks.ts";
 import { chatShared } from "../chat/sharing.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
-import { stillWanted, TRIGGER_WAKE } from "../spaceEngine/triggers/wake.ts";
+import { isTriggerWake, wakeNow } from "../spaceEngine/triggers/wakeNow.ts";
 import * as Bills from "../bills/bills.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as KinBudget from "./KinBudget.ts";
@@ -896,9 +896,6 @@ const make = Effect.gen(function* () {
     function* (orgId: KinOrgId, wakeupId: KinWakeupId, event: KinEvent) {
       // Queued before the company's tasks moved to Spaces: nothing sends or answers these now.
       if (event._tag === "record.changed") return true;
-      // A Space trigger turned off, or its maker gone from the chat, since it woke this agent.
-      if (event._tag === "pulse" && event.dedupeKey?.startsWith(TRIGGER_WAKE))
-        return !(yield* stillWanted(orgId, event.eventId).pipe(provideSql));
       // Bills someone added, every one answered or taken back since they were queued.
       if (event._tag === "bills.read")
         return !(yield* Bills.stillToRead(orgId, event.bills).pipe(provideSql));
@@ -953,6 +950,18 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       ),
   );
+  /** A Space's wake in the words its chat may read now. One that can't be read starts no turn. */
+  const spaceWake = <E extends Parameters<typeof wakeNow>[0]>(event: E) =>
+    wakeNow(event).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.catch((error) =>
+        Effect.logWarning("Space wake could not be read", {
+          orgId: event.orgId,
+          eventId: event.eventId,
+          error: String(error),
+        }).pipe(Effect.as(undefined)),
+      ),
+    );
   const settings = yield* ServerSettingsService;
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
   const paused = (orgId: KinOrgId) =>
@@ -2477,6 +2486,12 @@ const make = Effect.gen(function* () {
                 return !(yield* goneBeforeTurn(orgId, wakeupId, event));
               }),
             );
+            const awake: Array<(typeof events)[number]> = [];
+            for (const event of events) {
+              const now = isTriggerWake(event) ? yield* spaceWake(event) : event;
+              if (now !== undefined) awake.push(now);
+            }
+            events = awake;
             if (
               Option.isSome(billFiles) &&
               Option.isSome(chatRepository) &&

@@ -23,6 +23,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
 import { KinChatHub } from "../../chat/KinChatHub.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
@@ -51,6 +53,7 @@ import {
   isRefusal,
   MAX_AGENT_TURNS_PER_HOUR,
   MAX_NOTICES_PER_HOUR,
+  peopleIn,
   personDirectChat,
   postSystemNotice,
   recordFire,
@@ -60,6 +63,7 @@ import {
   type DeliveryDeps,
   type FireCandidate,
 } from "./deliver.ts";
+import { momentOf } from "./moment.ts";
 import { figureKeyOf, figureNumber, isCrossed, kindHasLateWait, periodRange } from "./evaluate.ts";
 import { lastDueDay, readLate, type LateHit } from "./late.ts";
 import { readNeeds } from "./needs.ts";
@@ -171,12 +175,6 @@ const isPersonField = (
   const type = c.kinds[kind]?.fields[field]?.ty.t;
   return type === "person" || type === "people";
 };
-const peopleIn = (value: unknown): ReadonlyArray<string> =>
-  typeof value === "string"
-    ? [value]
-    : Array.isArray(value)
-      ? value.filter((one) => typeof one === "string")
-      : [];
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -204,12 +202,6 @@ const make = Effect.gen(function* () {
     const [row] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
       FROM kin_engine_changes WHERE org_id = ${orgId}`;
     return row?.seq ?? 0;
-  });
-
-  const momentOf = Effect.fn("SpaceTriggers.momentOf")(function* (orgId: KinOrgId) {
-    const zone = yield* ownerZone(orgId);
-    const now = timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 16);
-    return { now, today: now.slice(0, 10) };
   });
 
   const decodeRow = Effect.fn("SpaceTriggers.decodeRow")(function* (row: StoredTrigger) {
@@ -286,7 +278,7 @@ const make = Effect.gen(function* () {
     when: Extract<KinEngineTriggerWhen, { readonly _tag: "figure" }>,
     who: Who,
   ) {
-    const { today } = yield* momentOf(orgId);
+    const today = (yield* momentOf(orgId)).slice(0, 10);
     const home = yield* homeCurrency(orgId);
     const ask = {
       name: figureKeyOf(space, when.figure),
@@ -335,7 +327,7 @@ const make = Effect.gen(function* () {
       return crossed && !trigger.crossed ? 1 : 0;
     }
     if (when._tag !== "late") return 0;
-    const { now } = yield* momentOf(orgId);
+    const now = yield* momentOf(orgId);
     const hits = yield* readLate({
       orgId,
       who,
@@ -787,7 +779,7 @@ const make = Effect.gen(function* () {
         recordId: null,
         status: "skipped",
         summary:
-          trigger.action._tag === "agent_turn"
+          trigger.action._tag === "agent_turn" || result === "agents"
             ? `It asked an agent ${MAX_AGENT_TURNS_PER_HOUR} times in an hour, the most it may. What comes now waits, and is passed on together.`
             : `It sent ${MAX_NOTICES_PER_HOUR} messages in an hour, the most it may. What comes now waits, and is told together.`,
         chain: emptyChain,
@@ -1164,7 +1156,9 @@ const make = Effect.gen(function* () {
     if (finished) looked.set(triggerId, at);
   });
 
-  const tickOrg = Effect.fn("SpaceTriggers.tickOrg")(
+  // One look at a company at a time, so each counts what the one before it sent.
+  const looking = yield* KeyedLock.make<string>();
+  const lookAt = Effect.fn("SpaceTriggers.lookAt")(
     function* (orgId: KinOrgId) {
       const company = yield* store.company(orgId);
       yield* settle(orgId, company);
@@ -1174,7 +1168,7 @@ const make = Effect.gen(function* () {
         WHERE t.org_id = ${orgId} AND t.state = 'active'
         ORDER BY t.created_at, t.trigger_id`;
       if (rows.length === 0) return;
-      const { now } = yield* momentOf(orgId);
+      const now = yield* momentOf(orgId);
       const seq = yield* maxSeq(orgId);
       for (const row of rows)
         yield* Effect.flatMap(decodeRow(row), (trigger) =>
@@ -1200,6 +1194,8 @@ const make = Effect.gen(function* () {
           }),
     ),
   );
+
+  const tickOrg = (orgId: KinOrgId) => looking.withLock(orgId, lookAt(orgId));
 
   const tickAll = Effect.fn("SpaceTriggers.tickAll")(
     function* () {
