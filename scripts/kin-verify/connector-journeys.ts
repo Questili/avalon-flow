@@ -415,12 +415,7 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
     };
   }
 
-  // 4. Approve bank sender + bill sender + set up GitHub, Custom MCPs & the Engineering agent
-  await rpc("owner", "kin.bankSenders.add", {
-    address: "alerts@harborbank.example",
-    bankName: "Harbor Bank",
-    accounts: ["4821"],
-  });
+  // 4. Approve bill sender + set up GitHub, Custom MCPs & the Engineering agent
   await rpc("owner", "kin.billSenders.add", {
     address: "billing@copperleaf.example",
     name: "Copperleaf Linens",

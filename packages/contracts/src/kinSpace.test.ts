@@ -5,7 +5,6 @@ import * as Schema from "effect/Schema";
 import {
   KinSpaceActions,
   KinSpaceBody,
-  KinSpaceInput,
   KinSpaceListBlock,
   KinSpaceWhere,
   kinSpaceBlockKit,
@@ -13,7 +12,6 @@ import {
   kinSpaceDayIn,
   kinSpaceGroups,
   kinSpaceNextDayAt,
-  KinSpaceRowsInput,
   type KinSpaceBlock,
   type KinSpaceField,
   type KinSpaceRow,
@@ -24,7 +22,6 @@ const fits = <S extends Schema.Top>(schema: S, value: unknown) =>
   Schema.decodeUnknownExit(schema as never)(value)._tag === "Success";
 const decodeAnyBody = Schema.decodeUnknownSync(KinSpaceBody);
 const decodeBodyExit = Schema.decodeUnknownExit(KinSpaceBody);
-const decodeRowsInput = Schema.decodeSync(KinSpaceRowsInput);
 
 describe("a space's sizes stop nothing a person would really ask for", () => {
   const longName =
@@ -210,18 +207,6 @@ describe("round four", () => {
     expect(text).toMatch(/"\$ref":"#\/\$defs\/KinSpacePart"/);
   });
 
-  it("A: a delta's window is any size", () => {
-    const input = decodeRowsInput({
-      orgId: "org",
-      space: "prospects",
-      part: "prospects",
-      sinceSeq: 4,
-      sinceStamp: "s",
-      window: 5_000,
-    });
-    expect([input.window, input.sinceStamp]).toEqual([5_000, "s"]);
-  });
-
   it("I: a day is the company's day, and its next one starts at its own midnight", () => {
     const utc = kinSpaceDayIn("UTC");
     const kolkata = kinSpaceDayIn("Asia/Kolkata");
@@ -283,13 +268,5 @@ describe("a slot this client has no piece for", () => {
       ],
     });
     expect(body.pages[0]!.blocks.map((one) => one.id)).toEqual(["later", "figures"]);
-  });
-});
-
-describe("homeOnly input", () => {
-  it("decodes optional homeOnly: true on KinSpaceInput", () => {
-    expect(fits(KinSpaceInput, { orgId: "org", space: "tasks", homeOnly: true })).toBe(true);
-    expect(fits(KinSpaceInput, { orgId: "org", space: "tasks" })).toBe(true);
-    expect(fits(KinSpaceInput, { orgId: "org", space: "tasks", homeOnly: false })).toBe(false);
   });
 });

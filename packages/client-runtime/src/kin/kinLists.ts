@@ -315,10 +315,6 @@ export function kinListQuery(
   };
 }
 
-/** What `kin.work.lists` sends this build beyond the first clients' shape. */
-
-// Changes
-
 /** An amount as someone would type it back: "50000.50", with its code when it isn't the list's. */
 export function kinMoneyDraft(money: KinMoney, listCurrency: string): string {
   const number = formatKinMoney(money.minor, money.currency, { bare: true });

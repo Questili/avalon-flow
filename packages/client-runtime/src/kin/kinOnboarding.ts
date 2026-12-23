@@ -64,7 +64,7 @@ export interface KinOwnerSetupSignals {
 }
 
 export interface KinTeammateWelcomeAction {
-  readonly id: "chief" | "tasks" | "notifications";
+  readonly id: "chief" | "notifications";
   readonly title: string;
   readonly detail: string;
 }
@@ -217,7 +217,6 @@ export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerS
 }
 
 export function kinTeammateWelcomeActions(input: {
-  readonly hasTasks: boolean;
   /** False when no Chief of staff chat is reachable for this teammate. */
   readonly hasChief?: boolean;
 }): readonly KinTeammateWelcomeAction[] {
@@ -231,15 +230,6 @@ export function kinTeammateWelcomeActions(input: {
             detail: msg("Ask a question, draft an update, or hand off a task."),
           },
         ]),
-    ...(input.hasTasks
-      ? [
-          {
-            id: "tasks" as const,
-            title: msg("View your tasks"),
-            detail: msg("See what is assigned to you and what is due soon."),
-          },
-        ]
-      : []),
     {
       id: "notifications",
       title: msg("Notifications & quiet hours"),

@@ -317,21 +317,15 @@ function KinTeammateWelcomeCard(props: {
   const m = useMessages();
   const openChat = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
-  const canReadWork = useAtomValue(kinClient.workRead.permissionAtom(environmentId));
   const leadsResult = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
   const chiefAgent = kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)));
   const actions = kinTeammateWelcomeActions({
-    hasTasks: canReadWork,
     hasChief: chiefAgent !== null,
   });
 
-  const runAction = (id: "chief" | "tasks" | "notifications") => {
+  const runAction = (id: "chief" | "notifications") => {
     if (id === "notifications") {
       navigation.dispatch(CommonActions.navigate({ name: "KinNotifications" }));
-      return;
-    }
-    if (id === "tasks") {
-      navigation.navigate("KinAllSpaces", { environmentId, orgId });
       return;
     }
     if (chiefAgent === null) return;
@@ -382,13 +376,7 @@ function KinTeammateWelcomeCard(props: {
             } active:bg-subtle-strong`}
           >
             <SymbolView
-              name={
-                action.id === "chief"
-                  ? "text.bubble"
-                  : action.id === "tasks"
-                    ? "square.grid.2x2"
-                    : "bell.badge"
-              }
+              name={action.id === "chief" ? "text.bubble" : "bell.badge"}
               size={17}
               tintColorClassName="accent-icon-muted"
             />

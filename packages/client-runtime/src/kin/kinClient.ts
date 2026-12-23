@@ -87,7 +87,6 @@ import {
   type KinSynced,
 } from "./kinStreams.ts";
 import { createKinOwnerTimeZoneSync } from "./kinTimeZone.ts";
-import { makeKinBankSenders } from "./kinBankSenders.ts";
 import { makeKinMailRules } from "./kinMailRulesRpc.ts";
 import { makeKinBillSenders } from "./kinBillSenders.ts";
 import { makeKinOutsideMedia } from "./kinOutsideMedia.ts";
@@ -328,10 +327,6 @@ export function makeKinClient<R, ER>(
   });
   const readBriefs = kinGuardedRead(briefsRead);
 
-  const workSummaryRead = createKinRpcCommand(runtime, {
-    label: "kin:work:summary:read",
-    tag: "kin.work.summary",
-  });
   const workZoneRead = createKinRpcCommand(runtime, {
     label: "kin:work:zone:read",
     tag: "kin.triggers.getTimeZone",
@@ -508,7 +503,6 @@ export function makeKinClient<R, ER>(
 
   /** Web's Kin reads and commands. Mobile's twin adds the device cache and push. */
   const kinClient = {
-    ...makeKinBankSenders(runtime, kinGuardedRead),
     ...makeKinMailRules(runtime, kinGuardedRead),
     ...makeKinBillSenders(runtime, kinGuardedRead),
     ...makeKinOutsideMedia(runtime, kinGuardedRead),
@@ -1442,8 +1436,6 @@ export function makeKinClient<R, ER>(
       tag: "kin.org.resume",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
-    /** Its `permissionAtom` says whether this session may read Work at all. */
-    workRead: workSummaryRead,
     /** Where the owner's days begin and end, so an all-day due date reads as the day it was set. */
     workZone: createKinQueryAtomFamily(runtime, {
       label: "kin:work:zone",

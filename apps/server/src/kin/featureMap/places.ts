@@ -1804,6 +1804,34 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "space-new",
+    "name": "Start a new Space by describing it to an agent, or from a ready-made one",
+    "synonyms": [
+      "New Space",
+      "Ready-made Space",
+      "Start a Space"
+    ],
+    "web": [
+      "home",
+      "section:Spaces",
+      "dialog:New Space"
+    ],
+    "phone": [
+      "tab:chats",
+      "KinAllSpaces",
+      "KinEngineNew",
+      "KinEngineStarter"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "",
+    "form": false
+  },
+  {
     "id": "space-draft",
     "name": "Look over a new or changed Space before it goes live",
     "synonyms": [
@@ -1916,12 +1944,15 @@ export const KIN_PLACES = [
       "section:Spaces",
       "button:Import"
     ],
-    "phone": [],
+    "phone": [
+      "KinEngine",
+      "KinEngineImport"
+    ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
     "note": "In a Space's menu, for whoever its rules let import. Avalon Flow proposes where each column goes and says what it will add before anything is written. Export is beside it.",
     "form": false

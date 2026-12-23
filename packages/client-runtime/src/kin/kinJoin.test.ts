@@ -21,7 +21,6 @@ import {
   kinJoinPressed,
   kinBrowserJoinStanding,
   kinChatOnlyEnvironments,
-  kinHomeTabs,
   kinJoinFailureMessage,
   kinJoinNeedsNewLink,
   kinJoinOffersApp,
@@ -187,14 +186,6 @@ describe("the app's shell", () => {
     // The session outranks memory both ways: a teammate later paired with full access, and back.
     expect(chatOnly({ team: owner }, [team])).toEqual([]);
     expect(chatOnly({ team: teammate, laptop: teammate }, [])).toEqual([team, laptop]);
-  });
-
-  it("offers the Kin tabs a session has been allowed, and no others", () => {
-    expect(kinHomeTabs(teammate, false)).toEqual(["chats", "work", "settings"]);
-    expect(kinHomeTabs(owner, true)).toEqual(["chats", "work", "team", "memory", "settings"]);
-    // A co-owner's session is a teammate's; their kind opens the owner's places.
-    expect(kinHomeTabs(teammate, true)).toEqual(["chats", "work", "team", "memory", "settings"]);
-    expect(kinHomeTabs(null, false)).toEqual(["chats", "settings"]);
   });
 
   it("moves an open place's read key when the owner switches a place either way, and only then", () => {

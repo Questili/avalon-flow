@@ -25,7 +25,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CircleIcon,
-  ListChecksIcon,
   MessageSquareIcon,
   XIcon,
 } from "lucide-react";
@@ -336,9 +335,9 @@ function KinTeammateWelcomeCard(props: {
   const openChat = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
   const chiefAgent = useReachableChiefAgent(target);
-  const actions = kinTeammateWelcomeActions({ hasTasks: false, hasChief: chiefAgent !== null });
+  const actions = kinTeammateWelcomeActions({ hasChief: chiefAgent !== null });
 
-  const runAction = (id: "chief" | "tasks" | "notifications") => {
+  const runAction = (id: "chief" | "notifications") => {
     if (id === "notifications") {
       openKinSettings(router.history, "notifications");
       return;
@@ -403,12 +402,7 @@ function KinTeammateWelcomeCard(props: {
         )}
       >
         {actions.map((action) => {
-          const Icon =
-            action.id === "chief"
-              ? MessageSquareIcon
-              : action.id === "tasks"
-                ? ListChecksIcon
-                : BellIcon;
+          const Icon = action.id === "chief" ? MessageSquareIcon : BellIcon;
           return (
             <button
               key={action.id}

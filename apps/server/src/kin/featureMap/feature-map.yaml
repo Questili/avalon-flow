@@ -145,13 +145,10 @@ features:
     phone: [tab:chats, KinChat, card:Question]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [kin_ask, kin_widget_upsert, kin_chart, kin_visual, kin_ui]
-    rpcs: [kin.ui.subscribe, kin.ui.propose, kin.ui.confirm, kin.ui.cancel]
     proof:
       - .agents/skills/verify-kin/scripts/role-card-parity.sh
       - apps/server/src/kin/widgets/registry.test.ts
       - apps/server/src/kin/visualSeal.test.ts
-      - packages/client-runtime/src/kin/kinUiRuntime.test.ts
-      - apps/web/src/kin/KinUiBlock.browser.test.tsx
       - packages/client-runtime/src/kin/kinCardPresentation.test.ts
       - .agents/skills/verify-kin/scripts/card-gallery.sh
       - apps/web/src/kin/KinCards.browser.test.tsx
@@ -241,8 +238,8 @@ features:
       - apps/server/src/kin/questions/rules.test.ts
       - packages/client-runtime/src/kin/kinWaitingAsk.test.ts
       - .agents/skills/verify-kin/scripts/open-questions.sh
-      - apps/web/src/kin/KinNeedsYou.browser.test.tsx
       - apps/mobile/src/features/chats/components/KinAskSheet.test.tsx
+    walk: [web]
 
   - id: relay-and-hand-off
     name: An agent carries a message between people
@@ -1477,6 +1474,19 @@ features:
       - apps/web/src/kin/engine/EnginePage.browser.test.tsx
       - apps/mobile/src/features/chats/engine/enginePage.test.ts
 
+  - id: space-new
+    name: Start a new Space by describing it to an agent, or from a ready-made one
+    synonyms: [New Space, Ready-made Space, Start a Space]
+    tab: spaces
+    web: [home, "section:Spaces", "dialog:New Space"]
+    phone: [tab:chats, KinAllSpaces, KinEngineNew, KinEngineStarter]
+    depth_reason: >-
+      The list of every Space is a sheet on the phone; New Space closes it and opens as a page.
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    proof:
+      - apps/web/src/kin/engine/build/EngineBuild.browser.test.tsx
+    walk: [phone]
+
   - id: space-draft
     name: Look over a new or changed Space before it goes live
     synonyms: [Space draft, Publish a Space, Build a Space]
@@ -1533,11 +1543,12 @@ features:
     synonyms: [Import a file, Import a CSV, Import a spreadsheet, Export a list]
     tab: spaces
     web: [home, "section:Spaces", button:Import]
-    roles: { owner: web, co_owner: web, lead: web, member: web }
+    phone: [KinEngine, KinEngineImport]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: In a Space's menu, for whoever its rules let import. Avalon Flow proposes where each column goes and says what it will add before anything is written. Export is beside it.
     proof:
       - apps/server/src/kin/spaceEngine/transfer/csvFile.test.ts
-    walk: [web]
+    walk: [web, phone]
 
   - id: space-archive
     name: Archive or restore a Space
@@ -1763,5 +1774,13 @@ unlisted:
   "rpc:kin.engine.waits": Served; what waits on a person across Spaces. The clients read it through the Waiting list instead.
   "rpc:kin.engine.triggerCreate": Served; an automation is made by asking an agent, and no screen has a form for it yet.
   "rpc:kin.engine.draftSave": Served; a draft is changed by asking an agent or in Adjust, and no screen saves its text by hand yet.
+  "rpc:kin.engine.draftPage": Served; what a person would see in a draft. The clients draw a draft from its own read instead.
+  "rpc:kin.work.discuss": Served; opens a chat about a record. No screen starts one from a Space yet.
+  "rpc:kin.companySettings.get": Served; the names and on or off of the parts from before Spaces. No screen shows them any more.
+  "rpc:kin.companySettings.set": Served; as kin.companySettings.get. No screen changes them any more.
+  "rpc:kin.connections.mineCalendar": Served; a person's own calendar. No screen draws it since the Dates page went.
+  "rpc:kin.pulse.subscribe": Served; the live form of kin.pulse.read. No screen lists those facts any more.
+  "rpc:kin.pulse.handle": Served; as kin.pulse.subscribe.
+  "rpc:kin.pulse.aside": Served; as kin.pulse.subscribe.
   "phone:KinRecordLanding": Landing for a link or notification that names a record alone; finds the Space it is in and opens it there.
   "web:$": Old addresses two pages deep; opens the record or doc they named, else Avalon Flow's home.

@@ -43,7 +43,6 @@ export function KinSearchScreen({ route }: StaticScreenProps<KinSearchParams>) {
     <KinResultGate
       environmentId={target.environmentId}
       orgId={target.orgId}
-      method="search"
       title={KIN_SEARCH.title}
       refused={{
         title: gt`Search isn't available`,

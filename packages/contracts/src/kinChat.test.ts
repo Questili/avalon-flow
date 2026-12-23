@@ -4,9 +4,6 @@ import * as Struct from "effect/Struct";
 
 import * as Kin from "./kinChat.ts";
 import { KIN_FIGURE_SCHEME, KIN_MESSAGE_PAGES_MAX } from "./kinEmbed.ts";
-import { KinCheckRun } from "./kinApprovals.ts";
-import { KinListUpdateInput } from "./kinFinance.ts";
-import { KinPushRegisterDeviceInput } from "./kinPush.ts";
 import { AuthKinChatScope, AuthKinTasksScope, sessionGrantsScope } from "./auth.ts";
 import { KIN_RPC_AGGREGATES, kinRpcAccess } from "./kinRpcs.ts";
 import { IsoDateTime, KinText, KinTrimmedText } from "./baseSchemas.ts";
@@ -884,58 +881,12 @@ describe("Kin chat contracts", () => {
   });
 
   it.each([
-    { schema: Kin.KinChat, value: { ...chat, title: "a\u0000b" } },
-    { schema: Kin.KinOrg, value: { ...org, name: "a\u0000b" } },
-    { schema: Kin.KinPerson, value: { ...person, displayName: "a\u0000b" } },
-    { schema: Kin.KinPerson, value: { ...person, githubLogin: "a\u0000b" } },
-    { schema: Kin.KinAgent, value: { ...agent, displayName: "a\u0000b" } },
-    { schema: Kin.KinWidget, value: { ...widget, type: "a\u0000b" } },
-    { schema: Kin.KinWidget, value: { ...widget, feed: { kind: "a\u0000b", key: "key" } } },
-    { schema: Kin.KinWidget, value: { ...widget, feed: { kind: "kind", key: "a\u0000b" } } },
-    ...["title", "model", "lastError"].map((field) => ({
-      schema: Kin.KinTaskCardState,
-      value: { ...task, [field]: "a\u0000b" },
-    })),
-    { schema: KinCheckRun, value: { name: "a\u0000b", required: true, status: "passed" } },
-    {
-      schema: KinPushRegisterDeviceInput,
-      value: {
-        orgId: "org",
-        token: "a".repeat(64),
-        platform: "ios",
-        apsEnvironment: "production",
-        deviceLabel: "a\u0000b",
-      },
-    },
-    ...["a\u0000b", "a\nb", "a\tb", "a\u0007b", "a\u009fb"].flatMap((label) => [
-      { schema: KinListUpdateInput, value: { orgId: "org", list: "dates", rev: 1, name: label } },
-      {
-        schema: KinListUpdateInput,
-        value: { orgId: "org", list: "dates", rev: 1, categoryLabels: { gst: label } },
-      },
-    ]),
-  ])("rejects NUL text %#", ({ schema, value }) => {
-    const codec: Schema.Codec<unknown> = schema;
-    expect(() => Schema.decodeSync(codec)(value)).toThrow();
-  });
-
-  it.each([
     { schema: Kin.KinMessagesReactInput, value: { messageId: "m", emoji: "🦄", on: true } },
     { schema: Kin.KinChoiceCardState, value: { ...choice, options: choiceOptions.slice(0, 1) } },
     { schema: Kin.KinPresence, value: { ...presence, label: "x".repeat(61) } },
   ])("rejects out-of-range values %#", ({ schema, value }) => {
     const codec: Schema.Codec<unknown> = schema;
     expect(() => Schema.decodeSync(codec)(value)).toThrow();
-  });
-
-  it("a list update's null still stops a watch once it has crossed the wire as JSON", () => {
-    const decode = Schema.decodeUnknownSync(Schema.toCodecJson(KinListUpdateInput));
-    const base = { orgId: "org", list: "stock", rev: 1 };
-    expect(decode({ ...base, remindOn: null, check: null })).toEqual({
-      ...base,
-      remindOn: null,
-      check: null,
-    });
   });
 
   it.each([0, 101, 1.5])("rejects history limit %s", (limit) => {

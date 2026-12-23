@@ -4,7 +4,6 @@ import {
   KIN_COMPANY_SETTINGS_RPC_ACCESS,
   KIN_COMPANY_SETTINGS_RPC_SCOPES,
 } from "./kinCompanySettings.ts";
-import { KinShellRpcs, KIN_SHELL_RPC_SCOPES } from "./kinShell.ts";
 import { KinEngineRpcs, KIN_ENGINE_RPC_SCOPES } from "./kinEngine.ts";
 import { KinEngineBuildRpcs, KIN_ENGINE_BUILD_RPC_SCOPES } from "./kinEngineBuild.ts";
 import {
@@ -23,7 +22,6 @@ import {
   KIN_ENGINE_LIVE_RPC_AGGREGATES,
   KIN_ENGINE_LIVE_RPC_SCOPES,
 } from "./kinEngineLive.ts";
-import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
@@ -59,50 +57,29 @@ import {
   KinReachListResult,
   KinReachSetInput,
 } from "./kinLead.ts";
-import { KinApprovalRpcs, KIN_APPROVAL_RPC_SCOPES } from "./kinApprovals.ts";
 import { KinLevelRpcs, KIN_LEVEL_RPC_SCOPES } from "./kinLevels.ts";
 import { KinMemoryRpcs, KIN_MEMORY_RPC_SCOPES } from "./kinMemory.ts";
 import { KinWorkRpcs, KIN_WORK_RPC_SCOPES } from "./kinWork.ts";
 import { KinDocsRpcs, KIN_DOCS_RPC_SCOPES } from "./kinDocs.ts";
 import { KinScheduledRpcs } from "./kinScheduled.ts";
 import { KinFilesRpcs, KIN_FILES_RPC_SCOPES } from "./kinFiles.ts";
-import { KinDealRpcs, KIN_DEAL_RPC_SCOPES } from "./kinDeals.ts";
-import { KinImportRpcs, KIN_IMPORT_RPC_SCOPES } from "./kinImport.ts";
 import { KinFinanceRpcs, KIN_FINANCE_RPC_SCOPES } from "./kinFinance.ts";
-import { KinStatementRpcs, KIN_STATEMENT_RPC_SCOPES } from "./kinStatements.ts";
-import { KinMoneyAnswerRpcs, KIN_MONEY_ANSWER_RPC_SCOPES } from "./kinMoneyAnswers.ts";
-import { KinMoneyLiveRpcs, KIN_MONEY_LIVE_RPC_SCOPES } from "./kinMoneyLive.ts";
 import { KinRefreshRpcs, KIN_REFRESH_RPC_SCOPES } from "./kinRefresh.ts";
 import { KinPulseRpcs, KIN_PULSE_RPC_SCOPES } from "./kinPulse.ts";
 import { KinOpenRpcs, KIN_OPEN_RPC_SCOPES } from "./kinOpen.ts";
-import { KinBankSenderRpcs, KIN_BANK_SENDER_RPC_SCOPES } from "./kinBankSenders.ts";
 import { KinHostRpcs, KIN_HOST_RPC_SCOPES } from "./kinHostCare.ts";
 import { KinBillRpcs, KIN_BILL_RPC_SCOPES } from "./kinBills.ts";
 import { KinBillSenderRpcs } from "./kinBillSenders.ts";
 import { KinAppRpcs, KIN_APP_RPC_SCOPES } from "./kinApp.ts";
 import {
   KinChatError,
-  KinChatId,
   KinChatRpcs,
   KinGroupRpcs,
   KinLeadInterruptInput,
   KinLeadInterruptResult,
-  KinMessageId,
-  KinOrgId,
   KIN_CHAT_RPC_SCOPES,
   type KinPersonAccess,
 } from "./kinChat.ts";
-import { KinRequestId } from "./kinSchemas.ts";
-import {
-  KIN_UI_LIMITS,
-  KinUiCell,
-  KinUiConfirmResult,
-  KinUiEditPayload,
-  KinUiFigureId,
-  KinUiId,
-  KinUiProposal,
-  KinUiSnapshot,
-} from "./kinUiBlock.ts";
 import { KinPushRpcs, KIN_PUSH_RPC_SCOPES } from "./kinPush.ts";
 import { KinPeopleRpcs, KIN_PEOPLE_RPC_SCOPES } from "./kinPeople.ts";
 import { kinHandoverHeld, type KinHandover, type KinHandoverThing } from "./kinHandovers.ts";
@@ -115,7 +92,6 @@ import { KinOwnerTimeZone, KinOwnerTimeZoneGetInput, KinOwnerTimeZoneRead } from
 import { EnvironmentAuthorizationError, AuthKinChatScope } from "./auth.ts";
 import type { KIN_CHAT_WS_METHODS } from "./kinChat.ts";
 import type { KIN_PUSH_WS_METHODS } from "./kinPush.ts";
-import type { KIN_WORK_WS_METHODS } from "./kinWork.ts";
 
 const KinError = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 const KinBudgetRpcs = [
@@ -255,66 +231,6 @@ const KinTimeZoneRpcs = [
     error: KinError,
   }),
 ] as const;
-/** One UI figure on one message of one chat, as a person who may read that message names it. */
-const KinUiTarget = {
-  orgId: KinOrgId,
-  chatId: KinChatId,
-  messageId: KinMessageId,
-  figureId: KinUiFigureId,
-};
-const KinUiOpId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80));
-export const KinUiSubscribeInput = Schema.Struct(KinUiTarget);
-export type KinUiSubscribeInput = typeof KinUiSubscribeInput.Type;
-export const KinUiProposeInput = Schema.Struct({
-  ...KinUiTarget,
-  actionId: KinUiId,
-  /** The chosen row's key, as the snapshot gave it. */
-  selection: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
-  values: Schema.Array(Schema.Struct({ field: KinUiId, value: KinUiCell })).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(KIN_UI_LIMITS.formFields),
-  ),
-  /** The row's revision the person saw. */
-  revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  clientRequestId: KinRequestId,
-});
-export type KinUiProposeInput = typeof KinUiProposeInput.Type;
-export const KinUiConfirmInput = Schema.Struct({
-  ...KinUiTarget,
-  opId: KinUiOpId,
-  payload: KinUiEditPayload,
-  expectedPayloadHash: Schema.String.check(Schema.isMaxLength(128)),
-});
-export type KinUiConfirmInput = typeof KinUiConfirmInput.Type;
-export const KinUiCancelInput = Schema.Struct({ ...KinUiTarget, opId: KinUiOpId });
-export type KinUiCancelInput = typeof KinUiCancelInput.Type;
-/**
- * A person's own interactive figures: read with their rights, and a change proposed by them and
- * confirmed by them only. A coding agent's key reaches none of these.
- */
-export const KinUiRpcs = [
-  Rpc.make("kin.ui.subscribe", {
-    payload: KinUiSubscribeInput,
-    success: KinUiSnapshot,
-    error: KinError,
-    stream: true,
-  }),
-  Rpc.make("kin.ui.propose", {
-    payload: KinUiProposeInput,
-    success: KinUiProposal,
-    error: KinError,
-  }),
-  Rpc.make("kin.ui.confirm", {
-    payload: KinUiConfirmInput,
-    success: KinUiConfirmResult,
-    error: KinError,
-  }),
-  Rpc.make("kin.ui.cancel", {
-    payload: KinUiCancelInput,
-    success: Schema.Void,
-    error: KinError,
-  }),
-] as const;
 export const KinChatAndBudgetRpcs = [
   ...KinChatRpcs,
   ...KinGroupRpcs,
@@ -326,40 +242,27 @@ export const KinChatAndBudgetRpcs = [
 ] as const;
 export type KinSubscriptionRpcTag =
   | (typeof KIN_CHAT_WS_METHODS)["chatsSubscribe" | "chatSubscribe"]
-  | typeof KIN_WORK_WS_METHODS.subscribe
   | "kin.refreshes.subscribe"
   | "kin.pulse.subscribe"
-  | "kin.money.subscribe"
-  | "kin.spaces.subscribe"
   | "kin.engine.live"
   | "kin.engine.check"
   | "kin.engine.build.watch"
   | "kin.open.subscribe"
-  | "kin.ui.subscribe"
   | "kin.files.subscribe"
   | (typeof KIN_PUSH_WS_METHODS)["watch" | "desktopNotices"];
 export const KinRpcs = [
   ...KinChatAndBudgetRpcs,
-  ...KinUiRpcs,
   KinAsksDismissAllRpc,
   ...KinCompanySettingsRpcs,
-  ...KinApprovalRpcs,
   ...KinLevelRpcs,
   ...KinMemoryRpcs,
   ...KinWorkRpcs,
-  ...KinDealRpcs,
-  ...KinImportRpcs,
   ...KinDocsRpcs,
   ...KinFilesRpcs,
   ...KinScheduledRpcs,
   ...KinFinanceRpcs,
-  ...KinMoneyAnswerRpcs,
-  ...KinMoneyLiveRpcs,
-  ...KinStatementRpcs,
   ...KinPushRpcs,
   ...KinPeopleRpcs,
-  ...KinShellRpcs,
-  ...KinSpaceRpcs,
   ...KinEngineRpcs,
   ...KinEngineBuildRpcs,
   ...KinEngineViewRpcs,
@@ -375,7 +278,6 @@ export const KinRpcs = [
   ...KinRefreshRpcs,
   ...KinPulseRpcs,
   ...KinOpenRpcs,
-  ...KinBankSenderRpcs,
   ...KinBillSenderRpcs,
   ...KinHostRpcs,
   ...KinBillRpcs,
@@ -391,23 +293,14 @@ export const KIN_RPC_SCOPES = {
   ...KIN_COMPANY_SETTINGS_RPC_SCOPES,
   ...KIN_CHAT_RPC_SCOPES,
   [KinAsksDismissAllRpc._tag]: AuthKinChatScope,
-  ...KIN_APPROVAL_RPC_SCOPES,
   ...KIN_LEVEL_RPC_SCOPES,
   ...KIN_MEMORY_RPC_SCOPES,
   ...KIN_WORK_RPC_SCOPES,
-  ...KIN_BANK_SENDER_RPC_SCOPES,
-  ...KIN_DEAL_RPC_SCOPES,
-  ...KIN_IMPORT_RPC_SCOPES,
   ...KIN_DOCS_RPC_SCOPES,
   ...KIN_FILES_RPC_SCOPES,
   ...KIN_FINANCE_RPC_SCOPES,
-  ...KIN_MONEY_ANSWER_RPC_SCOPES,
-  ...KIN_MONEY_LIVE_RPC_SCOPES,
-  ...KIN_STATEMENT_RPC_SCOPES,
   ...KIN_PUSH_RPC_SCOPES,
   ...KIN_PEOPLE_RPC_SCOPES,
-  ...KIN_SHELL_RPC_SCOPES,
-  ...KIN_SPACE_RPC_SCOPES,
   ...KIN_ENGINE_RPC_SCOPES,
   ...KIN_ENGINE_BUILD_RPC_SCOPES,
   ...KIN_ENGINE_VIEW_RPC_SCOPES,
@@ -468,10 +361,6 @@ export const KIN_RPC_SCOPES = {
   "kin.groups.setCompany": AuthKinChatScope,
   "kin.triggers.getTimeZone": AuthKinChatScope,
   "kin.triggers.setTimeZone": AuthKinChatScope,
-  "kin.ui.subscribe": AuthKinChatScope,
-  "kin.ui.propose": AuthKinChatScope,
-  "kin.ui.confirm": AuthKinChatScope,
-  "kin.ui.cancel": AuthKinChatScope,
   ...KIN_APP_RPC_SCOPES,
 } as const;
 
@@ -568,11 +457,6 @@ const KIN_RPC_ACCESS = {
   "kin.visuals.hosts.remove": "owner_level",
   "kin.visuals.seal.set": "owner_level",
   "kin.visuals.outside.load": "person",
-  // A person's own figure in a chat they read; the service checks the message and each row.
-  "kin.ui.subscribe": "person",
-  "kin.ui.propose": "person",
-  "kin.ui.confirm": "person",
-  "kin.ui.cancel": "person",
   "kin.levels.get": kinHandoverAccess("agents"),
   "kin.levels.lower": kinHandoverAccess("agents"),
   "kin.levels.raise": kinHandoverAccess("agents"),
@@ -585,64 +469,9 @@ const KIN_RPC_ACCESS = {
   "kin.memory.setTeamMemory": "owner_level",
   "kin.memory.readRules": kinHandoverAccess("agents"),
   "kin.memory.saveRules": kinHandoverAccess("agents"),
-  "kin.work.summary": "person",
-  "kin.work.list": "person",
-  "kin.work.get": "person",
   "kin.work.looked": "person",
-  "kin.work.subscribe": "person",
-  "kin.work.create": "person",
-  "kin.work.assign": "person",
-  "kin.work.update": "person",
-  // Whoever may change the task; the service checks, as for `kin.work.update`.
-  "kin.work.tickStep": "person",
-  "kin.work.chatPromises": "person",
-  "kin.work.changeChatPromise": "person",
-  "kin.work.handBack": "person",
-  "kin.work.nudge": "person",
-  "kin.work.handOver": "person",
   // Anyone who sees the entry; its author or the owner level removes one (`recordComments.ts`).
   "kin.work.discuss": "person",
-  // Whoever may edit the entry (`can.edit`); the service checks.
-  "kin.work.linkAdd": "person",
-  "kin.work.linkRemove": "person",
-  "kin.work.projectNote": "person",
-  "kin.work.confirm": "owner_level",
-  "kin.work.share": "owner_level",
-  "kin.work.decline": "owner_level",
-  // Clients, Docs and Money reads show anyone else only what `personSees` lets them, by place.
-  "kin.work.parties": "person",
-  "kin.work.party": "person",
-  "kin.work.projects": "person",
-  "kin.work.project": "person",
-  // A member with the Clients switch on too: the service checks each call on its stored rows.
-  "kin.work.history": "person",
-  "kin.work.createParty": "person",
-  "kin.work.updateParty": "person",
-  "kin.work.createContact": "person",
-  "kin.work.updateContact": "person",
-  // A teammate starts a project they lead, with who is on it; its money stays owner level.
-  "kin.work.createProject": "person",
-  "kin.work.updateProject": "person",
-  // Anyone on the project too: the service checks who is on it (`teamGuard`).
-  "kin.work.projectPeople": "person",
-  "kin.work.logTouch": "person",
-  "kin.work.removeTouch": "person",
-  // Deals: a teammate reads and changes theirs; the service decides. Stages are owner level.
-  "kin.work.deals": "person",
-  "kin.work.deal": "person",
-  "kin.work.createDeal": "person",
-  "kin.work.createPartyWithDeal": "person",
-  "kin.work.updateDeal": "person",
-  "kin.work.moveDeal": "person",
-  "kin.work.dealStep": "person",
-  "kin.work.dealStages": "person",
-  "kin.work.setDealStages": "person",
-  "kin.work.setDealQuietDays": "owner_level",
-  // Bringing a file in, and taking it away again: the owner level; the service decides too.
-  "kin.import.check": "owner_level",
-  "kin.import.apply": "owner_level",
-  "kin.import.undo": "owner_level",
-  "kin.import.runs": "owner_level",
   "kin.docs.get": "person",
   "kin.docs.history": "person",
   "kin.docs.diff": "person",
@@ -654,7 +483,6 @@ const KIN_RPC_ACCESS = {
   "kin.docs.label": kinHandoverAccess("files"),
   "kin.docs.clearRecipeLabel": "owner_level",
   "kin.docs.labelRecipe": "owner_level",
-  "kin.docs.setDefaultRecipe": "owner_level",
   "kin.docs.startWhatWeSell": "owner_level",
   // The owner level, or someone on the doc's project: the service decides from stored rows.
   "kin.docs.editSection": "person",
@@ -684,41 +512,10 @@ const KIN_RPC_ACCESS = {
   "kin.files.setAudience": kinHandoverAccess("files"),
   "kin.files.label": kinHandoverAccess("files"),
   "kin.files.check": kinHandoverAccess("files"),
-  "kin.work.lists": "person",
-  "kin.work.updateList": "person",
-  "kin.work.defineList": "person",
-  "kin.work.dates": "person",
-  "kin.work.money": "person",
-  "kin.work.cash": "owner_level",
-  "kin.money.subscribe": "owner_level",
-  "kin.work.outlook": "owner_level",
-  "kin.work.budgets": "owner_level",
-  "kin.work.setBudget": "owner_level",
-  "kin.work.entryLines": "owner_level",
-  "kin.work.invoiceFromQuote": "owner_level",
-  "kin.work.newInvoice": "owner_level",
-  "kin.work.newExpense": "owner_level",
-  "kin.work.matchPartner": "owner_level",
-  "kin.work.recordPayment": kinHandoverAccess("books"),
-  "kin.work.voidPayment": kinHandoverAccess("books"),
-  "kin.work.files": "owner_level",
   "kin.work.companyProfile": kinHandoverAccess("company"),
   "kin.work.exportLink": "owner_level",
   "kin.work.setCompanyProfile": kinHandoverAccess("company"),
   "kin.work.answerCountryCard": kinHandoverAccess("company"),
-  "kin.shell.set": "owner_level",
-  // A space's rows are each reader's own; the runner and the services decide each change.
-  "kin.spaces.list": "person",
-  "kin.spaces.setBar": "person",
-  "kin.spaces.subscribe": "person",
-  "kin.spaces.rows": "person",
-  "kin.spaces.change": "person",
-  "kin.spaces.childMutate": "person",
-  "kin.spaces.childRows": "person",
-  "kin.spaces.proposeAction": "person",
-  "kin.spaces.confirmAction": "person",
-  "kin.spaces.cancelAction": "person",
-  "kin.spaces.shape": "person",
   // Records and pages are each reader's own; building, publishing and pausing are the owners'.
   "kin.engine.spaces": "person",
   "kin.engine.page": "person",
@@ -782,24 +579,6 @@ const KIN_RPC_ACCESS = {
   "kin.engine.transfer.export": "person",
   "kin.engine.print": "person",
   "kin.engine.printMail": "owner_level",
-  "kin.work.issue": "owner_level",
-  "kin.work.nextNumber": "owner_level",
-  "kin.work.void": "owner_level",
-  "kin.work.unvoid": "owner_level",
-  "kin.work.receipts": "owner_level",
-  "kin.work.makeReceipt": "owner_level",
-  "kin.work.undoCreditPayment": "owner_level",
-  "kin.work.unapplyCredit": "owner_level",
-  "kin.work.draftCreditNote": "owner_level",
-  "kin.work.statementUnlock": "owner_level",
-  "kin.work.statementForgetPassword": "owner_level",
-  "kin.work.statementApply": "owner_level",
-  "kin.work.statementUndo": "owner_level",
-  "kin.work.statementReread": "owner_level",
-  "kin.work.statementSelect": "owner_level",
-  "kin.work.statementRows": "owner_level",
-  "kin.work.statementPasswords": "owner_level",
-  "kin.work.statementForgetAccount": "owner_level",
   "kin.bills.add": "owner_level",
   "kin.bills.list": "owner_level",
   "kin.bills.keepRead": "owner_level",
@@ -845,12 +624,6 @@ const KIN_RPC_ACCESS = {
   "kin.pulse.handle": "person",
   "kin.pulse.aside": "person",
   "kin.open.subscribe": "person",
-  // Which mail may write Bank transactions: the owner level's, as other money settings are.
-  "kin.bankSenders.list": "owner_level",
-  "kin.bankSenders.add": "owner_level",
-  "kin.bankSenders.remove": "owner_level",
-  "kin.bankSenders.approve": "owner_level",
-  "kin.bankSenders.decline": "owner_level",
   "kin.billSenders.list": "owner_level",
   "kin.billSenders.approve": "owner_level",
   "kin.billSenders.decline": "owner_level",
@@ -865,8 +638,6 @@ const KIN_RPC_ACCESS = {
   "kin.host.backUpNow": "owner_level",
   "kin.host.retry": "owner_level",
   "kin.host.restartHandled": "owner_level",
-  "kin.goals.list": "person",
-  "kin.goals.save": kinHandoverAccess("company"),
   "kin.checkIns.list": kinHandoverAccess("agents"),
   "kin.checkIns.save": kinHandoverAccess("agents"),
   "kin.checkIns.act": kinHandoverAccess("agents"),
@@ -988,11 +759,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.pulse.handle": "kin-pulse",
   "kin.pulse.aside": "kin-pulse",
   "kin.open.subscribe": "kin-pulse",
-  "kin.bankSenders.list": "kin-work",
-  "kin.bankSenders.add": "kin-work",
-  "kin.bankSenders.remove": "kin-work",
-  "kin.bankSenders.approve": "kin-work",
-  "kin.bankSenders.decline": "kin-work",
   "kin.billSenders.list": "kin-work",
   "kin.billSenders.approve": "kin-work",
   "kin.billSenders.decline": "kin-work",
@@ -1006,8 +772,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.host.backUpNow": "kin-host",
   "kin.host.retry": "kin-host",
   "kin.host.restartHandled": "kin-host",
-  "kin.goals.list": "kin-pulse",
-  "kin.goals.save": "kin-pulse",
   "kin.checkIns.list": "kin-pulse",
   "kin.checkIns.save": "kin-pulse",
   "kin.checkIns.act": "kin-pulse",
@@ -1104,7 +868,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.docs.label": "kin-docs",
   "kin.docs.clearRecipeLabel": "kin-docs",
   "kin.docs.labelRecipe": "kin-docs",
-  "kin.docs.setDefaultRecipe": "kin-docs",
   "kin.docs.startWhatWeSell": "kin-docs",
   "kin.docs.editSection": "kin-docs",
   "kin.docs.readers": "kin-docs",
@@ -1129,79 +892,12 @@ export const KIN_RPC_AGGREGATES = {
   "kin.files.chips": "kin-files",
   "kin.files.reach": "kin-files",
   "kin.files.check": "kin-files",
-  "kin.work.summary": "kin-work",
-  "kin.work.list": "kin-work",
-  "kin.work.get": "kin-work",
   "kin.work.looked": "kin-work",
-  "kin.work.subscribe": "kin-work",
-  "kin.work.create": "kin-work",
-  "kin.work.assign": "kin-work",
-  "kin.work.handBack": "kin-work",
-  "kin.work.nudge": "kin-work",
-  "kin.work.handOver": "kin-work",
   "kin.work.discuss": "kin-work",
-  "kin.work.linkAdd": "kin-work",
-  "kin.work.linkRemove": "kin-work",
-  "kin.work.projectNote": "kin-work",
-  "kin.work.update": "kin-work",
-  "kin.work.tickStep": "kin-work",
-  "kin.work.chatPromises": "kin-work",
-  "kin.work.changeChatPromise": "kin-work",
-  "kin.work.confirm": "kin-work",
-  "kin.work.decline": "kin-work",
-  "kin.work.share": "kin-work",
-  "kin.work.parties": "kin-work",
-  "kin.work.party": "kin-work",
-  "kin.work.projects": "kin-work",
-  "kin.work.project": "kin-work",
-  "kin.work.history": "kin-work",
-  "kin.work.createParty": "kin-work",
-  "kin.work.updateParty": "kin-work",
-  "kin.work.createContact": "kin-work",
-  "kin.work.updateContact": "kin-work",
-  "kin.work.createProject": "kin-work",
-  "kin.work.updateProject": "kin-work",
-  "kin.work.projectPeople": "kin-work",
-  "kin.work.logTouch": "kin-work",
-  "kin.work.removeTouch": "kin-work",
-  "kin.work.deals": "kin-work",
-  "kin.work.deal": "kin-work",
-  "kin.work.createDeal": "kin-work",
-  "kin.work.createPartyWithDeal": "kin-work",
-  "kin.work.updateDeal": "kin-work",
-  "kin.work.moveDeal": "kin-work",
-  "kin.work.dealStep": "kin-work",
-  "kin.work.dealStages": "kin-work",
-  "kin.work.setDealStages": "kin-work",
-  "kin.work.setDealQuietDays": "kin-work",
-  "kin.import.check": "kin-work",
-  "kin.import.apply": "kin-work",
-  "kin.import.undo": "kin-work",
-  "kin.import.runs": "kin-work",
-  "kin.work.lists": "kin-work",
-  "kin.work.updateList": "kin-work",
-  "kin.work.defineList": "kin-work",
-  "kin.work.dates": "kin-work",
-  "kin.work.money": "kin-work",
-  "kin.work.recordPayment": "kin-work",
-  "kin.work.voidPayment": "kin-work",
-  "kin.work.files": "kin-work",
   "kin.work.companyProfile": "kin-work",
   "kin.work.exportLink": "kin-work",
   "kin.work.setCompanyProfile": "kin-work",
   "kin.work.answerCountryCard": "kin-work",
-  "kin.shell.set": "kin-work",
-  "kin.spaces.list": "kin-work",
-  "kin.spaces.setBar": "kin-work",
-  "kin.spaces.subscribe": "kin-work",
-  "kin.spaces.rows": "kin-work",
-  "kin.spaces.change": "kin-work",
-  "kin.spaces.childMutate": "kin-spaces",
-  "kin.spaces.childRows": "kin-spaces",
-  "kin.spaces.proposeAction": "kin-work",
-  "kin.spaces.confirmAction": "kin-work",
-  "kin.spaces.cancelAction": "kin-work",
-  "kin.spaces.shape": "kin-work",
   "kin.engine.spaces": "kin-spaces",
   "kin.engine.page": "kin-spaces",
   "kin.engine.list": "kin-spaces",
@@ -1263,34 +959,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.transfer.export": "kin-spaces",
   "kin.engine.print": "kin-spaces",
   "kin.engine.printMail": "kin-spaces",
-  "kin.work.issue": "kin-work",
-  "kin.work.void": "kin-work",
-  "kin.work.unvoid": "kin-work",
-  "kin.work.nextNumber": "kin-work",
-  "kin.work.receipts": "kin-work",
-  "kin.work.makeReceipt": "kin-work",
-  "kin.work.undoCreditPayment": "kin-work",
-  "kin.work.unapplyCredit": "kin-work",
-  "kin.work.draftCreditNote": "kin-work",
-  "kin.work.cash": "kin-work",
-  "kin.money.subscribe": "kin-work",
-  "kin.work.outlook": "kin-work",
-  "kin.work.budgets": "kin-work",
-  "kin.work.setBudget": "kin-work",
-  "kin.work.entryLines": "kin-work",
-  "kin.work.invoiceFromQuote": "kin-work",
-  "kin.work.newInvoice": "kin-work",
-  "kin.work.newExpense": "kin-work",
-  "kin.work.matchPartner": "kin-work",
-  "kin.work.statementUnlock": "kin-work",
-  "kin.work.statementForgetPassword": "kin-work",
-  "kin.work.statementApply": "kin-work",
-  "kin.work.statementUndo": "kin-work",
-  "kin.work.statementReread": "kin-work",
-  "kin.work.statementSelect": "kin-work",
-  "kin.work.statementRows": "kin-work",
-  "kin.work.statementPasswords": "kin-work",
-  "kin.work.statementForgetAccount": "kin-work",
   "kin.bills.add": "kin-work",
   "kin.bills.list": "kin-work",
   "kin.bills.keepRead": "kin-work",
@@ -1308,10 +976,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.visuals.hosts.remove": "kin-chat",
   "kin.visuals.seal.set": "kin-chat",
   "kin.visuals.outside.load": "kin-chat",
-  "kin.ui.subscribe": "kin-chat",
-  "kin.ui.propose": "kin-chat",
-  "kin.ui.confirm": "kin-chat",
-  "kin.ui.cancel": "kin-chat",
   "kin.triggers.getTimeZone": "kin-triggers",
   "kin.triggers.setTimeZone": "kin-triggers",
   "kin.connections.list": "kin-connections",
