@@ -226,7 +226,7 @@ export function EngineManagePeople(
         }}
         onClose={() => setAsking(null)}
       >
-        {asking?.has === true ? <EngineRoleSays role={asking.role} /> : null}
+        {asking?.has === true ? <EngineRoleSays role={asking.role} whole /> : null}
       </KinConfirm>
     </>
   );

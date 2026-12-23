@@ -255,7 +255,7 @@ export function EngineGovernPeople(props: {
             {picking.chosen === null ? (
               <View className="gap-5">
                 <ListSection title={gt`In ${{ space: spaceName }}, this role:`}>
-                  <EngineRoleSays role={picking.role} />
+                  <EngineRoleSays role={picking.role} whole />
                 </ListSection>
                 <KinPeoplePicker
                   choices={kinPeoplePickerChoices(
@@ -286,7 +286,7 @@ export function EngineGovernPeople(props: {
                     label={picking.chosen.name}
                     description={picking.role.name}
                   />
-                  <EngineRoleSays role={picking.role} />
+                  <EngineRoleSays role={picking.role} whole />
                 </ListSection>
                 <View className="gap-3">
                   <Button

@@ -10,8 +10,11 @@ import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 /** Kinds a role can say outright before the rest wait behind a tap. */
 const SHOWN = 3;
 
-/** What a role gives, in the host's words, as rows of a card; by Space first when it reaches several. */
-export function EngineRoleSays(props: { readonly role: KinEngineRole }) {
+/**
+ * What a role gives, in the host's words, as rows of a card. One that reaches several Spaces names
+ * them first, and says what it gives in each once asked, or at once when `whole`.
+ */
+export function EngineRoleSays(props: { readonly role: KinEngineRole; readonly whole?: boolean }) {
   const gt = useGT();
   const [all, setAll] = useState(false);
   const parts = props.role.in;
@@ -22,11 +25,23 @@ export function EngineRoleSays(props: { readonly role: KinEngineRole }) {
       short(says).length < says.length ||
       says.some((line) => line.hidden !== undefined || line.more !== undefined),
   );
+  if (parts.length > 1 && props.whole !== true && !all)
+    return (
+      <>
+        <ListRowLayout label={parts.map((part) => part.name).join(", ")} />
+        <ListActionRow
+          tone="accent"
+          label={gt`What they see and do`}
+          accessibilityLabel={gt`What ${{ role: props.role.name }} can see and do`}
+          onPress={() => setAll(true)}
+        />
+      </>
+    );
   return (
     <>
       {parts.map((part) => (
         <View key={part.space}>
-          {parts.length === 1 ? null : (
+          {parts.length === 1 || part.says[0]?.of === part.name ? null : (
             <Text textRole="footnote" className="px-4 pt-3 font-t3-medium text-foreground-muted">
               {part.name}
             </Text>

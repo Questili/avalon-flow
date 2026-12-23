@@ -74,7 +74,9 @@ export function EngineAskPeople(props: {
             : gt`Who should have these?`}
         </Text>
         <Text textRole="footnote" className="text-foreground-muted">
-          {gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`}
+          {names.length === 1
+            ? gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`
+            : gt`Only owners can open them now. Everyone means the whole team, and whoever joins later.`}
         </Text>
       </View>
       <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />

@@ -64,7 +64,9 @@ export function EngineAskPeople(props: {
           }
         />
         <p className="text-pretty text-sm text-muted-foreground">
-          {gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`}
+          {names.length === 1
+            ? gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`
+            : gt`Only owners can open them now. Everyone means the whole team, and whoever joins later.`}
         </p>
       </div>
       <ManageNotice online={online} may={may} problem={problem} />
