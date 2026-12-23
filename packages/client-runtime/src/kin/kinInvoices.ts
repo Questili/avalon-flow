@@ -912,20 +912,6 @@ export const kinInvoicePaymentsFold = <P>(
     hide: KIN_INVOICE_PAGE.hideEarlier,
   });
 
-/** An invoice's history, newest first, folds the same way: three, then "Earlier · N". */
-export const kinInvoiceHistoryFold = <L>(
-  lines: ReadonlyArray<L>,
-  open: boolean,
-): {
-  readonly shown: ReadonlyArray<L>;
-  readonly earlier: string | null;
-  readonly hide: string | null;
-} =>
-  newestFold(lines, open, {
-    earlier: KIN_INVOICE_PAGE.earlierHistory,
-    hide: KIN_INVOICE_PAGE.hideHistory,
-  });
-
 /** Record payment starts at what is still owed; a part payment is typed over it. */
 export const kinPaymentStart = (left: KinMoney, today: string): KinPaymentDraft => ({
   amount: kinMoneyDraft(left, left.currency),

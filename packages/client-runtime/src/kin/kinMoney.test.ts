@@ -47,7 +47,6 @@ import {
   KIN_MONEY_BLOCKS,
   kinListSettingsOnPhone,
   kinMoneyAgent,
-  kinMoneyHeadline,
   kinMoneyListChips,
   kinMoneyView,
 } from "./kinMoney.ts";
@@ -261,7 +260,6 @@ describe("the Money summary", () => {
     );
     expect(noneSoon.empty).toBe(false);
     expect(noneSoon.dueSoon).toMatchObject({ lines: ["Nothing"], note: null, late: false });
-    expect(kinMoneyHeadline(summary)[0]).toBe("₹2,10,000 and $2,500 owed to us");
     // Past the newest suggestions shown, each list's rest opens on its suggestions only.
     const suggesting = kinMoneyView(
       {

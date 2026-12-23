@@ -26,10 +26,8 @@ import {
   kinClientNextList,
   kinClientInvoicesLine,
   kinClientOwes,
-  kinClientCloseDetail,
   kinClientsSearchLabel,
   KIN_CLIENT_PAGE,
-  kinProjectsChip,
   kinProjectsQuery,
   kinProjectsSameFilter,
   KIN_PROJECTS_DEFAULT_FILTER,
@@ -473,9 +471,6 @@ describe("the projects list", () => {
     const acme = { key: KinRecordKey.make("C-4"), title: "Acme Freight" };
     const narrowed = { ...KIN_PROJECTS_DEFAULT_FILTER, party: acme };
     expect(kinProjectsQuery(orgId, narrowed)).toEqual({ orgId, state: "open", party: "C-4" });
-    expect(kinProjectsChip(narrowed)).toBe("Acme Freight");
-    expect(kinProjectsChip({ ...narrowed, view: "done" })).toBe("Done · Acme Freight");
-    expect(kinProjectsChip(KIN_PROJECTS_DEFAULT_FILTER)).toBeNull();
     expect(kinProjectsSameFilter(narrowed, KIN_PROJECTS_DEFAULT_FILTER)).toBe(false);
   });
 });
@@ -776,13 +771,6 @@ describe("kinClientPageView", () => {
     const inMoney = { invoices: "2 invoices", overdue: "₹96,000 overdue by 18 days" };
     expect(kinClientInvoicesLine(inMoney)).toBe("2 invoices");
     expect(kinClientInvoicesLine(undefined)).toBe("Nothing owed");
-    // Closing says what stays where; money only to whoever sees it.
-    expect(kinClientCloseDetail(owes, owing, 20)).toMatch(
-      /^It still owes .*2,48,000, of which .*96,000 is overdue; that stays in Money\. Its 20 open tasks stay in Tasks\. You can reopen it from More\.$/,
-    );
-    expect(kinClientCloseDetail(null, owing, 1)).toBe(
-      "Its 1 open task stays in Tasks. You can reopen it from More.",
-    );
   });
 
   it("counts contacts in one line, and shows fewer projects on the phone", () => {

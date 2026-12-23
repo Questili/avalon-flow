@@ -7,8 +7,6 @@ import type {
   KinCompanyProfileSetInput,
   KinCurrencyRate,
   KinMoney,
-  KinMoneyAbout,
-  KinMoneySummary,
   KinMoneyTotals,
   KinOrgId,
 } from "@t3tools/contracts";
@@ -216,50 +214,6 @@ export function kinTotalsEstimate(
     basis,
   };
 }
-
-/**
- * The one line beside what is owed: the host's estimate at the owner's rates, naming what it
- * leaves out. An older host sends none; then it is this client's, only with every rate set.
- */
-export function kinOwedAbout(
-  summary: {
-    readonly owed: Pick<KinMoneySummary["owed"], "total">;
-    readonly about?: KinMoneySummary["about"];
-  },
-  rates: KinRates | null,
-): { readonly text: string; readonly basis: ReadonlyArray<string> } | null {
-  if (summary.about === undefined) {
-    const all = kinTotalsEstimate(summary.owed.total, rates);
-    return all?.all == null
-      ? null
-      : { text: `${all.all} owed (estimate)`, basis: all.basis.map((line) => `At ${line}.`) };
-  }
-  const about: KinMoneyAbout | undefined = summary.about.owed;
-  if (about === undefined) return null;
-  const basis = summary.owed.total.flatMap((money) => {
-    const rate =
-      rates === null || money.currency === about.home || about.missing.includes(money.currency)
-        ? null
-        : kinRateFor(rates, money.currency);
-    return rate === null ? [] : [`At ${kinRateLine(rate, about.home)}.`];
-  });
-  return { text: KIN_CURRENCY.aboutOwed(kinMoneyText(about.total), about.missing), basis };
-}
-
-/** The foreign currencies among `totals` that have no rate yet. */
-export const kinMissingRates = (totals: KinMoneyTotals, rates: KinRates | null) =>
-  rates === null
-    ? []
-    : [
-        ...new Set(
-          totals
-            .filter(
-              (money) =>
-                money.currency !== rates.home && kinRateFor(rates, money.currency) === null,
-            )
-            .map((money) => money.currency),
-        ),
-      ];
 
 export interface KinRateDraft {
   readonly currency: string;

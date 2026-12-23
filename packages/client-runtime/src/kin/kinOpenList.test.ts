@@ -17,17 +17,15 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinAttention, kinTasksAttention, kinTasksBlock } from "./kinAttention.ts";
+import { kinAttention } from "./kinAttention.ts";
 import { type KinInboxState, selectKinInboxView } from "./kinInboxModel.ts";
 import {
   kinInboxWithOpen,
   kinOpenAttention,
-  kinOpenNeeds,
   kinOpenShown,
   kinOpenTasksCount,
 } from "./kinOpenList.ts";
 import { kinWaitingBannerView, kinWaitingRowView } from "./kinScreenState.ts";
-import type { KinWorkNames } from "./kinWork.ts";
 
 // Ambermill, invented: Rhea owns it; Zoya is a teammate.
 const orgId = KinOrgId.make("ambermill");
@@ -35,17 +33,6 @@ const rhea = KinPersonId.make("rhea");
 const zoya = KinPersonId.make("zoya");
 const asOf = DateTime.makeUnsafe(Date.UTC(2026, 10, 24, 9));
 const now = new Date(Date.UTC(2026, 10, 24, 9));
-const names: KinWorkNames = {
-  people: new Map([
-    [rhea, "Rhea"],
-    [zoya, "Zoya Sheikh"],
-  ]),
-  agents: new Map([["chief", "Chief of staff"]]),
-  me: rhea,
-  owner: rhea,
-  zone: "UTC",
-};
-
 const fact = (sense: KinPulseFact["sense"], key: string, family = "work"): KinPulseFact =>
   ({
     sense,
@@ -153,9 +140,6 @@ describe("one list behind every Needs you", () => {
     const shown = kinOpenShown(read, new Set());
     expect(shown.counts).toEqual({ needsYou: 2, waiting: 1 });
     expect(shown.rows).toEqual([waitingRow(personal)]);
-    const listed = kinOpenNeeds(read, { owed: null, chats: [], agentNames: new Map(), names, now });
-    expect(listed.needs.map((row) => row.id)).toEqual(["waiting:reminder"]);
-    expect(listed.hidden).toBe(1);
   });
 
   it("gives each surface its filter, and the counts agree with each other", () => {
@@ -169,37 +153,6 @@ describe("one list behind every Needs you", () => {
     expect(view.waitingCount).toBe(list.counts.waiting);
     expect(kinWaitingBannerView(view.waiting, view.waitsFor)?.count).toBe(list.counts.waiting);
     expect(view.waitsFor.map((group) => [group.name, group.items.length])).toEqual([["Zoya", 1]]);
-
-    // Needs attention: every row the list counts, in its order, money leading as one row.
-    const listed = kinOpenNeeds(list, { owed: null, chats: [], agentNames: new Map(), names, now });
-    const open = kinAttention(listed.facts, { scope: { type: "all" }, names: new Map(), now });
-    const split = kinTasksAttention(open.open);
-    const needs = [...(split.moneyRow === null ? [] : [split.moneyRow]), ...listed.needs];
-    expect(split.rows.map((row) => row.id)).toEqual([urgent.key, deal.key]);
-    expect(needs.map((row) => row.id)).toEqual([
-      "attention:money",
-      "task:W-2",
-      "waiting:wait-confirm",
-      "waiting:wait-question",
-      "waiting:wait-draft",
-      "task:W-3",
-      "task:W-4",
-    ]);
-    const block = kinTasksBlock({
-      ownerLevel: true,
-      onMe: new Set(),
-      attention: split.rows,
-      needs,
-      hidden: listed.hidden,
-      handled: 0,
-      expanded: false,
-    });
-    expect(block?.total).toBe(list.counts.needsYou);
-    // What waits on the viewer is never cut from the first rows.
-    expect(block?.needs.filter((row) => row.kind === "waiting")).toHaveLength(3);
-    expect(needs.find((row) => row.id === "task:W-2")?.detail).toMatch(/^W-2 · Late · Due /);
-    expect(needs.find((row) => row.id === "task:W-4")?.detail).toBe("W-4");
-
     // The Tasks badge and heading: Tasks' tasks, the late one its fact stands for included, and
     // the deal fact; never the cards or the invoice.
     expect(kinOpenTasksCount(list, { ownerLevel: true, me: rhea })).toBe(5);
@@ -259,25 +212,6 @@ describe("one list behind every Needs you", () => {
         text: "Send it Monday?",
         asking: held ? "Asking now…" : null,
       });
-      const listed = kinOpenNeeds(read, { owed: null, chats, agentNames: namesById, names, now });
-      expect(listed.hidden).toBe(0);
-      const block = kinTasksBlock({
-        ownerLevel: true,
-        onMe: new Set(),
-        attention: [],
-        needs: listed.needs,
-        hidden: listed.hidden,
-        handled: 0,
-        expanded: true,
-      });
-      expect(block?.total).toBe(held ? 0 : 1);
-      expect(block?.needs).toMatchObject([
-        {
-          title: "Send it Monday?",
-          asking: held ? "Asking now…" : null,
-          open: { type: "chat", chatId: chat.chatId, messageId: ask.messageId },
-        },
-      ]);
     }
   });
 
@@ -285,14 +219,6 @@ describe("one list behind every Needs you", () => {
     const shown = kinOpenShown(list, new Set([urgent.key]));
     expect(shown.counts.needsYou).toBe(list.counts.needsYou - 1);
     expect(shown.rows.some((row) => row.id === `fact:${urgent.key}`)).toBe(false);
-    const listed = kinOpenNeeds(shown, {
-      owed: null,
-      chats: [],
-      agentNames: new Map(),
-      names,
-      now,
-    });
-    expect(listed.hidden).toBe(0);
     expect(kinOpenShown(list, new Set())).toBe(list);
     // No list from the host: Waiting on you is the inbox's, as before.
     expect(kinInboxWithOpen(inbox, orgId, undefined)).toBe(inbox);
@@ -308,16 +234,7 @@ describe("one list behind every Needs you", () => {
     ).toBeNull();
   });
 
-  it("counts what the host counted past the rows it sent, and says so", () => {
-    const capped = { ...list, counts: { ...list.counts, needsYou: 250 } };
-    const listed = kinOpenNeeds(capped, {
-      owed: null,
-      chats: [],
-      agentNames: new Map(),
-      names,
-      now,
-    });
-    expect(listed.hidden).toBe(250 - 9);
+  it("keeps the inbox’s own cards where the host cut the list short", () => {
     // Cards cut past the host's cap: Waiting on you keeps the inbox's, which holds them all.
     const cut = { ...list, counts: { ...list.counts, waiting: 5 } };
     expect(kinInboxWithOpen(inbox, orgId, cut)).toBe(inbox);

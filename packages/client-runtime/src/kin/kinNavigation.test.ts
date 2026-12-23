@@ -15,14 +15,10 @@ import {
   kinDockShown,
   kinPhoneSettingsRows,
   kinPhoneSettingsSections,
-  kinPlaceInPlace,
   kinPrimaryLayout,
   kinSettingsGroups,
-  kinSettingsHubOf,
   kinSettingsMenuEntries,
   kinSettingsPageOf,
-  kinSettingsSectionOf,
-  kinSettingsSections,
 } from "./kinNavigation.ts";
 import { kinPlacesFromMe } from "./kinPlaces.ts";
 
@@ -251,21 +247,6 @@ describe("kinDockBack", () => {
   });
 });
 
-describe("kinPlaceInPlace", () => {
-  const member = ["chats", "tasks"] as const;
-  const withClients = ["chats", "tasks", "clients"] as const;
-  // The web never navigates for the host: the open place follows it on its own address.
-  it.each([
-    // held, places, known, shows
-    ["in place and refused: stay and say so", "clients", member, true, "refused"],
-    ["refused, then granted: the same address shows it", "clients", withClients, true, "shown"],
-    ["while it isn't known yet: stay, loading", "clients", member, false, "pending"],
-    ["a place still there", "clients", withClients, false, "shown"],
-  ] as const)("%s", (_, held, tabs, known, shows) => {
-    expect(kinPlaceInPlace({ held, tabs, known })).toBe(shows);
-  });
-});
-
 describe("kinSettingsGroups", () => {
   const groups = (role: keyof typeof ROLES, notifications = false) =>
     kinSettingsGroups({ ...ROLES[role], notifications });
@@ -326,8 +307,6 @@ describe("kinSettingsGroups", () => {
     expect(owner.flatMap((group) => group.pages).toSorted()).toEqual(
       hubs.flatMap((hub) => hub.pages).toSorted(),
     );
-    for (const hub of hubs)
-      for (const page of hub.pages) expect(kinSettingsHubOf(page)).toBe(hub.id);
     // A hub's own address opens its first tab; a teammate's hub of one page is named for it.
     expect(kinSettingsPageOf("workspace", owner)).toBe("company");
     expect(kinSettingsPageOf("activity", owner)).toBe("host");
@@ -470,13 +449,6 @@ describe("Settings in three groups", () => {
       notifications: true,
       rules: true,
     });
-    const web = kinSettingsSections(groups);
-    expect(web.computer).toBe(true);
-    expect(web.sections.map((one) => [one.id, one.items.map((hub) => hub.id)])).toEqual([
-      ["account", ["profile", "notifications"]],
-      ["teamAgents", ["team", "agents"]],
-      ["workspace", ["workspace", "connections", "activity"]],
-    ]);
     const phone = kinPhoneSettingsSections(kinPhoneSettingsRows({ ownerLevel: false }));
     expect(phone.map((one) => [one.id, one.items])).toEqual([
       ["account", ["profile", "notifications", "appearance"]],
@@ -487,10 +459,6 @@ describe("Settings in three groups", () => {
     expect(
       kinSettingsPageOf("guides", kinSettingsGroups({ ...ROLES.member, notifications: false })),
     ).toBe("guides");
-    // A deep link to an old page still lands, with its group known.
-    expect(kinSettingsSectionOf("memory")).toBe("teamAgents");
-    expect(kinSettingsSectionOf("rules")).toBe("workspace");
-    expect(kinSettingsSectionOf("host")).toBe("workspace");
     expect(
       kinSettingsMenuEntries(groups).map((entry) => [entry.section, entry.id, entry.pages]),
     ).toEqual([

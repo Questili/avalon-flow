@@ -26,7 +26,6 @@ import {
   kinInvoiceDraftNote,
   kinInvoiceDue,
   kinInvoiceHead,
-  kinInvoiceHistoryFold,
   kinInvoiceNumber,
   kinInvoicePaymentsFold,
   kinInvoiceTitle,
@@ -797,7 +796,6 @@ describe("an invoice's own page", () => {
       earlier: null,
       hide: "Hide earlier payments",
     });
-    expect(kinInvoiceHistoryFold(eight, false).earlier).toBe("Earlier · 5");
     expect(kinInvoicePaymentsFold(["p2", "p1"], false)).toEqual({
       shown: ["p2", "p1"],
       earlier: null,

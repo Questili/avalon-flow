@@ -1,6 +1,7 @@
 import {
   AuthKinChatScope,
   EnvironmentId,
+  KinAgentId,
   KinChatError,
   KinChatId,
   type KinUiSnapshot,
@@ -28,7 +29,6 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import * as TestClock from "effect/testing/TestClock";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
@@ -628,45 +628,29 @@ describe("makeKinClient", () => {
     ),
   );
 
-  it.effect("reads the agents' In hand lines again when a task in Work changes", () =>
+  it.effect("reads agents, pins and bills without opening the retired Work stream", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const asked = yield* Queue.unbounded<void>();
-        const work = yield* Queue.unbounded<KinWorkEvent>();
-        const { kinClient, registry } = yield* setup({
-          "kin.leads.list": () => Queue.offer(asked, undefined).pipe(Effect.as({ leads: [] })),
-          "kin.work.subscribe": () => Stream.fromQueue(work),
-          "kin.work.summary": () =>
-            Effect.succeed({
-              seq: 2,
-              asOf: "2026-11-19T05:00:01.000Z",
-              open: 1,
-              doing: 1,
-              waiting: 0,
-              late: 0,
-              dueThisWeek: 0,
-              owners: [],
-            }),
+        const { kinClient, registry, count } = yield* setup({
+          "kin.leads.list": () => Effect.succeed({ leads: [] }),
+          "kin.lead.page": () => Effect.succeed({}),
+          "kin.chat.pins": () => Effect.succeed({ pins: [] }),
+          "kin.bills.list": () => Effect.succeed({ batches: [] }),
+          "kin.work.subscribe": () => Stream.never,
         } as unknown as Answers);
-        yield* settled(registry, kinClient.leads({ environmentId: env, input: { orgId: org } }));
-        yield* Queue.take(asked);
-        yield* Queue.offer(work, {
-          _tag: "counts",
-          seq: 1,
-          asOf: "2026-11-19T05:00:00.000Z",
-          open: 1,
-          doing: 0,
-          waiting: 1,
-          late: 0,
-          dueThisWeek: 0,
-          whole: true,
-          owners: [],
-        });
-        // W-2 moves from waiting on Rhea to doing on another screen (non-row event): no `leads` move is sent.
-        yield* Queue.offer(work, { _tag: "changed", seq: 2, key: KinRecordKey.make("W-2") });
+        const chatId = KinChatId.make("chat-1");
+        const target = { environmentId: env, input: { orgId: org } };
+        const agent = { orgId: org, agentId: KinAgentId.make("chief") };
+        yield* settled(registry, kinClient.leads(target));
+        yield* settled(registry, kinClient.agentPage({ environmentId: env, input: agent }));
+        yield* settled(
+          registry,
+          kinClient.chatPins({ environmentId: env, input: { orgId: org, chatId } }),
+        );
+        yield* settled(registry, kinClient.bills(target as never));
         yield* Effect.yieldNow;
-        yield* TestClock.adjust("250 millis");
-        yield* Queue.take(asked);
+        expect(count("kin.leads.list")).toBe(1);
+        expect(count("kin.work.subscribe")).toBe(0);
       }),
     ),
   );

@@ -1,7 +1,6 @@
 import { kinBilledName } from "./kinBillTo.ts";
 import {
   KinSacCode,
-  type KinCash,
   type KinDocumentLine,
   type KinListDefinition,
   type KinMoney,
@@ -26,7 +25,6 @@ import { kinEstimate, kinRateDay, type KinRates } from "./kinCurrency.ts";
 import {
   afterLabel,
   KIN_LIST_DEFAULT_FILTER,
-  kinBankKnownText,
   kinCategoryLabel,
   kinMoneyText,
   kinParseMoney,
@@ -37,57 +35,7 @@ import {
 import type { KinListOpen } from "./kinMoney.ts";
 import { kinQuoteLeft } from "./kinMoneyLists.ts";
 import { kinSectionOn } from "./kinShell.ts";
-import { formatKinTime } from "./kinScreenState.ts";
 import { kinWorkDueLabel, type KinWorkRef } from "./kinWork.ts";
-
-/**
- * Money's cash, next 30 days, budgets and quotes as the owner reads them. Every figure is the
- * host's own, one per currency; this only words them, and adds a foreign one's "about ₹x".
- */
-
-const KIN_CASH = {
-  title: "Cash in the bank",
-  loadFailed: "Couldn't load cash",
-  none: "No confirmed bank statement yet. Send one in a chat and confirm it on its card.",
-  owedOnCard: "Owed on card",
-  stale: (days: number) => `${days} days old`,
-  newer: (on: string, amount: string) =>
-    `A newer statement (${on}, ${amount}) is not yet confirmed. Confirm it on its card in chat.`,
-  newerOff: (on: string) =>
-    `A newer statement (${on}) doesn't add up, so it isn't counted. Ask an agent to read it again.`,
-  newerUndone: (on: string) => `A newer statement (${on}) was confirmed, then undone.`,
-  alertNote: (on: string, amount: string) =>
-    `This is the available balance in the newest bank alert mail, not a confirmed statement. The last confirmed statement closed at ${amount} (${on}).`,
-  alertOnly:
-    "This is the available balance in the newest bank alert mail. No confirmed statement covers this account yet.",
-  apart: (label: string) =>
-    `Avalon Flow can't tell this apart from another ${label}. Upload the missing month's statement so the two link up.`,
-  withheld: "No total: two accounts look the same.",
-  total: (accounts: number) => (accounts === 1 ? "Balance" : `Total of ${accounts} accounts`),
-  recorded: (day: string) => `Recorded in Avalon Flow since ${day} (account not known)`,
-  in: "In",
-  out: "Out",
-  estimate: "Estimate now",
-  estimateNote:
-    "An estimate, not a bank figure: it assumes everything recorded went through these accounts.",
-  notCounted: "Not counted yet",
-  why: "Why?",
-  hideWhy: "Hide",
-  details: "Details",
-  /** One short line beside the account; the whole sentence sits behind Why. */
-  flag: {
-    alert: "From a bank alert",
-    apart: "Looks like another account",
-    newer: "Newer statement to confirm",
-    newerOff: "Newer statement doesn't add up",
-    newerUndone: "Newer statement undone",
-  },
-  standing: {
-    "not yet confirmed": "not yet confirmed",
-    "its totals don't check out": "doesn't add up",
-    "its confirm was undone": "confirm undone",
-  },
-};
 
 export const KIN_OUTLOOK = {
   title: "Next 30 days",
@@ -260,134 +208,7 @@ const estimateOf = (money: KinSignedMoney, rates: KinRates | null) =>
       })()
     : (kinEstimate(money, rates)?.text ?? null);
 
-// Cash
-
-export interface KinCashAccountView {
-  readonly id: string;
-  readonly label: string;
-  readonly card: boolean;
-  readonly amount: string;
-  readonly estimate: string | null;
-  /** "On 30 Oct · 16 days old". */
-  readonly when: string;
-  readonly stale: boolean;
-  /** The most pressing of `notes` in a few words, for the row itself. */
-  readonly flag: string | null;
-  /** What the owner should know or do about it, each a sentence. */
-  readonly notes: ReadonlyArray<string>;
-}
-
-export interface KinCashCurrencyView {
-  readonly currency: string;
-  readonly totalLabel: string;
-  readonly total: string | null;
-  readonly totalEstimate: string | null;
-  readonly recordedLabel: string;
-  readonly received: string;
-  readonly spent: string;
-  /** Null when the balances aren't from one day, or have no total. */
-  readonly estimate: string | null;
-  readonly estimateAbout: string | null;
-}
-
-export interface KinCashView {
-  readonly known: boolean;
-  /** "Bank known to 31 Oct"; null from an older host, or where Money already says none is in. */
-  readonly bank: string | null;
-  readonly accounts: ReadonlyArray<KinCashAccountView>;
-  readonly currencies: ReadonlyArray<KinCashCurrencyView>;
-  /** Reads that aren't balances of record, apart from any account. */
-  readonly notCounted: ReadonlyArray<{ readonly id: string; readonly text: string }>;
-}
-
 const onLabel = (day: string, now: Date) => kinWorkDueLabel(day, now);
-// The flag already says "From a bank alert"; the line beside it says only when it was sent.
-// oxlint-disable-next-line effecttsgo/global-date -- the shared clock-and-day label takes a Date.
-const alertAt = (at: string, now: Date) => formatKinTime(new Date(at), now);
-
-export function kinCashView(cash: KinCash, rates: KinRates | null, now: Date): KinCashView {
-  const accounts = cash.accounts.map((one, index): KinCashAccountView => {
-    const newer = one.newerRead;
-    const notes = [
-      ...(one.cannotTellApart ? [KIN_CASH.apart(one.label)] : []),
-      ...(newer === null
-        ? []
-        : [
-            newer.standing === "not yet confirmed"
-              ? KIN_CASH.newer(onLabel(newer.on, now), kinSignedText(newer.balance))
-              : newer.standing === "its totals don't check out"
-                ? KIN_CASH.newerOff(onLabel(newer.on, now))
-                : KIN_CASH.newerUndone(onLabel(newer.on, now)),
-          ]),
-    ];
-    const alert = one.alert;
-    if (alert !== undefined)
-      notes.push(KIN_CASH.alertNote(onLabel(one.on, now), kinSignedText(one.balance)));
-    const flag = one.cannotTellApart
-      ? KIN_CASH.flag.apart
-      : newer === null
-        ? alert === undefined
-          ? null
-          : KIN_CASH.flag.alert
-        : newer.standing === "not yet confirmed"
-          ? KIN_CASH.flag.newer
-          : newer.standing === "its totals don't check out"
-            ? KIN_CASH.flag.newerOff
-            : KIN_CASH.flag.newerUndone;
-    return {
-      id: `${one.label}:${one.on}:${index}`,
-      flag,
-      label:
-        one.kind === "card" ? `${one.label} · ${KIN_CASH.owedOnCard.toLowerCase()}` : one.label,
-      card: one.kind === "card",
-      amount: kinSignedText(alert?.balance ?? one.balance),
-      estimate: estimateOf(alert?.balance ?? one.balance, rates),
-      when:
-        alert !== undefined
-          ? alertAt(alert.at, now)
-          : [onLabel(one.on, now), one.stale ? KIN_CASH.stale(one.ageDays) : null]
-              .filter((part) => part !== null)
-              .join(" · "),
-      stale: alert === undefined && one.stale,
-      notes,
-    };
-  });
-  const alertOnly = (cash.alertAccounts ?? []).map((one, index): KinCashAccountView => ({
-    id: `alert:${one.label}:${index}`,
-    flag: KIN_CASH.flag.alert,
-    label: one.label,
-    card: false,
-    amount: kinSignedText(one.alert.balance),
-    estimate: estimateOf(one.alert.balance, rates),
-    when: alertAt(one.alert.at, now),
-    stale: false,
-    notes: [KIN_CASH.alertOnly],
-  }));
-  return {
-    known: cash.known || alertOnly.length > 0,
-    // With no balance at all, Money's own line already says no statement is confirmed.
-    bank:
-      !cash.known && cash.bankKnown?.through === null
-        ? null
-        : kinBankKnownText(cash.bankKnown, now),
-    accounts: [...accounts, ...alertOnly],
-    currencies: cash.byCurrency.map((one) => ({
-      currency: one.currency,
-      totalLabel: KIN_CASH.total(one.accounts),
-      total: one.total === null ? null : kinSignedText(one.total),
-      totalEstimate: one.total === null ? null : estimateOf(one.total, rates),
-      recordedLabel: KIN_CASH.recorded(onLabel(one.since, now)),
-      received: kinSignedText(one.receivedSince),
-      spent: kinSignedText(one.spentSince),
-      estimate: one.estimate === null ? null : kinSignedText(one.estimate, false),
-      estimateAbout: one.estimate === null ? null : estimateOf(one.estimate, rates),
-    })),
-    notCounted: cash.notOfRecord.map((one, index) => ({
-      id: `${one.label}:${one.on}:${index}`,
-      text: `${one.label}: ${kinSignedText(one.balance)} on ${onLabel(one.on, now)}, ${KIN_CASH.standing[one.standing]}.`,
-    })),
-  };
-}
 
 // Outlook
 

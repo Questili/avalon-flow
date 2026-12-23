@@ -5,7 +5,6 @@ import type {
   KinListDefinition,
   KinMessageId,
   KinMoneySummary,
-  KinRecord,
   KinRecordKey,
   KinWaitingItem,
 } from "@t3tools/contracts";
@@ -13,13 +12,12 @@ import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { KIN_READ_COPY, kinFailure } from "./kinAnswers.ts";
 import { kinTotalsText } from "./kinLists.ts";
-import { kinInMoney, kinMoneyAgent, kinMoneyView, type KinListOpen } from "./kinMoney.ts";
+import { kinInMoney, kinMoneyAgent, type KinListOpen } from "./kinMoney.ts";
 import { kinSubscriptionsList } from "./kinSubscriptions.ts";
 import { kinWaitingRowView } from "./kinScreenState.ts";
 import { KIN_SCOPE_ALL, type KinViewerScope } from "./kinViewerScope.ts";
 import {
   kinWorkName,
-  kinWorkRow,
   kinWorkSamePrincipal,
   type KinWorkFilter,
   type KinWorkNames,
@@ -58,39 +56,6 @@ export const KIN_WORK_HOME = {
   clearFilter: "Clear filter",
   noClient: "No client",
 };
-
-/**
- * The pane with no chat open, in the words Tasks uses for this viewer: what needs attention for
- * the owner and a co-owner, what is on them for anyone else.
- */
-export const kinNeedsPane = (ownerLevel: boolean, resolve: M = mSource) => ({
-  ...kinNeedsPaneTitle(ownerLevel, resolve),
-  /** See all asked for the whole list and it hasn't come: what shows is only the first rows. */
-  rest: {
-    what: resolve(msg("Only the first few are shown. Couldn't load the rest.")),
-    loading: resolve(msg("Loading the rest…")),
-  },
-  /** A read some rows come from didn't come back, so rows may be missing. */
-  part: {
-    what: resolve(msg("Some of this didn't load, so items may be missing.")),
-    loading: resolve(msg("Still loading some of this…")),
-  },
-});
-
-const kinNeedsPaneTitle = (ownerLevel: boolean, resolve: M) =>
-  ownerLevel
-    ? {
-        title: resolve(msg("Needs attention")),
-        empty: resolve(msg("Nothing needs attention right now.")),
-        what: resolve(msg("Couldn't load what needs attention.")),
-        loading: resolve(msg("Loading what needs attention…")),
-      }
-    : {
-        title: resolve(msg({ context: "heading: tasks on the viewer" })`On me`),
-        empty: resolve(msg("Nothing on you needs action today.")),
-        what: resolve(msg("Couldn't load what's on you.")),
-        loading: resolve(msg("Loading what's on you…")),
-      };
 
 /**
  * "Dismiss all questions" on Needs you, web and phone: the questions waiting on the viewer go,
@@ -217,58 +182,6 @@ export interface KinNeedsYouRow {
   readonly open: KinNeedsYouOpen;
   /** How many things the row stands for, when it gathers several (Money's "2 things"). */
   readonly count?: number;
-}
-
-/**
- * Most urgent first: your late tasks, what clients owe past due, what an agent is waiting on you
- * for (oldest first), then your tasks due today. Each row opens the thing itself.
- */
-export function kinNeedsYou(input: {
-  /** Your open tasks due by the end of today, late ones included. */
-  readonly mine: ReadonlyArray<KinRecord>;
-  /** Null where this viewer may not see money. */
-  readonly money: KinMoneySummary | null;
-  readonly lists: ReadonlyArray<KinListDefinition>;
-  readonly waiting: ReadonlyArray<KinWaitingItem>;
-  readonly chats: ReadonlyArray<KinChatSummary>;
-  readonly agentNames: ReadonlyMap<string, string>;
-  readonly names: KinWorkNames;
-  readonly now: Date;
-}): ReadonlyArray<KinNeedsYouRow> {
-  const task = (record: KinRecord): KinNeedsYouRow => {
-    const row = kinWorkRow(record, input.names, input.now);
-    return {
-      id: `task:${record.key}`,
-      kind: "task",
-      title: record.title,
-      detail: [record.key, row.about, row.late ? "Late" : null, row.due]
-        .filter((part) => part !== null)
-        .join(" · "),
-      late: row.late,
-      open: { type: "task", key: record.key },
-    };
-  };
-  const late = input.mine.filter((record) => record.late).map(task);
-  const today = input.mine.filter((record) => !record.late).map(task);
-  const overdue = input.money === null ? null : kinMoneyView(input.money, input.lists).overdue;
-  // Every overdue invoice is one row, which opens them all; Money splits them by client.
-  const owed: ReadonlyArray<KinNeedsYouRow> =
-    overdue === null || !overdue.late
-      ? []
-      : [
-          {
-            id: "money:overdue",
-            kind: "money",
-            title: `${overdue.note ?? "Invoices"} overdue`,
-            detail: overdue.lines.join(" and "),
-            late: true,
-            open: overdue.open === null ? { type: "money" } : { type: "list", open: overdue.open },
-          },
-        ];
-  const waiting = [...input.waiting]
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .map((item) => kinNeedsWaitingRow(item, input.chats, input.agentNames));
-  return [...late, ...owed, ...waiting, ...today];
 }
 
 /** What an agent waits on the viewer for, as a Needs-you row that opens its card. */

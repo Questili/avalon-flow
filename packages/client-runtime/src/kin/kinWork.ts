@@ -190,16 +190,6 @@ export function kinWorkEntryKind(key: string | null | undefined): KinWorkEntryKi
   return KIN_ENTRY_KINDS[match[1]!] ?? KIN_ENTRY_FALLBACK_KIND;
 }
 
-/** One plain line for a missing, malformed, or unshared link; never says which of those it is. */
-export const KIN_UNAVAILABLE_LINK = {
-  doc: "This doc doesn't exist or isn't shared with you.",
-  task: "This task doesn't exist or isn't shared with you.",
-  /** A key opened in Money, Clients or Lists: a bill, an invoice or any list's entry. */
-  entry: "This entry doesn't exist or isn't shared with you.",
-  client: "This client doesn't exist or isn't shared with you.",
-  project: "This project doesn't exist or isn't shared with you.",
-} as const;
-
 /** Shared missing/unshared sentence for a Work entry link, naming its kind when the key says it. */
 export function kinUnavailableEntryLine(key: string | null | undefined): string {
   return `This ${kinWorkEntryKind(key).noun} doesn't exist or isn't shared with you.`;
@@ -956,20 +946,6 @@ const KIN_WORK_MARKS: Record<KinWorkMark, string> = {
   stuck: "Stuck",
   handed_back: "Handed back",
 };
-
-/**
- * The row with its "On me" mark, which its label also says. A row's own mark (Late, Handed back
- * by Zoya) stays: "Due today" and "Stuck" are already in its detail.
- */
-export function kinWorkRowMarked(row: KinWorkRowView, mark: KinWorkMark | null): KinWorkRowView {
-  if (mark === null || row.mark !== null) return row;
-  return {
-    ...row,
-    mark,
-    markText: KIN_WORK_MARKS[mark],
-    accessibilityLabel: `${row.accessibilityLabel}. ${KIN_WORK_MARKS[mark]}`,
-  };
-}
 
 /** "Every month", "Every week", "Every 10 days". */
 export const kinRepeatText = (rule: KinRepeatRule): string =>
@@ -2225,24 +2201,6 @@ export interface KinWorkDraft {
   readonly from?: string;
   /** Who else is on it besides its holder; absent or empty for nobody. */
   readonly alsoOn?: ReadonlyArray<KinWorkPrincipal>;
-}
-
-/**
- * The form's holder set to `owner` (null keeps it with the reader, `me`): whoever now holds it
- * leaves the list of who else is on it, as the host would refuse them there.
- */
-export function kinWorkDraftHolder(
-  draft: KinWorkDraft,
-  owner: KinWorkPrincipal | null,
-  me: KinPersonId | null,
-): KinWorkDraft {
-  const holder: KinWorkPrincipal | null =
-    owner ?? (me === null ? null : { _tag: "person", personId: me });
-  return {
-    ...draft,
-    owner,
-    alsoOn: (draft.alsoOn ?? []).filter((who) => !kinWorkSamePrincipal(who, holder)),
-  };
 }
 
 export const KIN_WORK_NO_DRAFT: KinWorkDraft = {

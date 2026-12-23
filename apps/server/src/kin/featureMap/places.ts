@@ -252,10 +252,8 @@ export const KIN_PLACES = [
     "id": "open-questions",
     "name": "An agent's question on a card, with its day and its end",
     "web": [
-      "home",
+      "waiting",
       "section:Waiting on you",
-      "section:Needs attention",
-      "chat",
       "card:Choice"
     ],
     "phone": [
@@ -269,7 +267,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "kin_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with kin_ask close, with their words as the answer when they replied in words. On the web, Needs attention's \"Dismiss all questions\" dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
+    "note": "kin_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with kin_ask close, with their words as the answer when they replied in words. On the web, \"Dismiss all\" on Waiting on you dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
     "form": false
   },
   {
@@ -639,17 +637,15 @@ export const KIN_PLACES = [
   {
     "id": "tasks",
     "name": "Tasks, with what needs you first",
-    "web": [
-      "tasks"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "A member sees what they hold, made, gave or kept to themselves, their projects' tasks and what is shared with the whole team. Mine | Team sits at the top: Mine reads Waiting on you (due within the week, late, or asking them), No date, Waiting on others and Coming up; Team is everyone's they see, by person or another grouping. One Filter holds Open or Done, Only show, whose tasks, client and project, with \"Showing N of M\" and Reset, and the applied filter reads as one chip such as \"Late · 3 of 12\"; a row leads with who has it, agents by name, except on the reader's own Tasks for their own, and leaves out what its heading or every row already says. On the web the open task's row leaves its question to the task beside it.",
     "form": false
@@ -657,19 +653,16 @@ export const KIN_PLACES = [
   {
     "id": "pulse",
     "name": "Needs attention (the pulse)",
-    "web": [
-      "tasks",
-      "section:Needs attention"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "section:Needs attention"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Money facts reach only the owner level. Tasks shows the block only to the owner level, never empty and never with a task On me holds; a lead or member gets their own late, due-today and stuck tasks marked at the top of On me, which the Tasks badge counts.",
     "form": false
@@ -677,20 +670,16 @@ export const KIN_PLACES = [
   {
     "id": "task-new",
     "name": "New task",
-    "web": [
-      "tasks",
-      "?open",
-      "dialog:New task"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "KinWorkNew"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "It asks what, who (supporting multiple assignees directly) and when; repeats, client, project and notes wait under More. Give it to lets you pick one or more people right at the top on both web and phone. The web Due is a date button with a calendar. Teammates can add a task in any project they are on.",
     "form": true
@@ -698,19 +687,16 @@ export const KIN_PLACES = [
   {
     "id": "task",
     "name": "A task, its status, due date and notes",
-    "web": [
-      "tasks",
-      "?task"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "KinWorkItem"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "It opens short: who has it and the due date sit on the card, one tap each, and the status chip at the top is the one status control. Urgent, repeats, who can see it, who asked and the rest wait behind one More row. Give, hand back, take back and drop are in the page's menu (web) and ••• (phone). Each shows only where the host takes it from that person. Steps (checklist lines, never tasks) show open ones first, then Show N more and one \"N done\" row that opens in place; all steps ticked leaves it open. There are no task codes.",
     "form": true
@@ -718,21 +704,17 @@ export const KIN_PLACES = [
   {
     "id": "task-assign",
     "name": "Give a task to someone, or take it back",
-    "web": [
-      "tasks",
-      "?task",
-      "menu:Give it to"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "KinWorkItem",
       "KinWorkAssign"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "",
     "form": true
@@ -740,11 +722,7 @@ export const KIN_PLACES = [
   {
     "id": "task-hand-back",
     "name": "Hand a task back",
-    "web": [
-      "tasks",
-      "?task",
-      "button:Hand back"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "KinWorkItem",
@@ -753,8 +731,8 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "none",
       "co_owner": "none",
-      "lead": "both",
-      "member": "both"
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "It goes back to whoever gave it: the person who asked the agent for it, or the agent when it gave it on its own.",
     "form": true
@@ -762,21 +740,17 @@ export const KIN_PLACES = [
   {
     "id": "task-comment",
     "name": "Discuss a task, with files",
-    "web": [
-      "tasks",
-      "?task",
-      "section:Discuss"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "KinWorkItem",
       "section:Discuss"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Discuss opens a direct chat for two, a task discussion for a group. Existing groups keep their history. Picking someone never grants task access.",
     "form": false
@@ -784,21 +758,17 @@ export const KIN_PLACES = [
   {
     "id": "task-private",
     "name": "Private, a task kept to its people",
-    "web": [
-      "tasks",
-      "?task",
-      "menu:Who can see this"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "KinWorkItem",
       "menu:Who can see this"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Anyone on a task's project, its lead or not, may mark it Private and undo their own mark; one line under it says who still sees it. Sharing with the team is owner-level.",
     "form": true
@@ -806,18 +776,16 @@ export const KIN_PLACES = [
   {
     "id": "work-links",
     "name": "Tasks, Money, Clients or Files opened from the coding app",
-    "web": [
-      "work"
-    ],
+    "web": [],
     "phone": [
       "tab:chats",
       "KinWork"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Web `work` is the old link, redirected to its place; phone pushes a place outside the dock.",
     "form": false
@@ -825,17 +793,15 @@ export const KIN_PLACES = [
   {
     "id": "money",
     "name": "Money, owed, overdue, cash and outlook",
-    "web": [
-      "money"
-    ],
+    "web": [],
     "phone": [
       "tab:money"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "A member, a project's lead too, reaches it read-only once the owner turns on Can see Money on their teammate sheet, and then sees only what is shared with the team and the quotes and invoices of projects they are on; without it, no amount. Leading a project opens no Money.",
     "form": false
@@ -843,19 +809,16 @@ export const KIN_PLACES = [
   {
     "id": "money-pages",
     "name": "Money's pages behind its home, the bank, this month, the outlook, set-up and a figure's entries",
-    "web": [
-      "money",
-      "?money"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "KinMoneyPage"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "The phone and the web open each as its own page from a row on Money's home. Who sees which figure follows Money: the entries behind the bank and partner figures reach the owner and a co-owner only.",
     "form": false
@@ -863,17 +826,14 @@ export const KIN_PLACES = [
   {
     "id": "list-entries",
     "name": "A list's entries, invoices, expenses, quotes and custom lists",
-    "web": [
-      "money",
-      "?list"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "KinList"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -883,11 +843,7 @@ export const KIN_PLACES = [
   {
     "id": "shared-list-entry",
     "name": "Add an entry in a team list",
-    "web": [
-      "lists",
-      "?list",
-      "dialog:Add entry"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "KinLists",
@@ -895,10 +851,10 @@ export const KIN_PLACES = [
       "KinListEntryNew"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Only for custom lists shared with the team. The host decides which entries, fields and status changes the viewer can see and edit.",
     "form": true
@@ -906,11 +862,7 @@ export const KIN_PLACES = [
   {
     "id": "shared-list-edit",
     "name": "Change an entry in a team list",
-    "web": [
-      "lists",
-      "?list",
-      "?task"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "KinLists",
@@ -919,10 +871,10 @@ export const KIN_PLACES = [
       "KinEntryEdit"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "",
     "form": true
@@ -930,11 +882,7 @@ export const KIN_PLACES = [
   {
     "id": "entry-edit",
     "name": "Change a list entry",
-    "web": [
-      "money",
-      "?list",
-      "?task"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "KinList",
@@ -942,8 +890,8 @@ export const KIN_PLACES = [
       "KinEntryEdit"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -953,12 +901,7 @@ export const KIN_PLACES = [
   {
     "id": "payment",
     "name": "Record a payment",
-    "web": [
-      "money",
-      "?list",
-      "?task",
-      "section:Record payment"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "KinList",
@@ -966,8 +909,8 @@ export const KIN_PLACES = [
       "KinPayment"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -977,13 +920,7 @@ export const KIN_PLACES = [
   {
     "id": "make-document",
     "name": "Make an invoice, quote or receipt PDF",
-    "web": [
-      "money",
-      "?list",
-      "?task",
-      "menu:More",
-      "button:Make its PDF"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "KinList",
@@ -992,8 +929,8 @@ export const KIN_PLACES = [
       "button:Make its PDF"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1003,19 +940,15 @@ export const KIN_PLACES = [
   {
     "id": "receipt",
     "name": "An advance receipt",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:New receipt"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "menu:Add",
       "KinReceiptNew"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1025,19 +958,15 @@ export const KIN_PLACES = [
   {
     "id": "invoice-by-hand",
     "name": "An invoice typed by hand",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:New invoice"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "menu:Add",
       "KinInvoiceNew"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1047,19 +976,15 @@ export const KIN_PLACES = [
   {
     "id": "expense-by-hand",
     "name": "An expense typed by hand",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:New expense"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "menu:Add",
       "KinExpenseNew"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1074,9 +999,8 @@ export const KIN_PLACES = [
       "Scan bills"
     ],
     "web": [
-      "money",
-      "menu:Add",
-      "button:Scan bills"
+      "chat",
+      "button:Attach files"
     ],
     "phone": [
       "tab:money",
@@ -1101,8 +1025,7 @@ export const KIN_PLACES = [
       "Scanned bills"
     ],
     "web": [
-      "money",
-      "?bills"
+      "bills"
     ],
     "phone": [
       "tab:money",
@@ -1115,15 +1038,14 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Reached from Expenses' Scanned bills row and the batch's card in chat. Enter by hand opens New expense with the bill's file and everything read. Read the unread again asks for every bill reading again can change. A bill that came by mail says from which address and the day it arrived.",
+    "note": "Reached from Review on the batch's card in chat. Read the unread again asks for every bill reading again can change. A bill that came by mail says from which address and the day it arrived.",
     "form": false
   },
   {
     "id": "bills-fix",
     "name": "Fix and keep a bill Avalon Flow couldn't read cleanly",
     "web": [
-      "money",
-      "?bills",
+      "bills",
       "dialog:Fix and keep"
     ],
     "phone": [
@@ -1144,19 +1066,15 @@ export const KIN_PLACES = [
   {
     "id": "receipt-apply",
     "name": "Set a receipt against an invoice",
-    "web": [
-      "money",
-      "section:Receipts",
-      "dialog:Set against invoice"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "section:Receipts",
       "KinReceiptApply"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1166,19 +1084,15 @@ export const KIN_PLACES = [
   {
     "id": "budget",
     "name": "A spending budget",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:Set a budget"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "menu:Add",
       "KinBudget"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1188,19 +1102,15 @@ export const KIN_PLACES = [
   {
     "id": "goal",
     "name": "A goal",
-    "web": [
-      "money",
-      "menu:Add",
-      "sheet:Goal"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "menu:Add",
       "KinGoalForm"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1210,17 +1120,14 @@ export const KIN_PLACES = [
   {
     "id": "subscriptions",
     "name": "Subscriptions",
-    "web": [
-      "money",
-      "?subscriptions"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "KinSubscriptions"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1230,18 +1137,15 @@ export const KIN_PLACES = [
   {
     "id": "rates",
     "name": "Exchange rates",
-    "web": [
-      "money",
-      "dialog:Exchange rates"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "section:Rates",
       "KinRates"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1251,17 +1155,14 @@ export const KIN_PLACES = [
   {
     "id": "dates",
     "name": "All dates, renewals and dues",
-    "web": [
-      "money",
-      "?dates"
-    ],
+    "web": [],
     "phone": [
       "tab:money",
       "KinDates"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1272,8 +1173,8 @@ export const KIN_PLACES = [
     "id": "search",
     "name": "Search everything",
     "web": [
-      "money",
-      "?open"
+      "home",
+      "button:Search"
     ],
     "phone": [
       "tab:money",
@@ -1285,23 +1186,21 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The web has Search on every place's header. On the phone, Money has it; Tasks, Clients and Files search from their own bar, and the Tasks bar also finds clients, projects and docs, which is how a member searches everything there.",
+    "note": "The web's Search is the sidebar's, and finds chats, Spaces and their records, docs, people and what agents remember. On the phone, Files searches from its own bar.",
     "form": false
   },
   {
     "id": "clients",
     "name": "Clients and their projects",
-    "web": [
-      "clients"
-    ],
+    "web": [],
     "phone": [
       "tab:clients"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "A member reaches Clients only with the Clients place on. On the phone a Mine / Everyone switch sits on the tab with each side's count, opening on Mine when it holds something. Each row leads with one fact: overdue money in red, a month without contact in amber, a late next step in red. The search box says how many clients it covers.",
     "form": false
@@ -1309,20 +1208,17 @@ export const KIN_PLACES = [
   {
     "id": "space-prospects",
     "name": "Prospects, where work someone may buy is followed up",
-    "web": [
-      "home",
-      "button:Prospects"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "button:Prospects",
       "KinSpace"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Opens from the dock at /space/prospects. It shows each person only what their role in the Space opens. On the phone Clients opens it even when it is not pinned.",
     "form": false
@@ -1330,19 +1226,16 @@ export const KIN_PLACES = [
   {
     "id": "client",
     "name": "A client",
-    "web": [
-      "clients",
-      "?client"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinClient"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Amounts, contacts and history are owner-level. Someone who can't open it is told so. It opens short: who to call with Call and Email, what they owe to whoever sees Money, one Next list of both sides (five, then All N open tasks), a few projects (five on the web, three on the phone), then one counted row each for Contacts, Deals, Invoices and quotes, Files and Last contact. On the phone adding sits under the bar's Add and Edit under More.",
     "form": false
@@ -1350,18 +1243,14 @@ export const KIN_PLACES = [
   {
     "id": "client-form",
     "name": "Add or change a client",
-    "web": [
-      "clients",
-      "menu:Add",
-      "dialog:Add client"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinClientForm"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1371,12 +1260,7 @@ export const KIN_PLACES = [
   {
     "id": "contact",
     "name": "A client's contacts",
-    "web": [
-      "clients",
-      "?client",
-      "sheet:Contacts",
-      "dialog:Add contact"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinClient",
@@ -1384,8 +1268,8 @@ export const KIN_PLACES = [
       "KinContactForm"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1395,11 +1279,7 @@ export const KIN_PLACES = [
   {
     "id": "log-contact",
     "name": "Log a call or meeting with a client",
-    "web": [
-      "clients",
-      "?client",
-      "dialog:Log contact"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinClient",
@@ -1407,8 +1287,8 @@ export const KIN_PLACES = [
       "KinTouchForm"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1418,19 +1298,16 @@ export const KIN_PLACES = [
   {
     "id": "project",
     "name": "A project, its tasks, milestones and lead",
-    "web": [
-      "clients",
-      "?project"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinProject"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Its people list its tasks as they see them; a task marked Private stays out. Anyone on it, its lead or not, can edit its details and pin a note; its notes, price and terms need Can see Money. The lead is a label for who is asked first. Money and access controls stay with the owner level.",
     "form": false
@@ -1438,19 +1315,16 @@ export const KIN_PLACES = [
   {
     "id": "deals",
     "name": "Deals, by the company's stages",
-    "web": [
-      "clients",
-      "button:Deals"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "button:Deals"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "A member reaches Deals only with the Clients place on, and sees every deal but those marked private and those under a private client. The web shows a board with Won and Lost at its end; at phone width and on the phone, a list by stage. Totals stay per currency. The phone's Mine / Everyone switch is on the tab, as on Clients.",
     "form": false
@@ -1458,21 +1332,17 @@ export const KIN_PLACES = [
   {
     "id": "deal-concerns",
     "name": "What we hear, the concerns raised on deals",
-    "web": [
-      "clients",
-      "button:Deals",
-      "section:What we hear"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "button:Deals",
       "section:What we hear"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Agents put each worry a prospect raised on its deal as a short label with the words heard; the deal shows them under Concerns raised. What we hear counts, on the server, how many deals raised each and how many of those are open, won and lost, over the deals the reader sees.",
     "form": false
@@ -1480,21 +1350,17 @@ export const KIN_PLACES = [
   {
     "id": "deal-concern-deals",
     "name": "The deals a concern was raised on",
-    "web": [
-      "clients",
-      "button:Deals",
-      "section:What we hear"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "button:Deals",
       "KinDealsConcern"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "A row of What we hear opens the deals that raised it, each with its client and its stage or Won or Lost, under the same who-sees-what and whose filter as the count; one opens its page.",
     "form": false
@@ -1502,20 +1368,16 @@ export const KIN_PLACES = [
   {
     "id": "deal",
     "name": "A deal",
-    "web": [
-      "clients",
-      "button:Deals",
-      "?task"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinDeal"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Moves through the stages, wins (a prospect becomes a client) or loses with a reason, and reopens. Whoever looks after it moves it and hands it from Looked after by to someone who still sees it; a quote of its client is linked from a picker. Only the owner level marks it private.",
     "form": false
@@ -1523,20 +1385,16 @@ export const KIN_PLACES = [
   {
     "id": "deal-form",
     "name": "Add a deal",
-    "web": [
-      "clients",
-      "button:Deals",
-      "dialog:New deal"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinDealNew"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "A new deal names its first next step, or says there is none yet.",
     "form": true
@@ -1544,19 +1402,15 @@ export const KIN_PLACES = [
   {
     "id": "import-file",
     "name": "Bring clients, contacts and deals in from a file",
-    "web": [
-      "clients",
-      "menu:Add",
-      "?open"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "button:Import a file",
       "KinImport"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1566,22 +1420,17 @@ export const KIN_PLACES = [
   {
     "id": "deal-edit",
     "name": "Edit a deal",
-    "web": [
-      "clients",
-      "button:Deals",
-      "?task",
-      "dialog:Edit"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinDeal",
       "KinDealEdit"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Title, value, expected day, came from and the quote, from a picker of its client's quotes; the client stays. Web and phone send the same change.",
     "form": true
@@ -1589,18 +1438,15 @@ export const KIN_PLACES = [
   {
     "id": "deal-stages",
     "name": "The company's deal stages",
-    "web": [
-      "settings",
-      "section:Prospects"
-    ],
+    "web": [],
     "phone": [
       "KinDealStages"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Owners and Prospects editors can add, rename and reorder pipeline stages under Settings › Spaces › Prospects. On a phone, editors also open Prospects, Team layout, then Stages. Only owners remove stages, reassign open deals or set reminder timing.",
     "form": false
@@ -1608,17 +1454,14 @@ export const KIN_PLACES = [
   {
     "id": "deals-switch",
     "name": "Prospects switch, the switch that hides Prospects and deals everywhere",
-    "web": [
-      "settings",
-      "section:Spaces"
-    ],
+    "web": [],
     "phone": [
       "SettingsKin",
       "KinSections"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1636,17 +1479,14 @@ export const KIN_PLACES = [
       "Turn off a section",
       "Turn off the Money section"
     ],
-    "web": [
-      "settings",
-      "section:Sections"
-    ],
+    "web": [],
     "phone": [
       "SettingsKin",
       "KinSections"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1656,21 +1496,17 @@ export const KIN_PLACES = [
   {
     "id": "project-people",
     "name": "Who is on a project",
-    "web": [
-      "clients",
-      "?project",
-      "sheet:Add people"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinProject",
       "KinProjectPeople"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "The owner, a co-owner or anyone on it puts people and agents on it and takes them off; also from a teammate's sheet and when making a project. The person is told once, with a link; taken off, its tasks leave their list at once.",
     "form": true
@@ -1678,18 +1514,14 @@ export const KIN_PLACES = [
   {
     "id": "project-form",
     "name": "Add or change a project",
-    "web": [
-      "clients",
-      "menu:Add",
-      "dialog:Add project"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinProjectForm"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1699,12 +1531,7 @@ export const KIN_PLACES = [
   {
     "id": "milestone",
     "name": "Add a milestone",
-    "web": [
-      "clients",
-      "?project",
-      "section:More",
-      "dialog:Add milestone"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinProject",
@@ -1712,10 +1539,10 @@ export const KIN_PLACES = [
       "KinMilestoneForm"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Members see the milestones; only those who can add one are told to.",
     "form": true
@@ -1723,19 +1550,15 @@ export const KIN_PLACES = [
   {
     "id": "project-lead",
     "name": "Change a project's lead",
-    "web": [
-      "clients",
-      "?project",
-      "sheet:Project lead"
-    ],
+    "web": [],
     "phone": [
       "tab:clients",
       "KinProject",
       "KinProjectLead"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -1785,18 +1608,16 @@ export const KIN_PLACES = [
   {
     "id": "lists",
     "name": "Lists, everything the agents keep track of",
-    "web": [
-      "lists"
-    ],
+    "web": [],
     "phone": [
       "tab:tasks",
       "KinLists"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "On the web Lists is in the sidebar; on the phone under More on Tasks. Without Money a person sees only the lists the company shares with the team.",
     "form": false
@@ -1946,19 +1767,16 @@ export const KIN_PLACES = [
   {
     "id": "list-new",
     "name": "Make a new list without asking an agent",
-    "web": [
-      "lists",
-      "dialog:New list"
-    ],
+    "web": [],
     "phone": [
       "KinLists",
       "KinListNew"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's list_define does. Anyone can start or edit a team list; money columns, private lists, sharing toggles and archiving a list with entries stay owner-level. The tap is the agreement, so no proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show as it says them.",
     "form": true
@@ -1990,20 +1808,15 @@ export const KIN_PLACES = [
     "synonyms": [
       "Change who can see a list"
     ],
-    "web": [
-      "lists",
-      "?list",
-      "dialog:List settings",
-      "button:The team works on this list"
-    ],
+    "web": [],
     "phone": [
       "KinLists",
       "KinList",
       "KinListSettings"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -2121,8 +1934,8 @@ export const KIN_PLACES = [
       "KinBankSenderAdd"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "phone",
+      "co_owner": "phone",
       "lead": "none",
       "member": "none"
     },
@@ -2785,6 +2598,7 @@ export const KIN_PLACES = [
     "id": "bottom-bar",
     "name": "Choose and reorder the tabs between Chats and Files",
     "synonyms": [
+      "Hide a Space",
       "Pin",
       "Pin Space",
       "Unpin",
@@ -2819,7 +2633,20 @@ export const KIN_PLACES = [
       "Open a Space",
       "Open a record",
       "Add a record",
-      "Change a record"
+      "Change a record",
+      "Tasks",
+      "New task",
+      "Projects",
+      "Clients",
+      "Add a client",
+      "Deals",
+      "Money",
+      "Invoices",
+      "New invoice",
+      "Expenses",
+      "Quotes",
+      "Record a payment",
+      "Lists"
     ],
     "web": [
       "home",
@@ -2891,6 +2718,80 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "space-new",
+    "name": "Start a Space from a ready one or by asking an agent",
+    "synonyms": [
+      "New Space",
+      "Start a Space",
+      "Ready Space"
+    ],
+    "web": [
+      "home",
+      "button:New Space"
+    ],
+    "phone": [
+      "KinEngineNew",
+      "KinEngineStarter"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "",
+    "form": false
+  },
+  {
+    "id": "space-import",
+    "name": "Bring a file into a Space and take it back",
+    "synonyms": [
+      "Import a file",
+      "Import a CSV",
+      "Import into a Space"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "KinEngine",
+      "KinEngineImport"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Offered only to whoever the Space's rules let add those records.",
+    "form": false
+  },
+  {
+    "id": "space-history",
+    "name": "What happened in a Space, and undo it",
+    "synonyms": [
+      "Space history",
+      "Record history"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "KinEngine",
+      "KinEngineHistory"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "",
+    "form": false
+  },
+  {
     "id": "spaces-off-bar",
     "name": "Open a Space that is not pinned",
     "synonyms": [
@@ -2916,21 +2817,17 @@ export const KIN_PLACES = [
   {
     "id": "space-record-actions",
     "name": "Review and run a register action",
-    "web": [
-      "home",
-      "section:Spaces",
-      "dialog:Review changes"
-    ],
+    "web": [],
     "phone": [
       "SettingsKin",
       "KinBarPlaces",
       "KinSpace"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "Only actions offered on the open record are available. Held changes require the same person's confirmation.",
     "form": false
@@ -2944,20 +2841,17 @@ export const KIN_PLACES = [
       "Related rows",
       "Load more rows"
     ],
-    "web": [
-      "home",
-      "section:Spaces"
-    ],
+    "web": [],
     "phone": [
       "SettingsKin",
       "KinBarPlaces",
       "KinSpace"
     ],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
     },
     "note": "A child table pages past its first rows. Add, edit and remove appear only where the host allows them for this reader, and a row changed meanwhile is reloaded before trying again.",
     "form": false
@@ -2984,10 +2878,10 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "lead": "none",
+      "member": "none"
     },
-    "note": "For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.",
+    "note": "Owners and co-owners archive a Space from its Manage sheet; an archived one is under Archived in the sidebar.",
     "form": false
   },
   {

@@ -545,7 +545,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.docs.undoRecipe",
           "kin.docs.clearRecipeLabel",
           "kin.docs.labelRecipe",
-          "kin.docs.setDefaultRecipe",
           "kin.docs.startWhatWeSell",
         ] as const;
         for (const method of [...filesHandover, ...docsHandover]) {

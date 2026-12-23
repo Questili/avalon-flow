@@ -21,12 +21,7 @@ import { mSource, type M } from "gt-i18n";
 import { kinMayHaveGoneLine } from "./kinChoicePresentation.ts";
 import { KIN_TASK_RECORD, kinLateWords } from "./kinTaskRecord.ts";
 import { kinWorkFilterCleared, kinWorkFilterLabel } from "./kinWorkHome.ts";
-import {
-  KIN_WORK_COPY,
-  type KinWorkAction,
-  type KinWorkChangesState,
-  type KinWorkNotice,
-} from "./kinWorkChanges.ts";
+import { KIN_WORK_COPY, type KinWorkAction, type KinWorkNotice } from "./kinWorkChanges.ts";
 import {
   KIN_WORK_DEFAULT_FILTER,
   KIN_WORK_STEPS,
@@ -459,10 +454,6 @@ export type KinTaskStep =
   | { readonly kind: "told"; readonly line: string };
 
 const QUESTION_BUTTONS = 3;
-
-/** The open task's row leaves its card to the task beside it: one set of answer buttons, not two. */
-export const kinTaskRowStep = <T extends KinTaskStep>(step: T | null, open: boolean): T | null =>
-  open && step !== null && (step.kind === "send" || step.kind === "question") ? null : step;
 
 /**
  * What a row's step did stands for the card it answered (`widgetId`): once the list reads a newer
@@ -1097,16 +1088,6 @@ export function kinTasksWithTicked<R extends KinRecord>(
       : item,
   );
 }
-
-/** The ticked rows still held: while a change to one saves, or the list's notice (its Undo) is up. */
-export const kinTasksTickedShown = <R extends KinRecord>(
-  ticked: ReadonlyArray<KinTaskTicked<R>>,
-  changes: Pick<KinWorkChangesState, "pending">,
-  notice: KinWorkNotice | null,
-): ReadonlyArray<KinTaskTicked<R>> =>
-  notice !== null || ticked.some((held) => changes.pending[held.item.key] !== undefined)
-    ? ticked
-    : [];
 
 /**
  * A row's tick: marking done holds the row where it stands (`held`, the rows still shown); a

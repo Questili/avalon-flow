@@ -1,7 +1,6 @@
 import type { KinShell } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSearchHint, kinSearchPlaceholder } from "./kinDocs.ts";
 import {
   KIN_SECTION_SWITCHES,
   kinPickerNamed,
@@ -227,26 +226,6 @@ describe("kinSectionNamed", () => {
     ]);
     expect(named.choices).toBe(picker.choices);
     expect(kinPickerNamed(patients, { ...picker, noun: "project" as const }).label).toBe("Client");
-  });
-
-  it("searches only the sections that are on, in the company's words", () => {
-    expect(kinSearchPlaceholder(defaults)).toBe("Search tasks, clients, docs and money");
-    expect(kinSearchPlaceholder(patients)).toBe("Search tasks, patients, docs and money");
-    expect(kinSearchPlaceholder(off("clients", "invoices"))).toBe("Search tasks, docs and money");
-    expect(kinSearchPlaceholder(off("money"))).toBe("Search tasks, clients and docs");
-    expect(kinSearchHint({ all: false, money: true }, defaults).detail).toBe(
-      "Tasks, clients, contacts, projects, docs and money you can see, by any words in them. Messages in your chats too.",
-    );
-    expect(kinSearchHint({ all: true, money: true }, defaults).detail).toBe(
-      "Tasks, clients, contacts, projects, docs, money, and the decisions your agents remember, by any words in them. Messages in your chats too.",
-    );
-  });
-
-  it("names money only to someone who can open it", () => {
-    expect(kinSearchPlaceholder(defaults, false)).toBe("Search tasks, clients and docs");
-    expect(kinSearchHint({ all: false, money: true }, defaults, false).detail).toBe(
-      "Tasks, clients, contacts, projects and docs you can see, by any words in them. Messages in your chats too.",
-    );
   });
 });
 

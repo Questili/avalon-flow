@@ -1,7 +1,6 @@
 import {
   EnvironmentId,
   KinOrgId,
-  KinPersonId,
   kinOpenApply,
   kinOpenDiff,
   type KinEngineWaitItem,
@@ -11,7 +10,6 @@ import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinOpenNeeds } from "../kinOpenList.ts";
 import { makeKinBarOrder } from "./barOrder.ts";
 import type { KinEngineShown } from "./hooks.ts";
 import { kinBarOrder, kinSpacePlaces } from "./places.ts";
@@ -98,7 +96,7 @@ describe("client-runtime engine waits helpers", () => {
     expect(kinOpenDiff(second, countsOnly)).not.toBeNull();
   });
 
-  it("formats plain subtitles and feeds kinOpenNeeds and Waiting on you banner", () => {
+  it("words a waiting row plainly and counts Spaces in the Waiting on you banner", () => {
     const late = item({ say: "See patient" });
     const todayTimed = item({
       by: "2026-12-22T14:30",
@@ -110,24 +108,6 @@ describe("client-runtime engine waits helpers", () => {
     expect(kinSpaceWaitDetail(late, NOW)).toBe("Was due Dec 20 · Clinic · See patient");
     expect(kinSpaceWaitDetail(todayTimed, NOW)).toBe("Due today at 14:30 · Clinic");
     expect(kinSpaceWaitDetail(undated, NOW)).toBe("Clinic");
-
-    const listed = kinOpenNeeds(readWith([late]), {
-      owed: null,
-      chats: [],
-      agentNames: new Map(),
-      names: { me: KinPersonId.make("dev"), people: new Map(), agents: new Map(), zone: "UTC" },
-      now: NOW,
-    });
-    expect(listed.needs).toEqual([
-      {
-        id: "space:bookings:1:waits",
-        kind: "space",
-        title: "Asha",
-        detail: kinSpaceWaitDetail(late, NOW),
-        late: true,
-        open: { type: "space", space: "clinic", recordId: "bookings:1" },
-      },
-    ]);
 
     expect(kinWaitingBannerWithSpaces(null, 0)).toBeNull();
     expect(kinWaitingBannerWithSpaces(null, 2)).toEqual({

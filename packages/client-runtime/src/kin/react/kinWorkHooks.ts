@@ -742,5 +742,4 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
 }
 
 export type KinWorkHooks = ReturnType<typeof makeKinWorkHooks>;
-export type KinWorkChangesHandle = ReturnType<KinWorkHooks["useKinWorkChanges"]>;
 export type KinWorkChoices = ReturnType<KinWorkHooks["useKinWorkChoices"]>;

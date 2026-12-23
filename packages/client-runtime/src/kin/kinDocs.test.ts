@@ -26,7 +26,6 @@ import {
   KIN_SEARCH_LIMIT,
   kinSearchCategoryGroups,
   kinSearchFull,
-  kinSearchHint,
   kinSearchMessageRow,
   KIN_DOCS,
   kinDocChangeItem,
@@ -911,8 +910,6 @@ describe("createKinSearch", () => {
   });
 
   it("groups search hits by category and drops technical ID examples from the empty hint", () => {
-    const hint = kinSearchHint({ all: true, money: true }, null, true);
-    expect(hint.detail).not.toContain("W-12");
     const hit = (key: string, kind: "work" | "clients" | "docs" | "invoices") =>
       kinSearchHit({
         recordId: KinRecordId.make(key),

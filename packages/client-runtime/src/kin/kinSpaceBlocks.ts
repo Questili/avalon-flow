@@ -242,10 +242,6 @@ const MONEY_SLOT_PART: ReadonlyMap<string, KinMoneyBlock | null> = new Map(
   KIN_SPACE_HOME_SLOTS.money.map(({ slot, part }) => [slot, part]),
 );
 
-/** The Money home part a native slot renders, `null` for `moneyActions`, or `undefined` otherwise. */
-export const kinSpaceMoneySlotPart = (slot: string): KinMoneyBlock | null | undefined =>
-  MONEY_SLOT_PART.get(slot);
-
 /** Visible Money slots this viewer may subscribe to, mapped from block id to part (`null` for actions). */
 export function kinSpaceMoneyParts(
   blocks: readonly KinSpaceBlock[],

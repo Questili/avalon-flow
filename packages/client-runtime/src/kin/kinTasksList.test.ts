@@ -37,7 +37,6 @@ import {
   kinTasksScopeTotals,
   kinTasksSharedAbout,
   kinTaskStep,
-  kinTaskRowStep,
   kinTaskStepStatusShown,
   kinTasksByMove,
   kinTasksDealFacts,
@@ -47,7 +46,6 @@ import {
   kinTasksMostUrgent,
   kinTasksOnCount,
   kinTasksTick,
-  kinTasksTickedShown,
   kinTasksWithFacts,
   kinTasksWithTicked,
   kinTaskAudienceWord,
@@ -583,24 +581,6 @@ describe("a ticked row stays in its place while its Undo can be reached", () => 
     // The host's next read leaves B out: without the hold, C would slide up under the thumb.
     const after = listed([row("A"), row("C")]);
     expect(shape(after)).toEqual(["A:open^", "C:open$"]);
-    const held = kinTasksTickedShown(first.ticked, { pending: {} }, { ...notice, key: "B" });
-    expect(shape(kinTasksWithTicked(after, held, done))).toEqual(["A:open^", "B:done~", "C:open$"]);
-    // A second quick tick holds both, each in its own place.
-    const second = kinTasksTick({
-      held,
-      items: kinTasksWithTicked(after, held, done),
-      key: "C",
-      action: { type: "state", state: "done" },
-      notice: null,
-    });
-    const both = kinTasksTickedShown(second.ticked, { pending: { C: { state: "done" } } }, null);
-    expect(shape(kinTasksWithTicked(listed([row("A")]), both, done))).toEqual([
-      "A:open^",
-      "B:done~",
-      "C:done~$",
-    ]);
-    // The Undo bar went: nothing is held, and the rows leave together.
-    expect(kinTasksTickedShown(second.ticked, { pending: {} }, null)).toEqual([]);
   });
 
   it("holds the last task's group until Undo goes away, without an all-clear", () => {
@@ -1040,20 +1020,6 @@ describe("kinTaskStepStatusShown", () => {
     expect(kinTaskStepStatusShown(sent, step("w-2"))).toBeNull();
     const busy = { kind: "busy", id: "confirm" } as const;
     expect(kinTaskStepStatusShown(busy, step("w-2"))).toBe(busy);
-  });
-
-  it("leaves the open task's card to the task beside it, and keeps a nudge on its row", () => {
-    const asked = kinTaskStep(
-      row("A", { owner: chief }),
-      { key: "A", group: "needsYou", card: card() },
-      names,
-      now,
-    );
-    expect(asked).not.toBeNull();
-    expect(kinTaskRowStep(asked, false)).toBe(asked);
-    expect(kinTaskRowStep(asked, true)).toBeNull();
-    const told = { kind: "told", line: "Zoya handed it back" } as const;
-    expect(kinTaskRowStep(told, true)).toBe(told);
   });
 });
 

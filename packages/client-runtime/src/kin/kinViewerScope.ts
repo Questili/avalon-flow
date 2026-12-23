@@ -115,10 +115,3 @@ export function kinMoneyNothingShown(
     detail: resolve(msg("Labelled entries and bank rows stay with the owners.")),
   };
 }
-
-/** "Nobody owes you anything right now" is a fact only for the owner level. */
-export function kinNothingOwed(scope: KinViewerScope): string {
-  return scope.all
-    ? "Nobody owes you anything right now."
-    : "Nothing owed is shared with you. An owner decides what the team sees.";
-}

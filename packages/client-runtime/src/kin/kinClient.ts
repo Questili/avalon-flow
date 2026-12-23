@@ -42,7 +42,6 @@ import {
   type KinPeopleListInput,
   type KinPeopleListDevicesInput,
   type KinRecoveryCodeInput,
-  type KinStatementPasswordsInput,
   type KinAgentDefaultsInput,
   type KinAgentPageInput,
   type KinReachListInput,
@@ -308,11 +307,6 @@ export function makeKinClient<R, ER>(
     tag: KIN_PEOPLE_WS_METHODS.peopleRecoveryCode,
   });
   const readRecoveryCode = kinGuardedRead(recoveryCodeRead);
-  const statementPasswordsList = createKinRpcCommand(runtime, {
-    label: "kin:statement:passwords:list",
-    tag: "kin.work.statementPasswords",
-  });
-  const readStatementPasswords = kinGuardedRead(statementPasswordsList);
   const profilesRead = createKinRpcCommand(runtime, {
     label: "kin:profiles:read",
     tag: KIN_PEOPLE_WS_METHODS.peopleProfiles,
@@ -608,12 +602,12 @@ export function makeKinClient<R, ER>(
     readonly input: { readonly orgId: KinOrgId };
   }) => billsAddedFamily(`${target.environmentId}:${target.input.orgId}`);
 
-  // Expenses move as bills are read and kept; the screen follows the batch's card for the rest.
-  const billsMoved = kinWorkRefreshOn(["expenses"], (target) =>
+  // Who may see money moves with the people, and a refused read stays refused until asked again.
+  const billsMoved = (target: Parameters<typeof billsAdded>[0]) =>
     Atom.make(
-      (get) => `${get(billsAdded(target))}:${get(kinRefreshOn("moneyStatements")(target))}`,
-    ),
-  );
+      (get) =>
+        `${get(billsAdded(target))}:${get(kinRefreshOn("moneyStatements")(target))}:${get(kinRefreshOn("people")(target))}`,
+    );
   const billsChangesFamily = Atom.family((key: string) => {
     const [environmentId, orgId] = JSON.parse(key) as [EnvironmentId, KinOrgId];
     const moved = billsMoved({ environmentId, input: { orgId } });
@@ -896,7 +890,7 @@ export function makeKinClient<R, ER>(
         return yield* readAgentPage(input);
       }),
       staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(["work"], kinRefreshOn("leads")),
+      refreshTrigger: kinRefreshOn("leads"),
     }),
     agentDefaults: createKinQueryAtomFamily(runtime, {
       label: "kin:agent-defaults",
@@ -1431,12 +1425,15 @@ export function makeKinClient<R, ER>(
         return yield* readPins(input);
       }),
       staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn("any", (target) => {
+      refreshTrigger: (target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: KinChatPinsInput;
+      }) => {
         const pins = kinRefreshOn("pins")(target);
         const people = kinRefreshOn("people")(target);
         const timeZone = kinRefreshOn("timeZone")(target);
         return Atom.make((get) => `${get(pins)}|${get(people)}|${get(timeZone)}`);
-      }),
+      },
     }),
     chatPin: createKinRpcCommand(runtime, {
       label: "kin:chat-pin",
@@ -1621,22 +1618,6 @@ export function makeKinClient<R, ER>(
       concurrency: { mode: "singleFlight", key: ({ input }) => input.statementId },
     }),
     /** The accounts whose statement password Kin keeps, never the password; the owner's alone. */
-    statementPasswordsList,
-    statementPasswords: createKinQueryAtomFamily(runtime, {
-      label: "kin:statement:passwords",
-      execute: Effect.fn("KinClient.statementPasswords")(function* (
-        input: KinStatementPasswordsInput,
-      ) {
-        return yield* readStatementPasswords(input);
-      }),
-      staleTimeMs: 30_000,
-    }),
-    /** Drops one account's kept password; its next statement asks again. */
-    statementForgetAccount: createKinRpcCommand(runtime, {
-      label: "kin:statement:forget-account",
-      tag: "kin.work.statementForgetAccount",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.account },
-    }),
     memoryUndo: createKinRpcCommand(runtime, {
       label: "kin:memory:undo",
       tag: "kin.memory.undo",
@@ -2704,11 +2685,6 @@ export function makeKinClient<R, ER>(
       label: "kin:docs:label-recipe",
       tag: "kin.docs.labelRecipe",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.recipe}` },
-    }),
-    setDefaultRecipe: createKinRpcCommand(runtime, {
-      label: "kin:docs:set-default-recipe",
-      tag: "kin.docs.setDefaultRecipe",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     docLabel: createKinRpcCommand(runtime, {
       label: "kin:docs:label",

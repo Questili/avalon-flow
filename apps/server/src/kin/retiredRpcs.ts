@@ -2,7 +2,6 @@ import {
   KinBankSenderRpcs,
   KinChatError,
   KinDealRpcs,
-  KinDocsRpcs,
   KinFinanceRpcs,
   KinImportRpcs,
   KinMoneyAnswerRpcs,
@@ -31,7 +30,6 @@ const KEPT = [
 type Kept = (typeof KEPT)[number];
 
 type GoalTag = "kin.goals.list" | "kin.goals.save";
-type DocTag = "kin.docs.setDefaultRecipe";
 const isGoal = (tag: string): tag is GoalTag => tag.startsWith("kin.goals.");
 const every = [
   ...KinWorkRpcs,
@@ -46,7 +44,6 @@ const every = [
   ...KinSpaceRpcs,
   ...KinUiRpcs,
   ...KinPulseRpcs.filter((rpc) => isGoal(rpc._tag)),
-  ...KinDocsRpcs.filter((rpc) => rpc._tag === "kin.docs.setDefaultRecipe"),
 ];
 type Tag = Exclude<
   | (
@@ -62,8 +59,7 @@ type Tag = Exclude<
       | (typeof KinSpaceRpcs)[number]
       | (typeof KinUiRpcs)[number]
     )["_tag"]
-  | GoalTag
-  | DocTag,
+  | GoalTag,
   Kept
 >;
 

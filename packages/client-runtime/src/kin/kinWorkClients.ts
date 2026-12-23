@@ -646,33 +646,6 @@ export function kinClientsQuery(
   };
 }
 
-/** "Me", "Everyone", or whoever else was picked, as the filter's chip names it. */
-export function kinClientsLookedAfterLabel(
-  who: KinClientsFilter["lookedAfter"],
-  names: KinWorkNames,
-): string {
-  if (who === "anyone") return KIN_CLIENTS.anyone;
-  return kinWorkName(who, names, KIN_CLIENTS.me);
-}
-
-/** Everyone else who could look after a client, people before agents, each by name. */
-export function kinClientsLookedAfterChoices(
-  names: Pick<KinWorkNames, "people" | "agents" | "retired" | "me">,
-): ReadonlyArray<{ readonly who: KinWorkPrincipal; readonly key: string; readonly name: string }> {
-  const people = [...names.people]
-    .filter(([personId]) => personId !== names.me)
-    .map(([personId, name]) => ({ who: { _tag: "person", personId } as KinWorkPrincipal, name }));
-  const agents = [...names.agents]
-    .filter(([agentId]) => names.retired?.has(agentId) !== true)
-    .map(([agentId, name]) => ({ who: { _tag: "agent", agentId } as KinWorkPrincipal, name }));
-  const byName = (a: { readonly name: string }, b: { readonly name: string }) =>
-    a.name.localeCompare(b.name);
-  return [...people.sort(byName), ...agents.sort(byName)].map((one) => ({
-    ...one,
-    key: kinWorkPrincipalKey(one.who),
-  }));
-}
-
 type Owed = Pick<KinPartyRow, "weOwe" | "theyOwe" | "late" | "overdue" | "owed">;
 
 /** "₹47,200 owed · 2 to do (1 late) · Waiting on 1 (1 overdue)", or "Nothing open". */
@@ -1402,32 +1375,6 @@ export function kinClientOwes(
 export const kinClientInvoicesLine = (client: { readonly invoices: string } | undefined): string =>
   client === undefined ? KIN_CLIENT_PAGE.nothingOwed : client.invoices;
 
-/**
- * What closing a client leaves behind, said before it happens: what it still owes stays in Money,
- * its open tasks stay in Tasks.
- */
-export function kinClientCloseDetail(
-  owes: KinClientOwesView | null,
-  party: Pick<KinPartyPage["party"], "owed" | "owedOverdue">,
-  openTasks: number,
-): string {
-  const owed = party.owed ?? [];
-  const overdue = party.owedOverdue ?? [];
-  return [
-    owes === null || owed.length === 0
-      ? null
-      : overdue.length === 0
-        ? `It still owes ${kinTotalsText(owed)}; that stays in Money.`
-        : `It still owes ${kinTotalsText(owed)}, of which ${kinTotalsText(overdue)} is overdue; that stays in Money.`,
-    openTasks === 0
-      ? null
-      : `Its ${kinCount(openTasks, "open task")} ${openTasks === 1 ? "stays" : "stay"} in Tasks.`,
-    "You can reopen it from More.",
-  ]
-    .filter((part) => part !== null)
-    .join(" ");
-}
-
 // Projects
 
 export interface KinProjectsFilter {
@@ -1462,16 +1409,6 @@ export function kinProjectsQuery(
     ...(text === "" ? {} : { text }),
     ...(filter.party === undefined ? {} : { party: filter.party.key }),
   };
-}
-
-/** The one removable chip: what the list narrows to, or null when it shows what is under way. */
-export function kinProjectsChip(filter: KinProjectsFilter): string | null {
-  const view =
-    filter.view === KIN_PROJECTS_DEFAULT_FILTER.view
-      ? null
-      : (KIN_PROJECT_VIEWS.find((one) => one.id === filter.view)?.label ?? null);
-  const parts = [view, filter.party?.title ?? null].filter((part) => part !== null);
-  return parts.length === 0 ? null : parts.join(" · ");
 }
 
 /** How a project is going, as the host worked it out. Shown, never typed. */

@@ -1,6 +1,5 @@
 import {
   formatKinWhen,
-  KIN_CURRENCY_CODES,
   KIN_IMPORT_MAX_FILE_BYTES,
   kinBytesText,
   type KinImportApplied,
@@ -184,12 +183,6 @@ export function kinImportRemap(
     columns: mapping.columns.map((one, i) => (i === change.index ? change.target : one)),
   };
 }
-
-/** The company's own currency first, then every other Kin knows. */
-export const kinImportCurrencies = (home: string): ReadonlyArray<string> => [
-  home,
-  ...[...KIN_CURRENCY_CODES].filter((code) => code !== home).sort(),
-];
 
 /** Said before the file is sent, in the host's own sentence. */
 export const kinImportTooBig = (bytes: number) =>

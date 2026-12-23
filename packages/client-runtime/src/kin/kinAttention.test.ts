@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures read days relative to a fixed local date.
 import {
   KinAgentId,
-  KinChatId,
   KinPersonId,
   KinRecordId,
   type KinGoal,
@@ -15,22 +14,16 @@ import {
   KIN_ATTENTION,
   kinAsideOf,
   kinAttention,
-  kinAttentionCount,
   kinAttentionMenu,
   kinGoalDraft,
   kinGoalView,
   kinGotItCall,
-  kinNeedsYouBeside,
   kinNotNowCall,
   kinPlainDates,
   kinSetAsideDays,
   kinTaskReminders,
-  kinTasksAttention,
-  kinTasksBadgeCount,
-  kinTasksBlock,
 } from "./kinAttention.ts";
 import { kinRateDay } from "./kinCurrency.ts";
-import type { KinNeedsYouRow } from "./kinWorkHome.ts";
 
 // Invented projects, clients and figures only.
 const at = DateTime.makeUnsafe(Date.UTC(2026, 10, 15));
@@ -57,7 +50,6 @@ const read = (facts: ReadonlyArray<KinPulseFact>): KinPulseRead => ({
   total: facts.length,
   facts,
 });
-const owed = (key: string) => fact("invoice_overdue", key);
 const now = new Date(2026, 10, 15);
 const names = new Map([["owner", "Arjun"]]);
 
@@ -216,7 +208,6 @@ describe("kinAttention", () => {
     const money = kinAttention(read(facts), { scope: { type: "money" }, names, now });
     expect(money.open).toHaveLength(0);
     expect(money.handled).toHaveLength(1);
-    expect(kinAttentionCount(read(facts))).toBe(3);
     // "N more not listed" is the quiet last line of its group, never a row or a count.
     const overflow = (id: string, family: KinPulseFact["family"]): KinPulseFact => ({
       ...fact("task_late", id),
@@ -238,78 +229,6 @@ describe("kinAttention", () => {
       { id: "sense_overflow:bills", text: "12 more bills not listed", open: { type: "money" } },
     ]);
     expect(kinAttention(capped, { scope: { type: "money" }, names, now }).more).toHaveLength(1);
-    expect(kinAttentionCount(capped)).toBe(3);
-    const all = kinAttention(read([...facts.slice(0, 2), fact("invoice_overdue", "INV-2")]), {
-      scope: { type: "all" },
-      names,
-      now,
-    });
-    const tasks = kinTasksAttention(all.open);
-    expect(tasks.rows.map((row) => row.factKey)).toEqual(["task_late:W-2", "task_due_soon:W-1"]);
-    expect(tasks.money).toBe(1);
-    // "See all N" counts what the Tasks badge counts: Money's row is as many things as it says.
-    const twoOwed = read([...facts.slice(0, 2), ...["INV-2", "INV-3"].map(owed)]);
-    const owing = kinTasksAttention(
-      kinAttention(twoOwed, { scope: { type: "all" }, names, now }).open,
-    );
-    const block = kinTasksBlock({
-      ownerLevel: true,
-      onMe: new Set(),
-      attention: owing.rows,
-      needs: owing.moneyRow === null ? [] : [owing.moneyRow],
-      hidden: owing.hidden,
-      handled: 0,
-      expanded: false,
-    });
-    expect(block?.total).toBe(
-      kinTasksBadgeCount({ ownerLevel: true, attention: twoOwed, mineDue: null }),
-    );
-    // Three rows fit, so no "See all" that would open nothing new.
-    expect(block?.more).toBe(false);
-    // A task under "On me" leaves the block's rows, not its count, which stays the badge's.
-    const onMe = kinTasksBlock({
-      ownerLevel: true,
-      onMe: new Set(["W-2"]),
-      attention: owing.rows,
-      needs: owing.moneyRow === null ? [] : [owing.moneyRow],
-      hidden: owing.hidden,
-      handled: 0,
-      expanded: false,
-    });
-    expect(onMe?.attention.map((row) => row.factKey)).toEqual(["task_due_soon:W-1"]);
-    expect(onMe?.total).toBe(
-      kinTasksBadgeCount({ ownerLevel: true, attention: twoOwed, mineDue: null }),
-    );
-    expect(onMe?.onMe).toBe(1);
-    // What waits on you is never behind "See all": the sidebar's "Waiting on you" lists it.
-    const waitingRow: KinNeedsYouRow = {
-      id: "waiting:w-1",
-      kind: "waiting",
-      title: "Draft to approve · Chief of staff",
-      detail: "Approve it to go as a proposal?",
-      late: false,
-      open: { type: "chat", chatId: KinChatId.make("chat-1"), messageId: null },
-    };
-    const lateTask: KinNeedsYouRow = {
-      id: "task:W-9",
-      kind: "task",
-      title: "Send the deck",
-      detail: "W-9 · Late",
-      late: true,
-      open: { type: "task", key: "W-9" },
-    };
-    const full = kinTasksBlock({
-      ownerLevel: true,
-      onMe: new Set(),
-      attention: owing.rows,
-      needs: [...(owing.moneyRow === null ? [] : [owing.moneyRow]), lateTask, waitingRow],
-      hidden: 0,
-      handled: 0,
-      expanded: false,
-    });
-    expect(full?.needs.map((row) => row.id)).toEqual(["attention:money", waitingRow.id]);
-    expect(full?.attention).toHaveLength(2);
-    expect(full?.more).toBe(true);
     // A project or client fact does not repeat its own name after its key.
     const own = kinAttention(
       read([
@@ -334,46 +253,6 @@ describe("kinAttention", () => {
       { scope: { type: "all" }, names, now },
     );
     expect(own.open.map((row) => row.about).toSorted()).toEqual(["C-1", "P-1 · Lumen"]);
-  });
-
-  it("leaves out of Needs you what an attention row already covers", () => {
-    const attention = kinAttention(
-      read([
-        fact("task_late", "W-2"),
-        fact("invoice_overdue", "INV-1"),
-        fact("task_stalled", "W-7", {
-          handled: {
-            by: { _tag: "person", personId: KinPersonId.make("owner") },
-            at,
-            until: DateTime.makeUnsafe(Date.UTC(2026, 10, 18)),
-            note: null,
-          },
-        }),
-      ]),
-      {
-        scope: { type: "all" },
-        names,
-        now,
-      },
-    );
-    const row = (id: string, open: KinNeedsYouRow["open"]): KinNeedsYouRow => ({
-      id,
-      kind: "task",
-      title: id,
-      detail: "",
-      late: false,
-      open,
-    });
-    const rest = kinNeedsYouBeside(
-      [
-        row("task:W-2", { type: "task", key: "W-2" }),
-        row("task:W-5", { type: "task", key: "W-5" }),
-        row("task:W-7", { type: "task", key: "W-7" }),
-        row("money:overdue", { type: "money" }),
-      ],
-      attention,
-    );
-    expect(rest.map((one) => one.id)).toEqual(["task:W-5"]);
   });
 
   it("words the host's ISO days as a person reads them", () => {

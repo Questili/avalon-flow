@@ -17,7 +17,6 @@ import {
   type KinWorkRowMove,
   type KinWorkRows,
 } from "@t3tools/contracts";
-import type * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -716,82 +715,6 @@ function kinWorkPageFollower(
       const now = rows();
       const activeEpoch = held?.page.epoch ?? readEpoch;
       return activeEpoch !== null && now !== null && activeEpoch !== now.epoch;
-    },
-  };
-}
-
-/**
- * One read of Work's tasks (a person's due today) kept current: read once, then brought up to
- * date from the rows the stream sends, and read again only when those can't say.
- */
-export function createKinWorkFollowedRead(options: {
-  readonly read: (
-    input: KinWorkListInput,
-  ) => Promise<AtomCommandResult<KinWorkListResult, unknown>>;
-  readonly rows: () => KinWorkRows | null;
-  /**
-   * The rows to show for `input`; an empty list when the first read failed, with that failure's
-   * cause as `failed` (null once any read came back).
-   */
-  readonly onChange: (
-    records: ReadonlyArray<KinRecord>,
-    input: KinWorkListInput,
-    failed: Cause.Cause<unknown> | null,
-  ) => void;
-}) {
-  const follow = kinWorkPageFollower(options.rows, { ignoreTotal: true });
-  let asked: KinWorkListInput | null = null;
-  let askedEpoch: number | null = null;
-  let shown: ReadonlyArray<KinRecord> | null = null;
-  let failed: Cause.Cause<unknown> | null = null;
-  let generation = 0;
-  const read = async (input: KinWorkListInput) => {
-    const mine = ++generation;
-    const result = await follow.read(input, options.read);
-    if (mine !== generation) return;
-    // A failed reread keeps what was shown; the stale notice says the page is behind.
-    if (AsyncResult.isSuccess(result)) {
-      shown = result.value.records;
-      failed = null;
-    } else if (shown === null) {
-      shown = [];
-      failed = AsyncResult.isFailure(result) ? result.cause : null;
-    }
-    options.onChange(shown, input, failed);
-  };
-  return {
-    /** Wants `input` as of a change to Work; reads only what the stream couldn't bring. */
-    update: (input: KinWorkListInput, epoch?: number | null) => {
-      const epochChanged =
-        epoch !== undefined && epoch !== null && askedEpoch !== null && epoch !== askedEpoch;
-      if (epoch !== undefined && epoch !== null) askedEpoch = epoch;
-      const same = asked !== null && JSON.stringify(input) === JSON.stringify(asked);
-      const caught =
-        !same || shown === null || epochChanged || follow.newEpoch() ? null : follow.catchUp(shown);
-      asked = input;
-      if (caught === null) return void read(input);
-      const before = shown;
-      if (
-        before === null ||
-        caught.records.length !== before.length ||
-        caught.records.some((record, index) => record !== before[index])
-      ) {
-        shown = caught.records;
-        options.onChange(shown, input, failed);
-      }
-    },
-    /** Reads `input` again after its first read failed (Try again). */
-    retry: () => {
-      if (asked === null) return;
-      shown = null;
-      void read(asked);
-    },
-    /** Stops caring about a read in flight; the next `update` reads afresh. */
-    dispose: () => {
-      generation += 1;
-      asked = null;
-      askedEpoch = null;
-      shown = null;
     },
   };
 }

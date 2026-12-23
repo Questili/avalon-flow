@@ -2,7 +2,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError, AuthKinChatScope } from "./auth.ts";
-import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KinDay } from "./kinMoney.ts";
 
@@ -204,20 +204,6 @@ export const KinStatementRowsResult = Schema.Struct({
 });
 export type KinStatementRowsResult = typeof KinStatementRowsResult.Type;
 
-/** Accounts whose statement password Kin keeps; never the password itself. */
-export const KinStatementPasswordsInput = Schema.Struct({ orgId: KinOrgId });
-export type KinStatementPasswordsInput = typeof KinStatementPasswordsInput.Type;
-export const KinStatementPasswordsResult = Schema.Struct({
-  accounts: Schema.Array(
-    Schema.Struct({ account: TrimmedNonEmptyString, label: Label, rememberedAt: IsoDateTime }),
-  ),
-});
-export type KinStatementPasswordsResult = typeof KinStatementPasswordsResult.Type;
-export const KinStatementForgetAccountInput = Schema.Struct({
-  orgId: KinOrgId,
-  account: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
-});
-export type KinStatementForgetAccountInput = typeof KinStatementForgetAccountInput.Type;
 export const KinStatementUndoInput = Schema.Struct({
   orgId: KinOrgId,
   statementId: TrimmedNonEmptyString,
@@ -250,8 +236,6 @@ const KIN_STATEMENT_WS_METHODS = {
   reread: "kin.work.statementReread",
   select: "kin.work.statementSelect",
   rows: "kin.work.statementRows",
-  passwords: "kin.work.statementPasswords",
-  forgetAccount: "kin.work.statementForgetAccount",
 } as const;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
@@ -292,16 +276,6 @@ export const KinStatementRpcs = [
     success: KinStatementRowsResult,
     error,
   }),
-  Rpc.make(KIN_STATEMENT_WS_METHODS.passwords, {
-    payload: KinStatementPasswordsInput,
-    success: KinStatementPasswordsResult,
-    error,
-  }),
-  Rpc.make(KIN_STATEMENT_WS_METHODS.forgetAccount, {
-    payload: KinStatementForgetAccountInput,
-    success: KinStatementPasswordsResult,
-    error,
-  }),
 ] as const;
 
 export const KIN_STATEMENT_RPC_SCOPES = {
@@ -312,10 +286,8 @@ export const KIN_STATEMENT_RPC_SCOPES = {
   [KIN_STATEMENT_WS_METHODS.undo]: AuthKinChatScope,
   [KIN_STATEMENT_WS_METHODS.reread]: AuthKinChatScope,
   [KIN_STATEMENT_WS_METHODS.select]: AuthKinChatScope,
-  [KIN_STATEMENT_WS_METHODS.forgetAccount]: AuthKinChatScope,
-  // Statement rows and kept accounts are the owner's money: read as Money is.
+  // Statement rows are the owner's money: read as Money is.
   [KIN_STATEMENT_WS_METHODS.rows]: AuthKinChatScope,
-  [KIN_STATEMENT_WS_METHODS.passwords]: AuthKinChatScope,
 } as const;
 
 export const KIN_MONEY_IN_CHECK_CARD = "money_in_check";

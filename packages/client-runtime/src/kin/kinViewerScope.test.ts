@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   kinMoneyNothingShown,
-  kinNothingOwed,
   kinNothingShown,
   kinScopeNote,
   kinViewerScope,
@@ -21,15 +20,8 @@ const me = (
 
 describe("kinViewerScope", () => {
   it("says an empty place is empty only to the owner level, and to anyone else what they can see", () => {
-    for (const access of ["owner", "co_owner"] as const) {
-      const scope = kinViewerScope(me(access));
-      expect(kinScopeNote("money", scope)).toBeNull();
-      expect(kinNothingShown("money", scope)).toBeNull();
-      expect(kinNothingOwed(scope)).toBe("Nobody owes you anything right now.");
-    }
     const member = kinViewerScope(me("member"));
     expect(kinNothingShown("money", member)?.title).toBe("Nothing here");
-    expect(kinNothingOwed(member)).toContain("An owner decides");
     // Before the host has said who this is, never overclaim.
     expect(kinNothingShown("clients", kinViewerScope(null))?.title).toBe("No clients you can see");
   });

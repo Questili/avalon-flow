@@ -23,7 +23,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { AtomCommandResult } from "../state/runtime.ts";
 import {
-  KIN_UNAVAILABLE_LINK,
   KIN_WORK_DEFAULT_FILTER,
   KIN_WORK_NO_DRAFT,
   KIN_WORK_TITLE_TOO_LONG,
@@ -56,7 +55,6 @@ import {
   kinWorkListQuery,
   kinWorkOverview,
   kinWorkRow,
-  kinWorkRowMarked,
   kinWorkOffline,
   kinWorkOnlyOwner,
   kinWorkScreenState,
@@ -898,19 +896,6 @@ describe("a task on an older host", () => {
     expect(kinWorkRow(record({ owner: lead }), names, now).ownerRetired).toBe(false);
   });
 
-  it("keeps who handed a task back on its row when On me marks it due today", () => {
-    const back = kinWorkRow(
-      record({ owner: me, handedBack: { by: priya, at: now.toISOString() } }),
-      names,
-      now,
-    );
-    // The row's detail already says it is due today; the mark keeps what only it says.
-    expect(kinWorkRowMarked(back, "today").markText).toBe("Handed back by Priya");
-    expect(kinWorkRowMarked(kinWorkRow(record({ owner: me }), names, now), "today").markText).toBe(
-      "Due today",
-    );
-  });
-
   it("carries the task's chat to its row, in every list, and nothing for a task without one", () => {
     const discussion = {
       chatId: KinChatId.make("invented-task-chat"),
@@ -1691,14 +1676,6 @@ describe("missing entry wording by link key", () => {
     expect(kinUnavailableEntryLine(row.key)).toBe(row.goneTitle);
     expect(kinWorkGone(row.key)).toEqual({ title: row.goneTitle, detail: row.goneDetail });
     expect(kinWorkItemFailed(row.key).title).toBe(row.failedTitle);
-  });
-
-  it("matches KIN_UNAVAILABLE_LINK verbatim for shared kinds", () => {
-    expect(kinUnavailableEntryLine("W-1")).toBe(KIN_UNAVAILABLE_LINK.task);
-    expect(kinUnavailableEntryLine("C-1")).toBe(KIN_UNAVAILABLE_LINK.client);
-    expect(kinUnavailableEntryLine("P-1")).toBe(KIN_UNAVAILABLE_LINK.project);
-    expect(kinUnavailableEntryLine("D-1")).toBe(KIN_UNAVAILABLE_LINK.doc);
-    expect(kinUnavailableEntryLine("EQ-1")).toBe(KIN_UNAVAILABLE_LINK.entry);
   });
 
   const ownerPlaces = ["chats", "tasks", "money", "clients", "files"] as const;

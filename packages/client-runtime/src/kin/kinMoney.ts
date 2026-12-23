@@ -511,22 +511,6 @@ export function kinMoneyView(
   };
 }
 
-/** Work's one-line money headline: "₹2,10,000 owed to us · ₹60,000 overdue". Null with none. */
-export function kinMoneyHeadline(summary: KinMoneySummary): ReadonlyArray<string> {
-  return [
-    ...(summary.owed.total.length === 0 ? [] : [`${kinTotalsText(summary.owed.total)} owed to us`]),
-    ...(summary.owed.overdue.length === 0
-      ? []
-      : [`${kinTotalsText(summary.owed.overdue)} overdue`]),
-    ...(summary.received.thisMonth.length === 0
-      ? []
-      : [`${kinTotalsText(summary.received.thisMonth)} received this month`]),
-    ...(summary.spent.thisMonth.total.length === 0
-      ? []
-      : [`${kinTotalsText(summary.spent.thisMonth.total)} spent this month`]),
-  ];
-}
-
 /** Which agent to ask about money: one whose name or domain says so, else the front door. */
 export function kinMoneyAgent<
   Lead extends { readonly name: string; readonly domain: string; readonly retired?: unknown },

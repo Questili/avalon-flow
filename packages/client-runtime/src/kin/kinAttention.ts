@@ -19,7 +19,6 @@ import * as DateTime from "effect/DateTime";
 
 import { kinMoneyDraft, kinMoneyText, kinRecordName } from "./kinLists.ts";
 import { kinAskName } from "./kinAskRecord.ts";
-import { KIN_NEEDS_YOU_SHOWN, type KinNeedsYouRow } from "./kinWorkHome.ts";
 import { kinFailure } from "./kinAnswers.ts";
 import { kinIsDealKey } from "./kinDeals.ts";
 import { kinMoneyAboutText } from "./kinMoneyAnswers.ts";
@@ -427,42 +426,6 @@ export function kinTaskReminders(read: KinPulseScreenRead | null, names: KinWork
   return { rows: handled, asides };
 }
 
-/**
- * Tasks shows what isn't money row by row, and money as one count that opens Money. From a paged
- * read (`outline`), `hidden` counts the open rows past the page.
- */
-export function kinTasksAttention(
-  open: ReadonlyArray<KinAttentionRow>,
-  read?: KinPulseScreenRead | null,
-): {
-  readonly rows: ReadonlyArray<KinAttentionRow>;
-  readonly hidden: number;
-  readonly money: number;
-  readonly moneyRow: KinNeedsYouRow | null;
-} {
-  const outline = read?.outline;
-  const rows = open.filter((row) => !row.money);
-  const money = outline?.money ?? open.filter((row) => row.money).length;
-  const late = outline?.moneyUrgent ?? open.some((row) => row.money && row.urgent);
-  return {
-    rows,
-    hidden: outline === undefined ? 0 : Math.max(0, outline.open - outline.money - rows.length),
-    money,
-    moneyRow:
-      money === 0
-        ? null
-        : {
-            id: "attention:money",
-            kind: "money",
-            title: "Money",
-            detail: money === 1 ? "1 thing needs attention" : `${money} things need attention`,
-            late,
-            open: { type: "money" },
-            count: money,
-          },
-  };
-}
-
 export { kinAttentionShown } from "./kinOpenCounts.ts";
 
 /**
@@ -475,118 +438,9 @@ export function kinAttentionProblem(failure: unknown | null): string | null {
   return said.kind === "gone" ? null : said.text;
 }
 
-/** The badge on Tasks: what needs attention and nobody has in hand yet. */
-export const kinAttentionCount = (read: KinPulseScreenRead | null) =>
-  read === null
-    ? 0
-    : (read.outline?.open ??
-      read.facts.filter((fact) => fact.handled === null && fact.sense !== "sense_overflow").length);
-
 /** The badge's text: nothing at zero, and "99+" past what fits. */
 export const kinAttentionBadge = (count: number) =>
   count === 0 ? null : count > 99 ? "99+" : String(count);
-
-/**
- * "Needs you" on Tasks is fed by both: what needs attention, then what it showed before without
- * the tasks and the overdue-money row the attention rows already cover.
- */
-export function kinNeedsYouBeside(
-  rows: ReadonlyArray<KinNeedsYouRow>,
-  { open, handled, held }: ReturnType<typeof kinAttention>,
-  read?: KinPulseScreenRead | null,
-): ReadonlyArray<KinNeedsYouRow> {
-  // Something already answered stays answered here too, not back as a plain row.
-  const attention = [...open, ...handled, ...held];
-  const outline = read?.outline;
-  const covered = new Set<string>(
-    outline?.records ??
-      attention.flatMap((row) => (row.open.type === "record" ? [row.open.key] : [])),
-  );
-  const money =
-    outline?.invoiceOverdue ?? attention.some((row) => row.factKey.startsWith("invoice_overdue:"));
-  return rows.filter(
-    (row) =>
-      !(row.open.type === "task" && covered.has(row.open.key)) &&
-      !(money && row.id === "money:overdue"),
-  );
-}
-
-/**
- * The block over Tasks, the owner's and a co-owner's only: company-wide things, never drawing a
- * task the list already shows under "On me", which carries its own mark, though it counts it.
- * Null when nothing is in it.
- */
-export function kinTasksBlock(input: {
-  readonly ownerLevel: boolean;
-  /** The keys the list shows under "On me". */
-  readonly onMe: ReadonlySet<string>;
-  readonly attention: ReadonlyArray<KinAttentionRow>;
-  readonly needs: ReadonlyArray<KinNeedsYouRow>;
-  /** Open facts past the page read, counted by the host. */
-  readonly hidden: number;
-  /** Answered rows, kept for their Undo until the read lets them go. */
-  readonly handled: number;
-  /** After "See all": every row, not the first few. */
-  readonly expanded: boolean;
-}): {
-  readonly attention: ReadonlyArray<KinAttentionRow>;
-  readonly needs: ReadonlyArray<KinNeedsYouRow>;
-  /**
-   * Every thing, as the Tasks badge counts them, the ones under "On me" included: Money's row is
-   * as many as it says.
-   */
-  readonly total: number;
-  /** Of `total`, the things drawn under "On me" below rather than here. */
-  readonly onMe: number;
-  /** Whether rows sit past the first few, so "See all" has something to show. */
-  readonly more: boolean;
-} | null {
-  if (!input.ownerLevel) return null;
-  const attention = input.attention.filter(
-    (row) => !(row.open.type === "record" && input.onMe.has(row.open.key)),
-  );
-  const needs = input.needs.filter(
-    (row) => !(row.open.type === "task" && input.onMe.has(row.open.key)),
-  );
-  if (attention.length === 0 && needs.length === 0 && input.handled === 0) return null;
-  const rows = attention.length + needs.length + input.hidden;
-  const onMe = input.attention.length - attention.length + input.needs.length - needs.length;
-  const total =
-    rows +
-    onMe +
-    input.needs.reduce((sum, row) => sum + (row.asking == null ? (row.count ?? 1) : 0) - 1, 0);
-  // The rows it shows, so the list below keeps every task the block doesn't. A money row leads,
-  // so a long run of attention rows never hides it.
-  // What waits on the viewer is never cut: it lists what the sidebar's "Waiting on you" lists.
-  const limit = input.expanded ? rows : KIN_NEEDS_YOU_SHOWN;
-  const lead = needs[0]?.id === "attention:money" ? 1 : 0;
-  const waiting = needs.filter((row) => row.kind === "waiting");
-  const room = Math.max(0, limit - lead - waiting.length);
-  const shownAttention = attention.slice(0, room);
-  const rest = new Set(
-    needs
-      .slice(lead)
-      .filter((row) => row.kind !== "waiting")
-      .slice(0, Math.max(0, room - shownAttention.length)),
-  );
-  return {
-    attention: shownAttention,
-    needs: needs.filter((row, index) => index < lead || row.kind === "waiting" || rest.has(row)),
-    total,
-    onMe,
-    more: rows > Math.max(KIN_NEEDS_YOU_SHOWN, lead + waiting.length),
-  };
-}
-
-/**
- * The badge on Tasks, each thing once: for the owner and a co-owner what needs attention; for
- * anyone else their own late and due-today tasks, the ones "On me" marks.
- */
-export const kinTasksBadgeCount = (input: {
-  readonly ownerLevel: boolean;
-  readonly attention: KinPulseScreenRead | null;
-  readonly mineDue: ReadonlyArray<unknown> | null;
-}) => (input.ownerLevel ? kinAttentionCount(input.attention) : (input.mineDue?.length ?? 0));
 
 const pad = (value: number) => String(value).padStart(2, "0");
 const dayOf = (date: Date) =>

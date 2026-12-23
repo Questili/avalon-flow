@@ -1,8 +1,4 @@
-import {
-  kinSettingsGroups,
-  kinSettingsHubOf,
-  type KinSettingsPage,
-} from "@t3tools/client-runtime/kin/kinNavigation";
+import { kinSettingsGroups, type KinSettingsPage } from "@t3tools/client-runtime/kin/kinNavigation";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -84,7 +80,10 @@ describe("an app settings address that moved into Kin's Settings", () => {
     }).flatMap((group) => group.hubs);
     expect(hubs).toHaveLength(7);
     for (const held of [...Object.values(HOLDS), ...Object.values(ROUTE_PAGE)])
-      expect(hubs.find((hub) => hub.id === kinSettingsHubOf(held))?.pages).toContain(held);
+      expect(
+        hubs.filter((hub) => hub.pages.includes(held)),
+        held,
+      ).toHaveLength(1);
 
     for (const item of kinEntries()) {
       const found = "targetId" in item && item.targetId !== undefined ? item.targetId : item.id;
