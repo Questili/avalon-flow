@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { sha256Hex } from "../../shortHash.ts";
-import { kindOfId } from "../engine.ts";
+import { kindOfId, knows } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { kindCountLabel, whoFor } from "../service/chatRefs.ts";
 import { outlinesFor } from "../service/compose.ts";
@@ -123,7 +123,7 @@ const make = Effect.gen(function* () {
     }
     const ids = [...new Set(pick.ids)];
     const [kind, other] = [...new Set(ids.map(kindOfId))];
-    if (kind === undefined || other !== undefined || company.c.kinds[kind] === undefined)
+    if (kind === undefined || other !== undefined || !knows(company.c, asker.who, kind))
       return yield* notFound;
     const known = new Map<string, Picked>();
     for (const { row } of yield* (yield* openViewer(asker, company)).rows(kind, { ids }))
@@ -180,7 +180,7 @@ const make = Effect.gen(function* () {
     const to = yield* receiver(asker, change, from);
     const paused = new Map<string, Refusal>();
     for (const { kind } of picked) {
-      const name = paused.has(kind) ? undefined : isPausedFor(company, kind);
+      const name = paused.has(kind) ? undefined : isPausedFor(company, asker.who, kind);
       if (name !== undefined)
         paused.set(kind, { no: `${name} is paused.`, rule: "paused", step: 0 });
     }
@@ -362,7 +362,7 @@ const make = Effect.gen(function* () {
         );
       };
       const can =
-        isPausedFor(company, kindName) === undefined
+        isPausedFor(company, asker.who, kindName) === undefined
           ? recordDoables(
               {
                 c,

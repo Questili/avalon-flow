@@ -283,9 +283,12 @@ export type PrintToKeep = {
  */
 /** A decision made ahead of its write, and all that it rests on. */
 export type Ahead = {
-  readonly seq: number;
-  readonly definition: number;
-  readonly day: string;
+  /** The records, definition, moment and company details as they were. */
+  readonly on: string;
+  /** It answers these very ones and no others, however alike. */
+  readonly who: Who;
+  readonly commands: ReadonlyArray<Cmd>;
+  readonly numbers: Numbers | undefined;
   /** The store's own: nothing else reads it. */
   readonly decided: unknown;
 };
@@ -332,7 +335,7 @@ export interface SpaceStore {
       readonly dry?: boolean;
       /** Files made for this request alone, which nobody could open before. */
       readonly newFiles?: ReadonlySet<string>;
-      /** What `ahead` said of these same commands. It counts only while nothing has changed since. */
+      /** What `ahead` said of these. It counts only while nothing it went by has changed since. */
       readonly ahead?: Ahead | undefined;
       readonly numbers?: Numbers;
     },

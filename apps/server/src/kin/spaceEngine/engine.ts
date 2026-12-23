@@ -36,7 +36,17 @@ import {
 import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { countedPast, countOf, isYearly, patternOf, readNumber, written } from "./serials.ts";
-import { allReads, canHave, eyes, grantsOf, maySet, shows, topKind, type Eyes } from "./sight.ts";
+import {
+  allReads,
+  canHave,
+  eyes,
+  grantsOf,
+  knows,
+  maySet,
+  shows,
+  topKind,
+  type Eyes,
+} from "./sight.ts";
 import { partLabel } from "./service/words.ts";
 import { readText } from "./textShapes.ts";
 import type { Cmd, Numbers, Refusal, Who } from "./types.ts";
@@ -532,7 +542,8 @@ export function draft(
   const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
   const k = c.kinds[kind];
   const was = cmd.do === "add" ? undefined : find(s, cmd.id);
-  if (!k || (cmd.do !== "add" && (!was || !may(was)))) return no(NONE, "not found");
+  if (!k || (!byMove && !knows(c, who, kind)) || (cmd.do !== "add" && (!was || !may(was))))
+    return no(NONE, "not found");
   // Before who may add here is asked, or a hidden parent would be answered differently from a missing one.
   const parent = cmd.do === "add" && k.part?.field;
   if (
@@ -695,7 +706,7 @@ export function draft(
 }
 
 /** Swaps "$name" for the record an earlier command of this request added under that name. */
-function named(c: C, cmd: Cmd, names: Record<string, string>): Cmd | No {
+function named(c: C, who: Who, cmd: Cmd, names: Record<string, string>): Cmd | No {
   const lost = (v: string, field?: string): No => ({
     no: `Nothing before this in the request is called "${v}".`,
     rule: "type",
@@ -709,10 +720,13 @@ function named(c: C, cmd: Cmd, names: Record<string, string>): Cmd | No {
     out = { ...out, id };
   }
   if (out.do === "reverse" || !out.with) return out;
-  const fields = c.kinds[out.do === "add" ? out.kind : kindOfId(out.id)]?.fields;
+  const kind = out.do === "add" ? out.kind : kindOfId(out.id);
+  if (!knows(c, who, kind)) return out;
+  const { fields } = c.kinds[kind]!;
+  const taken = out.do === "move" ? takenBy(c.kinds[kind]!, out.by) : [];
   const given: Record<string, unknown> = { ...out.with };
   for (const [f, v] of Object.entries(given)) {
-    const t = fields?.[f]?.ty.t;
+    const t = canHave(c, who, kind, f) || taken.includes(f) ? fields[f]?.ty.t : undefined;
     if (t === "link" && typeof v === "string") {
       if (!(given[f] = swap(v))) return lost(v, f);
     } else if (t === "links" && Array.isArray(v)) {
@@ -749,7 +763,7 @@ function bringing(
     const sent = cmd.do === "add" && cmd.as !== undefined ? numbers[cmd.as] : undefined;
     if (cmd.do !== "add" || sent === undefined) continue;
     const kind = c.kinds[cmd.kind];
-    if (!kind) return refusal(step, { no: NONE, rule: "not found" });
+    if (!kind || !knows(c, who, cmd.kind)) return refusal(step, { no: NONE, rule: "not found" });
     const kept: Record<string, string> = {};
     for (const [field, text] of Object.entries(sent)) {
       const d = kind.fields[field]?.d;
@@ -819,7 +833,7 @@ export function decide(
   const filledIn = new Map<string, ReadonlyArray<string>>();
   const sent = new Map<string, Sent>();
   for (const [step, asked] of cmds.entries()) {
-    const swapped = named(c, asked, names);
+    const swapped = named(c, who, asked, names);
     if ("no" in swapped) return refusal(step, swapped);
     const [cmd, said] = spoken(swapped);
     if ((cmd.do === "edit" || cmd.do === "move") && cmd.rev !== undefined && !made.has(cmd.id)) {

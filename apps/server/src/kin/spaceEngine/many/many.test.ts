@@ -349,6 +349,40 @@ describe("SpaceMany", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a kind someone can't open is answered like one there never was, paused or not", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const many = yield* SpaceMany.SpaceMany;
+      yield* act("rhea", [
+        { do: "add", kind: "slips", with: { name: "One" } },
+        { do: "add", kind: "tools", with: { name: "Two" } },
+      ]);
+      const answers = Effect.fnUntraced(function* (kind: string) {
+        const pick = some([`${kind}:1`]);
+        const tried: ReadonlyArray<KinEngineCommand> = [
+          { do: "add", kind, with: { name: "Three" } },
+          { do: "add", kind, with: { job: "$none" } },
+          { do: "add", kind, with: { holder: 2 ** 60 } },
+          { do: "edit", id: `${kind}:1`, with: { name: "Three" } },
+          { do: "reverse", id: `${kind}:1` },
+        ];
+        return [
+          yield* Effect.flip(many.options(as("dev"), { orgId, pick })),
+          yield* Effect.flip(many.check(as("dev"), { orgId, pick, change: { _tag: "remove" } })),
+          ...(yield* Effect.forEach(tried, (command) =>
+            engine.act(as("dev"), { orgId, requestId: nextReq(), commands: [command] }),
+          )),
+        ];
+      });
+      const never = yield* answers("ghosts");
+      assert.deepStrictEqual(yield* answers("slips"), never);
+      assert.deepStrictEqual(yield* answers("tools"), never);
+      yield* engine.pause(as("rhea"), { orgId, space: "shed", paused: true });
+      assert.deepStrictEqual(yield* answers("tools"), never);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("removes records with their parts and puts all of it back", () =>
     Effect.gen(function* () {
       yield* seed;
