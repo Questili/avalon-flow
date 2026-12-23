@@ -1296,7 +1296,7 @@ kinds:
       'There is no place called "Karnatka". Did you mean Karnataka?',
     );
     // A state's letters and a country's are the same here, so nobody is guessed abroad.
-    expect(kept("at", "GA")).toBe('There is no place called "GA". Did you mean Goa or Gabon?');
+    expect(kept("at", "GA")).toBe('"GA" could be Goa or Gabon.');
     expect(kept("others", ["Goa", "Karnatka"])).toContain("Karnataka");
   });
 

@@ -15,9 +15,8 @@ import * as KinFiles from "../../files/KinFiles.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../../lead/orgLeads.ts";
 import { computeData } from "../../gendocs/compute.ts";
 import { taxRegimeOf } from "../../gendocs/facts.ts";
-import { parseRecipe } from "../../gendocs/recipe.ts";
+import { billedRecipe } from "../../gendocs/recipes.testkit.ts";
 import { KinDocRenderer } from "../../gendocs/render.ts";
-import { STARTER_FILES } from "../../gendocs/starter.ts";
 import * as BlobStore from "../../storage/BlobStore.ts";
 import {
   agentId,
@@ -864,12 +863,10 @@ kinds:
       },
     } as const;
     const { c, problems } = compileSources(starterSources());
-    const recipe = parseRecipe(STARTER_FILES["recipes/invoice/RECIPE.md"]!);
     const paise = (minor: number) => ({ minor, currency: "INR" });
 
     /** The amounts and tax lines of today's invoice. */
     const today = (one: Case) => {
-      if ("reason" in recipe) throw new Error(recipe.reason);
       const company = companies[one.company ?? "registered"];
       const given: Record<string, unknown> = {
         total: one.total === undefined ? null : paise(one.total),
@@ -891,9 +888,9 @@ kinds:
         today: "2026-11-02",
       };
       const inputs = Object.fromEntries(
-        recipe.inputs.map(({ name }) => [name, given[name] ?? null]),
+        billedRecipe.inputs.map(({ name }) => [name, given[name] ?? null]),
       );
-      const made = computeData(inputs as never, recipe.computed, {
+      const made = computeData(inputs as never, billedRecipe.computed, {
         ...taxRegimeOf({
           ...company,
           ...(one.company === "unregistered" ? { taxRegistered: false as const } : {}),
