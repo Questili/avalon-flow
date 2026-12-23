@@ -868,7 +868,9 @@ describe("a role that brings another", () => {
     expect(edit(own, { size: "small" })).toHaveProperty("ok");
     expect(edit(own, { due: "2026-12-30" })).toMatchObject({ rule: "role", field: "due" });
     expect(edit([...own, "planner"], { due: TODAY })).toHaveProperty("ok");
-    expect(roleSays(held, "desk", "team")[0]!.more).toEqual(["Can't change due."]);
+    expect(roleSays(held, "desk", "team")[0]!.more).toEqual([
+      "Can't change looked after by, helpers, due or owners only.",
+    ]);
     const wrong = DESK.replace("show: all, do: [edit]", "show: all, fixed: [duo], do: [edit]");
     expect(said(wrong)).toContain('planner is shown no field "duo" of jobs to keep as it is.');
   });
@@ -885,7 +887,7 @@ describe("a role that brings another", () => {
       {
         of: "Jobs",
         sees: "Those looked after by them, or with them in helpers, except any marked “owners only”.",
-        can: "Add. Edit and use “mark done”, except on those that are only with them in helpers.",
+        can: "Add. Edit and use “mark done”, except on those that are only with them in helpers. Can't change looked after by, helpers or owners only.",
         hides: "All amounts, asked by, code and phone",
         hidden: ["Price", "Cost", "Asked by", "Code", "Phone"],
       },
@@ -897,11 +899,14 @@ describe("a role that brings another", () => {
   });
   it("says a long rule in few words, and the whole of it behind the line", () => {
     const all = withHeldRoles(compileSources(starters.map(starter)).c);
-    for (const role of ["team", "sales"]) {
+    for (const [role, fixed] of [
+      ["team", "shared with the team, client or deal"],
+      ["sales", "shared with the team or deal"],
+    ] as const) {
       const [line] = roleSays(all, "tasks", role);
       expect(line).toMatchObject({
         sees: "Those that name them, whose project they are part of, or marked “shared with the team”. Not every one marked private.",
-        can: "Add. Edit and take most steps on only some of those.",
+        can: `Add. Edit and take most steps on only some of those. Can't change ${fixed}.`,
       });
       expect(line!.more![0]).toContain("Sees: Those assigned to them, with them,");
     }
