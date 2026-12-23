@@ -48,7 +48,6 @@ import { DOC_BODY_MAX } from "../docs/docBody.ts";
 import { DRAFT_TEXT_MAX, draftOpening, OPENING_MAX } from "../work/draftOpening.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { openToAll } from "../docs/homes.ts";
-import { declinedAsked } from "../work/unconfirmedFacts.ts";
 import {
   answeredEventId,
   approvalOf,
@@ -670,15 +669,6 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
         return yield* refuse(
           "Say what it is for (intent) or which records it is about (about), so Avalon Flow can tell it from any other question.",
         );
-      const no =
-        turn === null || sentUp !== undefined
-          ? undefined
-          : yield* declinedAsked(turn, target.id, about, [
-              input.question,
-              input.detail,
-              ...(input.options ?? []).map((one) => one.label),
-            ]);
-      if (no !== undefined) return yield* refuse(no);
       const questionId =
         redone !== null
           ? redoId(redone.questionId, redone.wakeupId)

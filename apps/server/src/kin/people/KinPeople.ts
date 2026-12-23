@@ -108,7 +108,7 @@ import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { KinPushSender } from "../push/KinPushSender.ts";
 import { loads } from "../lead/peopleRead.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
-import { ledProjects, placesOf } from "../work/teamView.ts";
+import { placesOf } from "../work/teamView.ts";
 import { accessOf, accessSql, isOwnerHimself, isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
 import { KIN_NO_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
@@ -1043,10 +1043,6 @@ export const make = Effect.gen(function* () {
         // Files is everyone's; kept on the wire for apps that still show the switch.
         docs: true,
         money: kept === undefined ? places.money : kept.money === 1,
-        leads: [],
-        leading: yield* ledProjects(orgId, personId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ),
       } satisfies KinPersonPlaces;
     },
     Effect.mapError(toPersistenceSqlError("KinPeople.places")),

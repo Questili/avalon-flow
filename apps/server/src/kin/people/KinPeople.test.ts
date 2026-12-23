@@ -2228,7 +2228,7 @@ it.effect(
       assert.deepEqual([held.clients, held.money], [false, false]);
       assert.deepEqual(
         list.places?.find((one) => one?.personId === personId),
-        { personId, clients: true, docs: true, money: true, leads: [], leading: [] },
+        { personId, clients: true, docs: true, money: true },
       );
       // The way back: a new link from the owner returns the same person, as she was.
       const returned = yield* service.accept({ secret: (yield* link()).secret });
@@ -2240,7 +2240,7 @@ it.effect(
         (yield* service.list(ownerSession, orgId)).places?.find(
           (one) => one?.personId === personId,
         ),
-        { personId, clients: true, docs: true, money: true, leads: [], leading: [] },
+        { personId, clients: true, docs: true, money: true },
       );
       const still = yield* (yield* spaceStore()).record(orgId, systemWho(), task);
       assert.equal(still?.cells.owner, personId);
@@ -2327,7 +2327,7 @@ it.effect(
         money: true,
       });
       // Files is everyone's: no switch closes it, and older apps still read it as on.
-      assert.deepInclude(switched, { clients: true, docs: true, money: true, leads: [] });
+      assert.deepInclude(switched, { clients: true, docs: true, money: true });
       assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: true, money: true });
       yield* alike(raviSession, { money: false, docs: false });
       // Every kind is told the host's public address for the links it makes, and nothing while it has none.
