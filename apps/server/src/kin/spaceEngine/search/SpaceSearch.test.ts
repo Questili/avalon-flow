@@ -604,8 +604,14 @@ kinds:
     title: name
     fields:
       name: { type: text, need: true }
+      like: { type: link, to: crates }
+      paid: { type: number, suggest: "like.weighs" }
+      full: { type: number }
       ref: { type: serial, pattern: "CR-{0}" }
       weighs: { type: number }
+    stages: { here: {}, gone: {} }
+    moves:
+      ship: { from: [here], to: gone, asks: [paid], offers: [full] }
   visits:
     title: client
     fields:
@@ -823,6 +829,26 @@ screens:
       assert.strictEqual(asked?.from, "crate");
       assert.strictEqual(asked?.start, 12);
       assert.deepStrictEqual(yield* weighs("dev"), []);
+
+      // A step starts from what its own record says, else from what a record it points at says.
+      const next = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "crates",
+          as: "next",
+          with: { name: "Pine", like: picked.record, full: 3 },
+        },
+      ]);
+      const ship = { orgId, record: idOf(next, "next"), step: "ship" };
+      const { options } = yield* search.quickAdd(as("rhea"), ship);
+      assert.deepStrictEqual(
+        options[0]?.doable.asks.map(({ name, start }) => [name, start]),
+        [
+          ["paid", 12],
+          ["full", 3],
+        ],
+      );
+      assert.deepStrictEqual(yield* search.quickAdd(as("dev"), ship), { options: [] });
     }).pipe(Effect.provide(Layer.fresh(kept))),
   );
 

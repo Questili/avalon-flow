@@ -312,6 +312,13 @@ const startsWith = (node: Node | undefined, { me, today, now, company }: Asking)
 };
 
 const begin = (field: CKind["fields"][string] | undefined) => field?.start ?? field?.suggest;
+/** The link, and what its record says, that a field starts as: an item and its price. */
+export const toldBy = (field: CKind["fields"][string] | undefined) => {
+  const node = begin(field);
+  return node?.op === "via" && (node.x.op === "field" || node.x.op === "value")
+    ? { link: node.link, name: node.x.name }
+    : undefined;
+};
 
 /** What a form offers beside the company's own. All of them in every form would double a page. */
 const OFFERED = ["USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY"];
@@ -420,14 +427,10 @@ export const addDoable = (
     const value = x.op === "field" || x.op === "value" ? about?.cells?.[x.name] : undefined;
     return value === undefined || (node.ty.t === "money" && !(Number(value) > 0)) ? null : value;
   };
-  /** The link asked here whose record says what a field starts as. */
-  const toldBy = (node: Node | undefined) =>
-    node?.op === "via" && (node.x.op === "field" || node.x.op === "value")
-      ? fields.find((one) => one.name === node.link && one.ty.t === "link")?.name
-      : undefined;
   const asks = fields.map((field) => {
     const here = field === link;
-    const from = toldBy(begin(field));
+    const via = toldBy(field)?.link;
+    const from = fields.find((one) => one.name === via && one.ty.t === "link")?.name;
     const begins = here
       ? field.ty.t === "links"
         ? [about!.id]

@@ -76,7 +76,7 @@ export function EngineFormDialog(props: {
   const m = useMessages();
   const start = kinFormStart(can, row);
   const [typed, setTyped] = useState<KinEngineDraft>({});
-  const told = useKinEngineTold(host.target, can, { ...start, ...typed });
+  const told = useKinEngineTold(host.target, can, { ...start, ...typed }, row);
   const draft = { ...start, ...told, ...typed };
   const parts = kinFormParts(can, start, props.about, draft);
   const isBlank = (field: KinEngineDoable["asks"][number]) => start[field.name] === "";
@@ -276,7 +276,11 @@ export function EngineFormDialog(props: {
       </div>
       {refusal === null || named !== null ? null : (
         // Opening one from here would throw away the form underneath.
-        <Refusal answer={refusal} onOpen={onChoose === undefined ? open : undefined} />
+        <Refusal
+          answer={refusal}
+          said={shown.some((field) => field.name === refusal.field)}
+          onOpen={onChoose === undefined ? open : undefined}
+        />
       )}
       {same === null ? null : <LooksTheSame answer={same} onOpen={open} onChoose={onChoose} />}
     </KinSettingsFormDialog>
@@ -286,14 +290,18 @@ export function EngineFormDialog(props: {
 /** Why it wasn't done, and the records that would let it through. */
 export function Refusal(props: {
   readonly answer: KinRefusal;
+  /** The field it is about already says why, so only what would let it through is left to say. */
+  readonly said?: boolean;
   readonly onOpen: ((row: KinEngineRow) => void) | undefined;
 }) {
   const gt = useGT();
   return (
     <div className="flex flex-col gap-3" data-engine-refusal>
-      <Alert variant="warning">
-        <AlertDescription>{props.answer.say}</AlertDescription>
-      </Alert>
+      {props.said === true ? null : (
+        <Alert variant="warning">
+          <AlertDescription>{props.answer.say}</AlertDescription>
+        </Alert>
+      )}
       {props.answer.fix.length === 0 ? null : (
         <FixRows
           label={gt`Change one of these first`}

@@ -74,7 +74,7 @@ export function EngineForm(props: EngineFormProps) {
   const row = props.row ?? undefined;
   const [typed, setTyped] = useState<KinEngineDraft>({});
   const begun = { ...kinFormStart(doable, row), ...typed };
-  const draft = { ...begun, ...useKinEngineTold(props.target, doable, begun), ...typed };
+  const draft = { ...begun, ...useKinEngineTold(props.target, doable, begun, row), ...typed };
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);

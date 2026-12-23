@@ -27,7 +27,13 @@ import { kinListSend } from "../kinLists.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
-import { kinFormGiven, kinFormTells, kinFormTold, type KinEngineDraft } from "./forms.ts";
+import {
+  kinFormBegun,
+  kinFormGiven,
+  kinFormTells,
+  kinFormTold,
+  type KinEngineDraft,
+} from "./forms.ts";
 import { makeKinEngineTaps, type KinEngineAnswer } from "./act.ts";
 import { makeKinEngineClient } from "./engineClient.ts";
 import { makeKinEngineLiveHooks } from "./live.ts";
@@ -337,23 +343,40 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     };
   }
 
-  /** What a form's fields start as from the records picked on it, such as the price of the item. */
+  /**
+   * What a form's fields start as from the records picked on it, such as the price of the item. A
+   * step's form starts from what its own record already says.
+   */
   function useKinEngineTold(
     target: KinScreenTarget,
     can: KinEngineDoable,
     draft: KinEngineDraft,
+    row?: KinEngineRow,
   ): KinEngineDraft {
     const { environmentId, orgId } = target;
     const { viewer } = useKinLiveScope(target);
-    const picked = JSON.stringify([...kinFormTells(can, draft)]);
-    const { kind } = can;
+    const { kind, id } = can;
+    const step = ["add", "edit", "reverse"].includes(id) ? undefined : id;
+    const picked = JSON.stringify(
+      step === undefined
+        ? [...kinFormTells(can, draft)]
+        : row === undefined || can.asks.length === 0
+          ? []
+          : [["", row.id]],
+    );
     const atom = useMemo(
       () =>
         Atom.make((get) =>
           (JSON.parse(picked) as ReadonlyArray<readonly [string, string | null]>).map(
             ([link, record]) => {
               if (viewer === null || record === null) return [link, undefined] as const;
-              const input = { orgId, viewer, kind, record };
+              const input = {
+                orgId,
+                viewer,
+                kind,
+                record,
+                ...(step === undefined ? {} : { step }),
+              };
               const read = kinWorkReadState(get(client.engineFormOn({ environmentId, input })));
               return [
                 link,
@@ -362,9 +385,10 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
             },
           ),
         ),
-      [environmentId, orgId, viewer, kind, picked],
+      [environmentId, orgId, viewer, kind, picked, step],
     );
-    return kinFormTold(can, new Map(useAtomValue(atom)));
+    const forms = new Map(useAtomValue(atom));
+    return step === undefined ? kinFormTold(can, forms) : kinFormBegun(forms.get(""));
   }
 
   /** Sends what a person does. `busy` while one is on its way; a second tap then does nothing new. */

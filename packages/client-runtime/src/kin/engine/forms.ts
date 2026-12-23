@@ -167,6 +167,14 @@ export const kinFormTold = (
     ),
   );
 
+/** What a step's form starts as once the record says: `form` is the same step as that record begins it. */
+export const kinFormBegun = (form: KinEngineDoable | undefined): KinEngineDraft =>
+  Object.fromEntries(
+    (form?.asks ?? []).flatMap(({ name, start }) =>
+      start === undefined ? [] : [[name, kinDraftValue(start)]],
+    ),
+  );
+
 /** Needed fields still blank, in the form's order, so an app can go to the first. */
 export const kinFormMissing = (
   doable: KinEngineDoable,
