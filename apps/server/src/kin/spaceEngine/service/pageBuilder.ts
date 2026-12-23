@@ -585,6 +585,7 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
     .filter((button) => button.startsWith("add "))
     .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
   const own = recordDoables(asking, about.kind, {
+    own: true,
     first: buttons,
     edits: Object.keys(kind.fields).filter((name) => rights.reads(about.kind, name)),
     row: about,

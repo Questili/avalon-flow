@@ -85,7 +85,11 @@ export function EngineHistory(props: {
       onOpen={(row) => host.open(row)}
       onUndo={async (seq) => {
         const outcome = await history.undo(seq);
-        if (outcome._tag === "undone") toastKinDone(outcome.say, null);
+        if (outcome._tag === "undone") {
+          toastKinDone(outcome.say, null);
+          // Taking back an add leaves no record here to look at.
+          if (history.entries.find((one) => one.seq === seq)?.op === "add") host.open(null);
+        }
         return outcome;
       }}
     />

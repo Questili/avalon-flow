@@ -339,6 +339,31 @@ type No = { no: string; rule: string; field?: string; fix?: string[] };
 type Drafted = { s1: State; was?: Rec; now: Rec; see: Eyes["see"]; act: string };
 const none = new Set<string>();
 
+/** Whether this is theirs and just as they added it. Anyone who isn't an owner may remove only that. */
+export const isAsAdded = (
+  r: { readonly by: string; readonly rev: number },
+  who: { readonly id: string },
+) => r.by === who.id && r.rev === 1;
+
+/** What stands in the way of removing this: every record that links to it and isn't a part of it. */
+const linkedBy = (c: C, s: State, r: Rec): Rec[] =>
+  Object.values(c.kinds).flatMap((k) =>
+    Object.values(k.fields).flatMap((f) => {
+      if (f.ty.t !== "link" && f.ty.t !== "links") return [];
+      if ((f.ty.to !== r.kind && f.ty.to !== ANY) || k.part?.field === f.name) return [];
+      return s.by[k.name]!.filter((o) => {
+        const to = o.f[f.name];
+        return !o.undone && o.id !== r.id && (Array.isArray(to) ? to.includes(r.id) : to === r.id);
+      });
+    }),
+  );
+const partsOf = (c: C, s: State, r: Rec): Rec[] =>
+  Object.values(c.kinds).flatMap((k) =>
+    k.part?.to === r.kind
+      ? s.by[k.name]!.filter((o) => !o.undone && o.f[k.part!.field] === r.id)
+      : [],
+  );
+
 /** Does some role let this person do this, to this record, with every field they sent? */
 function allowed(
   c: C,
@@ -359,10 +384,15 @@ function allowed(
       ? e.who.roles.flatMap((r) => c.roles[r]?.[at.kind] ?? [])
       : e.through(at)
     : e.who.roles.flatMap((r) => c.roles[r]?.[topKind(c, kind)] ?? []);
+  const removes = cmd.do === "reverse" && !k.d.posted;
   // Parts are changed by whoever may edit what they belong to, or who is adding it in this same request.
   const fit = grants.filter((g) =>
-    k.part ? g.do.has("edit") || (!!at && made.has(at.id) && g.do.has("add")) : g.do.has(act),
+    k.part
+      ? g.do.has("edit") || (!!at && made.has(at.id) && g.do.has("add"))
+      : g.do.has(removes ? "add" : act),
   );
+  if (removes && !k.part && !isAsAdded(was!, e.who))
+    return { no: "You can only remove what you added, while nobody has changed it.", rule: "role" };
   if (!fit.length) return { no: "You can't do this here.", rule: "role" };
   if (k.part) return undefined;
   const asks = cmd.do === "move" ? takenBy(k, cmd.by) : [];
@@ -459,8 +489,20 @@ export function draft(
     if (held) return held;
     [s1, now] = serials(k, s1, now, undefined);
   } else if (cmd.do === "reverse") {
-    if (!k.d.posted) return no("Only posted records are reversed.", "posted");
-    if (was!.undone) return no("This is already reversed.", "reversed");
+    if (was!.undone) return no("This is already removed.", "reversed");
+    if (!k.d.posted) {
+      const held = locked(was);
+      if (held) return held;
+      const from = linkedBy(c, s, was!);
+      const seen = from.filter(may);
+      if (from.length)
+        return seen.length
+          ? {
+              ...no("Something else links to this. Change that first.", "linked"),
+              fix: seen.slice(0, 5).map((r) => r.id),
+            }
+          : no(PLAIN, "hidden");
+    }
     now = { ...was!, rev: was!.rev + 1, changed: stamp, undone: stamp };
   } else {
     if (currency !== undefined) return no("The currency can't change.", "type", "currency");
@@ -629,6 +671,30 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       ...Object.keys(cmd.do === "reverse" ? {} : (cmd.with ?? {})),
     ]);
     sent.set(now.id, { step, fields, rec: now });
+    // Its parts go with it, and theirs.
+    if (cmd.do === "reverse") {
+      const left = partsOf(c, s, now);
+      for (const part of left) {
+        const held = linkedBy(c, s, part);
+        if (held.length) {
+          const seen = held.filter((r) => !see || see(r));
+          return refusal(
+            step,
+            seen.length
+              ? {
+                  no: "Something else links to a part of this. Change that first.",
+                  rule: "linked",
+                  fix: seen.slice(0, 5).map((r) => r.id),
+                }
+              : { no: PLAIN, rule: "hidden" },
+          );
+        }
+        const gone = { ...part, rev: part.rev + 1, changed: now.changed, undone: now.changed };
+        s = put(s, gone, false);
+        sent.set(gone.id, { step, fields: new Set(), rec: gone });
+        left.push(...partsOf(c, s, gone));
+      }
+    }
     // What the move fills in by itself is still as it was when `only_if` is asked.
     const filled = (was && k.sets[d.act]) ?? [];
     const asIs = filled.length

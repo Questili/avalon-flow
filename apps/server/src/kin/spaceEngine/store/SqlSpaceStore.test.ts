@@ -142,7 +142,7 @@ const someCommand = (d: Dice, c: C, s: State): Cmd => {
   if (have.length === 0 || d.next() < 0.35)
     return { do: "add", kind: k.name, with: given(Object.keys(k.fields), false) };
   const { id, rev } = d.pick(have);
-  if (k.d.posted) return { do: "reverse", id };
+  if (k.d.posted || d.next() < 0.15) return { do: "reverse", id };
   const moves = Object.entries(k.d.moves ?? {});
   if (moves.length > 0 && d.next() < 0.5) {
     const fits = moves.filter(([, move]) => move.from.includes(find(s, id)!.stage));

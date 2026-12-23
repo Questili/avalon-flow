@@ -13,6 +13,7 @@ import {
   find,
   grantsOf,
   homeOf,
+  isAsAdded,
   kindOfId,
   listOpen,
   usualSort,
@@ -126,6 +127,7 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
             const grant = c.roles[role]?.[top];
             return grant !== undefined && grants.includes(grant);
           }),
+          asAdded: isAsAdded(record, at.who),
         }),
   };
 };
