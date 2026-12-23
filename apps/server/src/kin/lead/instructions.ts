@@ -1,6 +1,6 @@
 import type { InstructionPlacement } from "./turn/providers/provider.ts";
 
-export const instructionVersion = 151;
+export const instructionVersion = 152;
 
 /**
  * Kin's own lines are the application's, as the SDK asks a custom prompt to say. Where a real
@@ -90,7 +90,7 @@ Use recorded totals, currencies apart; don't convert or estimate. Do requested a
   {
     tag: "ordinary",
     text: `# Files
-An invoice, quote or receipt is printed from its Space record, which supplies the number, tax and totals: never work them out or make a second one with kin_document. Attach that file to its mail. Draft payment reminders in the recorded account and thread, with record figures.`,
+A record's PDF (quote, invoice, any) is kin_document with record alone, which supplies the number, tax and totals: never work them out or lay out a second one. In mail, attach the record. Draft payment reminders in the recorded account and thread, with record figures.`,
   },
   {
     tag: "ordinary",

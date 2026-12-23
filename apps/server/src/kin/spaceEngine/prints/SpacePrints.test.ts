@@ -1,17 +1,31 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { KinChoiceCardState, KinEngineActInput, type KinEngineCommand } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type KinChatId,
+  KinChoiceCardState,
+  KinDocCardState,
+  KinEngineActInput,
+  type KinEngineCommand,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as AttachmentStore from "../../chat/KinAttachmentStore.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
+import { KinChatService } from "../../chat/KinChatServiceKey.ts";
+import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { mailFileBytes, mailFilesBlocked } from "../../files/mailFiles.ts";
 import * as KinFiles from "../../files/KinFiles.ts";
+import { openToAll } from "../../docs/homes.ts";
+import * as LeadDocuments from "../../gendocs/leadDocuments.ts";
+import * as LevelGate from "../../lead/LevelGate.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../../lead/orgLeads.ts";
 import { computeData } from "../../gendocs/compute.ts";
 import { taxRegimeOf } from "../../gendocs/facts.ts";
@@ -20,16 +34,22 @@ import { KinDocRenderer } from "../../gendocs/render.ts";
 import * as BlobStore from "../../storage/BlobStore.ts";
 import {
   agentId,
+  arjun,
+  askTurn,
+  groupId,
   layer as asksLayer,
   orgId,
   rhea,
   seed as seedAsks,
   started,
+  threadId,
   zoya,
 } from "../../questions/KinAsks.testkit.ts";
 import { PreparedJson } from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { setProfile } from "../../work/companyProfile.ts";
+import { makeSpaceBuild, SpaceBuildHost } from "../build/build.ts";
+import { sqlDrafts } from "../build/drafts.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { cx, decide, empty, run, type Cmd } from "../engine.ts";
@@ -272,6 +292,138 @@ const seedCompany = Effect.fn("test.seedPrints")(function* () {
     bankId: id("bank"),
     ownerChatId: lead!.chatId,
   };
+});
+
+const readDocCard = Schema.decodeUnknownSync(Schema.fromJsonString(KinDocCardState));
+
+/** `kin_document` with these arguments, in a turn `who`'s message in `chatId` woke. */
+const asksForPdf = Effect.fn("test.asksForPdf")(function* (
+  who: typeof rhea,
+  chatId: KinChatId,
+  input: Omit<LeadDocuments.RecordInput, "sourceEventId">,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+  const lead = yield* askTurn(`pdf? ${(seq += 1)}`, chatId, who);
+  yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId} WHERE wakeup_id = ${lead.wakeupId}`;
+  const [event] = yield* sql<{ id: string }>`SELECT event_id AS id FROM kin_events
+    WHERE org_id = ${orgId} AND wakeup_id = ${lead.wakeupId}`;
+  const build = makeSpaceBuild({
+    store: yield* SpaceRecords.SpaceRecords,
+    drafts: yield* sqlDrafts,
+    engine: "test",
+    people: () => Effect.succeed([]),
+    check: () => Stream.empty,
+  });
+  const scope = {
+    environmentId: EnvironmentId.make("environment"),
+    thread: {
+      threadId,
+      providerSessionId: "test",
+      providerInstanceId: ProviderInstanceId.make("x"),
+    },
+    capabilities: new Set<never>(),
+    issuedAt: 0,
+  } as unknown as Parameters<typeof LeadDocuments.ofRecord>[0];
+  return yield* LeadDocuments.ofRecord(scope, {
+    ...input,
+    sourceEventId: event!.id,
+  } as LeadDocuments.RecordInput).pipe(
+    Effect.provideService(SpaceBuildHost, build),
+    Effect.provideService(KinIdentity, {
+      ...(yield* KinIdentity),
+      resolveAgent: () => Effect.succeed(lead),
+    }),
+  );
+});
+const docCards = (chatId: KinChatId) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) =>
+      sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+      WHERE org_id = ${orgId} AND chat_id = ${chatId} AND type = 'doc' ORDER BY rowid`,
+  ).pipe(Effect.map((rows) => rows.map((row) => readDocCard(row.state))));
+const agentLayer = () => LevelGate.layer.pipe(Layer.provideMerge(makeFullLayer()));
+
+describe("a record's PDF from an agent", () => {
+  it.effect(
+    "shows an owner one card with the Space's file name, for what the record says now",
+    () =>
+      Effect.gen(function* () {
+        const seeded = yield* seedCompany();
+        const chat = (yield* (yield* KinChatService).createDirect(rhea, { orgId, agentId })).chatId;
+        const record = seeded.invoiceId;
+        const person = yield* (yield* SpacePrints.SpacePrints).print([rhea], {
+          orgId,
+          space: "invoices",
+          record,
+        });
+
+        const made = yield* asksForPdf(rhea, chat, { record });
+        const [card, ...more] = yield* docCards(chat);
+        assert.lengthOf(more, 0);
+        assert.strictEqual(card?.file?.name, person.name);
+        assert.strictEqual(card?.file?.sha256, person.sha256);
+        assert.strictEqual(made.documents[0]?.key, card?.key);
+        assert.isFalse(yield* openToAll(orgId, [zoya.personId], card!.recordId));
+
+        // Asked again it is the same file; changed since, the next version of it.
+        assert.strictEqual((yield* asksForPdf(rhea, chat, { record })).documents[0]?.version, 1);
+        yield* act(rhea, [
+          {
+            do: "add",
+            kind: "lines",
+            with: { invoice: record, what: "Labels", code: "998391", qty: 1, rate: 100000 },
+          },
+        ]);
+        const again = yield* asksForPdf(rhea, chat, { record });
+        assert.deepStrictEqual(
+          again.documents.map((one) => [one.key, one.version]),
+          [[card!.key, 2]],
+        );
+        assert.lengthOf(lastSheet!.data.tables[0]!.rows, 2);
+        const wrong = yield* asksForPdf(rhea, chat, { record, print: "poster" }).pipe(Effect.flip);
+        assert.include(wrong.message, "There is: invoice.");
+      }).pipe(Effect.provide(agentLayer())),
+  );
+
+  it.effect("gives a teammate only what they could print, and a chat others read nothing", () =>
+    Effect.gen(function* () {
+      const seeded = yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const chat = (yield* (yield* KinChatService).createDirect(zoya, { orgId, agentId })).chatId;
+      yield* sql`INSERT INTO kin_session_bindings (org_id, person_id, session_id, bound_at)
+        VALUES (${orgId}, ${zoya.personId}, 'zoya-phone', 0)`;
+      const project = { record: seeded.projectId };
+      lastSheet = undefined;
+      yield* asksForPdf(zoya, chat, project).pipe(Effect.flip);
+      assert.isUndefined(lastSheet, "making files isn't handed to her");
+
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, ${zoya.personId}, 'files', ${rhea.personId}, 0)`;
+      const shut = yield* asksForPdf(zoya, chat, { record: seeded.invoiceId }).pipe(Effect.flip);
+      const none = yield* asksForPdf(zoya, chat, { record: "invoices:999" }).pipe(Effect.flip);
+      assert.strictEqual(
+        shut.message.replace(seeded.invoiceId, "ID"),
+        none.message.replace("invoices:999", "ID"),
+      );
+      assert.lengthOf(yield* docCards(chat), 0);
+      assert.isUndefined(lastSheet);
+
+      yield* asksForPdf(zoya, chat, project);
+      const [card] = yield* docCards(chat);
+      assert.include(JSON.stringify(lastSheet!.data), "Packaging refresh");
+      assert.notInclude(JSON.stringify(lastSheet!.data), "Kaveri Foods");
+      assert.isTrue(yield* openToAll(orgId, [zoya.personId], card!.recordId));
+      assert.isFalse(yield* openToAll(orgId, [arjun.personId], card!.recordId));
+
+      const shared = yield* asksForPdf(rhea, groupId, { record: seeded.invoiceId }).pipe(
+        Effect.flip,
+      );
+      assert.notInclude(shared.message, "Kaveri");
+      assert.lengthOf(yield* docCards(groupId), 0);
+    }).pipe(Effect.provide(agentLayer())),
+  );
 });
 
 describe("SpacePrints", () => {

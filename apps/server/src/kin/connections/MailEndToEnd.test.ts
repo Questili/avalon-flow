@@ -108,6 +108,10 @@ import { fromConnections } from "../pulse/outside.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
+import { makeSpaceBuild, SpaceBuildHost } from "../spaceEngine/build/build.ts";
+import { sqlDrafts } from "../spaceEngine/build/drafts.ts";
+import * as SpacePrints from "../spaceEngine/prints/SpacePrints.ts";
+import * as SpaceEngine from "../spaceEngine/service/SpaceEngine.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { docOpen } from "../docs/access.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
@@ -151,7 +155,7 @@ import {
   OWN_MAILBOX_NOT_HERE,
   SOMEONE_ELSES_MAILBOX,
 } from "./turnMailbox.ts";
-import { make as makeFiles } from "../files/KinFiles.ts";
+import { KinFiles, make as makeFiles } from "../files/KinFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import { guarded } from "./EgressGuard.ts";
 import { type FakeMail, makeFakeMail } from "./FakeMail.ts";
@@ -7523,6 +7527,95 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.deepInclude(fake.sent()[2], { account: HELLO, threadId: outlookSent.threadId });
         }),
       ),
+  );
+
+  it.effect("a record on a mail goes as its PDF of now, on the owner's Confirm", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, attachmentsDir } = yield* ServerConfig;
+        const files = yield* makeFiles({ stateDir, attachmentsDir }).pipe(
+          Effect.provide(BlobStore.layer(BlobStore.hostBlobsDir(stateDir))),
+        );
+        const taken = (bytes: Uint8Array) => ({
+          name: "sheet.pdf",
+          extension: "pdf" as const,
+          mimeType: "application/pdf" as const,
+          bytes,
+          sha256: NodeCrypto.createHash("sha256").update(bytes).digest("hex"),
+          pages: 1,
+        });
+        const prints = SpacePrints.layer.pipe(
+          Layer.provide(SpaceEngine.layer),
+          Layer.provide(Layer.succeed(KinFiles, files)),
+          Layer.provide(
+            Layer.succeed(
+              KinDocRenderer,
+              KinDocRenderer.of({
+                render: () => Effect.succeed({ _tag: "failed", reason: "unused" }),
+                drawable: () => Effect.undefined,
+                sheet: ({ data }) =>
+                  Effect.succeed({
+                    _tag: "made",
+                    files: [taken(new TextEncoder().encode(`%PDF-1.4 ${JSON.stringify(data)}`))],
+                  }),
+                store: (_orgId, _jobId, file) =>
+                  Effect.gen(function* () {
+                    const id = `kin-00000000-0000-4000-8000-${file.sha256.slice(0, 12)}-pdf`;
+                    yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+                    yield* fs.writeFile(`${attachmentsDir}/${id}.pdf`, file.bytes);
+                    return id;
+                  }).pipe(Effect.orDie),
+              }),
+            ),
+          ),
+        );
+        const build = makeSpaceBuild({
+          store: yield* SpaceRecords.SpaceRecords,
+          drafts: yield* sqlDrafts,
+          engine: "test",
+          people: () => Effect.succeed([]),
+          check: () => Stream.empty,
+        });
+        const total = (minor: number) => ({ total: { minor, currency: "INR" } });
+        yield* inStudio(orgId, owner, {
+          do: "add",
+          kind: "invoices",
+          with: { what: "Recall dashboard", ...total(35000000) },
+        });
+        yield* connect(fake, "google", ACCOUNTS);
+        yield* wake({ person: owner, says: "send it to priya@orbit.example" });
+        const mail = (attachment: string, body: string) =>
+          callTool(ACCOUNTS, "mail_send", {
+            to: ["priya@orbit.example"],
+            subject: "Recall dashboard",
+            body,
+            attachments: [attachment],
+          }).pipe(Effect.provide(prints), Effect.provideService(SpaceBuildHost, build));
+
+        yield* mail("invoices:2", "Attached.");
+        const [first] = cards.at(-1)!.send!.attachments;
+        assert.match(first!.name, /Recall-dashboard\.pdf$/);
+        assert.include(first!.label, "3,50,000");
+        assert.lengthOf(fake.sent(), 0);
+
+        // Its doc named after the price changed is made again: the file and the card say the same.
+        yield* inStudio(orgId, owner, { do: "edit", id: "invoices:2", with: total(40000000) });
+        const [doc] = yield* (yield* SqlClient.SqlClient)<{ key: string }>`SELECT key FROM kin_docs
+          WHERE origin_key LIKE 'print:%'`;
+        yield* mail(doc!.key, "Attached, at the new price.");
+        const card = cards.at(-1)!;
+        assert.include(card.send!.attachments[0]!.label, "4,00,000");
+        assert.lengthOf(fake.sent(), 0);
+        assert.deepStrictEqual(yield* tap(card.widgetId, owner), { state: "sent", reason: null });
+        assert.deepInclude(fake.sent()[0], { attachments: [first!.name] });
+        const [sent] = yield* (yield* SqlClient.SqlClient)<{ id: string }>`SELECT
+            json_extract(payload_json, '$.attachments[0].attachmentId') AS id
+          FROM kin_connection_asks WHERE state = 'sent'`;
+        assert.include(yield* fs.readFileString(`${attachmentsDir}/${sent!.id}.pdf`), "4,00,000");
+        assert.strictEqual((yield* studioRecord(orgId, "invoices:2"))?.stage, "sent");
+      }),
+    ),
   );
 
   it.effect(

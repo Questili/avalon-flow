@@ -5,7 +5,7 @@
     "owner": 9932,
     "confined": 9921
   },
-  "kinSharedInstructionsHash": "c5c6c615afac5a22fbbc53c191871337f6b9ae199a2fe117a3aa4c9b97dc0625",
+  "kinSharedInstructionsHash": "82c4b89ab35cc4c5aa6efdfeaec8a0fe5cb6d5fe2d0fd47164e5524124f03edf",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -173,8 +173,8 @@
       "schema": 716
     },
     "kin_document": {
-      "desc": 1015,
-      "schema": 724
+      "desc": 960,
+      "schema": 718
     },
     "kin_github_comment": {
       "desc": 218,

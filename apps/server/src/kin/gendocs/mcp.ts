@@ -60,7 +60,7 @@ export const KinDocumentToolkit = turnEventToolkit(
   Tool.make("kin_document", {
     ...shared,
     description:
-      "Make or file a file the owner keeps or sends: a PDF, spreadsheet, deck, image or CSV. Not for a doc you keep current (doc_create), a chart in chat (kin_chart) or a record's own document, such as an invoice, which prints from its Space. With recipe (from kin_recipes), Avalon Flow makes it in this call: it reads the company's details, works out every sum, files it and shows its card. Pass in inputs only what is yours; never work out a figure. A doc becomes a PDF with the report recipe and doc. When no recipe fits, make the file with your shell (typst is on your PATH) and pass its full path in file. To change how a document looks or what it shows, use writeRecipe: the first call gives you a folder to edit, the next keeps it once its sample renders; references copies the look of a file the owner sent, never its data (sent with this message, it only prepares the folder: their next message, without a file, edits and keeps it); kin_recipe_undo puts the old look back. Only when only the owner is in the turn.",
+      "Make or file a file someone keeps or sends: a PDF, spreadsheet, deck, image or CSV. Not for a doc you keep current (doc_create) or a chart in chat (kin_chart). Pass record alone for a record's own PDF, whatever it is, made as it is now and shown as a card. With recipe (from kin_recipes), Avalon Flow reads the company's details, works out every sum, files it and shows its card; inputs holds only what is yours, never a figure you worked out. A doc becomes a PDF with the report recipe and doc. When neither fits, make the file with your shell (typst is on your PATH) and pass its full path in file. To change how a recipe's documents look, use writeRecipe: the first call gives a folder to edit, the next keeps it once its sample renders; references copies the look of a file the owner sent, never its data (sent with this message, it only prepares the folder: their next message, without a file, edits and keeps it). Only when only the owner is in the turn.",
     parameters: Documents.DocumentInput,
     success: Documents.DocumentResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -91,10 +91,18 @@ export const handlers = McpToolAccess.toLayer(KinDocumentToolkit, {
   kin_document: McpToolAccess.actsAsCaller(
     Effect.fn("KinDocumentToolkit.document")(function* (input) {
       const scope = yield* McpInvocationContext;
-      if (input.writeRecipe === true) return yield* writeRecipe(scope, input);
+      if (input.record !== undefined) return yield* Documents.ofRecord(scope, input);
+      const { title } = input;
+      if (title === undefined)
+        return yield* new KinChatError({
+          reason: "invalid_state",
+          message: "Give it a title, or name a record. Nothing was made.",
+        });
+      const named = { ...input, title };
+      if (input.writeRecipe === true) return yield* writeRecipe(scope, named);
       return input.recipe === undefined
-        ? yield* fileDocument(scope, input)
-        : yield* Documents.make(scope, input);
+        ? yield* fileDocument(scope, named)
+        : yield* Documents.make(scope, named);
     }, Effect.mapError(failure)),
   ),
   kin_recipes: McpToolAccess.reads(
