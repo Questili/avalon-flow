@@ -420,6 +420,37 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("asked for one tab at a time, reads that one and counts the others", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      for (const name of ["rhea", "dev", "nita"])
+        for (const space of ["tasks", "projects"]) {
+          const whole = yield* page(name, space);
+          const one = yield* engine.page(as(name), { orgId, space, oneTab: true });
+          const lists = (view: KinEnginePageView) =>
+            view.blocks.flatMap((block) => (block._tag === "list" ? [block] : []));
+          assert.deepStrictEqual(
+            lists(one).map((list) => [list.id, list.count]),
+            lists(whole).map((list) => [list.id, list.count]),
+          );
+          const places = Map.groupBy(lists(one), (list) => list.insteadOf ?? list.id);
+          for (const tabs of places.values()) {
+            const filled = tabs.filter((list) => list.count > 0);
+            const [open] = filled.filter((list) => list.later === undefined);
+            assert.deepStrictEqual(
+              open?.rows,
+              open && lists(whole).find((list) => list.id === open.id)!.rows,
+            );
+            assert.strictEqual(
+              filled.filter((list) => list.later).length,
+              Math.max(0, filled.length - 1),
+            );
+          }
+        }
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("pauses a Space for everyone and says so only to those who can open it", () =>
     Effect.gen(function* () {
       const { api } = yield* seed;

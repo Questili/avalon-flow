@@ -44,8 +44,8 @@ type Fresh = { readonly kind: string; readonly values: Values };
 type Judge = (check: number, ids: Ids) => void;
 
 const BLANK = JSON.stringify(null);
-/** Links followed before the server's other work gets a turn. */
-const TURN = 500;
+/** Records looked at before the server's other work gets a turn. */
+const TURN = 200;
 const isSaid = (value: unknown): value is { readonly minor: number; readonly currency: string } =>
   typeof value === "object" &&
   value !== null &&
@@ -88,7 +88,6 @@ export const fieldsOf = (table: KindTable, row: Readonly<Record<string, unknown>
  */
 export class Loader {
   readonly recs = new Map<string, Loaded>();
-  #followed = 0;
   readonly #missing = new Set<string>();
   readonly #children = new Set<string>();
   readonly #whole = new Set<string>();
@@ -99,6 +98,7 @@ export class Loader {
   readonly #kinds = new Map<string, Array<Loaded>>();
   /** For each link, who holds it to what, as far into its kind's records as was looked. */
   readonly #holders = new Map<string, { seen: number; readonly to: Map<string, Array<string>> }>();
+  #steps = 0;
 
   readonly sql: SqlClient.SqlClient;
   readonly org: string;
@@ -116,6 +116,13 @@ export class Loader {
 
   #table(kind: string): KindTable {
     return this.catalog.get(kind)!;
+  }
+  /** A place to wait, for a request with thousands of records to look through. */
+  *#rest(records = 1): Reads<void> {
+    this.#steps += records;
+    if (this.#steps <= TURN) return;
+    this.#steps = 0;
+    yield Effect.yieldNow;
   }
   *#fetch(
     kind: string,
@@ -262,11 +269,7 @@ export class Loader {
   *#forward(ids: Ids, steps: ReadonlyArray<Step>): Reads<Ids> {
     let now = ids;
     for (const step of steps) {
-      this.#followed += 1 + now.size;
-      if (this.#followed > TURN) {
-        this.#followed = 0;
-        yield* Effect.yieldNow;
-      }
+      yield* this.#rest(1 + now.size);
       if (now.size === 0) return now;
       if ("up" in step) now = yield* this.#up(now, step.up);
       else if ("down" in step) {
@@ -583,6 +586,7 @@ export class Loader {
           ])
         : [];
     for (const [at, cmd] of commands.entries()) {
+      yield* this.#rest();
       const k = kindAt(at);
       if (!k) continue;
       const id = idOf[at]!;
@@ -612,6 +616,7 @@ export class Loader {
     }
     const touched = new Set(idOf.filter((_, at) => kindAt(at)));
     for (const [at, cmd] of commands.entries()) {
+      yield* this.#rest();
       const k = kindAt(at);
       if (!k) continue;
       const id = idOf[at]!;
@@ -626,6 +631,7 @@ export class Loader {
 
     const linked = new Set<string>();
     for (const id of touched) {
+      yield* this.#rest();
       const kind = this.#fresh.get(id)?.kind ?? kindOf(id);
       for (const field of Object.values(c.kinds[kind]!.fields))
         if (field.ty.t === "link" || field.ty.t === "links")
@@ -681,6 +687,7 @@ export class Loader {
       for (const name of [...changed, ...whoSet(k, changed)])
         for (const { check, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
           if (c.kinds[check.kind]!.d.posted && check.kind !== k.name) continue;
+          yield* this.#rest(ids.size);
           judge(all.indexOf(check), yield* this.#back(ids, steps, from));
         }
       const step = cmd.do === "move" ? cmd.by : cmd.do;
@@ -696,6 +703,7 @@ export class Loader {
       }
     }
     for (const [at, cmd] of commands.entries()) {
+      yield* this.#rest();
       const k = kindAt(at);
       if (!k) continue;
       const self = new Set([idOf[at]!]);
@@ -739,6 +747,7 @@ export class Loader {
     for (const [n, ids] of judged) {
       const check = all[Number(n)]!;
       if (ids.size === 0) continue;
+      yield* this.#rest(ids.size);
       const k = c.kinds[check.kind]!;
       if (check.compares) {
         for (const fields of check.name === "apart" ? k.apart!.by : [k.unique!.fields])

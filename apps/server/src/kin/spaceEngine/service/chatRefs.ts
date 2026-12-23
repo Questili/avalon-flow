@@ -13,7 +13,7 @@ import { kindOfId } from "../engine.ts";
 import { fieldNode, type C, type CKind, type Field, type Node, walk } from "../lang.ts";
 import { movedRecord } from "../movein/keep.ts";
 import { hasKeysTable, normalizeKey } from "../search/keys.ts";
-import { columnOf, readCatalog, tableOf, titleColumns } from "../store/catalog.ts";
+import { columnOf, firstWord, readCatalog, tableOf, titleColumns } from "../store/catalog.ts";
 import { peopleNames } from "../store/titles.ts";
 import { openViewer } from "../store/viewer.ts";
 import type { Company, ListAsk, Raw, RawRow, Who } from "../types.ts";
@@ -147,7 +147,8 @@ export const resolveRecordRef = Effect.fn("SpaceChatRefs.resolveRef")(function* 
     return { space: cKind.space, kind, id: raw, cKind };
   }
 
-  // Serial field lookup across every live kind that defines a serial field.
+  // Serial field lookup across every live kind that defines a serial field. Here and below, CROSS
+  // JOIN starts from the kind's own table: left to choose, SQLite walks every record of the company.
   const sql = yield* SqlClient.SqlClient;
   const catalog = yield* readCatalog(orgId);
   const needle = raw.toLowerCase();
@@ -160,7 +161,7 @@ export const resolveRecordRef = Effect.fn("SpaceChatRefs.resolveRef")(function* 
       if (col === undefined) continue;
       const [found] = yield* sql.unsafe<{ id: string }>(
         `SELECT i.id AS id FROM ${tableOf(table.kind)} t
-         JOIN kin_engine_ids i ON i.rid = t.rid
+         CROSS JOIN kin_engine_ids i ON i.rid = t.rid
          WHERE i.org_id = ? AND t.gone_at IS NULL AND lower(t.${columnOf(col.field)}) = ?
          LIMIT 1`,
         [orgId, needle],
@@ -498,7 +499,7 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
   for (const cKind of Object.values(c.kinds)) {
     const table = catalog.get(cKind.name);
     if (table === undefined) continue;
-    const from = `FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
+    const from = `FROM ${tableOf(table.kind)} t CROSS JOIN kin_engine_ids i ON i.rid = t.rid
       WHERE i.org_id = ? AND t.gone_at IS NULL`;
     const titled = titleColumns(cKind, table);
     if (titled.length > 0 && opens(cKind.name)) {
@@ -717,7 +718,7 @@ export const recordsNamed = Effect.fn("SpaceChatRefs.recordsNamed")(function* (
       if (col === undefined) continue;
       const rows = yield* sql.unsafe<{ id: string; name: string }>(
         `SELECT i.id, lower(t.${columnOf(col.field)}) AS name FROM ${tableOf(table.kind)} t
-         JOIN kin_engine_ids i ON i.rid = t.rid
+         CROSS JOIN kin_engine_ids i ON i.rid = t.rid
          WHERE i.org_id = ? AND t.gone_at IS NULL
            AND lower(t.${columnOf(col.field)}) IN (SELECT value FROM json_each(?))`,
         [orgId, written],
@@ -788,8 +789,20 @@ export type TitledRecord = {
   readonly under: number;
 };
 
+/** What a title written in `text` as whole words can have before its first space. */
+const firstWordsIn = (text: string) => {
+  const words = new Set<string>();
+  for (const { index } of text.matchAll(/(?<![\p{L}\p{N}])\S/gu)) {
+    const space = text.indexOf(" ", index);
+    const run = text.slice(index, space === -1 ? undefined : space);
+    for (const end of run.matchAll(/(?<=\S)(?![\p{L}\p{N}])/gu)) words.add(run.slice(0, end.index));
+    words.add(run);
+  }
+  return [...words];
+};
+
 /**
- * The records whose titles this text writes, in any case. A title of one word counts only where
+ * The records whose titles this text writes as whole words, in any case. A title of one word counts only where
  * other kinds are filed under it, or every task called "Logo" would be a link. Never shown as it
  * is: `titlesFor` says which of them a reader may open.
  */
@@ -815,6 +828,7 @@ export const recordsTitledIn = Effect.fn("SpaceChatRefs.recordsTitledIn")(functi
     ).length;
   // SQLite lowers only plain letters, so the text must be lowered the same way.
   const folded = text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  const first = encodeStrings(firstWordsIn(folded));
   for (const kind of kinds) {
     const table = catalog.get(kind.name);
     const titled = table === undefined ? [] : titleColumns(kind, table);
@@ -823,12 +837,13 @@ export const recordsTitledIn = Effect.fn("SpaceChatRefs.recordsTitledIn")(functi
     const words = `trim(${titled[0]})`;
     const under = filed(kind.name);
     const rows = yield* sql.unsafe<{ id: string }>(
-      `SELECT i.id FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
+      `SELECT i.id FROM ${tableOf(table.kind)} t CROSS JOIN kin_engine_ids i ON i.rid = t.rid
        WHERE i.org_id = ? AND t.gone_at IS NULL AND length(${words}) > 2
+         AND ${firstWord(titled[0]!)} IN (SELECT value FROM json_each(?))
          ${under > 0 ? "" : `AND instr(${words}, ' ') > 0`}
          AND instr(?, lower(${words})) > 0
        ORDER BY t.rid`,
-      [orgId, folded],
+      [orgId, first, folded],
     );
     for (const { id } of rows) found.push({ id, under });
   }

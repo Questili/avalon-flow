@@ -13,8 +13,11 @@ export interface ActiveReadSession {
   readonly cache: Map<string, unknown>;
   readonly passes: Map<string, PreparedPass>;
   readonly tables: Array<string>;
-  /** What each list and figure of this read asks of a kind, once whoever draws it has said. */
-  readonly uses: Map<string, Array<Node | undefined>>;
+  /**
+   * What each list and figure of this read asks of a kind, once whoever draws it has said. Null
+   * when it reads a few records or figures, for which nothing is worth working out beforehand.
+   */
+  readonly uses: Map<string, Array<Node | undefined>> | null;
 }
 
 export const CurrentReadSession = Context.Reference<ActiveReadSession | undefined>(
@@ -29,6 +32,7 @@ export const CurrentReadSession = Context.Reference<ActiveReadSession | undefine
 export const withReadSession = <A, E, R>(
   sql: SqlClient.SqlClient,
   effect: Effect.Effect<A, E, R>,
+  few = false,
 ): Effect.Effect<A, E | SqlError, R> =>
   Effect.flatMap(CurrentReadSession, (existing) => {
     if (existing !== undefined) return effect;
@@ -36,7 +40,7 @@ export const withReadSession = <A, E, R>(
       cache: new Map(),
       passes: new Map(),
       tables: [],
-      uses: new Map(),
+      uses: few ? null : new Map(),
     };
     const cleanup = Effect.forEach(
       session.tables,
@@ -48,6 +52,14 @@ export const withReadSession = <A, E, R>(
         Effect.provideService(effect, CurrentReadSession, session).pipe(Effect.ensuring(cleanup)),
       ),
     );
+  });
+
+/** Works something out once for everything one session reads, each time when there is none. */
+export const onceInSession = <A, E, R>(key: string, read: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(CurrentReadSession, (session): Effect.Effect<A, E, R> => {
+    if (session === undefined) return read;
+    if (session.cache.has(key)) return Effect.succeed(session.cache.get(key) as A);
+    return Effect.tap(read, (found) => Effect.sync(() => session.cache.set(key, found)));
   });
 
 const walkOwn = (node: Node, visit: (n: Node) => void): void => {

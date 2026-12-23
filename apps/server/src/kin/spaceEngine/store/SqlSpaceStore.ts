@@ -41,7 +41,7 @@ import { wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
 import { inTurns } from "../turns.ts";
-import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
+import { GOING, fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
   Change,
   Cmd,
@@ -91,7 +91,12 @@ import { saveRecords } from "./save.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
 import { everyoneNamed, peopleNames, titlesOf } from "./titles.ts";
-import { CurrentReadSession, sharedPassPlans, type ActiveReadSession } from "./readSession.ts";
+import {
+  CurrentReadSession,
+  onceInSession,
+  sharedPassPlans,
+  type ActiveReadSession,
+} from "./readSession.ts";
 
 const PAGE = 50;
 const MOST = 2000;
@@ -269,9 +274,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     query: () => Query,
     kind: string,
   ) {
-    if (!session) return;
-    const plan = sharedPassPlans(live.c).get(kind);
-    if (!plan) return;
+    if (!session?.uses) return;
+    const plan = sharedPassPlans(live.c).get(kind) ?? { values: [], fields: [] };
+    if (plan.values.length === 0 && who.owner) return;
     const lensId = who.owner ? "open" : "shown";
     const passKey = `${kind}:${lensId}`;
     const triedKey = `pass:${passKey}`;
@@ -279,17 +284,22 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     session.cache.set(triedKey, true);
     // Working a whole kind out beforehand only pays when much of it is read more than once.
     const uses = session.uses.get(kind);
-    if (uses && uses.filter((where) => !query().staysFew(kind, where)).length < 2) return;
+    const few = uses?.filter((where) => query().staysFew(kind, where)).length ?? 0;
+    // Lists of what is unfinished read little, yet each would ask again who may see it.
+    const going = uses !== undefined && uses.length - few < 2;
+    if (going && (few < 2 || !query().asksSight(kind))) return;
     // Skip temp-table DDL when a kind has few rows: scanning it directly is cheaper.
     const table = live.names.table(kind);
     const big = yield* sql.unsafe(`SELECT 1 FROM ${table} LIMIT 1 OFFSET 199`);
     if (big.length === 0) return;
     const tempTable = `_kin_pass_${session.tables.length + 1}`;
-    const built = query().materialize(kind, plan.values, plan.fields, tempTable);
+    const built = going
+      ? query().materialize(kind, [], [], tempTable, true)
+      : query().materialize(kind, plan.values, plan.fields, tempTable);
     if (!built) return;
     session.tables.push(tempTable);
     yield* run(built.statement);
-    session.passes.set(passKey, built.pass);
+    session.passes.set(going ? `${kind}:${GOING}` : passKey, built.pass);
   });
   const opens = (live: Live, who: Who, kind: string) =>
     live.c.kinds[kind] !== undefined &&
@@ -317,7 +327,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     ids: ReadonlyArray<string>,
   ) {
     const query = yield* asking(org, live, who);
-    const home = options.home ? yield* options.home(org) : KIN_DEFAULT_HOME_CURRENCY;
+    const home = options.home
+      ? yield* onceInSession(`home:${org}`, options.home(org))
+      : KIN_DEFAULT_HOME_CURRENCY;
     return yield* titlesOf(
       {
         c: live.c,
@@ -351,7 +363,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           (ask.filters === undefined || ask.filters.length === 0)
         )
           yield* preparePass(session, live, who, query, ask.kind);
-        const size = Math.min(MOST, Math.max(1, Math.trunc(ask.size ?? PAGE)));
+        const size = Math.min(MOST, Math.max(0, Math.trunc(ask.size ?? PAGE)));
         const { cursor, size: _, ...same } = ask;
         const asked = fingerprint([same, live.definition]).slice(0, 12);
         const after = cursor === undefined ? undefined : fromCursor(cursor, asked);
@@ -361,12 +373,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const [page, sums] = pageAndSums(yield* run(plan.asked));
         const shown = page.slice(0, size);
         const rids = shown.map((row) => row.rid as number);
-        const found = new Map(
-          (yield* rowsOf(ask.kind, query().records(ask.kind, { rids }), live.c, who)).map((one) => [
-            one.rid,
-            one.row,
-          ]),
-        );
+        const rows =
+          rids.length === 0
+            ? []
+            : yield* rowsOf(ask.kind, query().records(ask.kind, { rids }), live.c, who);
+        const found = new Map(rows.map((one) => [one.rid, one.row]));
         const last = shown.at(-1);
         const { group } = plan;
         const answer: ListAnswer = {
@@ -1274,7 +1285,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     NodeSqliteClient.readOnly(sql<
       Omit<SpaceVersion, "said" | "backTo"> & { note: string | null }
     >`SELECT v.version, v.body, v.by_id AS "by", v.at, v.why, (SELECT became FROM kin_engine_changes
-          WHERE org_id = v.org_id AND rid IS NULL AND op = 'publish'
+          WHERE +org_id = v.org_id AND rid IS NULL AND op = 'publish'
             AND json_extract(became, '$.did') = 'published'
             AND json_extract(became, '$.space') = v.space
             AND json_extract(became, '$.version') = v.version LIMIT 1) AS note

@@ -88,6 +88,8 @@ export type ListSpec = {
   readonly insteadOf?: string | undefined;
   readonly size: number;
   readonly withAdd: boolean;
+  /** Behind another tab, for a reader that asks for its rows when it is opened. */
+  readonly later?: boolean | undefined;
 };
 export type Grouped = { readonly type: T; readonly values: ReadonlyArray<Raw> };
 
@@ -413,6 +415,7 @@ export type PageInput = {
   readonly space: string;
   readonly screen?: string | undefined;
   readonly record?: string | undefined;
+  readonly oneTab?: boolean | undefined;
 };
 /** Finds the Space, the record and the screen, or nothing when any of them isn't this person's. */
 export const openPage = Effect.fnUntraced(function* (room: Room, input: PageInput) {
@@ -585,6 +588,7 @@ export const listBlock = (
       empty: spec.list?.where === undefined ? `No ${many} yet.` : `No ${many} here now.`,
       ...(spec.from === undefined ? {} : { from: spec.from }),
       ...(spec.insteadOf === undefined ? {} : { insteadOf: spec.insteadOf }),
+      ...(spec.later && answer.count > 0 ? { later: true as const } : {}),
     };
   };
   const grouped: Grouped | undefined =

@@ -48,7 +48,7 @@ import {
   type KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../../components/ui/AppBar.types";
@@ -69,6 +69,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { AppBar } from "../components/KinAppBar";
+import { KinSkeletonStatus, KinWorkRowSkeletons } from "../components/KinSkeletons";
 import { KinTabChips } from "../components/KinTabChips";
 import { KinKeyboardRoom } from "../components/KinKeyboardRoom";
 import { useKinBottomInset } from "../components/KinScrollView";
@@ -255,6 +256,13 @@ function Page(
       narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
     },
   );
+
+  const onScreen = items.flatMap((item) => (item.kind === "head" ? [item.list.id] : [])).join();
+  const openLists = useEffectEvent((ids: string) => {
+    for (const id of ids.split(",")) lists.get(id)?.open();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for what a tab holds once it is open, tapped or turned to by what was just added
+  useEffect(() => openLists(onScreen), [onScreen]);
 
   const typeOf = (name: string) =>
     page.blocks
@@ -656,7 +664,22 @@ function Page(
         );
       case "empty": {
         const state = lists.get(item.list.id);
-        if (state === undefined || state.loading) return null;
+        if (state === undefined) return null;
+        if (state.failed !== null)
+          return (
+            <Notice
+              message={state.failed.problem}
+              {...(state.failed.retry
+                ? { action: { label: m(KIN_RETRY), onPress: state.retry } }
+                : {})}
+            />
+          );
+        if (state.loading)
+          return item.list.block.later === true ? (
+            <KinSkeletonStatus label={gt`Loading`}>
+              <KinWorkRowSkeletons />
+            </KinSkeletonStatus>
+          ) : null;
         const { query } = state;
         const narrowed = Boolean(query.search) || Boolean(query.filters?.length);
         return narrowed ? (

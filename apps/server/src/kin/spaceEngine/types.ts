@@ -142,6 +142,7 @@ export type ListAsk = {
   readonly sort?: { readonly name: string; readonly down?: boolean };
   readonly group?: string;
   readonly cursor?: string;
+  /** None asks only how many there are and what they come to. */
   readonly size?: number;
 };
 export type ListAnswer = {

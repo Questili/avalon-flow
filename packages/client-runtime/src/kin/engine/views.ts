@@ -121,6 +121,9 @@ function writeLocalChoice(key: string | null, choice: KinEngineViewChoice) {
   }
 }
 
+/** The most rows the host gives in one answer. */
+const MOST_ROWS = 200;
+
 const sameSpec = (a: KinEngineViewSpec, b: KinEngineViewSpec) =>
   JSON.stringify(a) === JSON.stringify(b);
 
@@ -141,6 +144,8 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
     readonly seq: number;
     readonly start?: KinViewQuery | undefined;
     readonly saves: number;
+    /** False while it stands behind another tab: its rows are read once `open` is called. */
+    readonly shown?: boolean | undefined;
   }) {
     const { target, viewer, place, base, seq, saves } = input;
     const { environmentId, orgId } = target;
@@ -165,6 +170,7 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
     const [meta, setMeta] = useState<KinEngineViewsState | null>(null);
     const [metaKey, setMetaKey] = useState<string>("");
     const [pages, setPages] = useState(1);
+    const [opened, setOpened] = useState(input.shown !== false);
     const [attempt, setAttempt] = useState(0);
     const [answer, setAnswer] = useState<QueryAnswer | null>(null);
     const answerRef = useRef<QueryAnswer | null>(null);
@@ -213,10 +219,12 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
     const queryKey = JSON.stringify(effectiveQuery);
     const fullKey = `${placeKey}:${queryKey}`;
     const plain = queryKey === "{}";
+    const later = base.later === true;
     const needsServerQuery =
       live &&
       (!plain ||
         pages > 1 ||
+        (later && opened) ||
         (currentView === "board" && base.groups === undefined && boardBy !== undefined));
 
     const persistChoice = (choice: KinEngineViewChoice) => {
@@ -248,7 +256,7 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
     // Load saved views, capabilities, and the viewer's kept choice from the server.
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads saved views and kept preference from the host for this list
     useEffect(() => {
-      if (!live) return;
+      if (!live || !opened) return;
       let current = true;
       const loadMeta = async () => {
         const result = await kinListSend({
@@ -306,6 +314,7 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
       };
     }, [
       live,
+      opened,
       placeKey,
       environmentId,
       orgId,
@@ -324,7 +333,7 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
       if (!needsServerQuery || !live) return;
       let current = true;
       const wanted = JSON.parse(queryKey) as KinViewQuery;
-      const fetchPage = (cursor: string | undefined) =>
+      const fetchPage = (cursor: string | undefined, size?: number) =>
         kinListSend<KinEngineViewQueryResult>({
           online: () => app.kinHostConnected(environmentId),
           send: () =>
@@ -341,6 +350,7 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
                 ...(wanted.sort === undefined ? {} : { sort: wanted.sort }),
                 ...(wanted.group === undefined ? {} : { group: wanted.group }),
                 ...(cursor === undefined ? {} : { cursor }),
+                ...(size === undefined ? {} : { size }),
               },
             }),
         });
@@ -352,15 +362,25 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
         let lastBoardBy = fallbackCaps.boardBy;
         let lastCalendarOn = fallbackCaps.calendarOn;
         let lastMany = base.label.toLowerCase();
-        for (let page = already.pages; page < pages; page += 1) {
-          if (acc !== null && acc.next === undefined) break;
-          const res = await fetchPage(acc?.next);
+        // What was read page by page is read again in as few asks as the host takes.
+        const shown = answerRef.current;
+        const again =
+          acc === null && shown !== null && shown.key === fullKey && shown.pages > 1
+            ? { rows: shown.block.rows.length, pages: Math.min(shown.pages, pages) }
+            : { rows: 0, pages: already.pages };
+        for (let page = again.pages; ;) {
+          const held: KinEngineListBlock | null = acc;
+          if (held !== null && held.next === undefined) break;
+          const left = again.rows - (held?.rows.length ?? 0);
+          if (left <= 0 && page >= pages) break;
+          if (left <= 0) page += 1;
+          const res = await fetchPage(held?.next, left > 0 ? Math.min(MOST_ROWS, left) : undefined);
           if (!current) return;
           if (!res.ok) {
             setFailure({ key: fullKey, problem: res.problem, retry: res.retry !== false });
             return;
           }
-          acc = acc === null ? res.value.block : kinListMore(acc, res.value.block);
+          acc = held === null ? res.value.block : kinListMore(held, res.value.block);
           lastViews = res.value.views;
           lastBoardBy = res.value.boardBy;
           lastCalendarOn = res.value.calendarOn;
@@ -406,7 +426,7 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
     ]);
 
     const answered = answer?.key === fullKey ? answer : null;
-    const newest = needsServerQuery ? (answered?.block ?? (plain ? base : null)) : base;
+    const newest = needsServerQuery ? (answered?.block ?? (plain && !later ? base : null)) : base;
     const failed = needsServerQuery && failure?.key === fullKey ? failure : null;
     const block = newest ?? answer?.block ?? base;
     const settled =
@@ -602,6 +622,8 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
           setHeld({ key: fullKey, saves, rows: newest.rows });
       },
       showNew: () => setHeld(null),
+      /** Reads what it holds, for one that stood behind another tab. */
+      open: () => setOpened(true),
       // View modes & saved views
       live,
       views,

@@ -210,7 +210,8 @@ export function makeKinEngineLivePages<R, ER, E>(
     definitions,
     page: createKinQueryAtomFamily(runtime, {
       label: "kin:engine:livePage",
-      execute: ({ viewer: _viewer, ...input }: KinEnginePageAsk) => readPage(input),
+      execute: ({ viewer: _viewer, ...input }: KinEnginePageAsk) =>
+        readPage({ ...input, oneTab: true }),
       staleTimeMs: FRESH_MS,
       refreshTrigger: (target) => behindAtom(keyOf(target)),
       onAnswer: (target, page, registry) =>
