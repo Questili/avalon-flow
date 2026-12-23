@@ -725,7 +725,7 @@ it.effect(
 );
 
 it.effect(
-  "owner on everything key can draft and check a Space via MCP, and answer_card refuses space_publish cards",
+  "owner on everything key can draft and check a Space via MCP, and answer_card answers plain questions only",
   () =>
     Effect.gen(function* () {
       const { orgId, rhea } = yield* team;
@@ -775,6 +775,8 @@ it.effect(
       const at = "2026-12-22T00:00:00.000Z";
       yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
         VALUES (${agentId}, ${orgId}, 'Chief', 'lead', ${rhea.personId}, ${at})`;
+      yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at)
+        VALUES (${orgId}, 'chief-thread', ${agentId}, ${at})`;
       const direct = yield* chats.createDirect(
         { _tag: "person", orgId, personId: rhea.personId },
         { orgId, agentId },
@@ -785,10 +787,19 @@ it.effect(
         VALUES (${orgId}, ${direct.chatId}, ${messageId}, 1, 'agent', ${agentId}, ${rhea.personId}, 'chief-thread',
           (SELECT member_id FROM kin_chat_members WHERE chat_id = ${direct.chatId} AND agent_id = ${agentId}),
           'member', 'text', 'Publish Loans?', '[]', 'posted', ${at})`;
+      yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE chat_id = ${direct.chatId}`;
       yield* sql`INSERT INTO kin_widgets (org_id, chat_id, widget_id, message_id, widget_class, type, state_json, revision, awaiting_json, updated_at)
         VALUES (${orgId}, ${direct.chatId}, ${widgetId}, ${messageId}, 'native', 'choice',
-          ${JSON.stringify({ question: "Publish Loans?", options: [{ optionId: "option-1", label: "Publish" }] })},
-          1, '[]', ${at})`;
+          ${JSON.stringify({
+            question: "Publish Loans?",
+            detail: null,
+            options: [
+              { optionId: "option-1", label: "Publish" },
+              { optionId: "option-2", label: "Not yet" },
+            ],
+            answer: null,
+          })},
+          1, ${JSON.stringify([rhea.personId])}, ${at})`;
       yield* sql`INSERT INTO kin_waiting (org_id, waiting_id, person_id, chat_id, message_id, widget_id, reason, created_at)
         VALUES (${orgId}, ${KinWaitingId.make("wait-1")}, ${rhea.personId}, ${direct.chatId}, ${messageId}, ${widgetId}, 'decision', ${at})`;
       yield* sealPlans({
@@ -818,6 +829,58 @@ it.effect(
         }),
       );
       assert.isTrue(refused.isError);
+
+      // Any other sealed button, one from a later version included, and a card nobody put as a question.
+      const listed = Effect.gen(function* () {
+        const { cards } = decodeToolResult(
+          yield* owner.request("tools/call", { name: "list_needs_you", arguments: {} }),
+        ).body as { cards: Array<{ card?: string }> };
+        return cards.map((one) => one.card);
+      });
+      const answer = Effect.gen(function* () {
+        const { isError } = decodeToolResult(
+          yield* owner.request("tools/call", {
+            name: "answer_card",
+            arguments: { card: widgetId, revision: 1, option: 1 },
+          }),
+        );
+        return isError === true;
+      });
+      const question = sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id,
+          chat_id, widget_id, kind, question, safe, asked_at, due_at, act_at, state)
+        VALUES ('q-pub', ${orgId}, ${agentId}, ${rhea.personId}, ${direct.chatId}, ${widgetId},
+          'card', 'Which colour?', 0, 0, 0, 0, 'open')`;
+      yield* question;
+      for (const plan of [
+        {
+          kind: "agent_create",
+          request: "r",
+          name: "Ops",
+          domain: "ops",
+          charter: "c",
+          create: true,
+        },
+        { kind: "mail_send", connectionAskId: "a1" },
+        { kind: "quiet_stop", wakeupId: "w", agentId, askers: [], ask: 1 },
+        { kind: "from_a_later_version" },
+      ]) {
+        yield* sql`UPDATE kin_card_plans SET plan_json = ${JSON.stringify(plan)}
+          WHERE widget_id = ${widgetId}`;
+        assert.deepStrictEqual(yield* listed, [undefined], plan.kind);
+        assert.isTrue(yield* answer, plan.kind);
+      }
+      yield* sql`DELETE FROM kin_card_plans WHERE widget_id = ${widgetId}`;
+      yield* sql`DELETE FROM kin_questions WHERE question_id = 'q-pub'`;
+      assert.deepStrictEqual(yield* listed, [undefined]);
+      assert.isTrue(yield* answer);
+
+      // An agent's plain question is what the box in Settings lets it answer.
+      yield* question;
+      assert.deepStrictEqual(yield* listed, [widgetId]);
+      assert.isFalse(yield* answer);
+      const [closed] = yield* sql<{ closed: number }>`SELECT closed_at IS NOT NULL AS closed
+        FROM kin_widgets WHERE widget_id = ${widgetId}`;
+      assert.strictEqual(closed?.closed, 1);
     }).pipe(Effect.provide(layer)),
 );
 

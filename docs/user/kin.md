@@ -371,17 +371,14 @@ and read its reply, and see the cards in Needs You. An owner's key can draft and
 Publishing one always waits for an owner's tap in the app.
 
 On the web, open **Settings → Profile → Coding agent keys**. When you make a key with
-**Everything you can do**, you can check **Let this agent confirm or dismiss cards for me**.
-It's off by default. Existing keys and keys made on a phone can't answer cards. To change your
+**Everything you can do**, you can check **Let this agent answer questions for me**.
+It's off by default, and keys made without it can't answer questions. To change your
 choice, remove the key and make a new one.
 
-Only tick this box for a coding agent you trust to ask an agent for something and then confirm
-the card itself without anyone at the app.
-
-Your agent can then confirm, choose an option or dismiss a card in **Needs You** if you could
-do it yourself at that moment. This can include sending mail or recording a payment. The chat
-and history show that your coding agent acted for you. Cards that ask for a secret and signed
-approvals still need you in the app.
+Your agent can then choose an option on, or dismiss, a plain question an agent asked you in
+**Needs You**. The chat and history show that your coding agent answered for you. Any card whose
+buttons do something, such as sending mail, recording a payment, approving a draft or publishing a
+Space, still waits for your own tap in the app, and so do cards that ask for a secret.
 
 A key can't manage keys, people, roles or handovers, publish a Space, or enter a connection's
 secret. It can't manage connections or sign-ins, update or back up Avalon Flow, or change company
