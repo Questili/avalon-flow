@@ -66,6 +66,20 @@ export function kinEngineWhen(value: string, context: KinLookContext): string {
   return time === null ? day : resolver(context)(COPY.dayAt(day, time));
 }
 
+/** When something happened: "Just now", "5 minutes ago", "Yesterday, 4:10 pm". */
+export function kinEngineMoment(at: number, context: KinLookContext): string {
+  const m = resolver(context);
+  const minutes = Math.floor((context.now - at) / 60_000);
+  // A change made since the page's clock last moved is ahead of it.
+  if (minutes < 1) return m(COPY.justNow);
+  if (minutes < 60) return m(COPY.minutesAgo(minutes));
+  // oxlint-disable-next-line effecttsgo/global-date -- A pure view helper, outside an Effect runtime.
+  const day = kinEngineDay(kinLocalDay(new Date(at), context.zone ?? null), context);
+  return m(
+    COPY.dayAt(day, formatKinWhen(at, "time", { zone: context.zone, locale: context.locale })),
+  );
+}
+
 /** "days" as one of them. A unit is written in the plural; one that is an abbreviation stays as it is. */
 const singular = (unit: string) =>
   /^\p{L}{2,}[^su\P{L}]s$/u.test(unit) ? unit.replace(/(?<=x|ch|sh|ss)es$|s$/, "") : unit;

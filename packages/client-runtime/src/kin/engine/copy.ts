@@ -13,6 +13,12 @@ export const KIN_ENGINE_COPY = {
   late: msg({ context: "a task or record whose day has passed" })`Late`,
   done: msg("Finished"),
   notDone: msg("Not finished"),
+  justNow: msg("Just now"),
+  minutesAgo: (count: number) =>
+    msg`${plural(
+      { count },
+      { one: part`${{ count }} minute ago`, other: part`${{ count }} minutes ago` },
+    )}`,
   dayAt: (day: string, time: string) => msg`${{ day }}, ${{ time }}`,
   leftOf: (left: string, of: string) => msg`${{ left }} of ${{ of }} left`,
   left: (left: string) => msg`${{ left }} left`,

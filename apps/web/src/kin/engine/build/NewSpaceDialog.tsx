@@ -1,7 +1,8 @@
+import { kinLikeStarterAsk, kinNewSpaceAsk } from "@t3tools/client-runtime/kin/engine/drafts";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinEngineStarter } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon, MessageSquareIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -42,6 +43,7 @@ export function NewSpaceDialog(props: {
 }) {
   const { target, open, onOpenChange } = props;
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const owner = useKinOwnerLevel(target.environmentId);
   const askChief = useKinAskChief(target);
@@ -77,15 +79,7 @@ export function NewSpaceDialog(props: {
     props.onDone();
   };
 
-  const submitWords = () => {
-    const clean = words.trim();
-    const prompt = clean
-      ? gt({
-          context: "chat box carrying the user's words for a new Space",
-        })`I'd like a new Space to keep track of: ${{ clean }}`
-      : gt({ context: "chat box, the person finishes the sentence" })`I'd like a new Space for `;
-    void startChat(prompt);
-  };
+  const submitWords = () => void startChat(kinNewSpaceAsk(m, words));
 
   const openSpace = (space: string, asDraft: boolean) => {
     closeAll();
@@ -342,9 +336,7 @@ export function NewSpaceDialog(props: {
                   size="sm"
                   variant="outline"
                   disabled={sending || starterUse.busy || !online}
-                  onClick={() =>
-                    void startChat(gt`I'd like a Space like ${picked.name}, adjusted so that `)
-                  }
+                  onClick={() => void startChat(kinLikeStarterAsk(m, picked.name))}
                 >
                   <SlidersHorizontalIcon />
                   {gt`Customize with Chief of staff`}
