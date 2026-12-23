@@ -1,5 +1,5 @@
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   type KinEngineDoable,
   type KinEngineFormField,
   type KinEngineQuickAddInput,
@@ -47,7 +47,7 @@ const drawStep = Effect.fn("SpaceSearch.drawStep")(function* (
     viewer.titles(records),
     drawing.people([...named, drawing.who.id]),
   ]);
-  const home = drawing.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = drawing.home ?? KIN_NO_CURRENCY;
   const lookup: Lookup = { titles, people, files: new Map(), home };
   const { who, today, now } = drawing;
   const asking = { c, rights: rightsOf(c, who), me: who.id, today, now, lookup };
@@ -135,7 +135,7 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
     drawing.store.files(drawing.org, [...held]),
   ]);
 
-  const home = drawing.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = drawing.home ?? KIN_NO_CURRENCY;
   const baseLookup: Lookup = { titles: openTitles, people, files, home };
   const aboutTitle = about === undefined ? undefined : titleOf(c, about, baseLookup);
   const titles = new Map<string, string>(openTitles);

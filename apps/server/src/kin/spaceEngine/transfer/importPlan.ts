@@ -1,5 +1,5 @@
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   KIN_ENGINE_TRANSFER_MAX_ROWS,
   KinChatError,
   type KinEngineTransferApplyInput,
@@ -223,7 +223,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
 
   const { csv, fileName, upload } = yield* readSource(asker, input.source);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
-  const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = asker.home ?? KIN_NO_CURRENCY;
   const { country, team, people, fitsIn } = yield* cellFits(asker, c, home);
   const peopleNames = new Map(team.map((one) => [one.id, one.name]));
   const names = new Map<string, ReadonlyArray<Named>>();

@@ -215,6 +215,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         AND json_extract(became, '$.did') IN ('asleep', 'woken') ORDER BY seq`.pipe(
       Effect.map(asleepBy),
     );
+  /** What the company's profile says, asked once by everything in one read. */
+  const detailsOf = Effect.fn("SpaceStore.details")(function* (org: string) {
+    const session = yield* CurrentReadSession;
+    const key = `details:${org}`;
+    if (session?.cache.has(key)) return session.cache.get(key) as CompanyDetails | undefined;
+    const details = options.company ? yield* options.company(org) : undefined;
+    session?.cache.set(key, details);
+    return details;
+  });
   /** The definition as this transaction sees it, compiled once for each time it changes. */
   const liveOf = Effect.fn("SpaceStore.live")(function* (org: string) {
     const session = yield* CurrentReadSession;
@@ -224,7 +233,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       FROM kin_engine_companies WHERE org_id = ${org}`;
     const definition = row?.definition ?? 0;
     const had = kept.get(org);
-    const details = options.company ? yield* options.company(org) : undefined;
+    const details = yield* detailsOf(org);
     if (had?.definition === definition) {
       const ours = oursKey(had.written, details);
       const live: Live =
@@ -288,7 +297,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
         WHERE org_id = ${org} ORDER BY code`;
       const home = options.home ? yield* options.home(org) : undefined;
-      const given = options.company ? yield* options.company(org) : undefined;
+      const given = yield* detailsOf(org);
       env = {
         moment,
         codes: used.map((one) => one.code),
@@ -534,7 +543,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const around = Effect.fn("SpaceStore.around")(function* (org: string) {
     const now = yield* options.moment(org);
     const home = options.home ? yield* options.home(org) : undefined;
-    const company = options.company ? yield* options.company(org) : undefined;
+    const company = yield* detailsOf(org);
     return { now, ...(home === undefined ? {} : { home }), ...(company ? { company } : {}) };
   });
   /** What a loader found, as the engine reads it. */
@@ -1057,7 +1066,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const loader = new Loader(sql, org, c, catalog, ANYONE);
     yield* Effect.gen(() => loader.whole(kinds));
     const moment = yield* options.moment(org);
-    const company = options.company ? yield* options.company(org) : undefined;
+    const company = yield* detailsOf(org);
     const state: State = {
       ...empty(c, moment.slice(0, 10)),
       now: moment,
@@ -1175,7 +1184,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const numberUnder: SpaceStore["numberUnder"] = Effect.fn("SpaceStore.numberUnder")(
     function* (org, c, kind, field) {
       const today = (yield* options.moment(org)).slice(0, 10);
-      const company = options.company ? yield* options.company(org) : undefined;
+      const company = yield* detailsOf(org);
       const { now } = yield* counted(org, c, today);
       const state = { ...empty(c, today), n: now, ...(company ? { company } : {}) };
       const held = c.kinds[kind]!;

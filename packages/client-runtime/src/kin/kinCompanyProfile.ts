@@ -467,7 +467,22 @@ const keepsZone = (region: string, zone: string): boolean => {
   // An old code (UK, DD) reads as the country it is now.
   return locale.region === region && locale.getTimeZones?.()?.includes(zone) === true;
 };
+const namedRegion = (locale: string): string | null => {
+  const language = (typeof navigator === "undefined" ? undefined : navigator.language) ?? locale;
+  return /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(language)?.[1] ?? null;
+};
 const regionsByZone = new Map<string, string | null>();
+
+/** This device's country where its language and its clock name the same one: certain enough to need no asking. */
+export function kinSureDeviceRegion(): string | null {
+  try {
+    const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const named = namedRegion(locale);
+    return named !== null && keepsZone(named, timeZone) ? named : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * This device's country: where its clock is, since many computers outside the US are set to US
@@ -476,8 +491,7 @@ const regionsByZone = new Map<string, string | null>();
 export function kinDeviceRegion(): string | null {
   try {
     const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
-    const language = (typeof navigator === "undefined" ? undefined : navigator.language) ?? locale;
-    const named = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(language)?.[1] ?? null;
+    const named = namedRegion(locale);
     if (named !== null && keepsZone(named, timeZone)) return named;
     let zoned = regionsByZone.get(timeZone);
     if (zoned === undefined) {

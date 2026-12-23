@@ -181,7 +181,7 @@ Formulas
   "where currency = this.currency" keeps a sum in one currency. Different currencies never add.
   today, now, me, added_by, added_at, changed_at, stage_since.
   company.state, .country, .tax_registered, .tax_rate, .year_start, .year_end (its last day), .three_months_ago, .last_month_end, .home_currency, .name,
-    .tax_number, .tax_id_name (GSTIN, VAT number), .tax_name (GST, VAT), .state_tax_name (SGST), .tax_code (usual HSN or SAC), .export_undertaking, .prices_include_tax (yes or no). Any may be blank.
+    .tax_number, .tax_id_name, .tax_name, .second_tax_name, .second_tax_rate, .tax_code, .invoice_name, .prices_include_tax (yes or no). Any may be blank. words: company.tax_name shows it.
   One hop through a link (item.name). Blank != 0, and a test on a blank is neither yes nor no: put not blank(x) and ... first.
   Money formulas use only 0 or another money field: keep thresholds and fees as a money field on a record.
 

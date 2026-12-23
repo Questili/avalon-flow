@@ -11,7 +11,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinBills";
 import { kinCurrencyName } from "@t3tools/client-runtime/kin/kinCurrency";
 import { kinWorkDayOf, kinWorkDueLabel } from "@t3tools/client-runtime/kin/kinWork";
-import { KIN_DEFAULT_HOME_CURRENCY, KinBillSha256 } from "@t3tools/contracts";
+import { KIN_NO_CURRENCY, KinBillSha256 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
@@ -63,7 +63,7 @@ function BillFixForm(
   const gt = useGT();
   const navigation = useNavigation();
   const now = new Date(useNowMinuteMs());
-  const home = useKinHomeCurrency(props) ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = useKinHomeCurrency(props) ?? KIN_NO_CURRENCY;
   const [opened] = useState(() => kinBillFixStartOf(props.params, home));
   const [draft, setDraft] = useState<KinBillFixDraft>(opened);
   const [problem, setProblem] = useState<{

@@ -1,5 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
+import { KIN_NO_CURRENCY } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import { companyYearOf } from "./companyDetails.ts";
 import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
@@ -1103,6 +1104,16 @@ export function* decideInTurns(
     const { see } = eye;
     if (its) broughtBy.set(now.id, its);
     const k = c.kinds[now.kind]!;
+    for (const [field, value] of Object.entries("with" in cmd ? (cmd.with ?? {}) : {})) {
+      const ty = k.fields[field]?.ty;
+      if (value === null || ty?.t !== "money") continue;
+      if ((ty.cur === "home" ? homeOf(d.s1) : curAt(d.s1, now, ty.cur)) === KIN_NO_CURRENCY)
+        return refusal(step, {
+          no: "Choose your company's country first, in Company details. Then amounts have a currency.",
+          rule: "currency",
+          field,
+        });
+    }
     for (const [field, currency] of said) {
       const ty = k.fields[field]!.ty;
       if (ty.t !== "money")

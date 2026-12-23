@@ -47,7 +47,7 @@ import {
 } from "../../questions/KinAsks.testkit.ts";
 import { PreparedJson } from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
-import { setProfile } from "../../work/companyProfile.ts";
+import { newCompanyProfileJson, type ProfilePatch, setProfile } from "../../work/companyProfile.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "../build/build.ts";
 import { sqlDrafts } from "../build/drafts.ts";
 import { compileSources } from "../company.ts";
@@ -553,6 +553,188 @@ describe("SpacePrints", () => {
       assert.strictEqual(facts[0]?.value, "Kerala (32)");
       assert.include(company.lines, "State: Kerala (32)");
     }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  const abroad: Readonly<
+    Record<
+      string,
+      {
+        readonly profile: ProfilePatch;
+        readonly lines: ReadonlyArray<Readonly<Record<string, string | number>>>;
+        readonly heading: string;
+        readonly company: ReadonlyArray<string>;
+        readonly totals: ReadonlyArray<string>;
+      }
+    >
+  > = {
+    US: {
+      profile: { tax: { name: "Sales tax", rate: "8.25", pricesInclude: false } },
+      lines: [{ rate: 120000 }],
+      heading: "Invoice",
+      company: [],
+      totals: ["Taxable value $1,200.00", "Sales tax at 8.25% $99.00", "Total $1,299.00"],
+    },
+    DE: {
+      profile: {
+        tax: { name: "VAT", rate: "19", pricesInclude: false },
+        taxNumber: "DE123456789",
+        bank: { accountNumber: "DE89370400440532013000", swift: "COBADEFFXXX" },
+      },
+      lines: [{ rate: 123450 }, { rate: 10000, tax_percent: 7 }],
+      heading: "Invoice",
+      company: ["VAT number DE123456789"],
+      totals: [
+        "Taxable value €1.334,50",
+        "Value taxed at 19% €1.234,50",
+        "VAT at 19% €234,56",
+        "Value taxed at 7% €100,00",
+        "VAT at 7% €7,00",
+        "Total €1.576,06",
+      ],
+    },
+    AE: {
+      profile: {
+        tax: { name: "VAT", rate: "5", pricesInclude: false },
+        taxNumber: "100123456700003",
+      },
+      lines: [{ rate: 100050 }],
+      heading: "Tax invoice",
+      company: ["TRN 100123456700003"],
+      totals: [
+        "Taxable value AED\u00a01,000.50",
+        "VAT at 5% AED\u00a050.03",
+        "Total AED\u00a01,050.53",
+      ],
+    },
+    JP: {
+      profile: {
+        tax: { name: "Consumption tax", rate: "10", pricesInclude: true },
+        taxNumber: "T1234567890123",
+      },
+      lines: [
+        { rate: 3333, qty: 3 },
+        { rate: 151, qty: 7, tax_percent: 8 },
+      ],
+      heading: "Invoice",
+      company: ["Registration number T1234567890123"],
+      totals: [
+        "Taxable value ¥10,069",
+        "Value taxed at 10% ¥9,090",
+        "Consumption tax at 10% ¥909",
+        "Value taxed at 8% ¥979",
+        "Consumption tax at 8% ¥78",
+        "Total ¥11,056",
+      ],
+    },
+    CA: {
+      profile: {
+        tax: { name: "GST", rate: "5", pricesInclude: false },
+        taxNumber: "123456789RT0001",
+        secondTax: { name: "QST", rate: "9.975", number: "1234567890TQ0001" },
+      },
+      lines: [{ rate: 10000 }],
+      heading: "Invoice",
+      company: ["GST/HST number 123456789RT0001 · QST number 1234567890TQ0001"],
+      totals: [
+        "Taxable value CA$100.00",
+        "GST at 5% CA$5.00",
+        "QST at 9.975% CA$9.98",
+        "Total CA$114.98",
+      ],
+    },
+    KW: {
+      profile: {},
+      lines: [{ rate: 1250750 }],
+      heading: "Invoice",
+      company: [],
+      totals: ["Total KWD\u00a01,250.750"],
+    },
+  };
+  it.effect.each(Object.entries(abroad))(
+    "a new company in %s waits for its country, then bills in its own words and money",
+    ([country, one]) =>
+      Effect.gen(function* () {
+        yield* seedCompany();
+        const sql = yield* SqlClient.SqlClient;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        yield* sql`UPDATE kin_company_profile SET updated_at = 0,
+          profile_json = ${yield* newCompanyProfileJson} WHERE org_id = ${orgId}`;
+        const { wrote } = yield* act(rhea, [
+          { do: "add", kind: "invoices", as: "inv", with: { what: "Work" } },
+        ]);
+        const invoice = wrote[0]!.id;
+        const early = yield* engine.act(
+          [rhea],
+          yield* readAct({
+            orgId,
+            requestId: `early-${country}`,
+            commands: [{ do: "add", kind: "lines", with: { invoice, what: "Work", rate: 100 } }],
+          }),
+        );
+        assert.strictEqual(early._tag, "refused");
+        const save = (patch: ProfilePatch) =>
+          setProfile(orgId, { _tag: "person", personId: rhea.personId }, patch, undefined);
+        const chosen = yield* save({ country });
+        yield* save(one.profile);
+        const rate = one.profile.tax?.rate;
+        yield* act(rhea, [
+          {
+            do: "edit",
+            id: invoice,
+            with: {
+              tax_percent: rate == null ? 0 : Number(rate),
+              prices_include_tax: one.profile.tax?.pricesInclude ? "yes" : "no",
+              ...(one.profile.secondTax?.rate
+                ? { second_tax_percent: Number(one.profile.secondTax.rate) }
+                : {}),
+            },
+          },
+          ...one.lines.map(
+            (line) =>
+              ({ do: "add", kind: "lines", with: { invoice, what: "Work", ...line } }) as const,
+          ),
+          { do: "move", id: invoice, by: "issue", with: { issued: "2026-11-27" } },
+        ]);
+        const prints = yield* SpacePrints.SpacePrints;
+        yield* prints.print([rhea], {
+          orgId,
+          space: "invoices",
+          record: invoice,
+          variant: "invoice",
+        });
+        const { heading, totals, company, facts } = lastSheet!.data;
+        assert.strictEqual(heading, one.heading);
+        assert.deepStrictEqual(
+          totals.map((line) => `${line.label} ${line.value}`),
+          one.totals,
+        );
+        assert.includeMembers([...company.lines], [...one.company]);
+        assert.deepStrictEqual(facts, []);
+        // An invoice keeps its own currency; money kept in the home one holds the company to it.
+        const moved = yield* save({ country: country === "US" ? "DE" : "US" });
+        assert.notStrictEqual(moved.homeCurrency, chosen.homeCurrency);
+        yield* prints.print([rhea], {
+          orgId,
+          space: "invoices",
+          record: invoice,
+          variant: "invoice",
+        });
+        assert.strictEqual(lastSheet!.data.heading, one.heading);
+        yield* act(rhea, [
+          {
+            do: "add",
+            kind: "payments",
+            with: {
+              invoice,
+              how: "money received",
+              amount: 100,
+              arrived: 100,
+              paid_on: "2026-11-28",
+            },
+          },
+        ]);
+        assert.strictEqual((yield* save({ country })).homeCurrency, moved.homeCurrency);
+      }).pipe(Effect.provide(makeFullLayer())),
   );
 
   it.effect("enforces viewer sight and never leaks hidden records or fields", () =>

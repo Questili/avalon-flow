@@ -13,7 +13,7 @@ import {
   KinPersonId,
   type KinSendCard,
   KinWidgetId,
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
@@ -252,7 +252,7 @@ const make = Effect.gen(function* () {
       titles,
       people: peopleMap,
       files: yield* asker.store.files(asker.org, [...held]),
-      home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY,
+      home: asker.home ?? KIN_NO_CURRENCY,
     };
 
     const profile = yield* readProfile(input.orgId);

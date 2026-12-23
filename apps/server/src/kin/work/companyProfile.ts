@@ -27,7 +27,7 @@ import { holds } from "../people/handoverRows.ts";
 import { countryCurrency } from "./countryCurrency.ts";
 import { referenceView } from "./referenceRates.ts";
 import { iso } from "./recordRows.ts";
-import { homeMoneyKept } from "./homeMoney.ts";
+import { homeMoneyKept, settleCurrency } from "./homeMoney.ts";
 
 /**
  * The company profile: legal name, address, tax ids, bank details, logo and brand, one sensitive
@@ -569,6 +569,7 @@ export const setProfile = Effect.fn("KinCompanyProfile.set")(function* (
         ...(pending ? { countryPending: true as const } : {}),
         ...(pending && waiting.length > 0 ? { countryWaiting: waiting } : {}),
       });
+      if (pending && !stillPending) yield* settleCurrency(orgId, next.homeCurrency);
       const json = yield* encodeProfile(preserved(next, stillPending));
       if (json === (yield* encodeProfile(preserved(data, pending))))
         return yield* readProfile(orgId);

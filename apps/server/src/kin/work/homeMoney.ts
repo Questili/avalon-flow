@@ -1,4 +1,4 @@
-import type { KinOrgId } from "@t3tools/contracts";
+import { KIN_NO_CURRENCY, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -22,4 +22,20 @@ export const homeMoneyKept = Effect.fn("KinCompanyProfile.homeMoneyKept")(functi
     if (row !== undefined) return true;
   }
   return false;
+});
+
+/**
+ * Records made before the company chose its country hold no amount, only that their currency isn't
+ * known. Once it is, theirs is the home one, as it is for anything made after.
+ */
+export const settleCurrency = Effect.fn("KinCompanyProfile.settleCurrency")(function* (
+  orgId: KinOrgId,
+  currency: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  for (const table of (yield* readCatalog(orgId)).values())
+    yield* sql.unsafe(`UPDATE ${tableOf(table.kind)} SET cur = ? WHERE cur = ?`, [
+      currency,
+      KIN_NO_CURRENCY,
+    ]);
 });

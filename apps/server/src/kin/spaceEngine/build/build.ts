@@ -1,5 +1,5 @@
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   KinChatError,
   type KinEngineCheckProgress,
   type KinEngineCheckReport,
@@ -751,7 +751,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const isNew = fresh.includes(draft.space);
     const c = asMet(sides.c, state.asleep, company.details);
     const awake = awakeSources(state);
-    const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+    const home = asker.home ?? KIN_NO_CURRENCY;
     const { needs, agent } = yield* powersOf(
       asker,
       needsOf(c.automations.filter((one) => spaces.includes(one.space))),

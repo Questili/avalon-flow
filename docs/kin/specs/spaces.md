@@ -179,6 +179,12 @@ changes records.
 9. Several records in several Spaces are saved together or not at all. Rules are checked once, at
    the end.
 
+A definition never lists countries. Where a country has its own word for something, the definition
+names a company detail (`words: company.tax_id_name`), and a field only some companies use says which
+(`applies: { company.has_second_tax: [yes] }`). What each country calls and does is one row of the
+table in contracts' `kinRegion.ts`. Until a new company's country is chosen it has no currency, and
+an amount typed then is refused rather than saved as somebody else's money.
+
 ## Before a Space goes live
 
 All checking happens while a Space is being built or changed. The live version carries on untouched,
