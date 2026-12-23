@@ -226,7 +226,10 @@ const HIRES: Source = {
             always: {
               paid: { say: "It isn't paid.", is: "owed = 0", tell: true },
               whole: { say: "Something has to go out.", is: "count(items) > 0" },
-              few: { say: "Too many yards.", is: "count(yards where this.fee >= 0) < 4" },
+              few: {
+                say: "Too many yards.",
+                is: "count(yards where this.fee >= 0 and stage = 'used') < 4",
+              },
             },
           },
         },
@@ -250,7 +253,14 @@ const HIRES: Source = {
           amount: { type: "money", need: true },
         },
       },
-      yards: { fields: { place: { type: "text" } } },
+      yards: {
+        fields: { place: { type: "text" } },
+        stages: { used: {}, empty: {} },
+        moves: {
+          clear: { from: ["used"], to: "empty" },
+          use: { from: ["empty"], to: "used" },
+        },
+      },
     },
     roles: {
       desk: {
@@ -745,6 +755,17 @@ it.effect("keeps a settled hire true whichever record changes what it stands on"
       stayed: [{ id: "yards:1", why: "rule" }],
       hidden: 0,
     });
+    // Two at once are too many where either alone would do.
+    const both = (requestId: string, by: string) =>
+      store.act("org", owner, {
+        requestId,
+        via: "app",
+        commands: ["yards:2", "yards:3"].map((id) => ({ do: "move" as const, id, by })),
+      });
+    assert.property(yield* both("m1", "clear"), "ok");
+    assert.strictEqual(yield* refused("m2", yard), "saved");
+    assert.include(yield* both("m3", "use"), { no: "Too many yards." });
+    assert.strictEqual(yield* refused("m4", { do: "move", id: "yards:2", by: "use" }), "saved");
     // A new version that asks more of what is settled looks at what already is.
     const more = { ...HIRES, version: 2, body: HIRES.body.replace("(items) > 0", "(items) > 1") };
     const { definition } = yield* store.company("org");
