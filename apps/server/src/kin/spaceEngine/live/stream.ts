@@ -403,7 +403,12 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
     if (row.rid === null || row.id === null || row.kindName === null) {
       if (row.op === "publish" || row.op === "pause") {
         definition = true;
-      } else if (row.op === "roles" && roleNoteFor(row.became, asker.person.personId)) {
+      } else if (
+        row.op === "roles" &&
+        // An owner's lists of who has which role hang on everyone's, not only their own.
+        ((asker.who.owner && scope.definitionsOnly) ||
+          roleNoteFor(row.became, asker.person.personId))
+      ) {
         definition = true;
       }
       continue;

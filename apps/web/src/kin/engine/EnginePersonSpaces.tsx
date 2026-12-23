@@ -136,36 +136,35 @@ function PersonRole(props: {
         </p>
       )}
       {needs.length === 0 ? null : (
-        <>
-          <EngineRoleNeeds
-            needs={needs}
-            name={props.name}
-            picks={picks}
-            disabled={props.disabled}
-            onPick={(space, one) => setPicks((was) => ({ ...was, [space]: one }))}
-          />
-          {has && fixes.length === 0 ? null : (
-            <Button
-              size="sm"
-              variant="outline"
-              className="self-start"
-              disabled={props.disabled}
-              onClick={() => {
-                setAsking(false);
-                props.onChange([
-                  ...(has ? [] : kinRoleChanges(role, props.person, true)),
-                  ...fixes,
-                ]);
-              }}
-            >
-              {has || fixes.length === 0
-                ? gt({ context: "button, gives someone a role" })`Give role`
-                : fixes.length === 1
-                  ? gt({ context: "button, gives someone two roles" })`Give both`
-                  : gt({ context: "button, gives someone several roles" })`Give all`}
-            </Button>
-          )}
-        </>
+        <EngineRoleNeeds
+          needs={needs}
+          name={props.name}
+          picks={picks}
+          disabled={props.disabled}
+          onPick={(space, one) => setPicks((was) => ({ ...was, [space]: one }))}
+          action={
+            has && fixes.length === 0 ? null : (
+              <Button
+                size="sm"
+                className="self-start"
+                disabled={props.disabled}
+                onClick={() => {
+                  setAsking(false);
+                  props.onChange([
+                    ...(has ? [] : kinRoleChanges(role, props.person, true)),
+                    ...fixes,
+                  ]);
+                }}
+              >
+                {has || fixes.length === 0
+                  ? gt({ context: "button, gives someone a role" })`Give role`
+                  : fixes.length === 1
+                    ? gt({ context: "button, gives someone two roles" })`Give both`
+                    : gt({ context: "button, gives someone several roles" })`Give all`}
+              </Button>
+            )
+          }
+        />
       )}
       <EngineRoleSays role={role} />
     </section>
