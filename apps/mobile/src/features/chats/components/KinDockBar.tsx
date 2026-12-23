@@ -1,4 +1,4 @@
-import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -64,12 +64,19 @@ export function KinDockBar<Tab extends string = KinPhoneDockTab>(props: {
               style={{
                 width: 64,
                 height: 32,
-                borderRadius: 16,
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: selected ? colors.indicator : "transparent",
               }}
             >
+              {selected ? (
+                // Android squares a view's corners when its colour comes later, so it is drawn anew.
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    { borderRadius: 16, backgroundColor: colors.indicator },
+                  ]}
+                />
+              ) : null}
               <SymbolView
                 name={kinPhoneDockSymbol(tab, props.icons)}
                 size={24}

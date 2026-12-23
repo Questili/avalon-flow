@@ -53,14 +53,19 @@ export function useKinAskBeforeDiscard(typed: boolean) {
   const left = useRef(false);
   useKinPreventRemove(typed, ({ data }) => {
     if (left.current) return navigation.dispatch(data.action);
-    Dialog.alert(KIN_FORM_DISCARD.title, undefined, [
-      { text: KIN_FORM_DISCARD.keep, style: "cancel" },
-      {
-        text: KIN_FORM_DISCARD.discard,
-        style: "destructive",
-        onPress: () => navigation.dispatch(data.action),
-      },
-    ]);
+    Dialog.alert(
+      KIN_FORM_DISCARD.title,
+      undefined,
+      [
+        { text: KIN_FORM_DISCARD.keep, style: "cancel" },
+        {
+          text: KIN_FORM_DISCARD.discard,
+          style: "destructive",
+          onPress: () => navigation.dispatch(data.action),
+        },
+      ],
+      { cancelable: true },
+    );
   });
   return () => {
     left.current = true;

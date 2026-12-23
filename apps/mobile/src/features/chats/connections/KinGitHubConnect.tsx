@@ -113,17 +113,22 @@ export function KinGitHubSection(props: {
   const login = status.account?.login ?? null;
   const confirmDisconnect = () => {
     if (login === null) return;
-    Dialog.alert(COPY.disconnectTitle, COPY.disconnectDetail(login), [
-      { text: COPY.cancel, style: "cancel" },
-      {
-        text: COPY.disconnect,
-        style: "destructive",
-        onPress: () =>
-          void actions.disconnect().then((outcome) => {
-            setProblem(outcome.ok ? null : outcome.problem);
-          }),
-      },
-    ]);
+    Dialog.alert(
+      COPY.disconnectTitle,
+      COPY.disconnectDetail(login),
+      [
+        { text: COPY.cancel, style: "cancel" },
+        {
+          text: COPY.disconnect,
+          style: "destructive",
+          onPress: () =>
+            void actions.disconnect().then((outcome) => {
+              setProblem(outcome.ok ? null : outcome.problem);
+            }),
+        },
+      ],
+      { cancelable: true },
+    );
   };
   return (
     <View className="gap-2">
