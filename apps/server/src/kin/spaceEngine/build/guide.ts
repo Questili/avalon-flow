@@ -112,7 +112,8 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
   moves:
     send: {from: [draft], to: sent, asks: [due], sets: {sent_on: "today"}, tap: true, only_if: {say: "Future only.", is: "due >= today"}}
-    done: {from: [planned], to: done, offers: [notes, photos]} # asks must be filled in; offers may stay empty
+    done: {from: [planned], to: done, offers: [photos]}   # asks must be filled in; offers may stay empty. With neither it is one tap, so add them only when needed
+    refund: {from: [back], to: back, sets: {refunded_on: "today"}, only_if: {say: "Already refunded.", is: "blank(refunded_on)"}} # done once, then its button goes: only_if reads what the move sets or clears as it was before
     reopen: {from: [sent, paid], to: previous, clears: [sent_on]} # previous = the stage it had before
     bill: {from: [sent], to: sent, makes: {kind: invoices, link: order, once: true, with: {client: client}, parts: {from: order_lines, to: invoice_lines, with: {what: item, amount: amount}}}} # makes that record and copies its parts (parts takes a where too); once: true refuses a second
     fees: {from: [open], to: open, makes: {kind: fees, link: month, once: true, each: {student: students}, where: "stage = 'active'", with: {amount: monthly_fee, due: this.due}}} # each: one for every such record this person opens, linked by that field; where and with read it, this. is the record the step is on. once: again makes only what is missing. Its own rows too: a blank mark for each student, link = their part field
