@@ -61,7 +61,6 @@ export const KIN_PINS_COPY = {
   unpin: msg("Unpin"),
   pinIn: (chat: string) => msg`Pin to ${{ chat }}`,
   unpinFrom: (chat: string) => msg`Unpin from ${{ chat }}`,
-  unpinFromChat: "Unpin from chat",
   moreCount: (rest: number) => `+${rest}`,
   largeCount: (count: number) => `${count} pinned`,
   noChats: msg("No chats you can pin to."),
