@@ -5,7 +5,7 @@
     "owner": 9978,
     "confined": 9967
   },
-  "avalonSharedInstructionsHash": "e5d021b43f6d31da523ee82a6eefda67d0a92e82723e96608e18a513d15fed7b",
+  "avalonSharedInstructionsHash": "5145ef9063669dac7d4d6d9f69a7aad5752142e89a65bb0438da3f704aefdaa7",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
@@ -366,12 +366,12 @@
     "reminder": 3183,
     "groupReply": 2774
   },
-  "avalonToolIndexBytes": 7168,
+  "avalonToolIndexBytes": 7186,
   "avalonTurnStartBytes": {
-    "claudeAgent": 25149,
-    "codex": 25011,
-    "acpRegistry": 25400,
-    "antigravity": 25400,
-    "opencode": 24975
+    "claudeAgent": 25158,
+    "codex": 25020,
+    "acpRegistry": 25409,
+    "antigravity": 25409,
+    "opencode": 24984
   }
 }

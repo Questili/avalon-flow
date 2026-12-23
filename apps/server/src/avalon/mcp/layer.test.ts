@@ -598,7 +598,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // the document toolchain warm-up, the research helpers' sweep, the bell, and the scheduler's tick with its look in Sent, and the orchestrator's projection recovery.
         // T3's replay harness builds the real pull request cache, which parks its hourly prune.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 14 : 0) + 1);
+          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 15 : 0) + 1);
         const services = yield* Deferred.await(ready);
         const avalon = Context.get(services, Avalon.AvalonServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);

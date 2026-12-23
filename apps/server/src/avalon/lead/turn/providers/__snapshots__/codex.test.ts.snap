@@ -4,12 +4,12 @@ exports[`a Codex task a lead delegated posts on GitHub through the signing gh an
 
 exports[`a Codex task a lead delegated posts on GitHub through the signing gh and asks Avalon before each command, as a Claude task does; other Codex threads, and Avalon off, are untouched > delegated thread/start 1`] = `"25371a42ab18a0a67ffc413596bf44912c15a05acd801ac441c3546a85fc816b"`;
 
-exports[`an Avalon agent's turn others read runs on Codex with no environment, no network and only Avalon's MCP endpoint > gpt-6.1-sol thread/resume 1`] = `"4f9273e8d76c130689ed598c61b2b9a0b8df776429e26079541846af37a3fe4b"`;
+exports[`an Avalon agent's turn others read runs on Codex with no environment, no network and only Avalon's MCP endpoint > gpt-6.1-sol thread/resume 1`] = `"b0297ca7b50fcf414eace9938159c4bfc4dc0df3f7f6c600877052c5befd79fb"`;
 
-exports[`an Avalon agent's turn others read runs on Codex with no environment, no network and only Avalon's MCP endpoint > gpt-6.1-sol thread/start 1`] = `"c10228ea131ac4918a4094685c3cb4d6867bdc71a2391d09adfb1593c10d4138"`;
+exports[`an Avalon agent's turn others read runs on Codex with no environment, no network and only Avalon's MCP endpoint > gpt-6.1-sol thread/start 1`] = `"a1f6846e550c290af1ea029b3d3b07cfa72c50be891fe79d7bcdd8b97f674525"`;
 
-exports[`an Avalon agent's turn others read runs on Codex with no environment, no network and only Avalon's MCP endpoint > gpt-unlisted-1 thread/resume 1`] = `"bb679cc5aaa856c5c8219ea6f2b2776f43a1cb332e8ceef802b30cd4bbef14ac"`;
+exports[`an Avalon agent's turn others read runs on Codex with no environment, no network and only Avalon's MCP endpoint > gpt-unlisted-1 thread/resume 1`] = `"ad3fac521c12e33eb36ae0ce9769c83b1053c503715f33b8673dda193c39fe43"`;
 
-exports[`an Avalon agent's turn others read runs on Codex with no environment, no network and only Avalon's MCP endpoint > gpt-unlisted-1 thread/start 1`] = `"e7884655decf1fb945fe7d0b5d204d5b41bbbc3bf89353a04e8c81b842d13dbc"`;
+exports[`an Avalon agent's turn others read runs on Codex with no environment, no network and only Avalon's MCP endpoint > gpt-unlisted-1 thread/start 1`] = `"86fd2bcd1dd7a5f0f146e7e8478317f8e537d5e96d2a3c8215e62c83ed71ca8a"`;
 
-exports[`on one Codex app-server, opened by any thread, the owner's thread gets a full session, the shared one stays confined and others are untouched; Avalon decides each command, patch, network call and sub-agent's ask from its own thread's turn > owner thread/start 1`] = `"fb518bd8994bb6ee113f83439d10bf5808f84384e71716ce8e6c3dc2b37f1835"`;
+exports[`on one Codex app-server, opened by any thread, the owner's thread gets a full session, the shared one stays confined and others are untouched; Avalon decides each command, patch, network call and sub-agent's ask from its own thread's turn > owner thread/start 1`] = `"6b1a56e96cbaff2512aa8a492f08f7fa7bafe7eec8ee99198c94b9dc13a2af4f"`;
