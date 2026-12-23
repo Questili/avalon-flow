@@ -35,7 +35,6 @@ export const KIN_BRAND = {
 
 /** Web Settings: the brand as rows, each opening one form. */
 export const KIN_BRAND_SETTINGS = {
-  detail: "How your invoices and receipts look.",
   colours: "Colours",
   /** "#1F4E79 and #0F766E"; "Default" where none is set. */
   coloursLine: (main: string | null, second: string | null) =>

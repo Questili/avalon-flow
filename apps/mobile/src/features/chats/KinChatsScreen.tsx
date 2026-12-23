@@ -1,5 +1,7 @@
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_CHIEF_OF_STAFF } from "@t3tools/client-runtime/kin/kinLeadPresentation";
+import type { KinScreenTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -25,7 +27,6 @@ import { AppBar } from "./components/KinAppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
-import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RowPressable } from "../../components/ui/RowPressable";
@@ -42,6 +43,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinOnboardingCard } from "./KinOnboardingCard";
 import { KinTeamEntry } from "./KinTeamScreen";
+import { KinConnectAi } from "./components/KinIntro";
 import { KinPlaceEntries } from "./components/KinPlaceEntries";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinChatRow, KinChatRowSkeletons, type KinChatRowMute } from "./components/KinChatRow";
@@ -89,6 +91,7 @@ import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaiting
 import { kinChatsSettledOpenAtom, setKinChatsSettledOpenAtom } from "./state/kinChatsSettledOpen";
 import { kinJoinedNameAtom } from "./state/kinJoin";
 import { kinOpenSpaceWaitCount } from "@t3tools/client-runtime/kin/engine/waits";
+import { useKinFirstAgent } from "./state/useKinFirstAgent";
 import { useKinOpenAgentChat } from "./state/useKinOpenChat";
 import { useKinInboxShown, useKinOpen } from "./state/useKinAttention";
 import { useKinInboxAt } from "./state/useKinInbox";
@@ -243,7 +246,10 @@ function KinChatsForHost({
                 personId={myPersonId}
               />
             ) : null}
-            {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
+            {state._tag === "ready" &&
+            orgId !== null &&
+            myPersonId !== null &&
+            leads?.leads.length !== 0 ? (
               <KinOnboardingCard
                 environmentId={state.environmentId}
                 orgId={orgId}
@@ -277,12 +283,9 @@ function KinChatsForHost({
         {...(newLeadAt === null
           ? {}
           : { onNewChat: () => navigation.navigate("KinPeoplePick", newLeadAt) })}
-        {...(newLeadAt === null || !canAddLead
+        {...(newLeadAt === null
           ? {}
-          : {
-              onCreateFirstAgent: () =>
-                navigation.navigate("KinLeadForm", { ...newLeadAt, suggest: "chief" }),
-            })}
+          : { firstAgentAt: { environmentId: newLeadAt.environmentId, orgId: newLeadAt.orgId } })}
         onOpenChat={(chatId) => {
           if (state._tag !== "ready") return;
           const chat = state.inbox.value.chats.find((held) => held.chatId === chatId);
@@ -426,8 +429,8 @@ export function KinChatsView(props: {
   /** Room under the last row for a tab dock drawn over the list. */
   readonly bottomClearance?: number;
   readonly onOpenChat: (chatId: KinChatRowView["chatId"]) => void;
-  /** A company with no chats yet starts here: its first agent, the Chief of staff suggested. */
-  readonly onCreateFirstAgent?: () => void;
+  /** Where a company with no agent yet gets its first one, in place of an empty list. */
+  readonly firstAgentAt?: KinScreenTarget;
   /** Agents the viewer may message and has no chat with yet, under the chats. */
   readonly agents?: ReadonlyArray<KinNewChatAgent>;
   readonly onOpenAgent?: (agentId: KinAgentId) => void;
@@ -467,6 +470,18 @@ export function KinChatsView(props: {
         onOpen={props.onOpenAgent}
       />
     );
+  const nothing = (
+    <EmptyState
+      title={props.empty?.title ?? KIN_CHATS_EMPTY.title}
+      {...(props.onNewChat === undefined
+        ? { detail: props.empty?.detail ?? KIN_CHATS_EMPTY.none }
+        : {
+            detail: gt`Start a chat with a teammate or an agent.`,
+            actionLabel: KIN_PEOPLE_CHAT.newChat,
+            onAction: props.onNewChat,
+          })}
+    />
+  );
   const list =
     state._tag !== "ready" || view === null || (!words && view.rows.length === 0) ? (
       <KinScrollView
@@ -483,29 +498,10 @@ export function KinChatsView(props: {
           {() => (
             <>
               {props.memory == null ? null : <View className="-mx-4">{props.memory}</View>}
-              {props.onCreateFirstAgent === undefined ? (
-                <EmptyState
-                  title={props.empty?.title ?? KIN_CHATS_EMPTY.title}
-                  {...(props.onNewChat === undefined
-                    ? { detail: props.empty?.detail ?? KIN_CHATS_EMPTY.none }
-                    : {
-                        detail: gt`Start a chat with a teammate or an agent.`,
-                        actionLabel: KIN_PEOPLE_CHAT.newChat,
-                        onAction: props.onNewChat,
-                      })}
-                />
+              {props.firstAgentAt === undefined ? (
+                nothing
               ) : (
-                <EmptyState
-                  title={KIN_CHATS_EMPTY.firstAgent}
-                  detail={KIN_CHATS_EMPTY.chiefPitch}
-                  action={
-                    <Button
-                      tone="primary"
-                      label={KIN_MONEY.createChief}
-                      onPress={props.onCreateFirstAgent}
-                    />
-                  }
-                />
+                <KinFirstAgentOr target={props.firstAgentAt}>{nothing}</KinFirstAgentOr>
               )}
               {agents === null ? null : <View className="-mx-4">{agents}</View>}
             </>
@@ -547,6 +543,32 @@ export function KinChatsView(props: {
       />
       <ScreenContent surface="screen">{list}</ScreenContent>
     </>
+  );
+}
+
+/** A company with no agent yet: its Chief of staff is made and its chat opens. */
+function KinFirstAgentOr(props: {
+  readonly target: KinScreenTarget;
+  readonly children: ReactElement;
+}) {
+  const m = useMessages();
+  const first = useKinFirstAgent(props.target);
+  if (first === null) return props.children;
+  if (first._tag === "making") return <KinChatRowSkeletons />;
+  if (first._tag === "account")
+    return (
+      <KinConnectAi
+        environmentId={props.target.environmentId}
+        agentName={KIN_CHIEF_OF_STAFF.name}
+      />
+    );
+  return (
+    <EmptyState
+      title={KIN_CHIEF_OF_STAFF.name}
+      detail={first.problem}
+      actionLabel={m(KIN_RETRY)}
+      onAction={first.retry}
+    />
   );
 }
 

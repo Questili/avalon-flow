@@ -31,10 +31,6 @@ export const KIN_COMPANY = {
   notSet: "Not set",
   countryRequired: msg("Choose a country before saving a draft with an amount."),
   templateName: msg("The starter invoice template needs a legal name."),
-  templateOptional: msg(
-    "Address and bank details are optional for the starter invoice. Other templates may ask for different fields.",
-  ),
-  optional: msg("Optional for the starter invoice"),
   notRegistered: "Not registered for GST",
   timeZone: "Time zone",
   timeZoneUse: "Check-ins, due days and your agents' times follow it.",
@@ -62,24 +58,19 @@ export const KIN_COMPANY = {
   },
   export: {
     title: "Your data",
-    /** The confirm's short form; the zip's README and the user guide say it in full (`KIN_EXPORT_HOLDS`). */
-    detail: msg(
-      "One zip of your Spaces and their records, docs and files, your team, the chats you can read, agents and settings, company memory and standing rules.",
-    ),
     leaves: msg(
       "It's not a full backup. Keys, sign-ins and the company's bank details stay out, and so do archived Spaces and chats, private memory and the Trash.",
     ),
-    action: "Download everything",
+    action: "Download",
     preparing: "Preparing…",
     started: "Your download has started.",
     failed: "Couldn't start the download.",
-    share: "Download and share",
   },
 };
 
 /** Web Settings → Company details, said to whoever runs the company. */
 export const KIN_COMPANY_SETTINGS = {
-  purpose: "Your company's details for invoices and receipts. Only owners see them.",
+  purpose: "Only owners see this.",
   company: "Company",
   companyDetail: "Agents read these only for work that needs them, like an invoice.",
   bank: "Bank account",
@@ -91,8 +82,7 @@ export const KIN_COMPANY_SETTINGS = {
   save: "Save details",
   countryHelp: "Type a country's name or code, such as India or GB.",
   exportRow: "Download everything",
-  exportDetail: "A copy of your company's work in Avalon Flow, in one zip",
-  exportSubmit: "Download",
+  exportDetail: "A copy of your company's work in Avalon Flow, in one zip.",
   timeAndLimits: "Time and limits",
   timeZoneDetail: (zone: string) => `${zone} · check-ins and due days follow it`,
   timeZoneFromHost: (zone: string) => `${zone}, this computer's · none set yet`,

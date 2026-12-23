@@ -20,7 +20,6 @@ import {
   KIN_AGENTS_COPY,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { KIN_SET_UP } from "@t3tools/client-runtime/kin/kinSetUp";
 import {
   AuthProvidersManageScope,
   type ModelSelection,
@@ -71,24 +70,20 @@ export function KinLeadDialogHost() {
 const CLAUDE_INSTANCE = ProviderInstanceId.make("claudeAgent");
 
 function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
-  const { environmentId, orgId, lead, suggested, draft } = props.target;
+  const { environmentId, orgId, lead, draft } = props.target;
   const m = useMessages();
   const navigate = useNavigate();
   const create = useAtomCommand(kinClient.leadCreate, { reportFailure: false });
   const update = useAtomCommand(kinClient.leadUpdate, { reportFailure: false });
   const [initial] = useState(() =>
-    lead === null
-      ? (suggested ?? { name: "", area: "", charter: "", intro: "" })
-      : kinLeadDraftOf(lead),
+    lead === null ? { name: "", area: "", charter: "", intro: "" } : kinLeadDraftOf(lead),
   );
   // The org's first agent picks the model; the host gives every later one the same.
   const leads = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
-  const [noModels, setNoModels] = useState(false);
   const firstAgent =
     lead === null &&
-    (noModels ||
-      (AsyncResult.isSuccess(leads) &&
-        leads.value.leads.every((held) => held.retired !== undefined)));
+    AsyncResult.isSuccess(leads) &&
+    leads.value.leads.every((held) => held.retired !== undefined);
   const loadingLeads = lead === null && AsyncResult.isInitial(leads);
   const { offered, withMediumEffort, checking } = useKinAgentModels(environmentId);
   const companyDefault = Option.getOrNull(
@@ -100,9 +95,6 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
   const waiting = loadingLeads || (lead === null && model === null && checking);
   const noModel = kinLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const [character, setCharacter] = useState(draft?.character ?? "");
-  // A new company's first agent asks what it sells; the answer opens What we sell.
-  const [sells, setSells] = useState(draft?.sells ?? "");
-  const startWhatWeSell = useAtomCommand(kinClient.docStartWhatWeSell, { reportFailure: false });
   const [writeForMe, setWriteForMe] = useState(draft?.writeForMe ?? false);
   const setCharacterBody = useAtomCommand(kinClient.characterSet, { reportFailure: false });
   const [name, setName] = useState(draft?.name ?? initial.name);
@@ -116,13 +108,11 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
   const charterId = useId();
   const introId = useId();
   const characterId = useId();
-  const sellsId = useId();
 
   const checked = kinLeadDraftCheck({ name, area, charter, intro });
   const discard = useKinFormDiscard(
     kinFormTyped(initial, { name, area, charter, intro }) ||
       character.trim() !== "" ||
-      sells.trim() !== "" ||
       writeForMe ||
       pickedModel !== null,
     closeLeadForm,
@@ -158,12 +148,6 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
             },
           }).then(async (result) => {
             if (result._tag !== "Success") return { cause: squashAtomCommandFailure(result) };
-            // Unsaved, the agent asks it itself in the first chat; the agent is made either way.
-            if (firstAgent && sells.trim() !== "")
-              await startWhatWeSell({
-                environmentId,
-                input: { orgId, sells: sells.trim().slice(0, KIN_SET_UP.max) },
-              });
             // The host gives every new agent a starter character; the owner's own replaces it.
             if (character.trim() !== "")
               await setCharacterBody({
@@ -195,10 +179,6 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
     setBusy(false);
     if ("cause" in saved) {
       const { cause } = saved;
-      // Another device retired the last agent meanwhile: the model is this form's to choose.
-      if (typeof cause === "object" && cause !== null && "reason" in cause) {
-        if (cause.reason === "no_models") setNoModels(true);
-      }
       setError(kinLeadSaveProblem(cause, lead === null));
       return;
     }
@@ -251,7 +231,7 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                         onClick={() => {
                           appAtomRegistry.set(kinLeadFormAtom, {
                             ...props.target,
-                            draft: { name, area, charter, intro, sells, character, writeForMe },
+                            draft: { name, area, charter, intro, character, writeForMe },
                           });
                           void navigate({
                             to: "/settings/providers",
@@ -264,19 +244,6 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                     )}
                   </AlertDescription>
                 </Alert>
-              ) : null}
-              {firstAgent ? (
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor={sellsId}>{KIN_SET_UP.question}</Label>
-                  <Textarea
-                    id={sellsId}
-                    rows={2}
-                    value={sells}
-                    maxLength={KIN_SET_UP.max}
-                    placeholder={KIN_SET_UP.example}
-                    onChange={(event) => setSells(event.target.value)}
-                  />
-                </div>
               ) : null}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1">

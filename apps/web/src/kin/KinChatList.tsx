@@ -1,6 +1,5 @@
 import { KIN_HOST_OFFLINE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { KIN_CREATE_CHIEF_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
 import {
   kinChatListAgents,
@@ -16,7 +15,6 @@ import {
   KIN_CHATS_DRAFT,
   kinChatsSettledLine,
   KIN_CHATS_AGENTS_TITLE,
-  KIN_TEAMMATE_WELCOME,
   type KinChatListRow,
   kinRoomLine,
   KIN_CHATS_EMPTY,
@@ -39,7 +37,6 @@ import {
   kinRetiredWhen,
 } from "@t3tools/client-runtime/kin/kinAgentRetire";
 import { useAtomValue } from "@effect/atom-react";
-import { KIN_CHIEF_OF_STAFF } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import type {
   EnvironmentId,
   KinAgentId,
@@ -58,7 +55,6 @@ import {
   BellOffIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  BotIcon,
   EllipsisIcon,
   MailOpenIcon,
   PinIcon,
@@ -91,7 +87,7 @@ import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { kinDraftKey, useKinChatDraftLine } from "./kinDraft";
 import { useKinProfiles } from "./kinPictures";
-import { kinNewLeadTarget, openKinLeadForm } from "./KinNewLeadButton";
+import { kinNewLeadTarget } from "./KinNewLeadButton";
 import type { KinLeadFormTarget } from "./kinLeadForm";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinWaiting } from "./kinWaiting";
@@ -211,16 +207,11 @@ export function KinChatList() {
         <KinStandInLine className="px-2 py-1 text-xs text-muted-foreground" />
       )}
       {rows.length === 0 ? (
-        mine === null ? (
-          <Empty size="compact">
-            <EmptyHeader>
-              <EmptyTitle>{KIN_CHATS_EMPTY.title}</EmptyTitle>
-              <EmptyDescription>{KIN_CHATS_EMPTY.none}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <KinFirstAgent target={mine} />
-        )
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyTitle>{KIN_CHATS_EMPTY.title}</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <KinFoldedChats
           rows={liveRows}
@@ -891,31 +882,5 @@ function KinRoomLine(props: {
     <span className="truncate text-xs text-sidebar-muted-foreground">
       {kinRoomLine(members, props.me)}
     </span>
-  );
-}
-
-/** An empty company starts with its first agent; the Chief of staff is offered filled in. */
-function KinFirstAgent(props: { readonly target: KinLeadFormTarget }) {
-  const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(props.target.environmentId));
-  return (
-    <Empty size="compact">
-      <EmptyHeader>
-        <EmptyTitle>
-          {canAddLead ? KIN_CHATS_EMPTY.firstAgent : KIN_TEAMMATE_WELCOME.title}
-        </EmptyTitle>
-        <EmptyDescription>
-          {canAddLead ? KIN_CHATS_EMPTY.chiefPitch : KIN_TEAMMATE_WELCOME.detail}
-        </EmptyDescription>
-      </EmptyHeader>
-      {canAddLead ? (
-        <Button
-          size="sm"
-          onClick={() => openKinLeadForm({ ...props.target, suggested: KIN_CHIEF_OF_STAFF })}
-        >
-          <BotIcon />
-          {KIN_CREATE_CHIEF_LABEL}
-        </Button>
-      ) : null}
-    </Empty>
   );
 }

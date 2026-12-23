@@ -7,11 +7,8 @@ export interface KinLeadFormTarget {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly lead: KinLeadProfile | null;
-  /** What a new one starts filled in with, such as the Chief of staff for a first agent. */
-  readonly suggested?: KinLeadDraft;
-  /** Kept only for the round trip to Providers; the original suggestion still governs discard. */
+  /** Kept only for the round trip to Providers. */
   readonly draft?: KinLeadDraft & {
-    readonly sells: string;
     readonly character: string;
     readonly writeForMe: boolean;
   };

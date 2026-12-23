@@ -32,7 +32,7 @@ where you were. What you see in each depends on your place in the team; see
 On a phone, **Settings** puts **This phone** first when disconnected, and folds it under **Advanced** once connected. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Spaces, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
 
 On the web and desktop, Settings has **Account** (Profile, Notifications and Appearance) for everyone, and for owners
-**Team & agents** (Team, Agents, Check-ins, Memory, and **AI accounts** your agents run on) and
+**Team & agents** (Team, Agents, Memory, and **AI accounts** your agents run on) and
 **Workspace** (Company details, Standing rules, Connections, and Avalon Flow's computer). Every
 member has **Workspace** with Connections (their own mailbox). **Help & guides** (including **Support & diagnostics**) is below those groups for everyone. The person who set up the host also has **Advanced → This
 computer** for **Sharing & access** (what is connected to the
@@ -760,8 +760,8 @@ On your phone, open **Settings → Scheduled** and tap a check-in to change its 
 pause it, resume it or run it now.
 Your personal morning page stays in Settings. It doesn’t change the team’s schedule.
 
-On the computer, owners manage company check-ins under **Settings → Check-ins**: add one, turn one
-off, or **Run now**. Or say it in a chat: "check in at 11 instead". Teammates can also have their
+On the computer, owners manage company check-ins under **Scheduled**: add one, or open one to
+change, pause, remove or run it now. Or say it in a chat: "check in at 11 instead". Teammates can also have their
 own check-ins, covering what they can see, in their own chat on their own time zone and quiet hours.
 
 **Settings → Company details → Daily limit** caps how much work your agents do each day when the host
@@ -817,17 +817,17 @@ and chats they can open, and never what memory keeps.
 
 What someone sees and does inside a Space comes from the role an owner gives them there.
 
-| What                                           | Owners                                                                 | Teammate                                                                                                                    |
-| ---------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Chat with agents                               | All of them                                                            | All of them, unless an owner restricts one                                                                                  |
-| Message someone                                | Yes                                                                    | Yes                                                                                                                         |
-| Start a group                                  | Yes                                                                    | Plain groups they run, with people and agents they may message                                                              |
-| Create an agent, add a teammate                | Yes                                                                    | No                                                                                                                          |
-| Files                                          | All, except mail someone saved from their own mailbox                  | Items they can open through every folder above them, subject to private, **Owners only**, Money and mailbox restrictions    |
-| Restore an older version of a doc              | Yes                                                                    | Only eligible text docs and versions they can see                                                                           |
-| Spaces                                         | All of them; build, publish, manage roles, versions, pause and archive | Only Spaces, records and actions their roles give them (see [Spaces](./kin-spaces.md#who-sees-what))                        |
-| Confirm an email, statement or receipt         | Yes                                                                    | No                                                                                                                          |
-| Settings, Check-ins, Connections, Memory, Team | Yes                                                                    | Their own profile and check-ins, and Connections (their own mailbox, and company connections through agents as each allows) |
+| What                                   | Owners                                                                 | Teammate                                                                                                                    |
+| -------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Chat with agents                       | All of them                                                            | All of them, unless an owner restricts one                                                                                  |
+| Message someone                        | Yes                                                                    | Yes                                                                                                                         |
+| Start a group                          | Yes                                                                    | Plain groups they run, with people and agents they may message                                                              |
+| Create an agent, add a teammate        | Yes                                                                    | No                                                                                                                          |
+| Files                                  | All, except mail someone saved from their own mailbox                  | Items they can open through every folder above them, subject to private, **Owners only**, Money and mailbox restrictions    |
+| Restore an older version of a doc      | Yes                                                                    | Only eligible text docs and versions they can see                                                                           |
+| Spaces                                 | All of them; build, publish, manage roles, versions, pause and archive | Only Spaces, records and actions their roles give them (see [Spaces](./kin-spaces.md#who-sees-what))                        |
+| Confirm an email, statement or receipt | Yes                                                                    | No                                                                                                                          |
+| Settings, Connections, Memory, Team    | Yes                                                                    | Their own profile and check-ins, and Connections (their own mailbox, and company connections through agents as each allows) |
 
 Owners can edit profiles, change levels and invite people back. Private chats between people
 stay private. Agents act with the authority of whoever is asking, never more. Owner access

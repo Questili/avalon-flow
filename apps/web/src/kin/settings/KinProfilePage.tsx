@@ -1,6 +1,5 @@
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -33,7 +32,7 @@ export function KinProfilePage(props: KinSettingsTarget) {
   // "This browser" is the session this page was served with; the desktop app owns sign-out in its menu.
   const here = usePrimaryEnvironmentId() === props.environmentId && !hasDesktopWindowChrome;
   return (
-    <KinSettingsPage purpose={KIN_PROFILE_COPY.purpose}>
+    <KinSettingsPage>
       {me === null ? (
         <KinSettingsSection>
           <KinSettingsLoading rows={6} />

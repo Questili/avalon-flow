@@ -25,7 +25,7 @@ export function KinAppearancePage(props: KinSettingsTarget) {
   const gt = useGT();
   const { appearanceMode, setAppearanceMode } = useTheme();
   return (
-    <KinSettingsPage purpose={gt`Choose a theme and where details open.`}>
+    <KinSettingsPage>
       <KinSettingsSection>
         <KinSettingsRow
           title="Theme"

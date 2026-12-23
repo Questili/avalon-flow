@@ -651,8 +651,6 @@ export type KinMemoryActions = ReturnType<typeof createKinMemoryActions>;
 
 /** Settings → Memory on the web: one row per memory, each opening on its own. */
 export const KIN_MEMORY_SETTINGS = {
-  purpose:
-    "What your agents remember from working with you, and whether your teammates' chats use it.",
   teamRow: KIN_MEMORY_TEAM_SWITCH.label,
   remembered: "Remembered",
   empty: "What your agents learn while working with you shows up here.",

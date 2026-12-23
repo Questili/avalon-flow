@@ -14,6 +14,7 @@ import { kinClient } from "./kinClient";
 import { KinDesktopAlerts } from "./KinDesktopAlerts";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinFilePreviewHost } from "./KinFilePreview";
+import { KinFirstAgentLine, useKinFirstAgent } from "./KinFirstAgent";
 import { KinFirstSpaceCard } from "./KinFirstSpaceCard";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { KinLazy, kinLazy } from "./KinLazy";
@@ -37,6 +38,7 @@ import { closeKinImportFile, kinImportFileAtom } from "./engine/importFile";
 import { kinEngineQuickAddAtom } from "./engine/useEngineSearch";
 import { KIN_SETTINGS_TITLE, KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 import { useKinHost } from "./useKinHost";
+import type { KinWorkTarget } from "./useKinWork";
 
 const KinAgentPageHost = kinLazy(() =>
   import("./KinAgentPage").then((module) => ({ default: module.KinAgentPageHost })),
@@ -174,18 +176,30 @@ const narrowSettings = (
 /** `/kin`: Home, with a new company's first steps over what needs the person. */
 export function KinHome() {
   const target = kinNewLeadTarget(useKinHost());
+  return target === null ? (
+    <KinHomePage actions={narrowSettings} />
+  ) : (
+    <KinCompanyLanding environmentId={target.environmentId} orgId={target.orgId} />
+  );
+}
+
+function KinCompanyLanding(props: KinWorkTarget) {
+  const first = useKinFirstAgent(props);
+  if (first !== null)
+    return <KinFirstAgentLine environmentId={props.environmentId} first={first} />;
   return (
-    <KinHomePage
-      actions={narrowSettings}
-      above={
-        target === null ? null : (
+    // An unfinished set-up list and "All caught up" never stand together.
+    <div className="contents has-[[data-kin-setup]]:[&_[data-kin-caught-up]]:hidden">
+      <KinHomePage
+        actions={narrowSettings}
+        above={
           <div className="flex flex-col gap-4 empty:hidden">
-            <KinOnboardingCard environmentId={target.environmentId} orgId={target.orgId} />
-            <KinFirstSpaceCard environmentId={target.environmentId} orgId={target.orgId} />
+            <KinOnboardingCard {...props} />
+            <KinFirstSpaceCard {...props} />
           </div>
-        )
-      }
-    />
+        }
+      />
+    </div>
   );
 }
 

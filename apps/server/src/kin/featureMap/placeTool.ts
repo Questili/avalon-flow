@@ -248,8 +248,8 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
         : " › the Space › Manage › Archive it")
     );
   if (place.id !== "check-ins" || adding) return path;
-  if (action === "pause") return `${path}. Use the check-in's Turn off switch.`;
-  if (action === "set") return `${path}. Open the check-in to edit it; its switch is Turn off.`;
+  if (action === "pause") return `${path} › the check-in › Pause`;
+  if (action === "set") return `${path} › the check-in › Edit`;
   return path;
 }
 

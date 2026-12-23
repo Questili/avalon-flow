@@ -71,23 +71,11 @@ describe("kin_place", () => {
     ["add bills", "bills-add", "a chat › Attach files"],
     ["where are our invoices", "space-open", "Spaces"],
     ["add a client", "space-open", "Spaces"],
-    [
-      "turn a check-in off",
-      "check-ins",
-      "Settings › Check-ins. Use the check-in's Turn off switch.",
-    ],
-    [
-      "pause the afternoon check-in",
-      "check-ins",
-      "Settings › Check-ins. Use the check-in's Turn off switch.",
-    ],
-    [
-      "change the check-in",
-      "check-ins",
-      "Settings › Check-ins. Open the check-in to edit it; its switch is Turn off.",
-    ],
-    ["add a check-in", "check-ins", "Settings › Check-ins › Add check-in"],
-    ["create a check-in", "check-ins", "Settings › Check-ins › Add check-in"],
+    ["turn a check-in off", "check-ins", "Scheduled › the check-in › Pause"],
+    ["pause the afternoon check-in", "check-ins", "Scheduled › the check-in › Pause"],
+    ["change the check-in", "check-ins", "Scheduled › the check-in › Edit"],
+    ["add a check-in", "check-ins", "Scheduled › Add check-in"],
+    ["create a check-in", "check-ins", "Scheduled › Add check-in"],
     ["set the daily limit", "daily-limit", "Settings › Company details › Daily limit"],
   ])("points %s to the actual control", (about, id, say) => {
     const { matches, note } = findPlaces(about, "owner");
@@ -513,11 +501,7 @@ describe("kin_place", () => {
     ["where are a doc's versions?", "doc-history", "Files › a doc › History"],
     ["where is the recovery code?", "recovery-code", "Settings › Profile › Your devices"],
     ["a space restore please", "space-archive", "Spaces › Archived › the Space › Bring it back"],
-    [
-      "check-in edit",
-      "check-ins",
-      "Settings › Check-ins. Open the check-in to edit it; its switch is Turn off.",
-    ],
+    ["check-in edit", "check-ins", "Scheduled › the check-in › Edit"],
     ["remove my coding agent keys", "coding-agent-keys", "Profile › Coding agent keys"],
     ["daily limit set", "daily-limit", "Settings › Company details › Daily limit"],
     [

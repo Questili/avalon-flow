@@ -110,11 +110,11 @@ function KinRecoveryCodeSection(props: Target) {
         )
       : null;
   return (
-    <KinSettingsSection title={m(KIN_RECOVERY_COPY.title)} problem={problem ?? loadProblem}>
+    <KinSettingsSection problem={problem ?? loadProblem}>
       {held === null ? null : (
         <KinSettingsRow
           wrap
-          title={m(KIN_RECOVERY_COPY.shownTitle)}
+          title={m(KIN_RECOVERY_COPY.title)}
           detail={code === null ? m(KIN_RECOVERY_COPY.none) : kinRecoveryCodeLine(code, now, m)}
           control={
             <div className="flex flex-wrap justify-end gap-2">

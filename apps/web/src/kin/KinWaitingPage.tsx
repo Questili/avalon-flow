@@ -297,7 +297,7 @@ function KinWaitingContent(props: {
         {dismissAll.done}
       </p>
       {empty ? (
-        <Empty size="compact">
+        <Empty size="compact" data-kin-caught-up="">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CircleCheckIcon />

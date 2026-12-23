@@ -129,7 +129,6 @@ export function KinTemplatesSection(props: KinWorkTarget) {
   return (
     <KinSettingsSection
       title={KIN_TEMPLATES.title}
-      description={KIN_TEMPLATES_SETTINGS.detail}
       problem={open === undefined ? failed : null}
       action={
         asker === null ? undefined : (

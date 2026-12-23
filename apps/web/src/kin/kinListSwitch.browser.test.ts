@@ -18,7 +18,7 @@ import {
   engineNavStorageKey,
   setEngineNavPrefs,
 } from "./kinEngineNavPrefs";
-import { registerKinListCommands, startKinListTracking } from "./kinListSwitch";
+import { kinCodingOpen, registerKinListCommands, startKinListTracking } from "./kinListSwitch";
 import { kinHostAtom } from "./useKinHost";
 
 const KIN_HOST: KinHost = {
@@ -369,19 +369,16 @@ describe("registerKinListCommands", () => {
 });
 
 describe("startKinListTracking", () => {
-  it.each([
-    { host: KIN_HOST, opens: "/kin" },
-    { host: { _tag: "none" } as const, opens: "/" },
-  ])("a launch at / with host $host._tag and none saved opens $opens", (row) => {
+  it("holds `/` for coding only while a coding page was the last one open", () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(
-      AtomRegistry.make({ initialValues: [[kinHostAtom, row.host]] }),
+      AtomRegistry.make({ initialValues: [[kinHostAtom, KIN_HOST]] }),
       (made) => made.dispose(),
     );
-    const { router, location } = fakeRouter("/");
-    stack.defer(startKinListTracking(router, registry));
-
-    expect(location.pathname).toBe(row.opens);
+    stack.defer(startKinListTracking(fakeRouter("/draft/d-1").router, registry));
+    expect(kinCodingOpen()).toBe(true);
+    stack.defer(startKinListTracking(fakeRouter("/kin/kin-host/org-ambermill").router, registry));
+    expect(kinCodingOpen()).toBe(false);
   });
 
   it("keeps Kin behind Settings when the tab reloads onto Settings", async () => {

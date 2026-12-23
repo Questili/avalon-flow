@@ -95,7 +95,6 @@ export const KIN_TASKS_KEYS_COPY = {
   setupHow: "How to set it up",
   setupDetail: "The MCP server address and setup steps for your AI app",
   addressMissing: "Address unknown",
-  foldedTitle: "Coding agent keys",
   foldedDetail:
     "Connect Avalon Flow to Claude, ChatGPT, Cursor, Codex, or any AI app that supports MCP.",
   show: "Show",

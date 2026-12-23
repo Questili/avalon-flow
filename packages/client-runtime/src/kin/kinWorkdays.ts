@@ -16,9 +16,7 @@ import { kinRateDay } from "./kinCurrency.ts";
 /** Which days the company works: its days off each week and its holidays, in Company details. */
 export const KIN_WORKDAYS = {
   title: msg("Working days"),
-  detail: msg(
-    "Spaces leave these days out when they count working days, as for time off or a reply due in two days.",
-  ),
+  detail: msg("Left out when a Space counts working days."),
   off: msg("Days off each week"),
   noneOff: msg("None"),
   holidays: msg("Holidays"),

@@ -1,6 +1,5 @@
 import type { KinMoneyTotals } from "@t3tools/contracts";
 
-import { KIN_CREATE_CHIEF_LABEL } from "./kinNavCopy.ts";
 import { KIN_SUGGESTION_NOTE, kinTotalsText } from "./kinLists.ts";
 
 /**
@@ -53,7 +52,6 @@ export const KIN_MONEY = {
   },
   ask: "Ask an agent to start tracking expenses",
   /** Before the first agent exists, the way in is making one. */
-  createChief: KIN_CREATE_CHIEF_LABEL,
   askMessage: "Start tracking our expenses and invoices.",
   /** Every way Money is refused a teammate says this, whichever read is refused first. */
   onlyOwner: {

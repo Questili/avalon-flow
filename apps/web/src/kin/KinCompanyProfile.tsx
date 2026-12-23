@@ -151,7 +151,7 @@ function Profile(
     <>
       <KinSettingsSection
         title={KIN_COMPANY_SETTINGS.company}
-        description={`${KIN_COMPANY_SETTINGS.companyDetail} ${m(KIN_COMPANY.templateOptional)}`}
+        description={KIN_COMPANY_SETTINGS.companyDetail}
         searchId={searchableSetting("company-details").id}
         action={
           canEdit ? (
@@ -181,7 +181,9 @@ function Profile(
               ? [
                   {
                     label: KIN_COMPANY_SETTINGS.bank,
-                    value: <span className="text-muted-foreground">{m(KIN_COMPANY.optional)}</span>,
+                    value: (
+                      <span className="text-muted-foreground">{KIN_COMPANY_SETTINGS.notSet}</span>
+                    ),
                   },
                 ]
               : bankFacts),
@@ -237,7 +239,6 @@ function ProfileDialog(
   return (
     <KinSettingsFormDialog
       title={KIN_COMPANY_SETTINGS.editTitle}
-      description={m(KIN_COMPANY.templateOptional)}
       submitLabel={KIN_COMPANY_SETTINGS.save}
       busy={saving}
       problem={problem}
@@ -372,7 +373,6 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
   const { environmentId, orgId } = props;
   const allowed = useAtomValue(kinClient.exportLink.permissionAtom(environmentId));
   const link = useAtomCommand(kinClient.exportLink, { reportFailure: false });
-  const [open, setOpen] = useState(false);
   const [state, setState] = useState<"idle" | "preparing" | "started">("idle");
   const [problem, setProblem] = useState<string | null>(null);
   if (!allowed) return null;
@@ -394,38 +394,30 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
     anchor.rel = "noreferrer";
     anchor.click();
     setState("started");
-    setOpen(false);
   };
   return (
-    <KinSettingsSection title={KIN_COMPANY.export.title}>
+    <KinSettingsSection title={KIN_COMPANY.export.title} problem={problem}>
       <KinSettingsRow
         title={KIN_COMPANY_SETTINGS.exportRow}
         wrap
         detail={
-          state === "started" ? KIN_COMPANY.export.started : KIN_COMPANY_SETTINGS.exportDetail
+          state === "started" ? (
+            <span role="status">{KIN_COMPANY.export.started}</span>
+          ) : (
+            `${KIN_COMPANY_SETTINGS.exportDetail} ${m(KIN_COMPANY.export.leaves)}`
+          )
         }
-        onOpen={() => {
-          setProblem(null);
-          setOpen(true);
-        }}
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={state === "preparing"}
+            onClick={() => void download()}
+          >
+            {state === "preparing" ? KIN_COMPANY.export.preparing : KIN_COMPANY.export.action}
+          </Button>
+        }
       />
-      {open ? (
-        <KinSettingsFormDialog
-          title={KIN_COMPANY_SETTINGS.exportRow}
-          description={m(KIN_COMPANY.export.detail)}
-          submitLabel={KIN_COMPANY_SETTINGS.exportSubmit}
-          busy={false}
-          notReady={state === "preparing" ? KIN_COMPANY.export.preparing : null}
-          problem={problem}
-          typed={false}
-          onSubmit={() => void download()}
-          onClose={() => setOpen(false)}
-        >
-          <p className="text-pretty text-xs text-muted-foreground">
-            {m(KIN_COMPANY.export.leaves)}
-          </p>
-        </KinSettingsFormDialog>
-      ) : null}
     </KinSettingsSection>
   );
 }

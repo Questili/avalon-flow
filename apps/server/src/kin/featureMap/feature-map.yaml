@@ -11,7 +11,7 @@
 #     where you start, never a page opened from a sheet. A path that breaks it says why.
 # Render it with `node apps/server/scripts/kin-feature-map.ts <out.md>`.
 #
-# web steps: a route (`files`, `chat`, `settings/check-ins`), a pane (`?doc`; `?history` opens as a
+# web steps: a route (`files`, `chat`, `scheduled`), a pane (`?doc`; `?history` opens as a
 #   sheet), `sheet:` or `dialog:` <title>, or inline `menu:`, `card:`,
 #   `section:`, `button:` <label>, which add no depth.
 # phone steps: `tab:<dock tab>` or a first screen, then KIN_SCREENS names, plus the same inline steps.
@@ -1008,15 +1008,14 @@ features:
       - Change the check-in
       - Check-in times
       - Change a check-in's time
-    tab: settings
-    web: [settings, section:Check-ins, sheet:Add check-in]
+    tab: chats
+    web: [scheduled, sheet:Add check-in]
     phone: [SettingsKin, KinScheduled, KinScheduledItem, KinCheckInForm]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
-      Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet.
-      On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now
-      always runs the saved check-in. On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume.
+      On the web Scheduled has Add check-in, and an open check-in has Pause or Resume, Run now and Edit, which also removes it.
+      On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume.
       A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer.
       This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning
       check-in is the brief; one in quiet hours someone set waits for their end.
@@ -1040,7 +1039,7 @@ features:
     note: >-
       Under You, for the person the briefs are sent to (today the owner): the morning brief's days
       and time, and the afternoon check-in's and evening summary's time and on or off. These are the
-      seeded check-ins, the same rows the chat moves and web's Check-ins lists. The morning brief comes on a
+      seeded check-ins, the same rows the chat moves and Scheduled lists. The morning brief comes on a
       quiet day too, always as a page; the evening summary only on a day with something to sum up.
       On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.
     proof:
@@ -1799,7 +1798,7 @@ unlisted:
   "web:team": Old address; opens the Settings modal on Team.
   "web:memory": Old address; opens the Settings modal on Memory.
   "web:settings/company": The app's old address; opens Avalon Flow's Settings → Company details.
-  "web:settings/check-ins": The app's old address; opens Avalon Flow's Settings → Check-ins.
+  "web:settings/check-ins": The app's old address; opens Your check-ins on Profile.
   "web:settings/kin-connections": The app's old address; opens Avalon Flow's Settings → Connections.
   "web:settings/kin-profile": Where app Settings search lands for quiet hours, working hours, away and GitHub username; opens Avalon Flow's Settings → Profile.
   "web:?v": Picks the version of the open doc; not a screen.

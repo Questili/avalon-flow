@@ -1,29 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
-import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   KIN_CHECK_INS,
   KIN_WEEKDAYS,
   kinCheckInDraft,
   kinCheckInPipeline,
-  kinCheckInLine,
   kinCheckInName,
-  kinCheckInsNameAgents,
   kinCoveredLine,
   kinCheckInTimeHelp,
   kinCheckInProblem,
   type KinCheckInDraft,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
-import type { KinCheckIn, KinCheckInActInput, KinCheckInsResult } from "@t3tools/contracts";
-import { PlusIcon } from "lucide-react";
+import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import type { KinCheckIn, KinCheckInsResult } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { useId, useState } from "react";
 
-import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -39,223 +33,108 @@ import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
-import { KinGuideLink } from "./KinGuideLink";
 import { kinClient, refreshKinBriefs } from "./kinClient";
-import {
-  KinSettingsField,
-  KinSettingsFormDialog,
-  useKinSettingsSave,
-} from "./settings/KinSettingsControls";
-import {
-  KinSettingsEmpty,
-  KinSettingsLoadFailed,
-  KinSettingsLoading,
-  KinSettingsPage,
-  KinSettingsRow,
-  KinSettingsSection,
-  KinSettingsStatus,
-} from "./settings/KinSettingsLayout";
+import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import type { KinWorkTarget } from "./useKinWork";
 
-/** Settings → Check-ins, for the owner or a co-owner. */
-export function KinCheckInsPage(props: KinWorkTarget) {
-  const searchableSetting = useSearchableSetting();
-  const query = { environmentId: props.environmentId, input: { orgId: props.orgId } };
-  const result = useAtomValue(kinClient.checkIns(query));
-  const refresh = () => refreshKinBriefs(props.environmentId, props.orgId);
-  const canRead = useAtomValue(kinClient.checkInSave.permissionAtom(props.environmentId));
+const NO_CHECK_INS = Atom.make(AsyncResult.initial<KinCheckInsResult, unknown>());
+
+/** The owner level's check-ins as Scheduled edits them; null for anyone else, or before they load. */
+export function useKinCheckIns(target: KinWorkTarget): KinCheckInsResult | null {
+  const canSave = useAtomValue(kinClient.checkInSave.permissionAtom(target.environmentId));
+  const checkInsAtom: Atom.Atom<AsyncResult.AsyncResult<KinCheckInsResult, unknown>> = canSave
+    ? kinClient.checkIns({ environmentId: target.environmentId, input: { orgId: target.orgId } })
+    : NO_CHECK_INS;
+  return Option.getOrNull(AsyncResult.value(useAtomValue(checkInsAtom)));
+}
+
+/** Add a check-in from Scheduled, or change the one open there. */
+export function KinCheckInEditor(
+  props: KinWorkTarget & {
+    readonly checkIn: KinCheckIn | null;
+    readonly result: KinCheckInsResult;
+    readonly onChanged: () => void;
+    readonly onRemoved?: () => void;
+    readonly onClose: () => void;
+  },
+) {
+  const { environmentId, orgId } = props;
   const act = useAtomCommand(kinClient.checkInAct, { reportFailure: false });
   const save = useAtomCommand(kinClient.checkInSave, { reportFailure: false });
-  const saving = useKinSettingsSave();
-  const [editing, setEditing] = useState<KinCheckIn["scheduleId"] | "new" | null>(null);
-  // Run now from the press until the host answers, then what the check-in read says.
-  const [starting, setStarting] = useState<KinCheckIn["scheduleId"] | null>(null);
-  const [refused, setRefused] = useState<{
-    readonly scheduleId: KinCheckIn["scheduleId"];
-    readonly text: string;
-  } | null>(null);
-  const m = useMessages();
-  const value = Option.getOrNull(AsyncResult.value(result));
-  // A teammate's read is refused, so there is nothing to show them.
-  if (!canRead) return null;
-
-  const run = async (
-    scheduleId: KinCheckIn["scheduleId"],
-    action: KinCheckInActInput["action"],
-  ) => {
-    const ok = await saving.run(scheduleId, KIN_CHECK_INS.failed, () =>
-      act({ ...query, input: { orgId: props.orgId, scheduleId, action } }),
-    );
-    refresh();
-    return ok;
+  const settled = (outcome: AtomCommandResult<unknown, unknown>) => {
+    refreshKinBriefs(environmentId, orgId);
+    props.onChanged();
+    return AsyncResult.isSuccess(outcome);
   };
-  const runNow = async (checkIn: KinCheckIn): Promise<string | null> => {
-    if (!checkIn.on || checkIn.runNowPending || starting !== null) return null;
-    setStarting(checkIn.scheduleId);
-    setRefused(null);
-    const outcome = await act({
-      ...query,
-      input: { orgId: props.orgId, scheduleId: checkIn.scheduleId, action: "run_now" },
-    });
-    setStarting(null);
-    let problem: string | null = null;
-    if (!AsyncResult.isSuccess(outcome)) {
-      problem = kinFailureText(
-        squashAtomCommandFailure(outcome),
-        KIN_CHECK_INS.failed,
-        undefined,
-        m,
-      );
-      setRefused({ scheduleId: checkIn.scheduleId, text: problem });
-    }
-    refresh();
-    return problem;
-  };
-  const canAdd = value !== null && value.agents.length > 0;
-  const editingCheckIn =
-    editing === null || editing === "new"
-      ? null
-      : (value?.checkIns.find((one) => one.scheduleId === editing) ?? null);
-
   return (
-    <KinSettingsPage
-      purpose={
-        <>
-          {value === null
-            ? KIN_CHECK_INS.detail
-            : `${KIN_CHECK_INS.detail} ${KIN_CHECK_INS.zone(value.zone)}`}{" "}
-          <KinGuideLink context="check-ins" />
-        </>
+    <CheckInDialog
+      checkIn={props.checkIn}
+      result={props.result}
+      onSave={async (draft) => {
+        if (draft.agentId === null) return false;
+        return settled(
+          await save({
+            environmentId,
+            input: {
+              orgId,
+              ...(draft.scheduleId === undefined ? {} : { scheduleId: draft.scheduleId }),
+              agentId: draft.agentId,
+              title: draft.title.trim(),
+              what: draft.what.trim(),
+              at: draft.at,
+              days: draft.days,
+            },
+          }),
+        );
+      }}
+      onRemove={async (scheduleId) => {
+        const removed = settled(
+          await act({ environmentId, input: { orgId, scheduleId, action: "remove" } }),
+        );
+        if (removed) props.onRemoved?.();
+        return removed;
+      }}
+      onPipeline={async (scheduleId, on) =>
+        settled(
+          await act({
+            environmentId,
+            input: { orgId, scheduleId, action: on ? "numbers_on" : "numbers_off" },
+          }),
+        )
       }
-      action={
-        canAdd ? (
-          <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
-            <PlusIcon />
-            {KIN_CHECK_INS.add}
-          </Button>
-        ) : undefined
-      }
-    >
-      <KinSettingsSection
-        searchId={searchableSetting("kin-check-ins").id}
-        problem={editing === null ? saving.problem : null}
-      >
-        {value === null ? (
-          AsyncResult.isFailure(result) ? (
-            <KinSettingsLoadFailed onRetry={refresh}>
-              {KIN_CHECK_INS.unreadable}
-            </KinSettingsLoadFailed>
-          ) : (
-            <KinSettingsLoading rows={4} />
-          )
-        ) : value.checkIns.length === 0 ? (
-          <KinSettingsEmpty>{KIN_CHECK_INS.empty}</KinSettingsEmpty>
-        ) : (
-          value.checkIns.map((checkIn) => (
-            <KinSettingsRow
-              key={checkIn.scheduleId}
-              title={kinCheckInName(checkIn)}
-              detail={
-                refused?.scheduleId === checkIn.scheduleId ? (
-                  <span role="alert" className="text-destructive-foreground">
-                    {refused.text}
-                  </span>
-                ) : (
-                  kinCheckInLine(checkIn, kinCheckInsNameAgents(value.checkIns), undefined, m)
-                )
-              }
-              openLabel={`${KIN_CHECK_INS.edit}: ${kinCheckInName(checkIn)}`}
-              onOpen={() => setEditing(checkIn.scheduleId)}
-              status={
-                checkIn.runNowPending || starting === checkIn.scheduleId ? (
-                  <KinSettingsStatus tone="quiet">{m(KIN_SCHEDULED.starting)}</KinSettingsStatus>
-                ) : checkIn.on && kinCoveredLine(checkIn) !== null ? (
-                  <KinSettingsStatus tone="quiet">{KIN_CHECK_INS.coveredToday}</KinSettingsStatus>
-                ) : null
-              }
-              control={
-                <Switch
-                  aria-label={`${checkIn.on ? KIN_CHECK_INS.turnOff : KIN_CHECK_INS.turnOn}: ${kinCheckInName(checkIn)}`}
-                  checked={checkIn.on}
-                  disabled={saving.busy !== null}
-                  onCheckedChange={(on) =>
-                    void run(checkIn.scheduleId, on ? "turn_on" : "turn_off")
-                  }
-                />
-              }
-            />
-          ))
-        )}
-      </KinSettingsSection>
-      {editing === null ||
-      value === null ||
-      (editing !== "new" && editingCheckIn === null) ? null : (
-        <CheckInDialog
-          checkIn={editing === "new" ? null : editingCheckIn}
-          result={value}
-          starting={editingCheckIn !== null && starting === editingCheckIn.scheduleId}
-          onRunNow={runNow}
-          onSave={async (draft) => {
-            if (draft.agentId === null) return false;
-            const outcome = await save({
-              ...query,
-              input: {
-                orgId: props.orgId,
-                ...(draft.scheduleId === undefined ? {} : { scheduleId: draft.scheduleId }),
-                agentId: draft.agentId,
-                title: draft.title.trim(),
-                what: draft.what.trim(),
-                at: draft.at,
-                days: draft.days,
-              },
-            });
-            refresh();
-            return AsyncResult.isSuccess(outcome);
-          }}
-          onRemove={(scheduleId) => run(scheduleId, "remove")}
-          onPipeline={(scheduleId, on) => run(scheduleId, on ? "numbers_on" : "numbers_off")}
-          onClose={() => setEditing(null)}
-        />
-      )}
-    </KinSettingsPage>
+      onClose={props.onClose}
+    />
   );
 }
 
 /**
  * Add a check-in, or change one's name, words, time and days; its agent stays. Everything in it,
- * the weekly brief's pipeline switch too, saves on Save. Run now sits in the footer alongside
- * Remove, running the saved check-in.
+ * the weekly brief's pipeline switch too, saves on Save.
  */
 export function CheckInDialog(props: {
   readonly checkIn: KinCheckIn | null;
   readonly result: KinCheckInsResult;
-  readonly starting?: boolean;
-  readonly onRunNow?: (checkIn: KinCheckIn) => Promise<string | null>;
   readonly onSave: (draft: KinCheckInDraft) => Promise<boolean>;
   readonly onRemove: (scheduleId: KinCheckIn["scheduleId"]) => Promise<boolean>;
   readonly onPipeline: (scheduleId: KinCheckIn["scheduleId"], on: boolean) => Promise<boolean>;
   readonly onClose: () => void;
 }) {
   const { checkIn, result } = props;
-  const gt = useGT();
   const m = useMessages();
   const [opened] = useState(() => kinCheckInDraft(checkIn, result.agents[0]?.agentId ?? null));
   const [draft, setDraft] = useState(opened);
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [runProblem, setRunProblem] = useState<string | null>(null);
   const shownPipeline = kinCheckInPipeline(checkIn);
   const [pipeline, setPipeline] = useState(shownPipeline);
   const pipelineId = useId();
-  const isStarting = checkIn !== null && (checkIn.runNowPending || props.starting === true);
   const edit = (patch: Partial<KinCheckInDraft>) => setDraft({ ...draft, ...patch });
   const agentName = (agentId: string | null) =>
     result.agents.find((agent) => agent.agentId === agentId)?.name ?? checkIn?.agentName ?? "";
   const finish = async (work: () => Promise<boolean>) => {
     setBusy(true);
     setFailed(false);
-    setRunProblem(null);
     const ok = await work();
     setBusy(false);
     if (ok) props.onClose();
@@ -280,38 +159,16 @@ export function CheckInDialog(props: {
         submitLabel={KIN_CHECK_INS.save}
         busy={busy}
         notReady={kinCheckInProblem(draft)}
-        problem={runProblem ?? (failed ? KIN_CHECK_INS.failed : null)}
+        problem={failed ? KIN_CHECK_INS.failed : null}
         remove={
           checkIn === null ? undefined : (
             <Button
               type="button"
               variant="ghost-destructive"
-              disabled={busy || isStarting}
+              disabled={busy}
               onClick={() => setConfirmRemove(true)}
             >
               {KIN_CHECK_INS.remove}
-            </Button>
-          )
-        }
-        secondary={
-          checkIn === null || props.onRunNow === undefined ? undefined : (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!checkIn.on || busy || isStarting}
-              aria-busy={isStarting}
-              title={checkIn.on ? undefined : gt`Turn it on to run it now`}
-              onClick={() => {
-                if (!checkIn.on || busy || isStarting || props.onRunNow === undefined) return;
-                setRunProblem(null);
-                setFailed(false);
-                void props.onRunNow(checkIn).then((problem) => {
-                  if (problem === null) props.onClose();
-                  else setRunProblem(problem);
-                });
-              }}
-            >
-              {isStarting ? m(KIN_SCHEDULED.starting) : KIN_CHECK_INS.runNow}
             </Button>
           )
         }

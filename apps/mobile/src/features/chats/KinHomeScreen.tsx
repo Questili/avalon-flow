@@ -481,20 +481,15 @@ function KinWelcome() {
                   onPress={() => navigation.navigate("KinJoin")}
                 />
                 <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Use the invite link or QR code your team sent you.`}
+                  {gt`Use the invite your team sent you.`}
                 </Text>
               </View>
-              <View className="gap-1.5">
-                <Button
-                  tone="secondary"
-                  fullWidth
-                  label={m(CONNECT_TO_TEAM)}
-                  onPress={() => navigation.navigate("ConnectionsNew")}
-                />
-                <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Scan or enter a pairing code from your team's host.`}
-                </Text>
-              </View>
+              <Button
+                tone="secondary"
+                fullWidth
+                label={m(CONNECT_TO_TEAM)}
+                onPress={() => navigation.navigate("ConnectionsNew")}
+              />
             </View>
             <View className="pt-1">
               <Button

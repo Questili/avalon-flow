@@ -109,13 +109,11 @@ const share = (used: number, limit: number | null) =>
 
 /**
  * Today's spend against each limit: "agents 40% of the limit, tasks they started 1.2M units".
- * While limits are off, units alone: a limit that holds nothing is no measure.
  */
 export function kinDailyLimitUsed(budget: KinBudget | null): string | null {
   if (budget === null) return null;
-  const on = kinLimitsOn(budget);
-  return `agents ${share(budget.leadUnits, on ? budget.limits.leadUnits : null)}, tasks they started ${share(
+  return `agents ${share(budget.leadUnits, budget.limits.leadUnits)}, tasks they started ${share(
     budget.workerUnits,
-    on ? budget.limits.workerUnits : null,
+    budget.limits.workerUnits,
   )}`;
 }

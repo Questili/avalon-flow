@@ -146,7 +146,6 @@ describe("kinChatScreen", () => {
     expect(view.summary?.chatId).toBe(KIN_FIXTURE_CHAT_ID);
     expect(view.ownedAgentId).toBe(KIN_FIXTURE_AGENT);
     expect(view.lead?.name).toBe("Chief of staff");
-    expect(view.charter).toBe("Keeps Rhea's week in order.");
     expect(view.title).toBe("Chief of staff");
     expect([view.retired, view.readOnly, view.activeAgents]).toEqual([null, false, 1]);
   });

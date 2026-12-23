@@ -949,7 +949,7 @@ describe("KinPushSender", () => {
         assert.deepStrictEqual(
           yield* card("## Needs you\n- The Orbit Dental renewal is due.", options, { brief: true }),
           {
-            alert: { title: "Finance · Morning brief", body: `Good morning · ${question}` },
+            alert: { title: "Finance · Morning check-in", body: `Good morning · ${question}` },
             category: "kin.message",
           },
         );
@@ -1017,9 +1017,9 @@ describe("KinPushSender", () => {
       const evening = Date.parse("2026-11-09T23:00:00Z");
       for (const [index, [scheduleId, named]] of [
         ["checkin-weekly", "Finance · Weekly brief"],
-        ["checkin-morning", "Finance · Morning brief"],
+        ["checkin-morning", "Finance · Morning check-in"],
         ["checkin-afternoon", "Finance · Check-in"],
-        ["checkin-evening", "Finance · Evening summary"],
+        ["checkin-evening", "Finance · Evening check-in"],
         ["sched_payroll", "Finance · Check-in"],
       ].entries()) {
         const at = evening + index * 40 * 60_000;
@@ -1107,7 +1107,7 @@ describe("KinPushSender", () => {
       yield* notify({ _tag: "message", orgId, messageId: brief });
       assert.deepStrictEqual(told(), {
         alert: {
-          title: "Finance · Morning brief",
+          title: "Finance · Morning check-in",
           body: "Good morning · The Orbit Dental renewal waits on you.",
         },
         // A tap opens the brief itself, not wherever the chat was left.
@@ -1173,7 +1173,7 @@ describe("KinPushSender", () => {
       apns.sent.length = 0;
       yield* notify({ _tag: "widget", orgId, widgetId: briefCard });
       assert.deepStrictEqual(told()?.alert, {
-        title: "Finance · Morning brief",
+        title: "Finance · Morning check-in",
         body: "Good morning · Renew Orbit Dental on the same terms?",
       });
 
@@ -3595,7 +3595,7 @@ describe("KinPushSender to Android phones", () => {
       });
       yield* sql`UPDATE kin_messages SET form = 'brief' WHERE message_id = ${brief}`;
       const morning = yield* told({ _tag: "message", orgId, messageId: brief }, "kin.briefs");
-      assert.strictEqual(morning.title, "Finance · Morning brief");
+      assert.strictEqual(morning.title, "Finance · Morning check-in");
 
       // An open question with two answers keeps its own banner and carries its buttons' answers.
       const widgetId = yield* postWidget(

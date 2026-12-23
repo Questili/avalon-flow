@@ -318,16 +318,16 @@ const kinBriefKind = (checkIn: string | null, greeting: string) =>
   checkIn === "checkin-weekly"
     ? "Weekly brief"
     : checkIn === "checkin-morning"
-      ? "Morning brief"
+      ? "Morning check-in"
       : checkIn === "checkin-evening"
-        ? "Evening summary"
+        ? "Evening check-in"
         : checkIn !== null
           ? "Check-in"
           : greeting === "Good morning"
-            ? "Morning brief"
+            ? "Morning check-in"
             : greeting === "Good afternoon"
               ? "Check-in"
-              : "Evening summary";
+              : "Evening check-in";
 
 /** What a card is called on its banner: what it asks of the reader. */
 const kinCardKind = (
