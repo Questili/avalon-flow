@@ -68,7 +68,7 @@ import { trapsIn } from "./checker/traps.ts";
 import { addedNotes, needNotes, roleNotes } from "./checker/roleNotes.ts";
 import { takesNotes } from "./takes.ts";
 import type { Touched } from "./checker/touched.ts";
-export const LAWS = {
+const LAWS = {
   paging: "A total ignores paging",
   period: "Each record falls in exactly one period",
   posted: "A sum of posted records moves only when one is added or reversed",
@@ -1357,4 +1357,4 @@ const dayOf = (n: Term["node"]) =>
   n.on?.op === "field" || n.on?.op === "value" ? n.on.name : "the date it goes by";
 export const sample = <X>(xs: X[], n: number): X[] =>
   xs.length <= n ? xs : Array.from({ length: n }, (_, i) => xs[Math.floor((i * xs.length) / n)]!);
-export const grouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
+const grouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");

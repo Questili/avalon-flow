@@ -1157,7 +1157,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ),
     /** The company of each draft as it is saved or discarded. */
     draftsMoved: drafts.moved ?? Stream.never,
-    /** `kin.engine.draftSave`; `keep` names kinds this person wants beside a similar one. */
+    /** Saves a draft's text for the person asking; `keep` names kinds this person wants beside a similar one. */
     draftSave: (
       asker: Asker,
       input: {

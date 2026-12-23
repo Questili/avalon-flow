@@ -1,10 +1,8 @@
-// oxlint-disable effecttsgo/global-date -- A rate's day is formatted as the view helper formats it.
 import { assert, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Schema from "effect/Schema";
 
-import { kinConvert, kinEstimate, type KinRates } from "./kinCurrency.ts";
-import { kinMinorDigits } from "./kinLists.ts";
+import { kinConvert } from "./kinCurrency.ts";
 
 // Invented amounts and rates only.
 const CURRENCIES = ["INR", "USD", "EUR", "JPY", "KWD"] as const;
@@ -17,48 +15,6 @@ const rate = Arbitrary.all([int(0, 9_999), int(0, 999_999), int(1, 28)]).pipe(
     rate: `${whole}.${String(Math.max(micros, whole === 0 ? 1 : 0)).padStart(6, "0")}`,
     asOf: `2026-${String((date % 12) + 1).padStart(2, "0")}-${String(date).padStart(2, "0")}`,
   })),
-);
-/** A home currency, and a rate (or none) for each of the others. */
-const rates = Arbitrary.all([
-  currency,
-  Arbitrary.all(CURRENCIES.map(() => Arbitrary.all([Arbitrary.schema(Schema.Boolean), rate]))),
-]).pipe(
-  Arbitrary.map(([home, each]): KinRates => ({
-    home,
-    rates: CURRENCIES.flatMap((code, index) =>
-      code === home || !each[index]![0] ? [] : [{ currency: code, ...each[index]![1] }],
-    ),
-  })),
-);
-const unitOf = (code: string) => 10 ** kinMinorDigits(code);
-const dayText = (day: string) =>
-  new Intl.DateTimeFormat(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${day}T00:00:00Z`));
-
-it.prop(
-  "an estimate is in the home currency, says about, names its rate's day, and is the conversion to the unit",
-  [money, rates],
-  ([amount, given]) => {
-    const estimate = kinEstimate(amount, given);
-    const used = given.rates.find((one) => one.currency === amount.currency);
-    if (amount.currency === given.home || used === undefined) {
-      assert.isNull(estimate);
-      return;
-    }
-    const exact = kinConvert(amount, used.rate, given.home);
-    if (exact === null) return assert.isNull(estimate);
-    assert.isNotNull(estimate);
-    assert.strictEqual(estimate!.money.currency, given.home);
-    assert.match(estimate!.text, /^about /);
-    assert.include(estimate!.basis, `as of ${dayText(used.asOf)}`);
-    const unit = unitOf(given.home);
-    assert.strictEqual(estimate!.money.minor % unit, 0);
-    assert.isAtMost(Math.abs(estimate!.money.minor - exact.minor), unit / 2);
-  },
 );
 
 it.prop(

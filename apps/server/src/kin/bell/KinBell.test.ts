@@ -7,6 +7,7 @@ import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -82,6 +83,8 @@ const company = Effect.gen(function* () {
           settle: (_, what) => Effect.sync(() => settled.push(what)),
         }),
       ),
+      // The tests tick it themselves.
+      Layer.provide(Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void })),
       Layer.provide(
         Layer.succeed(KinRefreshObserver, {
           ...observer,

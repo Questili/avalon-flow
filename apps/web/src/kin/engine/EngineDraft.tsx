@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import {
   KIN_DRAFT_DISCARD,
   kinDraftStanding,
@@ -73,7 +74,7 @@ export function EngineDraftFrame(props: {
   if (draft.live === true) {
     return (
       <Alert variant="success" data-engine-draft>
-        <AlertTitle>{gt`This is live`}</AlertTitle>
+        <AlertTitle>{m(KIN_ENGINE_PAGE_COPY.thisIsLive)}</AlertTitle>
         <AlertDescription>{gt`People who may open it will find it under Spaces.`}</AlertDescription>
         <AlertAction>
           <Button size="xs" variant="outline" onClick={props.onOpenLive}>
@@ -245,6 +246,7 @@ export function EnginePublish(props: {
 }) {
   const { card } = props;
   const gt = useGT();
+  const m = useMessages();
   const whyId = useId();
   const [why, setWhy] = useState("");
   const mayPublish = props.mayPublish ?? true;
@@ -254,7 +256,7 @@ export function EnginePublish(props: {
       <SpaceHeading
         title={
           card.backTo !== undefined
-            ? gt`Go back to version ${{ version: card.backTo }} of ${{ name: card.name }}?`
+            ? m(KIN_ENGINE_PAGE_COPY.goBackToOf(card.backTo, card.name))
             : card.isNew
               ? gt`Publish ${{ name: card.name }}?`
               : gt`Update ${{ name: card.name }}?`
@@ -310,7 +312,9 @@ export function EnginePublish(props: {
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         {!props.online ? (
-          <span className="text-xs text-muted-foreground">{gt`Needs a connection.`}</span>
+          <span className="text-xs text-muted-foreground">
+            {m(KIN_ENGINE_PAGE_COPY.needsAConnection)}
+          </span>
         ) : !mayPublish ? (
           <span className="text-xs text-muted-foreground">
             {gt`Use a device where you signed in as an owner to publish.`}

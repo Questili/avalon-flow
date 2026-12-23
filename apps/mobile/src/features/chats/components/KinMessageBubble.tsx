@@ -1,3 +1,4 @@
+import { KIN_SCREEN_COPY } from "@t3tools/client-runtime/kin/kinScreenCopy";
 import { KinAttachmentImage } from "./KinAttachmentImage";
 import { KIN_FOLD_MESSAGE, kinFoldStart } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "./KinFold";
@@ -1448,8 +1449,8 @@ export function KinPendingBubble(props: {
   const remove = () => {
     if (edit !== null && refs.length === 0) return props.onDiscard(true);
     Dialog.confirm({
-      title: gt`Delete this message?`,
-      message: failed ? gt`It was never sent.` : gt`It hasn't been sent yet.`,
+      title: m(KIN_SCREEN_COPY.deleteThisMessage),
+      message: failed ? m(KIN_SCREEN_COPY.itWasNeverSent) : gt`It hasn't been sent yet.`,
       confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => props.onDiscard(false),

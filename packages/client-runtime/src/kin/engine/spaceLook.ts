@@ -78,7 +78,7 @@ const distinct = (all: ReadonlyArray<KinEngineDoable>) =>
   all.filter((one, at) => all.findIndex((other) => same(one, other)) === at);
 
 /** What a list's rows start with in this view: first match wins, and only the definition decides. */
-export function kinListLead(
+function kinListLead(
   block: Pick<KinEngineListBlock, "views" | "on" | "columns" | "facts">,
   view = block.views[0],
 ): KinLookLeadKind {

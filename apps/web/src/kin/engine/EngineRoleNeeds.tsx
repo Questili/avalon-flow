@@ -1,3 +1,4 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import {
   kinNeedPick,
   kinNeedSays,
@@ -40,7 +41,7 @@ export function EngineRoleNeeds(props: {
         </p>
         {need.roles.length === 0 ? (
           <p className="text-pretty text-sm text-muted-foreground">
-            {gt`No role in ${{ space: need.name }} opens them by itself.`}
+            {m(KIN_ENGINE_MANAGE_COPY.noRoleOpens(need.name))}
           </p>
         ) : (
           <>

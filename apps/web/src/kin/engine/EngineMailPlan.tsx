@@ -1,3 +1,4 @@
+import { KIN_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/kin/engine/mailCopy";
 import {
   KIN_MAIL_CURRENCIES,
   KIN_MAIL_HOWS,
@@ -17,7 +18,7 @@ import type {
   KinEngineFeedRead,
   KinEngineFeedSample,
 } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowLeftIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -50,6 +51,7 @@ export function EngineMailPlan(props: {
 }) {
   const { space, feed, acts } = props;
   const gt = useGT();
+  const m = useMessages();
   const id = useId();
   const mail = useKinMailPlan({ ...space, feed, acts, onDone: props.onDone });
   const { plan, address, subject, kind, reads, written, shown, current, fields, gone, ready } =
@@ -86,8 +88,8 @@ export function EngineMailPlan(props: {
         </Labelled>
         <Labelled
           id={`${id}-subject`}
-          label={gt`Only when the subject has`}
-          hint={gt`Leave it empty to take every mail from this sender.`}
+          label={m(KIN_ENGINE_MAIL_COPY.onlyWhenTheSubjectHas)}
+          hint={m(KIN_ENGINE_MAIL_COPY.takesEveryMail)}
         >
           <Input
             id={`${id}-subject`}
@@ -96,7 +98,7 @@ export function EngineMailPlan(props: {
             onChange={(event) => mail.setSubject(event.target.value)}
           />
         </Labelled>
-        <Labelled id={`${id}-kind`} label={gt`Each one becomes`}>
+        <Labelled id={`${id}-kind`} label={m(KIN_ENGINE_MAIL_COPY.eachOneBecomes)}>
           <Select
             value={kind}
             onValueChange={(next) => {
@@ -124,7 +126,7 @@ export function EngineMailPlan(props: {
             onClick={() => void mail.look()}
           >
             {acts.busy ? <Spinner /> : null}
-            {gt`Show its mail`}
+            {m(KIN_ENGINE_MAIL_COPY.showItsMail)}
           </Button>
         ) : null}
       </SpaceSurface>
@@ -132,7 +134,7 @@ export function EngineMailPlan(props: {
       {shown === null ? null : (
         <>
           <SpaceSurface className="flex flex-col gap-3 p-4">
-            <SpaceHeading title={gt`Where each field comes from`} />
+            <SpaceHeading title={m(KIN_ENGINE_MAIL_COPY.whereEachFieldComesFrom)} />
             <ul className="flex flex-col divide-y divide-border/70">
               {fields.map((field) => (
                 <FieldRead
@@ -154,7 +156,7 @@ export function EngineMailPlan(props: {
               ))}
             </ul>
             {mail.asks.currency ? (
-              <Labelled id={`${id}-currency`} label={gt`Currency of amounts written without one`}>
+              <Labelled id={`${id}-currency`} label={m(KIN_ENGINE_MAIL_COPY.currencyWhenUnsaid)}>
                 <Select
                   value={written.currency ?? ""}
                   onValueChange={(next) => {
@@ -201,8 +203,8 @@ export function EngineMailPlan(props: {
                   })
                 }
               >
-                <Toggle value="dmy">{gt`Day first (DD/MM)`}</Toggle>
-                <Toggle value="mdy">{gt`Month first (MM/DD)`}</Toggle>
+                <Toggle value="dmy">{m(KIN_ENGINE_MAIL_COPY.dayFirst)}</Toggle>
+                <Toggle value="mdy">{m(KIN_ENGINE_MAIL_COPY.monthFirst)}</Toggle>
               </ToggleGroup>
             ) : null}
             <Button
@@ -214,24 +216,22 @@ export function EngineMailPlan(props: {
               onClick={() => void mail.look()}
             >
               {acts.busy ? <Spinner /> : null}
-              {gt`Try it on its mail`}
+              {m(KIN_ENGINE_MAIL_COPY.tryItOnItsMail)}
             </Button>
           </SpaceSurface>
 
           <section className="flex flex-col gap-2" data-engine-mail-tried={current}>
-            <SpaceHeading title={gt`Its newest mail, as read`} />
+            <SpaceHeading title={m(KIN_ENGINE_MAIL_COPY.newestAsRead)} />
             {current || !mail.reading ? null : (
               <p className="text-sm text-muted-foreground">
-                {gt`You changed something. Try it again to see how it reads now.`}
+                {m(KIN_ENGINE_MAIL_COPY.changedTryAgain)}
               </p>
             )}
             {current && mail.reading
               ? shown.problems.map((problem) => <Problem key={problem.say} say={problem.say} />)
               : null}
             {shown.samples.length === 0 ? (
-              <SpaceNote>
-                {gt`No mail from this sender is in the company's mailboxes yet, so there is nothing to try this on.`}
-              </SpaceNote>
+              <SpaceNote>{m(KIN_ENGINE_MAIL_COPY.noMailToTry)}</SpaceNote>
             ) : (
               shown.samples.map((sample, at) => (
                 <Sample
@@ -256,13 +256,11 @@ export function EngineMailPlan(props: {
                 disabled={blocked || !ready}
                 onClick={() => void mail.keep(false)}
               >
-                {gt`Save for later`}
+                {m(KIN_ENGINE_MAIL_COPY.saveForLater)}
               </Button>
             </div>
             {ready ? null : (
-              <p className="text-xs text-muted-foreground">
-                {gt`Try it first. Only what you tried can be turned on.`}
-              </p>
+              <p className="text-xs text-muted-foreground">{m(KIN_ENGINE_MAIL_COPY.tryFirst)}</p>
             )}
           </div>
         </>
@@ -272,11 +270,11 @@ export function EngineMailPlan(props: {
         ask={
           asking
             ? {
-                title: gt`Turn on mail from ${{ address: plan.address }}?`,
+                title: m(KIN_ENGINE_MAIL_COPY.turnOnMailFrom(plan.address)),
                 detail:
                   shown?.samples.length === 0
-                    ? gt`You haven't seen this work on real mail yet. Each new mail becomes a record on its own, with your rights. One that doesn't read cleanly waits for you.`
-                    : gt`Each new mail becomes a record on its own, with your rights. One that doesn't read cleanly, or looks like a record already there, waits for you.`,
+                    ? m(KIN_ENGINE_MAIL_COPY.turnOnUntried)
+                    : m(KIN_ENGINE_MAIL_COPY.turnOnTried),
                 action: gt({ context: "button, starts making records from mail" })`Turn on`,
               }
             : null
@@ -324,20 +322,21 @@ function FieldRead(props: {
 }) {
   const { field, read, onRead } = props;
   const gt = useGT();
+  const m = useMessages();
   const { label } = field;
   const how: KinMailHow = read?._tag ?? "none";
   const hows: Record<KinMailHow, string> = {
     none: gt`Leave empty`,
-    from: gt`Read from the mail`,
-    words: gt`Choose by words in the mail`,
-    always: gt`Always the same`,
+    from: m(KIN_ENGINE_MAIL_COPY.readFromTheMail),
+    words: m(KIN_ENGINE_MAIL_COPY.chooseByWords),
+    always: m(KIN_ENGINE_MAIL_COPY.alwaysTheSame),
   };
   const parts: Record<KinEngineFeedPart, string> = {
-    text: gt`Text of the mail`,
+    text: m(KIN_ENGINE_MAIL_COPY.textOfTheMail),
     subject: gt({ context: "part of a mail" })`Subject`,
     sender: gt`Sender's name`,
     address: gt`Sender's address`,
-    received: gt`Date it came`,
+    received: m(KIN_ENGINE_MAIL_COPY.dateItCame),
   };
   const part = (now: KinEngineFeedPart, set: (next: KinEngineFeedPart) => void) => (
     <Select
@@ -403,7 +402,7 @@ function FieldRead(props: {
               size="sm"
               maxLength={120}
               aria-label={gt`Words before ${{ label }}`}
-              placeholder={gt`Comes after, such as “Total:”`}
+              placeholder={m(KIN_ENGINE_MAIL_COPY.comesAfter)}
               value={read.after ?? ""}
               onChange={(event) => onRead({ ...read, after: event.target.value })}
             />
@@ -411,7 +410,7 @@ function FieldRead(props: {
               size="sm"
               maxLength={120}
               aria-label={gt`Words after ${{ label }}`}
-              placeholder={gt`Ends before, such as “on”`}
+              placeholder={m(KIN_ENGINE_MAIL_COPY.endsBefore)}
               value={read.before ?? ""}
               onChange={(event) => onRead({ ...read, before: event.target.value })}
             />
@@ -434,7 +433,7 @@ function FieldRead(props: {
                     size="sm"
                     maxLength={120}
                     aria-label={gt`Words to look for in line ${{ line: at + 1 }}`}
-                    placeholder={gt`When it says`}
+                    placeholder={m(KIN_ENGINE_MAIL_COPY.whenItSays)}
                     value={pick.has}
                     onChange={(event) => put({ ...pick, has: event.target.value })}
                   />
@@ -524,6 +523,7 @@ function Sample(props: {
 }) {
   const { sample, fields } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const filled = fields.filter((field) => (sample.values[field.name] ?? "") !== "");
   return (
@@ -557,10 +557,7 @@ function Sample(props: {
             />
           ))}
           {sample.same.map((record) => (
-            <Problem
-              key={record.id}
-              say={gt`It looks like “${{ title: record.title }}”, which is already there. It would wait for you.`}
-            />
+            <Problem key={record.id} say={m(KIN_ENGINE_MAIL_COPY.looksLike(record.title))} />
           ))}
         </>
       ) : null}

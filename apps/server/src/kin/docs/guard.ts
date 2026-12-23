@@ -23,7 +23,7 @@ export const DRAFT_OWN_CHAT_ONLY = new KinChatError({
   message:
     "A teammate's doc is filed only at their own word in their own chat with you. Nothing was written.",
 });
-export const HEAD_START_ONE_DOC = new KinChatError({
+const HEAD_START_ONE_DOC = new KinChatError({
   reason: "not_allowed",
   message: "This head start makes one doc, and it is already made. Nothing was written.",
 });

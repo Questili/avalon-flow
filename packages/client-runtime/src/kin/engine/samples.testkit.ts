@@ -1,4 +1,3 @@
-// oxlint-disable t3code/kin-untranslated-copy, t3code/kin-one-format -- made-up records, never shown to a person
 import {
   kinCurrency,
   type KinEngineBlockView,

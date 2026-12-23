@@ -15,6 +15,3 @@ export const pageAt = <A>(rows: ReadonlyArray<A>, at: number, limit: number) => 
   const more = rows.length > at + limit;
   return { rows: rows.slice(at, at + limit), more, next: more ? String(at + limit) : null };
 };
-
-export const nextAt = (at: number, shown: number, total: number | undefined) =>
-  shown > 0 && total !== undefined && at + shown < total ? String(at + shown) : null;

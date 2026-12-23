@@ -1,4 +1,4 @@
-import { KIN_ENGINE_SAMPLES } from "@t3tools/client-runtime/kin/engine/samples";
+import { KIN_ENGINE_SAMPLES } from "@t3tools/client-runtime/kin/engine/samples.testkit";
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import type { KinViewQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {

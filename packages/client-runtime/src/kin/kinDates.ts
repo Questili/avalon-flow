@@ -25,7 +25,7 @@ import {
 
 /** Everything with a date, whatever list it is in: an agenda by day, and a month to look across. */
 
-export const KIN_DATES = {
+const KIN_DATES = {
   title: "All dates",
   summary: "Everything due or dated, across every list",
   loadFailed: "Couldn't load your dates",
@@ -45,7 +45,7 @@ export const KIN_DATES = {
 };
 
 /** Today where the owner is. */
-export const kinOwnerToday = (now: Date, names: KinWorkNames) =>
+const kinOwnerToday = (now: Date, names: KinWorkNames) =>
   kinWorkAllDay(now.toISOString(), true, names) ?? kinWorkDayOf(now);
 
 /** Today for whoever is reading, which heads the agenda and marks the month, as Tasks counts it. */

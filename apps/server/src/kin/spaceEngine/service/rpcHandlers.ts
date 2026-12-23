@@ -108,10 +108,6 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { engine, people } = yield* services;
       return yield* engine.pause(people, input);
     }),
-    "kin.engine.draftSave": Effect.fn("SpaceEngine.rpc.draftSave")(function* (input) {
-      const { build, asker } = yield* building(input.orgId);
-      return yield* build.draftSave(asker, input);
-    }),
     "kin.engine.draftDiscard": Effect.fn("SpaceEngine.rpc.draftDiscard")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.draftDiscard(asker, input);

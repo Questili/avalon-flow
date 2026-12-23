@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { kinEngineToday } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinActSays, type KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
@@ -220,7 +221,7 @@ export function EngineFormDialog(props: {
       busy={busy}
       notReady={
         !host.online
-          ? gt`Needs a connection.`
+          ? m(KIN_ENGINE_PAGE_COPY.needsAConnection)
           : !host.may
             ? gt`You can't change this from this device.`
             : uploading
@@ -334,7 +335,7 @@ export function Refusal(props: {
   readonly said?: boolean;
   readonly onOpen: ((row: KinEngineRow) => void) | undefined;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   return (
     <div className="flex flex-col gap-3" data-engine-refusal>
       {props.said === true ? null : (
@@ -344,7 +345,7 @@ export function Refusal(props: {
       )}
       {props.answer.fix.length === 0 ? null : (
         <FixRows
-          label={gt`Change one of these first`}
+          label={m(KIN_ENGINE_PAGE_COPY.changeOneOfTheseFirst)}
           rows={props.answer.fix.map((one) => one.row)}
           onOpen={props.onOpen}
         />
@@ -359,13 +360,14 @@ function LooksTheSame(props: {
   readonly onChoose: ((row: KinEngineRow) => void) | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   return (
     <div className="flex flex-col gap-3" data-engine-same>
       <Alert variant="info">
         <AlertDescription>
           {props.onChoose === undefined
-            ? gt`This looks like one that's already here. If it's the same, open that one instead.`
-            : gt`This looks like one that's already here. If it's the same, choose that one instead.`}
+            ? m(KIN_ENGINE_PAGE_COPY.alikeOpen)
+            : m(KIN_ENGINE_PAGE_COPY.alikeChoose)}
         </AlertDescription>
       </Alert>
       <FixRows

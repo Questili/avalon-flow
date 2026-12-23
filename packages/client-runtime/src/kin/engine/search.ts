@@ -14,7 +14,7 @@ import { createKinRpcCommand } from "../kinAccess.ts";
 import { kinFailure } from "../kinAnswers.ts";
 import { KIN_TYPING_PAUSE_MS } from "../kinWork.ts";
 
-export const KIN_ENGINE_SEARCH_LIMIT = 20;
+const KIN_ENGINE_SEARCH_LIMIT = 20;
 export const KIN_ENGINE_SEARCH_MAX = 200;
 
 export interface KinEngineSearchState {

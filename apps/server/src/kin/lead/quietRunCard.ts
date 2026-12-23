@@ -40,7 +40,7 @@ const stopped = {
 };
 
 // The first ask is at 15 quiet minutes, the second at an hour, and there is no third.
-export const quietShown = (plan: QuietPlan) =>
+const quietShown = (plan: QuietPlan) =>
   plan.kind === "quiet_keep"
     ? {
         label: "Keep going",

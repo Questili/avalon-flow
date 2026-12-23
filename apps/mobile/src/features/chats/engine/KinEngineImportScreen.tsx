@@ -1,3 +1,4 @@
+import { KIN_ENGINE_IMPORT_COPY } from "@t3tools/client-runtime/kin/engine/importCopy";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   useKinImport,
@@ -160,8 +161,8 @@ function Import(props: {
   };
   const undo = (batch: string, label: string) =>
     void Dialog.confirm({
-      title: gt`Undo the import of ${{ label }}?`,
-      message: gt`This removes the records it added. Any that someone changed since, or that another record links to, stay.`,
+      title: m(KIN_ENGINE_IMPORT_COPY.undoAsk(label)),
+      message: m(KIN_ENGINE_IMPORT_COPY.undoDetail),
       confirmText: gt`Undo import`,
       destructive: true,
       onConfirm: () =>
@@ -189,11 +190,9 @@ function Import(props: {
       guardBack={review !== null}
       showTop={problem}
     >
-      {online ? null : <Notice message={gt`You're offline. Importing needs a connection.`} />}
+      {online ? null : <Notice message={m(KIN_ENGINE_IMPORT_COPY.offline)} />}
       {may ? null : <Notice message={gt`This phone can't add records. Sign in on it again.`} />}
-      {space.paused ? (
-        <Notice icon="pause" message={gt`This Space is paused. An owner can turn it back on.`} />
-      ) : null}
+      {space.paused ? <Notice icon="pause" message={m(KIN_ENGINE_IMPORT_COPY.paused)} /> : null}
       {problem === null ? null : (
         <Notice tone="danger" message={problem} onDismiss={() => importing.setProblem(null)} />
       )}
@@ -211,7 +210,7 @@ function Import(props: {
           <ListActionRow
             icon="arrow.uturn.backward"
             tone="danger"
-            label={gt`Undo this import`}
+            label={m(KIN_ENGINE_IMPORT_COPY.undoThisImport)}
             loading={busy === "undoing"}
             disabled={blocked}
             onPress={() => undo(applied.batch, applied.kindLabel)}
@@ -261,7 +260,7 @@ function Import(props: {
                   />
                 ))}
             <ListActionRow
-              label={gt`Choose another file`}
+              label={m(KIN_ENGINE_IMPORT_COPY.chooseAnotherFile)}
               disabled={busy !== null}
               onPress={importing.startOver}
             />
@@ -305,7 +304,7 @@ function Import(props: {
                   ? coming !== null && coming.each.length > 1
                     ? gt`This adds ${{ added: said(coming) }}.`
                     : null
-                  : gt`Nothing is added until every row fits or is skipped.`}
+                  : m(KIN_ENGINE_IMPORT_COPY.addsWhenReady)}
             </Text>
           </View>
         </>
@@ -381,6 +380,7 @@ function Choose(props: {
   readonly onProblem: (problem: string | null) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const most = new Intl.NumberFormat(engineLocale(useLocale())).format(
     KIN_ENGINE_TRANSFER_MAX_ROWS,
   );
@@ -402,13 +402,13 @@ function Choose(props: {
         fullWidth
         tone="primary"
         icon="tray.and.arrow.down"
-        label={checking && !pasting ? gt`Checking…` : gt`Choose a file`}
+        label={checking && !pasting ? gt`Checking…` : m(KIN_ENGINE_IMPORT_COPY.chooseAFile)}
         loading={opening || (checking && !pasting)}
         disabled={disabled || opening}
         onPress={() => void pick()}
       />
       <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {gt`Excel, CSV, or a bank statement as a PDF. First row names the columns. Up to ${{ count: most }} rows.`}
+        {m(KIN_ENGINE_IMPORT_COPY.fileKinds(most))}
       </Text>
       <ListSection>
         {pasting ? (
@@ -453,6 +453,7 @@ function Unlock(props: {
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [password, setPassword] = useState("");
   const open = (typed: string) => {
     if (typed === "" || props.disabled) return;
@@ -463,8 +464,8 @@ function Unlock(props: {
     <View className="gap-3">
       <Text textRole="body" className="px-2 text-foreground">
         {props.wrong
-          ? gt`That password didn't open ${{ file: props.name }}. Check it and type it once more.`
-          : gt`${{ file: props.name }} opens with a password. It is used once and not kept.`}
+          ? m(KIN_ENGINE_IMPORT_COPY.wrongPassword(props.name))
+          : m(KIN_ENGINE_IMPORT_COPY.needsPassword(props.name))}
       </Text>
       <SecretTextInput
         accessibilityLabel={gt`Password for ${{ file: props.name }}`}
@@ -485,7 +486,7 @@ function Unlock(props: {
       <Button
         fullWidth
         tone="secondary"
-        label={gt`Choose another file`}
+        label={m(KIN_ENGINE_IMPORT_COPY.chooseAnotherFile)}
         disabled={props.checking}
         onPress={props.onCancel}
       />
@@ -541,7 +542,7 @@ function Runs(props: {
                 icon="arrow.uturn.backward"
                 tone="danger"
                 label={run.undone === null ? gt`Undo` : gt`Undo the rest`}
-                accessibilityLabel={gt`Undo the import of ${{ label }}`}
+                accessibilityLabel={m(KIN_ENGINE_IMPORT_COPY.undoNamed(label))}
                 disabled={disabled}
                 onPress={() => props.onUndo(run.batch, label)}
               />

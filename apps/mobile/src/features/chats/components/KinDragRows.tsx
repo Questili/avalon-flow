@@ -41,12 +41,13 @@ export function KinDragRows<A>(props: {
     const way = dy < 0 ? -1 : 1;
     let to = from;
     let left = Math.abs(dy);
-    for (;;) {
-      const next = heightAt(to + way);
-      if (next === null || left < next / 2) return to;
+    let next = heightAt(to + way);
+    while (next !== null && left >= next / 2) {
       left -= next;
       to += way;
+      next = heightAt(to + way);
     }
+    return to;
   };
 
   return items.map((item, index) => {

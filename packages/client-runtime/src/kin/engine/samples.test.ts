@@ -2,7 +2,7 @@ import { KinEnginePageView } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { KIN_ENGINE_SAMPLES } from "./samples.ts";
+import { KIN_ENGINE_SAMPLES } from "./samples.testkit.ts";
 
 const decode = Schema.decodeSync(KinEnginePageView);
 

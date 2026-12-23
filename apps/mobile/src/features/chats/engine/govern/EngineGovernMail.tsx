@@ -1,3 +1,4 @@
+import { KIN_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/kin/engine/mailCopy";
 import { useKinFeedMail, type KinMailActs } from "@t3tools/client-runtime/kin/engine/mailPlan";
 import {
   formatKinWhen,
@@ -5,7 +6,7 @@ import {
   type KinEngineFeed,
   type KinEngineFeedItem,
 } from "@t3tools/contracts";
-import { part, plural, useGT, useLocale } from "gt-react-native";
+import { part, plural, useGT, useLocale, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
@@ -35,6 +36,7 @@ export function EngineGovernMail(props: {
 }) {
   const { target, kinds, online } = props;
   const gt = useGT();
+  const m = useMessages();
   const { feeds, refresh, ...acts } = useKinEngineFeeds(target, props.space);
   return (
     <GovernPage
@@ -54,7 +56,7 @@ export function EngineGovernMail(props: {
               onDismiss={acts.clear}
             />
             <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {gt`Mail from a sender you choose can become records here on its own. You say where each field comes from and see it done on real mail first.`}
+              {m(KIN_ENGINE_MAIL_COPY.intro)}
             </Text>
             {feeds.value.feeds.map((feed) => (
               <Sender
@@ -80,12 +82,12 @@ export function EngineGovernMail(props: {
             ) : (
               <ListSection>
                 {feeds.value.feeds.length > 0 ? null : (
-                  <ListRowLayout label={gt`No sender yet.`} disabled />
+                  <ListRowLayout label={m(KIN_ENGINE_MAIL_COPY.noSenderYet)} disabled />
                 )}
                 <ListActionRow
                   icon="plus"
                   tone="accent"
-                  label={gt`Add a sender`}
+                  label={m(KIN_ENGINE_MAIL_COPY.addASender)}
                   disabled={governBlocked({ ...acts, online })}
                   onPress={() => {
                     acts.clear();
@@ -112,12 +114,13 @@ function Sender(props: {
 }) {
   const { feed, kind, acts, blocked } = props;
   const gt = useGT();
+  const m = useMessages();
   const mail = useKinFeedMail(feed, acts);
   const { address, subject } = feed.plan;
   const states = {
     on: gt({ context: "state, mail from this sender becomes records" })`On`,
     paused: gt({ context: "state, mail from this sender waits" })`Paused`,
-    proposed: gt({ context: "state, not approved by an owner yet" })`Not on yet`,
+    proposed: m(KIN_ENGINE_MAIL_COPY.notOnYet),
     removed: gt({ context: "state, taken away" })`Removed`,
   };
   const counts = [
@@ -145,8 +148,8 @@ function Sender(props: {
     void acts.turn({ feedId: feed.feedId, to, mark: feed.mark }).then(said);
   const askOn = () =>
     void Dialog.confirm({
-      title: gt`Turn on mail from ${{ address }}?`,
-      message: gt`Each new mail becomes a record on its own, with your rights. Mail that came while it was paused is read too.`,
+      title: m(KIN_ENGINE_MAIL_COPY.turnOnMailFrom(address)),
+      message: m(KIN_ENGINE_MAIL_COPY.turnBackOn),
       confirmText: gt({ context: "button, starts making records from mail" })`Turn on`,
       onConfirm: () => turn("on"),
     });
@@ -202,7 +205,7 @@ function Sender(props: {
         <ListActionRow
           icon="envelope"
           tone="accent"
-          label={mail.items === null ? gt`Show its mail` : gt`Hide its mail`}
+          label={mail.items === null ? m(KIN_ENGINE_MAIL_COPY.showItsMail) : gt`Hide its mail`}
           disabled={mail.items === null && blocked}
           onPress={mail.items === null ? mail.show : mail.hide}
         />

@@ -208,26 +208,32 @@ const answered = Effect.fn("KinSpaceEngine.check")(function* (
 ) {
   if (ask.depth === "quick") return (yield* searched(ask, undefined, how, hear)).report;
   let theirs: ReadonlyArray<Pass> = [];
-  for (;;) {
+  let report: Effect.Success<ReturnType<typeof searched>>["report"] | undefined;
+  while (report === undefined) {
     const known = [...theirs, ...(yield* how.passes.read)];
     const looked = yield* atOnce.withPermit(
       askProcess({ ask, known, searches: false }, how.limits, hear),
     );
     if ("report" in looked && looked.answered) {
       if (looked.pass !== undefined) yield* how.passes.keep(looked.pass);
-      return looked.report;
+      report = looked.report;
+      break;
     }
     const key = "key" in looked ? looked.key : undefined;
     const same = key === undefined ? undefined : searching.get(key);
-    if (same === undefined) return (yield* searched(ask, key, how, hear)).report;
+    if (same === undefined) {
+      report = (yield* searched(ask, key, how, hear)).report;
+      break;
+    }
     same.hears.add(hear);
     const told = yield* Deferred.await(same.ended).pipe(
       Effect.ensuring(Effect.sync(() => same.hears.delete(hear))),
     );
     // What it found wrong is told in the words of whoever asked, so it is theirs alone.
-    if (told !== undefined && same.asked === askedOf(ask)) return told.report;
+    if (told !== undefined && same.asked === askedOf(ask)) report = told.report;
     theirs = told?.pass === undefined ? [] : [told.pass];
   }
+  return report;
 });
 
 /** Checks Spaces in a separate process and says what it is doing. The last item is always the report. */

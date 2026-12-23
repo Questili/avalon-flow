@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { useKinCheckOnArrival } from "@t3tools/client-runtime/kin/engine/adjustForm";
 import {
   KIN_DRAFT_DISCARD,
@@ -144,7 +145,7 @@ export function LiveEngineDraft(
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6">
         <KinWorkNotice
-          title={gt`Only an owner can build Spaces`}
+          title={m(KIN_ENGINE_PAGE_COPY.onlyOwnersBuild)}
           detail={gt`Ask a company owner to review or publish this draft.`}
         />
       </div>

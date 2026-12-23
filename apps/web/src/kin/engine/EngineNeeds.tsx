@@ -1,5 +1,6 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import type { KinEngineNeed } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
@@ -7,6 +8,7 @@ import { Button } from "../../components/ui/button";
 /** A connected app a Space works with: there already, or the way to connect it. */
 export function NeedRow(props: { readonly need: KinEngineNeed; readonly onConnect: () => void }) {
   const gt = useGT();
+  const m = useMessages();
   const { need } = props;
   if (need.ready)
     return (
@@ -19,9 +21,7 @@ export function NeedRow(props: { readonly need: KinEngineNeed; readonly onConnec
     <div className="flex items-start justify-between gap-3" data-engine-need={need.need}>
       <div className="min-w-0">
         <p className="text-sm wrap-anywhere">{gt`Needs ${{ app: need.label }}`}</p>
-        <p className="text-xs text-muted-foreground">
-          {gt`What needs it waits until it is connected.`}
-        </p>
+        <p className="text-xs text-muted-foreground">{m(KIN_ENGINE_PAGE_COPY.needsWait)}</p>
       </div>
       <Button
         size="xs"

@@ -470,7 +470,11 @@ function KinWaitingDialogs(props: {
   );
 }
 
-function KinHomeFrame(props: {
+function KinHomeFrame({
+  actions,
+  sectionRef,
+  children,
+}: {
   readonly actions?: React.ReactNode;
   readonly sectionRef?: React.RefObject<HTMLDivElement | null>;
   readonly children: React.ReactNode;
@@ -484,15 +488,15 @@ function KinHomeFrame(props: {
             <h1 className="truncate">{m(KIN_HOME.title)}</h1>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
-        <div className="ms-auto flex shrink-0 items-center gap-1">{props.actions}</div>
+        <div className="ms-auto flex shrink-0 items-center gap-1">{actions}</div>
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
         <div
-          ref={props.sectionRef}
+          ref={sectionRef}
           tabIndex={-1}
           className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-5 px-4 py-5 outline-none sm:px-6"
         >
-          {props.children}
+          {children}
         </div>
       </div>
     </div>

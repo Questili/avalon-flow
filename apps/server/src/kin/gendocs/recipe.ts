@@ -255,7 +255,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 const isSacCode = Schema.is(KinSacCode);
 const MAX_TEXT = 60_000;
 /** A year of a busy company's rows; what a recipe makes from them is bounded by work and size. */
-export const MAX_ROWS = 50_000;
+const MAX_ROWS = 50_000;
 
 /** An agent's value for one declared input, checked and made exact; a string error says why. */
 const agentValue = (

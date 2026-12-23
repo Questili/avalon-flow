@@ -178,9 +178,9 @@ export const KinPromiseFrom = Schema.Struct({
 export type KinPromiseFrom = typeof KinPromiseFrom.Type;
 
 /** A step's words: one checklist line under a task. */
-export const KIN_WORK_STEP_MAX = 200;
+const KIN_WORK_STEP_MAX = 200;
 /** How many steps a task holds. */
-export const KIN_WORK_STEPS_MAX = 30;
+const KIN_WORK_STEPS_MAX = 30;
 export const KinWorkStepTitle = KinTrimmedText.check(Schema.isMaxLength(KIN_WORK_STEP_MAX));
 /** A checklist line under a task, in order: never a task of its own, with no holder or date. */
 export const KinWorkStep = Schema.Struct({ title: KinWorkStepTitle, done: Schema.Boolean });
@@ -412,11 +412,6 @@ export const KIN_TAKEN_DEFAULT_FIELD = "kin:default";
  * which stopped the task waiting on them: the question's id in `to`.
  */
 export const KIN_DISMISSED_FIELD = "kin:dismissed";
-/**
- * The field a change carries when the person a task waited on said on Kin's card that what it
- * waited on is done, which put it back to open: the card's id in `to`.
- */
-export const KIN_WAITED_DONE_FIELD = "kin:waited";
 /** The field a deal's hand-over carries for each next step that went with it: the step's key in `to`. */
 export const KIN_DEAL_STEP_FIELD = "kin:step";
 /**
@@ -890,7 +885,7 @@ export type KinWorkDiscussResult = typeof KinWorkDiscussResult.Type;
 // arithmetic on the client. Everything is computed on read from entries and their change logs.
 
 /** India's 15-character GST number. */
-export const KIN_GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const KIN_GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const KinGstin = Schema.String.check(Schema.isPattern(KIN_GSTIN_PATTERN));
 /** GST state codes, as the first two digits of a GSTIN, and their states. */
 export const KIN_GST_STATES: Readonly<Record<string, string>> = {
@@ -1296,7 +1291,7 @@ export const KinProjectPage = Schema.Struct({
   asOf: IsoDateTime,
 });
 export type KinProjectPage = typeof KinProjectPage.Type;
-export const KIN_WORK_WS_METHODS = {
+const KIN_WORK_WS_METHODS = {
   looked: "kin.work.looked",
   discuss: "kin.work.discuss",
 } as const;

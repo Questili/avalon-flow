@@ -193,7 +193,7 @@ export const leftNote = (
 type PostTo = KinLevelGate["Service"]["postTo"];
 
 /** The message a check-in's fact hand-off posts in the other agent's chat with the owner. */
-export const passedFactBody = (input: {
+const passedFactBody = (input: {
   readonly request: string;
   readonly from: string | undefined;
   readonly about: string;

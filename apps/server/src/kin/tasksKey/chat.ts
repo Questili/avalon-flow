@@ -180,9 +180,7 @@ export const chatName = Effect.fn("KinTasksKeyChat.chatName")(function* (
   return "Chat";
 });
 
-export const chatSnapshot = Effect.fn("KinTasksKeyChat.snapshot")(function* (
-  holder: TasksKeyHolder,
-) {
+const chatSnapshot = Effect.fn("KinTasksKeyChat.snapshot")(function* (holder: TasksKeyHolder) {
   const chats = yield* KinChatService;
   const head = yield* Stream.runHead(chats.subscribeChats([personOf(holder)], {}));
   if (Option.isNone(head) || head.value._tag !== "snapshot") return yield* notFound;

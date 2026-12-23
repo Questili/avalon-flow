@@ -70,11 +70,6 @@ export const KIN_DEFAULT_HOME_CURRENCY = "INR";
 /** Every ISO 4217 code Kin accepts. */
 export const KIN_CURRENCY_CODES: ReadonlySet<string> = words(CODES);
 export const isKinCurrency = (code: string) => KIN_CURRENCY_CODES.has(code);
-/** Every code whose minor units are `decimals` below its major one. */
-export const kinCurrenciesWithDecimals = (decimals: number): ReadonlyArray<string> =>
-  [...KIN_CURRENCY_CODES].filter(
-    (code) => (ZERO.has(code) ? 0 : THREE.has(code) ? 3 : 2) === decimals,
-  );
 
 /** A currency's description; an unknown code reads as its code with two decimals. */
 export const kinCurrency = (code: string): KinCurrencyInfo => {
@@ -98,8 +93,6 @@ export const kinImpliedRate = (owed: KinMoney, received: KinMoney): string => {
   const micros = (numerator * 2n + denominator) / (denominator * 2n);
   return `${micros / microsPerUnit}.${String(micros % microsPerUnit).padStart(6, "0")}`;
 };
-
-export const kinRateShown = (rate: string): string => rate.replace(/(\.\d{2}\d*?)0+$/, "$1");
 
 /** Digits grouped with commas: thousands, or lakh and crore (12,34,567). */
 export const kinGroupDigits = (digits: string, grouping: KinCurrencyInfo["grouping"]) =>

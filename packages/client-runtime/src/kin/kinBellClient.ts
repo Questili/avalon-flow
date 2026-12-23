@@ -45,7 +45,9 @@ export function makeKinBellClient<R, ER>(
       const items: Array<KinBellItem> = [];
       let first: KinBellPage | undefined;
       let last: KinBellListInput = { orgId };
-      for (let at = 1; ; at++) {
+      let next: number | undefined;
+      let at = 0;
+      do {
         const read = get(page({ environmentId, input: last }));
         const got = AsyncResult.getOrElse(read, () => null);
         if (got === null) {
@@ -59,15 +61,11 @@ export function makeKinBellClient<R, ER>(
         }
         first ??= got;
         items.push(...got.items);
-        if (got.next === undefined || at === pages)
-          return {
-            items,
-            unread: first.unread,
-            end: got.next === undefined ? "all" : "more",
-            last,
-          };
-        last = { orgId, before: got.next };
-      }
+        next = got.next;
+        at += 1;
+        if (next !== undefined && at < pages) last = { orgId, before: next };
+      } while (next !== undefined && at < pages);
+      return { items, unread: first.unread, end: next === undefined ? "all" : "more", last };
     });
   });
   const none = Atom.make(NOTHING);

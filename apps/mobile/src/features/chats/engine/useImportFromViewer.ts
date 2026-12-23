@@ -3,7 +3,7 @@ import { KIN_IMPORT_FILE, kinImportFileName } from "@t3tools/client-runtime/kin/
 import { EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 
-import type { UseViewerActions } from "../../../lib/kinViewerActions";
+import type { UseViewerActions } from "../state/kinViewerActions";
 import { useEngineMayImport } from "./importCalls";
 
 /** What the open file's menu adds for a file sent in a chat: importing its rows. */

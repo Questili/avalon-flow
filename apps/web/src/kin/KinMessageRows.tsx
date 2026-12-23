@@ -1,3 +1,4 @@
+import { KIN_SCREEN_COPY } from "@t3tools/client-runtime/kin/kinScreenCopy";
 import {
   kinBodyMarkdown,
   kinChangedAfterReading,
@@ -1159,8 +1160,8 @@ export function KinPendingRow(props: {
               ask={
                 asking
                   ? {
-                      title: gt`Delete this message?`,
-                      detail: gt`It was never sent.`,
+                      title: m(KIN_SCREEN_COPY.deleteThisMessage),
+                      detail: m(KIN_SCREEN_COPY.itWasNeverSent),
                       action: gt`Delete`,
                       destructive: true,
                     }

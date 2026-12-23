@@ -17,7 +17,6 @@ import {
   draft,
   empty,
   find,
-  isDone,
   month,
   nextMonth,
   put,
@@ -53,7 +52,7 @@ export type Slice = {
 type Atom = { node: Extract<Node, { op: "cmp" }>; numeric: boolean };
 const atomCache = new WeakMap<C, Record<string, Atom[]>>();
 /** Every comparison in the definition, filed under the kind of record it is asked about. These are the edges worth standing on. */
-export function atomsOf(c: C): Record<string, Atom[]> {
+function atomsOf(c: C): Record<string, Atom[]> {
   let out = atomCache.get(c);
   if (out) return out;
   out = Object.fromEntries(Object.keys(c.kinds).map((k) => [k, []]));
@@ -269,7 +268,7 @@ const inValues = (c: C, n: Node, on: (m: Node) => void) =>
   });
 const isPerson = (n: Node) => n.ty.t === "person" || n.ty.t === "people";
 /** Whether what may happen to these depends on who is who, and not only on whether somebody is named. */
-export function tellsPeopleApart(c: C, kinds: string[]): boolean {
+function tellsPeopleApart(c: C, kinds: string[]): boolean {
   let does = false;
   for (const kind of kinds) {
     const k = c.kinds[kind]!;
@@ -284,7 +283,7 @@ export function tellsPeopleApart(c: C, kinds: string[]): boolean {
   return does;
 }
 /** How many of each kind have to stand together before every number a formula counts to is passed. */
-export function countsTo(c: C): Record<string, number> {
+function countsTo(c: C): Record<string, number> {
   const out: Record<string, number> = {};
   const counted = (n: Node): string[] => {
     const found: string[] = [];
@@ -311,7 +310,7 @@ export function countsTo(c: C): Record<string, number> {
   return out;
 }
 /** Kinds of which one record can matter to another: a formula goes over several, or no two may be alike. */
-export function meeting(c: C): Set<string> {
+function meeting(c: C): Set<string> {
   const out = new Set<string>();
   for (const k of Object.values(c.kinds)) {
     if (k.unique || k.apart) out.add(k.name);
@@ -333,7 +332,7 @@ const plainText = (f: Field, kind: string, n: number, s: State): string => {
   if (f.d.as === "web") return `https://example.com/${kind}/${n}`;
   return `${kind} ${f.name} ${n}`;
 };
-export const plainValue = (f: Field, kind: string, n: number, people: string[], s: State): any => {
+const plainValue = (f: Field, kind: string, n: number, people: string[], s: State): any => {
   const { today } = s;
   switch (f.ty.t) {
     case "num":
@@ -423,7 +422,7 @@ const product = <X>(xs: X[][], pairs: boolean): X[][] => {
 };
 const isBlank = (v: unknown) => v == null || (Array.isArray(v) && !v.length);
 /** What a record has to be given before anything else about it can change: a live one lacks a field a new version needs. */
-export const blanks = (k: CKind, r: Rec): Field[] => {
+const blanks = (k: CKind, r: Rec): Field[] => {
   const ways = Object.values(k.d.moves ?? {}).filter((m) => m.from.includes(r.stage));
   const isNeeded = (f: Field) =>
     f.d.need ||
@@ -806,13 +805,6 @@ export function traits(c: C, s: State, sl: Slice): string[] {
   }
   return out;
 }
-export const unfinished = (c: C, s: State, kinds: string[]): Rec[] => {
-  const x = cx(c, s, "owner"),
-    out: Rec[] = [];
-  for (const k of kinds)
-    if (c.kinds[k]!.done) for (const r of s.by[k]!) if (!isDone(x, c.kinds[k]!, r)) out.push(r);
-  return out;
-};
 export const say = (c: C, s: State, cmd: Cmd | { do: "day"; to: string }): string => {
   if (cmd.do === "day") return `The day is now ${cmd.to}`;
   const kind = cmd.do === "add" ? cmd.kind : find(s, cmd.id)!.kind,

@@ -31,7 +31,7 @@ export function kinSpaceDraft(
   return kinSpaceValueKey(value) ?? "";
 }
 
-export function kinSpaceMoney(text: string, currency?: string) {
+function kinSpaceMoney(text: string, currency?: string) {
   const result = parseKinMoney(text, currency ?? "");
   return "money" in result && result.money.minor >= 0 ? result.money : null;
 }

@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import {
   type KinOpenBillBatch,
@@ -6,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/kin/engine/waits";
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
@@ -23,7 +24,7 @@ export function EngineWaitsSection(props: {
   readonly nowMs: number;
   readonly onUnfold: (key: string) => void;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   if (props.rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
   return (
@@ -43,8 +44,8 @@ export function EngineWaitsSection(props: {
                 >
                   <span className="min-w-0 flex-1">
                     {row.count === null
-                      ? gt`Show more in ${{ space: row.spaceName }}`
-                      : gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`}
+                      ? m(KIN_ENGINE_PAGE_COPY.moreIn(row.spaceName))
+                      : m(KIN_ENGINE_PAGE_COPY.countMoreIn(row.count, row.spaceName))}
                   </span>
                   <ChevronDownIcon
                     aria-hidden

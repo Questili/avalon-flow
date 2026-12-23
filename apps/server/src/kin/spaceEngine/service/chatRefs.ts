@@ -38,7 +38,7 @@ export type ViewedRecord = ResolvedRecord & {
 };
 
 /** Canonical Space record id: `<kind>:<number>`, such as `tasks:1` or `bookings:42`. */
-export const SPACE_RECORD_ID_RE = /^[a-z][a-z0-9_]*:[1-9]\d*$/;
+const SPACE_RECORD_ID_RE = /^[a-z][a-z0-9_]*:[1-9]\d*$/;
 const SPACE_RECORD_ID_IN_TEXT_RE = /(?<![a-z0-9_:])([a-z][a-z0-9_]*:[1-9]\d*)(?![a-z0-9_:])/g;
 const OLD_RECORD_ID_IN_TEXT_RE = /(?<!\w)rec_[0-9a-z]+(?!\w)/g;
 const SERIAL_IN_TEXT_RE =
@@ -270,7 +270,7 @@ export const holderFields = (cKind: CKind): ReadonlyArray<Field> => {
 };
 
 /** The primary single-person field that holds a record: `waits[0].on` if it names a field, else first editable `person` field. */
-export const primaryHolderField = (cKind: CKind): Field | undefined => {
+const primaryHolderField = (cKind: CKind): Field | undefined => {
   for (const wait of cKind.waits) {
     const direct = cKind.fields[wait.on];
     if (direct !== undefined && direct.ty.t === "person") return direct;

@@ -699,18 +699,6 @@ export const KinEngineRpcs = [
     error,
   }),
   Rpc.make("kin.engine.act", { payload: KinEngineActInput, success: KinEngineActResult, error }),
-  Rpc.make("kin.engine.draftSave", {
-    payload: Schema.Struct({
-      orgId: KinOrgId,
-      space: Name,
-      body: Schema.String.check(Schema.isMaxLength(200_000)),
-      rev: Schema.optional(NonNegativeInt),
-      /** Kinds this person wants beside a similar one the company already has. No agent can send this. */
-      keep: Schema.optional(Schema.Array(Name).check(Schema.isMaxLength(20))),
-    }),
-    success: KinEngineDraftView,
-    error,
-  }),
   /** For good. `rev` is the one they looked at: a newer one stays. */
   Rpc.make("kin.engine.draftDiscard", {
     payload: Schema.Struct({ ...Draft.fields, rev: NonNegativeInt }),
@@ -832,7 +820,6 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.list": AuthKinChatScope,
   "kin.engine.unseen": AuthKinChatScope,
   "kin.engine.act": AuthKinChatScope,
-  "kin.engine.draftSave": AuthKinChatScope,
   "kin.engine.draftDiscard": AuthKinChatScope,
   "kin.engine.draft": AuthKinChatScope,
   "kin.engine.check": AuthKinChatScope,

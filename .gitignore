@@ -12,8 +12,6 @@ packages/*/dist
 .env
 .env.local
 build/
-!/apps/server/src/kin/spaceEngine/build/
-!/apps/web/src/kin/engine/build/
 .logs/
 release/
 release-mock/

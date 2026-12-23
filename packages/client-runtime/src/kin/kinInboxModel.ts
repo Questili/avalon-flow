@@ -287,7 +287,7 @@ export interface KinInboxView {
 export const kinWaitingChat = (item: KinWaitingItem, chats: ReadonlyArray<KinChatSummary>) =>
   chats.find((chat) => chat.orgId === item.orgId && chat.chatId === item.chatId);
 
-export const kinCountedWaiting = (
+const kinCountedWaiting = (
   waiting: ReadonlyArray<KinWaitingItem>,
   chats: ReadonlyArray<KinChatSummary>,
 ) =>

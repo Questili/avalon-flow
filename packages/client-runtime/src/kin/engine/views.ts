@@ -368,11 +368,11 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
           acc === null && shown !== null && shown.key === fullKey && shown.pages > 1
             ? { rows: shown.block.rows.length, pages: Math.min(shown.pages, pages) }
             : { rows: 0, pages: already.pages };
-        for (let page = again.pages; ;) {
+        const unread = (held: KinEngineListBlock | null) => again.rows - (held?.rows.length ?? 0);
+        let page = again.pages;
+        while ((acc === null || acc.next !== undefined) && (unread(acc) > 0 || page < pages)) {
           const held: KinEngineListBlock | null = acc;
-          if (held !== null && held.next === undefined) break;
-          const left = again.rows - (held?.rows.length ?? 0);
-          if (left <= 0 && page >= pages) break;
+          const left = unread(held);
           if (left <= 0) page += 1;
           const res = await fetchPage(held?.next, left > 0 ? Math.min(MOST_ROWS, left) : undefined);
           if (!current) return;

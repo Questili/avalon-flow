@@ -1238,28 +1238,6 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
   return rowName;
 });
 
-const DeferCardRefresh = Context.Reference("t3/kin/bills/bills/DeferCardRefresh", {
-  defaultValue: () => false,
-});
-
-export const refreshForExpense = Effect.fn("KinBills.refreshForExpense")(function* (
-  orgId: KinOrgId,
-  recordId: string,
-) {
-  if (yield* DeferCardRefresh) return;
-  const repo = yield* Effect.serviceOption(KinChatRepository);
-  const hub = yield* Effect.serviceOption(KinChatHub);
-  if (Option.isNone(repo) || Option.isNone(hub)) return;
-  const sql = yield* SqlClient.SqlClient;
-  const batches = yield* sql<{ batchId: string }>`SELECT DISTINCT batch_id AS "batchId"
-    FROM kin_bill_reads WHERE org_id = ${orgId} AND record_id = ${recordId}`;
-  for (const { batchId } of batches)
-    yield* refreshCard(orgId, batchId).pipe(
-      Effect.provideService(KinChatRepository, repo.value),
-      Effect.provideService(KinChatHub, hub.value),
-    );
-});
-
 /** A time on the company's clock, as the card's words say it. */
 const clockTime = Effect.fn("KinBills.clockTime")(function* (orgId: KinOrgId, at: number) {
   return formatKinWhen(at, "time", { zone: yield* ownerZone(orgId), locale: KIN_TEXT_LOCALE });

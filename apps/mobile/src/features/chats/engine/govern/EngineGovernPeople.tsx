@@ -1,3 +1,4 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import {
   kinNeedChanges,
   kinNeedSays,
@@ -130,10 +131,10 @@ export function EngineGovernPeople(props: {
     if (chosen === null) return gt`Give ${{ role: role.name }}`;
     if (chosen.fix === true)
       return chosen.who === null
-        ? gt`Give everyone what ${{ role: role.name }} needs?`
+        ? m(KIN_ENGINE_MANAGE_COPY.giveEveryoneNeeds(role.name))
         : gt`Give ${{ name: chosen.who.name }} what ${{ role: role.name }} needs?`;
     return chosen.who === null
-      ? gt`Give everyone the role ${{ role: role.name }}?`
+      ? m(KIN_ENGINE_MANAGE_COPY.giveEveryoneRole(role.name))
       : gt`Give ${{ name: chosen.who.name }} ${{ role: role.name }}?`;
   };
 
@@ -146,10 +147,10 @@ export function EngineGovernPeople(props: {
           : gt`Take ${{ role: role.name }} away from ${{ name: who.name }}?`,
       message:
         who === null && role.people.length > 0
-          ? gt`Only those given it by name keep it. The others stop seeing what it showed them at once. What they added stays.`
+          ? m(KIN_ENGINE_MANAGE_COPY.takeFromEveryoneDetail)
           : who !== null && role.everyone !== undefined
-            ? gt`They still have it, because everyone does.`
-            : gt`They stop seeing what it showed them at once. What they added stays, and you can give it back.`,
+            ? m(KIN_ENGINE_MANAGE_COPY.stillHasIt)
+            : m(KIN_ENGINE_MANAGE_COPY.takeFromOneDetail),
       confirmText: gt({ context: "button, takes a role away" })`Take away`,
       destructive: true,
       onConfirm: () => void runChange(seen, role, kinRoleChanges(role, who?.id ?? null, false)),
@@ -161,7 +162,7 @@ export function EngineGovernPeople(props: {
   return (
     <>
       <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />
-      <ListSection title={gt`Owners`} footer={gt`They see and do everything here.`}>
+      <ListSection title={gt`Owners`} footer={m(KIN_ENGINE_MANAGE_COPY.ownersSeeAll)}>
         {read.owners.map((one) => (
           <ListRowLayout
             key={one.id}
@@ -173,8 +174,8 @@ export function EngineGovernPeople(props: {
       {read.roles.length === 0 ? (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {props.parts.length === 0
-            ? gt`This Space has no roles, so only owners can open it. Ask for one to be added to share it.`
-            : gt`Only owners can open it, and none of the Spaces inside it has a role to give.`}
+            ? m(KIN_ENGINE_MANAGE_COPY.noRoles)
+            : m(KIN_ENGINE_MANAGE_COPY.noRolesInside)}
         </Text>
       ) : (
         read.roles.map((role) => {
@@ -185,9 +186,9 @@ export function EngineGovernPeople(props: {
             (who) => kinRoleNeeds(role, who?.id ?? null).map((need) => ({ who, need })),
           );
           const footer = all
-            ? gt`Whoever joins the team gets this too. Agents and guests don't.`
+            ? m(KIN_ENGINE_MANAGE_COPY.joinersGetIt)
             : read.team.length === 0
-              ? gt`Everyone in the company is an owner. Invite someone from Team first.`
+              ? m(KIN_ENGINE_MANAGE_COPY.allOwners)
               : undefined;
           const line = (given: Given) => {
             const day = formatKinWhen(given.at, "date", {
@@ -223,7 +224,7 @@ export function EngineGovernPeople(props: {
                 />
               )}
               {role.everyone === undefined && role.people.length === 0 ? (
-                <ListRowLayout label={gt`Nobody has this yet.`} disabled />
+                <ListRowLayout label={m(KIN_ENGINE_MANAGE_COPY.nobodyHasThisYet)} disabled />
               ) : (
                 role.people.map((one) => (
                   <ListRowLayout
@@ -248,7 +249,7 @@ export function EngineGovernPeople(props: {
                     key={key}
                     icon="exclamationmark.triangle"
                     label={said}
-                    description={gt`Let them see it`}
+                    description={m(KIN_ENGINE_MANAGE_COPY.letThemSeeIt)}
                     disabled={blocked}
                     onPress={() => openGive(role, { who, fix: true })}
                   />
@@ -258,7 +259,7 @@ export function EngineGovernPeople(props: {
                 <ListActionRow
                   icon="person.2"
                   tone="accent"
-                  label={gt`Give to everyone`}
+                  label={m(KIN_ENGINE_MANAGE_COPY.giveToEveryone)}
                   accessibilityLabel={gt`Give ${{ role: role.name }} to everyone`}
                   disabled={blocked}
                   onPress={() => openGive(role, { who: null })}
@@ -268,7 +269,7 @@ export function EngineGovernPeople(props: {
                 <ListActionRow
                   icon="plus"
                   tone="accent"
-                  label={gt`Give to someone`}
+                  label={m(KIN_ENGINE_MANAGE_COPY.giveToSomeone)}
                   accessibilityLabel={gt`Give ${{ role: role.name }} to someone`}
                   disabled={blocked}
                   loading={busy && pendingRole === role.role}
@@ -280,7 +281,7 @@ export function EngineGovernPeople(props: {
         })
       )}
       {props.parts.length === 0 ? null : (
-        <ListSection title={gt`One Space at a time`}>
+        <ListSection title={m(KIN_ENGINE_MANAGE_COPY.oneSpaceAtATime)}>
           {props.parts.map((part) => (
             <ListRow key={part.space} label={part.name} onPress={() => props.onPart(part)} />
           ))}
@@ -333,7 +334,7 @@ export function EngineGovernPeople(props: {
                     title={gt`In ${{ space: spaceName }}, this role:`}
                     {...(picking.chosen.who === null
                       ? {
-                          footer: gt`Everyone on the team now, and whoever joins later. Agents and guests don't get it.`,
+                          footer: m(KIN_ENGINE_MANAGE_COPY.everyoneDetail),
                         }
                       : {})}
                   >

@@ -161,7 +161,7 @@ export const companyChatOf = Effect.fn("KinGroups.companyChatOf")(function* (org
 });
 
 /** A lead no longer hears a chat it left: what was queued for it there never runs. */
-export const dropQueued = Effect.fn("KinGroups.dropQueued")(function* (
+const dropQueued = Effect.fn("KinGroups.dropQueued")(function* (
   sql: SqlClient.SqlClient,
   presence: Option.Option<KinPresence["Service"]>,
   chat: Pick<KinChat, "orgId" | "chatId">,

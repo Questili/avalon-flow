@@ -1,3 +1,4 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import {
   kinNeedChanges,
   kinNeedSays,
@@ -71,7 +72,7 @@ export function EngineManagePeople(
       return {
         title:
           who === null
-            ? gt`Give everyone what ${{ role: role.name }} needs?`
+            ? m(KIN_ENGINE_MANAGE_COPY.giveEveryoneNeeds(role.name))
             : gt`Give ${{ name: who.name }} what ${{ role: role.name }} needs?`,
         detail:
           who === null
@@ -83,11 +84,11 @@ export function EngineManagePeople(
       return {
         title:
           who === null
-            ? gt`Give everyone the role ${{ role: role.name }}?`
+            ? m(KIN_ENGINE_MANAGE_COPY.giveEveryoneRole(role.name))
             : gt`Give ${{ name: who.name }} the role ${{ role: role.name }}?`,
         detail:
           who === null
-            ? gt`Everyone on the team now, and whoever joins later. Agents and guests don't get it. In ${{ space: space.name }}, this role:`
+            ? m(KIN_ENGINE_MANAGE_COPY.everyoneRoleIn(space.name))
             : gt`In ${{ space: space.name }}, this role:`,
         action:
           given.length === 0
@@ -103,10 +104,10 @@ export function EngineManagePeople(
           ? gt`Take ${{ role: role.name }} away from everyone?`
           : gt`Take ${{ role: role.name }} away from ${{ name: who.name }}?`,
       detail: still
-        ? gt`Only those given it by name keep it. The others stop seeing what it showed them at once. What they added stays.`
+        ? m(KIN_ENGINE_MANAGE_COPY.takeFromEveryoneDetail)
         : who !== null && role.everyone !== undefined
-          ? gt`They still have it, because everyone does.`
-          : gt`They stop seeing what it showed them at once. What they added stays, and you can give it back.`,
+          ? m(KIN_ENGINE_MANAGE_COPY.stillHasIt)
+          : m(KIN_ENGINE_MANAGE_COPY.takeFromOneDetail),
       action: gt({ context: "button, takes a role away" })`Take away`,
       destructive: true,
     };
@@ -120,7 +121,7 @@ export function EngineManagePeople(
       <ManageNotice online={online} may={may} problem={problem} />
       <section className="flex flex-col gap-2">
         <SpaceHeading title={gt`Owners`} />
-        <p className="text-sm text-muted-foreground">{gt`They see and do everything here.`}</p>
+        <p className="text-sm text-muted-foreground">{m(KIN_ENGINE_MANAGE_COPY.ownersSeeAll)}</p>
         <ul className="flex flex-col">
           {read.owners.map((one) => (
             <PersonRow key={one.id} who={one} name={one.name} />
@@ -130,8 +131,8 @@ export function EngineManagePeople(
       {read.roles.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {props.inside.length === 0
-            ? gt`This Space has no roles, so only owners can open it. Ask for one to be added to share it.`
-            : gt`Only owners can open it, and none of the Spaces inside it has a role to give.`}
+            ? m(KIN_ENGINE_MANAGE_COPY.noRoles)
+            : m(KIN_ENGINE_MANAGE_COPY.noRolesInside)}
         </p>
       ) : (
         read.roles.map((role) => {
@@ -165,7 +166,9 @@ export function EngineManagePeople(
               <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5">
                 <EngineRoleSays role={role} />
                 {role.everyone === undefined && role.people.length === 0 ? (
-                  <p className="text-sm text-foreground">{gt`Nobody has this yet.`}</p>
+                  <p className="text-sm text-foreground">
+                    {m(KIN_ENGINE_MANAGE_COPY.nobodyHasThisYet)}
+                  </p>
                 ) : (
                   <ul className="flex flex-col border-t border-border/70 pt-1.5">
                     {role.everyone === undefined ? null : (
@@ -195,18 +198,18 @@ export function EngineManagePeople(
                         disabled={blocked}
                         onClick={() => ask({ read, role, who, has: true, fix: true })}
                       >
-                        {gt`Let them see it`}
+                        {m(KIN_ENGINE_MANAGE_COPY.letThemSeeIt)}
                       </Button>
                     )}
                   </div>
                 ))}
                 {all ? (
                   <p className="text-pretty text-xs text-muted-foreground">
-                    {gt`Whoever joins the team gets this too. Agents and guests don't.`}
+                    {m(KIN_ENGINE_MANAGE_COPY.joinersGetIt)}
                   </p>
                 ) : read.team.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    {gt`Everyone in the company is an owner. Invite someone from Team first.`}
+                    {m(KIN_ENGINE_MANAGE_COPY.allOwners)}
                   </p>
                 ) : (
                   <div className="flex flex-wrap gap-2">
@@ -218,7 +221,7 @@ export function EngineManagePeople(
                       onClick={() => ask({ read, role, who: null, has: true })}
                     >
                       <UsersIcon />
-                      {gt`Give to everyone`}
+                      {m(KIN_ENGINE_MANAGE_COPY.giveToEveryone)}
                     </Button>
                     {left.length === 0 ? null : (
                       <KinPeoplePickerButton
@@ -243,7 +246,7 @@ export function EngineManagePeople(
                             aria-label={gt`Give ${{ role: role.name }} to someone`}
                           >
                             <PlusIcon />
-                            {gt`Give to someone`}
+                            {m(KIN_ENGINE_MANAGE_COPY.giveToSomeone)}
                           </Button>
                         }
                       />
@@ -257,7 +260,7 @@ export function EngineManagePeople(
       )}
       {props.inside.length === 0 ? null : (
         <section className="flex flex-col gap-2">
-          <SpaceHeading title={gt`One Space at a time`} />
+          <SpaceHeading title={m(KIN_ENGINE_MANAGE_COPY.oneSpaceAtATime)} />
           <div className="flex flex-wrap gap-2">
             {props.inside.map((one) => (
               <Button

@@ -127,7 +127,7 @@ export function kinManySays(
       : [check.undo.why]),
   ];
 }
-export const kinManyStayed = (check: Pick<KinEngineManyCheck, "stays">) =>
+const kinManyStayed = (check: Pick<KinEngineManyCheck, "stays">) =>
   check.stays.reduce((sum, group) => sum + group.count, 0);
 
 /** The names of those that stay for one reason, as many as fit on a line or two. */
@@ -196,9 +196,7 @@ export interface KinManyWay {
   readonly does: "set" | "move" | "remove";
   readonly asks: KinEngineDoable["asks"];
 }
-export const kinManyWays = ({
-  can,
-}: Pick<KinEngineManyOptions, "can">): ReadonlyArray<KinManyWay> =>
+const kinManyWays = ({ can }: Pick<KinEngineManyOptions, "can">): ReadonlyArray<KinManyWay> =>
   can.flatMap((one): ReadonlyArray<KinManyWay> => {
     if (one.id === "reverse") return [{ id: "remove", label: one.label, does: "remove", asks: [] }];
     if (one.id !== "edit")
@@ -213,7 +211,7 @@ type Asked =
   | { readonly ok: true; readonly change: KinEngineManyChange }
   | { readonly ok: false; readonly problems: Readonly<Record<string, string>> };
 /** The change as the host takes it, or what is wrong with what was typed. */
-export function kinManyChange(
+function kinManyChange(
   way: KinManyWay,
   draft: KinEngineDraft,
   context: KinFormContext = {},
@@ -340,7 +338,9 @@ export function makeKinManySend(input: {
     const key = JSON.stringify([pick, change]);
     const failed = (answer: { readonly problem: string; readonly unanswered?: boolean }) =>
       ({ ok: false, problem: answer.problem, unanswered: answer.unanswered === true }) as const;
-    for (let look = 1; ; look += 1) {
+    let refused: { readonly problem: string; readonly unanswered?: boolean };
+    let looks = 0;
+    do {
       let held = unanswered?.key === key ? unanswered : null;
       unanswered = null;
       if (held === null) {
@@ -359,8 +359,10 @@ export function makeKinManySend(input: {
       });
       if (answer.ok) return { ok: true, check, saved: kinManySavedAs(calls, orgId, answer.value) };
       if (answer.unanswered === true) unanswered = held;
-      if (answer.unanswered === true || look === LOOKS) return failed(answer);
-    }
+      refused = answer;
+      looks += 1;
+    } while (refused.unanswered !== true && looks < LOOKS);
+    return failed(refused);
   };
 }
 

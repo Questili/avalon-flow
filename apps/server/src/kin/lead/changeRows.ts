@@ -96,7 +96,7 @@ export type Row = {
 };
 
 /** Whether `next` put back exactly what `change` replaced, as an Undo of it writes. */
-export const putBack = (
+const putBack = (
   change: { readonly fields: ReadonlyArray<FieldChange> },
   next: ReadonlyArray<FieldChange>,
 ) =>

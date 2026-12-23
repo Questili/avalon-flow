@@ -21,7 +21,7 @@ type Agg = Extract<Node, { op: "agg" }>;
 export const CLOSED = "closed";
 const written = (n: Node | undefined) => JSON.stringify(n);
 const placeOf = (kind: string, stage: string) => `kinds.${kind}.stages.${stage}.closes`;
-export const closesOf = (k: CKind): ReadonlyArray<readonly [string, ClosesDef]> =>
+const closesOf = (k: CKind): ReadonlyArray<readonly [string, ClosesDef]> =>
   Object.entries(k.d.stages ?? {}).flatMap(([stage, one]) =>
     one?.closes ? [[stage, one.closes] as const] : [],
   );

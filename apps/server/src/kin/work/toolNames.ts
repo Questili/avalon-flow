@@ -74,7 +74,7 @@ export const orgOwner = Effect.fn("KinToolNames.orgOwner")(function* (orgId: Kin
 });
 
 /** Every person's and agent's name in an org, with whoever "owner" means to this reader. */
-export const toolNamesOf = Effect.fn("KinToolNames.load")(function* (
+const toolNamesOf = Effect.fn("KinToolNames.load")(function* (
   orgId: KinOrgId | string,
   owner: string | null,
 ) {

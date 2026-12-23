@@ -13,7 +13,8 @@ import type { ReactNode } from "react";
 import type { KinWorkTarget } from "../useKinWork";
 import { kinEngineHooks } from "./kinEngineHooks";
 
-export const { useKinEnginePage, useKinEngineList, useKinEngineAct } = kinEngineHooks;
+export const { useKinEnginePage, useKinEngineAct } = kinEngineHooks;
+const { useKinEngineList } = kinEngineHooks;
 
 /** One list as this reader narrowed it, and the ways to narrow it further. */
 export type EngineListRead = ReturnType<typeof useKinEngineList> & {

@@ -21,7 +21,7 @@ import {
   openKinEngineQuickAdd,
   useKinEngineQuickAddOptions,
   useKinEngineSearch,
-} from "./useEngineSearch";
+} from "./engineSearchHooks";
 
 const noEngineAtom: ReturnType<typeof kinEngineShownAtom> = Atom.make({ spaces: [], drafts: [] });
 

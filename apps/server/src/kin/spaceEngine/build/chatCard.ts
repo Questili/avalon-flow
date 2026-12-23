@@ -156,7 +156,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
 });
 
 /** Closes every publish card whose tap would now publish nothing: its draft moved on, is live or is gone. */
-export const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
+const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
   orgId: KinOrgId,
   chat: Pick<KinChatService["Service"], "closeReplaced">,
 ) {

@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { kinCellText } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_COLUMN_COPY, kinColumnFields } from "@t3tools/client-runtime/kin/engine/column";
 import {
@@ -183,9 +184,10 @@ function savedItems(input: {
   readonly label: string;
   readonly state: EngineListState;
   readonly gt: ReturnType<typeof useGT>;
+  readonly m: ReturnType<typeof useMessages>;
   readonly onAsk: (ask: EngineListAsk) => void;
 }): ReadonlyArray<AppBarMenuItem> {
-  const { gt, state } = input;
+  const { gt, m, state } = input;
   const { activeView: active, saved } = state;
   const pick = (views: ReadonlyArray<KinEngineSavedView>, icon: string) =>
     views.map((one) => ({
@@ -217,7 +219,7 @@ function savedItems(input: {
           },
         ]),
     ...group("saved:shared", gt`For everyone`, shared),
-    ...group("saved:mine", gt`Just for me`, mine),
+    ...group("saved:mine", m(KIN_ENGINE_PAGE_COPY.justForMe), mine),
     {
       id: "saved:acts",
       inline: true,
@@ -234,7 +236,7 @@ function savedItems(input: {
           : []),
         {
           id: "saved:new",
-          title: gt`Save current view…`,
+          title: m(KIN_ENGINE_PAGE_COPY.saveCurrentView),
           onPress: () => input.onAsk({ kind: "view", view: null }),
         },
         ...(active?.canEdit === true
@@ -438,7 +440,7 @@ export function engineListMenu(props: {
             id: "saved",
             title: gt`Saved views`,
             icon: "star",
-            items: savedItems({ label: list.label, state, gt, onAsk: props.onAsk }),
+            items: savedItems({ label: list.label, state, gt, m, onAsk: props.onAsk }),
           },
         ]
       : []),

@@ -35,7 +35,7 @@ import { renderSource } from "./OutsideContent.ts";
 // What a choice card's `draft` field holds (`KinChoiceCardState`).
 const CARD_DRAFT_CHARS = 2000;
 
-export const characterShown = (plan: CharacterPlan) =>
+const characterShown = (plan: CharacterPlan) =>
   plan.forPerson !== undefined
     ? plan.kind === "character_apply"
       ? { label: "Apply", line: `Your instructions for ${plan.name} take the new words` }

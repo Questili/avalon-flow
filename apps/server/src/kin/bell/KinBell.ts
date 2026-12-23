@@ -6,14 +6,12 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
+import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { KinPushSender } from "../push/KinPushSenderService.ts";
@@ -22,7 +20,6 @@ import { settledAs } from "../spaceEngine/settled.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { markBellRead, readBell, unreadBell } from "./bell.ts";
 
-const EVERY = Duration.seconds(5);
 /** While records keep changing, how long one look at what still stands covers them. */
 const REST_MS = 10_000;
 
@@ -169,8 +166,7 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  if (yield* backgroundLoopsEnabled)
-    yield* tick.pipe(Effect.repeat(Schedule.spaced(EVERY)), Effect.forkScoped);
+  yield* (yield* Scheduler.Scheduler).register("kin-bell", tick);
 
   return KinBell.of({ tick, list, markRead });
 });

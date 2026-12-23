@@ -66,7 +66,7 @@ export function asMet(
 }
 
 /** The company while these Spaces sleep, without the fields it has no use for. */
-export function withAsleep(
+function withAsleep(
   c: C,
   asleep: ReadonlySet<string>,
   unused?: (kind: string, field: string) => boolean,

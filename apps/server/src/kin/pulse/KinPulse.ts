@@ -194,37 +194,6 @@ const withStored = (
   };
 };
 
-/**
- * Of `keys`, the facts that would wake their agent now, sensed afresh rather than read from the
- * last tick: due to wake, not handled and not set aside.
- */
-export const standingNow = Effect.fn("KinPulse.standingNow")(function* (
-  orgId: KinOrgId,
-  keys: ReadonlyArray<string>,
-  at: number,
-) {
-  const wanted = new Set(keys);
-  if (wanted.size === 0) return [];
-  const sensed = (yield* sense(orgId, at)).filter(
-    (fact) => wanted.has(fact.key) && fact.wake === "now",
-  );
-  if (sensed.length === 0) return [];
-  const stored = yield* storedRows(
-    orgId,
-    sensed.map((fact) => fact.key),
-  );
-  const holds = yield* liveHolds(orgId, at);
-  return sensed.flatMap((one): Array<KinPulseFact> => {
-    if (
-      handledOf(stored.get(one.key), at) !== null ||
-      asideOf(one, holds, { _tag: "owner" }) !== undefined
-    )
-      return [];
-    const { endsAt: _endsAt, ...fact } = one;
-    return [{ ...fact, handled: null }];
-  });
-});
-
 /** Only what this viewer may see: for people, Space waits every one of them may open plus own mail. */
 const visibleTo = Effect.fn("KinPulse.visibleTo")(function* (
   orgId: KinOrgId,
@@ -997,6 +966,4 @@ export const layer = Layer.effectDiscard(
     );
   }),
 );
-
-export { retell } from "./retell.ts";
 export { lastTick } from "./lastTick.ts";

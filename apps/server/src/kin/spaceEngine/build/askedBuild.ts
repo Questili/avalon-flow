@@ -5,7 +5,7 @@ import { isTree, treeOf } from "./body.ts";
 import { listed, oneOf } from "./words.ts";
 
 /** A change to a Space an ask names in `about`, so that an owner's yes to it is their ask for it. */
-export const BUILD_ASK = "build:";
+const BUILD_ASK = "build:";
 const NAMED = /^build:([a-z][a-z0-9_]{0,59})\.(.+)$/i;
 // Never roles or screens: who sees what is only ever an owner's own words, or the publish card's.
 const PLACE =

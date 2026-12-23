@@ -1,9 +1,4 @@
-import {
-  KIN_COMPANY_CHAT_TEAM_ID,
-  type KinAgentId,
-  type KinHandoverThing,
-  type KinOrgId,
-} from "@t3tools/contracts";
+import { type KinAgentId, type KinHandoverThing, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -185,22 +180,11 @@ const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* chatAsker(turn)) !== null || (yield* workingFor(turn)) !== null;
 });
 
-/** The turn answers in the company chat: what it makes is shared with the whole team. */
-export const inCompanyChat = Effect.fn("KinSharedTools.inCompanyChat")(function* (turn: Turn) {
-  const chat = yield* turnChat(turn);
-  if (chat === undefined) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${turn.orgId}
-    AND chat_id = ${chat.chatId} AND team_id = ${KIN_COMPANY_CHAT_TEAM_ID} AND archived_at IS NULL
-    LIMIT 1`;
-  return rows.length > 0;
-});
-
 const t3ToolsRefused = Object.fromEntries(
   LEAD_T3_TOOLS.map((name) => [name, "refused" as const]),
 ) as Record<(typeof LEAD_T3_TOOLS)[number], "refused">;
 
-export const SPACE_ASKER_REFUSAL =
+const SPACE_ASKER_REFUSAL =
   "I read and change Spaces for one person at a time, for whoever asks. Ask me again in your own message.";
 
 /** Tools that act for the one person who asked. */

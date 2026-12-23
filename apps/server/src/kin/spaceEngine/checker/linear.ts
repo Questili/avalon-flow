@@ -68,15 +68,16 @@ export function feasible(known: ReadonlyArray<Lin>, asked: Lin, work?: { left: n
   const near = new Set(asked.t.keys());
   let left = known;
   const lines0 = [asked];
-  for (;;) {
+  let isWider: boolean;
+  do {
     const [touching, apart]: [Lin[], Lin[]] = [[], []];
     for (const l of left) ([...l.t.keys()].some((key) => near.has(key)) ? touching : apart).push(l);
-    if (!touching.length) break;
     for (const l of touching) for (const key of l.t.keys()) near.add(key);
     lines0.push(...touching);
     left = apart;
-  }
-  for (let lines = lines0; ;) {
+    isWider = touching.length > 0;
+  } while (isWider);
+  for (let lines = lines0; lines.length > 0;) {
     const uses = new Map<string, [number, number]>();
     const rest: Lin[] = [];
     for (const l of lines) {
@@ -126,4 +127,5 @@ export function feasible(known: ReadonlyArray<Lin>, asked: Lin, work?: { left: n
       }
     lines = next;
   }
+  return true;
 }

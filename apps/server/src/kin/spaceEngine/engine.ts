@@ -66,7 +66,7 @@ export * from "./view.ts";
 export { follow, PLAIN, type Check } from "./refuse.ts";
 export type { Cmd, Who } from "./types.ts";
 
-export const NONE = "Not found.";
+const NONE = "Not found.";
 export const NUMBER_USED = "This number is already used.";
 const NUMBER_UNSEEN =
   "A number here is already on a record you can't open, so nothing was saved. Ask an owner to do this.";

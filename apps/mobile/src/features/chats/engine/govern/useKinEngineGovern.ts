@@ -1,10 +1,11 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { makeKinEngineAdjustHooks } from "@t3tools/client-runtime/kin/engine/adjustHooks";
 import { makeKinEngineGovernHooks } from "@t3tools/client-runtime/kin/engine/governHooks";
 import { kinPlacesFor, kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
 import type { EnvironmentId, KinEngineCard } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 
 import type { AppBarMenuItem } from "../../../../components/ui/AppBar.types";
 import { kinOwnerLevelAtom } from "../../state/kinChatOnly";
@@ -64,6 +65,7 @@ function useEnginePlaceItems(
   space: string | undefined,
 ): ReadonlyArray<AppBarMenuItem> {
   const gt = useGT();
+  const m = useMessages();
   const { may, place } = useKinEnginePlace(target);
   const { spaces } = useAtomValue(kinEngineShownAtom(target));
   const card = spaces.find((one) => one.space === space);
@@ -104,7 +106,7 @@ function useEnginePlaceItems(
       : [
           {
             id: "place:out",
-            title: gt`Take out of ${{ place: card.inside.name }}`,
+            title: m(KIN_ENGINE_MANAGE_COPY.takeOutOf(card.inside.name)),
             icon: "arrow.up.right",
             onPress: () => void move(null),
           },

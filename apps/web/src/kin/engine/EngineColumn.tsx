@@ -1,3 +1,4 @@
+import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import { kinEngineToday } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_COLUMN_COPY, kinPastedLines } from "@t3tools/client-runtime/kin/engine/column";
 import type { KinEngineListPlace } from "@t3tools/client-runtime/kin/engine/hooks";
@@ -192,6 +193,7 @@ function ColumnRow(
   const { column, moved, problem, row } = props;
   const { type } = column;
   const gt = useGT();
+  const m = useMessages();
   const id = useId();
   const value = typeof props.value === "string" ? props.value : "";
   const put = (next: string) => props.onPut(row, next);
@@ -221,7 +223,7 @@ function ColumnRow(
         id={`${id}-name`}
         className="line-clamp-2 min-w-0 flex-1 basis-0 text-sm font-medium wrap-anywhere text-foreground"
       >
-        {row.title.trim() || gt`No name yet`}
+        {row.title.trim() || m(KIN_ENGINE_COPY.untitled)}
       </span>
       <span
         className={cn(

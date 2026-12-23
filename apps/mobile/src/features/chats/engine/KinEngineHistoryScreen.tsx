@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
 import { LegendList } from "@legendapp/list/react-native";
 import {
@@ -85,12 +86,12 @@ function Frame(props: { readonly children: React.ReactNode }) {
 }
 
 function Gone() {
-  const gt = useGT();
+  const m = useMessages();
   return (
     <EmptyState
       variant="plain"
-      title={gt`This isn't here any more`}
-      detail={gt`It was removed, or it's no longer shared with you.`}
+      title={m(KIN_ENGINE_PAGE_COPY.gone)}
+      detail={m(KIN_ENGINE_PAGE_COPY.goneDetail)}
     />
   );
 }
@@ -225,7 +226,11 @@ function History(props: {
               </KinSkeletonStatus>
             </View>
           ) : (
-            <EmptyState variant="plain" title={gt`No changes recorded yet.`} detail="" />
+            <EmptyState
+              variant="plain"
+              title={m(KIN_ENGINE_PAGE_COPY.noChangesRecordedYet)}
+              detail=""
+            />
           )
         }
         renderItem={({ item, index }) => (
@@ -381,7 +386,7 @@ function Entry(props: {
             all
               ? gt`Show less`
               : folds
-                ? gt`What it started with (${{ count: changes.length }})`
+                ? m(KIN_ENGINE_PAGE_COPY.startedWith(changes.length))
                 : gt`Show all of it`
           }
           onPress={() => setAll(!all)}

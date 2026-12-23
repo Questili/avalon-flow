@@ -233,27 +233,3 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
       scopes: yield* Scopes.KinScopes,
     };
   });
-
-/** What the one-time move leaves for docs: entries under new ids, and docs, folders and scopes naming those. */
-export const movedToSpaces = Effect.fn("KinScopes.testMoved")(function* (
-  orgId: KinOrgId,
-  renamed: Readonly<Record<string, string>>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO kin_engine_companies (org_id) VALUES (${orgId})`;
-  for (const [old, now] of Object.entries(renamed)) {
-    yield* sql`INSERT OR IGNORE INTO kin_engine_kinds (org_id, name)
-      VALUES (${orgId}, ${now.split(":")[0]!})`;
-    yield* sql`INSERT INTO kin_engine_ids (org_id, kind, id, made_at, made_by)
-      SELECT ${orgId}, kind, ${now}, ${AT}, '' FROM kin_engine_kinds
-      WHERE org_id = ${orgId} AND name = ${now.split(":")[0]!}`;
-    yield* sql`INSERT INTO kin_engine_moved (org_id, old_id, rid)
-      SELECT ${orgId}, ${old}, rid FROM kin_engine_ids WHERE org_id = ${orgId} AND id = ${now}`;
-    yield* sql`UPDATE kin_docs SET party_id = ${now} WHERE org_id = ${orgId} AND party_id = ${old}`;
-    yield* sql`UPDATE kin_docs SET project_id = ${now}
-      WHERE org_id = ${orgId} AND project_id = ${old}`;
-    yield* sql`UPDATE kin_scopes SET ref_id = ${now} WHERE org_id = ${orgId} AND ref_id = ${old}`;
-    yield* sql`UPDATE kin_files SET role = substr(role, 1, instr(role, ':')) || ${now}
-      WHERE org_id = ${orgId} AND substr(role, instr(role, ':') + 1) = ${old}`;
-  }
-});

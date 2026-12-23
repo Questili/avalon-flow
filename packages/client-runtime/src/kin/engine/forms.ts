@@ -85,7 +85,7 @@ export const kinTextsDraft = (texts: ReadonlyArray<string>) =>
   texts.some((one) => /[,;]/.test(one))
     ? texts.map((one) => `${one};`).join(" ")
     : texts.join(", ");
-export const kinTextsTyped = (draft: string) => [
+const kinTextsTyped = (draft: string) => [
   ...new Set(
     draft
       .split(draft.includes(";") ? ";" : /[,\n]/)

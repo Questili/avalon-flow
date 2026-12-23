@@ -36,7 +36,7 @@ import { KinUpdatedLine } from "./KinUpdatedLine";
 import { KinHomePage } from "./KinWaitingPage";
 import { kinWaitingWatcher } from "./kinWaitingWatcher";
 import { closeKinImportFile, kinImportFileAtom } from "./engine/importFile";
-import { kinEngineQuickAddAtom } from "./engine/useEngineSearch";
+import { kinEngineQuickAddAtom } from "./engine/engineSearchHooks";
 import { KIN_SETTINGS_TITLE, KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 import { useKinHost } from "./useKinHost";
 import type { KinWorkTarget } from "./useKinWork";

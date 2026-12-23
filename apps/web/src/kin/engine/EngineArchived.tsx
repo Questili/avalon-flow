@@ -1,5 +1,6 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import { formatKinWhen, type KinEngineArchived } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -44,6 +45,7 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
   const { host, space } = props;
   const { target, online } = host;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const { archived, may, busy, problem, bringBack } = useKinEngineArchive(target);
   const waits = useEngineDraftWaits(target, space);
@@ -91,7 +93,7 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
                 aria-busy={busy}
                 onClick={() => setAsking(true)}
               >
-                {gt`Bring it back`}
+                {m(KIN_ENGINE_MANAGE_COPY.bringItBack)}
               </Button>
             </SpaceSurface>
             <KinConfirm
@@ -99,7 +101,7 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
                 asking
                   ? {
                       title: gt`Bring ${{ name }} back?`,
-                      detail: gt`Its records come back with it. If Spaces beside it changed meanwhile, it comes back as a draft to check first.`,
+                      detail: m(KIN_ENGINE_MANAGE_COPY.bringBackDetail),
                       action: gt({ context: "button, brings an archived Space back" })`Bring back`,
                     }
                   : null
@@ -109,16 +111,14 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
             >
               <ul className="flex list-disc flex-col gap-1 ps-4 text-start text-sm text-muted-foreground">
                 {away.everyone.map((role) => (
-                  <li key={role}>{gt`Everyone on the team gets ${{ role }} back.`}</li>
+                  <li key={role}>{m(KIN_ENGINE_MANAGE_COPY.everyoneGetsBack(role))}</li>
                 ))}
                 {away.people.map((one) => (
                   <li key={`${one.id}:${one.role}`}>
                     {gt`${{ person: one.name }} gets ${{ role: one.role }} back.`}
                   </li>
                 ))}
-                {waits ? (
-                  <li>{gt`If it comes back as a draft, the draft that is waiting now is replaced.`}</li>
-                ) : null}
+                {waits ? <li>{m(KIN_ENGINE_MANAGE_COPY.bringBackReplaces)}</li> : null}
               </ul>
             </KinConfirm>
           </>

@@ -92,10 +92,10 @@ const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
-export const ENGINE_OFF = "Spaces built from a definition aren't on for this company yet.";
+const ENGINE_OFF = "Spaces built from a definition aren't on for this company yet.";
 export const ENGINE_BUILD_REFUSED =
   "Only an owner or co-owner can have a Space built or changed: by asking in their own chat with an agent, or by a yes to exactly that. To get their yes, kin_ask them with a yes and a no, naming each new part in about, such as build:jobs.kinds.jobs.fields.due, or build:jobs.kinds.visits for a new list. Their tap wakes you with them to draft it.";
-export const ENGINE_SHARED_REFUSED =
+const ENGINE_SHARED_REFUSED =
   "Others read this chat, and this is the asker's alone. Call kin_take_private, then say here only: I'll do this with you privately, not everyone here can see it.";
 /** On every answer others read, so that none tells by its wording that something was kept back. */
 const FOR_ALL_HERE =
@@ -953,7 +953,7 @@ const TELLS_NOTHING_TO_DO =
   /^(?:The check can't know |Only one of the |A refusal can tell |Tried with up to |What people could do was tried |A formula compares a number )|tried only together with what changed\.$| is told why by /;
 
 /** What space_check answers: what to do next, and what that rests on. Pure, so the evals answer with it too. */
-export const checked = ({
+const checked = ({
   result,
   problems,
   notices,
@@ -1424,16 +1424,15 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
   const once = Effect.fnUntraced(function* <E, R>(
     act: (ask: Parameters<typeof store.act>[2]) => Effect.Effect<Outcome, E, R>,
   ) {
-    for (let again = 0; ; again++) {
-      const saved = yield* act({
-        requestId: again === 0 ? requestId : `${requestId}:${again}`,
-        via: call.via,
-        commands,
-      });
-      if (!("ok" in saved) || !saved.repeat || !mayRunAgain) return saved;
+    let saved = yield* act({ requestId, via: call.via, commands });
+    let again = 0;
+    while ("ok" in saved && saved.repeat && mayRunAgain) {
       const now = yield* Effect.forEach(saved.wrote, ({ id }) => store.record(orgId, who, id));
-      if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) return saved;
+      if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) break;
+      again += 1;
+      saved = yield* act({ requestId: `${requestId}:${again}`, via: call.via, commands });
     }
+    return saved;
   });
   const { lead } = call;
   const saving =

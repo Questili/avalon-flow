@@ -1,8 +1,6 @@
-import { KIN_NOTES, kinNotesVersions } from "@t3tools/client-runtime/kin/kinTemplates";
-import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
-import type { KinDocDetail, KinRecordDetail } from "@t3tools/contracts";
-import { RotateCcwIcon } from "lucide-react";
+import type { KinDocDetail } from "@t3tools/contracts";
+
 import { useState, type ReactNode } from "react";
 
 import {
@@ -98,44 +96,4 @@ export function useKinDocLabel(target: KinWorkTarget, doc: KinDocDetail) {
       />
     ),
   };
-}
-
-/** Earlier versions of an entry's notes, folded away, each with who wrote it and a way back. */
-export function KinNotesVersions(props: {
-  readonly item: KinRecordDetail;
-  readonly names: KinWorkNames;
-  readonly now: Date;
-  readonly busy: boolean;
-  /** Null where this device may not change the entry. */
-  readonly onRestore: ((notes: string) => void) | null;
-}) {
-  const versions = kinNotesVersions(props.item, props.names, props.now);
-  if (versions.length === 0) return null;
-  return (
-    <details className="group text-sm">
-      <summary className="cursor-pointer rounded-sm text-xs text-muted-foreground outline-none ring-ring select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset">
-        {KIN_NOTES.earlier(versions.length)}
-      </summary>
-      <ol className="mt-2 flex flex-col divide-y divide-border/60">
-        {versions.map((version) => (
-          <li key={version.key} className="flex flex-col gap-1 py-2">
-            <span className="text-xs text-muted-foreground">{version.by ?? KIN_NOTES.first}</span>
-            <p className="line-clamp-4 whitespace-pre-wrap text-foreground">{version.text}</p>
-            {props.onRestore === null ? null : (
-              <Button
-                size="xs"
-                variant="outline"
-                className="self-start"
-                disabled={props.busy}
-                onClick={() => props.onRestore?.(version.text)}
-              >
-                <RotateCcwIcon />
-                {KIN_NOTES.restore}
-              </Button>
-            )}
-          </li>
-        ))}
-      </ol>
-    </details>
-  );
 }

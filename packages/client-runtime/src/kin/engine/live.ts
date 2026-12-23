@@ -224,7 +224,7 @@ type SinceLookedAsk = KinEngineSinceLookedInput & { readonly viewer: string };
 type SightAsk = KinEngineSightInput & { readonly viewer: string };
 
 /** Client atoms and commands for live Space pages (E4), since-looked (E13), and sight (E14). */
-export function makeKinEngineLiveClient<R, ER>(
+function makeKinEngineLiveClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
   const readSpaces = kinGuardedRead(

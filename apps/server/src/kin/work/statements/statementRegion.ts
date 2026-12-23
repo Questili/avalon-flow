@@ -98,11 +98,11 @@ export const regionNamedIn = (text: string) =>
   STATEMENT_REGIONS.find((region) => region.marker !== undefined && region.marker.test(text));
 
 /** The company's region, by its home currency; none for a currency no row has. */
-export const companyRegion = (home: string): StatementRegion | undefined =>
+const companyRegion = (home: string): StatementRegion | undefined =>
   STATEMENT_REGIONS.find((region) => region.currency === home);
 
 /** How an expense is paid where no region says: ways every country has. */
-export const NEUTRAL_PAID_WITH: ReadonlyArray<string> = ["card", "bank", "cash"];
+const NEUTRAL_PAID_WITH: ReadonlyArray<string> = ["card", "bank", "cash"];
 
 /**
  * The region a statement reads in: the one its text names, else the company's by its home

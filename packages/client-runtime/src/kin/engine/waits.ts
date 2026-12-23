@@ -19,7 +19,7 @@ export interface KinOpenSpaceWaitsSummary {
   readonly batches: ReadonlyArray<KinOpenBillBatch>;
 }
 
-export const EMPTY_SPACE_WAITS: KinOpenSpaceWaitsSummary = {
+const EMPTY_SPACE_WAITS: KinOpenSpaceWaitsSummary = {
   items: EMPTY_ITEMS,
   total: 0,
   bySpace: EMPTY_BY_SPACE,

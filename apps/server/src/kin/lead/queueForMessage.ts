@@ -182,7 +182,7 @@ export const showQueuedLine = Effect.fn("KinChatWake.showQueued")(
   Effect.catchCause((cause) => Effect.logWarning("Kin queue line failed", { cause })),
 );
 
-export const admitTeammateTurn = Effect.fn("KinChatWake.admitted")(function* (
+const admitTeammateTurn = Effect.fn("KinChatWake.admitted")(function* (
   message: KinMessage,
   personId: KinPersonId,
   target: { readonly agentId: KinAgentId; readonly name: string; readonly direct: boolean },
@@ -284,7 +284,7 @@ export const admitTeammateTurn = Effect.fn("KinChatWake.admitted")(function* (
   return body;
 });
 
-export const enqueueWakeEvent = (
+const enqueueWakeEvent = (
   sql: SqlClient.SqlClient,
   queue: KinEventQueue["Service"],
   event: KinEvent,

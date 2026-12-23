@@ -83,8 +83,8 @@ export type StatementFacts = Omit<
 
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 /** Whether a sum of minor units is still a number Kin keeps exactly. */
-export const isExact = (value: bigint) => value <= SAFE && value >= -SAFE;
-export const TOO_LARGE =
+const isExact = (value: bigint) => value <= SAFE && value >= -SAFE;
+const TOO_LARGE =
   "Its figures run past what Avalon Flow can add up exactly, so it couldn't check them. Send a shorter period.";
 export type TableResult =
   | { readonly _tag: "read"; readonly statement: Statement }
@@ -279,12 +279,12 @@ const SHAPES = [0, 1, 2, 3, 4].map((digits) =>
   digits === 0 ? /\d,\d{3}/ : new RegExp(String.raw`\d[.,]\d{${digits}}\b|\d,\d{3}`),
 );
 /** Only something printed as money: with paise or grouping, so a cheque number never reads as one. */
-export const looksLikeMoney = (text: string, digits = 2) =>
+const looksLikeMoney = (text: string, digits = 2) =>
   (SHAPES[digits] ?? SHAPES[2]!).test(pointDecimal(text, digits)) &&
   parseAmount(text, digits) !== undefined;
 
 /** The line naming a date, the narration and an amount: the columns the rows sit under. */
-export const isHeaderLine = (line: string) =>
+const isHeaderLine = (line: string) =>
   /\bdate\b/i.test(line) &&
   /narration|description|particular|detail/i.test(line) &&
   /withdrawal|debit|deposit|credit|amount/i.test(line);
@@ -380,7 +380,7 @@ const PERIOD = new RegExp(
   String.raw`(?:from|period|statement\s+(?:for|of)?)\s*:?\s*${DATE_TEXT}\s*(?:to|-|–|till|until)\s*:?\s*${DATE_TEXT}`,
   "i",
 );
-export const FOREIGN =
+const FOREIGN =
   /\b(USD|EUR|GBP|SGD|AED|AUD|CAD|JPY|CHF|HKD|NZD|SEK|THB|MYR|CNY|ZAR|SAR|QAR)\s?([\d,]+(?:\.\d{1,2})?)\b|\b([\d,]+\.\d{2})\s?(USD|EUR|GBP|SGD|AED|AUD|CAD|JPY|CHF|HKD|NZD|SEK|THB|MYR|CNY|ZAR|SAR|QAR)\b/;
 
 const lineText = (line: Line) => line.map((cell) => cell.text.trim()).join(" ");
@@ -569,7 +569,7 @@ const firstAmount = (
   return undefined;
 };
 
-export const END_OF_TABLE =
+const END_OF_TABLE =
   /statement summary|^\s*\*+\s*end of statement|opening balance.*closing bal|^total\b|^grand total|closing balance includes/i;
 
 type Draft = {
@@ -636,7 +636,7 @@ const balanceValue = (amount: ParsedAmount, kind: Statement["kind"]) =>
 
 const OPENING = /^(opening|previous|last statement)\s*(bal|balance|statement balance|dues?)\b/;
 const CLOSING = /^(closing|total)\s*(bal|balance|dues?|amount due)\b|^total amount due\b/;
-export const FORWARD = {
+const FORWARD = {
   opening: /\b(?:brought\s+forward|b\/f)\b/i,
   closing: /\b(?:carried\s+forward|c\/f)\b/i,
 };
@@ -957,7 +957,7 @@ const dailyStep = (rows: ReadonlyArray<Movement>) => {
 };
 
 /** An end-of-day balance says nothing about the balance after an earlier row that day. */
-export const dayEndRows = (rows: ReadonlyArray<StatementRow>, step = dailyStep(rows)) => {
+const dayEndRows = (rows: ReadonlyArray<StatementRow>, step = dailyStep(rows)) => {
   return step === undefined
     ? rows
     : rows.map((row, index) =>
@@ -1076,7 +1076,7 @@ export const settleOrder = (rows: ReadonlyArray<Movement>, facts: Balances) => {
 };
 
 /** A signed amount for people; only ever given one `isExact` holds. */
-export const signedMoney = (value: number | bigint, currency: string) => {
+const signedMoney = (value: number | bigint, currency: string) => {
   const minor = BigInt(value);
   return `${minor < 0n ? "−" : ""}${formatMoney({ minor: Number(minor < 0n ? -minor : minor), currency })}`;
 };

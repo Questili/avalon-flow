@@ -1,3 +1,4 @@
+import { KIN_ENGINE_IMPORT_COPY } from "@t3tools/client-runtime/kin/engine/importCopy";
 import {
   KIN_IMPORT_FILE,
   kinImportLeftOut,
@@ -87,14 +88,12 @@ export function EngineImportPanel(props: {
     <div className="flex flex-col gap-6" data-engine-import aria-busy={busy !== null || undefined}>
       {online ? null : (
         <Alert variant="info">
-          <AlertDescription>{gt`You're offline. Importing needs a connection.`}</AlertDescription>
+          <AlertDescription>{m(KIN_ENGINE_IMPORT_COPY.offline)}</AlertDescription>
         </Alert>
       )}
       {paused ? (
         <Alert variant="warning">
-          <AlertDescription>
-            {gt`This Space is paused. An owner can turn it back on.`}
-          </AlertDescription>
+          <AlertDescription>{m(KIN_ENGINE_IMPORT_COPY.paused)}</AlertDescription>
         </Alert>
       ) : null}
       {problem === null ? null : (
@@ -120,7 +119,7 @@ export function EngineImportPanel(props: {
               onClick={() => setAsking({ batch: applied.batch, label: applied.kindLabel })}
             >
               <RotateCcwIcon />
-              {gt`Undo this import`}
+              {m(KIN_ENGINE_IMPORT_COPY.undoThisImport)}
             </Button>
             <Button size="sm" variant="ghost" onClick={importing.startOver}>
               {gt`Import another`}
@@ -264,9 +263,7 @@ export function EngineImportPanel(props: {
               {review.check.ready && coming !== null && coming.each.length > 1 ? (
                 <p>{gt`This adds ${{ added: said(coming) }}.`}</p>
               ) : null}
-              {review.check.ready ? null : (
-                <p>{gt`Nothing is added until every row fits or is skipped.`}</p>
-              )}
+              {review.check.ready ? null : <p>{m(KIN_ENGINE_IMPORT_COPY.addsWhenReady)}</p>}
             </div>
             <Button
               disabled={!review.check.ready || blocked}
@@ -310,8 +307,8 @@ export function EngineImportPanel(props: {
           asking === null
             ? null
             : {
-                title: gt`Undo the import of ${{ label: asking.label }}?`,
-                detail: gt`This removes the records it added. Any that someone changed since, or that another record links to, stay.`,
+                title: m(KIN_ENGINE_IMPORT_COPY.undoAsk(asking.label)),
+                detail: m(KIN_ENGINE_IMPORT_COPY.undoDetail),
                 action: gt`Undo import`,
                 destructive: true,
               }
@@ -335,6 +332,7 @@ function Unlock(props: {
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [password, setPassword] = useState("");
   return (
     <SpaceSurface className="p-4">
@@ -349,8 +347,8 @@ function Unlock(props: {
       >
         <label htmlFor="engine-import-password" className="text-sm text-foreground wrap-anywhere">
           {props.wrong
-            ? gt`That password didn't open ${{ file: props.name }}. Check it and type it once more.`
-            : gt`${{ file: props.name }} opens with a password. It is used once and not kept.`}
+            ? m(KIN_ENGINE_IMPORT_COPY.wrongPassword(props.name))
+            : m(KIN_ENGINE_IMPORT_COPY.needsPassword(props.name))}
         </label>
         <Input
           id="engine-import-password"
@@ -372,7 +370,7 @@ function Unlock(props: {
             {gt`Open it`}
           </Button>
           <Button size="sm" variant="ghost" disabled={props.checking} onClick={props.onCancel}>
-            {gt`Choose another file`}
+            {m(KIN_ENGINE_IMPORT_COPY.chooseAnotherFile)}
           </Button>
         </div>
       </form>
@@ -388,6 +386,7 @@ function Choose(props: {
   readonly onProblem: (problem: string | null) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const most = new Intl.NumberFormat(useLocale()).format(KIN_ENGINE_TRANSFER_MAX_ROWS);
   const { disabled, checking } = props;
   const [paste, setPaste] = useState(false);
@@ -471,7 +470,7 @@ function Choose(props: {
               {gt`Drop an Excel or CSV file here, or choose one`}
             </p>
             <p className="text-xs text-muted-foreground">
-              {gt`First row names the columns. Up to ${{ count: most }} rows.`}
+              {m(KIN_ENGINE_IMPORT_COPY.firstRow(most))}
             </p>
           </div>
           <input
@@ -480,7 +479,7 @@ function Choose(props: {
             accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,.pdf,.xls,.xlsx"
             className="sr-only"
             tabIndex={-1}
-            aria-label={gt`Choose a file`}
+            aria-label={m(KIN_ENGINE_IMPORT_COPY.chooseAFile)}
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";

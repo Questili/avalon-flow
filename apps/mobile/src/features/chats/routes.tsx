@@ -70,7 +70,7 @@ import { KinDevicesScreen } from "./KinDevicesScreen";
 import { KinProfileEditScreen, KinProfileScreen } from "./KinProfileScreen";
 import { KinTeammateScreen } from "./KinTeammateScreen";
 import { KinWaitingScreen } from "./KinWaitingScreen";
-import { setKinViewerActions } from "../../lib/kinViewerActions";
+import { setKinViewerActions } from "./state/kinViewerActions";
 
 setKinViewerActions(useImportFromViewer);
 

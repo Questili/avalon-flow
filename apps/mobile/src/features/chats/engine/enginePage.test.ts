@@ -1,7 +1,7 @@
 import {
   KIN_ENGINE_SAMPLES,
   KIN_ENGINE_SAMPLE_TODAY,
-} from "@t3tools/client-runtime/kin/engine/samples";
+} from "@t3tools/client-runtime/kin/engine/samples.testkit";
 import { spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import type { KinEngineColumn, KinEngineRow } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";

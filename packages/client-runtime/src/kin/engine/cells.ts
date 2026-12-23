@@ -72,7 +72,7 @@ export function kinEngineDay(value: string, context: KinLookContext): string {
 }
 
 /** "Today, 11:00", "15 Dec". */
-export function kinEngineWhen(value: string, context: KinLookContext): string {
+function kinEngineWhen(value: string, context: KinLookContext): string {
   const day = kinEngineDay(value, context);
   const time = kinEngineTime(value, context);
   return time === null ? day : resolver(context)(COPY.dayAt(day, time));
@@ -157,7 +157,7 @@ export function kinCellText(
   return texts.join(cell._tag === "money" ? " + " : ", ");
 }
 
-export function kinCellRole(type: KinEngineValueType): KinCellRole {
+function kinCellRole(type: KinEngineValueType): KinCellRole {
   switch (type._tag) {
     case "money":
       return "amount";

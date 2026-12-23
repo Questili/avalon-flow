@@ -2,7 +2,7 @@ import { cn } from "../../lib/utils";
 import { SPACE_FILL } from "./surfaces";
 
 /** One column reads best narrow; a side column or a board keeps the room it needs. */
-export const spaceWidth = (wide: boolean) => (wide ? "max-w-7xl" : "max-w-5xl");
+const spaceWidth = (wide: boolean) => (wide ? "max-w-7xl" : "max-w-5xl");
 
 export function SpaceCanvas(props: {
   readonly main?: boolean;

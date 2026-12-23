@@ -45,7 +45,7 @@ export function kinListQuery(query: KinListQuery): KinListQuery {
 export const kinListNarrowed = (query: KinListQuery) =>
   query.search !== undefined || query.filters !== undefined;
 
-export const kinViewFilterActive = (filter: KinEngineViewFilter): boolean =>
+const kinViewFilterActive = (filter: KinEngineViewFilter): boolean =>
   (filter.is?.length ?? 0) > 0 ||
   (filter.contains !== undefined && filter.contains.trim() !== "") ||
   filter.from !== undefined ||

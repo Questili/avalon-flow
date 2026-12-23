@@ -16,7 +16,7 @@ import {
   closeKinEngineQuickAdd,
   kinEngineQuickAddAtom,
   type KinEngineQuickAddRequest,
-} from "./useEngineSearch";
+} from "./engineSearchHooks";
 
 /** Mounts the quick-add dialog when opened from the command palette anywhere in Avalon Flow. */
 export function EngineQuickAddHost() {

@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinActIdle, kinActLabel, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
@@ -140,7 +141,6 @@ export function EnginePage(props: {
 }
 
 function PageGap(props: { readonly state: EnginePageState; readonly pane?: boolean }) {
-  const gt = useGT();
   const m = useMessages();
   const { state } = props;
   if (state._tag === "failed")
@@ -157,11 +157,9 @@ function PageGap(props: { readonly state: EnginePageState; readonly pane?: boole
   if (state._tag === "gone")
     return (
       <KinWorkNotice
-        title={props.pane === true ? gt`This isn't here any more` : m(KIN_SPACE_COPY.noAccessTitle)}
+        title={props.pane === true ? m(KIN_ENGINE_PAGE_COPY.gone) : m(KIN_SPACE_COPY.noAccessTitle)}
         detail={
-          props.pane === true
-            ? gt`It was removed, or it's no longer shared with you.`
-            : m(KIN_SPACE_COPY.goneDetail)
+          props.pane === true ? m(KIN_ENGINE_PAGE_COPY.goneDetail) : m(KIN_SPACE_COPY.goneDetail)
         }
       />
     );
@@ -465,6 +463,7 @@ function PageNotes(props: {
   readonly space: KinEngineCard;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { host, readAt } = props;
   const time = readAt === null ? null : formatKinWhen(readAt, "time", { zone: host.zone });
   return (
@@ -480,9 +479,7 @@ function PageNotes(props: {
       )}
       {props.space.paused ? (
         <Alert variant="warning">
-          <AlertDescription>
-            {gt`This Space is paused. You can read it, but nothing can be changed.`}
-          </AlertDescription>
+          <AlertDescription>{m(KIN_ENGINE_PAGE_COPY.pausedReadOnly)}</AlertDescription>
         </Alert>
       ) : null}
     </>
