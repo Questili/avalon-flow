@@ -1368,12 +1368,35 @@ describe("SpaceTriggers", () => {
         "Equipment Loans: Rhea gave you 7 loans: “Kit 0”, “Kit 1”, “Kit 2”, “Kit 3”, “Kit 4” and 2 more.",
       ]);
 
+      // Many saves between two looks are one message for each person who gave them.
+      for (let at = 0; at < 6; at += 1)
+        yield* writeLoan(rhea, true, [
+          { do: "add", kind: "loans", with: { item: `Bag ${at}`, holder: zoya } },
+        ]);
+      assert.deepStrictEqual(yield* news(zoyaChat), [
+        "Equipment Loans: Rhea gave you 6 loans: “Bag 0”, “Bag 1”, “Bag 2”, “Bag 3”, “Bag 4” and 1 more.",
+      ]);
+
+      // What changes hands while the Space is paused is counted and never told.
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Rope", holder: zoya } },
+      ]);
+      yield* store.pause(orgId, "loans", true, rhea);
+      assert.deepStrictEqual(yield* news(zoyaChat), []);
+      yield* store.pause(orgId, "loans", false, rhea);
+      assert.deepStrictEqual(yield* news(zoyaChat), []);
+
       const [row] = (yield* triggers.list(as(rhea), { orgId, space: "loans" })).triggers;
       assert.strictEqual(row!.name, "Tell whoever is put under “Holder” on a loan");
       const { runs } = yield* triggers.runs(as(rhea), { orgId, triggerId: row!.triggerId });
       assert.include(
         runs.map((run) => run.summary),
         "Equipment Loans: loan “Crane” has someone new under “Holder”. Told Zoya.",
+      );
+      assert.include(
+        runs.map((run) => run.summary),
+        "1 came up while this was waiting. Nobody was told.",
       );
     }).pipe(Effect.provide(baseLayer)),
   );
