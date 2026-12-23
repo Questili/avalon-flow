@@ -5,10 +5,11 @@ import {
   type KinNeedPicks,
   type KinRolePicks,
 } from "@t3tools/client-runtime/kin/engine/rolePeople";
+import { kinListed } from "@t3tools/client-runtime/kin/kinList";
 import { kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import { KinPersonId } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -44,6 +45,7 @@ export function EngineAskPeople(props: {
   const { target, spaces, online } = props;
   const gt = useGT();
   const locale = useLocale();
+  const m = useMessages();
   const [picks, setPicks] = useState<KinRolePicks>({});
   const [needPicks, setNeedPicks] = useState<KinNeedPicks>({});
   const [finding, setFinding] = useState<string | null>(null);
@@ -66,8 +68,10 @@ export function EngineAskPeople(props: {
   const nameOf = (who: ReadonlyArray<string | null>) =>
     who.includes(null)
       ? null
-      : new Intl.ListFormat(locale).format(
+      : kinListed(
           read.team.filter((one) => who.includes(one.id)).map((one) => one.name),
+          locale,
+          m,
         );
   const give = async () => {
     if (await setRoles(read, changes)) {
