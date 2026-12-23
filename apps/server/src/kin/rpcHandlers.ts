@@ -44,7 +44,6 @@ import { accessOf } from "./people/KinAccess.ts";
 import { heldHandovers } from "./people/handoverRows.ts";
 import { makeKinPushHandlers } from "./push/rpcHandlers.ts";
 import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
-import { retiredRpcs } from "./retiredRpcs.ts";
 import { makeKinLevelAndAuditHandlers } from "./levelAndAuditHandlers.ts";
 import { KinDecisionModel } from "./connections/marking.ts";
 import { makeKinBillSenderHandlers } from "./bills/billMail/rpcHandlers.ts";
@@ -198,7 +197,6 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinChatHandlers(session)),
     ...(yield* makeKinLevelAndAuditHandlers(session)),
     ...(yield* makeKinMemoryHandlers(session)),
-    ...retiredRpcs,
     ...(yield* makeKinWorkHandlers(session)),
     ...(yield* makeKinFilesHandlers(session)),
     ...(yield* makeKinScheduledHandlers(session)),

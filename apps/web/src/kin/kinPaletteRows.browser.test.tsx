@@ -152,7 +152,6 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       ...actual.kinClient,
       inbox: () => inbox,
       leads: () => leads,
-      workRead: gated(actual.kinClient.workRead),
       search: {
         ...actual.kinClient.search,
         run: (_registry: unknown, { input }: { input: { text: string; messages?: true } }) =>

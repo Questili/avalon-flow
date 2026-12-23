@@ -94,7 +94,6 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { usePreparedConnection } from "../../state/session";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useKinShell } from "./state/useKinShell";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { ThreadMarkdownImage } from "../threads/ThreadMarkdownImage";
@@ -102,8 +101,8 @@ import { KinDocReadersRow } from "./components/KinDocReadersRow";
 import { KinLoading } from "./components/KinScreenState";
 import { KinDetailSkeleton } from "./components/KinSkeletons";
 import { KinWorkFrame } from "./components/KinWorkPieces";
-import { KinDocFileRows } from "./KinInvoice";
-import { KinLinkedSection, useKinOpenLinked } from "./KinWorkItemScreen";
+import { KinDocFileRows } from "./components/KinDocFileRows";
+import { KinLinkedSection, useKinOpenLinked } from "./components/KinLinkedSection";
 import { kinClient } from "./state/kinClient";
 import { useKinDocLabel } from "./state/useKinDocLabel";
 import { useKinDoc } from "./state/useKinDocs";
@@ -451,8 +450,7 @@ function KinDocBody(
   // A generated file (an invoice PDF) has no words to compare or export as Markdown.
   const generated = kinDocIsGeneratedFile(doc);
   const previous = generated ? null : kinDocPrevious(doc.version);
-  const shell = useKinShell(environmentId);
-  const privacy = doc.readers === undefined ? kinDocPrivacy(doc, shell) : null;
+  const privacy = doc.readers === undefined ? kinDocPrivacy(doc) : null;
   const label = useKinDocLabel(target, doc);
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const kind = kinDocKindOf(doc);
@@ -766,7 +764,7 @@ function KinDocBody(
                     label={party.title}
                     accessibilityLabel={`Open ${party.title}`}
                     onPress={() =>
-                      openRecord("KinClient", { environmentId, orgId, party: party.key })
+                      openRecord("KinRecordLanding", { environmentId, orgId, key: party.key })
                     }
                   />
                 )}
@@ -777,7 +775,7 @@ function KinDocBody(
                     label={project.title}
                     accessibilityLabel={`Open ${project.title}`}
                     onPress={() =>
-                      openRecord("KinProject", { environmentId, orgId, project: project.key })
+                      openRecord("KinRecordLanding", { environmentId, orgId, key: project.key })
                     }
                   />
                 )}
@@ -956,8 +954,7 @@ function KinDocBody(
             ))
           )}
           <View className="pt-3">
-            {/* The chips above name the doc's client and project already. */}
-            <KinLinkedSection item={doc} parentsShown onOpen={openLinked} />
+            <KinLinkedSection doc={doc} onOpen={openLinked} />
           </View>
         </KinScrollView>
       </ScreenContent>

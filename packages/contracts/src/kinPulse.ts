@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { KinRequestId } from "./kinSchemas.ts";
 import { KinAgentId, KinChatError, KinOrgId, KinPersonId } from "./kinChat.ts";
 import { CanonicalUtcTimestamp, KinMemoryItemId } from "./kinLead.ts";
 import { KinCurrency, KinDay, KinMoney } from "./kinMoney.ts";
@@ -260,7 +259,7 @@ export type KinPulseRead = typeof KinPulseRead.Type;
 export const KinPulseScreenRead = Schema.Struct({
   ...KinPulseRead.fields,
   outline: Schema.optional(KinPulseOutline),
-  /** Tasks' own Needs you count (`kin.work.list` by move), on a stream that asked for it. */
+  /** Tasks' own Needs you count by move, on a stream that asked for it. */
   tasksNeedsYou: Schema.optional(NonNegativeInt),
 });
 export type KinPulseScreenRead = typeof KinPulseScreenRead.Type;
@@ -405,33 +404,6 @@ export const KinGoal = Schema.Struct({
 });
 export type KinGoal = typeof KinGoal.Type;
 
-export const KinGoalsInput = Schema.Struct({ orgId: KinOrgId });
-export type KinGoalsInput = typeof KinGoalsInput.Type;
-export const KinGoalsResult = Schema.Struct({
-  goals: Schema.Array(KinGoal),
-  asOf: CanonicalUtcTimestamp,
-});
-export type KinGoalsResult = typeof KinGoalsResult.Type;
-
-/** Adds a goal, or with `key` and `rev` changes one; `state` marks it reached or drops it. */
-export const KinGoalSaveInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: Schema.optional(KinRecordKey),
-  rev: Schema.optional(NonNegativeInt),
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
-  measure: KinGoalMeasure,
-  /** As written: "40 lakh", "₹40,00,000", "12". */
-  target: TrimmedNonEmptyString.check(Schema.isMaxLength(60)),
-  /** A manual goal's number now. */
-  current: Schema.optional(Schema.NullOr(Schema.Finite)),
-  unit: Schema.optional(Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(40)))),
-  startsOn: KinDay,
-  dueOn: KinDay,
-  state: Schema.optional(Schema.Literals(["open", "done", "dropped"])),
-  clientRequestId: KinRequestId,
-});
-export type KinGoalSaveInput = typeof KinGoalSaveInput.Type;
-
 // Check-ins: the times an agent looks over the pulse, set in Kin Settings or in chat.
 
 /** "09:30", in the owner's time zone. */
@@ -569,8 +541,6 @@ export const KinPulseRpcs = [
     success: KinPulseAsideResult,
     error,
   }),
-  Rpc.make("kin.goals.list", { payload: KinGoalsInput, success: KinGoalsResult, error }),
-  Rpc.make("kin.goals.save", { payload: KinGoalSaveInput, success: KinGoal, error }),
   Rpc.make("kin.checkIns.list", { payload: KinCheckInsInput, success: KinCheckInsResult, error }),
   Rpc.make("kin.checkIns.save", {
     payload: KinCheckInSaveInput,
@@ -587,8 +557,6 @@ export const KIN_PULSE_RPC_SCOPES = {
   "kin.pulse.subscribe": AuthKinChatScope,
   "kin.pulse.handle": AuthKinChatScope,
   "kin.pulse.aside": AuthKinChatScope,
-  "kin.goals.list": AuthKinChatScope,
-  "kin.goals.save": AuthKinChatScope,
   "kin.checkIns.list": AuthKinChatScope,
   "kin.checkIns.save": AuthKinChatScope,
   "kin.checkIns.act": AuthKinChatScope,

@@ -25,5 +25,5 @@ export const refreshKinCacheDays = kin.refreshKinCacheDays;
 export const retryKinAccess = kin.retryAccess;
 export const refreshKinAccessMe = kin.refreshAccessMe;
 export const markKinHostKnown = kin.markKinHostKnown;
-/** Which atom each data hook reads, and what a change reads again. */
-export const kinReads = makeKinScreenReads(kinClient, appAtomRegistry);
+/** Which atom each data hook reads. */
+export const kinReads = makeKinScreenReads(kinClient);

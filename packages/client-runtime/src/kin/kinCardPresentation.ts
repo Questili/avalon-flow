@@ -6,25 +6,20 @@ import {
   KIN_MAIL_RULE_CARD_TYPE,
   KinMailRuleCardState,
   KIN_MEMORY_CHANGES_CARD,
-  KIN_MONEY_IN_CHECK_CARD,
-  KIN_STATEMENT_PASSWORD_CARD,
   KIN_SECRET_REQUEST_CARD,
   KinSecretRequestCardState,
-  KIN_STATEMENT_REVIEW_CARD,
   KinOwnerCheckCard,
   KinReminderCard,
   KinRoutineCard,
   KinScheduledTaskCard,
   KinTaskCardState,
   kinTaskCardActive,
-  KinUiRef,
   KinVisualCardState,
   type EnvironmentId,
   type KinMessage,
   type KinOrgId,
   type KinPersonId,
   type KinRoutineSection,
-  type KinStatementReviewCard,
   type KinWidget,
   kinWhenFormat,
 } from "@t3tools/contracts";
@@ -43,7 +38,6 @@ import {
 } from "./kinHostCare.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinMailRuleCardView } from "./kinMailRules.ts";
-import { kinMoneyInCheckView, type KinMoneyInCheckView } from "./kinMoneyInCheck.ts";
 import { kinSentences } from "./kinScreenState.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { kinZoneLabel } from "./kinTimeZone.ts";
@@ -67,12 +61,6 @@ import {
   kinTitleAfterKind,
   type KinDeferralCardView,
 } from "./kinDeferralPresentation.ts";
-import {
-  kinStatementPasswordView,
-  kinStatementReviewView,
-  type KinStatementPasswordView,
-  type KinStatementReviewView,
-} from "./kinStatementPresentation.ts";
 import {
   kinMemoryChangesView,
   type KinMemoryChangesCardView,
@@ -120,17 +108,13 @@ export type KinCardView =
   | { readonly kind: "choice"; readonly choice: KinChoiceCardView }
   | { readonly kind: "country"; readonly country: KinCountryCardView }
   | { readonly kind: "chart"; readonly chart: KinChartView }
-  | { readonly kind: "ui"; readonly ref: KinUiRef; readonly widget: KinWidget }
   | { readonly kind: "visual"; readonly orgId: KinOrgId; readonly visual: KinVisualCardState }
   | { readonly kind: "digest"; readonly digest: KinDigestCardView }
   | { readonly kind: "memory_changes"; readonly changes: KinMemoryChangesCardView }
   | { readonly kind: "doc"; readonly doc: KinDocCardView }
-  | { readonly kind: "statement_review"; readonly review: KinStatementReviewView }
-  | { readonly kind: "statement_password"; readonly password: KinStatementPasswordView }
   /** T3's own secret request, drawn by T3's card: what it asks and where it stands, no value. */
   | { readonly kind: "secret_request"; readonly item: KinSecretRequestCardState }
   | { readonly kind: "bill_batch"; readonly bills: KinBillBatchCardView }
-  | { readonly kind: "money_in_check"; readonly check: KinMoneyInCheckView }
   /** Drawn with the reader's clock (`kinHostTroubleCardView`), so it carries the widget. */
   | { readonly kind: "host_trouble"; readonly widget: KinWidget }
   /** Drawn with the reader's clock and level (`kinMailRuleCardView`), so it carries the widget. */
@@ -152,7 +136,6 @@ const STATUS: Record<TaskStatus, { readonly label: string; readonly tone: KinTas
 
 const decodeTaskState = Schema.decodeUnknownOption(KinTaskCardState);
 const decodeRoutine = Schema.decodeUnknownOption(KinRoutineCard);
-const decodeUi = Schema.decodeUnknownOption(KinUiRef);
 const decodeVisual = Schema.decodeUnknownOption(KinVisualCardState);
 const decodeSecretRequest = Schema.decodeUnknownOption(KinSecretRequestCardState);
 const decodeReminder = Schema.decodeUnknownOption(KinReminderCard);
@@ -741,10 +724,6 @@ function kinLiveCardView(
       const chart = kinChartCardView(widget);
       return chart === null ? unknown(widget, resolve) : { kind: "chart", chart };
     }
-    case "ui": {
-      const ref = decodeUi(widget.state);
-      return Option.isSome(ref) ? { kind: "ui", ref: ref.value, widget } : unknown(widget, resolve);
-    }
     case "visual": {
       const visual = decodeVisual(widget.state);
       return Option.isSome(visual)
@@ -761,16 +740,6 @@ function kinLiveCardView(
       const doc = kinDocCardView(widget);
       return doc === null ? unknown(widget, resolve) : { kind: "doc", doc };
     }
-    case KIN_STATEMENT_REVIEW_CARD: {
-      const review = kinStatementReviewView(widget);
-      return review === null ? unknown(widget, resolve) : { kind: "statement_review", review };
-    }
-    case KIN_STATEMENT_PASSWORD_CARD: {
-      const password = kinStatementPasswordView(widget);
-      return password === null
-        ? unknown(widget, resolve)
-        : { kind: "statement_password", password };
-    }
     case KIN_SECRET_REQUEST_CARD: {
       const item = decodeSecretRequest(widget.state);
       return Option.isSome(item)
@@ -780,10 +749,6 @@ function kinLiveCardView(
     case KIN_BILL_BATCH_CARD: {
       const bills = kinBillBatchCardView(widget);
       return bills === null ? unknown(widget, resolve) : { kind: "bill_batch", bills };
-    }
-    case KIN_MONEY_IN_CHECK_CARD: {
-      const check = kinMoneyInCheckView(widget);
-      return check === null ? unknown(widget, resolve) : { kind: "money_in_check", check };
     }
     case KIN_MEMORY_CHANGES_CARD: {
       const changes = kinMemoryChangesView(widget);
@@ -941,30 +906,6 @@ export function kinMailRuleReceipt(
   }
 }
 
-/** An applied or replaced statement; an undone one stays open to confirm again. */
-export function kinStatementReceipt(
-  card: Pick<KinStatementReviewCard, "status" | "title">,
-  resolve: M = mSource,
-): KinCardReceipt | null {
-  switch (card.status) {
-    case "applied":
-      return {
-        tone: "done",
-        status: resolve(KIN_CARD_RECEIPT_COPY.recorded),
-        summary: card.title,
-      };
-    case "replaced":
-      return {
-        tone: "muted",
-        status: resolve(KIN_CARD_RECEIPT_COPY.replaced),
-        summary: card.title,
-      };
-    case "open":
-    case "undone":
-      return null;
-  }
-}
-
 /**
  * A bill batch with nothing left for anyone: read to the end, no bill needing a person, and no
  * clean set left to keep. An older host that draws no clean set never folds, as it can't say.
@@ -982,16 +923,6 @@ export function kinBillBatchReceipt(
   return outstanding
     ? null
     : { tone: "done", status: resolve(KIN_CARD_RECEIPT_COPY.billsDone), summary: bills.text };
-}
-
-/** A money-in check a newer one replaced; the current check stays whole, gaps and all. */
-export function kinMoneyInReceipt(
-  check: KinMoneyInCheckView,
-  resolve: M = mSource,
-): KinCardReceipt | null {
-  return check.superseded
-    ? { tone: "muted", status: resolve(KIN_CARD_RECEIPT_COPY.newerCheck), summary: check.title }
-    : null;
 }
 
 // "<who> said not now…" in either of its forms, matched on the words around the name.

@@ -64,7 +64,6 @@ export const kinFiles = makeKinFilesClient(connectionAtomRuntime);
 export const {
   useKinFilesChanges,
   useKinFilesSearch,
-  useKinFilesUnder,
   useKinFileItem,
   useKinFileLines,
   useKinFilesDisplay,

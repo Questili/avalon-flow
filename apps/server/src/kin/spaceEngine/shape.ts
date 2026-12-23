@@ -51,6 +51,7 @@ const FIELD: Shape = {
     as: "text",
     lasts: "formula",
     until: "text",
+    applies: { map: "names" },
     currency: "text",
     pattern: "text",
     at: "text",

@@ -172,7 +172,7 @@ roles:
             result,
             quiet,
           ],
-        do: [edit, to_new, to_in_talks, to_proposal, to_deciding, win, lose, reopen],
+        do: [add, edit, to_new, to_in_talks, to_proposal, to_deciding, win, lose, reopen],
       }
 screens:
   home:

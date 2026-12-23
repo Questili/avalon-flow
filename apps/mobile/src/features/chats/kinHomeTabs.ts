@@ -1,12 +1,7 @@
 import { kinHostSignedOut, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
-import { kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
-import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
-import { type EnvironmentId, KinSpaceId } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import { type EnvironmentId } from "@t3tools/contracts";
 
 import { kinPhoneSpaceId } from "./kinPhoneDock";
-
-const isSpace = Schema.is(KinSpaceId);
 
 export type KinPhoneTabBody =
   | { readonly _tag: "accessEnded" }
@@ -47,75 +42,6 @@ export function kinMountedTabs<Id extends string>(
   return next.length === previous.length && next.every((id, at) => id === previous[at])
     ? previous
     : next;
-}
-
-type KinHomeTabBody =
-  | { readonly _tag: "accessEnded" }
-  | { readonly _tag: "chats" }
-  | { readonly _tag: "space"; readonly space: string }
-  | {
-      readonly _tag: "place";
-      readonly place: "tasks" | "money" | "clients" | "files";
-      readonly searchDeals: boolean;
-    };
-
-/**
- * What a dock tab draws. Once the host has ended this person's access, every tab says so and
- * none draws the company's tasks, money or files from what the phone held.
- */
-export function kinHomeTabBody(input: {
-  readonly tab: string;
-  readonly space?: boolean;
-  readonly accessEnded: boolean;
-  readonly work: boolean;
-}): KinHomeTabBody {
-  const { tab } = input;
-  if (input.accessEnded) return { _tag: "accessEnded" } as const;
-  if (!input.work) return { _tag: "chats" } as const;
-  const primary = kinPrimarySpace(tab);
-  if (primary && input.space) return { _tag: "space", space: primary } as const;
-  if (primary || tab === "files")
-    return { _tag: "place", place: primary ?? "files", searchDeals: false } as const;
-  if (tab === "deals")
-    return input.space
-      ? ({ _tag: "space", space: "prospects" } as const)
-      : ({ _tag: "place", place: "clients", searchDeals: true } as const);
-  if (tab.startsWith("space:")) {
-    const space = tab.slice("space:".length);
-    if (isSpace(space)) return { _tag: "space", space } as const;
-  }
-  return { _tag: "chats" } as const;
-}
-
-type ListedSpace = { readonly id: string; readonly archived?: boolean };
-
-/**
- * Whether a home opens as its Space. The host lists every Space this person may open (an older
- * one left a starter Prospects out until it held something); a host that lists Tasks draws every
- * home as a Space, so that Prospects opens too. A host that lists no Spaces keeps its places.
- */
-export function kinHomeOpensSpace(
-  space: "tasks" | "money" | "clients" | "projects" | "prospects",
-  spaces: ReadonlyArray<ListedSpace>,
-) {
-  const listed = spaces.find((one) => one.id === space);
-  if (listed) return listed.archived !== true;
-  return space === "prospects" && spaces.some((one) => one.id === "tasks");
-}
-
-/**
- * Whether a dock tab opens its Space. A primary place does while the host hasn't said which
- * Spaces it has, so a host with Spaces never draws the old screen first; once it has said, one it
- * left out is closed to this person and its place says why.
- */
-export function kinTabOpensSpace(
-  tab: string,
-  layout: boolean,
-  spaces: ReadonlyArray<ListedSpace> | null,
-) {
-  if (layout) return true;
-  if (kinPrimarySpace(tab)) return spaces === null;
-  return tab === "deals" && spaces !== null && kinHomeOpensSpace("prospects", spaces);
 }
 
 /** The environments in `next` that `previous` didn't hold: access that ended just now. */
@@ -169,16 +95,4 @@ export function kinTabThemes<Id extends string>(
       ? { ...previous.fresh, [shown]: (previous.fresh[shown] ?? 0) + 1 }
       : previous.fresh,
   };
-}
-
-/** Keep an open form through a layout change, but never through loss of access. */
-export function kinBarDuringDraft(
-  tabs: readonly KinDockTab[],
-  active: KinDockTab,
-  editing: boolean,
-  available: Readonly<Record<string, string>> | undefined,
-): readonly KinDockTab[] {
-  if (!editing || tabs.includes(active) || !available?.[active] || !tabs.includes("files"))
-    return tabs;
-  return ["chats", ...tabs.slice(1, -1).slice(0, 2), active, "files"];
 }

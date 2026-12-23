@@ -6,7 +6,6 @@ import { useGT, useMessages } from "gt-react-native";
 import { KIN_DOC_CHANGES } from "@t3tools/client-runtime/kin/kinDocChanges";
 import {
   KIN_DOCS,
-  KIN_SEARCH,
   kinDocDiffSummary,
   kinDocIsGeneratedFile,
   kinDocSameWords,
@@ -29,8 +28,8 @@ import { Notice } from "../../components/ui/Notice";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { PatchDiffView } from "../review/PatchDiffView";
-import { KinMissingLink, KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
-import { KinWorkSearch } from "./KinWorkSearch";
+import { KinMissingLink } from "./components/KinFormShell";
+import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { KinDocChangesView } from "./KinDocChangesView";
 import { kinDocVersionOffers } from "./kinDocFileLook";
 import { kinDocVersionParam, useKinDocRestore } from "./KinDocScreen";
@@ -66,12 +65,7 @@ export function KinDocChangesScreen({ route }: StaticScreenProps<KinDocChangesPa
   if (environmentId === null || orgId === null || docKey === null)
     return (
       <KinWorkFrame title="Changes" onClose={() => navigation.goBack()}>
-        <KinMissingLink
-          title="This link doesn't name a doc"
-          kind="doc"
-          environmentId={environmentId}
-          orgId={orgId}
-        />
+        <KinMissingLink />
       </KinWorkFrame>
     );
   return (
@@ -244,12 +238,7 @@ export function KinDocHistoryScreen({ route }: StaticScreenProps<DocRoute>) {
   if (environmentId === null || orgId === null || docKey === null)
     return (
       <KinWorkFrame title={KIN_DOCS.history} onClose={() => navigation.goBack()}>
-        <KinMissingLink
-          title="This link doesn't name a doc"
-          kind="doc"
-          environmentId={environmentId}
-          orgId={orgId}
-        />
+        <KinMissingLink />
       </KinWorkFrame>
     );
   return <KinDocHistory environmentId={environmentId} orgId={orgId} docKey={docKey} />;
@@ -417,37 +406,5 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
         />
       )}
     </KinWorkFrame>
-  );
-}
-
-export type KinSearchParams = {
-  readonly environmentId: string;
-  readonly orgId: string;
-  /** Words the box opens with, such as Tasks' "Search all Spaces". */
-  readonly text?: string;
-};
-
-/** One search box over tasks, clients, contacts, projects, docs, money and, for the owner level, memory. */
-export function KinSearchScreen({ route }: StaticScreenProps<KinSearchParams>) {
-  const navigation = useNavigation();
-  const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
-  const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
-  if (environmentId === null || orgId === null)
-    return (
-      <KinWorkFrame title={KIN_SEARCH.title} onBack={() => navigation.goBack()}>
-        <KinMissingLink
-          title="This link doesn't open anything"
-          kind={null}
-          environmentId={environmentId}
-          orgId={orgId}
-        />
-      </KinWorkFrame>
-    );
-  return (
-    <KinWorkSearch
-      environmentId={environmentId}
-      orgId={orgId}
-      {...(route.params.text === undefined ? {} : { initialText: route.params.text })}
-    />
   );
 }

@@ -9,6 +9,7 @@
     "apps/server/src/kin/DevClock.test.ts",
     "apps/server/src/kin/arrivals/ArrivalFeed.test.ts",
     "apps/server/src/kin/auth/ProofKeySessions.test.ts",
+    "apps/server/src/kin/bills/bills.test.ts",
     "apps/server/src/kin/chat/KinAttachmentStore.test.ts",
     "apps/server/src/kin/chat/TaskCard.testkit.ts",
     "apps/server/src/kin/chat/WakeupAuthority.testkit.ts",
@@ -51,29 +52,20 @@
     "apps/server/src/kin/tasksKey/chat.test.ts",
     "apps/server/src/kin/triggers/KinTriggerScheduler.test.ts",
     "apps/server/src/kin/triggers/KinTriggerStore.test.ts",
-    "apps/server/src/kin/bills/bills.test.ts",
     "apps/server/src/kin/work/statements/statementRead.test.ts",
     "apps/server/src/orchestration-v2/NativeChildWorkQuery.kin.test.ts",
     "apps/server/src/orchestration-v2/ThreadMessageIntake.kin.test.ts",
     "apps/web/src/components/settings/AuthorizedClientsSettings.kin.browser.test.tsx",
     "apps/web/src/hooks/useSettings.kin.test.ts",
     "apps/web/src/kin/KinAgentPage.browser.test.tsx",
-    "apps/web/src/kin/KinAskRecord.browser.test.tsx",
-    "apps/web/src/kin/KinClientDialog.browser.test.tsx",
     "apps/web/src/kin/KinCommandPalette.browser.test.tsx",
     "apps/web/src/kin/KinConfirmGuards.browser.test.tsx",
-    "apps/web/src/kin/KinContactDialog.browser.test.tsx",
-    "apps/web/src/kin/KinImport.browser.test.tsx",
-    "apps/web/src/kin/KinListsPage.browser.test.tsx",
     "apps/web/src/kin/KinReadProblem.browser.test.tsx",
     "apps/web/src/kin/KinSafePreview.browser.test.tsx",
     "apps/web/src/kin/KinScheduledPage.browser.test.tsx",
     "apps/web/src/kin/KinSettingsBackRow.browser.test.tsx",
     "apps/web/src/kin/KinSettingsMoved.browser.test.tsx",
     "apps/web/src/kin/KinUpdatedLine.browser.test.tsx",
-    "apps/web/src/kin/KinWorkDates.browser.test.tsx",
-    "apps/web/src/kin/KinWorkNewDialog.browser.test.tsx",
-    "apps/web/src/kin/KinWorkProjectsTab.browser.test.tsx",
     "apps/web/src/kin/kinNextCode.browser.test.tsx",
     "apps/web/src/kin/kinOwnServer.kin.browser.test.tsx",
     "apps/web/src/kin/settings/KinManagedSetting.browser.test.tsx",
@@ -86,7 +78,6 @@
     "apps/mobile/src/features/chats/components/KinEmptyChat.test.tsx",
     "apps/mobile/src/features/chats/components/KinFold.test.tsx",
     "apps/mobile/src/features/chats/kinSvgSeal.test.ts",
-    "apps/mobile/src/features/chats/state/kinTaskChatState.test.ts",
     "apps/server/src/kin/chat/KinChatService.test.ts",
     "apps/server/src/kin/chat/KinGroups.test.ts",
     "apps/server/src/kin/chat/KinRefreshHub.test.ts",
@@ -118,18 +109,12 @@
     "apps/server/src/provider/Drivers/AntigravityDriver.kin.test.ts",
     "apps/web/src/components/ChatMarkdown.kin.browser.test.tsx",
     "apps/web/src/components/settings/EnvironmentsMap.kin.browser.test.tsx",
-    "apps/web/src/kin/KinAttention.browser.test.tsx",
     "apps/web/src/kin/KinCheckIns.browser.test.tsx",
-    "apps/web/src/kin/KinCountryFirst.browser.test.tsx",
     "apps/web/src/kin/KinFilePreview.browser.test.tsx",
     "apps/web/src/kin/KinGitHubConnect.browser.test.tsx",
-    "apps/web/src/kin/KinGoals.browser.test.tsx",
-    "apps/web/src/kin/KinInvoice.browser.test.tsx",
-    "apps/web/src/kin/KinMoneySuggested.browser.test.tsx",
     "apps/web/src/kin/KinMyMailbox.browser.test.tsx",
     "apps/web/src/kin/KinOwnConnections.browser.test.tsx",
     "apps/web/src/kin/KinReach.browser.test.tsx",
-    "apps/web/src/kin/KinTaskRecord.browser.test.tsx",
     "apps/web/src/kin/KinTurnReceipt.browser.test.tsx",
     "apps/web/src/kin/KinVisualHosts.browser.test.tsx",
     "apps/web/src/kin/kinAlwaysMountedHosts.browser.test.tsx",
@@ -166,14 +151,10 @@
     "apps/web/src/kin/KinFilesSight.browser.test.tsx",
     "apps/web/src/kin/KinFormDiscardGuards.browser.test.tsx",
     "apps/web/src/kin/KinMemoryView.browser.test.tsx",
-    "apps/web/src/kin/KinPlaceCombobox.browser.test.tsx",
-    "apps/web/src/kin/KinSearchDialog.browser.test.tsx",
     "apps/web/src/kin/KinSidePanel.browser.test.tsx",
-    "apps/web/src/kin/KinTaskDiscuss.browser.test.tsx",
     "apps/web/src/kin/KinTasksKeys.browser.test.tsx",
     "apps/web/src/kin/settings/KinBillSendersSection.browser.test.tsx",
-    "apps/web/src/kin/settings/KinMailRuleNew.browser.test.tsx",
-    "apps/web/src/kin/settings/KinStatementPasswordsSection.browser.test.tsx"
+    "apps/web/src/kin/settings/KinMailRuleNew.browser.test.tsx"
   ],
   "4": [
     "apps/mobile/src/lib/composerImages.kin.test.ts",
@@ -192,13 +173,10 @@
     "apps/web/src/kin/KinPeopleChat.browser.test.tsx",
     "apps/web/src/kin/KinStopSetting.browser.test.tsx",
     "apps/web/src/kin/KinVisual.browser.test.tsx",
-    "apps/web/src/kin/KinWorkTasks.browser.test.tsx",
     "apps/web/src/kin/kinSettingsRestore.test.tsx",
-    "apps/web/src/kin/settings/KinBankSendersSection.browser.test.tsx",
     "apps/web/src/kin/settings/KinMailRules.browser.test.tsx"
   ],
   "5": [
-    "apps/mobile/src/features/chats/KinSpaceRows.test.tsx",
     "apps/mobile/src/features/chats/components/KinAgentFace.test.tsx",
     "apps/mobile/src/features/chats/components/KinChatTitle.test.tsx",
     "apps/server/src/kin/arrivals/KinMailRules.test.ts",
@@ -213,14 +191,12 @@
     "apps/web/src/kin/KinFilesInPlace.browser.test.tsx",
     "apps/web/src/kin/KinGroupDialog.browser.test.tsx",
     "apps/web/src/kin/KinMessageRows.browser.test.tsx",
-    "apps/web/src/kin/KinTaskSheetChats.browser.test.tsx",
     "apps/web/src/kin/settings/KinHostStatusPart.browser.test.tsx",
     "apps/web/src/kin/settings/KinRulesPage.browser.test.tsx"
   ],
   "6": [
     "apps/mobile/src/components/ui/Chip.kin.test.tsx",
     "apps/mobile/src/features/chats/KinAgentModelRow.test.tsx",
-    "apps/mobile/src/features/chats/KinSpaceValues.test.tsx",
     "apps/mobile/src/features/chats/components/KinWorkToggleRow.test.tsx",
     "apps/mobile/src/features/chats/state/kinFilesLocal.test.ts",
     "apps/server/src/kin/lead/DelegatedTasks.test.ts",
@@ -232,10 +208,7 @@
     "apps/web/src/kin/KinChatFeedIsolation.browser.test.tsx",
     "apps/web/src/kin/KinGroupSheet.browser.test.tsx",
     "apps/web/src/kin/KinNav.browser.test.tsx",
-    "apps/web/src/kin/KinSettingsOffline.browser.test.tsx",
-    "apps/web/src/kin/KinWorkItemSheet.browser.test.tsx",
-    "apps/web/src/kin/space/SpaceDeal.browser.test.tsx",
-    "apps/web/src/kin/space/SpaceDealFigures.browser.test.tsx"
+    "apps/web/src/kin/KinSettingsOffline.browser.test.tsx"
   ],
   "7": [
     "apps/mobile/src/components/ui/SegmentedControl.shared.kin.test.tsx",
@@ -246,22 +219,18 @@
     "apps/server/src/kin/lead/layer.testkit.ts",
     "apps/server/src/kin/triggers/KinTriggerSink.test.ts",
     "apps/web/src/kin/KinCompanyProfile.browser.test.tsx",
-    "apps/web/src/kin/KinDeals.browser.test.tsx",
     "apps/web/src/kin/KinLazyOffline.browser.test.tsx",
     "apps/web/src/kin/KinLazyReopen.browser.test.tsx",
-    "apps/web/src/kin/KinWorkClients.browser.test.tsx",
     "apps/web/src/kin/kinPaletteRows.browser.test.tsx"
   ],
   "8": [
     "apps/mobile/src/features/chats/components/KinAttachmentImage.test.tsx",
     "apps/mobile/src/features/chats/components/KinAvatar.test.tsx",
-    "apps/mobile/src/features/chats/state/useKinClientsList.test.tsx",
     "apps/server/src/kin/chat/TaskCardUpdater.test.ts",
+    "apps/server/src/kin/docs/docs.test.ts",
     "apps/server/src/kin/host/sessionUpkeep.test.ts",
     "apps/server/src/kin/lead/LeadMemory.test.ts",
-    "apps/server/src/kin/docs/docs.test.ts",
     "apps/web/src/kin/KinConnections.browser.test.tsx",
-    "apps/web/src/kin/KinNeedsYou.browser.test.tsx",
     "apps/web/src/kin/KinSinceLookedLine.browser.test.tsx"
   ],
   "9": [
@@ -288,16 +257,12 @@
   ],
   "12": [
     "apps/mobile/src/features/chats/KinHostStatus.test.tsx",
-    "apps/mobile/src/features/chats/KinSpaceActions.test.tsx",
     "apps/mobile/src/features/chats/state/kinCompanyDrop.test.ts",
     "apps/server/src/assets/AssetAccess.kin.test.ts",
     "apps/server/src/kin/files/agentSave.test.ts"
   ],
   "13": ["apps/server/src/kin/lead/TaskWake.test.ts"],
-  "14": [
-    "apps/server/src/kin/fence/adversarial.testkit.ts",
-    "apps/web/src/kin/KinWorkMoney.browser.test.tsx"
-  ],
+  "14": ["apps/server/src/kin/fence/adversarial.testkit.ts"],
   "15": [
     "apps/mobile/src/features/chats/components/KinAskSheet.test.tsx",
     "apps/mobile/src/features/chats/contract/mcpAppWebView.kin-contract.test.ts",
@@ -308,10 +273,7 @@
     "apps/web/src/kin/KinTeamView.invites.browser.test.tsx"
   ],
   "17": [
-    "apps/mobile/src/features/chats/KinListEntryNew.test.tsx",
     "apps/mobile/src/features/chats/KinPeoplePickScreen.test.tsx",
-    "apps/mobile/src/features/chats/KinSpaceSlots.test.tsx",
-    "apps/mobile/src/features/chats/components/KinAway.test.tsx",
     "apps/mobile/src/features/chats/widgets/KinVisualHostAsk.test.tsx"
   ],
   "18": [
@@ -322,10 +284,6 @@
   ],
   "19": [
     "apps/mobile/src/features/layout/workspace/AndroidWorkspaceNavigation.android.kin.test.tsx"
-  ],
-  "21": [
-    "apps/mobile/src/features/chats/KinBankSenders.test.tsx",
-    "apps/mobile/src/features/chats/components/KinTaskDiscuss.test.tsx"
   ],
   "23": [
     "apps/server/src/kin/lead/layer.test.ts",
@@ -341,13 +299,11 @@
   "28": ["apps/mobile/src/features/chats/components/KinMessageBubble.test.tsx"],
   "29": ["apps/mobile/src/features/chats/KinRemoteImage.test.tsx"],
   "30": ["apps/mobile/src/features/chats/KinGroupScreen.test.tsx"],
-  "33": ["apps/mobile/src/features/chats/kinFormDiscardGuards.test.tsx"],
+  "32": ["apps/mobile/src/features/chats/kinFormDiscardGuards.test.tsx"],
   "43": ["apps/mobile/src/features/chats/KinFilesPhone.test.tsx"],
   "61": ["apps/server/src/kin/mcp/layer.test.ts"],
-  "68": [
-    "apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx",
-    "apps/server/src/kin/lead/WakeupRunner.test.ts"
-  ],
+  "65": ["apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx"],
+  "68": ["apps/server/src/kin/lead/WakeupRunner.test.ts"],
   "93": ["apps/mobile/src/features/chats/KinChatScreen.test.tsx"],
   "105": ["apps/server/src/ws.kin.test.ts"]
 }

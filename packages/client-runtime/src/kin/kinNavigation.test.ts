@@ -1,26 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  KinAccessMeResult,
-  kinAccessAllows,
-  kinRpcAccess,
-  type KinHandoverThing,
-} from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import { kinAccessAllows, kinRpcAccess, type KinHandoverThing } from "@t3tools/contracts";
 
 import { kinPlaceReach } from "./kinJoin.ts";
 import {
-  kinDestinations,
   kinDockBack,
   kinDockSelection,
-  kinDockShown,
   kinPhoneSettingsRows,
-  kinPhoneSettingsSections,
-  kinPrimaryLayout,
   kinSettingsGroups,
-  kinSettingsMenuEntries,
   kinSettingsPageOf,
 } from "./kinNavigation.ts";
-import { kinPlacesFromMe } from "./kinPlaces.ts";
 
 const none = { money: false, clients: false, docs: false };
 // The company's sections with these switched off, as `kin.access.me` sends them.
@@ -31,7 +19,6 @@ const sectionsOff = (...off: ReadonlyArray<string>) => ({
     on: !off.includes(id),
   })),
 });
-const decodeMe = Schema.decodeSync(KinAccessMeResult);
 
 // The seeded roles: the owner and a co-owner run the company; a lead leads a project, a label
 // that opens no place; a member has Clients switched on.
@@ -49,140 +36,6 @@ const ROLES = {
     reaches: kinPlaceReach({ places: { ...none, clients: true } }),
   },
 } as const;
-
-describe("kinDestinations", () => {
-  it("gives each role the destinations it can open, in the dock's order", () => {
-    const of = (role: keyof typeof ROLES) =>
-      kinDestinations({ work: true, refused: none, ...ROLES[role] });
-    expect(of("owner")).toEqual(["chats", "tasks", "money", "clients", "files"]);
-    expect(of("coOwner")).toEqual(["chats", "tasks", "money", "clients", "files"]);
-    expect(of("lead")).toEqual(["chats", "tasks", "files"]);
-    expect(of("member")).toEqual(["chats", "tasks", "clients", "files"]);
-  });
-
-  it("drops a place the host refused, and everything but Chats without Work", () => {
-    expect(
-      kinDestinations({ work: true, refused: { ...none, money: true }, ...ROLES.member }),
-    ).toEqual(["chats", "tasks", "clients", "files"]);
-    expect(kinDestinations({ work: false, refused: none, ...ROLES.owner })).toEqual(["chats"]);
-    // A member whose reach isn't known yet gets no place that may turn out refused.
-    expect(
-      kinDestinations({ work: true, refused: none, ownerLevel: false, reaches: null }),
-    ).toEqual(["chats", "tasks", "files"]);
-  });
-});
-
-describe("kinPlacesFromMe", () => {
-  const me = (
-    access: "owner" | "co_owner" | "member",
-    places: Partial<typeof none>,
-    refused: { readonly money: boolean; readonly docs: boolean } | undefined,
-    leads: ReadonlyArray<string> = [],
-    off: ReadonlyArray<string> = [],
-  ) =>
-    decodeMe({
-      personId: "rhea",
-      access,
-      places: { ...none, ...places },
-      leads: leads.map((key) => ({ recordId: key, key, title: "Invented project" })),
-      ...(refused === undefined ? {} : { refused }),
-      ...(off.length === 0 ? {} : { shell: sectionsOff(...off) }),
-    });
-  const all = ["chats", "tasks", "money", "clients", "files"];
-  // Each role's tabs as the nav and the dock drew them from Work's and Money's streams.
-  it.each([
-    // role, me, owner level, tabs
-    ["owner", me("owner", {}, { money: false, docs: false }), true, all],
-    ["co-owner", me("co_owner", {}, { money: false, docs: false }), true, all],
-    // An older host still names the projects they lead: it opens nothing here.
-    [
-      "lead",
-      me("member", {}, { money: false, docs: false }, ["P-1"]),
-      false,
-      ["chats", "tasks", "files"],
-    ],
-    [
-      "member with Clients",
-      me("member", { clients: true }, { money: true, docs: true }),
-      false,
-      ["chats", "tasks", "clients", "files"],
-    ],
-    [
-      "member with Money",
-      me("member", { clients: true, money: true }, { money: false, docs: true }),
-      false,
-      ["chats", "tasks", "money", "clients", "files"],
-    ],
-    // A section the company turned off leaves everyone's places; Files, Tasks and Chats stay.
-    [
-      "owner, Clients off",
-      me("owner", {}, { money: false, docs: false }, [], ["clients"]),
-      true,
-      ["chats", "tasks", "money", "files"],
-    ],
-    [
-      "owner, Money off",
-      me("owner", {}, { money: false, docs: false }, [], ["money", "invoices"]),
-      true,
-      ["chats", "tasks", "clients", "files"],
-    ],
-    // Invoices and quotes, and Deals, live inside places: no place leaves with them.
-    [
-      "owner, Invoices off",
-      me("owner", {}, { money: false, docs: false }, [], ["invoices"]),
-      true,
-      all,
-    ],
-    ["owner, Deals off", me("owner", {}, { money: false, docs: false }, [], ["deals"]), true, all],
-    [
-      "co-owner, Clients and Money off",
-      me("co_owner", {}, { money: false, docs: false }, [], ["clients", "money", "invoices"]),
-      true,
-      ["chats", "tasks", "files"],
-    ],
-    [
-      "lead, Clients off",
-      me("member", {}, { money: false, docs: false }, ["P-1"], ["clients"]),
-      false,
-      ["chats", "tasks", "files"],
-    ],
-    [
-      "member with Clients only, Clients off",
-      me("member", { clients: true }, { money: true, docs: true }, [], ["clients"]),
-      false,
-      ["chats", "tasks", "files"],
-    ],
-    [
-      "member with Clients only, Money off",
-      me("member", { clients: true }, { money: true, docs: true }, [], ["money"]),
-      false,
-      ["chats", "tasks", "clients", "files"],
-    ],
-    [
-      "member with Money, Money off",
-      me("member", { clients: true, money: true }, { money: false, docs: true }, [], ["money"]),
-      false,
-      ["chats", "tasks", "clients", "files"],
-    ],
-    ["the owner's own session before the host answers", null, true, all],
-    ["a member before the host answers", null, false, ["chats", "tasks", "files"]],
-  ] as const)("%s", (_, held, ownerLevel, tabs) => {
-    expect(kinPlacesFromMe({ me: held, ownerLevel, work: true })).toEqual({
-      destinations: tabs,
-      answered: held !== null,
-    });
-  });
-
-  it("leaves an older host's places to their own streams, and drops all but Chats without Work", () => {
-    expect(
-      kinPlacesFromMe({ me: me("member", {}, undefined), ownerLevel: false, work: true }),
-    ).toBe(null);
-    const owner = me("owner", {}, { money: false, docs: false });
-    expect(kinPlacesFromMe({ me: owner, ownerLevel: true, work: false })?.destinations).toEqual([
-      "chats",
-    ]);
-  });
-});
 
 describe("kinPlaceReach", () => {
   const reach = (places: Partial<typeof none>, off: ReadonlyArray<string>) =>
@@ -208,19 +61,6 @@ describe("kinPlaceReach", () => {
     ],
   ] as const)("%s", (_, places, off, reaches) => {
     expect(reach(places, off)).toEqual(reaches);
-  });
-});
-
-describe("kinDockShown", () => {
-  const owner = ["chats", "tasks", "money", "clients", "files"] as const;
-  it.each([
-    // live answer, device's last dock, drawn, known
-    ["live", owner, null, owner, true],
-    ["live replaces an older cache", ["chats", "tasks"], owner, ["chats", "tasks"], true],
-    ["cold start offline keeps the cached places", null, owner, owner, false],
-    ["nothing known and nothing cached", null, null, ["chats"], false],
-  ] as const)("%s", (_, live, cached, tabs, known) => {
-    expect(kinDockShown({ live, cached })).toEqual({ tabs, known });
   });
 });
 
@@ -285,52 +125,6 @@ describe("kinSettingsGroups", () => {
     // Pages from before Spaces open the profile, for the owner too.
     for (const gone of ["deals", "sections"])
       expect(kinSettingsPageOf(gone, owner)).toBe("profile");
-  });
-
-  it("lists seven pages at most, each holding the older pages as its tabs", () => {
-    const owner = kinSettingsGroups({
-      ...ROLES.owner,
-      notifications: true,
-      rules: true,
-    });
-    const hubs = owner.flatMap((group) => group.hubs);
-    expect(hubs.map((hub) => [hub.id, hub.title, hub.pages])).toEqual([
-      ["profile", "Profile", ["profile", "appearance"]],
-      ["notifications", "Notifications", ["notifications"]],
-      ["team", "Team", ["team"]],
-      ["agents", "Agents & automation", ["agents", "check-ins", "memory"]],
-      ["workspace", "Workspace", ["company", "rules"]],
-      ["connections", "Connections", ["connections"]],
-      ["activity", "Avalon Flow's computer", ["host"]],
-    ]);
-    // Every page any role reaches sits in exactly one hub, so its old address still opens.
-    expect(owner.flatMap((group) => group.pages).toSorted()).toEqual(
-      hubs.flatMap((hub) => hub.pages).toSorted(),
-    );
-    // A hub's own address opens its first tab; a teammate's hub of one page is named for it.
-    expect(kinSettingsPageOf("workspace", owner)).toBe("company");
-    expect(kinSettingsPageOf("activity", owner)).toBe("host");
-    const member = kinSettingsGroups({ ...ROLES.member, notifications: false });
-    expect(member[1]?.hubs.map((hub) => hub.title)).toEqual(["Connections"]);
-    expect(kinSettingsPageOf("workspace", member)).toBe("profile");
-    expect(kinSettingsPageOf("agents", member)).toBe("profile");
-    const peopleHolder = kinSettingsGroups({
-      ...ROLES.member,
-      notifications: false,
-      team: true,
-    });
-    expect(peopleHolder[1]?.pages).toContain("team");
-    expect(kinSettingsPageOf("team", peopleHolder)).toBe("team");
-    expect(kinSettingsPageOf("team", member)).toBe("profile");
-    const delegated = kinSettingsGroups({
-      ...ROLES.member,
-      notifications: false,
-      agents: true,
-      rules: true,
-    });
-    // What agents remember stays with owners: no handover opens Memory.
-    expect(delegated[1]?.pages).toEqual(["agents", "check-ins", "rules", "connections"]);
-    expect(kinSettingsPageOf("team", delegated)).toBe("profile");
   });
 
   it("keeps the phone's Settings to the day's rows: Company for the owner level, Connections for everyone", () => {
@@ -407,67 +201,5 @@ describe("kinSettingsGroups", () => {
     expect(kinSettingsPageOf("approvals", groups("owner"))).toBe("profile");
     expect(kinSettingsPageOf("nonsense", groups("owner"))).toBe("profile");
     expect(kinSettingsPageOf(undefined, groups("owner"))).toBe("profile");
-  });
-});
-
-describe("kinPrimaryLayout", () => {
-  const advertised = [
-    { id: "tasks", name: "Tasks" },
-    { id: "money", name: "Ledger", customized: true as const },
-    { id: "clients", name: "Clients" },
-    { id: "prospects", name: "Prospects" },
-  ];
-
-  it("returns every available primary Space regardless of customized", () => {
-    expect(kinPrimaryLayout(advertised, "tasks")).toEqual({ name: "Tasks", customized: false });
-    expect(kinPrimaryLayout(advertised, "money")).toEqual({ name: "Ledger", customized: true });
-    expect(kinPrimaryLayout(advertised, "clients")).toEqual({ name: "Clients", customized: false });
-    expect(kinPrimaryLayout([{ id: "tasks", name: "My work", mine: true }], "tasks")).toEqual({
-      name: "My work",
-      customized: true,
-    });
-  });
-
-  it("falls back to null for non-primary places, old hosts, archived Spaces, and project-only viewers", () => {
-    expect(kinPrimaryLayout(advertised, "chats")).toBeNull();
-    expect(kinPrimaryLayout(advertised, "files")).toBeNull();
-    expect(kinPrimaryLayout([], "tasks")).toBeNull();
-    expect(kinPrimaryLayout([{ id: "tasks", name: "Tasks", archived: true }], "tasks")).toBeNull();
-    expect(kinPrimaryLayout(advertised, "clients", false)).toBeNull();
-    expect(kinPrimaryLayout(advertised, "tasks", false)).toEqual({
-      name: "Tasks",
-      customized: false,
-    });
-  });
-});
-
-describe("Settings in three groups", () => {
-  it("lists an owner's web hubs and phone rows under Account, Team & Agents, Workspace", () => {
-    const groups = kinSettingsGroups({
-      ownerLevel: true,
-      computer: true,
-      notifications: true,
-      rules: true,
-    });
-    const phone = kinPhoneSettingsSections(kinPhoneSettingsRows({ ownerLevel: false }));
-    expect(phone.map((one) => [one.id, one.items])).toEqual([
-      ["account", ["profile", "notifications", "appearance"]],
-      ["workspace", ["mailbox"]],
-    ]);
-    // Help & guides is always reachable for any signed-in viewer.
-    expect(kinSettingsPageOf("guides", groups)).toBe("guides");
-    expect(
-      kinSettingsPageOf("guides", kinSettingsGroups({ ...ROLES.member, notifications: false })),
-    ).toBe("guides");
-    expect(
-      kinSettingsMenuEntries(groups).map((entry) => [entry.section, entry.id, entry.pages]),
-    ).toEqual([
-      ["account", "profile", ["profile", "notifications", "appearance"]],
-      ["teamAgents", "team", ["team", "agents", "check-ins"]],
-      ["teamAgents", "rules", ["memory"]],
-      ["workspace", "workspace", ["company", "rules"]],
-      ["workspace", "connections", ["connections"]],
-      ["workspace", "activity", ["host"]],
-    ]);
   });
 });

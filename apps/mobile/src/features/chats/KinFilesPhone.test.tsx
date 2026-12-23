@@ -1,10 +1,4 @@
-import {
-  KinAgentId,
-  KinListId,
-  KinPersonId,
-  type KinFileChange,
-  type KinFileItem,
-} from "@t3tools/contracts";
+import { KinAgentId, KinPersonId, type KinFileChange, type KinFileItem } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { act, useState, type ReactNode } from "react";
@@ -508,21 +502,12 @@ vi.mock("./components/KinWorkPieces", () => ({
   },
 }));
 
-import { KinFileList } from "./components/KinFileList";
 import { KinTabContext } from "./components/KinTab";
 import { KinFileMoveScreen } from "./KinFileSheets";
 import { KinFileScreen } from "./KinFileScreen";
 import { KinFilesPage, KinFilesScreen } from "./KinFilesScreen";
-import { KinListsPage } from "./KinListsScreen";
-import { useKinTaskMenus } from "./state/useKinTaskMenus";
 
 const maya = KinPersonId.make("p-maya");
-const names = {
-  people: new Map(),
-  agents: new Map(),
-  me: KinPersonId.make("p-me"),
-  zone: "Europe/London",
-} as never;
 const target = { environmentId: "env-1" as never, orgId: "org-1" as never };
 const item = (patch: Partial<KinFileItem>): KinFileItem => ({
   id: "F-2",
@@ -1596,145 +1581,5 @@ describe("Move to on the phone", () => {
       "Company already has something called Assigning work.md, so nothing was changed.",
     );
     expect(screen.textContent).not.toContain("computer");
-  });
-});
-
-describe("a client's or project's Files on the phone", () => {
-  it("unfolds a client's files in place and offers its folder for the remaining files", async () => {
-    state.under = {
-      folder: item({ id: "F-9", kind: "folder", name: "Acme" }),
-      path: [
-        { id: "F-0", name: "" },
-        { id: "F-8", name: "Clients" },
-      ],
-      items: [
-        item({ parentId: "F-9" }),
-        item({
-          id: "F-3",
-          name: "Archive.txt",
-          parentId: "F-9",
-          changedAt: "2026-12-01T09:00:00.000Z",
-        }),
-      ],
-    };
-    const screen = await render(
-      <KinFileList {...target} names={names} filedUnder={"C-1" as never} fold shown={1} />,
-    );
-    expect(screen.querySelector("[data-fold]")?.textContent).toContain(
-      "Files: 2 · newest: Brief.txt",
-    );
-    expect(screen.querySelector("[data-row]")).toBeNull();
-    await click(screen, "Files");
-    expect(state.pushed).toEqual([]);
-    expect(screen.textContent).not.toContain("Archive.txt");
-    const file = screen.querySelector<HTMLButtonElement>("[data-row]");
-    expect(file?.textContent).toBe("Brief.txt");
-    await act(async () => file!.click());
-    await click(screen, "See all in Files");
-    expect(state.pushed).toEqual([
-      {
-        name: "KinFile",
-        params: { environmentId: "env-1", orgId: "org-1", file: "F-2", name: "Brief.txt" },
-      },
-      {
-        name: "KinFiles",
-        params: {
-          environmentId: "env-1",
-          orgId: "org-1",
-          folder: "F-9",
-          name: "Acme",
-          above: ["Files", "Clients"],
-        },
-      },
-    ]);
-  });
-
-  it("lists a project's files, each opening in place", async () => {
-    state.under = {
-      folder: item({ id: "F-9", kind: "folder", name: "Launch" }),
-      path: [],
-      items: [item({ id: "F-7", name: "Plan", doc: { key: "D-9" as never } })],
-    };
-    const screen = await render(
-      <KinFileList {...target} names={names} filedUnder={"P-1" as never} shown={5} />,
-    );
-    await click(screen, "Plan");
-    expect(state.pushed).toEqual([
-      { name: "KinDoc", params: { environmentId: "env-1", orgId: "org-1", doc: "D-9" } },
-    ]);
-  });
-});
-
-function TaskMenus({ page }: { readonly page: "tasks" | "settings" }) {
-  const menus = useKinTaskMenus(target, page);
-  return menus.flatMap((menu) =>
-    menu.items.map((item) =>
-      "items" in item ? null : (
-        <button key={item.id} type="button" onClick={item.onPress}>
-          {item.title}
-        </button>
-      ),
-    ),
-  );
-}
-
-describe("Lists on the phone", () => {
-  it("keeps Scheduled gated and omits user-facing Lists from task/settings menus", async () => {
-    state.lists = { _tag: "refused" };
-    const screen = await render(<TaskMenus page="tasks" />);
-    expect(screen.textContent).toBe("");
-    state.scheduled = true;
-    await redraw(<TaskMenus page="tasks" />);
-    expect(screen.textContent).toBe("Scheduled");
-    await click(screen, "Scheduled");
-    expect(state.pushed.at(-1)).toEqual({ name: "KinScheduled", params: target });
-    state.places = { answered: true, destinations: ["chats", "tasks", "money", "files"] };
-    await redraw(<TaskMenus page="tasks" />);
-    expect(screen.textContent).toBe("Scheduled");
-    await redraw(<TaskMenus page="settings" />);
-    expect(screen.textContent).toBe("");
-    state.scheduled = false;
-    state.places = { answered: false, destinations: ["chats"] };
-    state.lists = { _tag: "ready" };
-    await redraw(<TaskMenus page="settings" />);
-    expect(screen.textContent).toBe("");
-    state.places = { answered: true, destinations: ["chats"] };
-    await redraw(<TaskMenus page="settings" />);
-    expect(screen.textContent).toBe("");
-  });
-
-  const def = (list: string, name: string) => ({
-    list: KinListId.make(list),
-    name,
-    builtIn: false,
-    archivedAt: null,
-    open: 2,
-    amount: false,
-  });
-
-  it("opens a list from its row; the owner level makes one, anyone else asks an agent", async () => {
-    state.lists = {
-      _tag: "ready",
-      stale: false,
-      value: { lists: [def("equipment", "Equipment")] },
-    };
-    state.canMakeList = true;
-    const owner = await render(<KinListsPage {...target} />);
-    expect(owner.querySelector("header")?.textContent).toContain("New list");
-    await click(owner, "Equipment");
-    expect(state.pushed.at(-1)).toEqual({
-      name: "KinList",
-      params: { environmentId: "env-1", orgId: "org-1", list: "equipment" },
-    });
-    await unmount?.();
-    state.canMakeList = false;
-    const member = await render(<KinListsPage {...target} />);
-    expect(member.querySelector("header")?.textContent).toContain("Ask an agent to start one");
-  });
-
-  it("says when Lists aren't open to this person", async () => {
-    state.lists = { _tag: "refused" };
-    const screen = await render(<KinListsPage {...target} />);
-    expect(screen.querySelector("[data-empty]")?.textContent).toContain("Lists aren't open to you");
   });
 });

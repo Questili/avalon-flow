@@ -1,10 +1,6 @@
-import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
-
 import type { KinPhoneDockIcons, KinPhoneDockTab } from "../kinPhoneDock";
 
-export type KinAnyDockTab = KinPhoneDockTab | KinDockTab;
-
-export interface KinDockProps<Tab extends string = KinAnyDockTab> {
+export interface KinDockProps<Tab extends string = KinPhoneDockTab> {
   readonly tabs: ReadonlyArray<Tab>;
   readonly selectedTab: Tab;
   readonly onSelect: (tab: Tab) => void;
@@ -17,7 +13,7 @@ export interface KinDockProps<Tab extends string = KinAnyDockTab> {
 }
 
 /** The Kin home's dock; each platform draws the native bar its workspace uses. */
-export function KinDock<Tab extends string = KinAnyDockTab>(_props: KinDockProps<Tab>) {
+export function KinDock<Tab extends string = KinPhoneDockTab>(_props: KinDockProps<Tab>) {
   return null;
 }
 

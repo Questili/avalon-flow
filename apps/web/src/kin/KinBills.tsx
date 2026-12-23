@@ -220,18 +220,14 @@ function KinBillBatchReview(
   const unread = kinBillsUnreadAgain(views);
   const run = (view: KinBillRowView, action: KinBillAction) => {
     switch (action) {
-      case "keep":
-      case "drop":
       case "addAnyway":
       case "dismiss":
       case "readAgain":
         return void actions.act(view, action);
-      case "edit":
       case "openExpense":
         return view.expense === null ? undefined : props.onOpenRecord(view.expense.key);
       case "openDuplicate":
         return view.duplicateOf === null ? undefined : props.onOpenRecord(view.duplicateOf);
-      case "byHand":
       case "fix":
         return setFixing(view.key);
     }
@@ -328,16 +324,7 @@ const TONE: Record<KinBillTone, string> = {
   done: "text-success-foreground",
 };
 
-const CHANGES: ReadonlySet<KinBillAction> = new Set([
-  "keep",
-  "drop",
-  "addAnyway",
-  "dismiss",
-  "byHand",
-  "readAgain",
-  "edit",
-  "fix",
-]);
+const CHANGES: ReadonlySet<KinBillAction> = new Set(["addAnyway", "dismiss", "readAgain", "fix"]);
 
 /** One bill: its file, what was read in fixed places, its state and its taps. */
 const BillRow = memo(function BillRow(props: {
@@ -439,11 +426,7 @@ const BillRow = memo(function BillRow(props: {
               <Button
                 key={action}
                 size="xs"
-                variant={
-                  action === "keep" || action === "addAnyway" || action === "fix"
-                    ? "outline"
-                    : "ghost"
-                }
+                variant={action === "addAnyway" || action === "fix" ? "outline" : "ghost"}
                 disabled={props.busy && CHANGES.has(action)}
                 aria-label={`${label}: ${view.name}`}
                 onClick={() => props.onAction(view, action)}

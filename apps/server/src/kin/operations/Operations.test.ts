@@ -258,7 +258,7 @@ describe("Operations runner", () => {
         .withTransaction(
           Effect.gen(function* () {
             yield* ops.run(
-              "work.update",
+              "mail.cancel",
               { orgId, actor: { kind: "person", personId: ownerId }, via: "rpc" },
               { target: "W-1", execute: () => Effect.succeed("ok") },
             );

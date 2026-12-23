@@ -99,7 +99,6 @@ function setup() {
     bill(1, {
       state: "read",
       read: { vendor: "Sample Cloud", amount: "49", currency: "USD" },
-      expense: { key: KinRecordKey.make("EXP-4"), rev: 1, title: "Sample Cloud, Nov 2026" },
     }),
     bill(2, {
       state: "duplicate",
@@ -168,12 +167,12 @@ describe("bills added in bulk", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open bill-1.jpg" }));
     await userEvent.click(page.getByRole("button", { name: "Close image preview" }));
 
-    await userEvent.click(screen.getByRole("button", { name: "Keep: Sample Cloud, $49.00" }));
-    expect(host.act).toHaveBeenLastCalledWith(expect.objectContaining({ key: SHA(1) }), "keep");
-    await userEvent.click(screen.getByRole("button", { name: "Drop: Sample Cloud, $49.00" }));
-    expect(host.act).toHaveBeenLastCalledWith(expect.objectContaining({ key: SHA(1) }), "drop");
-    await userEvent.click(screen.getByRole("button", { name: "Edit: Sample Cloud, $49.00" }));
-    expect(onOpenRecord).toHaveBeenLastCalledWith("EXP-4");
+    // Read cleanly, not kept: looked over in its form, or dismissed. It has no record to open yet.
+    await expect
+      .element(screen.getByRole("button", { name: "Fix and keep: Sample Cloud, $49.00" }))
+      .toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss: Sample Cloud, $49.00" }));
+    expect(host.act).toHaveBeenLastCalledWith(expect.objectContaining({ key: SHA(1) }), "dismiss");
 
     await userEvent.click(
       screen.getByRole("button", { name: /^Add anyway: Tidewater Freight, \S+2,350\.00$/ }),
@@ -194,9 +193,6 @@ describe("bills added in bulk", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Dismiss: Bill 3" }));
     expect(host.act).toHaveBeenLastCalledWith(expect.objectContaining({ key: SHA(3) }), "dismiss");
-    await expect
-      .element(screen.getByRole("button", { name: "Keep: Bill 3" }))
-      .not.toBeInTheDocument();
     // Read cleanly with a figure to check: fixed in place, since reading again reads the same.
     await expect.element(screen.getByText("CA$1,180,000.00")).toBeVisible();
     await expect
@@ -204,9 +200,8 @@ describe("bills added in bulk", () => {
         screen.getByRole("button", { name: "Fix and keep: Tidewater Freight, CA$1,180,000.00" }),
       )
       .toBeVisible();
-    // Nothing read off it at all: entered by hand.
     await expect
-      .element(screen.getByRole("button", { name: "Enter by hand: Bill 3" }))
+      .element(screen.getByRole("button", { name: "Fix and keep: Bill 3" }))
       .toBeVisible();
     await expect
       .element(
@@ -244,9 +239,6 @@ describe("bills added in bulk", () => {
       </AppAtomRegistryProvider>,
     );
     await expect.element(screen.getByText("Needs its date")).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Enter by hand: Harbor Cafe, $1,200.00" }))
-      .not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Fix and keep: Harbor Cafe, $1,200.00" }),
     );

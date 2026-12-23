@@ -9,7 +9,7 @@ describe("Kin places", () => {
     expect(findPlaces(words, "member").matches[0]).toMatchObject({
       id: "bottom-bar",
       reach: "yes",
-      phone: expect.stringContaining("Bottom bar"),
+      phone: expect.stringContaining("Settings › Spaces"),
     });
   });
   it("the places module matches the map", () => {
@@ -40,6 +40,7 @@ describe("Kin places", () => {
         about === "restore space"
           ? "Spaces › Archived › the Space › Bring it back"
           : "Spaces › the Space › Manage › Archive it",
+      phone: expect.stringContaining("On the phone, open"),
     });
   });
 

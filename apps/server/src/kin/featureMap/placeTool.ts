@@ -254,9 +254,13 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
 }
 
 function phonePlace(place: Place, action: string | undefined) {
+  if (place.id === "space-archive")
+    return restoring(action)
+      ? "On the phone, open Settings › Spaces › Archived › the Space."
+      : "On the phone, open the Space, then its menu.";
   if (place.id === "linked-devices")
     return `On the phone: Settings › This phone › Your devices${opensForm(action) ? " › Link a device" : ""}.`;
-  if (place.id === "bottom-bar") return "On the phone, open Settings › Bottom bar.";
+  if (place.id === "bottom-bar") return "On the phone, open Settings › Spaces.";
   if (place.web[0] === "settings" && place.id !== "owner-linked-devices")
     return "On the phone, Settings is the gear on Chats.";
 }

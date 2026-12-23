@@ -17,12 +17,10 @@ import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinInvitedPeople } from "../kinTeam.ts";
 import { kinWorkNames } from "../kinWork.ts";
 import {
-  createKinListKeeper,
   type createKinPagedList,
   kinPagedListInitial,
   type KinPagedListState,
 } from "../kinWorkList.ts";
-import { kinWorkChangeEpoch, kinWorkChangeSeq, type KinWorkChange } from "../kinWorkStream.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
 
 /** The app's own host read people's hooks go through. */
@@ -45,20 +43,6 @@ export const kinSchedule = (run: () => void, ms: number) =>
   scheduleKinBounded({ delayMs: ms, maxRuns: 1 }, () => {
     run();
   });
-
-type Paged<Filter extends { readonly text: string }, Row> = ReturnType<
-  typeof createKinPagedList<Filter, Row>
->;
-
-/** Lists of one kind kept while their screen is away (`createKinListKeeper`). */
-export type KinPagedKeeper<Filter extends { readonly text: string }, Row> = ReturnType<
-  typeof createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>
->;
-
-export const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(): KinPagedKeeper<
-  Filter,
-  Row
-> => createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>(Date.now);
 
 const noTeamProfilesAtom = Atom.make(null);
 
@@ -126,53 +110,28 @@ export function makeKinPeopleHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinPeopl
     };
   }
 
-  /**
-   * One of Work's lists on screen: started when it shows, told each change number while current.
-   * With `keep`, coming back shows what it held, kept by that keeper under that key.
-   */
-  function useKinPagedList<Filter extends { readonly text: string }, Row>(
-    initial: Filter,
-    make: (onChange: (state: KinPagedListState<Filter, Row>) => void) => Paged<Filter, Row>,
-    /** The host's latest change number (and stream epoch when from Work); null while behind. */
-    change: KinWorkChange | null,
-    keep?: {
-      readonly keeper: KinPagedKeeper<Filter, Row>;
-      readonly key: string;
-      /** The signed-in person (`useKinViewer`): another's kept list is never shown. */
-      readonly viewer: string | null;
-    },
+  /** A paged list on screen: started when it shows, told each change number while current. */
+  function useKinPagedList<Row>(
+    make: (
+      onChange: (state: KinPagedListState<Row>) => void,
+    ) => ReturnType<typeof createKinPagedList<Row>>,
+    /** The host's latest change number; null while behind. */
+    seq: number | null,
     /** False until the viewer may read this list: nothing is asked of the host before then. */
     active = true,
   ) {
-    const [kept] = useState(() =>
-      keep === undefined ? null : keep.keeper.take(keep.key, make, keep.viewer),
-    );
-    const [resumed] = useState(
-      () => kept !== null && keep !== undefined && keep.keeper.wasKept(kept),
-    );
-    const [state, setState] = useState(() =>
-      resumed && kept !== null ? kept.list.getState() : kinPagedListInitial<Filter, Row>(initial),
-    );
-    const [list] = useState(() => kept?.list ?? make(setState));
-    const keeper = keep?.keeper ?? null;
-    const seq = change === null ? null : kinWorkChangeSeq(change);
-    const epoch = change === null ? null : kinWorkChangeEpoch(change);
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the list's reads from the host when it shows (or catches a kept one up), and abandons what is in flight when it leaves
+    const [state, setState] = useState(() => kinPagedListInitial<Row>());
+    const [list] = useState(() => make(setState));
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the list's reads from the host when it shows, and abandons what is in flight when it leaves
     useEffect(() => {
       if (!active) return;
-      if (keeper === null || kept === null) {
-        list.start();
-        return list.dispose;
-      }
-      keeper.show(kept, setState);
-      if (resumed) keeper.resume(kept);
-      else list.start();
-      return () => keeper.hide(kept);
-    }, [active, keeper, kept, list, resumed]);
+      list.start();
+      return list.dispose;
+    }, [active, list]);
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the list's reader the host's latest change number, so it reads again only when the rows are behind
     useEffect(() => {
-      if (seq !== null) list.changed(epoch === null ? seq : { seq, epoch });
-    }, [list, seq, epoch]);
+      if (seq !== null) list.changed(seq);
+    }, [list, seq]);
     return { state, list };
   }
 

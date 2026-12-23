@@ -27,7 +27,6 @@ import { mSource, msg, type M } from "gt-i18n";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { KinAvatarView } from "./kinScreenState.ts";
 import { kinRoleLine } from "./kinProfiles.ts";
-import type { KinWorkChange } from "./kinWorkStream.ts";
 import { kinFailureText } from "./kinAnswers.ts";
 
 export const KIN_TEAM_TITLE = "Team";
@@ -160,22 +159,6 @@ const kinLoadLine = (load: { readonly open: number; readonly late: number }) => 
   const open = load.open === 1 ? "1 open task" : `${load.open} open tasks`;
   return load.late === 0 ? open : `${open}, ${load.late} late`;
 };
-
-/**
- * Open-task counts come with the profiles, which avatars keep alive and only people changes move.
- * A screen showing counts calls this with Work's task change number (null while Work isn't live);
- * true means read the profiles again. One per app, so screens stacked on each other read once.
- */
-export function kinOpenCountsFollower(): (key: string, change: KinWorkChange | null) => boolean {
-  const read = new Map<string, string>();
-  return (key, change) => {
-    if (change === null) return false;
-    const token = typeof change === "number" ? String(change) : `${change.epoch}:${change.seq}`;
-    if (read.get(key) === token) return false;
-    read.set(key, token);
-    return true;
-  };
-}
 
 /** The places a member's switches turn on, in the order the dock shows them. */
 export const KIN_PLACE_SWITCHES = [
@@ -812,18 +795,16 @@ export const kinTeammateAgentsLine = (teammate: KinTeammate): string | null =>
     ? `${teammate.name} can message every agent, each in their own chat.`
     : null;
 
-export type KinTeammateFold = "tasks" | "projects" | "reach" | "profile" | "devices";
+export type KinTeammateFold = "reach" | "profile" | "devices";
 
 /** The folded parts of a teammate's page, as headings. */
 export const KIN_TEAMMATE_FOLDS: Record<KinTeammateFold, string> = {
-  tasks: "Tasks",
-  projects: "Projects",
   reach: "Who can message",
   profile: "Profile",
   devices: "Devices",
 };
 
-/** "2 projects", "1 device": a fold's count; null while it isn't read. */
+/** "2 devices", "1 device": a fold's count; null while it isn't read. */
 export const kinFoldCount = (count: number | null, one: string, many: string): string | null =>
   count === null ? null : count === 1 ? `1 ${one}` : `${count} ${many}`;
 
@@ -842,13 +823,7 @@ export function kinTeammatePage(
   const folds: ReadonlyArray<KinTeammateFold> =
     teammate.personId === null
       ? []
-      : [
-          "tasks",
-          ...(teammate.places === null ? [] : (["projects"] as const)),
-          "reach",
-          "profile",
-          ...(devices ? (["devices"] as const) : []),
-        ];
+      : ["reach", "profile", ...(devices ? (["devices"] as const) : [])];
   return {
     canSee: teammate.personId !== null && teammate.places !== null,
     canDo: kinTeammateKindEditable(teammate, viewer),

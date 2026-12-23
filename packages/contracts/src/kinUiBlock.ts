@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
+import { KinTrimmedText } from "./baseSchemas.ts";
 import { KinChartCardState, KinChartUnit } from "./kinChart.ts";
 import { KinEmbed } from "./kinEmbed.ts";
 
@@ -165,9 +165,6 @@ export const KinUiExpr: Schema.Codec<KinUiExpr> = Schema.Union([
   Schema.Struct({ op: Schema.Literals(["sum", "avg"]), data: KinUiId, field: KinUiId }),
 ]);
 
-/** The existing proposal RPC requires a selection and revision, even without a row. */
-export const KIN_UI_CREATE_TARGET = { selection: "new", revision: 0 } as const;
-
 const SpaceFields = Schema.Array(Schema.Struct({ field: KinUiId, bind: KinUiId })).check(
   Schema.isMinLength(1),
   Schema.isMaxLength(KIN_UI_LIMITS.formFields),
@@ -175,8 +172,7 @@ const SpaceFields = Schema.Array(Schema.Struct({ field: KinUiId, bind: KinUiId }
 
 /**
  * What a button or form does. `reply` is sent by the client as the person's own message through
- * `kin.messages.send`; `spaceEdit` or `spaceCreate` is a proposal the host seals and the person confirms
- * (`kin.ui.propose`, then `kin.ui.confirm`). Nothing writes on a local interaction.
+ * `kin.messages.send`; `spaceEdit` or `spaceCreate` is a proposal the host seals. Nothing writes on a local interaction.
  */
 export const KinUiAction = Schema.Union([
   Schema.Struct({
@@ -328,94 +324,3 @@ export type KinUiRef = typeof KinUiRef.Type;
 export const KinMessageEmbed = Schema.Union([KinEmbed, KinUiRef]);
 export type KinMessageEmbed = typeof KinMessageEmbed.Type;
 export const isKinUiRef = (embed: KinMessageEmbed): embed is KinUiRef => embed._tag === "ui";
-
-/** A row as one viewer may see it: a Space row's key and revision only when it is one. */
-export const KinUiRow = Schema.Struct({
-  key: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
-  rev: Schema.optional(NonNegativeInt),
-  cells: Schema.Array(KinUiCell),
-  /** This viewer may propose a change to it. */
-  editable: Schema.optional(Schema.Literal(true)),
-});
-export type KinUiRow = typeof KinUiRow.Type;
-
-/**
- * A dataset as bound for one viewer. `unavailable` says nothing of why: deleted, restricted and
- * missing read the same, with no counts or keys.
- */
-export const KinUiBoundData = Schema.Union([
-  Schema.TaggedStruct("rows", {
-    id: KinUiId,
-    columns: Schema.Array(KinUiId),
-    rows: Schema.Array(KinUiRow),
-  }),
-  Schema.TaggedStruct("unavailable", { id: KinUiId }),
-]);
-export type KinUiBoundData = typeof KinUiBoundData.Type;
-
-/** `kin.ui.subscribe`'s stream: the program without its Space bindings, and this viewer's data. */
-export const KinUiSnapshot = Schema.Union([
-  Schema.TaggedStruct("ready", {
-    figureId: KinUiFigureId,
-    /** Changes whenever what this viewer sees changes. */
-    revision: Schema.String,
-    title: KinUiTitle,
-    fallback: KinUiFallback,
-    root: KinUiId,
-    state: Schema.Array(KinUiStateSlot),
-    nodes: Schema.Array(KinUiNode),
-    data: Schema.Array(KinUiBoundData),
-  }),
-  Schema.TaggedStruct("unavailable", { figureId: KinUiFigureId }),
-]);
-export type KinUiSnapshot = typeof KinUiSnapshot.Type;
-
-/** One field a proposal changes, as its review shows it. */
-export const KinUiChange = Schema.Struct({
-  field: KinUiId,
-  before: KinUiCell,
-  after: KinUiCell,
-});
-export type KinUiChange = typeof KinUiChange.Type;
-
-/** Exactly what a confirmed proposal writes, sealed by its hash. */
-export const KinUiEditPayload = Schema.Struct({
-  v: Schema.Literal(1),
-  figureId: KinUiFigureId,
-  actionId: KinUiId,
-  /** The person who proposed it; no one else confirms it. */
-  personId: Schema.String,
-  chatId: Schema.String,
-  messageId: Schema.String,
-  clientRequestId: Schema.String.check(Schema.isMaxLength(120)),
-  key: Schema.String.check(Schema.isMaxLength(80)),
-  rev: NonNegativeInt,
-  /** Absent on legacy reviews, which must be proposed again before execution. */
-  schemaHash: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
-  values: Schema.Array(Schema.Struct({ field: KinUiId, value: KinUiCell })).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(KIN_UI_LIMITS.formFields),
-  ),
-});
-export type KinUiEditPayload = typeof KinUiEditPayload.Type;
-
-/** A proposal's private review for its proposer: the record and each change. */
-export const KinUiProposal = Schema.Struct({
-  opId: Schema.String,
-  payloadHash: Schema.String,
-  payload: KinUiEditPayload,
-  record: Schema.String,
-  changes: Schema.Array(KinUiChange),
-});
-export type KinUiProposal = typeof KinUiProposal.Type;
-
-export const KinUiConfirmResult = Schema.Union([
-  Schema.TaggedStruct("done", { opId: Schema.String, key: Schema.String, rev: NonNegativeInt }),
-  /** Already confirmed or cancelled: how it ended, never a second run. */
-  Schema.TaggedStruct("settled", {
-    opId: Schema.String,
-    status: Schema.Literals(["ok", "refused", "error"]),
-  }),
-  Schema.TaggedStruct("pending", { opId: Schema.String }),
-]);
-export type KinUiConfirmResult = typeof KinUiConfirmResult.Type;

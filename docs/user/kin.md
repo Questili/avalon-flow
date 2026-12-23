@@ -2,47 +2,39 @@
 
 Avalon Flow is where your company works together: owners, teammates and AI agents, in one
 chat list. Agents are contacts like anyone else. You ask them for things in plain words, and they
-keep Tasks, Money, Clients and Files current for you.
+keep your Spaces and files current for you.
 
 Avalon Flow was called Kin before, and a few names you type or see keep that name: the
 `t3 kin` commands and the `Kin-Agent:` line on agents' commits. Use them as shown here.
 A coding agent you set up earlier has Avalon Flow under the name `kin` in its settings; that keeps
 working, so there is no need to add it again under the new name.
 
-On your phone, tap **All Spaces** (the grid at the top of Chats) to open any Space you can see,
-including Spaces built for your company (and **Being built** drafts for owners). To choose up to
-three tabs between **Chats** and **Files**—Tasks, Money, Clients, Prospects, a list or a starting
-Space—open **Settings → Navigation bar** (or **All Spaces → Customize navigation bar**). Remove a
-tab to make room, add one, use the arrows to reorder it, then save. You can also ask your agent in
-your own chat ("put Prospects on my bar", "move Money first").
+A [Space](./kin-spaces.md) holds what your company keeps track of, such as jobs, orders or bills.
+On your phone, tap **All Spaces** (the grid at the top of Chats) to open any Space you can see, and
+**Being built** drafts for owners. Pin up to two there to keep them between **Chats** and **Files**
+in the bottom bar. Until you choose, the bar has the two with the most waiting on you.
 
-To search without leaving Chats, pull down at the top of the list. Tap the search field and enter a conversation name. To find work, search in its Space. In Files, open **Recent files** for the latest updates across folders.
-
-**My bar** follows you across phones. Owners can set a **Team default**. It applies
-to anyone who hasn't chosen their own order, without changing anyone's access. Choose **Use team
-default** and save to follow the team again. Chat-only accounts have no bottom bar.
+To search on your phone, pull down at the top of Chats and type. It finds conversations; tap
+**Search everywhere** under them to look in every Space, doc and chat you can open. In Files, open
+**Recent files** for the latest updates across folders.
 
 On the web and desktop, **Waiting on you** and **Files** sit at the top of the sidebar. Under
-**Spaces** come up to five Spaces—the ones on your bar first, in its order—and any more fold under
-**More spaces**. Pin or unpin a Space from its **…** menu, or move a pinned one up or down; it's the
-same bar as on your phone. The **…** beside **Spaces** takes you back to the team default, and lets
-owners make their order the team default. **Scheduled** sits below them. In a narrow window, your
-bar sits at the bottom of the screen, and the menu at the top left opens the sidebar. `⌘1` to `⌘5`
-(`Ctrl` on Windows and Linux) open Chats, Tasks, Money, Clients and Files. The **+** beside Spaces
-opens your chat with your Chief of staff, where you can ask for a new Space. Owners also see
-**Drafts** for Spaces being built, and **Archived** for Spaces put away. See [Spaces](./kin-spaces.md).
+**Spaces** come the Spaces you can open. Move one up or down, or hide it for yourself, from its
+**…** menu; the **…** beside **Spaces** puts your order back. **Scheduled** sits below them. In a
+narrow window, the menu at the top left opens the sidebar. The **+** beside Spaces opens your chat
+with your Chief of staff, where you can ask for a new Space. Owners also see **Drafts** for Spaces
+being built, and **Archived** for Spaces put away.
 **Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
 the phone and in a narrow window. It opens over whatever you're looking at; close it to carry on
 where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 
-On a phone, **Settings** puts **This phone** first when disconnected, and folds it under **Advanced** once connected. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Navigation bar, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
+On a phone, **Settings** puts **This phone** first when disconnected, and folds it under **Advanced** once connected. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Spaces, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
 
 On the web and desktop, Settings has **Account** (Profile, Notifications and Appearance) for everyone, and for owners
 **Team & agents** (Team, Agents, Check-ins, Memory, and **AI accounts** your agents run on) and
-**Workspace** (Company details, Standing rules, Sections, Deals, Connections, and Avalon Flow's computer). Every
-member has **Workspace** with Connections (their own mailbox), plus Deals (read-only) when
-they have **Can see Clients**. **Help & guides** (including **Support & diagnostics**) is below those groups for everyone. The person who set up the host also has **Advanced → This
+**Workspace** (Company details, Standing rules, Connections, and Avalon Flow's computer). Every
+member has **Workspace** with Connections (their own mailbox). **Help & guides** (including **Support & diagnostics**) is below those groups for everyone. The person who set up the host also has **Advanced → This
 computer** for **Sharing & access** (what is connected to the
 computer, and its pairing links), Maintenance, About, and how much of each provider's usage your agents have spent.
 
@@ -158,7 +150,7 @@ Flow, not from `localhost`, or it won't open on anyone else's device. Choose **M
 the link to set what they can see.
 
 Everyone joins as a **Teammate**. Under **Settings → Team**, open their name to choose
-**Owner** or **Teammate**, turn on Money or Clients, restrict who they can message, or
+**Owner** or **Teammate**, turn on **Can see money papers**, restrict who they can message, or
 **Remove access**. Any owner can change another person's level. The team needs at least
 one owner, and the account paired to the host must stay an owner.
 
@@ -349,7 +341,7 @@ The first agent you pick answers general messages. If you reply to a teammate or
 people, agents stay quiet. To ask an agent in the same message, type `@` and select its name.
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
 People in a group can ask its agents to talk things through; only owners can have an agent
-start work there. Anyone can give an agent a task in Tasks, and it then works with that person's
+start work there. Anyone can give an agent a task, and it then works with that person's
 access, never more.
 
 In a group, an agent won't show something to people who can't see it. Ask about an invoice there
@@ -367,65 +359,16 @@ agent automatically; you can change or clear it anytime under **Settings → Tea
 Change the group’s coordinator in group details. A group conversation never brings in anyone’s
 private chat with an agent.
 
-## Tasks
-
-**Mine** puts your own work first. Expand **Waiting on others** to see work you handed
-off. **Team** groups tasks by person, starting with you. A decision waiting for you can
-still appear when a project has no open tasks. Use **Search all Spaces** for a wider search.
-
-**Later** snoozes only your reminders, even if you own the company. Your other devices
-follow that choice. **Closed** starts with Done and Dropped. If Avalon Flow recorded a
-promise that wasn’t made, choose **Recorded by mistake**. That keeps the correction out
-of reports and reminders. Filter Closed for that outcome to find it again.
-
-Owners also see **Needs attention** at the top, for what wants attention across
-the company: other people's late or stuck work, quiet clients, projects with nothing moving. Each
-task shows in one place only. Choose **I've got it** when you're
-handling one. When nothing needs attention, the section isn't there.
-
-- **New task** gives a task a title, a due day and someone to do it. Choose **Talk it through** to
-  review a message with the client and project attached. **Back to task** keeps your text.
-  Neither switching views nor pressing Next creates a task.
-- **Discuss** opens a direct conversation for two or a task discussion for a group. Picking
-  a person doesn’t grant them access to the task. On an invoice, **Discuss** opens a
-  separate conversation with Finance. Only invited invoice readers can join.
-- **Give to someone else** moves a task to a teammate or an agent. They get it in their Tasks and a
-  message in their chat.
-- **With** puts other people or agents on a task beside whoever has it (up to 10): they see it
-  under Mine and can change it, and **Leave** takes you off one you're on.
-- **Hand back** returns a task you were given to the person who gave it, with a reason if you like.
-  When someone asked an agent to give it to you, that person gave it ("Zoya gave this to you, via
-  Chief of staff"), and it goes back to them.
-- **Who can see this** says who can see a task. **People on it and the project** is the usual.
-  **Owners and people on it** makes it private: it hides the task from other teammates, while the
-  owners always see every task. Only they and whoever has it see it, and it stays out
-  of every list, count and search for anyone else. Anyone on the task's project who marks one can
-  undo it; others see whose it is, as **Only Dev Malhotra**. Other teammates can't change it.
-- **Add a link** under **Linked** keeps a web page with a task, such as its design file, with a
-  name if you like. Whoever can change the task adds or removes one; everyone who sees it opens it.
-
-When you open a task or list entry, Avalon Flow says what changed since you last opened it; tap the line to jump to its history.
-
-Keep amounts, rates and client terms out of task titles and notes. Project people read those; put
-the figures in the quote or the invoice.
-
-### Your tasks in your own coding agent
+## Your own coding agent
 
 A coding agent key lets your own coding agent, such as Claude Code, Antigravity, Codex or OpenCode, work in
-Avalon Flow as you. New keys default to **Tasks only**. They can list people, read and change the tasks
-you can reach (create and update them, set their state, tick steps, hand them back or over, nudge their
-holders and add links, under the same rules as you), and read and post in those tasks' discussions.
-They can't give work to an agent, and they see no agents or chats beyond those discussions.
+Avalon Flow as you, with exactly what you can see and do. New keys default to **Spaces only**: they
+find, add, change and move records in the Spaces you can open, under those Spaces' rules, and see no
+chats or agents.
 
-**Everything you can do** has the reach of keys made before this choice was added. It also covers
-adding and changing clients, contacts, deals, promises and entries on the team's lists, logging
-contact with a client, adding links to entries, writing a new version of a doc, recording a watched
-number, and restarting watches. Your coding agent can read chats you can open, read an agent's posted
-reply, see the full cards in Needs You, and send a marked message in an existing teammate or group
-chat. It can also search the records and chat names you can see. Owners can make
-projects, pin project notes, restore document versions,
-undo changes to team-readable memory they manage, save goals, read budgets and draft invoices with
-Money.
+**Everything you can do** also lets it read and write in your teammate and group chats, ask an agent
+and read its reply, and see the cards in Needs You. An owner's key can draft and check a Space.
+Publishing one always waits for an owner's tap in the app.
 
 On the web, open **Settings → Profile → Coding agent keys**. When you make a key with
 **Everything you can do**, you can check **Let this agent confirm or dismiss cards for me**.
@@ -440,18 +383,9 @@ do it yourself at that moment. This can include sending mail or recording a paym
 and history show that your coding agent acted for you. Cards that ask for a secret and signed
 approvals still need you in the app.
 
-A key can't manage keys, people, roles or handovers, or enter a connection's secret. It has no
-direct tools to send money or mail, record or change money (apart from invoice drafts), manage
-connections or sign-ins, update or back up Avalon Flow, change company settings, or delete or
-archive things.
-
-Task tools follow what you can see and do in Work, including your tasks on private projects. A task
-shows its project's key even if you can't open that project. Search follows your app's access. The
-older tools for opening clients, projects and docs and reading Money still leave out entries marked
-private and entries under a private client or project.
-Money lists such as invoices and expenses keep every entry private from people without Money; that
-default alone doesn't hide an entry from your key, but marking one private yourself does. A key's
-Money figures leave those entries out and say when they did.
+A key can't manage keys, people, roles or handovers, publish a Space, or enter a connection's
+secret. It can't manage connections or sign-ins, update or back up Avalon Flow, or change company
+settings.
 
 To make one, open **Settings → Profile** and choose **Make a
 key** under **Coding agent keys**. Name it for the computer or tool it's for. Avalon Flow shows the key, its
@@ -470,7 +404,7 @@ Each setup keeps the key in the coding agent's own settings, so it works in ever
 
 Avalon Flow also shows a block for Cursor, which goes in `~/.cursor/mcp.json`.
 
-To check it worked, ask your coding agent to list your tasks in Avalon Flow; the key's row then says when it
+To check it worked, ask your coding agent which Spaces you have in Avalon Flow; the key's row then says when it
 was last used. If you set Codex up before with a `bearer_token_env_var` line, remove that line from
 the `[mcp_servers.kin]` section and add the `http_headers` line Avalon Flow shows instead.
 
@@ -480,238 +414,43 @@ every key made on that device. Keys made on your other devices keep working.
 Owners can see and remove a teammate's keys on their profile. Removing a teammate's access
 revokes all their keys. If you made a key before keys were tied to a device, make a new one.
 
-## Clients and projects
-
-On the web and the desktop app, Clients has two tabs, **Clients** and **Projects**; deals live in the
-**Prospects** space (see [Spaces](#spaces)), and old links to Deals or a deal open there. On the
-phone, **Clients** groups clients and projects with **Prospects** when available, or **Deals** otherwise.
-
-The Clients list shows each client and prospect, with when you last spoke to them and what's next.
-On the web and the desktop app, while **Prospects** is in your sidebar, the open Clients list leaves
-prospects out so they don't show in both places; filter to prospects to see them there anyway.
-On a client, add contacts and **Log contact** after a call or meeting. If nothing is logged for a
-while, the client shows up under Needs attention. Only a personal exchange resets that
-clock. Payments and documents appear separately.
-
-For a project billed by the hour without an agreed total, Avalon Flow suggests what’s
-left to invoice from billable hours and rate, less what you’ve invoiced. Confirm the
-estimate before it counts. Confirmation doesn’t issue an invoice.
-
-Owners can choose manual milestone links, suggestions or automatic links for clear
-matches in **Company details**. You can undo an automatic link on the task.
-
-A project has a lead, a target day, milestones and its tasks. Its page says whether it's on track,
-what's late or stuck, and who's on it. An overdue invoice for it, or a last logged contact with its
-client longer ago than their check-in days (`client_checkin_days`, 14 by default), puts it at risk;
-a client with no contact logged at all doesn't. Only
-invoices linked to the project count; Avalon Flow never guesses which project an invoice is for.
-The project's people are everyone on it and anyone holding one of its tasks; its lead is one of
-them. The lead is a label that says who to ask first. It gives no extra access. The project's
-people change its details, add milestones, put tasks in it and look after its docs. Its notes,
-price and terms need **Can see Money**. An owner sets the lead under **Project lead**.
-
-**People** on a project's page lists who's on it. Owners and the project's people choose
-**Add people** to put teammates and agents on it, and take someone off from the same list. A
-teammate can add only people and agents they may message, and never a pair an owner
-restricted from messaging each other. Owners can also do this from a teammate's page under
-**Team**, and choose people when making a project. Whoever is added or made lead gets a message in
-their chat with a link to the project. Taken off, its tasks leave their list straight away. A
-member can't add themselves.
-
-**Note for every task** on a project's page is one note its tasks show at the top of their
-Activity, as **From the project**: the brand colours, the client's working hours. Owners and the
-project's people write, change or clear it there; clearing it takes it off every task at once. Only people
-who can see the project read it on a task.
-
-A member sees client names and contacts only when an owner turns on **Can see Clients**, and never
-what a client is charged or owes. With it on, they also find the projects they're on under their
-clients, can add clients, prospects and vendors they look after and manage their contacts, and can
-start projects they lead on clients they see. Without it, being on a project or leading it shows
-none of its client: the project's people see its work, not who it's for. Terms, tax details,
-address, marking a client private, whether it is active, and who looks after it stay with owners.
-
-When you open a project, Avalon Flow says what changed since you last opened it; tap the line for its history.
-
-### Deals
-
-A deal is a sale you're working on with a client or prospect: what it's worth, when you expect it
-to close, and who looks after it. It moves through your company's stages (New, In talks, Proposal
-and Deciding until you change them), then is won or lost. Winning a deal with a prospect makes the
-prospect a client. Losing one keeps a one-line reason. A won or lost deal can be reopened; it goes
-back to its last stage, and a client stays a client.
-
-A new deal names its first next step, a follow-up for whoever looks after it, or says there is none
-yet. Avalon Flow tells whoever looks after a deal when it has no next step, when it has gone quiet (14 days
-with nothing done on it, unless you change that) and when it's past its expected day. Totals are
-kept per currency and never converted.
-
-Owners and Prospects editors can add, rename and reorder stages. Only owners remove
-stages, choose where the open deals go and change quiet days in **Settings → Deals**. A member reaches Deals and the **Prospects** space only
-with **Can see Clients** on. They see every deal except private ones and those under a private
-client, add deals on the clients they see, and change the deals they look after. Only owners mark a deal private. A deal is handed on only to someone who can see it, and the
-open next steps its keeper held go with it.
-
-To bring deals in from a spreadsheet or another CRM, an owner uses **Import a file**
-in Clients.
-
-### What we hear
-
-When a prospect raises a worry, such as price or timing, an agent notes it on the deal as a short
-label with the words it heard, and the deal lists it under **Concerns raised**. **What we hear**, in
-**Prospects** on the web and the desktop app and in Deals on the phone, counts how many deals
-raised each concern and how many of those are still open, won or lost, so you can see which
-worries cost you sales. Open a concern to see the deals that raised it. Counts cover only the
-deals you can see.
-
-### Tags and where clients came from
-
-**Tags** on a client or prospect are words to find it by, separated by commas. **Came from** says
-where it started. Both show on its page.
-
 ## Spaces
 
-**Chats** and **Files** stay fixed. Tasks, Projects, Money, Clients and Prospects are starting
-Spaces, and owners can also have their Chief of staff build Spaces for anything else the company
-tracks—with their own records, rules, totals, views and roles. See [Spaces](./kin-spaces.md) for
-how to ask for one, try a draft, check and publish it, give teammates roles, change it, go back to
-an earlier version, pause or archive it.
+**Chats** and **Files** stay fixed. Everything else your company keeps is a Space, with its own
+records, steps, rules, totals and roles. Ask your Chief of staff for one in your own words. See
+[Spaces](./kin-spaces.md) for how to try a draft, publish it, give teammates roles, change it, go
+back to an earlier version, pause or archive it, and [Bringing records into a
+Space](./kin-import.md) for spreadsheets and bank statements.
 
-A Space built for your company starts as a draft under **Drafts** in the web sidebar (or **All
-Spaces → Being built** on the phone), runs through a full check before it can go live, and goes live
-only when an owner taps its publish card. Every published version is kept, and owners manage roles,
-versions, pausing and archiving from **⋯** on the Space on the web or by asking the Chief of staff
-in chat on any device.
+When you open a record, Avalon Flow says what changed since you last opened it.
 
-On the starting Spaces (Tasks, Projects, Money, Clients and Prospects), you can also tailor how you
-view the same built-in records without changing permissions:
+In **Settings → Appearance → Open details in**, choose **Side panel** to keep the list or chat
+beside a record, or **Main view** to give the record more room. This is your own preference. Narrow
+screens show one view at a time.
 
-- In **Settings → Appearance → Open details in**, choose **Side panel** to keep the list or chat
-  beside a record, or **Main view** to give the record more room. This is your own preference.
-  Narrow screens show one view at a time. To reassign a task, discuss an invoice or manage a
-  project, choose **Full view** in the header. It keeps the record you selected.
-- On your phone, tap **Search** to find records across the lists on a page. Tap **⋯** to filter the
-  list or switch between the available views, such as a board or calendar. **Only mine** shows
-  records you look after. Choose **Clear** to see the whole list again.
-- Switching views leaves the saved layout alone. Ask your Chief of staff to rearrange a starting
-  Space's layout if you want the change to follow you across devices. **Undo** reverses the latest
-  layout change; reset your layout to follow the team again.
-- Open **Team layout** on a starting Space to change the shared view, choose editors or start a
-  **New team space** over existing records or a shared list. On built-in records, owners and
-  editors can add fields and workflow steps; completing a step doesn't close a task, and retiring a
-  field hides it without deleting its values.
+## Bills
 
-### Prospects
+A new company chooses its country first: an owner sets it in **Settings → Company details**, and its
+currency, financial year and tax name follow where Avalon Flow knows them. Until then Avalon Flow
+records no money, and agents say so.
 
-On your phone, open **Clients → Prospects**. You can find it there even when it's not pinned
-on your computer. If you're starting without any prospects, open it there and add the first one.
-Search finds prospects and deals without clearing your person filter. The phone groups board cards by stage and shows table rows as a list. Open a deal to change its
-stage. To adjust your layout, open **⋯ → Your layout** inside Prospects. Changes follow you across devices.
-
-**Prospects** is the space for sales: your open pipeline, won and lost deals, how deals are going,
-what prospects worry about, and the prospects themselves, with **New prospect** and **New deal** at
-the top. **Looked after by** narrows its deals to one person's for the moment, without changing
-your layout. A new company finds it under **More spaces** in the sidebar, ready for its first
-prospect or deal; pin it to keep it in view. A member also needs **Can see Clients**.
-
-## Money
-
-Money shows what you're owed, what's overdue, who owes you, the next 30 days, cash in the bank and
-each month. **Needs attention** at the top lists overdue invoices and renewals coming up.
-
-A new company chooses its country first: an owner sets it in **Settings → Company
-details**, and its currency follows, with its financial year and tax name where Avalon Flow knows them.
-Until then Avalon Flow records no money, and agents say so; once it is chosen, an agent that was asked
-for something it couldn't record picks it up again without being asked twice.
-
-Most of the bookkeeping happens by telling an agent: "Acme paid ₹48,250 today", "we spent $120 on
-hosting", "the GST filing is due on the 20th". It records the entry and answers in a line.
-
-- **Quotes.** Ask for a quote and an agent makes it, numbered, from the company's template. It stays
-  a draft until it's sent. When the client says yes, choose **Make invoice** on the quote, or ask for
-  the invoice; it carries the quote's lines over, and the quote then shows which invoice it became.
-- **Invoices.** Open an invoice and choose **Make its PDF**; the PDF is filed in Files under Money and shows on the
-  invoice. **Record payment** marks money received; an invoice paid in full becomes Paid. A draft
-  isn't owed yet, so **Issue** it before recording a payment. When an invoice goes overdue, the agent drafts a reminder in
-  the same email thread and waits for you to tap **Send**.
-- **Receipts.** A receipt is made for each payment. For money received before any invoice, use
-  **Add → Issue receipt** on your phone (**Add → New receipt** on the web). When you issue the
-  invoice for that client, choose **Set against**.
-- **Statements.** Import your bank or card statement into the Space that keeps your bank
-  transactions. See [Bringing records into a Space](./kin-import.md#a-bank-or-card-statement).
-- **Bills in bulk.** Choose **Add → Scan bills** to open a chat with the agent that reads bills.
-  Send photos or PDFs there. Owners can see scanned bills. If a receipt is already
-  in one of your chats, you can pick it under **Add → Expense** instead.
-  Avalon Flow reads each bill in the background, and a card in your chat with the agent (Finance,
-  where the company has one) counts as it goes. A bill read cleanly becomes a _suggested_ expense
-  with the photo or PDF as its receipt: it counts in no Money figure until you keep it. One that
-  looks like an expense already recorded, that Avalon Flow couldn't read, or whose amount or date needs a
-  check, is not added; it waits for you on the batch's list, from the card's **Review** or **Bills
-  added** on Expenses. There you keep, edit or drop each one, or keep all that read cleanly at
-  once; add a look-alike anyway; and type one Avalon Flow couldn't read by hand, with its file already
-  attached. A field Avalon Flow couldn't read stays empty rather than guessed. A bill you dismissed is read
-  again if you add it again.
-- **Paid by a partner.** When a partner pays a company expense from their own money, set **Funded
-  by** on the expense to that partner, in **Add → Expense** or on the expense itself. Leave it as
-  **The company** when the company paid. Its **Reimbursement** reads **owed** until the company
-  pays the partner back. Then set it to **repaid** yourself, with the day in **Repaid on**. Choose **not reimbursable** when the partner won't be paid back. A refund on something a
-  partner paid for, entered as a minus amount funded by them, comes off what they're owed. In
-  **Next 30 days**, each partner's balance is its own row, per currency: what they're owed under
-  **Going out**, and refunds they hold under **Coming in**; one partner never offsets another.
-  Under **Partners to name**, pick **Who is this?** beside expenses marked owed with an address or
-  no partner, to set that teammate as Funded by on all of them.
-- **Company costs on your own card.** Anyone on the team, owner or teammate, can do this. In your
-  own chat with an agent, say a charge is a company cost you paid ("the Linear charge in my
-  personal inbox, the company owes me for it"). It can read your own mailbox there, or take the
-  figures you type or a receipt you send. Figures you type yourself are recorded straight away,
-  funded by you and owed. When they come from a mail or a file, or the amount looks unusual or
-  like a charge already there, it shows you one card with the vendor, amount and day instead;
-  **Record as owed to me** records the expense once, funded by you and owed. Only you see the card,
-  and nothing from the mail is kept beyond what the card shows; a charge already recorded isn't
-  asked again. A teammate sees the expenses they paid and nothing else in Money; owners see them
-  with every other partner's under what the company owes. An owner or co-owner with a charge that
-  comes every month can ask the agent to keep checking that sender; it checks weekly in their own
-  chat and brings each new receipt as the same card. When the company pays someone back with no
-  bank statement row to show it, an owner or co-owner asks the agent to mark them repaid: the card
-  lists every expense it marks, which then count as company money out that day, and **Undo** marks
-  them owed again.
-- **Imported expenses a partner paid.** An import can say a partner paid with an email address,
-  without saying who that is in Avalon Flow or whether they were paid back. Until you say, those expenses
-  count as the company's own spending, as they did before. **Paid personally, not counted as owed
-  yet** under **Next 30 days** lists each address. Pick **Say who paid**, choose the teammate, and
-  say whether the company still owes them or already paid them back. **Still owed** counts them as
-  going out now; **Already paid back** changes no figure. The same address with other capitals or
-  spaces is one address. The accountant's pack has
-  an **Owed to partners** sheet with what was owed at the month's end and what was repaid in it.
-  Ask "what do we owe the partners?" for each partner's total and oldest expenses. The outlook
-  counts what partners are owed as going out now. Runway, Money's spent this month and the weekly
-  brief's out this week count a partner's expense on the day the company paid them back, not the
-  day they bought it, and never count one still owed or not reimbursable. Budgets count it when it
-  was bought.
-- **Subscriptions.** Tell an agent what you pay for each month or year, with a screenshot or the
-  bill, and it keeps them under Subscriptions with what renews next.
-- **Budgets and goals.** **Add → Set a budget** or **Add goal**. Goals show to the whole team.
-- **Coming-up dates** lists renewals, dues and milestones in one calendar. Beside them it shows the
-  events in the main calendar of each mailbox you connected yourself; owners also see
-  the company's. Tap an event to open it in Google Calendar or Outlook. **Calendar events** hides
-  them, and each device remembers your choice. Avalon Flow reads them as you look and keeps no copy.
-- **Currencies.** Every amount stays in its own currency, and totals are kept per currency. Set
-  **Exchange rates** to see an "about" figure beside foreign amounts; invoices, receipts and exports
-  always keep their own currency.
-
-Money is for owners. A member sees no amounts unless an owner turns on **Can see
-Money**. Then they see read-only figures an owner shares with the team, plus the quotes and
-invoices of projects they are on, which they can draft. Leading a project shows no money.
-
-Moving from another system? See [Bringing records into a Space](./kin-import.md).
+Send photos or PDFs of bills to the agent that reads them (Finance, where the company has one), and
+ask it to add them. It reads each one in the background, and a card in your chat counts as it goes.
+Owners can open **Review** on that card. A bill read cleanly waits there for **Keep all**. One that
+looks like a bill already kept, that Avalon Flow couldn't read, or whose amount or date needs a
+check, waits for you: **Fix and keep** opens it with what was read filled in, and **Add anyway**
+keeps a look-alike. A field Avalon Flow couldn't read stays empty rather than guessed. A kept bill
+is a record in the Space that takes your company's bills, with its photo or PDF on it. A bill you
+dismissed is read again if you add it again.
 
 ## Files and how we work
 
 Files holds every document and file the company keeps, in folders: **Company**, **Clients** (a
 folder for each client, with one for each of its projects), **Money** (invoices, quotes, bills and
-receipts, for whoever sees Money), **From mail** (owners), **Unfiled** and **Trash**. Written docs
+receipts, for whoever has **Can see money papers**), **From mail** (owners), **Unfiled** and **Trash**. Written docs
 (briefs, specs, plans, notes, playbooks) sit beside uploads and the PDFs Avalon Flow makes. Open
 any of them and it opens in place, beside the folder on a wide window or over it on a narrow one;
-**Back** returns to the folder where you were. Names in chats, invoices and tasks open the same way.
+**Back** returns to the folder where you were. Names in chats and on records open the same way.
 
 **Written docs.** Ask an agent to change a doc and it edits only the sections that change.
 When you open a doc, Avalon Flow shows what changed since your last visit. Open **History** to
@@ -738,8 +477,8 @@ Files stay in Trash until someone brings them back or deletes them for good.
 **Who sees what.** Everyone on the team can open Files. A teammate needs access to the item and
 every folder above it. For example, an unmarked file in a task folder stays hidden from anyone
 who can't see the task. Client and project folders also follow access to the client or project.
-**Can see Clients** alone doesn't decide which files you can open. Private docs and **Owners only**
-items stay with the owners. Teammates need **Can see Money** for money files, and even that
+Private docs and **Owners only**
+items stay with the owners. Teammates need **Can see money papers** for money files, and even that
 doesn't override an **Owners only** mark. Only the person who saved mail from their own mailbox
 can see it, even if someone else is an owner.
 
@@ -753,8 +492,7 @@ does in a chat; open a PDF or a written doc in place, and download anything else
 **Send to chat**, on a file's menu or when it's open, puts a copy in the message box of a chat you
 pick; nothing is sent until you press Send. If some people in that chat can't open the file, it says
 how many first. On the phone, share a file from another app to Avalon Flow to save it to Files or
-send it to a chat; photos and PDFs can also go to **Scan bills**, and spreadsheets to importing
-clients.
+send it to a chat; photos and PDFs can also go to **Scan bills**.
 
 **Playbooks** are how your company works: taking on a client, running a project, chasing money,
 reviewing code, and so on. They are in Files › Company, beside **What we sell**. Agents read the
@@ -762,12 +500,6 @@ right playbook before they act. Change one by saying so in a chat: "chase invoic
 and the agent edits the playbook and tells you what changed. A teammate taps **Suggest a change**
 on the playbook: it opens their chat with the team agent with the playbook attached, and the
 suggestion goes to the owner as a question. Mark a playbook private to keep it to owners; it then leaves teammates' folders and search, and agents working for them can't open it.
-
-**Lists** (the sidebar or the command palette; on the phone, **Tasks → More actions → Lists** or **Settings → More actions → Lists** if you don't have Tasks) holds the lists the company keeps beside Money:
-equipment, renewals, anything with a name and a few details. Anyone can start or edit a team list
-with **New list**, or ask an agent. Lists with amounts or money fields, private lists, sharing
-changes and archiving a list that has entries stay with owners. A list shared with
-the team can be used in a Space.
 
 ## Email and connections
 
@@ -833,7 +565,7 @@ restarted while sending), every card for that mail says so, in any chat. Check t
 mail, then tick **I've checked the sent mail** to send. For Outlook, an uncertain send can also
 leave an unsent copy in the mailbox's **Drafts** folder—the card warns when that may have
 happened, so check **Drafts** and delete any stray draft there so it doesn't go out by mistake.
-From Tasks, open the card with **Review**.
+Open the card with **Review**.
 
 Other services connect at their public `https://` address. If you add one whose address is inside
 your own network (this computer, your office network or your tailnet), Avalon Flow asks once
@@ -1019,11 +751,11 @@ instead: on a working morning with something new about their clients, a "Good mo
 what needs them, their clients and what's coming up. Someone who may see Money also gets those
 Money lines on it, for what they may see, every morning until settled. It comes at the start of their working hours,
 or 08:00 on weekdays if they set none, with what is true at that minute; whatever stays open is also
-under **Needs you** in Tasks. They change its time and days, or turn it off, under **Your check-ins** in Settings (on the web, in **Profile**). A change counts from the next time its time comes, so a page already sent today, or a
+under **Waiting on you**. They change its time and days, or turn it off, under **Your check-ins** in Settings (on the web, in **Profile**). A change counts from the next time its time comes, so a page already sent today, or a
 time already past, starts tomorrow.
 
-On your phone, open **Tasks → More → Scheduled** and tap a check-in to change its time,
-pause it, resume it or run it now. If you don’t have Tasks, open **More** in Settings instead.
+On your phone, open **Settings → Scheduled** and tap a check-in to change its time,
+pause it, resume it or run it now.
 Your personal morning page stays in Settings. It doesn’t change the team’s schedule.
 
 On the computer, owners manage company check-ins under **Settings → Check-ins**: add one, turn one
@@ -1075,36 +807,25 @@ remove it here and save. Saving an empty list withdraws every rule.
 Avalon Flow keeps a decision as soon as it's made: when you or an owner answer an agent's question card
 (a plan, a choice). It is saved in the card's own words, with who decided and when, and is **Only you** until you let the team know.
 
-To find one months later, open **Search** (the magnifier on Tasks, Money, Clients or Files, or the
-command palette) and type a word from it. Decisions show as **Remembered**; open one to see it in
-Settings → Memory. Search also finds invoices, quotes, expenses and receipts. Teammates search the
-same box: they find the money entries the Money place shows them and never what memory keeps.
+To find one months later, open **Search** and type a word from it. Decisions show as **Remembered**;
+open one to see it in Settings → Memory. Teammates use the same search: it finds the records, docs
+and chats they can open, and never what memory keeps.
 
 ## Who sees and does what
 
-A project's people are everyone on it and anyone holding one of its tasks. Its lead is one of
-them; leading is a label that says who to ask first, not more access. The last column is what
-someone on a project does there on top of what a teammate does.
+What someone sees and does inside a Space comes from the role an owner gives them there.
 
-| What                                                 | Owners                                                                 | Teammate                                                                                                                                                            | On a project, on top                                        |
-| ---------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Chat with agents                                     | All of them                                                            | All of them, unless an owner restricts one                                                                                                                          |                                                             |
-| Message someone                                      | Yes                                                                    | Yes                                                                                                                                                                 |                                                             |
-| Start a group                                        | Yes                                                                    | Plain groups they run, with people and agents they may message                                                                                                      |                                                             |
-| Create an agent, add a teammate                      | Yes                                                                    | No                                                                                                                                                                  |                                                             |
-| Tasks                                                | All, including tasks marked private                                    | What they hold, made or gave, their projects' and the team's                                                                                                        |                                                             |
-| Mark a task **Owners and people on it**              | Yes                                                                    | No                                                                                                                                                                  | Yes                                                         |
-| Hand back a task                                     | Not needed                                                             | Yes                                                                                                                                                                 |                                                             |
-| Money                                                | All                                                                    | Nothing, or read-only shared figures with **Can see Money**                                                                                                         | With **Can see Money**, their projects' quotes and invoices |
-| Record payments, make PDFs and receipts, set budgets | Yes                                                                    | No                                                                                                                                                                  |                                                             |
-| Clients                                              | All, with what they owe                                                | Names, contacts, their projects, the **Prospects** space, and adding clients and the projects they lead, with **Can see Clients**; never what they owe              |                                                             |
-| Add a milestone                                      | Yes                                                                    | No; they see milestones                                                                                                                                             | On their projects                                           |
-| Add or take people off a project                     | Yes                                                                    | No                                                                                                                                                                  | On their projects                                           |
-| Files                                                | All, except mail someone saved from their own mailbox                  | Items they can open through every folder above them, subject to private, **Owners only**, Money and mailbox restrictions                                            | As a member                                                 |
-| Restore an older version of a doc                    | Yes                                                                    | No                                                                                                                                                                  | Only eligible project text docs and versions they can see   |
-| Spaces built for your company                        | All of them; build, publish, manage roles, versions, pause and archive | Only Spaces, records and actions their roles give them (see [Spaces](./kin-spaces.md#who-sees-what))                                                                |                                                             |
-| Confirm an email, statement or receipt               | Yes                                                                    | No                                                                                                                                                                  |                                                             |
-| Settings, Check-ins, Connections, Memory, Team       | Yes                                                                    | Their own profile and check-ins, Connections (their own mailbox, and company connections through agents as each allows), and Deals to read with **Can see Clients** |                                                             |
+| What                                           | Owners                                                                 | Teammate                                                                                                                    |
+| ---------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Chat with agents                               | All of them                                                            | All of them, unless an owner restricts one                                                                                  |
+| Message someone                                | Yes                                                                    | Yes                                                                                                                         |
+| Start a group                                  | Yes                                                                    | Plain groups they run, with people and agents they may message                                                              |
+| Create an agent, add a teammate                | Yes                                                                    | No                                                                                                                          |
+| Files                                          | All, except mail someone saved from their own mailbox                  | Items they can open through every folder above them, subject to private, **Owners only**, Money and mailbox restrictions    |
+| Restore an older version of a doc              | Yes                                                                    | Only eligible text docs and versions they can see                                                                           |
+| Spaces                                         | All of them; build, publish, manage roles, versions, pause and archive | Only Spaces, records and actions their roles give them (see [Spaces](./kin-spaces.md#who-sees-what))                        |
+| Confirm an email, statement or receipt         | Yes                                                                    | No                                                                                                                          |
+| Settings, Check-ins, Connections, Memory, Team | Yes                                                                    | Their own profile and check-ins, and Connections (their own mailbox, and company connections through agents as each allows) |
 
 Owners can edit profiles, change levels and invite people back. Private chats between people
 stay private. Agents act with the authority of whoever is asking, never more. Owner access
@@ -1118,20 +839,20 @@ change, because an owner can hand a teammate part of what owners do. Open the pe
 chat ("let Zoya manage connections") and confirm the card it makes. Each one stays until an owner
 switches it off. A teammate can't pass one on, and one never opens what another one covers.
 
-| Switch                       | They can                                                                                        | Stays with owners                               |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| **Keeps the books**          | See Money, record a payment or undo one, and confirm cards about payments, bills and repayments | Issuing invoices, budgets and sending money     |
-| **Manages people**           | Invite and remove teammates and their devices                                                   | Owners, who is an owner, and these switches     |
-| **Manages agents**           | Create and change agents, their check-ins and the team rules                                    | What agents remember                            |
-| **Manages connections**      | Connect company services and approve their tools, including GitHub                              | Everyone's mail rules and the calls agents made |
-| **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash                    | Document templates and **What we sell**         |
-| **Manages company settings** | Company details, time zone, AI limits, goals and numbers to watch; pause and resume the company | The host computer, updates, backups and export  |
+| Switch                       | They can                                                                     | Stays with owners                               |
+| ---------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------- |
+| **Keeps the books**          | See money papers, and answer cards about payments and bills                  | Sending money                                   |
+| **Manages people**           | Invite and remove teammates and their devices                                | Owners, who is an owner, and these switches     |
+| **Manages agents**           | Create and change agents, their check-ins and the team rules                 | What agents remember                            |
+| **Manages connections**      | Connect company services and approve their tools, including GitHub           | Everyone's mail rules and the calls agents made |
+| **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash | Document templates and **What we sell**         |
+| **Manages company settings** | Company details, time zone and AI limits; pause and resume the company       | The host computer, updates, backups and export  |
 
 A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
 for that teammate, and a mail goes when that teammate taps **Send** on its card in their own
 chat; a mail carrying a quote or invoice still waits for an owner. A file their agent saves from it is filed in **From mail** for the owners, and the teammate gets their own copy in **Unfiled**, which opens for them while they hold the mailbox. That teammate can also ask their agent for a mail rule on it, turn it on with one tap, and pause or remove it under **Settings → Connections**; if the mailbox is taken back, the rule is held until it is handed back, and they can still see and remove it there. It pauses if they leave, and owners see and can turn off every rule. Every teammate's agent reads the
 company calendar, and adds or changes an event once the teammate who asked taps **Confirm**. Turning on **Keeps the books** also
-turns on **Can see Money**, and turning Money off turns the books off.
+turns on **Can see money papers**, and turning that off turns the books off.
 
 When a chat has several people in it, an agent does only what every one of them may do.
 

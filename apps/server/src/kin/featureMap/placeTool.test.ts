@@ -139,10 +139,12 @@ describe("kin_place", () => {
   });
 
   it.each([
-    ["hand a task back", "task-hand-back"],
-    ["watched numbers", "watched-numbers"],
-  ])("does not point to a place the owner cannot reach (%s)", (about, id) => {
-    expect(findPlaces(about, "owner").matches.map((match) => match.id)).not.toContain(id);
+    "hand a task back",
+    "watched numbers",
+    "turn off the Money section",
+    "where are our exchange rates?",
+  ])("names no screen from before Spaces (%s)", (about) => {
+    expect(findPlaces(about, "owner").matches).toEqual([]);
   });
 
   it("does not speak generic paths as directions", () => {
@@ -341,18 +343,7 @@ describe("kin_place", () => {
       else existing.push(place);
     }
   }
-  const LEGACY_GENERIC_PATHS = new Set([
-    "",
-    "Chats",
-    "a chat",
-    "a client",
-    "a task",
-    "a list",
-    "a doc",
-    "a folder",
-    "a file",
-    "a project",
-  ]);
+  const LEGACY_GENERIC_PATHS = new Set(["", "Chats", "a chat", "a doc", "a folder", "a file"]);
   const legacyMatchIds = (about: string, role: "owner" | "co_owner" | "lead" | "member") => {
     if (
       /\bdismiss(?:ed|ing)?\b/i.test(about) ||
@@ -375,7 +366,6 @@ describe("kin_place", () => {
   };
 
   it("preserves every phrasing that matched on main across the YAML and existing test table", () => {
-    // A screen whose records moved to Spaces is no longer found, even by its own name.
     const yamlPhrases = KIN_PLACES.filter(
       ({ name }) => findPlaces(name, "owner").matches.length > 0,
     ).flatMap((place) => [place.name, ...("synonyms" in place ? place.synonyms : [])]);
@@ -388,17 +378,12 @@ describe("kin_place", () => {
       "add a person",
       "invite someone",
       "make a new agent",
-      "get rid of the Sales section",
       "change my name",
       "turn on github reviews",
-      "remove a section",
-      "rename a section",
-      "turn off the Money section",
       "set the country",
       "change the country",
       "connect stripe",
       "add bills",
-      "change who can see a list",
       "turn a check-in off",
       "pause the afternoon check-in",
       "change the check-in",

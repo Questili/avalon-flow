@@ -55,13 +55,9 @@ it("windows exactly the streams nothing paces by acks", () => {
     "kin.engine.check",
     "kin.engine.live",
     "kin.files.subscribe",
-    "kin.money.subscribe",
     "kin.open.subscribe",
     "kin.pulse.subscribe",
     "kin.push.desktopNotices",
     "kin.refreshes.subscribe",
-    "kin.spaces.subscribe",
-    "kin.ui.subscribe",
-    "kin.work.subscribe",
   ]);
 });

@@ -19,7 +19,7 @@ import type { M } from "gt-i18n";
 import { useEffect, useMemo, useState } from "react";
 
 import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
-import { kinSchedule } from "../react/kinWorkHooks.ts";
+import { kinSchedule } from "../react/kinPeopleHooks.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import { kinFailure } from "../kinAnswers.ts";

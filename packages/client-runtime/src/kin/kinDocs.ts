@@ -499,13 +499,6 @@ export function kinDocSections(
   ];
 }
 
-export interface KinDocOutlineRow {
-  readonly id: string;
-  readonly title: string;
-  /** 0 for the shallowest heading in the doc, 1 for the next level down, and so on. */
-  readonly depth: number;
-}
-
 export type KinDocReaders = NonNullable<KinDocDetail["readers"]>;
 
 export const KIN_DOC_READERS = {
@@ -607,13 +600,6 @@ export const kinDocPrivacy = (
     ? KIN_DOC_READERS.answer.writerDraft
     : KIN_DOC_READERS.answer.ownerDraft(reader.name);
 };
-
-export type KinDocReadState =
-  | { readonly _tag: "loading" }
-  | { readonly _tag: "gone" }
-  | { readonly _tag: "refused" }
-  | { readonly _tag: "failed" }
-  | { readonly _tag: "ready"; readonly doc: KinDocDetail; readonly stale: boolean };
 
 /** A doc's read: the reader's own draft an owner kept to owners only is private now, not gone. */
 export type KinDocState =
@@ -886,20 +872,6 @@ export function kinRecordRef(record: {
     title: record.title,
     kind: record.kind,
     ...(record.number != null && record.number.trim() !== "" ? { number: record.number } : {}),
-  };
-}
-
-/** A Space (or one of its pages) pointed at from the composer. */
-export function kinSpaceRef(space: {
-  readonly space: string;
-  readonly page?: string | null;
-  readonly title: string;
-}): KinMessageRef {
-  return {
-    _tag: "space",
-    space: space.space,
-    ...(space.page != null && space.page.trim() !== "" ? { page: space.page } : {}),
-    title: space.title,
   };
 }
 

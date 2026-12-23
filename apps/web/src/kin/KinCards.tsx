@@ -21,7 +21,6 @@ import {
   kinDeferralReceipt,
   kinMailRuleReceipt,
   kinMemoryChangesReceipt,
-  kinMoneyInReceipt,
   kinOwnerCheckReceipt,
   kinTaskCardWithoutThread,
   type KinDigestCardView,
@@ -31,11 +30,6 @@ import {
   type KinTaskTone,
   KIN_CARD_COPY,
 } from "@t3tools/client-runtime/kin/kinCardPresentation";
-import {
-  KIN_MONEY_IN_COPY,
-  kinMoneyInShown,
-  type KinMoneyInCheckView,
-} from "@t3tools/client-runtime/kin/kinMoneyInCheck";
 import {
   kinAddressPieces,
   kinChoiceCardActions,
@@ -334,13 +328,6 @@ export const KinCard = memo(function KinCard(props: {
       );
     case "country":
       return <KinCountryCard country={view.country} environmentId={props.environmentId} />;
-    case "ui":
-      // A live view from before Spaces: its words stay, since nothing answers for its data now.
-      return (
-        <CardFrame>
-          <p>{view.ref.fallback}</p>
-        </CardFrame>
-      );
     case "chart":
       return (
         <CardFrame>
@@ -372,19 +359,6 @@ export const KinCard = memo(function KinCard(props: {
           readOnly={props.readOnly === true}
         />
       );
-    // Bank statements are read in a Space now: an old card says what it was, with nothing to tap.
-    case "statement_review":
-      return (
-        <CardFrame>
-          <p className="text-muted-foreground">{view.review.card.title}</p>
-        </CardFrame>
-      );
-    case "statement_password":
-      return (
-        <CardFrame>
-          <p className="text-muted-foreground">{view.password.card.text}</p>
-        </CardFrame>
-      );
     case "secret_request":
       // T3's own card, as in a coding thread: the value goes to T3's store, never to this chat.
       return (
@@ -402,8 +376,6 @@ export const KinCard = memo(function KinCard(props: {
           ownerLevel={ownerLevel !== false}
         />
       );
-    case "money_in_check":
-      return <KinMoneyInCheckCard check={view.check} />;
     case "host_trouble":
       return <KinHostTroubleCard widget={view.widget} environmentId={props.environmentId} />;
     case "mail_rule":
@@ -1022,51 +994,6 @@ function KinDigestCard(props: { readonly digest: KinDigestCardView }) {
       </ul>
       {digest.more === null ? null : <p className="text-xs text-muted-foreground">{digest.more}</p>}
     </CardFrame>
-  );
-}
-
-/** A check of money in against the bank: read-only, so a newer check only quiets it. */
-function KinMoneyInCheckCard(props: { readonly check: KinMoneyInCheckView }) {
-  const { check } = props;
-  const m = useMessages();
-  const [open, setOpen] = useState(false);
-  const shown = kinMoneyInShown(check, open);
-  const tone = check.superseded ? "text-muted-foreground" : "text-foreground";
-  const body = (
-    <CardFrame label={check.accessibilityLabel}>
-      {check.superseded ? (
-        <p className="text-xs font-medium text-muted-foreground">{KIN_MONEY_IN_COPY.superseded}</p>
-      ) : null}
-      <p className={cn("font-medium", tone)}>{check.title}</p>
-      {check.changes === null ? null : <p className="text-muted-foreground">{check.changes}</p>}
-      {shown.rows.length === 0 ? null : (
-        <ul className="flex flex-col gap-1.5">
-          {shown.rows.map((row) => (
-            <li key={row.key} className="flex flex-col gap-0.5">
-              {row.heading === null ? null : (
-                <p className="pt-1 text-xs font-medium text-muted-foreground">{row.heading}</p>
-              )}
-              <p className={cn("break-words", tone)}>{row.text}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {shown.toggle === null ? null : (
-        <div>
-          <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
-            {shown.toggle}
-          </Button>
-        </div>
-      )}
-    </CardFrame>
-  );
-  const receipt = kinMoneyInReceipt(check, m);
-  return receipt === null ? (
-    body
-  ) : (
-    <KinReceiptLine {...receipt} accessibilityLabel={check.accessibilityLabel}>
-      {body}
-    </KinReceiptLine>
   );
 }
 

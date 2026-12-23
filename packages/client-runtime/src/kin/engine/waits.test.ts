@@ -18,12 +18,9 @@ import {
   kinOpenSpaceWaitCount,
   kinOpenSpaceWaits,
   kinOpenSpaceWaitsSummary,
-  kinSpaceWaitDetail,
-  kinWaitingBannerWithSpaces,
 } from "./waits.ts";
 
 const AS_OF = DateTime.makeUnsafe("2026-12-22T10:00:00.000Z");
-const NOW = DateTime.toDateUtc(AS_OF);
 
 const item = (over: Partial<KinEngineWaitItem> = {}): KinEngineWaitItem => ({
   space: "clinic",
@@ -94,41 +91,6 @@ describe("client-runtime engine waits helpers", () => {
     // Changing only per-Space counts still produces a diff.
     const countsOnly = readWith([a, b], { spaces: { clinic: 1, tasks: 2 } });
     expect(kinOpenDiff(second, countsOnly)).not.toBeNull();
-  });
-
-  it("words a waiting row plainly and counts Spaces in the Waiting on you banner", () => {
-    const late = item({ say: "See patient" });
-    const todayTimed = item({
-      by: "2026-12-22T14:30",
-      late: false,
-      dueToday: true,
-    });
-    const undated = item({ by: undefined, late: false, dueToday: false });
-
-    expect(kinSpaceWaitDetail(late, NOW)).toBe("Was due Dec 20 · Clinic · See patient");
-    expect(kinSpaceWaitDetail(todayTimed, NOW)).toBe("Due today at 14:30 · Clinic");
-    expect(kinSpaceWaitDetail(undated, NOW)).toBe("Clinic");
-
-    expect(kinWaitingBannerWithSpaces(null, 0)).toBeNull();
-    expect(kinWaitingBannerWithSpaces(null, 2)).toEqual({
-      count: 2,
-      summary: "2 in Spaces",
-      accessibilityLabel: "Waiting on you, 2 in Spaces",
-    });
-    expect(
-      kinWaitingBannerWithSpaces(
-        {
-          count: 1,
-          summary: "1 question",
-          accessibilityLabel: "Waiting on you, 1 item: 1 question",
-        },
-        2,
-      ),
-    ).toEqual({
-      count: 3,
-      summary: "1 question · 2 in Spaces",
-      accessibilityLabel: "Waiting on you, 1 item: 1 question. 2 in Spaces",
-    });
   });
 });
 

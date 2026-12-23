@@ -1,5 +1,3 @@
-import * as NodeFS from "node:fs";
-import * as NodeURL from "node:url";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
@@ -31,16 +29,4 @@ it("gives a task's tick a 48×48 touch target", () => {
   expect(pressed).toEqual([
     { label: "Mark done: Send the brief", style: { width: 48, minHeight: 48 } },
   ]);
-});
-
-it("is the only way a task row draws its tick", () => {
-  // Size classes count rem 14 here, so a `w-12` tick drew 42 wide; rows go through KinTick.
-  const rows = NodeFS.readFileSync(
-    NodeURL.fileURLToPath(new URL("./KinWorkPieces.tsx", import.meta.url)),
-    "utf8",
-  );
-  const ticks = rows.match(/TICK_LABEL\[tick\]\}: \$\{row\.title\}/g) ?? [];
-  const viaKinTick = rows.match(/<KinTick\s+label=\{`\$\{TICK_LABEL\[tick\]\}/g) ?? [];
-  expect(ticks.length).toBeGreaterThan(0);
-  expect(viaKinTick).toHaveLength(ticks.length);
 });

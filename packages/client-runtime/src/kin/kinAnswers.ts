@@ -29,8 +29,6 @@ export type KinFailure =
 
 /** A Retry button's label. Show it only where `failure.retry` is true. */
 export const KIN_RETRY = msg("Try again");
-/** A list's next page didn't come. */
-export const KIN_MORE_FAILED = msg("Couldn't load more.");
 /** The heading while the Kin host can't be reached. */
 export const KIN_HOST_OFFLINE = msg("Avalon Flow is offline");
 /** Under a heading that already says what failed, for a request that got no answer. */
@@ -215,9 +213,6 @@ export type KinReadState =
 
 /** How long a read has been loading, as what it says: nothing yet, its words, or slow. */
 export type KinReadPhase = "quiet" | "words" | "slow";
-
-export const kinReadPhase = (elapsedMs: number): KinReadPhase =>
-  elapsedMs >= KIN_READ_SLOW_MS ? "slow" : elapsedMs >= KIN_READ_WORDS_MS ? "words" : "quiet";
 
 /** What a screen shows in place of what it couldn't read yet; null once it is read. */
 export type KinReadView =

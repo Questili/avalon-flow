@@ -1,16 +1,12 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
-import { kinDateRowLate, kinWhenFormat, kinWhenParts } from "@t3tools/contracts";
+import { kinDateRowLate, kinWhenFormat } from "@t3tools/contracts";
 import type {
   KinCalendarEvent,
   KinCalendarSource,
   KinDateRow,
-  KinDatesInput,
-  KinDatesResult,
   KinRecordKey,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
 
-import type { AtomCommandResult } from "../state/runtime.ts";
 import {
   kinCalendarPlace,
   type KinCalendarPlaced,
@@ -26,7 +22,6 @@ import {
   kinWorkDueZone,
   type KinWorkNames,
 } from "./kinWork.ts";
-import { kinWorkReadState } from "./kinWorkForms.ts";
 
 /** Everything with a date, whatever list it is in: an agenda by day, and a month to look across. */
 
@@ -49,37 +44,6 @@ export const KIN_DATES = {
   today: "Today",
 };
 
-/** How far back and ahead the agenda looks. */
-const KIN_DATES_BEHIND_DAYS = 30;
-const KIN_DATES_AHEAD_DAYS = 90;
-const READ_CAP = 400;
-
-/** The first instant of `day` where the owner is, so a month there is a month here too. */
-export function kinZonedDayStart(day: string, zone: string | null): Date {
-  const [year, month, date] = day.split("-").map((part) => Number.parseInt(part, 10));
-  const local = new Date(year ?? 1970, (month ?? 1) - 1, date ?? 1);
-  if (zone === null) return local;
-  const wanted = Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1);
-  const wallAt = (instant: number) => {
-    const part = kinWhenParts(instant, zone);
-    return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute);
-  };
-  try {
-    wallAt(wanted);
-  } catch {
-    return local;
-  }
-  // The zone's offset at the guess, applied twice so a clock change that day still lands right.
-  let instant = wanted - (wallAt(wanted) - wanted);
-  instant = wanted - (wallAt(instant) - instant);
-  return new Date(instant);
-}
-
-const shiftDay = (day: string, days: number) => {
-  const [year, month, date] = day.split("-").map((part) => Number.parseInt(part, 10));
-  return kinWorkDayOf(new Date(year ?? 1970, (month ?? 1) - 1, (date ?? 1) + days));
-};
-
 /** Today where the owner is. */
 export const kinOwnerToday = (now: Date, names: KinWorkNames) =>
   kinWorkAllDay(now.toISOString(), true, names) ?? kinWorkDayOf(now);
@@ -92,44 +56,6 @@ export const kinShiftMonth = (month: string, by: number) => {
   const at = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1);
   return kinWorkDayOf(at).slice(0, 7);
 };
-
-export interface KinDatesWindow {
-  readonly from: string;
-  readonly to: string;
-}
-
-/** The agenda's window: a month back for what slipped, three ahead for what is coming. */
-export const kinAgendaWindow = (today: string, zone: string | null): KinDatesWindow => ({
-  from: kinZonedDayStart(shiftDay(today, -KIN_DATES_BEHIND_DAYS), zone).toISOString(),
-  to: kinZonedDayStart(shiftDay(today, KIN_DATES_AHEAD_DAYS + 1), zone).toISOString(),
-});
-
-export const kinMonthWindow = (month: string, zone: string | null): KinDatesWindow => ({
-  from: kinZonedDayStart(`${month}-01`, zone).toISOString(),
-  to: kinZonedDayStart(`${kinShiftMonth(month, 1)}-01`, zone).toISOString(),
-});
-
-export type KinDatesRead =
-  | { readonly _tag: "failed" }
-  | { readonly _tag: "refused" }
-  | { readonly _tag: "ready"; readonly rows: ReadonlyArray<KinDateRow>; readonly more: boolean };
-
-/** Reads a window a page at a time, up to a cap that says so when it is reached. */
-export async function kinReadDates(
-  read: (input: KinDatesInput) => Promise<AtomCommandResult<KinDatesResult, unknown>>,
-  input: KinDatesInput,
-): Promise<KinDatesRead> {
-  const rows: Array<KinDateRow> = [];
-  let cursor: string | null = null;
-  do {
-    const result = await read({ ...input, limit: 200, ...(cursor === null ? {} : { cursor }) });
-    if (!AsyncResult.isSuccess(result))
-      return { _tag: kinWorkReadState(result)._tag === "refused" ? "refused" : "failed" };
-    rows.push(...result.value.rows);
-    cursor = result.value.nextCursor;
-  } while (cursor !== null && rows.length < READ_CAP);
-  return { _tag: "ready", rows, more: cursor !== null };
-}
 
 export interface KinDateRowView {
   /** An entry with both a due date and its own date is on the list twice. */
@@ -261,49 +187,6 @@ const workByDay = (rows: ReadonlyArray<KinDateRow>, names: KinWorkNames, now: Da
   }
   return days;
 };
-
-export interface KinAgendaDay {
-  readonly day: string;
-  /** "Today", "Tomorrow", "Fri 14 Nov". */
-  readonly label: string;
-  readonly past: boolean;
-  /** Work's rows alone, as the host sent them. */
-  readonly rows: ReadonlyArray<KinDateRowView>;
-  readonly entries: ReadonlyArray<KinDatesEntry>;
-}
-
-/**
- * Rows under the day they fall on, soonest day first, each day's rows as the host sent them. An
- * event spanning days shows once, on its first day in view.
- */
-export function kinDatesAgenda(
-  rows: ReadonlyArray<KinDateRow>,
-  names: KinWorkNames,
-  now: Date,
-  calendar?: KinDatesCalendar,
-): ReadonlyArray<KinAgendaDay> {
-  const today = kinReaderToday(now, names);
-  const work = workByDay(rows, names, now);
-  const agendaFirst = shiftDay(kinOwnerToday(now, names), -KIN_DATES_BEHIND_DAYS);
-  const events = new Map<string, Array<KinCalendarRowView>>();
-  for (const placed of placeEvents(calendar, names, today)) {
-    const day =
-      placed.first < agendaFirst && placed.last >= agendaFirst ? agendaFirst : placed.first;
-    events.set(day, [...(events.get(day) ?? []), placed.on(day)]);
-  }
-  return [...new Set([...work.keys(), ...events.keys()])]
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .map((day) => {
-      const held = work.get(day) ?? [];
-      return {
-        day,
-        label: kinWorkDueLabel(day, new Date(`${today}T12:00:00`)),
-        past: day < today,
-        rows: held.map((one) => one.view),
-        entries: dayEntries(held, events.get(day) ?? []),
-      };
-    });
-}
 
 export interface KinMonthCell {
   readonly day: string;
