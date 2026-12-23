@@ -50,7 +50,8 @@ import {
   type KinConnectionCallsInput,
   type KinConnectionCallStatus,
   type KinConnectionDetail,
-  type KinConnectionPreset,
+  KinConnectionPreset,
+  type KinReadyServiceId,
   type KinConnectionRef,
   type KinConnectionSaveEdited,
   type KinConnectionSaveEditedInput,
@@ -267,11 +268,13 @@ import {
   CUSTOM_REACH,
   DEFAULT_KEY_HEADER,
   DEFAULT_SIGN_IN_ADDRESS,
-  KEY_PRESETS,
   keyHeaderValue,
+  keyPreset,
+  remoteSignIn,
   SERVICES,
-  SIGN_IN_PRESETS,
+  signInPreset,
 } from "./presets.ts";
+import { readyServices, serviceIdOf } from "./readyServices.ts";
 import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
@@ -712,6 +715,10 @@ export type KinKeyAsk = (ask: {
     },
   KinChatError
 >;
+
+/** What the preset column holds: a ready service is known by its address instead. */
+const isPreset = Schema.is(KinConnectionPreset);
+const storedPreset = (service: string) => (isPreset(service) ? service : null);
 
 const ownKeyView = (row: ConnectionRow) => ({
   connectionId: row.connectionId,
@@ -1486,7 +1493,7 @@ type PendingSignIn = {
   readonly target:
     | {
         readonly _tag: "new";
-        readonly service: KinConnectionPreset;
+        readonly service: KinConnectionPreset | KinReadyServiceId;
         readonly label: string | undefined;
         readonly url: string | null;
         readonly secretUrl: string | undefined;
@@ -1665,11 +1672,16 @@ const make = Effect.gen(function* () {
       orgId,
       connections,
       services: yield* servicesFor(),
+      moreServices: readyList.filter(
+        (entry) => !rows.some((row) => serviceIdOf(row) === entry.service),
+      ),
       signInAddress,
       ...(mailboxes.length === 0 ? {} : { mailboxes }),
       ...(theirs.length === 0 ? {} : { theirs }),
     } satisfies KinConnectionsView;
   });
+  const readyList = readyServices(signInAddress);
+  const allServices = [...SERVICES.filter((entry) => entry.service !== "custom"), ...readyList];
   /** A service that signs in with the owner's own client shows "Needs setup" until it is saved. */
   const servicesFor = Effect.fn("KinConnections.services")(function* () {
     const missing = new Set<string>();
@@ -2983,12 +2995,12 @@ const make = Effect.gen(function* () {
     personId: string | null,
     owner?: boolean,
   ) {
-    if (input.service !== "custom" && KEY_PRESETS[input.service] === undefined)
+    const preset = input.service === "custom" ? undefined : keyPreset(input.service);
+    if (input.service !== "custom" && preset === undefined)
       return yield* fail(
         "invalid_state",
-        `${SERVICES.find((entry) => entry.service === input.service)?.label ?? input.service} connects by signing in.`,
+        `${allServices.find((entry) => entry.service === input.service)?.label ?? input.service} connects by signing in.`,
       );
-    const preset = input.service === "custom" ? undefined : KEY_PRESETS[input.service];
     const url = preset?.url ?? input.url;
     if (url === undefined || !URL.canParse(url))
       return yield* fail("invalid_state", "Enter the server's address, starting with https://.");
@@ -3007,7 +3019,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const row: ConnectionRow = {
       connectionId,
-      preset: input.service === "custom" ? null : input.service,
+      preset: storedPreset(input.service),
       label: input.label ?? preset?.label ?? new URL(url).host,
       kind: "remote",
       url,
@@ -3659,12 +3671,13 @@ const make = Effect.gen(function* () {
       mailboxes,
       services: MAIL_PRESETS.map((service) => ({
         service,
-        label: SIGN_IN_PRESETS[service]?.label ?? service,
+        label: signInPreset(service)?.label ?? service,
         ready: ready.has(service),
       })),
       signInAddress,
       keyConnections: rows.filter(isOwnService).map(ownKeyView),
       keyServices: SERVICES.filter((entry) => entry.connect === "key"),
+      moreServices: readyList.filter((entry) => entry.connect === "key"),
     } satisfies KinMyMailbox;
   });
   const mine = Effect.fn("KinConnections.mine")(function* (
@@ -4155,14 +4168,19 @@ const make = Effect.gen(function* () {
     if (again !== undefined && again.auth !== "oauth")
       return yield* fail("invalid_state", "This connection uses a key, not a sign-in.");
     const service = again === undefined ? input.service : (again.preset ?? undefined);
-    const preset = service === undefined ? undefined : SIGN_IN_PRESETS[service];
-    if (service === undefined || preset === undefined)
+    const preset =
+      service !== undefined
+        ? signInPreset(service)
+        : again?.url == null
+          ? undefined
+          : remoteSignIn(again.label, again.url);
+    if (preset === undefined)
       return yield* fail("invalid_state", "Pick a service that connects by signing in.");
     let plan: OAuth.SignInPlan;
     let client: OAuth.Client;
     let url: string | null = null;
     let secretUrl: string | undefined;
-    const provider = mailProviderOf({ kind: preset.kind, preset: service });
+    const provider = mailProviderOf({ kind: preset.kind, preset: service ?? null });
     if (provider !== undefined) {
       if (input.client !== undefined && !provider.signIn.accountClient)
         return yield* fail(
@@ -4171,7 +4189,7 @@ const make = Effect.gen(function* () {
         );
       if (input.client !== undefined && !provider.signIn.clientId.test(input.client.clientId))
         return yield* fail("invalid_state", provider.signIn.notClient);
-      const shared = Option.getOrUndefined(yield* secrets.getClient(service));
+      const shared = Option.getOrUndefined(yield* secrets.getClient(provider.preset));
       const stored =
         again === undefined
           ? undefined
@@ -4236,9 +4254,9 @@ const make = Effect.gen(function* () {
       plan,
       client,
       target:
-        again === undefined
-          ? { _tag: "new", service, label: input.label, url, secretUrl }
-          : { _tag: "again", connectionId: again.connectionId },
+        again !== undefined
+          ? { _tag: "again", connectionId: again.connectionId }
+          : { _tag: "new", service: service!, label: input.label, url, secretUrl },
     });
     const authorizationUrl = OAuth.authorizationUrl({
       plan,
@@ -4409,7 +4427,7 @@ const make = Effect.gen(function* () {
       yield* relist(input.orgId, { ...row, state: "active" }).pipe(Effect.ignore);
       return row.connectionId;
     }
-    const preset = SIGN_IN_PRESETS[target.service]!;
+    const preset = signInPreset(target.service)!;
     const connectionId = newConnectionId();
     const provider = mailProviderOf({ kind: preset.kind, preset: target.service });
     const account = yield* accountOf(provider, tokens.accessToken);
@@ -4437,7 +4455,7 @@ const make = Effect.gen(function* () {
       );
     const base: ConnectionRow = {
       connectionId,
-      preset: target.service,
+      preset: storedPreset(target.service),
       // Several accounts of one service read apart by their address.
       label: target.label ?? (provider === undefined ? null : account) ?? preset.label,
       kind: preset.kind,
@@ -5062,7 +5080,7 @@ const make = Effect.gen(function* () {
             return {
               connection: row.connectionId,
               label: row.label,
-              service: row.preset ?? `custom (${row.urlHost})`,
+              service: serviceIdOf(row) ?? `custom (${row.urlHost})`,
               ...(row.accountLabel === null ? {} : { account: row.accountLabel }),
               ...(sendsAs.length === 0 ? {} : { sendsAs }),
               ...(note === undefined ? {} : { note }),
@@ -5082,7 +5100,7 @@ const make = Effect.gen(function* () {
           ),
         };
       const connected = new Set([
-        ...rows.filter((row) => row.personId == null).map((row) => row.preset),
+        ...rows.filter((row) => row.personId == null).map(serviceIdOf),
         ...(yield* ownersMailboxes(turn.orgId, reach.alone)).map((row) => row.preset),
       ]);
       const recentlySent = yield* sentMail({ orgId: turn.orgId, limit: 10 }).pipe(provideSql);
@@ -5095,9 +5113,9 @@ const make = Effect.gen(function* () {
         ...(recentlySent.length === 0 ? {} : { recentlySent }),
         canConnect: [
           ...((yield* githubAccount)?.problem === null ? [] : ["github"]),
-          ...SERVICES.filter(
-            (service) => service.service !== "custom" && !connected.has(service.service),
-          ).map((service) => service.service),
+          ...allServices
+            .filter((service) => !connected.has(service.service))
+            .map((service) => service.service),
         ],
         note: [
           "Call with connection to see its tools; kin_connection_offer asks the owner to connect a service.",
@@ -9094,7 +9112,7 @@ const make = Effect.gen(function* () {
         yield* record(turn, { ...entry, status: "offered" });
         return { note: offered("GitHub") };
       }
-      const service = SERVICES.find(
+      const service = [...SERVICES, ...readyList].find(
         (entry) => entry.service === wanted || entry.label.toLowerCase() === wanted,
       );
       const entry = {
@@ -9111,11 +9129,11 @@ const make = Effect.gen(function* () {
           entry,
           fail(
             "not_found",
-            `Avalon Flow can connect ${SERVICES.map((entry) => entry.service).join(", ")}; custom is any other MCP server.`,
+            `Avalon Flow can connect ${allServices.map((entry) => entry.service).join(", ")}; custom is any other MCP server.`,
           ),
         );
       const connected = (yield* liveConnections(turn.orgId).pipe(provideSql)).some(
-        (row) => row.preset === service.service,
+        (row) => serviceIdOf(row) === service.service,
       );
       if (connected)
         return {

@@ -3,13 +3,14 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import {
   KIN_CONNECTIONS_COPY as COPY,
   KIN_OWNER_CLIENT_SETUP,
-  kinAddableServices,
   kinConnectionChange,
   kinConnectionDraft,
   kinConnectionDraftTyped,
   kinIsMailConnection,
   kinIsOwnerClientService,
-  kinServiceNote,
+  kinServiceChoices,
+  kinServiceLine,
+  kinServicesFound,
   type KinConnectionDraft,
 } from "@t3tools/client-runtime/kin/kinConnections";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -19,7 +20,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
-import { TextInput, View } from "react-native";
+import { TextInput, type TextInputInstance, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../../components/ui/AppBar";
@@ -31,6 +32,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { KinScrollView } from "../components/KinScrollView";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { SearchField } from "../../../components/ui/SearchField";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -41,6 +43,7 @@ import {
   useKinAskBeforeDiscard,
 } from "../components/KinWorkPieces";
 import { kinClient } from "../state/kinClient";
+import { KinServiceMark } from "./KinConnectionIcon";
 import { kinSignInInApp, kinSignInReturn, useKinConnectionActions } from "./kinConnectionSignIn";
 import {
   decodeConnectionId,
@@ -52,6 +55,8 @@ import {
 } from "./kinConnectionTarget";
 
 const makeKey = Schema.decodeSync(KinConnectionKey);
+/** A list longer than about a screen gets a search. */
+const SEARCH_FROM = 8;
 
 /** The Add sheet: pick a service, paste its key (or a server's address), Connect. */
 export function KinConnectionAddScreen({ route }: StaticScreenProps<KinConnectionsParams>) {
@@ -82,14 +87,17 @@ function AddForm(props: {
   const view = Option.getOrNull(AsyncResult.value(list));
   const reload = useAtomRefresh(listAtom);
   const actions = useKinConnectionActions(environmentId, orgId, reload);
-  const services = kinAddableServices(view?.services ?? []);
+  const services = kinServiceChoices(view?.services ?? [], view?.moreServices);
+  const searchInput = useRef<TextInputInstance>(null);
+  const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<KinConnectionDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const shown =
-    draft ?? kinConnectionDraft(services.find((entry) => entry.available)?.service ?? "custom");
-  const service = services.find((entry) => entry.service === shown.service);
-  const custom = shown.service === "custom";
+  // Nothing is picked for the person: a tap on Sign in would open a service they didn't choose.
+  const shown = draft ?? kinConnectionDraft("custom");
+  const service =
+    draft === null ? undefined : services.find((entry) => entry.service === draft.service);
+  const custom = service?.service === "custom";
   const signIn = service?.connect === "sign_in";
   const [choosing, setChoosing] = useState(true);
   const [changingClient, setChangingClient] = useState(false);
@@ -118,12 +126,12 @@ function AddForm(props: {
   };
 
   const connect = async (typed?: string, allowInside?: string) => {
-    if (busy || view === null || setup) return;
+    if (busy || view === null || service === undefined || setup) return;
     setBusy(true);
     setProblem(null);
     const outcome = signIn
       ? await (async () => {
-          const started = await actions.signInNew(shown, view.services, kinSignInReturn());
+          const started = await actions.signInNew(shown, services, kinSignInReturn());
           if (!started.ok) return started;
           const response = await kinSignInInApp(
             started.value.authorizationUrl,
@@ -133,7 +141,7 @@ function AddForm(props: {
             return { ok: false as const, problem: "The sign-in was closed before it finished." };
           return actions.signInFinish(response);
         })()
-      : await actions.add({ ...shown, key: typed ?? shown.key }, view.services, allowInside);
+      : await actions.add({ ...shown, key: typed ?? shown.key }, services, allowInside);
     setBusy(false);
     if (!outcome.ok && "insideHost" in outcome)
       return Dialog.confirm({
@@ -161,7 +169,7 @@ function AddForm(props: {
           label: busy ? m(COPY.connecting) : signIn ? m(COPY.signIn) : m(COPY.connect),
           onPress: () => void connect(),
           loading: busy,
-          disabled: busy || view === null || setup,
+          disabled: busy || view === null || service === undefined || setup,
         }}
       />
       <ScreenContent surface="screen">
@@ -192,19 +200,34 @@ function AddForm(props: {
                   open={choosing}
                   onOpenChange={setChoosing}
                 >
-                  {services.map((entry, index) => {
-                    const note = kinServiceNote(entry);
+                  {services.length <= SEARCH_FROM ? null : (
+                    <View className="px-3 py-2">
+                      <SearchField
+                        inputRef={searchInput}
+                        autoFocus={false}
+                        accessibilityLabel={m(COPY.searchServices)}
+                        clearAccessibilityLabel={gt`Clear search`}
+                        placeholder={m(COPY.searchServices)}
+                        value={query}
+                        onChangeText={setQuery}
+                      />
+                    </View>
+                  )}
+                  {kinServicesFound(services, query).map((entry, index) => {
+                    const line = kinServiceLine(entry);
                     return (
                       <ListChoiceRow
                         key={entry.service}
                         label={entry.label}
-                        description={note === undefined ? undefined : m(note)}
-                        selected={entry.service === shown.service}
+                        leading={<KinServiceMark service={entry.service} label={entry.label} />}
+                        description={line === undefined ? undefined : m(line)}
+                        selected={entry.service === service?.service}
                         separated={index > 0}
                         disabled={!entry.available || busy}
                         onPress={() => {
                           setChoosing(false);
-                          if (entry.service === shown.service) return;
+                          setQuery("");
+                          if (entry.service === service?.service) return;
                           setProblem(null);
                           setChangingClient(false);
                           setOwnClient(false);
@@ -237,20 +260,22 @@ function AddForm(props: {
                   />
                 </Field>
               ) : null}
-              <Field input={nameInput} label={m(COPY.nameOptional)}>
-                <TextInput
-                  ref={nameInput}
-                  accessibilityLabel={m(COPY.nameOptional)}
-                  value={shown.label}
-                  editable={!busy}
-                  autoCorrect={false}
-                  placeholder={custom ? m(COPY.namePlaceholder) : (service?.label ?? "")}
-                  placeholderTextColorClassName="accent-placeholder"
-                  onChangeText={(label) => setDraft({ ...shown, label })}
-                  className="min-h-8 font-sans text-base text-foreground"
-                />
-              </Field>
-              {signIn ? null : (
+              {service === undefined ? null : (
+                <Field input={nameInput} label={m(COPY.nameOptional)}>
+                  <TextInput
+                    ref={nameInput}
+                    accessibilityLabel={m(COPY.nameOptional)}
+                    value={shown.label}
+                    editable={!busy}
+                    autoCorrect={false}
+                    placeholder={custom ? m(COPY.namePlaceholder) : (service?.label ?? "")}
+                    placeholderTextColorClassName="accent-placeholder"
+                    onChangeText={(label) => setDraft({ ...shown, label })}
+                    className="min-h-8 font-sans text-base text-foreground"
+                  />
+                </Field>
+              )}
+              {service === undefined || signIn ? null : (
                 <Field
                   label={m(COPY.keyLabel)}
                   hint={custom ? `${m(COPY.keyOptional)} ${m(COPY.keyHint)}` : m(COPY.keyHint)}

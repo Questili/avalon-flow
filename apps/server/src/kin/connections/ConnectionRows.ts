@@ -38,6 +38,7 @@ import {
   toolMarksView,
 } from "./marking.ts";
 import * as Operations from "../operations/Operations.ts";
+import { serviceIdOf } from "./readyServices.ts";
 
 export type ConnectionRow = {
   readonly connectionId: KinConnectionId;
@@ -243,7 +244,7 @@ export const resolveAmong = (live: ReadonlyArray<ConnectionRow>, name: string) =
     (row) =>
       row.label.toLowerCase() === wanted ||
       row.accountLabel?.toLowerCase() === wanted ||
-      row.preset === wanted,
+      serviceIdOf(row) === wanted,
   );
   if (matches.length === 1) return { _tag: "found" as const, row: matches[0]! };
   return { _tag: matches.length === 0 ? ("missing" as const) : ("ambiguous" as const), live };

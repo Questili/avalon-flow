@@ -112,7 +112,9 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     id: "kin-connections",
     title: "Connections",
     to: "/settings/kin-connections",
-    searchTerms: ["kin connected services tools posthog github key agents read"],
+    searchTerms: [
+      "kin connected services tools apps integrations add service connect posthog github stripe notion key agents read",
+    ],
   },
   {
     id: "kin-mail-rules",

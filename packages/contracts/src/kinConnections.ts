@@ -26,6 +26,20 @@ const KIN_CONNECTION_PRESETS = [
 export const KinConnectionPreset = Schema.Literals(KIN_CONNECTION_PRESETS);
 export type KinConnectionPreset = typeof KinConnectionPreset.Type;
 
+/**
+ * A ready service from the host's own list, such as `stripe`. An open id, so a service added later
+ * never fails a phone's decode; its connection is stored with no preset and known by its address.
+ */
+export const KinReadyServiceId = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9_]{0,39}$/),
+).pipe(Schema.brand("KinReadyServiceId"));
+export type KinReadyServiceId = typeof KinReadyServiceId.Type;
+const KinServiceId = Schema.Union([
+  KinConnectionPreset,
+  Schema.Literal("custom"),
+  KinReadyServiceId,
+]);
+
 export const KinConnectionId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
   Schema.brand("KinConnectionId"),
 );
@@ -59,8 +73,10 @@ export type KinConnectionField = typeof KinConnectionField.Type;
 
 /** A service the owner can add, or one that can't be added yet (`available: false`). */
 export const KinConnectionService = Schema.Struct({
-  service: Schema.Union([KinConnectionPreset, Schema.Literal("custom")]),
+  service: KinServiceId,
   label: Schema.String,
+  /** One short line on what it is for; absent from servers before it. */
+  purpose: Schema.optional(Schema.String),
   available: Schema.Boolean,
   /** One line on where to make the key, for key presets, or what signing in involves. */
   setup: Schema.NullOr(Schema.String),
@@ -233,6 +249,8 @@ export const KinConnectionsView = Schema.Struct({
   orgId: KinOrgId,
   connections: Schema.Array(KinConnection),
   services: Schema.Array(KinConnectionService),
+  /** Ready services not connected yet, apart from `services` so an older app can still read that. */
+  moreServices: Schema.optional(Schema.Array(KinConnectionService)),
   /** Where a service sends the browser back after sign-in; pasted into Google's client setup. */
   signInAddress: Schema.String,
   /** Each person's own mailbox; absent from servers before own mailboxes. */
@@ -272,6 +290,8 @@ export const KinMyMailbox = Schema.Struct({
   keyConnections: Schema.optional(Schema.Array(KinOwnKeyConnection)),
   /** The services they may add as their own. */
   keyServices: Schema.optional(Schema.Array(KinConnectionService)),
+  /** Ready services they may add as their own, apart from `keyServices` for older apps. */
+  moreServices: Schema.optional(Schema.Array(KinConnectionService)),
 });
 export type KinMyMailbox = typeof KinMyMailbox.Type;
 
@@ -306,7 +326,7 @@ const HeaderName = Schema.String.check(Schema.isPattern(/^[!#$%&'*+\-.^_`|~0-9A-
 
 export const KinConnectionAddInput = Schema.Struct({
   orgId: KinOrgId,
-  service: Schema.Union([KinConnectionPreset, Schema.Literal("custom")]),
+  service: KinServiceId,
   label: Schema.optional(TrimmedNonEmptyString),
   /** Custom only: the server's https URL. */
   url: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
@@ -438,7 +458,7 @@ export const KIN_SIGN_IN_APP_RETURN_URL = "https://app.avalonflow.app/kin-oauth"
 /** Starts a sign-in: for a new connection (`service`), or again for one (`connectionId`). */
 export const KinConnectionSignInStartInput = Schema.Struct({
   orgId: KinOrgId,
-  service: Schema.optional(KinConnectionPreset),
+  service: Schema.optional(Schema.Union([KinConnectionPreset, KinReadyServiceId])),
   connectionId: Schema.optional(KinConnectionId),
   label: Schema.optional(TrimmedNonEmptyString),
   org: Schema.optional(

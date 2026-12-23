@@ -1,6 +1,35 @@
-import type { KinConnectionBrand } from "@t3tools/client-runtime/kin/kinConnectionBrand";
+import {
+  kinConnectionBrandKind,
+  type KinConnectionBrand,
+} from "@t3tools/client-runtime/kin/kinConnectionBrand";
+import { View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
 import { useResolveClassNames } from "uniwind";
+
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText as Text } from "../../../components/ui/AppText";
+
+/** A service in a list: its own mark where we have one, else its first letter on a quiet tile. */
+export function KinServiceMark(props: { readonly service: string; readonly label: string }) {
+  const brand = kinConnectionBrandKind(props.service);
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="size-8 items-center justify-center rounded-lg bg-subtle"
+    >
+      {brand !== null ? (
+        <KinConnectionIcon service={brand} />
+      ) : props.service === "custom" ? (
+        <SymbolView name="link" size={16} tintColorClassName="accent-foreground-muted" />
+      ) : (
+        <Text className="text-sm font-t3-medium text-foreground-muted">
+          {props.label.slice(0, 1).toUpperCase()}
+        </Text>
+      )}
+    </View>
+  );
+}
 
 /** Crisp brand SVGs for third-party connection rows on mobile. */
 export function KinConnectionIcon(props: {

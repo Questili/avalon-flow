@@ -94,7 +94,7 @@ export const KinConnectionsToolkit = Toolkit.make(
   Tool.make("kin_connection_offer", {
     ...shared,
     description:
-      "When the answer needs a service that isn't connected (github, posthog, sentry, google, microsoft, zoho_books or custom), ask the owner to connect it on a card; never ask for a key or password in chat. Offer it even when another service can stand in; then answer with what you have.",
+      "When the answer needs a service that isn't connected (one in canConnect, such as github or stripe; custom is any other), ask the owner to connect it on a card; never ask for a key or password in chat. Offer it even when another service can stand in; then answer with what you have.",
     parameters: KinConnectionOfferInput,
     success: KinConnectionOfferResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
