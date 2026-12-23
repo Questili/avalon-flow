@@ -296,7 +296,11 @@ export function EngineGovernPeople(props: {
           }}
           dismissDisabled={busy}
         >
-          <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
+          <SheetScrollView
+            keyboardShouldPersistTaps="always"
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={SHEET_CONTENT}
+          >
             {picking.chosen === null ? (
               <KinPeoplePicker
                 choices={kinPeoplePickerChoices(
