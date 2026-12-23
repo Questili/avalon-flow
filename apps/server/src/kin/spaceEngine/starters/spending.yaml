@@ -47,7 +47,11 @@ kinds:
       bought: { words: Bought on, type: date, suggest: "today" }
       due: { words: Due, type: date }
       paid_with:
-        { words: Paid with, type: choice, of: [bank transfer, UPI, card, cash, cheque, other] }
+        {
+          words: { one: Paid with, options: { payment app: company.payment_app_name } },
+          type: choice,
+          of: [bank transfer, payment app, card, cash, cheque, other],
+        }
       paid_by: { words: Paid by, type: person }
       funded_by: { words: Funded by, type: person }
       payback: { words: Reimbursement, type: choice, of: [owed, not reimbursable] }
@@ -179,7 +183,11 @@ kinds:
         { words: Billed, type: choice, of: [weekly, monthly, quarterly, every 6 months, yearly] }
       renews: { words: Renews, type: date }
       paid_with:
-        { words: Paid with, type: choice, of: [bank transfer, UPI, card, cash, cheque, other] }
+        {
+          words: { one: Paid with, options: { payment app: company.payment_app_name } },
+          type: choice,
+          of: [bank transfer, payment app, card, cash, cheque, other],
+        }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages: { active: { words: Active }, cancelled: { words: Cancelled } }
@@ -368,7 +376,7 @@ screens:
         sort: -paid_on,
       }
 examples:
-  - say: Meera pays ₹8,200 for a flight on 9 December. The company owes her that, but has spent nothing yet. Paying her back on 11 January counts as spending.
+  - say: Meera pays 8,200 for a flight on 9 December. The company owes her that, but has spent nothing yet. Paying her back on 11 January counts as spending.
     today: 2027-01-12
     me: rhea
     steps:
@@ -465,7 +473,7 @@ examples:
             },
           because: right_way,
         }
-  - say: You owe ₹94,000 for a laptop and ₹2,350 for paper, three days late. You pay ₹50,000 of the laptop, and ₹46,350 is left to pay.
+  - say: You owe 94,000 for a laptop and 2,350 for paper, three days late. You pay 50,000 of the laptop, and 46,350 is left to pay.
     today: 2026-12-22
     me: rhea
     steps:
@@ -570,7 +578,7 @@ examples:
           refuse: { add: expenses, with: { what: Rent, amount: 65000, repeat_every: month } },
           because: repeat_needs_date,
         }
-  - say: Figma costs ₹4,500 and gives back ₹900 for an unused seat. You spent ₹3,600.
+  - say: Figma costs 4,500 and gives back 900 for an unused seat. You spent 3,600.
     today: 2026-12-22
     me: rhea
     steps:
@@ -662,7 +670,7 @@ examples:
           with: { expense: aws, how: company paid, amount: 120, paid_on: 2026-11-30 },
         }
       - { expect: { aws.paid: 120, aws.status: paid, left_bank: 3600 } }
-  - say: Figma is ₹4,500 a month and Google Workspace ₹24,000 a year. That is ₹6,500 a month and ₹78,000 a year. Cancelling Figma leaves ₹2,000 a month.
+  - say: Figma is 4,500 a month and Google Workspace 24,000 a year. That is 6,500 a month and 78,000 a year. Cancelling Figma leaves 2,000 a month.
     today: 2026-12-22
     me: rhea
     steps:

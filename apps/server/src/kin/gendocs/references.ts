@@ -192,6 +192,8 @@ export const sampleLeak = Effect.fn("KinDocReferences.sampleLeak")(function* (
     profile.legalName,
     profile.tradeName,
     profile.gstin,
+    profile.taxNumber,
+    profile.secondTax?.number,
     profile.pan,
     profile.bank.accountNumber,
     profile.bank.upi,

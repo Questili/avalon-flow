@@ -65,7 +65,7 @@ export const KinCompanyToolkit = turnEventToolkit(
       ServerConfig,
     ],
     description:
-      "The company's legal name, address, GSTIN, PAN, place of supply, SAC, bank details, logo and brand; rates true adds the day's exchange rates. set changes the fields given (null clears one): an owner's own typed ask in their chat with you applies at once (changed), except bank details and tax ids; otherwise one card shows an owner the change and nothing changes until they tap Confirm. logo: the file name of a PNG, JPEG or SVG the owner sent here. brand is the documents' look: primaryColor and secondaryColor as #RRGGBB, font and a footer line; every recipe uses it, nothing else needs changing. Confidential: never in a delegated task's brief, a pull request or a chat others read.",
+      "The company's legal name, address, tax number, bank details (code: the bank's own, such as a sort code), logo and brand; rates true adds the day's exchange rates. set changes the fields given (null clears one): an owner's own typed ask in their chat with you applies at once (changed), except bank details and tax ids; otherwise one card shows an owner the change and nothing changes until they tap Confirm. logo: the file name of a PNG, JPEG or SVG the owner sent here. brand is the documents' look: primaryColor and secondaryColor as #RRGGBB, font and a footer line; every recipe uses it, nothing else needs changing. Confidential: never in a delegated task's brief, a pull request or a chat others read.",
     parameters: Money.ProfileInput,
     success: Money.ProfileResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

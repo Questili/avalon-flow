@@ -1,3 +1,4 @@
+import { regionOf, regionWords, unregisteredTax, type KinRegionWords } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import type { T } from "./lang.ts";
@@ -30,6 +31,9 @@ export type CompanyDetails = {
   readonly tax_name?: string | null | undefined;
   /** What its own state's half of a tax is called, where a sale within a state is taxed in two halves. */
   readonly state_tax_name?: string | null | undefined;
+  /** A second tax charged on the same price, such as "QST" beside GST, and its rate. */
+  readonly second_tax_name?: string | null | undefined;
+  readonly second_tax_rate?: number | null | undefined;
   /** The code most of what it sells goes under. */
   readonly tax_code?: string | null | undefined;
   /** What lets it sell abroad without tax: its number and day. */
@@ -58,13 +62,33 @@ export type CompanyDetailName =
   | "tax_name"
   | "state_tax_name"
   | "tax_code"
-  | "export_undertaking";
+  | "export_undertaking"
+  | "second_tax_name"
+  | "second_tax_rate"
+  | "has_second_tax"
+  | "taxes_by_state"
+  | "central_tax_name"
+  | "interstate_tax_name"
+  | "export_note"
+  | "taxed_export_note"
+  | "not_registered_note"
+  | keyof typeof REGION_WORDS;
+
+/** What the company's country calls things: its row of the region table. */
+const REGION_WORDS = {
+  invoice_name: "invoice",
+  untaxed_invoice_name: "untaxedInvoice",
+  item_code_name: "itemCode",
+  withheld_tax_name: "withheldTax",
+  payment_app_name: "paymentApp",
+  customer_pays_note: "customerPays",
+} as const satisfies Readonly<Record<string, keyof KinRegionWords>>;
 
 export const COMPANY_DETAIL_TYPES: Readonly<Record<CompanyDetailName, T>> = {
   country: { t: "text" },
   state: { t: "text" },
   tax_registered: { t: "choice", of: ["yes", "no"] },
-  tax_rate: { t: "num", unit: "%", places: 2 },
+  tax_rate: { t: "num", unit: "%", places: 3 },
   prices_include_tax: { t: "choice", of: ["yes", "no"] },
   year_start: { t: "date", time: false },
   year_end: { t: "date", time: false },
@@ -78,6 +102,21 @@ export const COMPANY_DETAIL_TYPES: Readonly<Record<CompanyDetailName, T>> = {
   state_tax_name: { t: "text" },
   tax_code: { t: "text" },
   export_undertaking: { t: "text" },
+  second_tax_name: { t: "text" },
+  second_tax_rate: { t: "num", unit: "%", places: 3 },
+  has_second_tax: { t: "choice", of: ["yes", "no"] },
+  taxes_by_state: { t: "choice", of: ["yes", "no"] },
+  central_tax_name: { t: "text" },
+  interstate_tax_name: { t: "text" },
+  export_note: { t: "text" },
+  taxed_export_note: { t: "text" },
+  not_registered_note: { t: "text" },
+  invoice_name: { t: "text" },
+  untaxed_invoice_name: { t: "text" },
+  item_code_name: { t: "text" },
+  withheld_tax_name: { t: "text" },
+  payment_app_name: { t: "text" },
+  customer_pays_note: { t: "text" },
 };
 
 /** Company details whose value moves with `today`, so a rule may not read them. */
@@ -137,6 +176,8 @@ export const companyDetailValue = (
   name: CompanyDetailName,
 ): string | number | null => {
   const startMonth = startMonthOf(details);
+  const country = details?.country;
+  const region = regionOf(country);
   switch (name) {
     case "country":
       return details?.country ?? null;
@@ -150,10 +191,36 @@ export const companyDetailValue = (
       return details?.prices_include_tax ?? "no";
     case "home_currency":
       return details?.home_currency ?? home;
+    case "tax_id_name":
+      return details?.tax_id_name ?? region?.taxIdLabel ?? null;
+    case "tax_name":
+      return details?.tax_name ?? region?.tax ?? null;
+    case "second_tax_rate":
+      return details?.second_tax_rate ?? null;
+    case "has_second_tax":
+      return details?.second_tax_name ? "yes" : "no";
+    case "taxes_by_state":
+      return region?.byState ? "yes" : "no";
+    case "central_tax_name":
+      return region?.byState?.central ?? null;
+    case "interstate_tax_name":
+      return region?.byState?.across ?? null;
+    case "export_note":
+      return region?.byState?.exported ?? null;
+    case "taxed_export_note":
+      return region?.byState?.exportTaxed ?? null;
+    case "not_registered_note":
+      return unregisteredTax(country ?? null, details?.tax_name ?? undefined).line;
+    case "invoice_name":
+    case "untaxed_invoice_name":
+    case "item_code_name":
+    case "withheld_tax_name":
+    case "payment_app_name":
+    case "customer_pays_note":
+      return regionWords(country)[REGION_WORDS[name]];
     case "name":
     case "tax_number":
-    case "tax_id_name":
-    case "tax_name":
+    case "second_tax_name":
     case "state_tax_name":
     case "tax_code":
     case "export_undertaking":

@@ -540,10 +540,13 @@ describe("SpacePrints", () => {
         totals.map((one) => `${one.label} ${one.value}`),
         [
           "Taxable value ₹1,01,778.77",
+          "Value taxed at 18% ₹1,00,000.00",
           "CGST at 9% ₹9,000.00",
           "SGST at 9% ₹9,000.00",
+          "Value taxed at 5% ₹1,001.00",
           "CGST at 2.5% ₹25.03",
           "SGST at 2.5% ₹25.03",
+          "Value taxed at 0% ₹777.77",
           "Total ₹1,19,828.83",
         ],
       );
@@ -809,7 +812,7 @@ describe("SpacePrints", () => {
             how: "money received",
             amount: 3004096,
             paid_on: "2026-11-25",
-            mode: "UPI",
+            mode: "payment app",
           },
         },
         {
@@ -1151,16 +1154,15 @@ kinds:
         return run(cx(c, issued.state, "rhea"), c.kinds[kind]!.values[name]!.node, row);
       };
       const taxes = (kind: string, record: string, names: ReadonlyArray<string>) => {
-        const [first, second, whole, half, full] = names.map((name) => read(kind, record, name));
+        const [first, second, rate, half] = names.map((name) => read(kind, record, name));
         return [
-          ["CGST", half, first],
+          [read("invoices", id, "first_tax_name"), rate, first],
           [company.half, half, second],
-          [read("invoices", id, "whole_tax_name"), full, whole],
         ].flatMap(([name, rate, amount]) =>
           amount === 0 ? [] : [`${name} ${rate}%: ${String(amount)}`],
         );
       };
-      const perLine = ["rate_first", "rate_second", "rate_whole", "half_rate", "taxed_at"];
+      const perLine = ["rate_first", "rate_half", "first_rate", "half_rate"];
       const met = new Set<unknown>();
       const lines = (one.lines ?? []).flatMap((_, at) => {
         const line = added.names[`line${at}`]!;
@@ -1169,7 +1171,6 @@ kinds:
         met.add(rate);
         return taxes("lines", line, perLine);
       });
-      const typed = one.typedTax === undefined ? "one_rate" : undefined;
       return {
         taxable: read("invoices", id, "taxable"),
         tax: read("invoices", id, "tax"),
@@ -1177,17 +1178,11 @@ kinds:
         taxes:
           one.lines !== undefined
             ? lines
-            : typed
-              ? taxes("invoices", id, [
-                  "first_half",
-                  "second_half",
-                  "whole_tax",
-                  "half_rate",
-                  typed,
-                ])
+            : one.typedTax === undefined
+              ? taxes("invoices", id, ["first_tax", "half_tax", "first_rate", "half_rate"])
               : [
-                  `CGST 9%: ${String(read("invoices", id, "first_half"))}`,
-                  `SGST 9%: ${String(read("invoices", id, "second_half"))}`,
+                  `CGST 9%: ${String(read("invoices", id, "first_tax"))}`,
+                  `SGST 9%: ${String(read("invoices", id, "half_tax"))}`,
                 ],
       };
     };

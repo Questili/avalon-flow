@@ -75,7 +75,7 @@ const TURN = 200;
 /** 1.234 is one and a bit in one file and over a thousand in another. */
 const TWO_WAYS = /^[^\d.,]*\d{1,3}\.\d{3}[^\d.,]*$/;
 
-const NO_CURRENCY = { say: "Use a three-letter currency code, such as INR or USD." };
+const NO_CURRENCY = { say: "Use a three-letter currency code, such as USD or EUR." };
 /** Names listed of what a link would add. */
 const NAMED = 20;
 

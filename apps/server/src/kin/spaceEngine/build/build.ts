@@ -19,7 +19,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { migrationNeedsLook, movingFor, onceMoved, type AdjustPlan } from "../adjust/migrate.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
-import { awakeSources, withAsleep } from "../asleep.ts";
+import { awakeSources, asMet } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
@@ -301,7 +301,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return new Set(sources.flatMap((one) => (met.has(one.space) ? [] : [one.space])));
   };
   /** The company as people will meet it. */
-  const seenIn = ({ c, asleep }: DraftState) => c && withAsleep(c, asleep);
+  const seenIn = ({ c, asleep, company }: DraftState) => c && asMet(c, asleep, company.details);
   const isNewIn = ({ met }: DraftState, space: string) => met.includes(space);
   const isLive = (company: Company, draft: SpaceDraft) =>
     awakeSources(company).some((one) => one.space === draft.space && one.body === draft.body);
@@ -749,7 +749,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const fresh = state.met;
     const spaces = [...new Set([draft.space, ...fresh])];
     const isNew = fresh.includes(draft.space);
-    const c = withAsleep(sides.c, state.asleep);
+    const c = asMet(sides.c, state.asleep, company.details);
     const awake = awakeSources(state);
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
     const { needs, agent } = yield* powersOf(
@@ -781,7 +781,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const unshared = fresh.filter((space) => space !== draft.space || given.length === 0);
     const { lines, brief } = cardLines({
       // Compiled as the new side is, whose roles go by the names their author gave them.
-      before: sideOf(withAsleep(was, unmet(company, state.against)), awakeSources(company)),
+      before: sideOf(
+        asMet(was, unmet(company, state.against), company.details),
+        awakeSources(company),
+      ),
       after: sideOf(c, awake),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),

@@ -1565,10 +1565,10 @@ const PARTS = 8;
 /** What nobody but one check sees, as both readings of the old rows agree on it. */
 const ONLY_SEEN_IN_USE: Readonly<Record<string, Mistake>> = {
   // A Space that gains an answer the move doesn't give: nothing else is wrong until somebody taps.
-  'came over without "HSN or SAC", and no step can be taken': swap(
+  'came over without "Code", and no step can be taken': swap(
     "invoices",
-    'code: { words: HSN or SAC, type: text, start: "company.tax_code" }',
-    'code: { words: HSN or SAC, type: text, need: true, start: "company.tax_code" }',
+    'code: { words: company.item_code_name, type: text, start: "company.tax_code" }',
+    'code: { words: company.item_code_name, type: text, need: true, start: "company.tax_code" }',
   ),
   "INV-90 would print a tax of": swap(
     "invoices",

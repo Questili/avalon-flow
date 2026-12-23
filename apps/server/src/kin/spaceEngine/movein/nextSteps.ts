@@ -13,6 +13,7 @@ import {
   type State,
 } from "../engine.ts";
 import type { C, Field } from "../lang.ts";
+import { partLabel } from "../service/words.ts";
 import type { OldWorld, Want } from "./readOld.ts";
 import type { Back, Checked } from "./readBack.ts";
 
@@ -113,7 +114,6 @@ export const tryNextSteps = (input: {
   };
   const who = { id: ownerId, owner: true, roles: [] };
   const many = (kind: string) => String(c.kinds[kind]!.d.words?.many ?? kind).toLowerCase();
-  const wordsOf = (field: Field) => String(field.d.words ?? field.name);
   let checked = 0;
   const wrong: Array<string> = [];
   const stuck: Array<string> = [];
@@ -136,7 +136,7 @@ export const tryNextSteps = (input: {
       if (bare.length === 0) continue;
       for (const rec of bare) lacking.add(rec.id);
       const theirs = bare.every((rec) => fillable(wants.get(rec.id), field.name));
-      const said = `${bare.length} ${many(kind.name)} came over without "${wordsOf(field)}", and no step can be taken on them until it is there: ${named(bare.map(nameOf))}.`;
+      const said = `${bare.length} ${many(kind.name)} came over without "${partLabel(kind, field.name)}", and no step can be taken on them until it is there: ${named(bare.map(nameOf))}.`;
       if (theirs)
         stuck.push(`${said} Fill it in on each in the version you use today, then rehearse again.`);
       else wrong.push(said);

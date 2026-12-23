@@ -125,7 +125,7 @@ const unnamed = (name: string) => blank(name) || name !== name.trim();
 
 const currencyProblem = (unit: KinChartUnit) =>
   unit.kind === "money" && !/^[A-Z]{3}$/.test(unit.currency)
-    ? 'currency must be a three-letter ISO 4217 code in capitals, such as "INR" or "USD".'
+    ? 'currency must be a three-letter ISO 4217 code in capitals, such as "USD" or "EUR".'
     : null;
 
 const valueProblem = (unit: KinChartUnit, value: number) =>

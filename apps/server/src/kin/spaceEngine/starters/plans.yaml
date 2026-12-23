@@ -115,7 +115,15 @@ kinds:
     fields:
       what: { words: What, type: text, need: true }
       sort:
-        { words: Kind, type: choice, of: [GST, TDS, income tax, company, payroll, renewal, other] }
+        {
+          words:
+            {
+              one: Kind,
+              options: { sales tax: company.tax_name, tax withheld: company.withheld_tax_name },
+            },
+          type: choice,
+          of: [sales tax, tax withheld, income tax, company, payroll, renewal, other],
+        }
       form: { words: Form, type: text }
       period: { words: Period, type: text }
       due: { words: Due, type: date, need: true }
@@ -319,7 +327,7 @@ screens:
     do: { buttons: [add readings, drop, reopen, edit] }
     readings: { list: readings, show: [at, value, source], sort: -at }
 examples:
-  - say: December's travel budget is ₹10,000. Meera's ₹8,200 flight counts on the day she bought it, so the budget is close to its limit. A ₹1,800 cab uses up the rest, and nothing is over. A dollar hotel is not added in.
+  - say: December's travel budget is 10,000. Meera's 8,200 flight counts on the day she bought it, so the budget is close to its limit. A 1,800 cab uses up the rest, and nothing is over. A dollar hotel is not added in.
     today: 2026-12-22
     me: rhea
     steps:
@@ -385,7 +393,7 @@ examples:
           with: { expense: cab, how: company paid, amount: 1800, paid_on: 2026-12-31 },
         }
       - { expect: { t.spent: 10000, t.level: near, budgets_over: 0 } }
-  - say: You want ₹10 lakh this quarter and have ₹1,30,000. By 22 December you should have about ₹9 lakh, so the goal is behind. Dollars and September's money are not counted.
+  - say: You want 10 lakh this quarter and have 130,000. By 22 December you should have about 9 lakh, so the goal is behind. Dollars and September's money are not counted.
     today: 2026-12-22
     me: rhea
     steps:
@@ -477,7 +485,7 @@ examples:
         }
       - { add: readings, with: { number: n, at: "2026-12-20T09:00", value: 1350 } }
       - { expect: { n.now: 1350, n.stale: "no", stale_numbers: 0 } }
-  - say: In the next 30 days ₹50,000 comes in and ₹1,51,050 goes out. The late invoice isn't counted as coming in, nor is a domain that renews in June counted as going out.
+  - say: In the next 30 days 50,000 comes in and 151,050 goes out. The late invoice isn't counted as coming in, nor is a domain that renews in June counted as going out.
     today: 2026-12-22
     me: rhea
     steps:
@@ -509,7 +517,7 @@ examples:
       - {
           add: dates,
           as: gst,
-          with: { what: "GST return, December", sort: GST, due: 2027-01-20, amount: 18000 },
+          with: { what: "Tax return, December", sort: sales tax, due: 2027-01-20, amount: 18000 },
         }
       - { add: dates, as: later, with: { what: Income tax, due: 2027-03-15, amount: 90000 } }
       - {
@@ -528,7 +536,7 @@ examples:
       - { expect: { going_out: 151050, gst.done: false } }
       - { move: gst, by: file }
       - { expect: { going_out: 133050, gst.done: true, dates_ahead: 0 } }
-  - say: ₹47,200 comes in and ₹65,000 goes out in December, so ₹17,800 more went out than came in.
+  - say: 47,200 comes in and 65,000 goes out in December, so 17,800 more went out than came in.
     today: 2026-12-22
     me: rhea
     steps:
@@ -732,7 +740,7 @@ examples:
           as: g,
           with: { what: Today only, counts: typed by hand, target_number: 1, due: 2026-12-22 },
         }
-  - say: In December the website has ₹50,000 to spend and has spent ₹24,000, so it is fine. Of that, ₹4,000 is travel, and only that counts on the website's own ₹10,000 travel budget. The booking app has a travel budget of its own. Office has spent ₹8,000 of ₹10,000, so it is close. November's hosting and a $50 taxi count on none of them.
+  - say: In December the website has 50,000 to spend and has spent 24,000, so it is fine. Of that, 4,000 is travel, and only that counts on the website's own 10,000 travel budget. The booking app has a travel budget of its own. Office has spent 8,000 of 10,000, so it is close. November's hosting and a $50 taxi count on none of them.
     today: 2026-12-22
     me: rhea
     steps:
@@ -861,7 +869,7 @@ examples:
               budgets_over: 0,
             },
         }
-  - say: The team day on 18 December has ₹5,000 for food. Spending exactly ₹5,000 uses it up. ₹100 more for tea is over.
+  - say: The team day on 18 December has 5,000 for food. Spending exactly 5,000 uses it up. 100 more for tea is over.
     today: 2026-12-22
     me: rhea
     steps:
@@ -890,7 +898,7 @@ examples:
           with: { expense: tea, how: company paid, amount: 100, paid_on: 2026-12-18 },
         }
       - { expect: { food.spent: 5100, food.level: over, budgets_over: 1 } }
-  - say: You want ₹2,00,000 in the 20 days from 13 December. On day ten you should have ₹1,00,000, and under ₹80,000 is behind. Using an advance on an invoice adds nothing new, and money you give back comes off.
+  - say: You want 200,000 in the 20 days from 13 December. On day ten you should have 100,000, and under 80,000 is behind. Using an advance on an invoice adds nothing new, and money you give back comes off.
     today: 2026-12-22
     me: rhea
     steps:
@@ -943,7 +951,7 @@ examples:
           with: { invoice: packs, how: refund, amount: 5000, arrived: 5000, paid_on: 2026-12-21 },
         }
       - { expect: { g.reached_so_far: 80000, g.behind: "no", goals_behind: 0, kept: 80000 } }
-  - say: You have ₹1,000. A goal that starts in January expects nothing yet, one that starts today expects its first day, and one whose last day has passed expects all of it. A goal you reached or dropped is never behind, and one that isn't about money shows none.
+  - say: You have 1,000. A goal that starts in January expects nothing yet, one that starts today expects its first day, and one whose last day has passed expects all of it. A goal you reached or dropped is never behind, and one that isn't about money shows none.
     today: 2026-12-22
     me: rhea
     steps:
@@ -1246,19 +1254,19 @@ examples:
             },
           because: one_target,
         }
-  - say: The ₹18,000 GST was due two days ago. It stays late, and still to pay, while you work on it and while the accountant has it. Filing it ends that. So does saying a filing doesn't apply to you.
+  - say: The 18,000 tax was due two days ago. It stays late, and still to pay, while you work on it and while the accountant has it. Filing it ends that. So does saying a filing doesn't apply to you.
     today: 2026-12-22
     me: rhea
     steps:
       - {
           add: dates,
           as: gst,
-          with: { what: "GST return, November", sort: GST, due: 2026-12-20, amount: 18000 },
+          with: { what: "Tax return, November", sort: sales tax, due: 2026-12-20, amount: 18000 },
         }
       - {
           add: dates,
           as: tds,
-          with: { what: TDS return, sort: TDS, due: 2026-12-20, amount: 5000 },
+          with: { what: Payroll return, sort: tax withheld, due: 2026-12-20, amount: 5000 },
         }
       - { move: tds, by: skip }
       - { expect: { tds.late: "no", tds.still_due: 0, dates_ahead: 1, going_out: 18000 } }
@@ -1268,7 +1276,7 @@ examples:
       - { expect: { gst.late: "yes", gst.still_due: 18000, dates_ahead: 1 } }
       - { move: gst, by: file }
       - { expect: { gst.late: "no", gst.still_due: 0, dates_ahead: 0, going_out: 0 } }
-  - say: On 22 December the last seven days are 15 to 21 December. ₹14,000 came in, ₹1,000 went back and ₹2,000 was spent, so you kept ₹11,000. Money from the 14th or from today isn't in it. Tax held back, and an advance put on an invoice, bring nothing new.
+  - say: On 22 December the last seven days are 15 to 21 December. 14,000 came in, 1,000 went back and 2,000 was spent, so you kept 11,000. Money from the 14th or from today isn't in it. Tax held back, and an advance put on an invoice, bring nothing new.
     today: 2026-12-22
     me: rhea
     steps:

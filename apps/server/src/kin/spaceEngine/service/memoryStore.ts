@@ -27,7 +27,7 @@ import {
   type Rec,
   type State,
 } from "../engine.ts";
-import { asleepBy, isListed, withAsleep } from "../asleep.ts";
+import { asleepBy, asMet, isListed } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
@@ -301,10 +301,21 @@ export const makeMemoryStore = (options: {
     let room = rooms.get(org);
     if (room === undefined) {
       const asleep = options.asleep ?? new Set<string>();
-      const c = withAsleep(withHeldRoles(options.c ?? compileSources(options.sources).c), asleep);
+      const c = asMet(
+        withHeldRoles(options.c ?? compileSources(options.sources).c),
+        asleep,
+        options.company?.(),
+      );
       const paused = new Set<string>();
       room = {
-        company: { c, sources: options.sources, definition: 0, paused, asleep },
+        company: {
+          c,
+          sources: options.sources,
+          definition: 0,
+          paused,
+          asleep,
+          details: options.company?.(),
+        },
         state: empty(c, options.today()),
         seq: 0,
         paused,
@@ -639,7 +650,7 @@ export const makeMemoryStore = (options: {
       const asleep = asleepBy(said.toReversed());
       yield* definitionMoved(
         room,
-        { c: withAsleep(withHeldRoles(c), asleep), sources: ask.sources, asleep },
+        { c: asMet(withHeldRoles(c), asleep, options.company?.()), sources: ask.sources, asleep },
         ask.by,
         ask.notes ?? [],
       );

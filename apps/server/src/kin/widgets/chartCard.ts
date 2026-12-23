@@ -111,7 +111,7 @@ export const chartCardState = Effect.fn("KinChartCard.state")(function* (input: 
   for (const unit of [state.unit, ...(state.scatter === undefined ? [] : [state.scatter.xUnit])])
     if (unit.kind === "money" && !currencies.has(unit.currency))
       return yield* invalid(
-        `"${unit.currency}" is not a currency code: use the ISO 4217 code, such as "INR" or "USD".`,
+        `"${unit.currency}" is not a currency code: use the ISO 4217 code, such as "USD" or "EUR".`,
       );
   return state;
 });

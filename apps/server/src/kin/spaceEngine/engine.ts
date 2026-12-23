@@ -640,7 +640,7 @@ export function draft(
     if (currency !== undefined && k.cur !== "@")
       return no("This takes its currency from elsewhere.", "type", "currency");
     if (currency !== undefined && !Object.hasOwn(DECIMALS, String(currency)))
-      return no("This needs a currency's three letters, such as INR.", "type", "currency");
+      return no("This needs a currency's three letters, such as USD.", "type", "currency");
     now = {
       id: `${kind}:${(s.n[kind] ?? 0) + 1}`,
       kind,

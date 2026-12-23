@@ -11,7 +11,7 @@ import * as Stream from "effect/Stream";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { sealWords } from "../build/outside.ts";
-import { asleepBy, isListed, withAsleep } from "../asleep.ts";
+import { asleepBy, asMet, isListed } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import {
@@ -38,6 +38,7 @@ import { hasYetToMove } from "../movein/schema.ts";
 import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
+import { oursKey } from "../ours.ts";
 import { withHeldRoles } from "../roles.ts";
 import { numbersNext, wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
@@ -108,7 +109,13 @@ const MISSED = 500;
 const NOTES = 50;
 const ANYONE: Who = { id: "", owner: true, roles: [] };
 
-type Live = Company & { readonly catalog: Catalog; readonly names: Names };
+type Live = Company & {
+  readonly catalog: Catalog;
+  readonly names: Names;
+  /** As its authors wrote it, and what this company's details made of its words. */
+  readonly written: C;
+  readonly ours: string;
+};
 type Moved = {
   readonly seq: number;
   readonly kinds: ReadonlyArray<string>;
@@ -217,9 +224,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       FROM kin_engine_companies WHERE org_id = ${org}`;
     const definition = row?.definition ?? 0;
     const had = kept.get(org);
+    const details = options.company ? yield* options.company(org) : undefined;
     if (had?.definition === definition) {
-      session?.cache.set(`live:${org}`, had);
-      return had;
+      const ours = oursKey(had.written, details);
+      const live: Live =
+        ours === had.ours
+          ? had
+          : { ...had, ours, details, c: asMet(had.written, had.asleep, details) };
+      session?.cache.set(`live:${org}`, live);
+      return live;
     }
     const spaces = yield* sql<Source & { paused: number }>`SELECT s.space, v.version, v.body,
         s.paused
@@ -229,8 +242,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
     const asleep = yield* asleepIn(org);
     const catalog = yield* provide(readCatalog(org));
+    const written = withHeldRoles(compileSources(sources).c);
     const live: Live = {
-      c: withAsleep(withHeldRoles(compileSources(sources).c), asleep),
+      c: asMet(written, asleep, details),
+      written,
+      ours: oursKey(written, details),
+      details,
       sources,
       asleep,
       definition,
@@ -246,7 +263,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     sql.afterCommit(
       Effect.sync(() => {
         const had = kept.get(org);
-        if (!had || had.definition < live.definition) kept.set(org, live);
+        if (
+          !had ||
+          had.definition < live.definition ||
+          (had.definition === live.definition && had.ours !== live.ours)
+        )
+          kept.set(org, live);
       }),
     );
   const committed = (org: string) =>

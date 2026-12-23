@@ -21,13 +21,13 @@ RECIPE.md starts with front matter between --- lines:
 - description: one line on what it makes and when to use it.
 - sensitive (optional): Avalon Flow labels a document confidential by where its inputs come from; true
   labels it so anyway.
-- inputs: each input's type (text, integer, decimal, money, date, month, boolean, code for a
-  SAC or HSN code of 4 to 8 digits, or table with columns), whether it is required, a
+- inputs: each input's type (text, integer, decimal, money, date, month, boolean, code for an
+  item code of 4 to 8 digits, or table with columns), whether it is required, a
   description, and from:
   - nothing, for a value the agent gives;
-  - company.legalName, company.tradeName, company.address, company.gstin, company.pan,
-    company.placeOfSupply, company.sac, company.lutNumber, company.lutDate,
-    company.bank.<accountName|accountNumber|ifsc|bankName|branch|upi>;
+  - company.legalName, company.tradeName, company.address,
+    company.taxNumber, company.sac, company.bank.<accountName|accountNumber|code|swift|bankName|branch>;
+    in India also company.pan, placeOfSupply, lutNumber, lutDate and company.bank.<ifsc|upi>;
   - company.logo: the logo's path in the render folder, such as /brand/logo.png, or null;
     company.brand.<primaryColor|secondaryColor|font|footer>: the company's look, each may be null;
   - system.today.
@@ -48,8 +48,8 @@ The body is notes for the agent.
 ## How a document is made
 
 Avalon Flow reads the declared inputs, works out the computed fields in exact integers, and writes them
-to /inputs.json beside a copy of the recipe: money as { "minor": 11800000, "currency": "INR",
-"text": "₹1,18,000.00" }, days as 2026-11-12. template.typ reads json("/inputs.json") and lays
+to /inputs.json beside a copy of the recipe: money as { "minor": 118000, "currency": "USD",
+"text": "$1,180.00" }, days as 2026-11-12. template.typ reads json("/inputs.json") and lays
 it out; sys.inputs.output names the PDF being made. It never adds up money itself.
 
 Typst 0.15 runs with only this recipe's files, the inputs and the company logo when an input
