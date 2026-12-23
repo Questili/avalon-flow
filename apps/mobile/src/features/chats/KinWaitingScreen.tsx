@@ -95,7 +95,7 @@ export function KinWaitingScreen() {
   const onTop = useIsFocused();
   const appActive = useAppActive();
   const home = useKinHome(kinBell, mayRead ? openTarget : null, {
-    waits: spaceWaits.items,
+    waits: spaceWaits,
     looking: onTop && appActive,
     read: (upTo) => {
       if (openTarget === null) return;

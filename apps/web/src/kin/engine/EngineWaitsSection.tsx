@@ -42,7 +42,9 @@ export function EngineWaitsSection(props: {
                   onClick={() => props.onUnfold(row.key)}
                 >
                   <span className="min-w-0 flex-1">
-                    {gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`}
+                    {row.count === null
+                      ? gt`Show more in ${{ space: row.spaceName }}`
+                      : gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`}
                   </span>
                   <ChevronDownIcon
                     aria-hidden
