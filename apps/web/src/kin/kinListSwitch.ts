@@ -28,6 +28,7 @@ import { kinClient } from "./kinClient";
 import { engineNavStorageKey, getEngineNavPrefs, orderEngineSpaces } from "./kinEngineNavPrefs";
 import { hasSavedKinHost, kinHostAtom, kinHostKeptTarget } from "./useKinHost";
 import { kinCodingLanding } from "./kinRootLanding";
+import { startKinBackToChat } from "./kinLeftChat";
 import { startKinStrayThreadLanding } from "./kinStrayThread";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 
@@ -157,12 +158,14 @@ export function startKinListTracking(
   if (hasSavedKinHost()) void openStartList();
 
   const stopStrayLanding = startKinStrayThreadLanding(router, registry);
+  const stopBackToChat = startKinBackToChat(router, registry);
 
   return () => {
     cancelled = true;
     stopRecording();
     stopSettle();
     stopStrayLanding();
+    stopBackToChat();
   };
 }
 

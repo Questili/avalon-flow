@@ -2,6 +2,7 @@ import { useGT, useMessages } from "gt-react";
 import { KIN_FILES, kinDocInTrash, kinFilesOutcome } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
+import { KinBackToChat } from "./KinBackToChat";
 import { useKinFormDiscard } from "./KinFormDiscard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -324,21 +325,24 @@ export function KinDocPage(
     );
   };
 
+  const ownBack =
+    inPane && comparing === undefined ? null : (
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        ref={inPane ? undefined : kinTakeLostFocus}
+        aria-label={comparing === undefined ? backToPlace : gt`Back to the doc`}
+        className={inPane ? undefined : "md:hidden"}
+        onClick={() => onGo(comparing === undefined ? null : { doc: key })}
+      >
+        <ArrowLeftIcon />
+      </Button>
+    );
+
   return (
     <>
       <WorkspacePageHeader electron={hasDesktopWindowChrome && !inPane} titlebarInset={!inPane}>
-        {inPane && comparing === undefined ? null : (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            ref={inPane ? undefined : kinTakeLostFocus}
-            aria-label={comparing === undefined ? backToPlace : gt`Back to the doc`}
-            className={inPane ? undefined : "md:hidden"}
-            onClick={() => onGo(comparing === undefined ? null : { doc: key })}
-          >
-            <ArrowLeftIcon />
-          </Button>
-        )}
+        {inPane || comparing !== undefined ? ownBack : <KinBackToChat>{ownBack}</KinBackToChat>}
         <WorkspaceBreadcrumb ariaLabel={m(KIN_DOCS.title)}>
           {comparing === undefined ? (
             <>

@@ -20,6 +20,7 @@ import {
   type KinFilesOpen,
   type KinFilesSearch,
 } from "./kinPlaceSearch";
+import { KinBackToChat } from "./KinBackToChat";
 import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import { useKinWorkDirectory } from "./useKinWork";
 
@@ -116,16 +117,18 @@ export function KinFilesPlace(props: {
     <>
       {docAlone ? null : (
         <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-          {open === null || beside ? null : (
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={gt`Back to ${{ place: title }}`}
-              onClick={() => go(null, false)}
-            >
-              <ArrowLeftIcon />
-            </Button>
-          )}
+          <KinBackToChat>
+            {open === null || beside ? null : (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={gt`Back to ${{ place: title }}`}
+                onClick={() => go(null, false)}
+              >
+                <ArrowLeftIcon />
+              </Button>
+            )}
+          </KinBackToChat>
           <WorkspaceBreadcrumb ariaLabel={title}>
             <WorkspaceBreadcrumbItem current>
               <h1 className="truncate">{title}</h1>

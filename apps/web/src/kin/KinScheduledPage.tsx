@@ -87,6 +87,7 @@ import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { SPACE_CANVAS } from "./space/surfaces";
+import { KinBackToChat } from "./KinBackToChat";
 import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinScheduled } from "./useKinScheduled";
@@ -137,16 +138,18 @@ export function KinScheduledPage(
 
   const header = (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-      {fullPage ? (
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={gt`Back to ${{ place: m(KIN_SCHEDULED.title) }}`}
-          onClick={close}
-        >
-          <ArrowLeftIcon />
-        </Button>
-      ) : null}
+      <KinBackToChat>
+        {fullPage ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Back to ${{ place: m(KIN_SCHEDULED.title) }}`}
+            onClick={close}
+          >
+            <ArrowLeftIcon />
+          </Button>
+        ) : null}
+      </KinBackToChat>
       <WorkspaceBreadcrumb ariaLabel={m(KIN_SCHEDULED.title)}>
         <WorkspaceBreadcrumbItem current>
           <h1 className="truncate">{m(KIN_SCHEDULED.title)}</h1>

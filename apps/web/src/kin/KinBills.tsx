@@ -1,3 +1,4 @@
+import { KinBackToChat } from "./KinBackToChat";
 import { useGT, useMessages } from "gt-react";
 import {
   KIN_BILLS,
@@ -59,16 +60,18 @@ export function KinBillsPage(
   return (
     <>
       <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-        {props.batchId === null ? null : (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={gt`Back to ${{ place: KIN_BILLS.scanned }}`}
-            onClick={() => props.onOpenBatch(null)}
-          >
-            <ArrowLeftIcon />
-          </Button>
-        )}
+        <KinBackToChat>
+          {props.batchId === null ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt`Back to ${{ place: KIN_BILLS.scanned }}`}
+              onClick={() => props.onOpenBatch(null)}
+            >
+              <ArrowLeftIcon />
+            </Button>
+          )}
+        </KinBackToChat>
         <WorkspaceBreadcrumb ariaLabel={KIN_BILLS.scanned}>
           <WorkspaceBreadcrumbItem current>
             <h1 className="truncate">{KIN_BILLS.scanned}</h1>
