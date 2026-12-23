@@ -400,7 +400,8 @@ const standing = (
 };
 
 type Titled = { readonly raw: string | number | null; readonly holds: string | undefined };
-/** One called after two things is read whole, as a link to it would be. */
+const READ: ReadonlySet<string> = new Set(["text", "link", "links", "person", "people"]);
+/** One not called after words alone is read whole, as a link to it would be. */
 const itself = (id: string): Titled => ({ raw: id, holds: "link" });
 const mentions = ({ raw, holds }: Titled): ReadonlyArray<string> => {
   if (typeof raw !== "string") return [];
@@ -486,8 +487,10 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               kind.name,
               field,
             );
-          const title =
-            titleField === undefined || second !== undefined ? undefined : nodeOf(titleField);
+          const named = titleField === undefined ? undefined : nodeOf(titleField);
+          // Words are read with the row. A day, an amount or two things take what `titles` makes of them.
+          const isRead = second === undefined && named !== undefined && READ.has(named.ty.t);
+          const title = isRead ? named : undefined;
           const about = input.withAbout ? aboutFields(kind).map(nodeOf) : [];
           const { rows, mayHaveDay } = yield* rowsOver(room, who, moment, kind, wait, {
             title,
@@ -512,7 +515,9 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
                 ? { state: "undated" as const, daysOverdue: null }
                 : standing(due, moment)),
               titled:
-                second === undefined ? { raw: row.title, holds: title?.ty.t } : itself(row.id),
+                isRead || named === undefined
+                  ? { raw: row.title, holds: title?.ty.t }
+                  : itself(row.id),
               about: row.about.map((raw) => ({ raw, holds: "link" })),
             });
         }

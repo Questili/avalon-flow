@@ -1161,6 +1161,17 @@ describe("SpaceWaits: a wait on a role", () => {
       });
       assert.isTrue(named.ok, JSON.stringify(named));
       assert.deepStrictEqual(yield* lists(), { ...NOBODY, nita: ["Home · 24 Dec 2026"] });
+      // Called after a day alone, it is named as a link to it would be.
+      const byDay = yield* store.publish(orgId, {
+        sources: [
+          { space: "leave", version: 3, body: LEAVE.replace("title: called", "title: first_day") },
+        ],
+        over: (yield* store.company(orgId)).definition,
+        checkId: "check-4",
+        by: rhea,
+      });
+      assert.isTrue(byDay.ok, JSON.stringify(byDay));
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, nita: ["Request, 24 Dec 2026"] });
       yield* actAs(nita, [{ do: "move", id: home, by: "refuse", with: { answer: "Busy" } }]);
       assert.deepStrictEqual(yield* lists(), NOBODY);
     }).pipe(Effect.provide(makeLayer())),
