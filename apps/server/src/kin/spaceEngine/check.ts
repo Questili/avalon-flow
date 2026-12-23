@@ -61,6 +61,7 @@ import { playExamples } from "./examples.ts";
 import { goesByDay, rounds } from "./rounds.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
+import { closedNotes } from "./checker/closedNotes.ts";
 import { roleGaps } from "./checker/roleGaps.ts";
 import { needNotes, roleNotes } from "./checker/roleNotes.ts";
 import { takesNotes } from "./takes.ts";
@@ -1157,7 +1158,12 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   const had = old && roleGaps(old);
   for (const { at, why } of gaps.problems)
     if (!had?.problems.some((one) => one.why === why)) report("dead", at, why, () => []);
-  const notesOf = (one: C) => [...needNotes(one), ...takesNotes(one), ...roleGaps(one).notices];
+  const notesOf = (one: C) => [
+    ...needNotes(one),
+    ...takesNotes(one),
+    ...roleGaps(one).notices,
+    ...closedNotes(one),
+  ];
   const known = new Set(old ? notesOf(old) : []);
   out.notices = [...new Set([...out.notices, ...notesOf(c).filter((one) => !known.has(one))])];
   const roleWorlds = Object.values(c.roles).reduce(

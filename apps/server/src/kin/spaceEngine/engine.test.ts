@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { access } from "./access.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
+import { closedNotes } from "./checker/closedNotes.ts";
 import { fullCheck } from "./checker/full.ts";
 import { roleGaps } from "./checker/roleGaps.ts";
 import { roleNotes } from "./checker/roleNotes.ts";
@@ -1861,6 +1862,26 @@ roles:
 `);
   expect(never(crates("add"))).toBe("");
   expect(never(crates(""))).toMatch(/hand is given crates.lose.*Whoever may edit loads/);
+});
+it("asks whether something that is over should still be given new ones", () => {
+  const sites = (stages: string, more = "") =>
+    closedNotes(
+      company(`space: sites
+name: Sites
+kinds:
+  sites:
+    fields: { name: { type: text, need: true } }
+    stages: { open: {}, ${stages} }
+    moves: { close: { from: [open], to: closed } }
+    done: "stage = 'closed'"
+  bills: { fields: { site: { type: link, to: sites, need: true } }${more} }
+`),
+    );
+  const [asks] = sites("closed: {}");
+  expect(asks).toContain('New bills can still be added to sites at "closed".');
+  const paste = JSON.parse(/\{.*\}/.exec(asks!)![0]) as { set: Record<string, unknown> };
+  const only = JSON.stringify(paste.set["kinds.bills.only_if"]);
+  expect(sites("closed: { locks: true }", `, only_if: ${only}`)).toEqual([]);
 });
 it("says when a role never sees a list, and only loses the order when just that is hidden", () => {
   const jobs = (show: string, more = "") =>
