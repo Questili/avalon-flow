@@ -1,7 +1,7 @@
 // wayOut.ts: every unfinished record needs a way to a finished step that nothing in the company can block.
 // It is looked for in the rules themselves, for any company at all, so no company has to be built to find it.
 import { linkedKind } from "../world.ts";
-import type { C, CKind, Field, Node, T } from "../lang.ts";
+import { takenBy, type C, type CKind, type Field, type Node, type T } from "../lang.ts";
 import { isKept as goesOn } from "../engine.ts";
 import { withFilled } from "./always.ts";
 import {
@@ -675,7 +675,7 @@ export function waysOut(now: C, live?: C): WaysOut {
       if (act && needs && !worked) {
         const kind = c.kinds[act.kind]!;
         const f = kind.fields[needs.field]!;
-        const isHere = act.do === "add" || !!kind.d.moves?.[act.by ?? ""]?.asks?.includes(f.name);
+        const isHere = act.do === "add" || takenBy(kind, act.by ?? "").includes(f.name);
         const isEdited = act.do === "edit";
         for (const fill of answers(f, kind, plan.slice(0, at)).filter((x) => x !== "blank"))
           if (isHere || isEdited) change(at, f.name, fill);
@@ -692,8 +692,7 @@ export function waysOut(now: C, live?: C): WaysOut {
       for (const [i, act] of plan.slice(0, at + 1).entries()) {
         if (act.do === "wait") continue;
         const kind = c.kinds[act.kind]!;
-        const names =
-          act.do === "move" ? (kind.d.moves![act.by!]!.asks ?? []) : Object.keys(kind.fields);
+        const names = act.do === "move" ? takenBy(kind, act.by!) : Object.keys(kind.fields);
         for (const name of names) {
           const f = kind.fields[name]!;
           // A move may ask for what only the app fills in otherwise.

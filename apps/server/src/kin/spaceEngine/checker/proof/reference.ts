@@ -2,7 +2,7 @@
 // remember every exact situation, and look at each. It shares the engine's formulas and moves with the
 // checker and nothing else: no slices, no likeness, no pairs, no trusted samples.
 import type { Def, Node, T } from "../../lang.ts";
-import { compile, type C, type CKind, type Field } from "../../lang.ts";
+import { compile, takenBy, type C, type CKind, type Field } from "../../lang.ts";
 import {
   addDate,
   counted,
@@ -172,7 +172,7 @@ function askers(c: C, bounds: Bounds, wide = false) {
         for (const [by, move] of Object.entries(k.d.moves ?? {}))
           if (move.from.includes(r.stage))
             for (const given of eachOf(
-              (move.asks ?? []).map((f) => k.fields[f]!),
+              takenBy(k, by).map((f) => k.fields[f]!),
               false,
             ))
               out.push({ do: "move", id: r.id, by, with: given });

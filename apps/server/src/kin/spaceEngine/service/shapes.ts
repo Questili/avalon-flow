@@ -19,6 +19,7 @@ import {
   type Late,
   type Node,
   type T,
+  takenBy,
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import type { Rights } from "./rights.ts";
@@ -454,9 +455,10 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
     id,
     kind: kind.name,
     label: labelOf(id, move as { words?: unknown }),
-    asks: (move.asks ?? []).map((name) => {
+    asks: takenBy(kind, id).map((name) => {
       const field = kind.fields[name];
-      return formField(asking, kind.name, name, true, startsWith(begin(field), asking), null);
+      const isNeeded = move.asks?.includes(name) === true;
+      return formField(asking, kind.name, name, isNeeded, startsWith(begin(field), asking), null);
     }),
     // A move that makes a record can't be taken back by moving this one, so it asks first.
     confirm:

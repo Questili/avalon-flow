@@ -9,6 +9,7 @@ import {
   type Node,
   type Problem,
   type Read,
+  takenBy,
 } from "./lang.ts";
 import {
   addDate,
@@ -153,7 +154,7 @@ type Nd = {
 };
 const J = JSON.stringify;
 const filledBy = (k: C["kinds"][string], move: string) => [
-  ...(k.d.moves?.[move]?.asks ?? []),
+  ...takenBy(k, move),
   ...(k.d.moves?.[move]?.clears ?? []),
   ...(k.sets[move] ?? []).map((one) => one.name),
 ];
