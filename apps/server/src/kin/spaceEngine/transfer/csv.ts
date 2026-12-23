@@ -320,7 +320,12 @@ export const parseYesNoCell = (raw: string): boolean | undefined => {
 };
 
 /** Formats a single cell for CSV export without ever exposing hidden link ids or titles. */
-export const formatCellForCsv = (cell: KinEngineCell, type: KinEngineValueType): CsvCellOut => {
+/** `said`: the currency its heading or row already names, so an amount in it is only a number. */
+export const formatCellForCsv = (
+  cell: KinEngineCell,
+  type: KinEngineValueType,
+  said: string | null = null,
+): CsvCellOut => {
   if (cell === null) return { text: "" };
   if (typeof cell === "boolean") return { text: cell ? "Yes" : "No" };
   if (typeof cell === "number") {
@@ -339,6 +344,8 @@ export const formatCellForCsv = (cell: KinEngineCell, type: KinEngineValueType):
   }
   switch (cell._tag) {
     case "money":
+      if (cell.amounts.length === 1 && cell.amounts[0]!.currency === said)
+        return { text: formatMinorExact(cell.amounts[0]!.minor, said), numeric: true };
       return {
         text: cell.amounts
           .map(({ minor, currency }) => `${formatMinorExact(minor, currency)} ${currency}`)

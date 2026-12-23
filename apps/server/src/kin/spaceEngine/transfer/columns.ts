@@ -208,7 +208,7 @@ const familyOf = ({ name, kind, choices }: KinEngineTransferField) =>
 
 /** Guesses column mappings from a kind's own words, then from what is in the columns left over. */
 export const guessColumns = (
-  headers: ReadonlyArray<string>,
+  written: ReadonlyArray<string>,
   rows: ReadonlyArray<{ readonly cells: ReadonlyArray<string> }>,
   all: ReadonlyArray<KinEngineTransferField>,
   c: C,
@@ -217,6 +217,8 @@ export const guessColumns = (
   /** For what belongs to the record a row is about: only what a column's name or its addresses say. */
   beside = false,
 ): ReadonlyArray<KinEngineTransferColumn> => {
+  // "Total (INR)", as an export heads its money, is Total.
+  const headers = written.map((header) => header.replace(/\s*\([A-Z]{3}\)\s*$/, ""));
   const kind = c.kinds[kindName];
   const numbers = kind === undefined ? [] : numberFields(kind);
   const isNumber = (name: string) => numbers.some((one) => one.name === name);

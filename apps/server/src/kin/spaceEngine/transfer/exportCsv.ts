@@ -13,7 +13,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import { zipStream } from "../../work/zipStream.ts";
-import type { C } from "../lang.ts";
+import type { C, CKind } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { cellOf, columnOf, mentioned, typeIn, type Lookup } from "../service/shapes.ts";
@@ -71,6 +71,18 @@ const readableColumns = (
     .map((name) => columnOf(c, rights, kindName, name));
 };
 
+/**
+ * The company's currency, for a column that holds only that. Its amounts are then numbers a
+ * spreadsheet can add up, and its heading says the currency once.
+ */
+const homeMoney = (asker: SpaceAsker, kind: CKind | undefined, column: string) => {
+  const type = kind === undefined ? undefined : typeIn(kind, column);
+  const home = asker.home ?? KIN_NO_CURRENCY;
+  return type?.t === "money" && type.cur === "home" && home !== KIN_NO_CURRENCY ? home : null;
+};
+const headOf = (label: string, currency: string | null) =>
+  currency === null ? label : `${label} (${currency})`;
+
 /** Every record of a kind this person can open, a page at a time, in the order of its own list. */
 export const recordPages = (asker: SpaceAsker, kindName: string) =>
   Stream.paginate(undefined as string | undefined, (cursor) =>
@@ -102,10 +114,9 @@ export const kindCsv = (
   const kind = c.kinds[kindName]!;
   const columns = readableColumns(c, rights, kindName);
   const own = kind.cur === "@";
-  const head = writeCsv(
-    [...(ids ? ["Id"] : []), ...columns.map((col) => col.label), ...(own ? ["Currency"] : [])],
-    [],
-  );
+  const money = columns.map((col) => homeMoney(asker, kind, col.name));
+  const heads = columns.map((col, at) => headOf(col.label, money[at]!));
+  const head = writeCsv([...(ids ? ["Id"] : []), ...heads, ...(own ? ["Currency"] : [])], []);
   return Stream.make({ csv: head, rows: 0 }).pipe(
     Stream.concat(
       recordPages(asker, kindName).pipe(
@@ -114,10 +125,10 @@ export const kindCsv = (
             csv: csvLines(
               rows.map((row) => [
                 ...(ids ? [{ text: row.id }] : []),
-                ...columns.map((col) => {
+                ...columns.map((col, at) => {
                   const held = col.name === "stage" ? row.stage : row.cells[col.name];
                   const cell = cellOf(typeIn(kind, col.name)!, held, row.currency, lookup);
-                  return formatCellForCsv(cell, col.type);
+                  return formatCellForCsv(cell, col.type, money[at] ?? (own ? row.currency : null));
                 }),
                 ...(own ? [{ text: row.currency ?? "" }] : []),
               ]),
@@ -221,14 +232,22 @@ export const exportTransfer = Effect.fn("SpaceTransfer.export")(function* (
         kindName = block.kind;
         parts.push(
           writeCsv(
-            columns.map((col) => col.label),
+            columns.map((col) =>
+              headOf(col.label, homeMoney(asker, company.c.kinds[block.kind], col.name)),
+            ),
             [],
           ),
         );
       }
       const csv = csvLines(
         rows.map((row) =>
-          columns.map((col) => formatCellForCsv(row.cells[col.name] ?? null, col.type)),
+          columns.map((col) =>
+            formatCellForCsv(
+              row.cells[col.name] ?? null,
+              col.type,
+              homeMoney(asker, company.c.kinds[block.kind], col.name),
+            ),
+          ),
         ),
       );
       if (!fits(csv)) return yield* tooBig;
