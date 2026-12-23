@@ -49,7 +49,11 @@ ran() { # <id> <what>
 woke() { q "select count(*) from kin_github_handled where repo = '$REPO' and outcome = 'woke'"; }
 events() { q "select count(*) from kin_events where tag = 'github' and dedupe_key like 'poll:%$REPO%'"; }
 reviews() { world show | jq --arg repo "$REPO" --argjson number "$PR" '[.reviews[] | select(.repo == $repo and .number == $number)] | length'; }
-SIGNED="\\n\\n_Chief of staff, via Avalon Flow_\\n<!-- kin-agent: chief-of-staff -->"
+# One review opens with these words and ends signed; the app may say between them which checks ran.
+signed_review() {
+  world show | jq -e --arg text "$1" --arg by $'\n\n_Chief of staff, via Avalon Flow_\n<!-- kin-agent: chief-of-staff -->' \
+    '[.reviews[] | select((.body | startswith($text)) and (.body | endswith($by)))] | length == 1' >/dev/null
+}
 before=$(woke)
 next_number() { world show | jq --arg repo "$REPO" '[.items[] | select(.repo == $repo)] | length + 1'; }
 
@@ -62,10 +66,9 @@ wait_for "select count(*) from kin_github_handled where trigger_key = 'review:${
   "the teammate's PR wasn't taken up for review"
 ran "rev-$RUN" "the teammate's PR didn't start a turn"
 [[ "$(reviews)" == 1 ]] || fail "the PR got $(reviews) reviews, not one: $(cat "$VERIFY/turns/rev-$RUN.result.json")"
-SHOW="$(world show)"
-expect_in "$SHOW" "Looks right: one small naming nit ($RUN).$SIGNED" \
-  "the review isn't signed with the agent's line and marker"
-expect_in "$SHOW" "\"on\":\"$REPO/issues/$PR/reactions\",\"content\":\"eyes\"" "no 👀 on the PR"
+signed_review "Looks right: one small naming nit ($RUN)." ||
+  fail "the review isn't signed with the agent's line and marker: $(world show | jq -c .reviews)"
+expect_in "$(world show)" "\"on\":\"$REPO/issues/$PR/reactions\",\"content\":\"eyes\"" "no 👀 on the PR"
 wait_for "select count(*) from kin_messages where author_kind = 'agent' and body = 'Reviewed the hello PR ($RUN).'" 1 \
   "the owner wasn't told once, in one line"
 
@@ -74,8 +77,8 @@ turn "call-$RUN" "[$(shell "touch '$WORK/ran'"),$(review "$PR" "helloName is rea
 world comment "{\"repo\":\"$REPO\",\"number\":$PR,\"author\":\"dev-teammate\",\"association\":\"MEMBER\",\"body\":\"/avalon where is helloName used? [kv:call-$RUN]\"}" >/dev/null
 ran "call-$RUN" "the teammate's /avalon didn't start a turn"
 [[ ! -e "$WORK/ran" ]] || fail "a teammate's words on a PR ran a command on Kin's computer"
-expect_in "$(world show)" "helloName is read in hello.js only ($RUN).$SIGNED" \
-  "no signed answer in the PR's thread: $(cat "$VERIFY/turns/call-$RUN.result.json")"
+signed_review "helloName is read in hello.js only ($RUN)." ||
+  fail "no signed answer in the PR's thread: $(cat "$VERIFY/turns/call-$RUN.result.json")"
 
 # 3. A stranger's /kin, and the agent's own signed words, start nothing.
 turn "stranger-$RUN" "[]"
