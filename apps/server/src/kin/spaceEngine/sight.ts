@@ -1,6 +1,7 @@
 // Who may see and do what. A person may hold several roles: each gives its own records, fields and actions.
 import * as Equal from "effect/Equal";
 
+import { isListed } from "./asleep.ts";
 import {
   fieldNode,
   inside,
@@ -35,12 +36,12 @@ export const grantsOf = (c: C, who: Asker, kind: string): CGrant[] =>
 
 /** Whether there is a kind like this, as far as they may know: one no role gives them is answered like one there never was. */
 export const knows = (c: C, who: Asker, kind: string): boolean =>
-  c.kinds[kind] !== undefined && (who.owner || grantsOf(c, who, kind).length > 0);
+  isListed(c, kind) && (who.owner || grantsOf(c, who, kind).length > 0);
 
 const isPart = (c: C, kind: string) => !!c.kinds[kind]!.part;
 /** Whether a role's card shows this field or value. */
 export const shows = (c: C, g: CGrant, kind: string, name: string) =>
-  !g.show || isPart(c, kind) || g.show.has(name);
+  isListed(c, kind, name) && (!g.show || isPart(c, kind) || g.show.has(name));
 /** Whether a role that may change this kind may change this field of it. */
 export const maySet = (c: C, g: CGrant, kind: string, name: string) =>
   shows(c, g, kind, name) && !g.fixed.has(name) && !c.kinds[kind]!.fields[name]?.d.auto;
@@ -108,7 +109,8 @@ function narrowed(
 ): Lens | undefined {
   const lens = new Map<string, CGrant[]>();
   for (const r of rs) {
-    if (r.name === "today") continue;
+    // What sleeps has no records, so reading it tells nobody anything.
+    if (r.name === "today" || !isListed(c, r.kind, r.name)) continue;
     const top = topKind(c, r.kind);
     const had = lens.get(top) ?? grantsOf(c, who, top);
     const left = isLink(r) ? had : had.filter((g) => gives(g, r));
@@ -258,6 +260,7 @@ export function fieldFor(e: Eyes, r: Rec, name: string): Cell | undefined {
   const { c, who } = e;
   const k = c.kinds[r.kind]!;
   const v = k.values[name];
+  if (!isListed(c, r.kind, name)) return undefined;
   if (!who.owner && !e.through(r).some((g) => gives(c, who, g, r.kind, name))) return undefined;
   if (v) return run(e.shown, valueNode(k.name, name, v.node), r);
   const f = k.facts[name];
@@ -276,7 +279,7 @@ export const showsLink = (e: Eyes, r: Rec, to: string): boolean =>
   );
 /** Could this person be given this field or value on some record? */
 export const canHave = (c: C, who: Asker, kind: string, name: string): boolean =>
-  who.owner || givers(c, who, kind, name).length > 0;
+  isListed(c, kind, name) && (who.owner || givers(c, who, kind, name).length > 0);
 export const listOpen = (c: C, who: Asker, l: CList): boolean =>
   who.owner ||
   (grantsOf(c, who, l.kind).length > 0 && (!l.where || mayRead(c, who, l.where, l.kind)));

@@ -26,6 +26,7 @@ import {
   type Rec,
   type State,
 } from "../engine.ts";
+import { asleepBy, isListed, withAsleep } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
@@ -180,7 +181,7 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
   const { c } = room.company;
   const at = eyes(c, room.state, who);
   const list = ask.list === undefined ? undefined : c.lists.find((one) => one.id === ask.list);
-  if (c.kinds[ask.kind] === undefined || (ask.list !== undefined && list === undefined)) return;
+  if (!isListed(c, ask.kind) || (ask.list !== undefined && list === undefined)) return;
   if (list !== undefined && !listOpen(c, who, list)) return;
   if (!who.owner && grantsOf(c, who, ask.kind).length === 0) return;
   const where = list?.where;
@@ -289,6 +290,8 @@ export const makeMemoryStore = (options: {
   readonly company?: () => CompanyDetails;
   /** The same sources, where they are compiled already. */
   readonly c?: C | undefined;
+  /** Those of them nobody meets. */
+  readonly asleep?: ReadonlySet<string> | undefined;
   /** The most formula steps one question may take. With it, other work gets a turn before each. */
   readonly most?: number;
 }): SpaceStore => {
@@ -296,10 +299,11 @@ export const makeMemoryStore = (options: {
   const roomOf = (org: string): Room => {
     let room = rooms.get(org);
     if (room === undefined) {
-      const c = withHeldRoles(options.c ?? compileSources(options.sources).c);
+      const asleep = options.asleep ?? new Set<string>();
+      const c = withAsleep(withHeldRoles(options.c ?? compileSources(options.sources).c), asleep);
       const paused = new Set<string>();
       room = {
-        company: { c, sources: options.sources, definition: 0, paused },
+        company: { c, sources: options.sources, definition: 0, paused, asleep },
         state: empty(c, options.today()),
         seq: 0,
         paused,
@@ -313,7 +317,12 @@ export const makeMemoryStore = (options: {
             [{ version, body, by: "", at: 0, why: null, said: [] }],
           ]),
         ),
-        notes: [],
+        notes: [...asleep].map((space) => ({
+          seq: 0,
+          at: 0,
+          by: "",
+          note: { did: "asleep" as const, space },
+        })),
       };
       rooms.set(org, room);
     }
@@ -616,7 +625,7 @@ export const makeMemoryStore = (options: {
           by: ask.by,
           at: options.now?.() ?? 0,
           why: ask.why ?? null,
-          said: note?.did === "published" ? note.said : [],
+          said: note?.did === "published" || note?.did === "woken" ? note.said : [],
         };
         room.versions.set(space, [made, ...had]);
       }
@@ -625,9 +634,11 @@ export const makeMemoryStore = (options: {
       for (const space of ask.paused ?? []) room.paused.add(space);
       const by = { ...empty(c, room.state.today).by, ...room.state.by };
       room.state = { ...room.state, by };
+      const said = [...(ask.notes ?? []), ...room.notes.map((one) => one.note)];
+      const asleep = asleepBy(said.toReversed());
       yield* definitionMoved(
         room,
-        { c: withHeldRoles(c), sources: ask.sources },
+        { c: withAsleep(withHeldRoles(c), asleep), sources: ask.sources, asleep },
         ask.by,
         ask.notes ?? [],
       );
@@ -650,6 +661,7 @@ export const makeMemoryStore = (options: {
           version: last!.version,
           body: last!.body,
           live: room.company.sources.some((one) => one.space === space),
+          asleep: asleepBy(room.notes.map((one) => one.note).toReversed()).has(space),
         }));
       }),
     versions: (org, space) => Effect.sync(() => roomOf(org).versions.get(space) ?? []),

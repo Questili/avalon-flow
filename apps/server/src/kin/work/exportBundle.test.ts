@@ -863,6 +863,15 @@ ${body}`;
             const { definition } = yield* store.company(from);
             const sources = [
               { space: "shop", version, body },
+              // Asleep from its first day, so nobody has met it.
+              {
+                space: "loft",
+                version: 1,
+                body: SHOP.replaceAll("shop", "loft")
+                  .replaceAll("buyers", "tenants")
+                  .replaceAll("orders", "stays")
+                  .replace("Shop / floor", "Loft"),
+              },
               {
                 space: "attic",
                 version,
@@ -873,11 +882,13 @@ ${body}`;
               },
             ];
             const out = yield* store.publish(from, {
-              sources: checkId === "away" ? sources.slice(0, 1) : sources,
+              sources: checkId === "away" ? sources.slice(0, 2) : sources,
               over: definition,
               checkId,
               by: owner,
-              ...(checkId === "away" ? { why: "Attic isn't used" } : {}),
+              ...(checkId === "away"
+                ? { why: "Attic isn't used" }
+                : { notes: [{ did: "asleep", space: "loft" }] }),
             });
             assert.isTrue(out.ok, JSON.stringify(out));
           });
@@ -1017,6 +1028,7 @@ ${body}`;
         assert.include(zip.get("README.txt")!.toString(), "An archived Space is only here");
         for (const [path, body] of zip) {
           assert.notInclude(path + body.toString(), CANARY);
+          assert.notMatch(path + body.toString(), /\bloft\b/i);
           assert.notInclude(body.toString(), "ghp_");
         }
       }).pipe(Effect.provide(layer)),

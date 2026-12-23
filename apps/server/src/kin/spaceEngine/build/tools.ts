@@ -29,13 +29,15 @@ import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../work/chiefRequest.ts";
-import { homeCurrency } from "../../work/companyProfile.ts";
+import { countryNeeded, countryRefusal, homeCurrency } from "../../work/companyProfile.ts";
+import { askCountryHere } from "../../work/countryAsk.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { beaten } from "../history/beaten.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, Def, FieldDef } from "../lang.ts";
+import { awakeSources } from "../asleep.ts";
 import { near } from "../parse.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
@@ -72,9 +74,9 @@ import {
   namedIn,
   shownRows,
 } from "./records.ts";
-import { readyMade, starterSources, starterWords } from "../starters/starters.ts";
-import { defsOf, neededDrafts } from "./whole.ts";
-import { capital, listed as listedNames, manyOf } from "./words.ts";
+import { readyMade, starterWords } from "../starters/starters.ts";
+import { defsOf } from "./whole.ts";
+import { capital, listed as listedNames, manyOf, typeOf } from "./words.ts";
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -443,10 +445,11 @@ const fieldLine = (name: string, field: FieldDef) =>
 /** Pure, so the evals answer with it too. */
 export const mapOf = (company: Company, rights: Rights, only?: string) => {
   const { c } = company;
-  const defs = defsOf(company.sources);
+  const awake = awakeSources(company);
+  const defs = defsOf(awake);
   const links: string[] = [];
   const holders = holdersOf(outlinesFor(company), company.paused);
-  const spaces = company.sources.flatMap((source) => {
+  const spaces = awake.flatMap((source) => {
     const def: Def | undefined = defs.get(source.space);
     if (def === undefined || (only !== undefined && only !== source.space)) return [];
     const kinds = Object.keys(def.kinds).flatMap((kind) => {
@@ -523,7 +526,7 @@ export const mapOf = (company: Company, rights: Rights, only?: string) => {
 
 /** What space_map adds for someone who may build. Pure, so the evals answer with it too. */
 export const readyOf = (company: Company, away: ReadonlyArray<string> = []) => {
-  const found = readyMade(company.sources, away);
+  const found = readyMade(company, away);
   return found.length
     ? { ready: found.map((one) => `${one.space}: ${starterWords(one.space)}`) }
     : {};
@@ -559,11 +562,15 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
     }
     return map;
   }
-  const drafts = yield* build.drafts(asker);
+  const awake = awakeSources(company);
+  const drafts = (yield* build.drafts(asker)).filter(
+    (one) =>
+      !company.asleep.has(one.space) || !company.sources.some((had) => had.body === one.body),
+  );
   const away = (yield* build.archived(asker)).spaces;
   const archived = away.length ? { archived: away.map((one) => one.space) } : {};
   const listed = drafts
-    .filter((one) => !company.sources.some((live) => live.body === one.body))
+    .filter((one) => !awake.some((live) => live.body === one.body))
     .filter((one) => !away.some((put) => put.space === one.space))
     .map(({ space, rev }) => ({ space, rev }));
   const ready = readyOf(
@@ -583,11 +590,11 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
           : mapNext(false, ready.ready !== undefined),
     };
   const draft = drafts.find((one) => one.space === input.space);
-  const live = company.sources.find((one) => one.space === input.space);
-  const starter = readyMade(company.sources).find((one) => one.space === input.space);
+  const live = awake.find((one) => one.space === input.space);
+  const starter = readyMade(company).find((one) => one.space === input.space);
   const definition = draft?.body ?? live?.body ?? starter?.body;
   if (definition === undefined) {
-    const names = [...new Set([...company.sources, ...drafts].map((one) => one.space))];
+    const names = [...new Set([...awake, ...drafts].map((one) => one.space))];
     const pick = names[0];
     return yield* invalid(
       `There is no Space or draft "${input.space}". Available: ${names.join(", ") || "none yet"}.${
@@ -649,21 +656,11 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
       return yield* invalid(
         `Send ready alone: {"space": "${space}", "ready": true}. Change it with set and clear afterwards.`,
       );
-    const live = (yield* build.store.company(asker.orgId)).sources;
-    const drafts = yield* build.drafts(asker);
-    const found = readyMade(live).find((one) => one.space === space);
-    if (found === undefined || drafts.some((one) => one.space === space))
-      return yield* invalid(
-        `"${space}" isn't a ready-made Space you can start from now. space_map({}) lists those under ready.`,
-      );
-    for (const one of neededDrafts(live, found, starterSources()))
-      if (!drafts.some((had) => had.space === one.space))
-        yield* build.save(asker, { space: one.space, body: one.body });
-    const state = yield* build.save(asker, { space, body: found.body });
+    const state = yield* build.startReady(asker, space);
     const answer = drafted(space, state.draft.rev, state.problems);
     return {
       ...answer,
-      next: `space_map({"space": "${space}"}) shows all of it. Change only what they asked with set or clear. ${answer.next}`,
+      next: `Change only what they asked, with set or clear; space_map({"space": "${space}"}) shows it all. Don't bring up other Spaces it names: they stay out of sight until wanted. ${answer.next}`,
     };
   }
   const patching =
@@ -887,13 +884,15 @@ const runPublishAsk = Effect.fnUntraced(function* (
   const gives = yield* Effect.forEach(input.give ?? [], ({ role, person }) =>
     Effect.map(whose(orgId, person), (id) => ({ role, person: id })),
   );
-  const { card, brief } = yield* build.askToPublish(asker, input.space, gives);
-  const detail = cardText(brief, card);
+  const { card, brief, itself, keepsMoney } = yield* build.askToPublish(asker, input.space, gives);
+  const detail = cardText(brief, itself, card);
   yield* postCard(lead, orgId, card, detail, input.more);
+  const asksCountry =
+    keepsMoney && (yield* countryNeeded(orgId)) ? yield* askCountryHere(lead) : false;
   return {
     asked: true as const,
     card: detail.split("\n"),
-    next: `The card is in this chat. It isn't live until an owner taps${input.more ? ", which wakes you to do the rest" : ""}. Don't repeat the card.`,
+    next: `The card is in this chat. Nothing is live until an owner taps it${input.more ? ", which wakes you to do the rest" : ""}. Don't repeat it.${asksCountry ? " Another beside it asks for the company's country: don't ask for it yourself." : ""}`,
   };
 });
 
@@ -1172,6 +1171,18 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     input.commands as ReadonlyArray<Cmd>,
   );
   const { files } = given;
+  const isMoney = given.commands.some(
+    (one) =>
+      "with" in one &&
+      Object.keys(one.with ?? {}).some(
+        (name) => typeOf(c, one.do === "add" ? one.kind : kindOfId(one.id), name)?.t === "money",
+      ),
+  );
+  // An amount is in the company's currency, which nobody knows before its country.
+  if (isMoney && (yield* countryNeeded(orgId))) {
+    const answeringChooser = call.lead !== null && (yield* askCountryHere(call.lead));
+    return yield* yield* countryRefusal(orgId, { saved: true, answeringChooser });
+  }
   const { commands, tap } = yield* commandsOf(
     store,
     orgId,

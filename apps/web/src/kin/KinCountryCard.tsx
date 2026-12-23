@@ -55,6 +55,10 @@ export function KinCountryCard(props: {
       );
   };
 
+  const save = (chosen: string | null) => {
+    if (chosen !== null) void send({ _tag: "country", country: chosen });
+  };
+
   const receipt = kinCountryReceipt(country, m);
   if (receipt !== null)
     return <KinReceiptLine {...receipt} accessibilityLabel={country.accessibilityLabel} />;
@@ -87,7 +91,7 @@ export function KinCountryCard(props: {
                   size="xs"
                   variant="outline"
                   disabled={pending !== null}
-                  onClick={() => setTyped(offer.country)}
+                  onClick={() => save(kinCountryCodeOf(offer.country))}
                 >
                   {offer.label}
                 </Button>
@@ -104,7 +108,7 @@ export function KinCountryCard(props: {
               size="sm"
               aria-busy={pending === "country"}
               disabled={code === null || pending !== null}
-              onClick={() => code !== null && void send({ _tag: "country", country: code })}
+              onClick={() => save(code)}
             >
               {KIN_COUNTRY_ASK.save}
             </Button>

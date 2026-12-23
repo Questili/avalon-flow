@@ -93,7 +93,7 @@ export function StarterPreview(props: {
       {starter.needs.length > 0 ? (
         <Alert variant="info">
           <AlertDescription>
-            {gt`This Space also uses ${{ names: starter.needs.map((one) => one.name).join(", ") }}, which will be added as a draft alongside it.`}
+            {gt`Comes with ${{ names: starter.needs.map((one) => one.name).join(", ") }}.`}
           </AlertDescription>
         </Alert>
       ) : null}

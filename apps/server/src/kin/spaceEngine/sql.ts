@@ -1,5 +1,6 @@
 import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 
+import { isListed } from "./asleep.ts";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import { FIRST_SECOND, LAST_SECOND, UNIT, whole } from "./reader.ts";
 import { FROM_1970, MOST_STEPS, workWeekOf } from "./workdays.ts";
@@ -1901,7 +1902,7 @@ export class Query {
       k.values[name] ||
       k.facts?.[name] ||
       (name === "stage" && k.stages.length > 0);
-    if (!known) return undefined;
+    if (!known || !isListed(this.c, kind, name)) return undefined;
     const node = this.node(kind, name);
     if (this.who.owner) return { node, grants: [], lens: undefined, all: true };
     const grants = Sight.givers(this.c, this.who, kind, name);

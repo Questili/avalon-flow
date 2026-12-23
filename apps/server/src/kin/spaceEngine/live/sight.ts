@@ -33,7 +33,7 @@ import { Query } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
 import { Loader } from "../store/load.ts";
 import { openViewer } from "../store/viewer.ts";
-import type { Cmd, Who } from "../types.ts";
+import type { Cmd, Company, Who } from "../types.ts";
 import { climbsFrom, linksToLoad, reaches, recordsBelow } from "./climbs.ts";
 
 const notTheirs = new KinChatError({ reason: "not_found", message: "You can't open this." });
@@ -185,17 +185,8 @@ const fieldLabel = (c: C, kind: string, field: string): string => {
   return held === undefined ? readable(field) : partLabel(held, field);
 };
 
-const spaceNameOf = (
-  company: {
-    readonly c: C;
-    readonly sources: ReadonlyArray<{
-      readonly space: string;
-      readonly version: number;
-      readonly body: string;
-    }>;
-  },
-  space: string,
-) => outlinesFor(company).find((one) => one.space === space)?.name ?? readable(space);
+const spaceNameOf = (company: Pick<Company, "c" | "sources" | "asleep">, space: string) =>
+  outlinesFor(company).find((one) => one.space === space)?.name ?? readable(space);
 
 /**
  * Extracts a plain-English reason from a `see:` formula branch that matched for `person`,
@@ -281,14 +272,7 @@ const isPlainTo = (caller: Eyes, state: State, rec: Rec, see: Node): boolean => 
 };
 
 const whyPersonSees = (
-  company: {
-    readonly c: C;
-    readonly sources: ReadonlyArray<{
-      readonly space: string;
-      readonly version: number;
-      readonly body: string;
-    }>;
-  },
+  company: Pick<Company, "c" | "sources" | "asleep">,
   state: State,
   caller: Who,
   person: ActivePerson,

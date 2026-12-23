@@ -387,7 +387,8 @@ export type Wait = {
   while?: Node;
   say?: string;
 };
-export type Val = { name: string; node: Node; i: number; late?: Late };
+/** `from` is the Space that added it to another Space's kind. */
+export type Val = { name: string; node: Node; i: number; late?: Late; from?: string };
 export type Rule = {
   name: string;
   say: string;
@@ -867,9 +868,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         space: added.get(`${k}.${v}`) ?? homes.get(k),
       },
     );
+    const from = added.get(`${k}.${v}`);
     const made: Val = {
       name: v,
       i: found.get(k) ?? 0,
+      ...(from ? { from } : {}),
       ...marked(node, def.kinds[k]!.values![v]!, `kinds.${k}.values.${v}`),
     };
     found.set(k, made.i + 1);

@@ -20,8 +20,14 @@ export const needsOf = (automations: ReadonlyArray<Automation>) => [
   ...new Set(automations.flatMap(({ does }) => ("agent" in does ? does.needs : []))),
 ];
 
-/** An automation as its owner reads it before the tap: what an agent is asked is said word for word. */
-const automationLine = (c: C, automation: Automation, home: string, agent: string | undefined) => {
+/** An automation as its owner reads it before the tap: what an agent is asked is in its own words. */
+const automationLine = (
+  c: C,
+  automation: Automation,
+  home: string,
+  agent: string | undefined,
+  most = Infinity,
+) => {
   const { does } = automation;
   const says = automationSays(c, automation, home, {
     me: "you",
@@ -29,11 +35,14 @@ const automationLine = (c: C, automation: Automation, home: string, agent: strin
     about: true,
   });
   const words = "agent" in does ? does.agent : does.say;
-  return words === undefined ? `${says}.` : `${says}: “${words}”`;
+  if (words === undefined) return `${says}.`;
+  const split = words.split(/\s+/);
+  return `${says}: “${split.length > most ? `${split.slice(0, most).join(" ")}…` : words}”`;
 };
 
 /** Who can open Spaces that go live now, in one sentence. */
 export const whoOpens = (
+  c: C,
   defs: ReadonlyArray<Def>,
   /** Who holds a role there already. Owners open everything and aren't among them. */
   people: ReadonlyArray<{ readonly name: string; readonly role: string }>,
@@ -46,11 +55,15 @@ export const whoOpens = (
     ([role, some]) => `${named(some.map((one) => one.name))} (${roleWord(role)})`,
   );
   if (byRole.length) return `${listed(["Owners", ...byRole])} can open ${what}.`;
-  return defs.some((def) => offeredIn(def).length)
+  return defs.some((def) => offeredIn(def, c).length)
     ? `Only owners can open ${what} until you share ${them}.`
     : `Only owners can open ${what}.`;
 };
 
+const WAITS = "Anything an agent would change or send waits for your tap.";
+const isRepeated = (kind: CKind | undefined) => kind?.repeat?.every !== undefined;
+const addsNext = (c: C, kind: CKind) =>
+  `Adds the next ${oneOf(c.def, kind.name)} when ${goesByDay(kind) ? "the day comes for one that repeats" : "one that repeats is done"}.`;
 const isDated = (kind: CKind | undefined) =>
   kind?.done !== undefined && kind.waits.some((wait) => wait.until !== undefined);
 /** The roles whose holders are asked about a kind until one of them answers. */
@@ -80,7 +93,6 @@ export function itselfSays(input: {
   const { c, was, home, agent } = input;
   const mine = new Set(input.spaces);
   const kinds = Object.values(c.kinds).filter((kind) => mine.has(kind.space));
-  const repeats = (kind: CKind | undefined) => kind?.repeat?.every !== undefined;
   const dated = kinds.filter((kind) => isDated(kind) && !isDated(was?.c.kinds[kind.name]));
   const asked = Map.groupBy(
     kinds.flatMap((kind) => {
@@ -94,7 +106,7 @@ export function itselfSays(input: {
     }),
     (one) => one.role,
   );
-  const again = kinds.filter((kind) => repeats(kind) && !repeats(was?.c.kinds[kind.name]));
+  const again = kinds.filter((kind) => isRepeated(kind) && !isRepeated(was?.c.kinds[kind.name]));
   const theirs = (from: C) => from.automations.filter((one) => mine.has(one.space));
   const same = (a: Automation, b: Automation) => a.space === b.space && a.name === b.name;
   const does = ({ when, does }: Automation) => JSON.stringify([when, does]);
@@ -114,10 +126,7 @@ export function itselfSays(input: {
         ? `Asks the owners about ${listed(some.map((one) => one.many))} until one of them answers.`
         : `Asks everyone with the role ${readable(role)} about ${listed(some.map((one) => one.many))} until one of them answers, or the owners when none of them can.`,
     ),
-    ...again.map(
-      (kind) =>
-        `Adds the next ${oneOf(c.def, kind.name)} when ${goesByDay(kind) ? "the day comes for one that repeats" : "one that repeats is done"}.`,
-    ),
+    ...again.map((kind) => addsNext(c, kind)),
     ...automations.map((one) => {
       const line = automationLine(c, one, home, agent);
       return had.some((old) => same(old, one))
@@ -127,23 +136,60 @@ export function itselfSays(input: {
     ...(was === undefined
       ? []
       : gone.map((one) => `Stops: ${automationLine(was.c, one, home, agent)}`)),
-    ...(was === undefined && automations.some(({ does }) => "agent" in does)
-      ? ["Anything an agent would change or send waits for your tap."]
-      : []),
+    ...(was === undefined && automations.some(({ does }) => "agent" in does) ? [WAITS] : []),
+  ];
+}
+
+const AGENT_WORDS = 12;
+/**
+ * The same for a chat's card: what only tells their own people something is one line together. What
+ * an agent is asked or what changes records is still named one by one. The draft's page has it all.
+ */
+export function itselfBriefly(input: {
+  readonly c: C;
+  readonly spaces: ReadonlyArray<string>;
+  readonly home: string;
+  readonly agent?: string | undefined;
+}): ReadonlyArray<string> {
+  const { c, home, agent } = input;
+  const mine = new Set(input.spaces);
+  const kinds = Object.values(c.kinds).filter((kind) => mine.has(kind.space));
+  const automations = c.automations.filter((one) => mine.has(one.space));
+  const tells = automations.flatMap(({ when, does }) => ("agent" in does ? [] : [when.on]));
+  const topics = [
+    ...(kinds.some(isDated) || tells.includes("late") ? ["what is due and late"] : []),
+    ...(kinds.some((kind) => askedOf(c, kind).length) ? ["what waits for an answer"] : []),
+    ...(tells.some((on) => on !== "late" && on !== "figure") ? ["what is new"] : []),
+    ...(tells.includes("figure") ? ["totals to watch"] : []),
+  ];
+  const last = topics.at(-1);
+  return [
+    ...(last === undefined
+      ? []
+      : [
+          `Reminds people about ${topics.length === 1 ? last : `${topics.slice(0, -1).join(", ")}, and ${last}`}.`,
+        ]),
+    ...kinds.filter(isRepeated).map((kind) => addsNext(c, kind)),
+    ...automations.flatMap((one) =>
+      "agent" in one.does ? [automationLine(c, one, home, agent, AGENT_WORDS)] : [],
+    ),
   ];
 }
 
 /** A publish card in a chat, where it is only words. */
 export const cardText = (
   brief: ReadonlyArray<string>,
-  { itself, connects }: Pick<KinEnginePublishCard, "itself" | "connects">,
+  itself: ReadonlyArray<string>,
+  { connects, itself: all }: Pick<KinEnginePublishCard, "itself" | "connects">,
 ) => {
   const missing = connects.map((one) => one.label);
+  const [first = ""] = itself;
   return [
     ...brief,
-    ...(itself.length ? ["By itself, as you:", ...itself.map((line) => `- ${line}`)] : []),
-    ...(missing.length
-      ? [`Needs ${listed(missing)}, not connected yet. What uses it waits until then.`]
-      : []),
+    ...(itself.length > 1
+      ? ["By itself, as you:", ...itself.map((line) => `- ${line}`)]
+      : itself.map(() => `By itself, as you: ${first.charAt(0).toLowerCase()}${first.slice(1)}`)),
+    ...(all.includes(WAITS) ? [WAITS] : []),
+    ...(missing.length ? [`Needs ${listed(missing)}, not connected yet.`] : []),
   ].join("\n");
 };

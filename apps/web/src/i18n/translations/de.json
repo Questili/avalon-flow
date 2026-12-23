@@ -11239,7 +11239,7 @@
   "437d935b2b76f284": "Diese Frage konnte nicht geladen werden.",
   "be773595ce6b17fd": "Diese Frage wird geladen…",
   "a64fa5c13fcf43dc": "Items waiting on you come back when the connection does.",
-  "49bc8d386aafd9fc": "Waiting actions",
+  "55d42e0088b5ee25": "Home actions",
   "d433f36c4e38f6b9": "Dismiss all",
   "4365dc3282906c39": "Offline. Showing the last update.",
   "e91808ffe30aa3d4": "Konnte nicht speichern, wo Dinge geöffnet werden.",
@@ -25931,11 +25931,7 @@
   "323b2d6a2da3bbe6": "View archived Space",
   "7f8c8c36d43909bf": "Use this Space",
   "6aa785685aac446f": "Couldn't load the preview",
-  "e5ae8b0ecdf48408": [
-    "This Space also uses ",
-    ["names"],
-    ", which will be added as a draft alongside it."
-  ],
+  "d19292e7e6179062": ["Comes with ", ["names"], "."],
   "d611a44a0bb09e36": "This role can't open this screen",
   "bbaa0692c9027cd8": "Switch back to Owner or another role above to see what this Space includes.",
   "23931c0ed4993cda": "Tag wählen",

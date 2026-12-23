@@ -2,6 +2,7 @@
 import { KIN_CURRENCY_CODES, KIN_DEFAULT_HOME_CURRENCY, kinCurrency } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { everyName } from "./asleep.ts";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import {
   fieldNode,
@@ -70,7 +71,7 @@ export const DECIMALS: Readonly<Record<string, number>> = Object.fromEntries(
 
 export const empty = (c: C, today: string): State => ({
   today,
-  by: Object.fromEntries(Object.keys(c.kinds).map((k) => [k, []])),
+  by: Object.fromEntries(everyName(c.kinds).map((k) => [k, []])),
   n: {},
 });
 export const kindOfId = (id: string) => id.slice(0, id.lastIndexOf(":"));

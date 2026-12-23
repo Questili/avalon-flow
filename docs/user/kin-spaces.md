@@ -33,8 +33,8 @@ it** on the draft). It can take a few minutes and carries on if you leave:
 
 Once it passes, Avalon Flow writes one card itself—never the agent—in your chat and on the draft.
 
-- **A new Space:** who can open it and what each role can't see, what it does by itself, and
-  anything still to connect.
+- **A new Space:** who can open it and what they can't see, what it does by itself, and anything
+  still to connect. Reminders to your own people are one line; **Look at it first** lists each.
 - **A change to a live one:** what people will notice, starting with who sees or does more. When
   there is more than fits, it says so, and **Look at it first** has the rest.
 
@@ -42,6 +42,9 @@ Only an owner's tap publishes a Space (typing "yes" in chat doesn't count), and 
 draft over the live version it was checked against. If a draft depends on another unpublished draft,
 both are checked and published together. A card closes by itself once its draft changes or goes live
 another way.
+
+A ready-made Space comes with only what it can't do without: Invoices brings Clients. Start another
+later, such as Projects, and its links appear in the ones you have, like a project on an invoice.
 
 ## Use a Space
 
@@ -120,7 +123,7 @@ A record can also wait on a role, such as everyone who approves time off. Each o
 **Home** until one answers. An approval can leave out whoever asked, and when nobody with the role
 can answer, the owners are asked.
 
-The publish card lists every new one in words. If something it needs isn't connected, such as mail,
+The draft lists every new one in words. If something it needs isn't connected, such as mail,
 **Connect** is on the draft. You can publish first: what needs it waits until then.
 
 Each one acts as the owner who published it, with that owner's access, and anything an agent would
@@ -203,8 +206,9 @@ your tap, and publishes as a new version so you can always move forward again.
 
 - **Pause** makes a Space read-only for people and agents until an owner turns it back on.
   Spaces inside it stay on and get rows of their own until it is back. Archiving does the same.
-- **Archive** hides it from everyone while keeping its records, versions and roles. A Space can't be
-  archived while another live Space uses its kinds—archive that one first, or pause this one.
+- **Archive** hides it from everyone while keeping its records, versions and roles. A Space that has
+  records can't be archived while another live Space uses its kinds—archive that one first, or pause
+  this one. An empty one can, unless another can't do without it.
 - **Bring back** restores records and roles (naming who gets which role back). If nothing beside it
   and nothing in Avalon Flow changed since it was archived, it comes straight back live; otherwise
   it opens as a draft to check first.

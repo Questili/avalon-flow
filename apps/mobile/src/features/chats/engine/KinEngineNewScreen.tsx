@@ -305,7 +305,7 @@ function UseStarter(props: { readonly target: KinWorkTarget; readonly starter: K
       </Text>
       {starter.needs.length === 0 ? null : (
         <Notice
-          message={gt`It also uses ${{ names: starter.needs.map((need) => need.name).join(", ") }}, which you get as a draft with it.`}
+          message={gt`Comes with ${{ names: starter.needs.map((need) => need.name).join(", ") }}.`}
         />
       )}
       {problem === null ? null : <Notice tone="danger" message={problem} />}

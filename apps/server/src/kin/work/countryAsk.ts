@@ -1,4 +1,5 @@
 import {
+  KIN_DEFAULT_HOME_CURRENCY,
   KinAgentId,
   KinAnswerCountryCardInput,
   KinChatError,
@@ -21,9 +22,12 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
+import { turnAsker, turnChat } from "../lead/Audience.ts";
 import { holders, holdsSql } from "../people/handoverRows.ts";
+import { ownerLevelAsked } from "../people/KinAccess.ts";
 import type { SenseContext } from "../pulse/senses/shared.ts";
 import { DAY_MS } from "../durations.ts";
+import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { holdFor } from "../triggers/quietHold.ts";
 import {
   companyName,
@@ -34,6 +38,7 @@ import {
   writeCountryAsk,
 } from "./companyProfile.ts";
 import { COUNTRY_CURRENCIES, countryCurrency } from "./countryCurrency.ts";
+import type { Lead } from "./leadWork.ts";
 import { theOwner } from "./ownerWork.ts";
 import { iso, workFailure } from "./recordRows.ts";
 import { turnThreadFor, turnThreadSql } from "../lead/turnThread.ts";
@@ -46,9 +51,18 @@ const decodeState = Schema.decodeUnknownEffect(KinCountryCardState);
 const countryNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
 const clientMessageId = (round: 1 | 2, personId: string) => `kin-country-ask:${round}:${personId}`;
 
+/** A new company starts with a currency nobody chose, which says nothing about where it is. */
+const isOnlyDefault = (profile: { readonly pending: boolean; readonly homeCurrency: string }) =>
+  profile.pending && profile.homeCurrency === KIN_DEFAULT_HOME_CURRENCY;
 /** The countries the company's records allow: a GSTIN or PAN is India's; else its currency's. */
-const recordsFit = (profile: { readonly taxNumber: boolean; readonly homeCurrency: string }) => {
+const recordsFit = (
+  profile: Pick<
+    Effect.Success<ReturnType<typeof countryAskProfile>>,
+    "taxNumber" | "homeCurrency" | "pending"
+  >,
+) => {
   if (profile.taxNumber) return ["IN"];
+  if (isOnlyDefault(profile)) return undefined;
   const fit = Object.keys(COUNTRY_CURRENCIES).filter(
     (code) => COUNTRY_CURRENCIES[code] === profile.homeCurrency,
   );
@@ -156,21 +170,27 @@ const postCard = Effect.fn("KinCountryAsk.postCard")(function* (
   return true;
 });
 
-export const postCountryAskIn = Effect.fn("KinCountryAsk.postIn")(function* (
+/** Puts the question in this chat, if it isn't there; whether it is there to be answered now. */
+const postCountryAskIn = Effect.fn("KinCountryAsk.postIn")(function* (
   orgId: KinOrgId,
   chatId: KinChatId,
 ) {
   const chats = yield* Effect.serviceOption(KinChatService);
-  if (Option.isNone(chats)) return;
+  if (Option.isNone(chats)) return false;
   const sql = yield* SqlClient.SqlClient;
-  yield* sql.withTransaction(
+  return yield* sql.withTransaction(
     Effect.gen(function* () {
       const profile = yield* countryAskProfile(orgId);
-      if (!profile.pending || profile.country !== null || profile.ask?.done === true) return;
+      if (!profile.pending || profile.country !== null) return false;
       const nextAt = profile.ask?.nextAt ?? null;
-      if (nextAt !== null && nextAt > (yield* Clock.currentTimeMillis)) return;
-      if ((yield* countryCards(orgId, undefined, true)).some((card) => card.chatId === chatId))
-        return;
+      const here = (yield* countryCards(orgId, undefined, true)).filter(
+        (card) => card.chatId === chatId,
+      );
+      if (here.some((card) => card.closedAt === null)) return true;
+      // Put off before, and needed again now: the earlier card gives up its key to the new one.
+      for (const { widgetId, clientId } of here)
+        yield* sql`UPDATE kin_messages SET client_message_id = ${`${clientId}:${widgetId}`}
+          WHERE org_id = ${orgId} AND chat_id = ${chatId} AND client_message_id = ${clientId}`;
       const [direct] = yield* sql<{
         personId: string;
         agentId: string;
@@ -191,7 +211,7 @@ export const postCountryAskIn = Effect.fn("KinCountryAsk.postIn")(function* (
       WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
         AND c.archived_at IS NULL AND c.direct_key = p.person_id || ':' || a.agent_id
         AND ${sql.literal(holdsSql("p.org_id", "p.person_id", "company"))}`;
-      if (direct === undefined) return;
+      if (direct === undefined) return false;
       const round = nextAt !== null ? 2 : (profile.ask?.round ?? 1);
       const posted = yield* postCard(
         chats.value,
@@ -209,9 +229,25 @@ export const postCountryAskIn = Effect.fn("KinCountryAsk.postIn")(function* (
       );
       if (posted && (profile.ask === undefined || nextAt !== null))
         yield* writeCountryAsk(orgId, { round, nextAt: null });
+      return posted;
     }),
   );
 });
+/** Asks whoever runs the company, where they asked for what needs it. False when that isn't here. */
+export const askCountryHere = Effect.fn("KinCountryAsk.askHere")(
+  function* (lead: Lead) {
+    const { orgId, agentId, wakeupId } = lead;
+    if (!(yield* ownerLevelAsked(orgId, agentId, wakeupId))) return false;
+    const chat = yield* turnChat(lead);
+    const asker = yield* turnAsker(lead);
+    if (chat?.asked !== true || asker === null) return false;
+    const direct = yield* directChatWith(yield* SqlClient.SqlClient, orgId, asker, agentId);
+    return direct === chat.chatId && (yield* postCountryAskIn(orgId, direct));
+  },
+  Effect.catchCause((cause) =>
+    Effect.as(Effect.logWarning("Kin could not post the country card", cause), false),
+  ),
+);
 
 export const postCountryAsk = Effect.fn("KinCountryAsk.post")(
   function* (ctx: SenseContext) {
@@ -366,7 +402,12 @@ export const answerCountryCard = Effect.fn("KinCountryAsk.answer")(function* (
             : yield* setProfile(
                 orgId,
                 { _tag: "person", personId },
-                { country: answer.country, homeCurrency: profile.homeCurrency },
+                {
+                  country: answer.country,
+                  ...(isOnlyDefault(yield* countryAskProfile(orgId))
+                    ? {}
+                    : { homeCurrency: profile.homeCurrency }),
+                },
                 undefined,
               );
         yield* closeCards(

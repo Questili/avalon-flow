@@ -1,3 +1,4 @@
+import { everyName } from "./asleep.ts";
 import { alsoIn, named, type C, type CGrant, type Def, type Node } from "./lang.ts";
 import { givenBy } from "./sight.ts";
 
@@ -27,10 +28,21 @@ export const withAlso = (c: C, given: ReadonlyArray<string>): ReadonlyArray<stri
 /** Roles another role brings. They only make sense with it, so nobody is offered one by itself. */
 const partsOf = (def: Pick<Def, "roles">): ReadonlySet<string> =>
   new Set(Object.keys(def.roles ?? {}).flatMap((role) => alsoIn(def, role)));
-/** The roles an owner chooses from, in the order they were written. */
-export const offeredIn = (def: Pick<Def, "roles">): ReadonlyArray<string> => {
+/**
+ * The roles an owner chooses from, in the order they were written. With `c`, without those that open
+ * nothing while another Space sleeps.
+ */
+export const offeredIn = (def: Pick<Def, "roles" | "kinds">, c?: C): ReadonlyArray<string> => {
   const parts = partsOf(def);
-  return Object.keys(def.roles ?? {}).filter((role) => !parts.has(role));
+  const isShut = (role: string) => {
+    const given = [role, ...alsoIn(def, role)].map((one) => c?.roles[one] ?? {});
+    const isOwn = (kind: string) => Object.hasOwn(def.kinds ?? {}, kind);
+    return (
+      given.some((grants) => everyName(grants).some(isOwn)) &&
+      !given.some((grants) => Object.keys(grants).some(isOwn))
+    );
+  };
+  return Object.keys(def.roles ?? {}).filter((role) => !parts.has(role) && !isShut(role));
 };
 /** The roles people know this one by: itself, or those that bring it. */
 export const knownBy = (def: Pick<Def, "roles">, role: string): ReadonlyArray<string> => {

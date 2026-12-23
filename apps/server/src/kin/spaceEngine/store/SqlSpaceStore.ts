@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { sealWords } from "../build/outside.ts";
+import { asleepBy, isListed, withAsleep } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import {
@@ -198,6 +199,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       session !== undefined ? effect : NodeSqliteClient.readOnly(sql.withTransaction(effect)),
     );
 
+  const asleepIn = (org: string) =>
+    sql<Pick<SpaceNote, "did" | "space">>`SELECT json_extract(became, '$.did') AS did,
+        json_extract(became, '$.space') AS space
+      FROM kin_engine_changes WHERE org_id = ${org} AND rid IS NULL
+        AND json_extract(became, '$.did') IN ('asleep', 'woken') ORDER BY seq`.pipe(
+      Effect.map(asleepBy),
+    );
   /** The definition as this transaction sees it, compiled once for each time it changes. */
   const liveOf = Effect.fn("SpaceStore.live")(function* (org: string) {
     const session = yield* CurrentReadSession;
@@ -217,10 +225,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         ON v.org_id = s.org_id AND v.space = s.space AND v.version = s.live
       WHERE s.org_id = ${org} ORDER BY s.space`;
     const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
+    const asleep = yield* asleepIn(org);
     const catalog = yield* provide(readCatalog(org));
     const live: Live = {
-      c: withHeldRoles(compileSources(sources).c),
+      c: withAsleep(withHeldRoles(compileSources(sources).c), asleep),
       sources,
+      asleep,
       definition,
       paused: new Set(spaces.filter((one) => one.paused === 1).map((one) => one.space)),
       catalog,
@@ -302,7 +312,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     session.passes.set(going ? `${kind}:${GOING}` : passKey, built.pass);
   });
   const opens = (live: Live, who: Who, kind: string) =>
-    live.c.kinds[kind] !== undefined &&
+    isListed(live.c, kind) &&
     (who.owner || who.roles.some((role) => live.c.roles[role]?.[topKind(live.c, kind)]));
 
   const rowsOf = (kind: string, asked: ReturnType<Query["records"]>, c: C, who: Who) =>
@@ -1169,6 +1179,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             if (had && had.body !== source.body)
               return no(`Version ${source.version} of ${source.space} is already published.`);
           }
+          for (const { did, space } of ask.notes ?? [])
+            for (const one of did === "asleep" ? Object.values(live.c.kinds) : []) {
+              if (one.space !== space) continue;
+              const table = tableOf(live.catalog.get(one.name)!.kind);
+              const held = yield* sql.unsafe(
+                `SELECT 1 FROM ${table} WHERE gone_at IS NULL LIMIT 1`,
+              );
+              if (held.length > 0) return no("Something was just added to it, so it stays.");
+            }
           const stands = before !== undefined && before.on === (yield* restsOn(org, live));
           if (ask.moving?.commands.length) yield* settled(org, live, ask.moving);
           const definition = yield* bumped(org);
@@ -1278,22 +1297,29 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         role, by_id AS "by", at
       FROM kin_engine_roles WHERE org_id = ${org} ORDER BY at, person, role`);
   const keptSpaces: SpaceStore["kept"] = (org) =>
-    NodeSqliteClient.readOnly(newest(org)).pipe(
-      Effect.map((rows) => rows.map((row): KeptSpace => ({ ...row, live: row.live === 1 }))),
+    NodeSqliteClient.readOnly(
+      Effect.zipWith(newest(org), asleepIn(org), (rows, asleep) =>
+        rows.map((row): KeptSpace => ({
+          ...row,
+          live: row.live === 1,
+          asleep: asleep.has(row.space),
+        })),
+      ),
     );
   const versionsOf: SpaceStore["versions"] = (org, space) =>
     NodeSqliteClient.readOnly(sql<
       Omit<SpaceVersion, "said" | "backTo"> & { note: string | null }
     >`SELECT v.version, v.body, v.by_id AS "by", v.at, v.why, (SELECT became FROM kin_engine_changes
           WHERE +org_id = v.org_id AND rid IS NULL AND op = 'publish'
-            AND json_extract(became, '$.did') = 'published'
+            AND json_extract(became, '$.did') IN ('published', 'woken')
             AND json_extract(became, '$.space') = v.space
-            AND json_extract(became, '$.version') = v.version LIMIT 1) AS note
+            AND json_extract(became, '$.version') = v.version ORDER BY seq DESC LIMIT 1) AS note
       FROM kin_engine_versions v WHERE v.org_id = ${org} AND v.space = ${space}
       ORDER BY v.version DESC`).pipe(
       Effect.map((rows) =>
         rows.map(({ note, ...row }): SpaceVersion => {
           const read = note === null ? undefined : (JSON.parse(note) as SpaceNote);
+          if (read?.did === "woken") return { ...row, said: read.said };
           if (read?.did !== "published") return { ...row, said: [] };
           const { said, backTo } = read;
           return { ...row, said, ...(backTo === undefined ? {} : { backTo }) };

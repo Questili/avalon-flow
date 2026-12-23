@@ -13,18 +13,19 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { awakeSources, awakeWith } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
 import { iconPart } from "../service/icons.ts";
 import { cantAdd, needsOf } from "../roleNeeds.ts";
 import { heldIn, offeredIn } from "../roles.ts";
-import type { HeldRole, RolesGiven, SpaceNote, SpaceStore } from "../types.ts";
+import type { Company, HeldRole, RolesGiven, Source, SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
 import type { DraftStore } from "./drafts.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { heldNames, partsStay, placed } from "./place.ts";
-import { defsOf } from "./whole.ts";
+import { defsOf, withoutSpace } from "./whole.ts";
 import { capital, either, listed, manyOf, roleWord } from "./words.ts";
 
 /** Someone who is or was in the company. */
@@ -85,7 +86,7 @@ export const makeSpaceGovern = (deps: Governing) => {
   });
   const liveSpace = Effect.fn("SpaceGovern.live")(function* (orgId: string, space: string) {
     const company = yield* store.company(orgId);
-    const source = company.sources.find((one) => one.space === space);
+    const source = awakeSources(company).find((one) => one.space === space);
     const def = source && defsOf([source]).get(space);
     if (source === undefined || def === undefined) return yield* invalid(NO_SPACE);
     return { company, source, def };
@@ -125,8 +126,8 @@ export const makeSpaceGovern = (deps: Governing) => {
     const { everyone, named } = yield* naming(asker.orgId);
     const team = everyone.filter((one) => one.here && !one.owner);
     const here = new Set([null, ...team.map((one) => one.id)]);
-    const defs = defsOf(company.sources);
-    const asked = company.sources.filter((one) => spaces.includes(one.space));
+    const defs = defsOf(awakeSources(company));
+    const asked = awakeSources(company).filter((one) => spaces.includes(one.space));
     const allHeld = (yield* store.held(asker.orgId)).filter((one) => here.has(one.person));
     const held = allHeld.filter((one) => spaces.includes(one.space));
     const { c } = company;
@@ -170,7 +171,7 @@ export const makeSpaceGovern = (deps: Governing) => {
             space: keeper,
             name: keeps.name,
             version: kept.version,
-            roles: offeredIn(keeps)
+            roles: offeredIn(keeps, c)
               .filter((one) => !lacking([heldIn(keeper, one)]))
               .map((one) => ({
                 role: one,
@@ -189,7 +190,7 @@ export const makeSpaceGovern = (deps: Governing) => {
       const given = Object.keys(own.roles ?? {}).filter((role) =>
         held.some((one) => one.space === space && one.role === role),
       );
-      return [...new Set([...offeredIn(own), ...given])].map((role) => {
+      return [...new Set([...offeredIn(own, c), ...given])].map((role) => {
         const needs = needsIn(space, role);
         const says = [...roleSays(c, space, role)];
         const part = { space, name: own.name, version, says, ...(needs.length ? { needs } : {}) };
@@ -222,7 +223,9 @@ export const makeSpaceGovern = (deps: Governing) => {
         ),
       };
     });
-    const stays = whyKept(company.sources, space);
+    const stays = (yield* maySleep(asker.orgId, company, space))
+      ? undefined
+      : whyKept(awakeSources(company), space);
     return {
       space,
       name: def.name,
@@ -263,7 +266,7 @@ export const makeSpaceGovern = (deps: Governing) => {
     const them = (yield* deps.people(asker.orgId)).find((one) => one.id === person && one.here);
     if (them === undefined) return yield* invalid("They aren't in this company any more.");
     if (them.owner) return { spaces: [] };
-    const defs = defsOf((yield* store.company(asker.orgId)).sources);
+    const defs = defsOf(awakeSources(yield* store.company(asker.orgId)));
     const kept = new Set([...defs.values()].flatMap((def) => def.holds ?? []));
     const all = yield* Effect.forEach(
       [...defs.keys()].filter((space) => !kept.has(space)),
@@ -352,8 +355,9 @@ export const makeSpaceGovern = (deps: Governing) => {
     yield* owners(asker);
     const all = yield* store.versions(asker.orgId, space);
     if (all.length === 0) return yield* invalid(NO_SPACE);
-    const { sources } = yield* store.company(asker.orgId);
-    const live = sources.find((one) => one.space === space)?.version;
+    const live = awakeSources(yield* store.company(asker.orgId)).find(
+      (one) => one.space === space,
+    )?.version;
     const { named } = yield* naming(asker.orgId);
     return {
       name: readBody(space, all[0]!.body).def?.name ?? space,
@@ -384,8 +388,7 @@ export const makeSpaceGovern = (deps: Governing) => {
     const all = yield* store.versions(orgId, space);
     const target = all.find((one) => one.version === version);
     if (target === undefined) return yield* invalid("There is no version like that to go back to.");
-    const { sources } = yield* store.company(orgId);
-    const live = sources.find((one) => one.space === space);
+    const live = awakeSources(yield* store.company(orgId)).find((one) => one.space === space);
     if (live?.body === target.body)
       return yield* invalid("What is live now is the same as that version.");
     const draft = yield* drafts.get(orgId, space);
@@ -412,16 +415,19 @@ export const makeSpaceGovern = (deps: Governing) => {
   });
 
   const archivedOnes = Effect.fn("SpaceGovern.archivedOnes")(function* (orgId: string) {
-    const away = (yield* store.kept(orgId)).filter((one) => !one.live);
+    const away = (yield* store.kept(orgId)).filter((one) => one.asleep || !one.live);
     if (away.length === 0) return [];
     const held = yield* store.held(orgId);
     const { everyone, named } = yield* naming(orgId);
     const back = new Set(everyone.filter((one) => one.here && !one.owner).map((one) => one.id));
-    return yield* Effect.forEach(away, ({ space, version, body }) =>
+    const found = yield* Effect.forEach(away, ({ space, version, body, asleep }) =>
       Effect.gen(function* () {
         const { def } = readBody(space, body);
         const has = (role: string) => def?.roles?.[role] !== undefined;
-        const noted = (yield* store.notes(orgId, space)).find((one) => one.note.did === "archived");
+        const noted = (yield* store.notes(orgId, space)).find(({ note }) =>
+          asleep ? note.did === "asleep" : note.did === "archived",
+        );
+        if (asleep && !(noted?.note.did === "asleep" && noted.note.put)) return undefined;
         return {
           space,
           name: def?.name ?? space,
@@ -440,6 +446,26 @@ export const makeSpaceGovern = (deps: Governing) => {
         } satisfies KinEngineArchived;
       }),
     );
+    return found.filter((one) => one !== undefined);
+  });
+  /**
+   * Whether it can go to sleep: it keeps nothing, and no Space people use needs it. Others may still
+   * name it, which is what stops an archive.
+   */
+  const maySleep = Effect.fn("SpaceGovern.maySleep")(function* (
+    orgId: string,
+    company: Company,
+    space: string,
+  ) {
+    const awake = awakeSources(company);
+    const others = awake.flatMap((one) => (one.space === space ? [] : [one.space]));
+    if (whyKept(awake, space) === undefined) return false;
+    const defs = defsOf(company.sources);
+    if (awakeWith(defs, others).has(space)) return false;
+    const owner = { id: "", owner: true, roles: [] };
+    for (const kind of Object.keys(defs.get(space)?.kinds ?? {}))
+      if ((yield* store.list(orgId, owner, { kind, size: 1 }))?.count !== 0) return false;
+    return true;
   });
   const archived = Effect.fn("SpaceGovern.archived")(function* (asker: Asker) {
     yield* owners(asker);
@@ -473,22 +499,29 @@ export const makeSpaceGovern = (deps: Governing) => {
     yield* owners(asker);
     const { orgId } = asker;
     const { company, source, def } = yield* liveSpace(orgId, space);
-    const why = whyKept(company.sources, space);
+    const sleeps = yield* maySleep(orgId, company, space);
+    const why = sleeps ? undefined : whyKept(awakeSources(company), space);
     if (why !== undefined) return yield* invalid(why);
-    const left = company.sources.filter((one) => one.space !== space);
+    const left = sleeps ? company.sources : withoutSpace(company.sources, space);
+    const along = company.sources.filter((one) => one.space !== space && !left.includes(one));
     const { problems } = compileSources(left);
     if (problems.length)
       return yield* invalid(
         `${def.name} can't be archived: something else needs it. ${problems[0]!.message}`,
       );
-    const note: SpaceNote = {
-      did: "archived",
-      space,
-      version: source.version,
-      beside: Object.fromEntries(left.map((one) => [one.space, one.version])),
-      engine: deps.engine,
-      paused: company.paused.has(space),
-    };
+    const versions = (some: ReadonlyArray<Source>) =>
+      Object.fromEntries(some.map((one) => [one.space, one.version]));
+    const note: SpaceNote = sleeps
+      ? { did: "asleep", space, put: true }
+      : {
+          did: "archived",
+          space,
+          version: source.version,
+          beside: versions(left),
+          engine: deps.engine,
+          paused: company.paused.has(space),
+          ...(along.length ? { asleep: versions(along) } : {}),
+        };
     const done = yield* store.publish(orgId, {
       sources: left,
       over: company.definition,
@@ -508,9 +541,27 @@ export const makeSpaceGovern = (deps: Governing) => {
     yield* owners(asker);
     const { orgId } = asker;
     const { space } = input;
-    const away = (yield* store.kept(orgId)).find((one) => one.space === space && !one.live);
+    const kept = yield* store.kept(orgId);
+    const away = kept.find((one) => one.space === space && (one.asleep || !one.live));
     if (away === undefined) return yield* invalid("That Space isn't archived.");
     const company = yield* store.company(orgId);
+    if (away.live) {
+      // As it was checked and live all along, with whatever it can't do without.
+      const awake = awakeSources(company).map((one) => one.space);
+      const woken = [...awakeWith(defsOf(company.sources), [...awake, space])].filter((one) =>
+        company.asleep.has(one),
+      );
+      const done = yield* store.publish(orgId, {
+        sources: company.sources,
+        over: company.definition,
+        checkId: "bring-back",
+        by: asker.personId,
+        notes: woken.map((one) => ({ did: "woken", space: one, said: [] })),
+      });
+      if (!done.ok) return yield* invalid(done.say);
+      const card = yield* deps.card(asker, space);
+      return card === undefined ? yield* invalid(NO_SPACE) : { _tag: "live" as const, space: card };
+    }
     const was = (yield* store.notes(orgId, space)).find((one) => one.note.did === "archived")?.note;
     const same =
       was?.did === "archived" &&
@@ -518,6 +569,12 @@ export const makeSpaceGovern = (deps: Governing) => {
       was.version === away.version &&
       Object.keys(was.beside).length === company.sources.length &&
       company.sources.every((one) => was.beside[one.space] === one.version);
+    const along = Object.entries(was?.did === "archived" ? (was.asleep ?? {}) : {}).flatMap(
+      ([one, version]) =>
+        kept.flatMap(({ space, body, ...it }) =>
+          space === one && it.version === version && !it.live ? [{ space, version, body }] : [],
+        ),
+    );
     if (!same) {
       const { version } = away;
       return { _tag: "draft" as const, draft: yield* goBack(asker, { ...input, version }) };
@@ -525,7 +582,7 @@ export const makeSpaceGovern = (deps: Governing) => {
     const { version, body } = away;
     // Exactly what was checked and live before, so only today's records are looked at again.
     const done = yield* store.publish(orgId, {
-      sources: [...company.sources, { space, version, body }],
+      sources: [...company.sources, { space, version, body }, ...along],
       over: company.definition,
       checkId: "bring-back",
       by: asker.personId,
@@ -586,7 +643,7 @@ export const makeSpaceGovern = (deps: Governing) => {
       const seen = (yield* peopleIn(asker, [space])).roles.find((one) => one.role === role);
       if (seen === undefined)
         return yield* invalid(
-          `${def.name} has no role "${role}". It has ${offeredIn(def).join(", ") || "none"}.${
+          `${def.name} has no role "${role}". It has ${offeredIn(def, company.c).join(", ") || "none"}.${
             def.holds?.length ? ` Each Space inside it has its own: ${def.holds.join(", ")}.` : ""
           }`,
         );
@@ -683,7 +740,7 @@ export const makeSpaceGovern = (deps: Governing) => {
       const into = change.do === "move_into" ? change.into : null;
       const next = placed(company, space, into);
       if (!next.ok) return yield* invalid(next.say);
-      const names = defsOf(company.sources);
+      const names = defsOf(awakeSources(company));
       const same = "Who can open it stays the same, and so do its records.";
       return into === null
         ? {
@@ -701,7 +758,9 @@ export const makeSpaceGovern = (deps: Governing) => {
     }
     const stay = partsStay(heldNames(company, space));
     if (change.do === "archive") {
-      const why = whyKept(company.sources, space);
+      const why = (yield* maySleep(orgId, company, space))
+        ? undefined
+        : whyKept(awakeSources(company), space);
       if (why !== undefined) return yield* invalid(why);
       return {
         version,
@@ -851,7 +910,12 @@ const noteSays = (note: SpaceNote, name: (id: string) => string): string => {
           ? "Published it for the first time."
           : `Published version ${note.version}.`;
     case "archived":
-      return "Archived it.";
+    case "asleep":
+      return note.did === "asleep" && !note.put
+        ? "Kept it ready, for when it is wanted."
+        : "Archived it.";
+    case "woken":
+      return "Put it to use.";
     case "returned":
       return "Brought it back.";
     case "paused":

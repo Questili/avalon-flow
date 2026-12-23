@@ -193,6 +193,8 @@ export type Company = {
   /** Goes up by one at each publish, pause or archive. */
   readonly definition: number;
   readonly paused: ReadonlySet<string>;
+  /** Live, but nobody meets them: `c` is already as everyone sees it without them (`asleep.ts`). */
+  readonly asleep: ReadonlySet<string>;
   /** The newest change in this company, so a page can say what it has seen. */
   readonly seq?: number;
 };
@@ -217,9 +219,27 @@ export type SpaceNote =
       readonly beside: Readonly<Record<string, number>>;
       readonly engine: string;
       readonly paused: boolean;
+      /** Those asleep that stand on it, gone with it and back with it. */
+      readonly asleep?: Readonly<Record<string, number>>;
     }
   | { readonly did: "returned"; readonly space: string; readonly version: number }
   | { readonly did: "paused" | "resumed"; readonly space: string }
+  | {
+      readonly did: "asleep";
+      readonly space: string;
+      /** The checker that passed the whole company with it. */
+      readonly engine?: string;
+      /** An owner put it away; otherwise it was never met. */
+      readonly put?: true;
+    }
+  | {
+      readonly did: "woken";
+      readonly space: string;
+      /** The version whose card was tapped, when one was. */
+      readonly version?: number;
+      /** What the card said, as the owner read it. */
+      readonly said: ReadonlyArray<string>;
+    }
   | {
       readonly did: "roles";
       readonly space: string;
@@ -246,7 +266,11 @@ export type SpaceVersion = {
   readonly backTo?: number;
 };
 /** A Space that was ever published, live or archived, with its newest version. */
-export type KeptSpace = Source & { readonly live: boolean };
+export type KeptSpace = Source & {
+  readonly live: boolean;
+  /** Nobody met it when it was last here, so it kept nothing. */
+  readonly asleep: boolean;
+};
 /** A role as an owner gave it. What somebody holds in the end is `SpaceStore.who` and `holding`. */
 export type HeldRole = {
   readonly space: string;

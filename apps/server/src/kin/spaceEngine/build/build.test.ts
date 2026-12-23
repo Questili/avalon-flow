@@ -464,8 +464,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     // Nobody holds a role in it yet, so what a role may do is news to nobody.
     assert.deepStrictEqual(asked.json.card, [
       "Only owners can open it until you share it.",
-      "By itself, as you:",
-      "- Reminds whoever visits wait on: the day before, on the day and once late.",
+      "By itself, as you: reminds people about what is due and late.",
     ]);
     const [shown] = posted;
     assert.lengthOf(posted, 1);
@@ -2502,7 +2501,11 @@ it.effect("an agent starts from a ready-made Space, with what it stands on, when
     const drafted = yield* Tools.draftSpace(turn, { space: "deals", ready: true });
     assert.isTrue(drafted.ok, JSON.stringify(drafted.problems));
     const seen = yield* read;
-    assert.includeMembers(seen.drafts?.map((one) => one.space) ?? [], ["clients", "deals"]);
+    // What came along is nobody's to look after.
+    assert.deepStrictEqual(
+      seen.drafts?.map((one) => one.space),
+      ["deals"],
+    );
     assert.notInclude(seen.ready?.join("\n") ?? "", "deals:");
     const twice = yield* Effect.flip(Tools.draftSpace(turn, { space: "deals", ready: true }));
     assert.include(twice.message, "isn't a ready-made Space you can start from now");

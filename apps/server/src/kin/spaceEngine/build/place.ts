@@ -1,5 +1,6 @@
 import { parseDocument } from "yaml";
 
+import { awakeSources } from "../asleep.ts";
 import type { Def } from "../lang.ts";
 import type { Company, Source, SpaceNote } from "../types.ts";
 import { defsOf } from "./whole.ts";
@@ -7,7 +8,7 @@ import { listed } from "./words.ts";
 
 /** The Spaces it keeps that are live, by name; none while it is paused, as they are out already. */
 export const heldNames = (company: Company, space: string): ReadonlyArray<string> => {
-  const defs = defsOf(company.sources);
+  const defs = defsOf(awakeSources(company));
   if (company.paused.has(space)) return [];
   return (defs.get(space)?.holds ?? []).flatMap((part) => defs.get(part)?.name ?? []);
 };
@@ -43,7 +44,7 @@ export type Placing =
  */
 export function placed(company: Company, space: string, into: string | null, at?: number): Placing {
   const no = (say: string) => ({ ok: false, say }) as const;
-  const defs = defsOf(company.sources);
+  const defs = defsOf(awakeSources(company));
   const part = defs.get(space);
   const host = into === null ? undefined : defs.get(into);
   if (part === undefined || (into !== null && host === undefined))

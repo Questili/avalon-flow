@@ -1436,7 +1436,7 @@ const spacesOf = (company: "starting" | "empty") => {
     company === "empty" ? [] : starterSources().filter((one) => STARTING.includes(one.space));
   const { c, problems } = compileSources(sources);
   if (problems.length > 0) throw new Error("The starting Spaces don't compile together.");
-  return { c, sources, definition: 1, paused: new Set<string>() };
+  return { c, sources, definition: 1, paused: new Set<string>(), asleep: new Set<string>() };
 };
 
 /** What a new company can pick as an expense's category, as `billCategories` reads it. */
@@ -1459,7 +1459,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
             next: mapNext(company.sources.length > 0, readyOf(company).ready !== undefined),
           }
         : {
-            definition: [...company.sources, ...readyMade(company.sources)].find(
+            definition: [...company.sources, ...readyMade(company)].find(
               (one) => one.space === input.space,
             )?.body,
           }),
