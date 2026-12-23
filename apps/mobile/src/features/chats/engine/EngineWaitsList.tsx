@@ -39,7 +39,11 @@ export function EngineWaitsList(props: {
                 type="monochrome"
               />
             }
-            label={gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`}
+            label={
+              row.count === null
+                ? gt`Show more in ${{ space: row.spaceName }}`
+                : gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`
+            }
             onPress={() => props.onUnfold(row.key)}
           />
         ) : (

@@ -1090,10 +1090,14 @@ export function kinChoiceDecidedLine(
     if (yes) return `${who} confirmed it.`;
     return `${who} chose not to ${mail ? "send it" : "go ahead"}.`;
   }
-  const chosenLine = `${who} chose “${answer.label}”`;
-  if (view.outcome !== null && view.outcome.title.replace(/\.+$/u, "") === chosenLine) return null;
-  return `${chosenLine}.`;
+  if (mine && saysOnlyChoice(view)) return null;
+  return `${who} chose “${answer.label}”.`;
 }
+
+/** An agent's own outcome is headed "You chose “Wait”": what came of it is in its text. */
+const saysOnlyChoice = (view: Pick<KinChoiceCardView, "answer" | "outcome">) =>
+  view.answer !== null &&
+  view.outcome?.title.replace(/\.+$/u, "") === `You chose “${view.answer.label}”`;
 
 /** "Undone by you at 9:52 AM.", or by name on another day: under a taken default's note. */
 export function kinChoiceUndoneLine(
@@ -1668,13 +1672,35 @@ export function kinReviewStatusLine(
   if (outcome?.tone === "error") return { tone: "failed", text: outcome.text };
   const chosen = view.options.find((option) => option.id === view.answer?.optionId);
   const text =
-    kinChoiceDecidedLine(view, viewerPersonId) ??
+    (view.outcome === null
+      ? kinChoiceDecidedLine(view, viewerPersonId)
+      : saysOnlyChoice(view)
+        ? line(view.outcome.text)
+        : view.outcome.title) ??
     outcome?.text ??
     kinChoiceOutcomeSentence(view.answer?.label ?? "", view.answer?.personId === viewerPersonId);
   return {
     tone: chosen?.kind === "no" || view.outcome?.refused === true ? "declined" : "done",
     text,
   };
+}
+
+/** The folded line's two halves. What came of a tap says it all, so what was asked isn't said beside it. */
+export function kinReviewStatusSaid(
+  view: KinChoiceCardView,
+  line: KinReviewStatusLine,
+  said: {
+    readonly question: string;
+    readonly ended: string | null;
+    readonly undone: string | null;
+  },
+): { readonly status: string; readonly summary: string | null } {
+  const answer = view.send?.answer;
+  if (answer?.warn === true) return { status: answer.text, summary: said.question };
+  if (said.undone !== null) return { status: said.undone, summary: said.question };
+  const isOutcome =
+    view.outcome !== null && (said.ended === null || said.ended === view.outcome.text);
+  return { status: said.ended ?? line.text, summary: isOutcome ? null : said.question };
 }
 
 export type KinChoiceCardStatus =

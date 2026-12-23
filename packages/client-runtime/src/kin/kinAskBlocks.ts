@@ -402,7 +402,7 @@ export function kinAskEnded(
   viewerPersonId: KinPersonId | null,
   settled: {
     readonly answer: { readonly label: string; readonly personId: KinPersonId } | null;
-    readonly outcome: { readonly text: string; readonly refused: boolean } | null;
+    readonly outcome: { readonly text: string } | null;
     readonly closedLine: string;
   },
   resolve: M = mSource,
@@ -422,16 +422,10 @@ export function kinAskEnded(
           )
         : view.answerWords !== null && who !== null
           ? `${who} replied: “${view.answerWords}”`
-          : settled.outcome?.refused === true
-            ? settled.outcome.text
+          : settled.outcome !== null && settled.outcome.text.trim() !== settled.answer?.label
+            ? settled.outcome.text.trim()
             : settled.answer !== null && who !== null
-              ? [
-                  `${who} chose “${oneLine(settled.answer.label)}”.`,
-                  ...(settled.outcome === null ||
-                  settled.outcome.text.trim() === settled.answer.label
-                    ? []
-                    : [settled.outcome.text.trim()]),
-                ].join(" ")
+              ? `${who} chose “${oneLine(settled.answer.label)}”.`
               : settled.closedLine;
   return { question: view.question, outcome };
 }

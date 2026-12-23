@@ -51,6 +51,7 @@ import { withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
 import { beaten } from "../history/beaten.ts";
 import { makeSpaceHistory } from "../history/service.ts";
+import { countryBeforeAmounts } from "./companyFacts.ts";
 import { isPausedFor, type Drawing } from "./lists.ts";
 import { drawList, drawPage, drawRows, drawSpaces } from "./pageBuilder.ts";
 import { fieldWord } from "../build/words.ts";
@@ -354,6 +355,7 @@ const make = Effect.gen(function* () {
     ): Effect.fn.Return<KinEngineActResult, unknown, SqlClient.SqlClient> {
       const one = yield* asker(people, input.orgId);
       const commands = input.commands as ReadonlyArray<Cmd>;
+      yield* countryBeforeAmounts(one.orgId, (yield* store.company(one.org)).c, commands);
       const outcome = yield* store.act(one.org, one.who, {
         requestId: input.requestId,
         via,

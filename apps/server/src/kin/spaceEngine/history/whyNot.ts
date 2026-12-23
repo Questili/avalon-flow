@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { kindOfId, PLAIN } from "../engine.ts";
-import type { CKind } from "../lang.ts";
+import type { C, CKind } from "../lang.ts";
 import { ownersOf } from "../service/pickNone.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -15,7 +15,22 @@ const NAMED = 3;
 const listed = (names: ReadonlyArray<string>) =>
   names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
 const wordOf = (kind: CKind) => kindWords(kind.name, kind.d as never).one;
+const naming = (c: C, titles: ReadonlyMap<string, string>) => (id: string) => {
+  const word = wordOf(c.kinds[kindOfId(id)]!).toLowerCase();
+  const title = titles.get(id);
+  return title === undefined || title.toLowerCase() === word ? word : `${word} “${title}”`;
+};
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** What an undone step had added that stays, by name. */
+export const staysWords = Effect.fn("SpaceHistory.staysWords")(function* (
+  { c, titles }: Pick<Viewer, "c" | "titles">,
+  ids: ReadonlyArray<string>,
+) {
+  const names = ids.slice(0, NAMED).map(naming(c, yield* titles(ids.slice(0, NAMED))));
+  const all = ids.length > NAMED ? [...names, `${ids.length - NAMED} more`] : names;
+  return `${capital(listed(all))} ${ids.length === 1 ? "stays" : "stay"}. Remove ${ids.length === 1 ? "it" : "them"} if you don't need ${ids.length === 1 ? "it" : "them"}.`;
+});
 
 /**
  * Why the engine wouldn't take a change back: what stands in the way by its name, and who can clear
@@ -31,11 +46,7 @@ export const whyNot = Effect.fn("SpaceHistory.whyNot")(function* (
   if ("ask" in outcome) return "A similar record already exists.";
   const fix = (outcome.fix ?? []).filter((id) => id !== about.id);
   const titles = yield* viewer.titles(fix);
-  const nameOf = (id: string) => {
-    const word = wordOf(c.kinds[kindOfId(id)]!).toLowerCase();
-    const title = titles.get(id);
-    return title === undefined || title.toLowerCase() === word ? word : `${word} “${title}”`;
-  };
+  const nameOf = naming(c, titles);
   switch (outcome.rule) {
     case "locked": {
       const id = fix[0] ?? about.id;

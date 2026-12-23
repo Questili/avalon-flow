@@ -1268,7 +1268,7 @@ roles:
         "another non-owner cannot tap someone else's card",
       );
       const tapped = yield* tapAct(localBuild, rhea, taxCard.widgetId, taxCard.plan);
-      assert.strictEqual(tapped.title, "Done", JSON.stringify(tapped));
+      assert.strictEqual(tapped.title, "Updated account “Orbit”", JSON.stringify(tapped));
       const updated = yield* callLocal("space_find", { id: acc.id });
       assert.strictEqual(updated.json.rows[0].fields.tax_id, "29ABCDE1234F1Z5");
 
@@ -1352,7 +1352,7 @@ roles:
       assert.strictEqual(kept.json.rows[0].fields.pays_from, "anita@orbit.example");
       const lure = yield* lastPlan;
       const luredDone = yield* tapAct(localBuild, rhea, lure.widgetId, lure.plan);
-      assert.strictEqual(luredDone.title, "Done", JSON.stringify(luredDone));
+      assert.strictEqual(luredDone.title, "Updated account “Orbit”", JSON.stringify(luredDone));
       const moved = yield* callLocal("space_find", { id: acc.id });
       assert.strictEqual(moved.json.rows[0].fields.pays_from, "pay@lookalike.example");
       assert.isTrue((yield* change("", "They wrote today")).json.ok);
@@ -1514,7 +1514,11 @@ roles:
       const hers = yield* offer(zoya);
       assert.strictEqual(hers.prepared.plan.spaces[0]?.version, 2);
       const firstTap = yield* tapped(zoya, hers);
-      assert.strictEqual(firstTap.title, "Done", firstTap.text);
+      assert.strictEqual(
+        firstTap.title,
+        "Updated and approved order “Studio chairs”",
+        firstTap.text,
+      );
       const afterFirst = yield* actStore.record(orgId, rheaWho, orderId);
       assert.strictEqual(afterFirst?.stage, "approved");
       assert.strictEqual(afterFirst?.cells.tax_id, "29ABCDE1234F1Z5");
@@ -1527,7 +1531,7 @@ roles:
         { orgId, personId: zoya, widgetId: hers.widget.widgetId, owner: false },
         hers.prepared.plan,
       ).pipe(withActHost);
-      assert.strictEqual(replayed.outcome.title, "Done");
+      assert.strictEqual(replayed.outcome.title, firstTap.title);
       const history = yield* actStore.history(orgId, rheaWho, orderId);
       const cardChanges = (history ?? []).filter(
         (entry) =>
@@ -1579,7 +1583,7 @@ roles:
       assert.include(pausedTap.text, "Orders is paused");
       yield* actStore.pause(orgId, "orders", false, rhea);
       const reversedTap = yield* tapped(rhea, revCard);
-      assert.strictEqual(reversedTap.title, "Done");
+      assert.strictEqual(reversedTap.title, "Removed receipt “Earlier”");
 
       // Verify sealed plan was persisted in kin_card_plans.
       const [stored] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
@@ -1658,7 +1662,7 @@ screens:
       assert.include(batchCard.prepared.detail, "Price: $250");
       assert.include(batchCard.prepared.detail, "Draft → Sent");
       const batchDone = yield* tapped(rhea, batchCard, multiBuild);
-      assert.strictEqual(batchDone.title, "Done");
+      assert.strictEqual(batchDone.title, "Added and sent quote “US Launch” with 1 line");
       // A step on a quote that is already there says what it is worth.
       const drafted = yield* postActCard(actLead, orgId, {
         askerId: rhea,
@@ -1696,7 +1700,11 @@ screens:
         commands: [{ do: "edit", id: q2Id, with: { note: "v2" } }],
       }).pipe(withMulti);
       const ownerTapsZoyaCard = yield* tapped(rhea, zoyaCard, multiBuild);
-      assert.strictEqual(ownerTapsZoyaCard.title, "Done", ownerTapsZoyaCard.text);
+      assert.strictEqual(
+        ownerTapsZoyaCard.title,
+        "Updated quote “EU Launch”",
+        ownerTapsZoyaCard.text,
+      );
 
       // Owner draws an edit on hidden `margin`; then edits `note` underneath; Zoya taps ->
       // refused at permission check (`not_allowed`), never leaking `note` or closing the card!
@@ -1891,7 +1899,7 @@ it.effect("a tap on a move is called off when a part or a linked record changed 
     yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${rhea}`;
     const last = yield* offer;
     const done = yield* tapAct(on, rhea, last.widgetId, last.plan);
-    assert.strictEqual(done.title, "Done", done.text);
+    assert.strictEqual(done.title, "Sent job “Lobby”", done.text);
     // A card's words are one person's view, so it never goes where someone else reads.
     const cards = posted.length;
     yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${zoya}`;
@@ -2057,7 +2065,10 @@ it.effect("words from outside keep their mark in a Space until someone writes ov
     });
     assert.isTrue(offered.json.waiting, offered.text);
     const { widgetId, plan } = yield* lastPlan;
-    assert.strictEqual((yield* tapAct(on, rhea, widgetId, plan)).title, "Done");
+    assert.strictEqual(
+      (yield* tapAct(on, rhea, widgetId, plan)).title,
+      "Updated and sent job “Lobby”",
+    );
     assert.strictEqual(yield* markIn("w9", { id: job }), "web:evil.example");
   }).pipe(Effect.provide(layer)),
 );

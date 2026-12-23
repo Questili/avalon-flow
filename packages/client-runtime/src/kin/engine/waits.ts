@@ -117,7 +117,8 @@ export type KinSpaceWaitRow =
   | {
       readonly _tag: "rest";
       readonly key: string;
-      readonly count: number;
+      /** Null when the host sent only some of what waits in the Space, so how many isn't known. */
+      readonly count: number | null;
       readonly spaceName: string;
     };
 /**
@@ -127,7 +128,11 @@ export type KinSpaceWaitRow =
 export function kinSpaceWaitRows(
   items: ReadonlyArray<KinEngineWaitItem>,
   open: ReadonlySet<string>,
+  bySpace: Readonly<Record<string, number>>,
 ): ReadonlyArray<KinSpaceWaitRow> {
+  const sent = new Map<string, number>();
+  for (const { space } of items) sent.set(space, (sent.get(space) ?? 0) + 1);
+  const isWhole = (space: string) => (bySpace[space] ?? 0) <= sent.get(space)!;
   const alike = (item: KinEngineWaitItem) => `${item.space}:${item.kind}:${item.wait}`;
   const counts = new Map<string, number>();
   for (const item of items) counts.set(alike(item), (counts.get(alike(item)) ?? 0) + 1);
@@ -140,7 +145,14 @@ export function kinSpaceWaitRows(
     const row = { _tag: "wait" as const, key: `${item.recordId}:${item.wait}`, item };
     if (total <= ALIKE_SHOWN || open.has(key) || at <= ALIKE_FIRST) return [row];
     return at === ALIKE_FIRST + 1
-      ? [{ _tag: "rest", key, count: total - ALIKE_FIRST, spaceName: item.spaceName }]
+      ? [
+          {
+            _tag: "rest",
+            key,
+            count: isWhole(item.space) ? total - ALIKE_FIRST : null,
+            spaceName: item.spaceName,
+          },
+        ]
       : [];
   });
 }

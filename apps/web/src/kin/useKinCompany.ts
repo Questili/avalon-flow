@@ -11,6 +11,7 @@ export const {
   useKinBillSenders,
   useKinHomeCurrency,
   useKinCountryNeeded,
+  useKinCountryFirst,
   useKinCompanyCountry,
   useKinRecipes,
   useKinTemplatePreview,

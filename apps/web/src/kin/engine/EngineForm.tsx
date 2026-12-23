@@ -35,6 +35,8 @@ export function EngineField(props: {
   readonly problem: string | null;
   /** Worth knowing about what is picked, and no reason not to. */
   readonly note?: string | null;
+  /** Something to settle before what was typed here can be saved. */
+  readonly ask?: React.ReactNode;
   /** That it must be filled in, or may be left. */
   readonly mark?: string | null;
   /** What a bare amount is read in, shown beside its name. */
@@ -240,6 +242,7 @@ export function EngineField(props: {
           {hint}
         </p>
       ) : null}
+      {props.ask}
       {props.note == null ? null : (
         <p role="status" className="text-pretty text-xs text-warning-foreground">
           {props.note}

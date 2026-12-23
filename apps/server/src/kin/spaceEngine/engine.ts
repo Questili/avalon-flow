@@ -940,19 +940,31 @@ function repeating(c: C, s0: State, s1: State, written: ReadonlyArray<Rec>): Set
   }
   return out;
 }
-/** Whether somebody added the next of this one already: on its day, and otherwise saying the same but for amounts. */
-function hasNext(c: C, s: State, rec: Rec): boolean {
-  const k = c.kinds[rec.kind]!;
+/** The day the next of a repeating record falls on. */
+export const nextDay = (k: CKind, rec: Pick<Rec, "f" | "anchorDay">) => {
   const { on, every } = k.repeat!;
   const [day, often] = [rec.f[on], rec.f[every!]];
-  if (typeof day !== "string" || (typeof often !== "string" && typeof often !== "number"))
-    return false;
-  const next = nextRepeatDate(day, often, rec.anchorDay ?? dayOfMonth(day));
+  return typeof day === "string" && (typeof often === "string" || typeof often === "number")
+    ? nextRepeatDate(day, often, rec.anchorDay ?? dayOfMonth(day))
+    : undefined;
+};
+/** Asks of a record whether it is the next of this one: on its day, and otherwise saying the same but for amounts. */
+export function nextTo(
+  k: CKind,
+  rec: Pick<Rec, "f" | "anchorDay">,
+): (other: Pick<Rec, "f">) => boolean {
+  const next = nextDay(k, rec);
   const same = nextLike(k);
-  return s.by[k.name]!.some(
-    (o) => !o.undone && o.f[on] === next && same.every((f) => !differs(o.f[f], rec.f[f])),
-  );
+  return (other) =>
+    next !== undefined &&
+    other.f[k.repeat!.on] === next &&
+    same.every((f) => !differs(other.f[f], rec.f[f]));
 }
+/** Whether somebody added the next of this one already. */
+const hasNext = (c: C, s: State, rec: Rec): boolean => {
+  const isNext = nextTo(c.kinds[rec.kind]!, rec);
+  return s.by[rec.kind]!.some((other) => !other.undone && isNext(other));
+};
 /** What the next one says just as this one does, whoever adds it. */
 export const nextLike = (k: CKind): string[] =>
   Object.values(k.fields).flatMap((f) =>
@@ -1306,6 +1318,17 @@ export function* decideInTurns(
       const next = comeAgain(step, after, as);
       if (next && "no" in next) return next;
     }
+  }
+  // Changed along with its next one going away, a record brings another when it is done again.
+  for (const one of sent.values()) {
+    const { rec } = one;
+    if (!rec.repeated || rec.undone || made.has(rec.id)) continue;
+    const isNext = nextTo(c.kinds[rec.kind]!, rec);
+    if (![...sent.values()].some(({ rec: o }) => o.undone && o.kind === rec.kind && isNext(o)))
+      continue;
+    const again: Rec = { ...rec, repeated: undefined };
+    s = put(s, again, false);
+    sent.set(rec.id, { ...one, rec: again });
   }
   let last = round && find(s, round.id);
   const from = last && round && last.changed > round.since ? last.changed : (round?.since ?? "");

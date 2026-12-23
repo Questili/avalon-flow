@@ -244,6 +244,10 @@ export function EngineBoard(props: {
   return (
     <BoardLanes
       accessibilityLabel={list.label}
+      startAt={Math.max(
+        0,
+        lanes.findIndex((lane) => lane.count > 0),
+      )}
       lanes={lanes.map((lane, index) => ({
         id: lane.value ?? "",
         title: lane.label,

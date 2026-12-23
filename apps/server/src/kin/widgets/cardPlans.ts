@@ -427,6 +427,8 @@ export const SpaceActPlan = Schema.Struct({
   more: Schema.optionalKey(Schema.Literal(true)),
   button: Schema.String,
   line: Schema.String,
+  /** What the card says once it is done. */
+  did: Schema.optionalKey(Schema.Struct({ title: Schema.String, text: Schema.String })),
   agentName: Schema.String,
   draw: CardDraw,
 });

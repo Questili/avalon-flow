@@ -2,9 +2,13 @@ import * as Effect from "effect/Effect";
 import { kinDayName, KinOrgId, type KinCompanyProfile } from "@t3tools/contracts";
 
 import { homeStateOf } from "../../gendocs/compute.ts";
-import { agentProfile } from "../../work/companyProfile.ts";
+import { agentProfile, countryFirst } from "../../work/companyProfile.ts";
 import { regionOf } from "../../work/region.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
+import { typeOf } from "../build/words.ts";
+import { kindOfId } from "../engine.ts";
+import type { C } from "../lang.ts";
+import type { Cmd } from "../types.ts";
 import { WEEK } from "../workdays.ts";
 
 const undertakingOf = ({ lutNumber, lutDate }: KinCompanyProfile) =>
@@ -42,6 +46,25 @@ export const factsOfProfile = (profile: KinCompanyProfile): CompanyDetails => {
     holidays: (profile.holidays ?? []).map(({ day }) => day),
   };
 };
+
+/** Refuses commands that say an amount while the company's country, and so its currency, isn't chosen. */
+export const countryBeforeAmounts = Effect.fn("SpaceEngine.countryBeforeAmounts")(function* (
+  orgId: KinOrgId,
+  c: C,
+  commands: ReadonlyArray<Cmd>,
+) {
+  if (saysAmount(c, commands)) yield* countryFirst(orgId, { saved: true });
+});
+export const saysAmount = (c: C, commands: ReadonlyArray<Cmd>) =>
+  commands.some(
+    (one) =>
+      "with" in one &&
+      Object.entries(one.with ?? {}).some(
+        ([name, value]) =>
+          value !== null &&
+          typeOf(c, one.do === "add" ? one.kind : kindOfId(one.id), name)?.t === "money",
+      ),
+  );
 
 /** What `company.<detail>` and `{company_year}` read, from the company's own profile. */
 export const companyFacts = Effect.fn("SpaceEngine.companyFacts")(function* (org: string) {

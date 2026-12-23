@@ -26,7 +26,7 @@ import {
   kinReviewReceiptTone,
   kinScheduledTaskCardView,
 } from "./kinCardPresentation.ts";
-import { KIN_COUNTRY_ASK } from "./kinCompanyProfile.ts";
+import { KIN_COUNTRY_ASK, kinCountryCardView } from "./kinCompanyProfile.ts";
 import { kinDeferralCardView } from "./kinDeferralPresentation.ts";
 import { kinHostTroubleCardView } from "./kinHostCare.ts";
 import {
@@ -50,6 +50,8 @@ import {
   kinChoiceInlineDirty,
   kinChoiceInlineView,
   kinReviewStatusLine,
+  kinReviewStatusSaid,
+  type KinChoiceCardView,
   kinQuotedInZone,
   kinAddressPieces,
   kinSendEditFailure,
@@ -911,6 +913,21 @@ describe("choice cards", () => {
     expect(kinChoiceDecidedLine(answeredDifferentHeading, "rhea" as never)).toBe(
       "You chose “Ship it”.",
     );
+    // Folded, only what came of it is said, to whoever reads it.
+    const folded = (view: KinChoiceCardView, viewer: string) =>
+      kinReviewStatusSaid(view, kinReviewStatusLine(view, viewer as never)!, {
+        question: view.question,
+        ended: null,
+        undone: null,
+      });
+    expect(folded(answeredDifferentHeading, "rhea")).toEqual({
+      status: "Money recorded",
+      summary: null,
+    });
+    expect(folded(answeredWithHeading, "meera")).toEqual({
+      status: "I'll hold off until Friday.",
+      summary: null,
+    });
   });
 
   it("says what an answered card of Kin's own did, in a past-tense title, not the button", () => {
@@ -2633,6 +2650,18 @@ describe("a settled card's receipt line", () => {
     expect(kinBillBatchReceipt({ ...bills, needsMore: "And 2 more." })).toBeNull();
     // An older host draws no clean set, so it can't say nothing is left.
     expect(kinBillBatchReceipt({ ...bills, keepable: null })).toBeNull();
+  });
+
+  it("asks for the country of a company with no name of its own as yours", () => {
+    const ask = (company: string) =>
+      kinCountryCardView({
+        orgId: "org",
+        widgetId: "w1",
+        closedAt: null,
+        state: { company, round: 1 },
+      } as never)?.question;
+    expect(ask("Avalon Flow")).toMatch(/^Which country is your company in\?/);
+    expect(ask("Ambermill")).toMatch(/^Which country is Ambermill in\?/);
   });
 
   it("reads the country question's not now as declined and a choice as done", () => {
