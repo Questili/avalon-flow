@@ -121,6 +121,9 @@ function writeLocalChoice(key: string | null, choice: KinEngineViewChoice) {
   }
 }
 
+/** The most rows the host gives in one answer. */
+const MOST_ROWS = 200;
+
 const sameSpec = (a: KinEngineViewSpec, b: KinEngineViewSpec) =>
   JSON.stringify(a) === JSON.stringify(b);
 
@@ -330,7 +333,7 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
       if (!needsServerQuery || !live) return;
       let current = true;
       const wanted = JSON.parse(queryKey) as KinViewQuery;
-      const fetchPage = (cursor: string | undefined) =>
+      const fetchPage = (cursor: string | undefined, size?: number) =>
         kinListSend<KinEngineViewQueryResult>({
           online: () => app.kinHostConnected(environmentId),
           send: () =>
@@ -347,6 +350,7 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
                 ...(wanted.sort === undefined ? {} : { sort: wanted.sort }),
                 ...(wanted.group === undefined ? {} : { group: wanted.group }),
                 ...(cursor === undefined ? {} : { cursor }),
+                ...(size === undefined ? {} : { size }),
               },
             }),
         });
@@ -358,15 +362,25 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
         let lastBoardBy = fallbackCaps.boardBy;
         let lastCalendarOn = fallbackCaps.calendarOn;
         let lastMany = base.label.toLowerCase();
-        for (let page = already.pages; page < pages; page += 1) {
-          if (acc !== null && acc.next === undefined) break;
-          const res = await fetchPage(acc?.next);
+        // What was read page by page is read again in as few asks as the host takes.
+        const shown = answerRef.current;
+        const again =
+          acc === null && shown !== null && shown.key === fullKey && shown.pages > 1
+            ? { rows: shown.block.rows.length, pages: Math.min(shown.pages, pages) }
+            : { rows: 0, pages: already.pages };
+        for (let page = again.pages; ;) {
+          const held: KinEngineListBlock | null = acc;
+          if (held !== null && held.next === undefined) break;
+          const left = again.rows - (held?.rows.length ?? 0);
+          if (left <= 0 && page >= pages) break;
+          if (left <= 0) page += 1;
+          const res = await fetchPage(held?.next, left > 0 ? Math.min(MOST_ROWS, left) : undefined);
           if (!current) return;
           if (!res.ok) {
             setFailure({ key: fullKey, problem: res.problem, retry: res.retry !== false });
             return;
           }
-          acc = acc === null ? res.value.block : kinListMore(acc, res.value.block);
+          acc = held === null ? res.value.block : kinListMore(held, res.value.block);
           lastViews = res.value.views;
           lastBoardBy = res.value.boardBy;
           lastCalendarOn = res.value.calendarOn;
