@@ -35,7 +35,7 @@ export const fieldOf = (c: C, kind: string, target: string) => {
 };
 
 /** "Contact's emails", "Vendor's GSTIN". */
-const ownedLabel = (one: string, label: string) =>
+export const ownedLabel = (one: string, label: string) =>
   `${one}'s ${/^\p{Lu}\p{Lu}/u.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1)}`;
 
 /** The kinds of the same Space with one needed link to this one, that this person may add and fill. */
@@ -44,6 +44,7 @@ export const sidesOf = (
   rights: Rights,
   kinds: ReadonlyArray<string>,
   about: string,
+  numbered = false,
 ): ReadonlyArray<Side> =>
   kinds.flatMap((name) => {
     const kind = c.kinds[name];
@@ -55,8 +56,8 @@ export const sidesOf = (
     if (link === undefined || links.length > 1) return [];
     if (!rights.opens(name) || !rights.may(name, "add") || !rights.fills(name, "add", link.name))
       return [];
-    const all = transferFields(c, rights, name);
-    const fields = all.filter((one) => one.name !== link.name && one.kind !== "stage");
+    const all = transferFields(c, rights, name, numbered);
+    const fields = all.filter((one) => one.name !== link.name);
     const unfillable = Object.values(kind.fields).some(
       (one) =>
         one.d.need === true &&
@@ -108,7 +109,12 @@ export const guessTargets = (
   const ownTitle = c.kinds[about.kind]?.fields[titled]?.d.type === "serial" ? undefined : titled;
   const free = own.map((one) => one.target === "skip");
   const tried = sides.map((side) => {
-    const bare = side.fields.map((field) => ({ ...field, name: splitTarget(field.name).field }));
+    // Its step and its own number are only ever said by a person: a "Status" is the row's own.
+    const bare = side.fields.flatMap((field) => {
+      const { field: name } = splitTarget(field.name);
+      const isCounted = c.kinds[side.kind]?.fields[name]?.d.type === "serial";
+      return isCounted || field.kind === "stage" ? [] : [{ ...field, name }];
+    });
     const only = (cells: ReadonlyArray<string>) =>
       cells.map((cell, index) => (free[index] ? cell : ""));
     const guessed = guessColumns(

@@ -67,6 +67,8 @@ export type Written = {
   readonly rev: number;
   readonly as?: string;
 };
+/** Values asked for beside the fields, by kind. */
+export type Shown = Readonly<Record<string, ReadonlyArray<string>>>;
 export type Outcome =
   | {
       readonly ok: true;
@@ -75,6 +77,8 @@ export type Outcome =
       readonly repeat: boolean;
       /** Only on a dry run: each of `wrote`, in its order, as it would be saved (`wouldSave.ts`). */
       readonly would?: ReadonlyArray<RawRow>;
+      /** Only on a dry run that asks for `shown`: the number each field gives next, by "kind.field". */
+      readonly next?: Readonly<Record<string, string>>;
     }
   | { readonly ask: ReadonlyArray<string>; readonly step: number }
   | Refusal;
@@ -333,6 +337,8 @@ export interface SpaceStore {
       readonly outside?: string;
       readonly commands: ReadonlyArray<Cmd>;
       readonly dry?: boolean;
+      /** Worked-out values a dry run also says of what it would add. */
+      readonly shown?: Shown;
       /** Files made for this request alone, which nobody could open before. */
       readonly newFiles?: ReadonlySet<string>;
       /** What `ahead` said of these. It counts only while nothing it went by has changed since. */

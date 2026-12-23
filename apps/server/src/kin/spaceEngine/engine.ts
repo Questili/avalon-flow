@@ -267,6 +267,14 @@ export const put = (s: State, r: Rec, fresh: boolean): State => ({
   },
   n: fresh ? { ...s.n, [r.kind]: (s.n[r.kind] ?? 0) + 1 } : s.n,
 });
+/** The number the app would give next in a field, and the count it comes from. */
+export const nextNumber = (k: CKind, { name, d }: CKind["fields"][string], s: State) => {
+  const pattern = patternOf(d);
+  const companyYear = isYearly(pattern) ? companyYearOf(s.today, s.company) : undefined;
+  const count = countOf(k.name, name, companyYear);
+  const n = (s.n[count] ?? 0) + 1;
+  return { count, n, text: written(pattern, n, { today: s.today, companyYear }) };
+};
 /**
  * Gives the numbers the app counts out itself, on adding or at the move that asks for one. A number the
  * record `had` already is given then too, so nothing else can tell the two apart.
@@ -284,17 +292,15 @@ const serials = (
   if (!due.length) return [s, r];
   const n = { ...s.n };
   const f = { ...r.f };
-  for (const { name, d } of due) {
-    if (had[name] !== undefined) {
-      f[name] = had[name];
+  for (const field of due) {
+    const brought = had[field.name];
+    if (brought !== undefined) {
+      f[field.name] = brought;
       continue;
     }
-    const pattern = patternOf(d);
-    const companyYear = isYearly(pattern) ? companyYearOf(s.today, s.company) : undefined;
-    const count = countOf(k.name, name, companyYear);
-    const next = (n[count] ?? 0) + 1;
-    n[count] = next;
-    f[name] = written(pattern, next, { today: s.today, companyYear });
+    const next = nextNumber(k, field, { ...s, n });
+    n[next.count] = next.n;
+    f[field.name] = next.text;
   }
   return [
     { ...s, n },
