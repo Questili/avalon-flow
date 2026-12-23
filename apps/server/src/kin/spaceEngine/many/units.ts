@@ -13,6 +13,8 @@ export type Picked = {
   readonly kind: string;
   readonly title: string;
   readonly rev: number;
+  /** The step it is at, when it was read with it. */
+  readonly stage?: string | undefined;
   /** For what a person looks after: the fields that say so, as they are now. */
   readonly held?: Readonly<Record<string, Raw>>;
 };

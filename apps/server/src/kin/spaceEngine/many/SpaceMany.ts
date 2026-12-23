@@ -28,7 +28,7 @@ import { kindOfId } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { kindCountLabel, whoFor } from "../service/chatRefs.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
+import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import { recordDoables } from "../service/shapes.ts";
 import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
@@ -99,7 +99,8 @@ const make = Effect.gen(function* () {
       // A Space published meanwhile starts the list over.
       if (cursor !== undefined && found.has(block.rows[0]?.id ?? ""))
         return yield* invalid("The list changed while it was read. Try again.");
-      for (const { id, kind, title, rev } of block.rows) found.set(id, { id, kind, title, rev });
+      for (const { id, kind, title, rev, stage } of block.rows)
+        found.set(id, { id, kind, title, rev, stage });
       cursor = block.next;
       count = block.count;
     } while (cursor !== undefined && count > 0);
@@ -126,7 +127,13 @@ const make = Effect.gen(function* () {
       return yield* notFound;
     const known = new Map<string, Picked>();
     for (const { row } of yield* (yield* openViewer(asker, company)).rows(kind, { ids }))
-      known.set(row.id, { id: row.id, kind, title: "", rev: row.rev });
+      known.set(row.id, {
+        id: row.id,
+        kind,
+        title: "",
+        rev: row.rev,
+        stage: row.stage ?? undefined,
+      });
     return {
       picked: ids.map((id) => known.get(id) ?? { id, kind, title: "", rev: 0 }),
       from: undefined,
@@ -344,6 +351,14 @@ const make = Effect.gen(function* () {
         return yield* invalid("There is nothing here to change.");
       const rights = rightsOf(c, asker.who);
       const { one, many } = kindWords(kindName, kind.d as never);
+      /** A step none of them can take from where it is only ever says that nothing will change. */
+      const canStart = (id: string) => {
+        const move = kind.d.moves?.[id];
+        return (
+          move === undefined ||
+          picked.some(({ stage }) => stage === undefined || move.from.includes(stage))
+        );
+      };
       const can =
         isPausedFor(company, kindName) === undefined
           ? recordDoables(
@@ -371,10 +386,12 @@ const make = Effect.gen(function* () {
         count: picked.length,
         one,
         many,
-        can: can.map((each) => ({
-          ...each,
-          asks: each.asks.filter((field) => field.type._tag !== "file"),
-        })),
+        can: can
+          .filter((each) => canStart(each.id))
+          .map((each) => ({
+            ...each,
+            asks: each.asks.filter((field) => field.type._tag !== "file"),
+          })),
       } satisfies KinEngineManyOptions;
     },
     settled,

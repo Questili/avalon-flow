@@ -136,7 +136,7 @@ export function KinChatPinsStrip(props: { readonly pins: KinChatPinsController }
         name="pin"
         size={13}
         tintColorClassName={
-          !large && first.view.tone === "late" ? "accent-danger" : "accent-icon-muted"
+          !large && first.view.tone === "late" ? "accent-danger-foreground" : "accent-icon-muted"
         }
       />
       {large ? (
