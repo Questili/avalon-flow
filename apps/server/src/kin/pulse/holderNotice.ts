@@ -17,6 +17,33 @@ import { holdFor, holdLine } from "../triggers/quietHold.ts";
 
 const HOLDER_ID = "kin-holder-";
 
+/** Their direct chat with `agentId` (else the team agent), opened if needed. */
+export const holderChat = Effect.fn("KinPulse.holderChat")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  agentId: KinAgentId,
+) {
+  const chats = yield* Effect.serviceOption(KinChatService);
+  if (Option.isNone(chats)) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  // A restricted pair hears it from the team agent, if that may message them; else no chat.
+  const via = yield* Reach.carrierFor(orgId, personId, agentId);
+  if (via === null) return undefined;
+  const [open] = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId" FROM kin_chats c
+    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+      AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
+    WHERE c.org_id = ${orgId} AND c.kind = 'direct'
+      AND c.direct_key = ${LeadAccess.directKey(personId, via)}
+    ORDER BY c.chat_id LIMIT 1`;
+  if (open !== undefined) return KinChatId.make(open.chatId);
+  return yield* chats.value
+    .createDirect({ _tag: "person", orgId, personId }, { orgId, agentId: via })
+    .pipe(
+      Effect.map((chat) => chat.chatId),
+      Effect.orElseSucceed(() => undefined),
+    );
+});
+
 /**
  * Posts `body` as Kin's notice to a holder, in their direct chat with `agentId` (else the team
  * agent, as assignment notices pick), opened if needed; in their quiet hours or while away it is
@@ -37,24 +64,7 @@ export const noticeHolder = Effect.fn("KinPulse.noticeHolder")(function* (input:
   const chats = yield* Effect.serviceOption(KinChatService);
   if (Option.isNone(chats)) return undefined;
   const sql = yield* SqlClient.SqlClient;
-  // A restricted pair hears it from the team agent, if that may message them; else no chat.
-  const via = yield* Reach.carrierFor(orgId, personId, input.agentId);
-  if (via === null) return undefined;
-  const [open] = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId" FROM kin_chats c
-    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-      AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
-    WHERE c.org_id = ${orgId} AND c.kind = 'direct'
-      AND c.direct_key = ${LeadAccess.directKey(personId, via)}
-    ORDER BY c.chat_id LIMIT 1`;
-  const chatId =
-    open !== undefined
-      ? KinChatId.make(open.chatId)
-      : yield* chats.value
-          .createDirect({ _tag: "person", orgId, personId }, { orgId, agentId: via })
-          .pipe(
-            Effect.map((chat) => chat.chatId),
-            Effect.orElseSucceed(() => undefined),
-          );
+  const chatId = yield* holderChat(orgId, personId, input.agentId);
   if (chatId === undefined) return undefined;
   const messageId = KinMessageId.make(`${HOLDER_ID}${input.key}`);
   const held = yield* holdFor({ orgId, personId, chatId });

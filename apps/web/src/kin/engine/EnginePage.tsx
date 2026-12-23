@@ -316,6 +316,7 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
           <EngineRecordFields
             key={block.id}
             look={block}
+            seq={page.seq}
             edits={page.about?.can.some((one) => one.id === "edit") === true}
             host={host}
             kit={kit}

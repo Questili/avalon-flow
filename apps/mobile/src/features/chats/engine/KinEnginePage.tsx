@@ -2,7 +2,11 @@ import { LegendList } from "@legendapp/list/react-native";
 import { kinActEnds, kinActLeads, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
-import { kinExportList, type KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
+import {
+  kinExportList,
+  kinImportKinds,
+  type KinExportList,
+} from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import type {
@@ -46,8 +50,13 @@ import { kinTabActions, kinTabFoot, useKinTab } from "../components/KinTab";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
 import { EngineListHead, type EngineListAsk } from "./EngineListHead";
-import { EngineFilterSheet, EngineViewSheet } from "./EngineListSheets";
-import { EngineListStates, type EngineLists, type EnginePlace } from "./EngineLists";
+import { EngineFilterSheet, EngineLinkFilterSheet, EngineViewSheet } from "./EngineListSheets";
+import {
+  EngineListStates,
+  type EngineLists,
+  type EngineListState,
+  type EnginePlace,
+} from "./EngineLists";
 import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
@@ -58,6 +67,7 @@ import {
   type EngineItem,
   type EngineMove,
 } from "./enginePage";
+import { engineFindsKind } from "./engineQuery";
 import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
 import { useKinHomeCurrency } from "../state/useKinMoney";
@@ -83,6 +93,8 @@ export interface KinEnginePageProps {
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
   /** Takes out a list as it is narrowed now, or everything here when it names none. */
   readonly onExport?: ((list: KinExportList | null) => void) | undefined;
+  /** Brings a spreadsheet's rows into this Space, starting on the kind its first list holds. */
+  readonly onImport?: ((kind: string | undefined) => void) | undefined;
   /** Opens what happened to the record this page is about. */
   readonly onHistory?: (() => void) | undefined;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
@@ -133,6 +145,7 @@ function Page(
   });
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
   const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
+  const [picked, setPicked] = useState<ReadonlyMap<string, string>>(NO_NAMES);
   const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const tab = useKinTab();
@@ -352,15 +365,31 @@ function Page(
               ]
             : []),
         ];
+  const { onImport } = props;
+  const imports = kinImportKinds(page.space).map((one) => one.kind);
+  // A row brought in on a record's page wouldn't belong to that record, so it is offered only here.
+  const importItems: ReadonlyArray<AppBarMenuItem> =
+    onImport === undefined || about !== null || fixed || imports.length === 0
+      ? []
+      : [
+          {
+            id: "import",
+            title: gt`Import`,
+            icon: "tray.and.arrow.down",
+            onPress: () =>
+              onImport(states.map(({ block }) => block.kind).find((one) => imports.includes(one))),
+          },
+        ];
   const grave = more.filter(ends);
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
     ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
+    ...importItems,
     ...(exportItems.length === 0
       ? []
       : [{ id: "export", title: gt`Export`, icon: "square.and.arrow.up", items: exportItems }]),
     ...(props.manage && props.manage.length > 0
-      ? more.length > 0 || exportItems.length > 0
+      ? more.length > 0 || importItems.length > 0 || exportItems.length > 0
         ? [{ id: "govern:group", inline: true, items: props.manage }]
         : props.manage
       : []),
@@ -380,6 +409,16 @@ function Page(
     props.place !== null &&
     page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
+
+  /** Every linked record's name this page knows: those on the list's rows, and those picked here. */
+  const linked = ({ block }: EngineListState) => {
+    const names = new Map(picked);
+    for (const row of block.rows)
+      for (const cell of Object.values(row.cells))
+        if (cell !== null && typeof cell === "object" && cell._tag === "links")
+          for (const one of cell.to) if (one.id !== null) names.set(one.id, one.title);
+    return names;
+  };
 
   const headButton = (doable: KinEngineDoable) => {
     const loading = acts.busy !== null && acts.doing === doable.label;
@@ -444,6 +483,7 @@ function Page(
             onTab={(place, list) => setTabs((all) => ({ ...all, [place]: list }))}
             state={state}
             people={props.people}
+            picked={linked(state)}
             currency={props.currency}
             onAsk={(ask) => setAsking([item.list.id, ask])}
             now={new Date(now)}
@@ -586,6 +626,7 @@ function Page(
         : undefined;
   const { answer } = acts;
   const asked = asking === null ? undefined : lists.get(asking[0]);
+  const finds = asking?.[1].kind === "filter" ? engineFindsKind(asking[1].column) : null;
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -717,6 +758,17 @@ function Page(
       )}
       {asking === null || asked === undefined ? null : asking[1].kind === "view" ? (
         <EngineViewSheet state={asked} view={asking[1].view} onClose={() => setAsking(null)} />
+      ) : finds !== null ? (
+        <EngineLinkFilterSheet
+          state={asked}
+          target={props.target}
+          space={page.space.space}
+          column={asking[1].column}
+          kind={finds}
+          names={linked(asked)}
+          onPicked={({ id, name }) => setPicked((all) => new Map(all).set(id, name))}
+          onClose={() => setAsking(null)}
+        />
       ) : (
         <EngineFilterSheet
           state={asked}
@@ -740,6 +792,7 @@ function Page(
   );
 }
 
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
 const NOTHING_YET: ReadonlyArray<EngineItem> = [];
 
 /** A board runs edge to edge; a row touches the one above it; everything else keeps the page's margin. */

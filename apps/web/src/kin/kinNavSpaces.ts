@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinNewSpaceAsk } from "@t3tools/client-runtime/kin/engine/drafts";
 import { kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
 import { AsyncResult } from "effect/reactivity";
 import { Option } from "effect";
-import { useGT } from "gt-react";
+import { useMessages } from "gt-react";
 
 import { kinClient } from "./kinClient";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
@@ -24,9 +25,8 @@ export function useKinAskChief(target: KinWorkTarget) {
 
 /** Spaces' +: asks for a new Space, which the person finishes in their own words. */
 export function useKinNewSpaceAsk(target: KinWorkTarget) {
-  const gt = useGT();
+  const m = useMessages();
   const ask = useKinAskChief(target);
   if (ask === null) return null;
-  return () =>
-    ask(gt({ context: "chat box, the person finishes the sentence" })`I'd like a new Space for `);
+  return () => ask(kinNewSpaceAsk(m, ""));
 }
