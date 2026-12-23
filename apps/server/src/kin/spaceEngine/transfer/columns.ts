@@ -9,7 +9,20 @@ import { kindWords, labelOf, optionLabel } from "../service/words.ts";
 
 const AS_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {
   email: ["email", "e mail", "email address", "mail", "emails"],
-  phone: ["phone", "phone number", "mobile", "telephone", "tel", "cell", "phones"],
+  phone: [
+    "phone",
+    "phone number",
+    "mobile",
+    "telephone",
+    "tel",
+    "cell",
+    "phones",
+    "whatsapp",
+    "contact no",
+    "contact number",
+    "mob",
+    "ph",
+  ],
   address: ["address", "street address", "billing address", "postal address"],
   web: ["website", "web", "url", "link", "site"],
   place: ["state", "state name", "state code"],
@@ -24,7 +37,16 @@ const PLAIN_WORDS: Partial<Record<KinEngineTransferField["kind"], ReadonlyArray<
   person: ["person", "owner", "who", "assignee", "assigned to"],
   number: ["number", "quantity", "qty", "count"],
 };
-const TITLE_WORDS = ["name", "title", "subject", "description", "what", "item name"];
+export const TITLE_WORDS = [
+  "name",
+  "title",
+  "subject",
+  "description",
+  "what",
+  "item",
+  "item name",
+  "particulars",
+];
 const LONG_WORDS = [
   "notes",
   "note",
@@ -170,6 +192,8 @@ export const guessColumns = (
   c: C,
   kindName: string,
   fits: (field: KinEngineTransferField, cell: string, header: string) => boolean,
+  /** For what belongs to the record a row is about: only what a column's name or its addresses say. */
+  beside = false,
 ): ReadonlyArray<KinEngineTransferColumn> => {
   const kind = c.kinds[kindName];
   const taken = new Set<string>();
@@ -286,30 +310,47 @@ export const guessColumns = (
         : PLAIN_WORDS[field.kind]?.includes(folded) === true,
     );
     const only =
-      alike.length > 1 ? alike.filter((field) => LONG_WORDS.includes(fold(field.label))) : alike;
-    // "Client name", and "Client" by itself, name a client.
+      alike.length > 1
+        ? alike.filter((field) =>
+            [...LONG_WORDS, ...(PLAIN_WORDS[field.kind] ?? [])].includes(fold(field.label)),
+          )
+        : alike;
+    // "Client name", and "Client" by itself, name a client; so does "Contact person" a contact.
     const bare = folded
       .split(" ")
       .filter((word) => !ownWords.has(word))
       .join(" ");
-    const hit =
-      title !== undefined && (TITLE_WORDS.includes(bare) || bare === "")
+    const named =
+      TITLE_WORDS.includes(bare) || bare === "" || (bare === "person" && bare !== folded);
+    // Under a kind's bare name stands whatever reaches it: a number, an address, else its name.
+    const reached =
+      beside && folded !== "" && bare === "" && !heldIn[index]!.some((cell) => /\p{L}/u.test(cell))
+        ? fields.find((field) => kind?.fields[field.name]?.d.as && holds(field, index))
+        : undefined;
+    const hit = reached
+      ? reached
+      : title !== undefined && named
         ? title
         : only.length === 1
           ? only[0]
           : undefined;
-    if (hit === undefined) return;
+    if (hit === undefined || folded === "") return;
     targets[index] = hit.name;
     guessed[index] = true;
-    taken.add(hit.name);
+    if (!isMultiTarget(hit)) taken.add(hit.name);
   });
 
   // What is in a column says what it is, where as many columns fit as fields are still needed.
   const left = fields.filter((field) => !taken.has(field.name) && !targets.includes(field.name));
   /** Text written one way, such as an email address, tells itself apart too. */
   const familyIn = (field: KinEngineTransferField) => {
-    const as = field.kind === "text" ? kind?.fields[field.name]?.d.as : undefined;
-    return as === undefined || as === "phone" || fits(field, "x", "") ? familyOf(field) : as;
+    const written = field.kind === "text" || field.kind === "texts";
+    const as = written ? kind?.fields[field.name]?.d.as : undefined;
+    return as === undefined || as === "phone" || fits(field, "x", "")
+      ? beside
+        ? undefined
+        : familyOf(field)
+      : as;
   };
   for (const [family, some] of Map.groupBy(left, familyIn)) {
     if (family === undefined) continue;
@@ -337,7 +378,13 @@ export const guessColumns = (
   const waits = fields.some(
     (field) => field.need && field.kind === "link" && !taken.has(field.name),
   );
-  if (title?.need === true && title.kind === "text" && !taken.has(title.name) && !waits) {
+  if (
+    !beside &&
+    title?.need === true &&
+    title.kind === "text" &&
+    !taken.has(title.name) &&
+    !waits
+  ) {
     const looked = Math.min(rows.length, LOOKED_AT);
     const at = headers.findIndex((_, index) => {
       const cells = heldIn[index]!;
