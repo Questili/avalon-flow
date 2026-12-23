@@ -1036,6 +1036,8 @@ echo "server $(systemctl --user show -P ActiveState avalon-server)"`);
 # Cut off once the lists had moved, before the new build was chosen.
 (switch_to() { kill -9 "$BASHPID"; }; eval 'BASHPID=$(exec sh -c "echo \\$PPID")'; run "$SHA" --agreed 0a1b2c3d) >/dev/null 2>&1
 at "cut off"
+echo 0a1b2c3d >"$NEW/.rehearsed"
+run "$SHA" --rehearse
 run "$SHA" --agreed 0a1b2c3d
 at moved
 SERVER_STOPPED=1
@@ -1050,6 +1052,7 @@ at back
 ls "$DB".after-move-* | wc -l | tr -d ' '`);
       expect(out, said).toEqual([
         "cut off: old, 149, before the update,moved, before",
+        "status 1",
         "status 0",
         "moved: ccc, 149, before the update,moved, before",
         "status 0",
@@ -1060,6 +1063,7 @@ ls "$DB".after-move-* | wc -l | tr -d ' '`);
         "1",
       ]);
       expect(said).toContain("the lists had moved already, in a run that was cut off");
+      expect(said).toContain(`Finish it with: ${SCRIPT} ${"c".repeat(40)} --agreed 0a1b2c3d`);
       expect(said).toContain("is chosen but wasn't running; starting it");
       expect(said).toContain("couldn't be started. avalon-server is stopped. Run this again");
       expect(said).toContain("the lists from before the move are back already");

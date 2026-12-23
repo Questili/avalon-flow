@@ -61,7 +61,7 @@ renamed_home() {
 # The account's clone, at the release and on today's branch. The server runs from its build, not from here.
 adopt_clone() {
   REPO="$(repo_home)"
-  git -C "$REPO" cat-file -e "$1^{commit}" 2>/dev/null || git -C "$REPO" fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
+  git -C "$REPO" merge-base --is-ancestor "$1" refs/remotes/origin/main 2>/dev/null || git -C "$REPO" fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
   case "$(git -C "$REPO" branch --show-current)" in
     main) ;;
     kin) git -C "$REPO" branch -M kin main ;;
@@ -312,9 +312,9 @@ copy_work() {
     free="$(df -PB1 "$new" | awk 'NR == 2 { print $4 }')"
     [ "$free" -ge "$need" ] || die "not enough disk space for the agents' files: $new has $(numfmt --to=iec "$free") free and needs $(numfmt --to=iec "$need"). They are still in $old."
     # Read from inside the folder, checked there: an agent could put a link in its place meanwhile.
-    # posix keeps whole times. 1 is a file that changed while tar read it.
+    # posix keeps whole times, and sparse keeps a file with holes as small as it is. 1 is a file that changed while tar read it.
     # shellcheck disable=SC2016
-    if ! (cd "$folder" && [ "$(pwd -P)" = "$(cd "$old" && pwd -P)/$name" ] && { tar --format=posix -cf - . || [ $? -eq 1 ]; }) |
+    if ! (cd "$folder" && [ "$(pwd -P)" = "$(cd "$old" && pwd -P)/$name" ] && { tar --sparse --format=posix -cf - . || [ $? -eq 1 ]; }) |
       as_agent 'mkdir -m 0700 .copying; tar -C .copying -xpf -'; then
       as_agent 'clear .copying' || true
       die "couldn't copy $folder to $new. It is still there. Free disk space or fix what tar said, then run this again."

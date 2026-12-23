@@ -970,6 +970,10 @@ main() {
       fi ;;
     --rehearse)
       rehearse=1
+      if [ "$where" = moved ] && [ -n "$PREVIOUS" ] && ! shows_spaces "$PREVIOUS"; then
+        say "the lists have moved already, in a run that was cut off. Nothing changed now. Finish it with: $(if [ -n "$old_build" ]; then echo "sudo $ADOPT"; else echo "$SELF $SHA"; fi) --agreed $(cat "$BUILD/.rehearsed" 2>/dev/null)"
+        exit 1
+      fi
       if [ "$where" = moved ]; then say_way_back; say "nothing is left to rehearse. Nothing changed."; exit 0; fi ;;
     --agreed)
       [ -n "${3:-}" ] || { say "add the code the rehearsal printed: $SELF $SHA --agreed <code>. Nothing changed."; exit 1; }
