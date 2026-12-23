@@ -1064,6 +1064,39 @@ roles:
     expect(edit("clerk")).toMatchObject({ rule: "hidden" });
     expect(JSON.stringify(edit("clerk"))).not.toContain("USD");
   });
+  it("lets one save use several roles, each for its own fields and only where it opens the record", () => {
+    const c = company(`space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      who: { type: person }
+      client: { type: text }
+      price: { type: number }
+roles:
+  team:
+    jobs: { see: "who = me", show: [what, who], do: [add, edit] }
+  seller:
+    jobs: { see: "who = me and price < 100", show: [client, price], do: [add, edit] }
+`);
+    const ana = person("team", "seller");
+    const job = { what: "Call", who: "zoya", client: "Orbit", price: 50 };
+    const made = saved(decide(c, empty(c, TODAY), ana, [add("jobs", job)]));
+    const edit = (given: Record<string, unknown>, who = ana) =>
+      decide(c, made, who, [{ do: "edit", id: "jobs:1", with: given }]);
+    expect(edit({ what: "Visit", client: "Luma" })).toMatchObject({ ok: true });
+    expect(edit({ what: "Visit", client: "Luma" }, person("team"))).toMatchObject({
+      no: "You can't change that here.",
+      field: "client",
+    });
+    // The team may add this job, but the role that names a client doesn't open one at this price.
+    expect(decide(c, empty(c, TODAY), ana, [add("jobs", { ...job, price: 500 })])).toMatchObject({
+      no: "You can't change that here.",
+      field: "client",
+    });
+  });
   it("takes no currency there isn't", () => {
     for (const currency of ["constructor", "__proto__", "toString", "XXX"])
       expect(addOne({ currency })).toContain("three letters");

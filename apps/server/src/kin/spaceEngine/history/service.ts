@@ -21,7 +21,7 @@ import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { readCatalog } from "../store/catalog.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
-import { seenChanges, type SeenChange } from "./changes.ts";
+import { seenChanges, underOf, type SeenChange } from "./changes.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { buildHistoryEntry, collectHistoryRefs, planUndo, type HistoryLookup } from "./describe.ts";
 
@@ -105,9 +105,10 @@ export const makeSpaceHistory = () => {
     let before = ask.before;
     let left = 0;
     let some = false;
+    const under = yield* underOf(viewer, about, ask.under);
     do {
       const wanted = ask.limit - lines.length;
-      const found = yield* seenChanges(viewer, about, { under: ask.under, before, limit: wanted });
+      const found = yield* seenChanges(viewer, about, { under, before, limit: wanted });
       const refs = collectHistoryRefs(viewer.c, found.items);
       const [titles, people, files, wakeups, keys] = yield* Effect.all([
         viewer.titles(refs.records),
