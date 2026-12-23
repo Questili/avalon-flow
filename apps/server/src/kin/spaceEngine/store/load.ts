@@ -526,7 +526,8 @@ export class Loader {
       if (ids.size === 0) continue;
       const k = c.kinds[check.kind]!;
       if (check.compares) {
-        yield* this.#alike(ids, k.name, check.name === "apart" ? k.apart!.by : k.unique!.fields);
+        for (const fields of check.name === "apart" ? k.apart!.by : [k.unique!.fields])
+          yield* this.#alike(ids, k.name, fields);
         yield* this.#follow(this.#of(k.name), check.reads);
         if (check.name === "unique" && k.unique?.takesOver) {
           const allOf = this.#of(k.name);

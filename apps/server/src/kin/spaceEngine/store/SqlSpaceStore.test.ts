@@ -60,6 +60,44 @@ const NOTES: Source = {
     },
   }),
 };
+/** Bookings that hold a person, a room and a machine, each of them one at a time. */
+const DESK: Source = {
+  space: "desk",
+  version: 1,
+  body: JSON.stringify({
+    space: "desk",
+    name: "Desk",
+    kinds: {
+      machines: { title: "name", fields: { name: { type: "text", need: true } } },
+      bookings: {
+        fields: {
+          who: { type: "person", need: true },
+          room: { type: "choice", of: ["blue", "green", "red"] },
+          machine: { type: "link", to: "machines" },
+          starts: { type: "date", need: true },
+          ends: { type: "date", need: true },
+        },
+        stages: { booked: {}, cancelled: {} },
+        moves: {
+          cancel: { from: ["booked"], to: "cancelled" },
+          again: { from: ["cancelled"], to: "booked" },
+        },
+        apart: {
+          each: ["who", "room", "machine"],
+          from: "starts",
+          to: "ends + 1",
+          where: "stage = 'booked'",
+        },
+      },
+    },
+    roles: {
+      team: {
+        machines: { see: "all", show: "all", do: ["add"] },
+        bookings: { see: "who = me", show: "all", do: ["add", "edit", "cancel", "again"] },
+      },
+    },
+  }),
+};
 const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   ...(process.env.STORE_ALL
     ? Object.fromEntries(
@@ -69,6 +107,7 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   invoices: fixture("invoices"),
   shop: fixture("shop"),
   notes: [NOTES],
+  desk: [DESK],
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),

@@ -556,9 +556,9 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
     const seesBy = grant.see ? allReads(c, grant.see, k.name).filter((r) => r.kind) : [];
     const staysOpen = (check: Check | Rule) => {
       if (check.kind !== k.name || check.reads.some((r) => r.steps.length)) return false;
-      const shared = (check.name === "unique" ? k.unique?.fields : k.apart?.by) ?? [];
+      const by = check.name === "unique" ? [k.unique?.fields ?? []] : (k.apart?.by ?? []);
       if (!("compares" in check && check.compares)) return true;
-      return seesBy.every((r) => !r.steps.length && shared.includes(r.name));
+      return by.every((shared) => seesBy.every((r) => !r.steps.length && shared.includes(r.name)));
     };
     for (const check of asked)
       if (

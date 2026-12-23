@@ -16,9 +16,9 @@ import { stepsIn } from "./played.ts";
 import {
   amountText,
   capital,
-  either,
   figureWord,
   fieldWord,
+  either,
   listed,
   manyOf,
   moveWord,
@@ -202,7 +202,9 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string
           [
             `apart:${JSON.stringify(apart)}`,
             apart.say ??
-              `Two ${manyOf(def, kind)} with the same ${listed(apart.by.map((name) => fieldWord(def, kind, name)))} can't overlap.`,
+              `Two ${manyOf(def, kind)} with the same ${(apart.each ? either : listed)(
+                (apart.by ?? apart.each ?? []).map((name) => fieldWord(def, kind, name)),
+              )} can't overlap.`,
           ] as const,
         ]),
     ...(unique === undefined

@@ -1093,7 +1093,7 @@ const isEqual = (q: Company, a: Val, b: Val): boolean => {
 type Pair = { by: string[]; where?: Node | undefined; from?: Node; to?: Node; say: string };
 const pairsOf = (k: CKind): Pair[] => [
   ...(k.unique ? [{ by: k.unique.fields, where: k.unique.where, say: k.unique.say }] : []),
-  ...(k.apart ? [k.apart] : []),
+  ...(k.apart ? k.apart.by.map((by) => ({ ...k.apart!, by })) : []),
 ];
 const pairFoot = (c: C, k: CKind, { by, where, from, to }: Pair) => {
   const feet = [where, from, to].flatMap((n) => (n ? [footOf(c, n, k.name)] : []));

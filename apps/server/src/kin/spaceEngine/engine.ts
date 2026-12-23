@@ -66,13 +66,19 @@ const ruleCheck = (r: Rule): Check => {
 function clashCheck(
   k: CKind,
   name: string,
-  given: { fields: string[]; where?: Node | undefined; say: string; reads: Read[] },
+  given: {
+    by: ReadonlyArray<string[]>;
+    where?: Node | undefined;
+    say: string;
+    reads: Read[];
+  },
   touching?: (x: Cx, r: Rec) => ((o: Rec) => boolean) | undefined,
 ): Check {
-  const { fields, where } = given;
+  const { by, where } = given;
   const counts = (x: Cx, r: Rec) => !where || run(x, where, r) === true;
   const clash = (x: Cx, r: Rec) => {
-    if (!counts(x, r) || fields.some((f) => r.f[f] == null)) return [];
+    const filled = by.filter((fields) => fields.every((f) => r.f[f] != null));
+    if (!filled.length || !counts(x, r)) return [];
     const meets = touching ? touching(x, r) : () => true;
     if (!meets) return [];
     return x.s.by[k.name]!.filter(
@@ -80,7 +86,7 @@ function clashCheck(
         o.id !== r.id &&
         !o.undone &&
         (!x.see || x.see(o)) &&
-        fields.every((f) => o.f[f] === r.f[f]) &&
+        filled.some((fields) => fields.every((f) => o.f[f] === r.f[f])) &&
         counts(x, o) &&
         meets(o),
     );
@@ -124,10 +130,12 @@ export function checksOf(c: C) {
   const all: Check[] = [];
   for (const k of Object.values(c.kinds)) {
     all.push(...k.rules.map(ruleCheck));
-    if (k.unique) all.push({ ...clashCheck(k, "unique", k.unique), fields: k.unique.fields });
+    if (k.unique) {
+      const { fields } = k.unique;
+      all.push({ ...clashCheck(k, "unique", { ...k.unique, by: [fields] }), fields });
+    }
     const a = k.apart;
     if (a) {
-      const given = { ...a, fields: a.by };
       const timed = [a.from, a.to].some((n) => n.ty.t === "date" && n.ty.time);
       const span = (x: Cx, r: Rec) => {
         const from = run(x, a.from, r) as string | null;
@@ -136,7 +144,7 @@ export function checksOf(c: C) {
           ? undefined
           : { from: timed ? midnight(from) : from, to: timed ? midnight(to) : to };
       };
-      const check = clashCheck(k, "apart", given, (x, r) => {
+      const check = clashCheck(k, "apart", a, (x, r) => {
         const own = span(x, r);
         if (!own) return undefined;
         return (o) => {
@@ -144,10 +152,11 @@ export function checksOf(c: C) {
           return its !== undefined && own.from < its.to && its.from < own.to;
         };
       });
+      const shared = a.by.flat();
       const own = a.reads.filter((r) => !r.steps.length && k.fields[r.name]).map((r) => r.name);
       all.push({
         ...check,
-        fields: [...new Set([...own.filter((f) => !a.by.includes(f)), ...own])],
+        fields: [...new Set([...own.filter((f) => !shared.includes(f)), ...own])],
       });
     }
   }

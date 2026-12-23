@@ -1322,6 +1322,37 @@ figures:
   );
 });
 
+it("keeps each of several things in one booking at a time", () => {
+  const visits = (rule: string) => `space: visits
+name: Visits
+kinds:
+  visits:
+    fields:
+      who: { type: person, need: true }
+      room: { type: text }
+      starts: { type: date, time: true, need: true, lasts: minutes }
+      minutes: { type: number, places: 0, unit: min, need: true, start: "45" }
+    stages: { booked: {}, cancelled: {} }
+    moves: { cancel: { from: [booked], to: cancelled } }
+    apart: { ${rule}, from: starts, to: starts + minutes, where: "stage != 'cancelled'", say: Taken. }
+`;
+  const c = company(visits("each: [who, room]"));
+  const visit = (who: string, room: string | null, at: string) =>
+    add("visits", { who, room, starts: `2026-12-22T${at}` });
+  const s = world(c, [visit("dev", "Blue", "09:00")]);
+  const next = (who: string, room: string | null, at: string) =>
+    decide(c, s, owner, [visit(who, room, at)]);
+  const taken = { no: "Taken.", rule: "apart", field: "starts", fix: ["visits:1"] };
+  expect(next("dev", "Green", "09:30")).toMatchObject(taken);
+  expect(next("zoya", "Blue", "09:30")).toMatchObject(taken);
+  expect(next("dev", null, "09:30")).toMatchObject(taken);
+  expect(next("zoya", "Green", "09:30")).toMatchObject({ ok: true });
+  expect(next("zoya", null, "09:30")).toMatchObject({ ok: true });
+  expect(next("dev", "Blue", "09:45")).toMatchObject({ ok: true });
+  expect(said(visits("each: [who], by: [room]"))).toContain("either `by` or `each`");
+  expect(said(visits("by: [who]").replace("by: [who], ", ""))).toContain("either `by` or `each`");
+});
+
 it("counts a booking with no hour as the whole day when two may not overlap", () => {
   const rooms = (fields: string, rule: string) =>
     company(`space: rooms

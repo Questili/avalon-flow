@@ -21,7 +21,7 @@ export type Break = {
   readonly say: string;
   readonly place: Place;
   /** The formula as it is and as the break has it; absent when a whole rule is dropped. */
-  readonly node?: { readonly path: Path; readonly now: Node };
+  readonly node?: { readonly path: Path; readonly now: Node | ReadonlyArray<string[]> };
 };
 export type Unnoticed = { readonly at: string; readonly say: string; readonly steps: string[] };
 
@@ -158,6 +158,19 @@ export function breaks(c: C): Break[] {
       const place = { at: `kinds.${kind}.apart`, path, kind, rule: "apart" };
       out.push({ at: place.at, say: slipped.say, place, node: { path, now: slipped.now } });
     }
+    const by = k.apart?.by ?? [];
+    if (by.length > 1)
+      for (const shared of by) {
+        const place = { at: `kinds.${kind}.apart`, path: [], kind, rule: "apart" };
+        const now = by.filter((other) => other !== shared);
+        const node = { path: ["kinds", kind, "apart", "by"], now };
+        out.push({
+          at: place.at,
+          say: `"${shared.join()}" were left out of \`each\``,
+          place,
+          node,
+        });
+      }
     for (const rule of ["unique", "apart"] as const)
       if (k[rule])
         out.push({
