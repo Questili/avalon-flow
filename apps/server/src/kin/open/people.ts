@@ -30,7 +30,7 @@ import {
   type SharedPulseBasis,
 } from "../pulse/sharedBasis.ts";
 import { accessSql } from "../people/KinAccess.ts";
-import { dayTurns } from "../work/recordRows.ts";
+import { dayTurns, ownerZone } from "../work/recordRows.ts";
 import * as KinOpen from "./KinOpen.ts";
 
 /** The open list on people's screens: `KinOpen.compute` as the session's person, each time. */
@@ -193,9 +193,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
           Stream.make(WAITING_MOVED).pipe(Stream.concat(Stream.suspend(() => owners))),
         ),
       );
-      const turns = dayTurns(
-        KinOpen.zonesFor(input.orgId, person.personId).pipe(Effect.orElseSucceed(() => ["UTC"])),
-      ).pipe(Stream.map(() => DAY_TURNED));
+      const turns = dayTurns(ownerZone(input.orgId)).pipe(Stream.map(() => DAY_TURNED));
       // Each build sets the next lapse; a newer one replaces the timer waiting before it.
       const lapses = yield* Queue.sliding<number | undefined>(1);
       const lapsed = Stream.fromQueue(lapses).pipe(

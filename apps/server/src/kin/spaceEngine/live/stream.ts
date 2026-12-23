@@ -733,7 +733,7 @@ export const makeLiveStream = <E>(params: {
       );
 
       // What is late or due moves with the company's day, though no record did.
-      const turns = dayTurns(Effect.map(ownerZone(initial.orgId), (zone) => [zone])).pipe(
+      const turns = dayTurns(ownerZone(initial.orgId)).pipe(
         Stream.mapEffect(() => Effect.map(params.resolveAsker, (asker) => reload(asker, lastSeq))),
       );
       return Stream.concat(Stream.succeed(opening), Stream.merge(updates, turns)).pipe(

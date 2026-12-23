@@ -506,14 +506,15 @@ export const endOfDay = (day: string, zone: string) =>
   DateTime.toEpochMillis(DateTime.add(dayStart(day, zone), { days: 1 })) - 1;
 
 /**
- * Each time the day turns in one of these zones. A host that slept wakes its timers late, so the
+ * Each time the day turns in this zone. A host that slept wakes its timers late, so the
  * clock is looked at again every minute.
  */
-export const dayTurns = <R>(zones: Effect.Effect<ReadonlyArray<string>, never, R>) =>
+export const dayTurns = <R>(zoneNow: Effect.Effect<string, never, R>) =>
   Stream.fromEffectRepeat(
     Effect.gen(function* () {
       const from = yield* Clock.currentTimeMillis;
-      const turn = Math.min(...(yield* zones).map((zone) => endOfDay(dayIn(from, zone), zone) + 1));
+      const zone = yield* zoneNow;
+      const turn = endOfDay(dayIn(from, zone), zone) + 1;
       for (let now = from; now < turn; now = yield* Clock.currentTimeMillis)
         yield* Effect.sleep(Math.min(turn - now, MINUTE_MS));
     }),
