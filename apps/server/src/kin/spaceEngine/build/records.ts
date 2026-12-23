@@ -14,7 +14,7 @@ import { parseAmount } from "../../work/money.ts";
 import { DECIMALS, kindOfId } from "../engine.ts";
 import type { C, T } from "../lang.ts";
 import { near } from "../parse.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
+import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import { UNNAMED_FILE } from "../service/shapes.ts";
 import { SAYS_WHERE_TO } from "../textShapes.ts";

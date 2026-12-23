@@ -9,7 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { kindOfId } from "../engine.ts";
 import { planUndo } from "../history/describe.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
+import { isPausedFor } from "../service/lists.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { openViewer, type Held } from "../store/viewer.ts";
 import type { AddedRecord, Change, Cmd, Raw, Refusal, Stayed, Written } from "../types.ts";

@@ -339,6 +339,13 @@ describe("SpaceMany", () => {
           (yield* rowsOf("jobs")).map((row) => row.cells.name),
           ["mine", "theirs", "HIDDEN"],
         );
+        const [begun] = yield* act("rhea", [job("begun", { keeper: "dev" })]);
+        yield* act("rhea", [{ do: "move", id: begun!.id, by: "start" }]);
+        const started = yield* many.options(as("dev"), { orgId, pick: some([begun!.id]) });
+        assert.notInclude(
+          started.can.map((one) => one.id),
+          "start",
+        );
       }).pipe(Effect.provide(testLayer)),
   );
 

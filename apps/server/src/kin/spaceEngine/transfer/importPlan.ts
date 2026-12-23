@@ -28,7 +28,7 @@ import type { CKind } from "../lang.ts";
 import { cx, empty, run, type Rec } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { companyFacts } from "../service/companyFacts.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
+import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords, labelOf } from "../service/words.ts";

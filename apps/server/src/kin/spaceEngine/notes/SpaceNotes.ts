@@ -34,7 +34,7 @@ import { noticeHolder } from "../../pulse/holderNotice.ts";
 import { sha256Hex, shortHash } from "../../shortHash.ts";
 import { peopleWhoSee } from "../live/sight.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
+import { isPausedFor } from "../service/lists.ts";
 import { kindWords } from "../service/words.ts";
 import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";

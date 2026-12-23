@@ -1845,7 +1845,7 @@ describe("Space movein one-time transfer", () => {
       const newest = yield* latest.pipe(at_(dbPath));
       yield* SqlClient.SqlClient.use((sql) =>
         sql`DROP INDEX idx_kin_scopes_ref`.pipe(
-          Effect.andThen(sql`DELETE FROM kin_sql_migrations WHERE migration_id = 321`),
+          Effect.andThen(sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 321`),
         ),
       ).pipe(at_(dbPath));
       const before = contentsOf(dbPath);

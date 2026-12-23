@@ -16,7 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { eyes, find, kindOfId } from "../engine.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { loadSightRecords, stateFromLoader } from "../live/sight.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
+import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { readCatalog } from "../store/catalog.ts";

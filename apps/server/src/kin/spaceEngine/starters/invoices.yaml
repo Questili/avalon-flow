@@ -752,7 +752,7 @@ kinds:
         foot: This is a quotation, not a tax invoice.
   quote_lines:
     title: what
-    words: { one: Line, many: Lines, add: Add line }
+    words: { one: Quote line, many: Quote lines, add: Add line }
     currency: quote
     fields:
       quote: { words: Quote, type: link, to: quotes, need: true, part: true }
