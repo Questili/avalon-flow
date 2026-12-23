@@ -91,6 +91,31 @@ export const readBatch = Effect.fn("SpaceTransfer.batch")(function* (
   );
 });
 
+/** How far the company's imports had come: what `addedSince` counts from. */
+export const lastImport = Effect.fn("SpaceTransfer.lastImport")(function* (asker: SpaceAsker) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
+    FROM kin_engine_requests WHERE org_id = ${asker.orgId}
+      AND request_id >= ${ADDED} AND request_id < ${`${ADDED.slice(0, -1)};`}`;
+  return row!.seq;
+});
+
+/** Whether another import has added any of these kinds since then. */
+export const addedSince = Effect.fn("SpaceTransfer.addedSince")(function* (
+  asker: SpaceAsker,
+  seq: number,
+  kinds: ReadonlySet<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ asked: string }>`SELECT asked FROM kin_engine_requests
+    WHERE org_id = ${asker.orgId} AND seq > ${seq}
+      AND request_id >= ${ADDED} AND request_id < ${`${ADDED.slice(0, -1)};`}`;
+  return rows.some((row) => {
+    const { kind, beside = [] } = addedIn(row.asked);
+    return [kind, ...beside.map((one) => one.kind)].some((one) => kinds.has(one));
+  });
+});
+
 export const listTransferRuns = Effect.fn("SpaceTransfer.runs")(function* (
   asker: SpaceAsker,
   input: {

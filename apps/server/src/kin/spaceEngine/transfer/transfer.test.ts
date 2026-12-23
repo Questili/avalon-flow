@@ -25,6 +25,7 @@ import { starterSources } from "../starters/starters.ts";
 import { escapeCsvCell } from "./csv.ts";
 import { exportTransfer } from "./exportCsv.ts";
 import { bestTab } from "./fit.ts";
+import { IMPORT_CHANGED, readyImport, saveImport } from "./importSave.ts";
 import { nameFinder } from "./matching.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
 import * as SpaceSearch from "../search/SpaceSearch.ts";
@@ -1110,6 +1111,31 @@ describe("SpaceTransfer", () => {
           [undefined, [40]],
         );
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("adds a file once when two imports of it are under way together", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const source = { _tag: "paste" as const, text: "Name\nNorth crate\nSouth crate" };
+      const into = { orgId, space: "shelf", kind: "crates" };
+      const { mapping, fingerprint } = yield* transfer.check(as("rhea"), { ...into, source });
+      const asker = yield* engine.asker(as("rhea"), orgId);
+      // Both were looked through before either was saved.
+      const [one, two] = yield* Effect.forEach(["one", "two"], (requestId) =>
+        readyImport(asker, { ...into, source, mapping, fingerprint, requestId }),
+      );
+      if ("applied" in one! || "applied" in two!) throw new Error("already added");
+      assert.strictEqual((yield* saveImport(asker, one!)).added, 2);
+      const again = yield* Effect.flip(saveImport(asker, two!));
+      assert.include(String(again), IMPORT_CHANGED);
+      const { runs } = yield* transfer.runs(as("rhea"), into);
+      assert.deepStrictEqual(
+        runs.map((run) => run.added),
+        [2],
+      );
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a file or a list too large is said so or brought whole, never cut", () =>
