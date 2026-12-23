@@ -1,3 +1,4 @@
+import { kinCellReach } from "@t3tools/client-runtime/kin/engine/cells";
 import {
   kinCellCommand,
   kinRowCurrency,
@@ -22,6 +23,8 @@ import type { EngineHost } from "./engineHost";
 import type { EngineActs } from "./useEngineActs";
 import { toastKinDone } from "../kinUndoToast";
 
+const mapUrl = (query: string) => `https://www.google.com/maps/search/?api=1&query=${query}`;
+
 type Field = KinRecordLook["fields"][number];
 /** Typed in place: one plain value. Links, files, times and several people go through the form. */
 const inPlace = ({ column }: Field) => {
@@ -38,6 +41,8 @@ const inPlace = ({ column }: Field) => {
   );
 };
 
+const isOnePerson = ({ column: { type } }: Field) => type._tag === "person" && !type.many;
+
 const valueOf = (field: Field, raw: KinEngineCell | undefined): KinSpaceValue => {
   if (raw === null || raw === undefined || field.text === null) return null;
   if (typeof raw !== "object")
@@ -45,7 +50,7 @@ const valueOf = (field: Field, raw: KinEngineCell | undefined): KinSpaceValue =>
   if (raw._tag === "money" && raw.amounts.length === 1 && raw.amounts[0] !== undefined)
     return raw.amounts[0];
   if (raw._tag === "texts") return kinTextsDraft(raw.texts);
-  if (raw._tag === "people" && raw.who.length === 1) return raw.who[0]?.id ?? null;
+  if (raw._tag === "people" && isOnePerson(field)) return raw.who[0]?.id ?? null;
   if (raw._tag === "links" && raw.to.length === 1) {
     const one = raw.to[0];
     return one === undefined || one.id === null ? field.text : { key: one.id, title: one.title };
@@ -139,6 +144,16 @@ export function EngineRecordFields(props: {
   const shown = plain(all ? every : look.fields);
   const mayEdit = props.edits && host.online && host.may;
   const kit = props.kit(every.map((one) => [one, look.row.cells[one.name]] as const));
+  const linksOf = (name: string) => {
+    const cell = look.row.cells[name];
+    if (cell !== null && typeof cell === "object" && cell._tag === "links")
+      return cell.to.map(({ id, title }) => ({
+        text: title,
+        open: id === null ? undefined : () => host.open({ id, kind: id.split(":")[0]! }),
+      }));
+    const role = every.find((one) => one.name === name)?.role;
+    return role === undefined ? [] : kinCellReach(role, cell, mapUrl);
+  };
   const row: KinSpaceRow = {
     key: look.row.id,
     rev: look.row.rev,
@@ -181,6 +196,7 @@ export function EngineRecordFields(props: {
           }}
           list={ENGINE_LIST}
           row={row}
+          linksOf={linksOf}
           fields={shown.map((one) => ({
             ...engineField(one.column),
             ...(one.column.type._tag === "link" && !one.column.type.many
