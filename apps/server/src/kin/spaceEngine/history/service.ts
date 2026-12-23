@@ -142,7 +142,13 @@ export const makeSpaceHistory = () => {
         home: viewer.home,
       };
       for (const item of found.items) {
-        const entry = buildHistoryEntry({ c: viewer.c, who: one.who, ...item, lookup });
+        const entry = buildHistoryEntry({
+          c: viewer.c,
+          who: one.who,
+          about: about.row.id,
+          ...item,
+          lookup,
+        });
         // A blank that became another kind of blank reads as no change, so the next one takes its place.
         if (entry !== undefined) lines.push({ ...item, entry });
       }

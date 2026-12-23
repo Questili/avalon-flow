@@ -298,11 +298,13 @@ export const buildHistoryEntry = (input: {
   readonly c: C;
   readonly who: Who;
   readonly row: RawRow;
-  readonly own: boolean;
+  /** The record whose page this is read on; none for a list of what happened anywhere. */
+  readonly about?: string;
   readonly change: Change;
   readonly lookup: HistoryLookup;
 }): KinEngineHistoryEntry | undefined => {
-  const { c, who, row, own, change, lookup } = input;
+  const { c, who, row, about, change, lookup } = input;
+  const own = row.id === about;
   const kind = c.kinds[row.kind];
   const words = kind
     ? kindWords(kind.name, kind.d as never)
@@ -335,6 +337,10 @@ export const buildHistoryEntry = (input: {
     (one) => !kind?.fields[one.field]?.d.auto || drawnWords(c).has(one.field),
   );
   const changes = told.length > 0 ? told : all;
+
+  /** Its page and the line itself already say what was added, and to what. */
+  const isRepeated = ({ field, to }: KinEngineHistoryFieldChange) =>
+    about !== undefined && change.op === "add" && (to === title || change.became[field] === about);
 
   // Hidden-field-only edits and moves leave no visible diff, so they must disappear completely.
   if ((change.op === "edit" || change.op === "move") && changes.length === 0 && !isPutBack(change))
@@ -435,7 +441,7 @@ export const buildHistoryEntry = (input: {
     ...(forWhom === undefined ? {} : { forWhom }),
     ...(via === undefined ? {} : { via }),
     summary,
-    changes: change.op === "reverse" ? [] : changes,
+    changes: change.op === "reverse" ? [] : changes.filter((one) => !isRepeated(one)),
   };
 };
 

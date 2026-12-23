@@ -200,6 +200,13 @@ describe("SpaceHistory", () => {
         assert.strictEqual(third?.changes[0]?.from, "20 Dec 2026");
         assert.strictEqual(third?.changes[0]?.to, "28 Dec 2026");
 
+        // The page and each line's own words name both, so what they started with doesn't again.
+        const started = devPage.entries
+          .filter((e) => e.op === "add")
+          .flatMap((e) => e.changes.map((c) => c.to));
+        assert.isAbove(started.length, 0);
+        assert.notIncludeMembers(started, ["Booking app", "Build the API"]);
+
         // Pagination: limit 2 returns 2 entries + exact count of remaining visible entries (not hidden ones).
         const page1 = yield* engine.history(as("dev"), { orgId, record: project, limit: 2 });
         assert.lengthOf(page1.entries, 2);
