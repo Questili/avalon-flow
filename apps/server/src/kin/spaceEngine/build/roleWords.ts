@@ -101,11 +101,11 @@ const wordsOf = ({ add, own, steps }: Acts) => [...(add ? ["add"] : []), ...own,
 /** Many steps are said as that, and named behind the line. */
 const actsOf = (c: C, kind: string, acts: Iterable<string>, more: Array<string>): Acts => {
   const all = new Set(acts);
-  const every = Object.keys(c.kinds[kind]!.d.moves ?? {});
-  // Moves that share their words, one for each stage, are one step to whoever reads this.
-  const said = (acts: ReadonlyArray<string>) => [
-    ...new Set(acts.map((act) => quoted(moveWord(c.def, kind, act)))),
+  // Two steps of one name, each from its own stage, are one to whoever reads this.
+  const said = (some: ReadonlyArray<string>) => [
+    ...new Set(some.map((act) => quoted(moveWord(c.def, kind, act)))),
   ];
+  const every = Object.keys(c.kinds[kind]!.d.moves ?? {});
   const steps = said(every.filter((act) => all.has(act)));
   const left = said(every.filter((act) => !all.has(act)));
   const most = steps.length >= NAMED && left.length < NAMED;

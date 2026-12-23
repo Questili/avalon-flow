@@ -3,7 +3,13 @@ import type { KinEngineTransferField, KinImportDateFormat } from "@t3tools/contr
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
 import { readText } from "../textShapes.ts";
-import { parseDateTimeCell, parseMoneyValue, parseNumberCell, parseYesNoCell } from "./csv.ts";
+import {
+  isTooLong,
+  parseDateTimeCell,
+  parseMoneyValue,
+  parseNumberCell,
+  parseYesNoCell,
+} from "./csv.ts";
 import type { Named, nameFinder } from "./matching.ts";
 
 const FITS = 5;
@@ -64,6 +70,7 @@ const asTyped = (as: string | undefined, raw: string): { readonly text: string }
 
 /** "6 days" as 6, when days is what the field counts in. */
 const withoutUnit = (raw: string, unit: string) => {
+  if (isTooLong(raw)) return raw;
   const [, amount, word] = /^(.*\d)\s*(\D+)$/u.exec(raw.trim()) ?? [];
   const one = (text: string) => text.trim().toLowerCase().replace(/s$/, "");
   return amount !== undefined && word !== undefined && one(word) === one(unit) ? amount : raw;
