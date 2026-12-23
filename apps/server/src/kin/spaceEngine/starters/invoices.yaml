@@ -1531,7 +1531,7 @@ examples:
       - { expect: { r.in_advance: 15000, r.done: true } }
       - { refuse: { add: receipts, with: { advance: adv } }, because: once }
       - { refuse: { add: receipts, with: { dated: 2027-01-10 } }, because: for_one_thing }
-  - say: Lumen accepts a ₹10,62,000 quote. It asks for an invoice until one is made. A second quote is past its last day.
+  - say: Lumen accepts a ₹10,62,000 quote. It asks for an invoice until one is made. A second quote is past its last day, and once void it counts nowhere.
     today: 2026-12-22
     me: rhea
     steps:
@@ -1567,9 +1567,15 @@ examples:
           with: { what: Booking app, client: lumen, quote: q, typed_total: 1062000 },
         }
       - { expect: { q.invoiced: 1, q.left_to_invoice: "no" } }
-      - { add: quotes, as: old, with: { what: Clinic signs, client: lumen, typed_total: 5000 } }
+      - {
+          add: quotes,
+          as: old,
+          with: { what: Clinic signs, client: lumen, project: app, typed_total: 5000 },
+        }
       - { move: old, by: send, with: { dated: 2026-11-20, valid_until: 2026-12-20 } }
-      - { expect: { old.expired: "yes", old.total: 5000 } }
+      - { expect: { old.expired: "yes", old.total: 5000, app.awaiting_answer: 5000 } }
+      - { move: old, by: void }
+      - { expect: { app.awaiting_answer: 0, app.quoted: 1062000 } }
   - say: You find a wrong amount on an issued invoice. Correcting it needs your tap, and it can't go below what was already paid.
     today: 2026-12-22
     me: rhea

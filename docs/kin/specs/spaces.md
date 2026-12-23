@@ -199,6 +199,25 @@ When updating a live company, `touchedBy` (`checker/touched.ts`) narrows the che
 figures, lists and roles that changed: unchanged kinds are tried only where they interact with what
 changed, and planted mistakes are asked only of touched places.
 
+### The same question is searched once
+
+The search looks at what Spaces do and never at what they call it. So a pass is kept under a key of
+what they do (`checker/behaviour.ts`), beside what was live and which parts were narrowed to, and
+answers the next check with the same key (`checker/passes.ts`).
+
+- **Left out of the key:** what kinds, steps, fields, values, figures and the Space are called, its
+  icon, what a wait and an example say, what a printed page holds, and the letters of a number's
+  pattern. A refusal can name a field or a step, and two that read alike pass for one, so which of
+  those labels are the same stays in. So does the whole pattern when a formula, a uniqueness rule or
+  another number could tell it by its letters. When unsure, it stays in.
+- **Always looked at:** that it reads, its own examples, what differs from the live version, live
+  records, and its pages. Words can break those.
+- **Where passes come from:** the company's own last checks, and `starters/passes.json` for every
+  company of unchanged ready-made Spaces. A live Space whose words alone changed needs none but its own.
+- **A pass is only as good as its search.** It carries a fingerprint of the files a search runs, so
+  one from another search is never read. After changing those files or a ready-made Space, run
+  `node apps/server/src/kin/spaceEngine/starters/makePasses.ts`; a test fails until you do.
+
 ### Role proof
 
 Every read goes through `eyes` (`sight.ts`), which leaves hidden records out. Taking hidden records
@@ -243,7 +262,7 @@ and memory caps are only hard stops against a hang or runaway memory, and trippi
 
 **`unfinished` is never `passed`, and cannot be published.** Everything left out is listed under
 `unchecked`. A quick check always returns `unfinished`. A new engine fingerprint (`ENGINE_ID`) makes
-earlier checks stale.
+earlier checks stale; its second part names the search alone, and passes hold for as long as that does.
 
 ### What is sampled
 
