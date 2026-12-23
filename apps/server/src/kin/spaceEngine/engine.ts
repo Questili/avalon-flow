@@ -15,6 +15,7 @@ import {
   takenBy,
 } from "./lang.ts";
 import {
+  compared,
   cx,
   curAt,
   find,
@@ -91,7 +92,7 @@ function clashCheck(
         o.id !== r.id &&
         !o.undone &&
         (!x.see || x.see(o)) &&
-        filled.some((fields) => fields.every((f) => o.f[f] === r.f[f])) &&
+        filled.some((fields) => fields.every((f) => compared(k, o.f, f) === compared(k, r.f, f))) &&
         counts(x, o) &&
         meets(o),
     );
@@ -955,7 +956,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       (o) =>
         o.id !== now.id &&
         !o.undone &&
-        u.fields.every((f) => o.f[f] === now.f[f]) &&
+        u.fields.every((f) => compared(k, o.f, f) === compared(k, now.f, f)) &&
         (!u.where || run(tx, u.where, o) === true),
     );
     const stamp = momentOf(s);

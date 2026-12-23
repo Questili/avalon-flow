@@ -241,6 +241,7 @@ const HIRES: Source = {
           hire: { type: "link", to: "hires", part: true, need: true },
           what: { type: "text", need: true },
         },
+        unique: { fields: ["hire", "what"], say: "That is on this hire already." },
       },
       money: {
         posted: true,
@@ -324,7 +325,14 @@ const someValue = (d: Dice, s: State, ty: T): Raw => {
     case "files":
       return ["f1"];
     default:
-      return d.pick(["Nila Foods", "Émile", "plain", "x'); DROP TABLE kin_people; --"]);
+      return d.pick([
+        "Nila Foods",
+        "Émile",
+        "EMILE",
+        " émile",
+        "plain",
+        "x'); DROP TABLE kin_people; --",
+      ]);
   }
 };
 const SHAPED: Readonly<Record<string, string>> = {
@@ -1433,6 +1441,76 @@ roles:
   guest: { products: { see: all, do: [] }, branches: { see: "open = 'yes'", do: [] }, shelves: { see: all, do: [] } }
   blind: { products: { see: all, do: [] }, branches: { see: all, do: [] }, shelves: { see: all, show: [product], do: [] } }
 `;
+it.effect("takes a name once, however it is typed, and tells it from another", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const goods = (unique: string, version: number): Source => ({
+      space: "shop",
+      version,
+      body: `space: shop
+name: Shop
+kinds:
+  goods: { title: name, fields: { name: { type: text, need: true }, note: { type: text } }${unique} }
+  posts: { posted: true, fields: { ref: { type: text } }, unique: { fields: [ref], say: Posted already. } }
+roles: {}
+`,
+    });
+    const one = ", unique: { fields: [name], say: There is one. }";
+    yield* published(store, "org", [goods("", 1)]);
+    let n = 0;
+    const put = Effect.fnUntraced(function* (kind: string, field: string, text: string) {
+      const outcome = yield* act(store, "org", `r${(n += 1)}`, [
+        { do: "add", kind, with: { [field]: text } },
+      ]);
+      return "no" in outcome ? outcome.no : "saved";
+    });
+    assert.strictEqual(yield* put("goods", "name", "Tea towel"), "saved");
+    assert.strictEqual(yield* put("goods", "name", "Crème brûlée"), "saved");
+    assert.strictEqual(yield* put("goods", "name", "tea  TOWEL"), "saved");
+    const { definition } = yield* store.company("org");
+    const ask = {
+      sources: [goods(one, 2)],
+      over: definition,
+      checkId: "c",
+      by: "rhea",
+      holds: true,
+    };
+    const stopped = yield* store.publish("org", ask);
+    assert.include(stopped.ok ? "" : stopped.say, "“Tea towel” and “tea  TOWEL”");
+    assert.strictEqual(
+      "ok" in (yield* act(store, "org", "gone", [{ do: "reverse", id: "goods:3" }])),
+      true,
+    );
+    // The names already there count from the first save of the new version.
+    yield* published(store, "org", [goods(one, 2)]);
+    for (const text of [
+      "Tea towel",
+      "TEA TOWEL",
+      " tea\u00a0towel ",
+      "Creme Brulee",
+      "Cre\u0300me brûlée",
+    ])
+      assert.strictEqual(yield* put("goods", "name", text), "There is one.", text);
+    // A mark that is a letter of its own, or a sign, is another name.
+    for (const text of ["Tea-towel", "Tea towels", "की", "का", "C++", "C"])
+      assert.strictEqual(yield* put("goods", "name", text), "saved", text);
+    const edit = yield* act(store, "org", "edit", [
+      { do: "edit", id: "goods:1", with: { name: "TEA TOWEL" } },
+    ]);
+    assert.isTrue("ok" in edit);
+    assert.strictEqual(yield* put("goods", "name", "tea towel"), "There is one.");
+    // One changed while its text wasn't compared is looked at again once it is.
+    yield* published(store, "org", [goods("", 3)]);
+    yield* act(store, "org", "away", [{ do: "edit", id: "goods:1", with: { name: "Dish cloth" } }]);
+    yield* published(store, "org", [goods(one, 4)]);
+    assert.strictEqual(yield* put("goods", "name", "dish CLOTH"), "There is one.");
+    assert.strictEqual(yield* put("goods", "name", "tea towel"), "saved");
+    // Posted ones, whose rows never change, are compared the same way.
+    assert.strictEqual(yield* put("posts", "ref", "Ab 1"), "saved");
+    assert.strictEqual(yield* put("posts", "ref", "AB 1"), "Posted already.");
+  }).pipe(Effect.provide(memory)),
+);
+
 it.effect("calls a record after two things, and leaves out the one a reader may not know", () =>
   Effect.gen(function* () {
     const store = yield* newStore;

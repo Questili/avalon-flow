@@ -25,7 +25,7 @@ import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/im
 import { isCurrency } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
-import { cx, empty, run, type Rec } from "../engine.ts";
+import { compared, cx, empty, run, type Rec } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { isPausedFor } from "../service/lists.ts";
@@ -521,7 +521,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     const first = new Map<string, number>();
     for (const { at, f } of rows) {
       const here = clashing(f);
-      const key = keyOf(by.map((one) => f[one]));
+      const key = keyOf(by.map((one) => compared(kind, f, one)));
       const before = first.get(key);
       if (here.length > 0) askAbout(at, say, named(here), true);
       else if (before !== undefined)

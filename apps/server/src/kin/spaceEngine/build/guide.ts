@@ -126,7 +126,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE on add (not edit) or on a move, on the record as the move leaves it (already at its new stage); MAY read today/now
   stages: {settled: {always: {say: "It isn't paid.", is: "owed = 0"}}} # true for as long as it is at that stage: any save that would break it is refused, on this record or another (a payment reversed). Move the record back first. Like rules, no today, me or company
   # tell: true on a rule, only_if, always, unique or apart: everyone it stops reads its say, even when it rests on records they can't open. Only when say gives nothing away
-  unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages
+  unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages; "Tea towel" and " tea TOWEL" are the same, accents too
   # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save, instead of refusing.
   apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # A plain day at the end stays free for the next one, as at a hotel. When the last day is used up too (time off, a hire by the day): to: "last_day + 1"
   # each: [doctor, room, patient] instead of by: no two that share any ONE of them overlap. Never write an overlap as a count() rule.
