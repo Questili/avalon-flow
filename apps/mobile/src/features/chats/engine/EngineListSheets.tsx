@@ -17,7 +17,11 @@ import { engineDayAfter, engineFilterOf, engineWithFilter, type EngineFilter } f
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
 /** On iOS a sheet's button loses its first tap to the closing keyboard with "handled". */
-const TAPS = { keyboardShouldPersistTaps: "always" } as const;
+const TYPING = {
+  keyboardShouldPersistTaps: "always",
+  keyboardDismissMode: "on-drag",
+  automaticallyAdjustKeyboardInsets: true,
+} as const;
 
 /** Keeps how a list looks now under a name, or renames a view already kept. */
 export function EngineViewSheet(props: {
@@ -47,7 +51,7 @@ export function EngineViewSheet(props: {
       dismissDisabled={state.saving}
       onClose={close}
     >
-      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TAPS}>
+      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
         {state.saveProblem === null ? null : <Notice tone="danger" message={state.saveProblem} />}
         <ListSection>
           <KinWorkTextField
@@ -131,7 +135,7 @@ export function EngineFilterSheet(props: {
   };
   return (
     <Sheet title={currency === null ? label : `${label} (${currency})`} onClose={props.onClose}>
-      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TAPS}>
+      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
         <ListSection>
           {type._tag === "date" ? (
             <>

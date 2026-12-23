@@ -414,7 +414,7 @@ function Change(props: { readonly change: KinEngineHistoryFieldChange; readonly 
           </Text>
         )}
         {to === null ? null : (
-          <Text textRole="footnote" numberOfLines={3} className="text-foreground">
+          <Text textRole="footnote" {...lines} className="text-foreground">
             {to}
           </Text>
         )}
