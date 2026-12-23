@@ -104,7 +104,7 @@
   "packages/client-runtime/src/kin/kinBrand.ts": 5,
   "packages/client-runtime/src/kin/kinBudget.ts": 6,
   "packages/client-runtime/src/kin/kinCacheDaily.ts": 1,
-  "packages/client-runtime/src/kin/kinCardPresentation.ts": 15,
+  "packages/client-runtime/src/kin/kinCardPresentation.ts": 14,
   "packages/client-runtime/src/kin/kinChart.ts": 1,
   "packages/client-runtime/src/kin/kinChartLayout.ts": 1,
   "packages/client-runtime/src/kin/kinChatFeed.ts": 22,
