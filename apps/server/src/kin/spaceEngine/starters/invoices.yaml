@@ -40,7 +40,7 @@ kinds:
       bill_to_name: { words: Bill to, type: text }
       bill_to_address: { words: Billing address, type: text, long: true, as: address }
       bill_to_tax_number: { words: Tax number, type: text }
-      bill_to_place: { words: Place of supply, type: text }
+      bill_to_place: { words: Place of supply, type: text, as: place }
       bill_to_email: { words: Billing email, type: text, as: email }
       issued: { words: Issued on, type: date, need_at: [issued], suggest: "today" }
       due: { words: Due, type: date }
@@ -55,7 +55,22 @@ kinds:
           need: true,
           start: "if(blank(company.tax_rate) or company.tax_registered = 'no', 0, company.tax_rate)",
         }
-      abroad: { words: Client is abroad, type: choice, of: ["yes", "no"], start: "'no'" }
+      export_taxed:
+        {
+          words: Tax is paid on the export,
+          type: choice,
+          of: ["yes", "no"],
+          need: true,
+          start: "'no'",
+        }
+      prices_include_tax:
+        {
+          words: Prices include tax,
+          type: choice,
+          of: ["yes", "no"],
+          need: true,
+          start: "if(blank(company.prices_include_tax), 'no', company.prices_include_tax)",
+        }
       code: { words: HSN or SAC, type: text, start: "company.tax_code" }
       looks_after: { words: Looked after by, type: person, start: "me" }
       file: { words: PDF, type: file, print: invoice }
@@ -107,10 +122,15 @@ kinds:
               say: "This client pays the tax themselves. Set the tax to 0.",
               is: "tax = 0 or pays_own_tax = 'no'",
             }
+          export_untaxed:
+            {
+              say: "This client is abroad, and a sale abroad goes out without tax. Set the tax to 0, or say that tax is paid on the export.",
+              is: "tax = 0 or abroad = 'no' or export_taxed = 'yes'",
+            }
           place_known:
             {
               say: "Say where the client is under Place of supply, so the right tax is charged.",
-              is: "if(tax > 0 and abroad = 'no' and blank(billed_place) and not blank(company.state_tax_name), 'unknown', 'known') = 'known'",
+              is: "if(tax > 0 and blank(billed_place) and not blank(company.state_tax_name), 'unknown', 'known') = 'known'",
             }
       correct:
         { words: Correct the amount, from: [issued], to: issued, asks: [typed_total], tap: true }
@@ -125,14 +145,17 @@ kinds:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
       theirs: "project.theirs"
       net: "sum(lines.amount)"
-      total: "if(count(lines) = 0, if(blank(typed_total), 0, typed_total), net + tax)"
+      total: "if(count(lines) = 0, if(blank(typed_total), 0, typed_total), net + tax_on_top)"
       # Each of the taxes it is split into is rounded by itself. A draft counts as one until Issue settles
       # where it is supplied, so nobody can tell a client's place from an amount.
-      tax: "if(count(lines) > 0, tax_parts * sum(lines.amount by part_rate as round(amount * part_rate / 100)), if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, tax_parts * round(typed_total * tax_percent / (tax_parts * (100 + tax_percent))))))"
+      tax_on_top: "tax_parts * sum(lines.amount where invoice.prices_include_tax = 'no' by part_rate as round(amount * part_rate / 100))"
+      # Out of prices that have it in them, or out of a typed total, it is what the value before tax leaves.
+      tax_inside: "sum(lines.amount where invoice.prices_include_tax = 'yes' by taxed_at as amount - round(amount * 100 / (100 + taxed_at)))"
+      tax: "if(count(lines) > 0, tax_on_top + tax_inside, if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + tax_percent)))))"
       taxable: "total - tax"
       # A sale inside the company's own state is taxed in two equal halves, any other by one tax.
-      first_half: "if(in_halves = 'yes', round(tax / 2), 0)"
-      second_half: "tax - first_half - whole_tax"
+      first_half: "tax - second_half - whole_tax"
+      second_half: "if(in_halves = 'yes', round(tax / 2), 0)"
       whole_tax: "if(in_halves = 'yes', 0, tax)"
       whole_tax_name: "if(blank(company.state_tax_name), company.tax_name, 'IGST')"
       one_rate:
@@ -159,9 +182,11 @@ kinds:
       overdue: "if(status = 'overdue', owed, 0)"
       days_late: "if(status = 'overdue', days(due_on, today), 0)"
       same_state: "if(blank(bill_to_place) or blank(company.state), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
-      splits_here: "if(blank(billed_place) or blank(company.state) or abroad = 'yes' or blank(company.state_tax_name), 'no', if(billed_place = company.state, 'yes', 'no'))"
+      splits_here: "if(blank(billed_place) or blank(company.state) or blank(company.state_tax_name), 'no', if(billed_place = company.state, 'yes', 'no'))"
       in_halves: "if(stage = 'draft', splits_here, if(tax_parts = 2, 'yes', 'no'))"
-      billed_place: "if(blank(bill_to_place), client.place_of_supply, bill_to_place)"
+      billed_place: "if(not blank(bill_to_place), bill_to_place, if(blank(state_of(bill_to_tax_number)), client.place, state_of(bill_to_tax_number)))"
+      # Only where a sale within a state is taxed in two halves does it matter which country a place is in.
+      abroad: "if(blank(billed_place) or blank(company.state_tax_name), 'no', if(blank(state_of(billed_place)), 'yes', 'no'))"
       is_registered: "if(not blank(registered), registered, if(blank(company.state_tax_name) or not blank(company.tax_number), company.tax_registered, 'no'))"
       pays_own_tax: "if(blank(client.accounts_for_tax), 'no', client.accounts_for_tax)"
       billed_name: "if(blank(bill_to_name), client.name, bill_to_name)"
@@ -218,7 +243,7 @@ kinds:
           show: [billed_address, { show: billed_tax_number, called: billed_tax_label }]
         dates: [{ show: issued, words: Date }, { show: due_on, words: Due }]
         facts:
-          - { show: billed_place, words: Place of supply }
+          - { show: billed_place, words: Place of supply, as: place }
           - { show: reverse_charge, words: Tax payable on reverse charge }
         lists:
           items:
@@ -241,9 +266,16 @@ kinds:
             }
         totals:
           - { show: taxable, words: Taxable value }
-          - { show: first_half, words: CGST, at: half_rate }
-          - { show: second_half, called: company.state_tax_name, at: half_rate }
-          - { show: whole_tax, called: whole_tax_name, at: one_rate }
+          - each: items
+            by: taxed_at
+            show:
+              - { show: rate_first, words: CGST, at: half_rate }
+              - { show: rate_second, called: company.state_tax_name, at: half_rate }
+              - { show: rate_whole, called: whole_tax_name, at: taxed_at }
+            none:
+              - { show: first_half, words: CGST, at: half_rate }
+              - { show: second_half, called: company.state_tax_name, at: half_rate }
+              - { show: whole_tax, called: whole_tax_name, at: one_rate }
           - { show: total, big: true }
           - { show: from_advance, words: Less advance, less: true }
           - { show: received, words: Less received, less: true }
@@ -273,6 +305,14 @@ kinds:
       amount: "round(qty * rate)"
       taxed_at: "if(blank(tax_percent), invoice.tax_percent, tax_percent)"
       part_rate: "taxed_at / invoice.tax_parts"
+      # All that is charged at this line's rate, and the tax on it: one line of a page for each rate.
+      at_rate: "sum(lines.amount where currency = this.currency and invoice = this.invoice and taxed_at = this.taxed_at)"
+      rate_tax: "if(invoice.prices_include_tax = 'yes', at_rate - round(at_rate * 100 / (100 + taxed_at)), invoice.tax_parts * round(at_rate * part_rate / 100))"
+      rate_first: "rate_tax - rate_second - rate_whole"
+      rate_second: "if(invoice.in_halves = 'yes', round(rate_tax / 2), 0)"
+      rate_whole: "if(invoice.in_halves = 'yes', 0, rate_tax)"
+      half_rate: { is: "taxed_at / 2", unit: "%" }
+      whole_tax_name: "invoice.whole_tax_name"
   payments:
     posted: true
     title: paid_on
@@ -369,10 +409,10 @@ kinds:
       # The amount has its tax in it: at the rate its invoice charged, or the same share of it where that
       # had several. The share is out of 100,000 so it keeps enough decimals to come out to the paisa.
       tax_share: "if(invoice.total = 0, 0, invoice.tax * 100000 / invoice.total)"
-      tax: "if(one_rate = 0, if(invoice.tax = 0, 0, if(in_halves = 'yes', 2 * round(amount * tax_share / 200000), round(amount * tax_share / 100000))), if(in_halves = 'yes', 2 * round(amount * one_rate / (200 + 2 * one_rate)), round(amount * one_rate / (100 + one_rate))))"
+      tax: "if(one_rate = 0, if(invoice.tax = 0, 0, round(amount * tax_share / 100000)), amount - round(amount * 100 / (100 + one_rate)))"
       taxable: "amount - tax"
-      first_half: "if(in_halves = 'yes', round(tax / 2), 0)"
-      second_half: "tax - first_half - whole_tax"
+      first_half: "tax - second_half - whole_tax"
+      second_half: "if(in_halves = 'yes', round(tax / 2), 0)"
       whole_tax: "if(in_halves = 'yes', 0, tax)"
       whole_tax_name: "invoice.whole_tax_name"
     rules:
@@ -395,7 +435,7 @@ kinds:
           [
             { show: invoice, words: For invoice },
             { show: invoice_day, words: Invoice date },
-            { show: place, words: Place of supply },
+            { show: place, words: Place of supply, as: place },
           ]
         totals:
           - { show: taxable, words: Taxable value }
@@ -534,7 +574,7 @@ kinds:
       bill_to_name: { words: Bill to, type: text }
       bill_to_address: { words: Billing address, type: text, long: true, as: address }
       bill_to_tax_number: { words: Tax number, type: text }
-      bill_to_place: { words: Place of supply, type: text }
+      bill_to_place: { words: Place of supply, type: text, as: place }
       bill_to_email: { words: Billing email, type: text, as: email }
       dated: { words: Dated, type: date, suggest: "today" }
       valid_until: { words: Valid until, type: date }
@@ -548,7 +588,22 @@ kinds:
           need: true,
           start: "if(blank(company.tax_rate) or company.tax_registered = 'no', 0, company.tax_rate)",
         }
-      abroad: { words: Client is abroad, type: choice, of: ["yes", "no"], start: "'no'" }
+      export_taxed:
+        {
+          words: Tax is paid on the export,
+          type: choice,
+          of: ["yes", "no"],
+          need: true,
+          start: "'no'",
+        }
+      prices_include_tax:
+        {
+          words: Prices include tax,
+          type: choice,
+          of: ["yes", "no"],
+          need: true,
+          start: "if(blank(company.prices_include_tax), 'no', company.prices_include_tax)",
+        }
       code: { words: HSN or SAC, type: text, start: "company.tax_code" }
       looks_after: { words: Looked after by, type: person, start: "me" }
       file: { words: PDF, type: file, print: quotation }
@@ -595,7 +650,8 @@ kinds:
             typed_total: typed_total
             typed_tax: typed_tax
             tax_percent: tax_percent
-            abroad: abroad
+            export_taxed: export_taxed
+            prices_include_tax: prices_include_tax
             code: code
             looks_after: looks_after
             notes: notes
@@ -614,12 +670,14 @@ kinds:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
       theirs: "project.theirs"
       net: "sum(quote_lines.amount)"
-      total: "if(count(quote_lines) = 0, if(blank(typed_total), 0, typed_total), net + tax)"
-      tax: "if(count(quote_lines) > 0, if(rounds_in_halves = 'yes', 2 * sum(quote_lines.amount by taxed_at as round(amount * taxed_at / 200)), sum(quote_lines.amount by taxed_at as round(amount * taxed_at / 100))), if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, if(rounds_in_halves = 'yes', 2 * round(typed_total * tax_percent / (200 + 2 * tax_percent)), typed_total - round(typed_total * 100 / (100 + tax_percent))))))"
+      total: "if(count(quote_lines) = 0, if(blank(typed_total), 0, typed_total), net + tax_on_top)"
+      tax_on_top: "if(rounds_in_halves = 'yes', 2 * sum(quote_lines.amount where quote.prices_include_tax = 'no' by taxed_at as round(amount * taxed_at / 200)), sum(quote_lines.amount where quote.prices_include_tax = 'no' by taxed_at as round(amount * taxed_at / 100)))"
+      tax_inside: "sum(quote_lines.amount where quote.prices_include_tax = 'yes' by taxed_at as amount - round(amount * 100 / (100 + taxed_at)))"
+      tax: "if(count(quote_lines) > 0, tax_on_top + tax_inside, if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + tax_percent)))))"
       taxable: "total - tax"
       # A sale inside the company's own state is taxed in two equal halves, any other by one tax.
-      first_half: "if(in_halves = 'yes', round(tax / 2), 0)"
-      second_half: "tax - first_half - whole_tax"
+      first_half: "tax - second_half - whole_tax"
+      second_half: "if(in_halves = 'yes', round(tax / 2), 0)"
       whole_tax: "if(in_halves = 'yes', 0, tax)"
       whole_tax_name: "if(blank(company.state_tax_name), company.tax_name, 'IGST')"
       one_rate:
@@ -628,9 +686,11 @@ kinds:
           unit: "%",
         }
       half_rate: { is: "one_rate / 2", unit: "%" }
-      rounds_in_halves: "if(blank(bill_to_place) or blank(company.state) or abroad = 'yes' or blank(company.state_tax_name), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
-      in_halves: "if(blank(billed_place) or blank(company.state) or abroad = 'yes' or blank(company.state_tax_name), 'no', if(billed_place = company.state, 'yes', 'no'))"
-      billed_place: "if(blank(bill_to_place), client.place_of_supply, bill_to_place)"
+      rounds_in_halves: "if(blank(bill_to_place) or blank(company.state) or blank(company.state_tax_name), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
+      in_halves: "if(blank(billed_place) or blank(company.state) or blank(company.state_tax_name), 'no', if(billed_place = company.state, 'yes', 'no'))"
+      billed_place: "if(not blank(bill_to_place), bill_to_place, if(blank(state_of(bill_to_tax_number)), client.place, state_of(bill_to_tax_number)))"
+      # Only where a sale within a state is taxed in two halves does it matter which country a place is in.
+      abroad: "if(blank(billed_place) or blank(company.state_tax_name), 'no', if(blank(state_of(billed_place)), 'yes', 'no'))"
       billed_name: "if(blank(bill_to_name), client.name, bill_to_name)"
       billed_address: "if(blank(bill_to_address), client.address, bill_to_address)"
       billed_tax_number: "if(not blank(bill_to_tax_number), bill_to_tax_number, if(blank(client.gstin), client.tax_number, client.gstin))"
@@ -654,7 +714,7 @@ kinds:
           name: billed_name
           show: [billed_address, { show: billed_tax_number, called: billed_tax_label }]
         dates: [{ show: dated, words: Date }, valid_until]
-        facts: [{ show: billed_place, words: Place of supply }]
+        facts: [{ show: billed_place, words: Place of supply, as: place }]
         lists:
           items:
             list: quote_lines
@@ -669,9 +729,16 @@ kinds:
             none: { what: what, code: code, amount: taxable }
         totals:
           - { show: taxable, words: Value before tax }
-          - { show: first_half, words: CGST, at: half_rate }
-          - { show: second_half, called: company.state_tax_name, at: half_rate }
-          - { show: whole_tax, called: whole_tax_name, at: one_rate }
+          - each: items
+            by: taxed_at
+            show:
+              - { show: rate_first, words: CGST, at: half_rate }
+              - { show: rate_second, called: company.state_tax_name, at: half_rate }
+              - { show: rate_whole, called: whole_tax_name, at: taxed_at }
+            none:
+              - { show: first_half, words: CGST, at: half_rate }
+              - { show: second_half, called: company.state_tax_name, at: half_rate }
+              - { show: whole_tax, called: whole_tax_name, at: one_rate }
           - { show: total, big: true }
         in_words: [total]
         notes: [{ show: message, words: Terms }]
@@ -692,6 +759,14 @@ kinds:
     values:
       amount: "round(qty * rate)"
       taxed_at: "if(blank(tax_percent), quote.tax_percent, tax_percent)"
+      # All that is charged at this line's rate, and the tax on it: one line of a page for each rate.
+      at_rate: "sum(quote_lines.amount where currency = this.currency and quote = this.quote and taxed_at = this.taxed_at)"
+      rate_tax: "if(quote.prices_include_tax = 'yes', at_rate - round(at_rate * 100 / (100 + taxed_at)), if(quote.rounds_in_halves = 'yes', 2 * round(at_rate * taxed_at / 200), round(at_rate * taxed_at / 100)))"
+      rate_first: "rate_tax - rate_second - rate_whole"
+      rate_second: "if(quote.in_halves = 'yes', round(rate_tax / 2), 0)"
+      rate_whole: "if(quote.in_halves = 'yes', 0, rate_tax)"
+      half_rate: { is: "taxed_at / 2", unit: "%" }
+      whole_tax_name: "quote.whole_tax_name"
 figures:
   owed: "sum(invoices.owed)"
   owed_count: "count(invoices where owing = 'yes')"
@@ -737,7 +812,8 @@ roles:
             typed_total,
             typed_tax,
             tax_percent,
-            abroad,
+            export_taxed,
+            prices_include_tax,
             code,
             message,
             notes,
@@ -786,7 +862,8 @@ roles:
             typed_total,
             typed_tax,
             tax_percent,
-            abroad,
+            export_taxed,
+            prices_include_tax,
             code,
             message,
             notes,
@@ -2091,7 +2168,7 @@ examples:
         }
       - { add: invoices, as: near, with: { what: Labels, client: kaveri, due: 2027-01-05 } }
       - { add: lines, as: art, with: { invoice: near, what: Artwork, qty: 12, rate: 850.35 } }
-      - { add: lines, with: { invoice: near, what: Press visit, qty: 1.5, rate: 1200 } }
+      - { add: lines, as: visit, with: { invoice: near, what: Press visit, qty: 1.5, rate: 1200 } }
       - {
           expect:
             {
@@ -2130,7 +2207,17 @@ examples:
               near.tax: 834.21,
               near.billed_place: Karnataka,
               near.splits_here: "yes",
+              near.abroad: "no",
               art.part_rate: 5,
+              art.at_rate: 10204.2,
+              art.half_rate: 2.5,
+              art.whole_tax_name: IGST,
+              art.rate_tax: 510.21,
+              art.rate_first: 255.1,
+              art.rate_second: 255.11,
+              art.rate_whole: 0,
+              visit.at_rate: 1800,
+              visit.rate_tax: 324,
             },
         }
       - { move: near, by: issue, with: { issued: 2026-12-22 } }
@@ -2139,6 +2226,10 @@ examples:
             {
               near.in_halves: "yes",
               art.part_rate: 2.5,
+              art.rate_tax: 510.22,
+              art.rate_first: 255.11,
+              art.rate_second: 255.11,
+              visit.rate_first: 162,
               near.tax: 834.22,
               near.first_half: 417.11,
               near.second_half: 417.11,
@@ -2182,10 +2273,10 @@ examples:
           expect:
             {
               back.tax_share: 6497.8401,
-              back.tax: 0.64,
-              back.taxable: 9.36,
+              back.tax: 0.65,
+              back.taxable: 9.35,
               back.first_half: 0.32,
-              back.second_half: 0.32,
+              back.second_half: 0.33,
               back.whole_tax: 0,
               back.in_halves: "yes",
               back.half_rate: 0,
@@ -2230,9 +2321,9 @@ examples:
               far.whole_tax: 0,
             },
         }
-      - { edit: far, with: { abroad: "yes" } }
-      - { expect: { far.in_halves: "no", far.splits_here: "no" } }
-      - { edit: far, with: { abroad: "no", bill_to_place: null } }
+      - { edit: far, with: { bill_to_place: Japan } }
+      - { expect: { far.in_halves: "no", far.splits_here: "no", far.abroad: "yes" } }
+      - { edit: far, with: { bill_to_place: null } }
       - { move: far, by: issue, with: { issued: 2026-12-22 } }
       - { add: credit_notes, as: some, with: { invoice: far, amount: 1180 } }
       - {
@@ -2298,8 +2389,9 @@ examples:
       - {
           add: invoices,
           as: c,
-          with: { what: Website, abroad: "yes", bill_to_name: Harbour, typed_total: 1180 },
+          with: { what: Website, bill_to_place: Japan, bill_to_name: Harbour, typed_total: 1180 },
         }
+      - { refuse: { move: c, by: issue, with: { issued: 2026-12-22 } }, because: export_untaxed }
       - {
           expect:
             {
@@ -2319,6 +2411,13 @@ examples:
             },
         }
       - { move: c, by: issue, with: { issued: 2026-12-22 } }
+      - {
+          add: invoices,
+          as: d,
+          with: { what: Posters, bill_to_place: Japan, export_taxed: "yes", typed_total: 1180 },
+        }
+      - { move: d, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { d.whole_tax: 180, d.abroad: "yes" } }
   - say: A company that isn't registered for tax can't charge it. Its invoice says so and isn't called a tax invoice.
     today: 2026-12-22
     me: rhea
@@ -2378,14 +2477,14 @@ examples:
       - { add: invoices, as: typed, with: { what: Sign repair, typed_total: 1180, typed_tax: 180 } }
       - { add: credit_notes, as: bit, with: { invoice: typed, amount: 1 } }
       - { expect: { bit.tax: 0.15, bit.taxable: 0.85 } }
-      - { add: invoices, as: far, with: { what: Posters, typed_total: 120, abroad: "yes" } }
-      - { expect: { far.tax: 20, far.tax_note: "", far.document: Invoice } }
+      - { add: invoices, as: far, with: { what: Posters, typed_total: 120, bill_to_place: Japan } }
+      - { expect: { far.tax: 20, far.tax_note: "", far.document: Invoice, far.abroad: "no" } }
       - { edit: far, with: { tax_percent: 0 } }
       - { expect: { far.tax: 0, far.tax_note: "", far.document: Invoice } }
-      - { edit: far, with: { abroad: "no" } }
-      - { expect: { far.document: Invoice } }
       - { add: quotes, as: q, with: { what: Banner, typed_total: 120 } }
       - { expect: { q.whole_tax: 20, q.whole_tax_name: VAT, q.billed_tax_label: Tax number } }
+      - { edit: q, with: { bill_to_place: Japan } }
+      - { expect: { q.abroad: "no" } }
       - { add: clients, as: copse, with: { name: Copse, gstin: G-1 } }
       - {
           add: advances,
@@ -2479,10 +2578,14 @@ examples:
         }
       - { expect: { q.billed_place: Karnataka, q.rounds_in_halves: "no" } }
       - { edit: q, with: { bill_to_place: Karnataka } }
-      - { expect: { q.rounds_in_halves: "yes", q.tax: 1836.76 } }
-      - { edit: q, with: { abroad: "yes" } }
-      - { expect: { q.rounds_in_halves: "no", q.in_halves: "no" } }
-      - { edit: q, with: { abroad: "no", bill_to_place: Maharashtra } }
+      - {
+          expect:
+            { q.rounds_in_halves: "yes", q.tax: 1836.76, q.tax_on_top: 1836.76, q.tax_inside: 0 },
+        }
+      - { expect: { art.rate_tax: 1836.76, art.rate_first: 918.38, art.rate_whole: 0 } }
+      - { edit: q, with: { bill_to_place: Japan } }
+      - { expect: { q.rounds_in_halves: "no", q.in_halves: "no", q.abroad: "yes" } }
+      - { edit: q, with: { bill_to_place: Maharashtra } }
       - {
           expect:
             {
@@ -2492,13 +2595,20 @@ examples:
               q.first_half: 0,
               q.second_half: 0,
               q.in_halves: "no",
+              q.abroad: "no",
+              art.rate_tax: 1836.76,
+              art.rate_first: 0,
+              art.rate_second: 0,
+              art.rate_whole: 1836.76,
+              art.whole_tax_name: IGST,
+              art.half_rate: 9,
             },
         }
       - {
           edit: q,
           with:
             {
-              abroad: "yes",
+              bill_to_place: Japan,
               bill_to_name: Harbour,
               bill_to_address: Dock 4,
               bill_to_tax_number: T-78,
@@ -2554,6 +2664,106 @@ examples:
               slip.for_what: Spring range,
               slip.paid_by: cheque,
               slip.paid_reference: "0042",
+            },
+        }
+  - say: Nobody has to type a state Kaveri's GSTIN already gives, on the client or on the invoice. The number wins over a place typed beside it, and a place typed on the invoice wins over both.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: IN,
+        state: Karnataka,
+        state_tax_name: SGST,
+        tax_name: GST,
+        tax_registered: "yes",
+        tax_number: 29AABCT1234F1Z5,
+        tax_rate: 18,
+      }
+    steps:
+      - {
+          add: clients,
+          as: kaveri,
+          with: { name: Kaveri Foods, gstin: 29BBBBB2222B1Z5, place_of_supply: Maharashtra },
+        }
+      - { add: invoices, as: a, with: { what: Labels, client: kaveri, typed_total: 100 } }
+      - { expect: { kaveri.place: Karnataka, a.billed_place: Karnataka } }
+      - { move: a, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { a.tax: 15.25, a.taxable: 84.75, a.first_half: 7.62, a.second_half: 7.63 } }
+      - { add: invoices, as: b, with: { what: Labels, client: kaveri, typed_total: 100 } }
+      - { edit: b, with: { bill_to_tax_number: 27CCCCC3333C1Z5 } }
+      - { expect: { b.billed_place: Maharashtra, b.in_halves: "no" } }
+      - { edit: b, with: { bill_to_place: Kerala } }
+      - { expect: { b.billed_place: Kerala } }
+      - { add: quotes, as: q, with: { what: Labels, client: kaveri, typed_total: 100 } }
+      - {
+          expect:
+            { q.billed_place: Karnataka, q.tax: 15.25, q.first_half: 7.62, q.second_half: 7.63 },
+        }
+      - { edit: q, with: { bill_to_tax_number: 27CCCCC3333C1Z5 } }
+      - { expect: { q.billed_place: Maharashtra } }
+      - { edit: q, with: { bill_to_place: Kerala } }
+      - { expect: { q.billed_place: Kerala } }
+      - {
+          refuse: { add: invoices, with: { what: Labels, bill_to_place: Karnatka } },
+          because: type,
+        }
+  - say: A shop whose prices have the tax in them takes it out of each line, once for each rate. The total is what the prices add up to, on the quote and on the invoice made from it.
+    today: 2026-12-22
+    me: rhea
+    company:
+      { country: GB, tax_name: VAT, tax_registered: "yes", tax_rate: 20, prices_include_tax: "yes" }
+    steps:
+      - { add: quotes, as: q, with: { what: Picnic } }
+      - { add: quote_lines, as: rug, with: { quote: q, what: Rug, rate: 100 } }
+      - {
+          add: quote_lines,
+          as: pie,
+          with: { quote: q, what: Pie, qty: 2, rate: 5, tax_percent: 5 },
+        }
+      - {
+          expect:
+            {
+              q.total: 110,
+              q.tax: 17.15,
+              q.taxable: 92.85,
+              q.tax_inside: 17.15,
+              q.tax_on_top: 0,
+              rug.at_rate: 100,
+              rug.rate_tax: 16.67,
+              pie.at_rate: 10,
+              pie.rate_tax: 0.48,
+              pie.rate_whole: 0.48,
+              pie.half_rate: 2.5,
+              pie.whole_tax_name: VAT,
+            },
+        }
+      - { move: q, by: accept }
+      - { move: q, by: make_invoice, as: inv }
+      - { expect: { inv.total: 110, inv.tax: 17.15, inv.taxable: 92.85, inv.tax_inside: 17.15 } }
+      - { add: lines, as: jam, with: { invoice: inv, what: Jam, rate: 100 } }
+      - {
+          expect:
+            {
+              jam.at_rate: 200,
+              jam.rate_tax: 33.33,
+              jam.rate_whole: 33.33,
+              jam.rate_first: 0,
+              jam.rate_second: 0,
+              jam.whole_tax_name: VAT,
+              jam.half_rate: 10,
+              inv.total: 210,
+              inv.tax: 33.81,
+            },
+        }
+      - { edit: inv, with: { prices_include_tax: "no" } }
+      - {
+          expect:
+            {
+              inv.total: 250.5,
+              inv.tax: 40.5,
+              inv.tax_on_top: 40.5,
+              inv.tax_inside: 0,
+              jam.rate_tax: 40,
             },
         }
   - say: After an invoice is sent you can still put right its tax, its due day, its name and its project. What it comes to stays the same.

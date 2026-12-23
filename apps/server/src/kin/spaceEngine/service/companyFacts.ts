@@ -21,6 +21,8 @@ export const factsOfProfile = (profile: KinCompanyProfile): CompanyDetails => {
     state: home?.name ?? profile.placeOfSupply,
     tax_registered: profile.taxRegistered === false ? "no" : "yes",
     tax_rate: Number.isFinite(rate) ? rate : null,
+    // As documents have it: a tax split by state always goes on top of the prices.
+    prices_include_tax: home === undefined && profile.tax?.pricesInclude === true ? "yes" : "no",
     year_start_month: profile.financialYearStartMonth,
     home_currency: profile.homeCurrency,
     name: profile.tradeName ?? profile.legalName,
@@ -40,10 +42,3 @@ export const companyFacts = Effect.fn("SpaceEngine.companyFacts")(function* (org
   );
   return profile ? factsOfProfile(profile) : ({} satisfies CompanyDetails);
 });
-
-/** Where a client is: its state by name when its tax number or its own words tell it, as documents have it. */
-export const clientPlace = (
-  company: CompanyDetails,
-  taxNumber: string | null,
-  said: string | null,
-): string | null => (company.state_tax_name ? (homeStateOf(taxNumber, said)?.name ?? said) : said);

@@ -138,7 +138,16 @@ export function kinCellRole(type: KinEngineValueType): KinCellRole {
     case "date":
       return type.time ? "time" : "date";
     case "text":
-      return type.long ? "longText" : (type.as ?? "text");
+      if (type.long) return "longText";
+      switch (type.as) {
+        case "phone":
+        case "email":
+        case "address":
+        case "web":
+          return type.as;
+        default:
+          return "text";
+      }
     default:
       return type._tag;
   }

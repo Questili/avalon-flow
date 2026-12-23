@@ -12,6 +12,8 @@ const AS_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {
   phone: ["phone", "phone number", "mobile", "telephone", "tel", "cell", "phones"],
   address: ["address", "street address", "billing address", "postal address"],
   web: ["website", "web", "url", "link", "site"],
+  place: ["state", "state name", "state code"],
+  postcode: ["postcode", "postal code", "zip", "zip code", "pin", "pin code", "pincode"],
 };
 
 /** What a sheet calls a value of this kind when it says no more; taken only where one field fits. */
@@ -273,15 +275,20 @@ export const guessColumns = (
     );
   };
   const left = fields.filter((field) => !taken.has(field.name) && !targets.includes(field.name));
-  for (const [family, some] of Map.groupBy(left, familyOf)) {
+  /** Text written one way, such as an email address, tells itself apart too. */
+  const familyIn = (field: KinEngineTransferField) => {
+    const as = field.kind === "text" ? kind?.fields[field.name]?.d.as : undefined;
+    return as === undefined || as === "phone" || fits(field, "x", "") ? familyOf(field) : as;
+  };
+  for (const [family, some] of Map.groupBy(left, familyIn)) {
     if (family === undefined) continue;
     const needed = some.filter((field) => field.need && !field.hasStart);
     const want = needed.length > 0 ? needed : some;
-    const others = left.filter((field) => familyOf(field) !== family);
+    const others = left.filter((field) => familyIn(field) !== family);
     const found = headers.flatMap((_, index) =>
       targets[index] === "skip" &&
       want.every((field) => holds(field, index)) &&
-      !others.some((field) => familyOf(field) !== undefined && holds(field, index))
+      !others.some((field) => familyIn(field) !== undefined && holds(field, index))
         ? [index]
         : [],
     );

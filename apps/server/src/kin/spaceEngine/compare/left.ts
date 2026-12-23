@@ -163,6 +163,16 @@ export const LEFT = {
     "Expenses marked paid with no day",
     "The payment is on the day Money counts it today.",
   ),
+  place_unknown: say(
+    "changed",
+    "Places of supply that name no state or country",
+    "The words came over as they were. Pick the place from the list before the next invoice, so the right tax is charged.",
+  ),
+  tax_number_odd: say(
+    "changed",
+    "Tax numbers that aren't written as your country writes them",
+    "Each came over as it was. Put it right on the client, as its state is read from it.",
+  ),
   odd_fields: say(
     "changed",
     "Entries holding something the old screens couldn't read",

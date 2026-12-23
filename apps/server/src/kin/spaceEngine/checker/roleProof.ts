@@ -86,6 +86,7 @@ const FOLLOWED: Record<Node["op"], true> = {
   round: true,
   blank: true,
   days: true,
+  state_of: true,
   agg: true,
 };
 

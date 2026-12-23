@@ -17,6 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../../config.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { newCompanyProfileJson } from "../../work/companyProfile.ts";
 import { readCsv } from "./csvFile.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
@@ -1141,5 +1142,80 @@ describe("SpaceTransfer", () => {
         );
         assert.strictEqual(pausedCheck._tag, "Failure");
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("reads a state however the sheet says it, and names what it can't place", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
+          updated_by_kind, updated_by_id)
+        VALUES (${orgId}, json_set(json_remove(${yield* newCompanyProfileJson}, '$.countryPending'),
+          '$.homeCurrency', 'INR', '$.country', 'IN'), 1, ${TODAY}, 'person', 'rhea')`;
+      const sheet = [
+        "Name\tGSTIN\tState",
+        "Kaveri Foods\t29 bbbbb 2222b1z5\t29",
+        "Harbour\t\tUSA",
+        "Pier\t\tka",
+        "Quay\t\tKARNATKA",
+        "Copse\t29BBBBB2222\tKerala",
+        "Dune\t\tGA",
+      ].join("\n");
+      const checked = yield* checkPaste("rhea", "clients", "clients", sheet);
+      assert.deepEqual(checked.mapping.columns, ["name", "gstin", "place_of_supply"]);
+      assert.deepEqual(
+        checked.problems
+          .map(({ row, field, say, fits }) => [row, field, say, fits])
+          .sort(([a], [b]) => Number(a) - Number(b)),
+        [
+          [
+            4,
+            "place_of_supply",
+            'There is no place called "KARNATKA". Did you mean Karnataka?',
+            ["Karnataka"],
+          ],
+          [
+            5,
+            "gstin",
+            "That isn't a GSTIN. It has 15 letters and digits, like 29ABCDE1234F1Z5.",
+            undefined,
+          ],
+        ],
+      );
+      const edits = {
+        "4": { place_of_supply: "karnataka" },
+        "5": { gstin: "29BBBBB2222B1Z5" },
+      };
+      yield* importPaste("rhea", "clients", "clients", sheet, { edits });
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const kept = yield* transfer.exportCsv(as("rhea"), {
+        orgId,
+        space: "clients",
+        kind: "clients",
+      });
+      const [head, ...rows] = kept.files[0]!.csv.split("\r\n").map((one) => one.split(","));
+      const at = (name: string) => head!.indexOf(name);
+      assert.sameDeepMembers(
+        rows
+          .filter((one) => one[at("Place of supply")] || one[at("GSTIN")])
+          .map((one) => [one[at("Name")], one[at("GSTIN")], one[at("Place of supply")]]),
+        [
+          ["Kaveri Foods", "29BBBBB2222B1Z5", "Karnataka"],
+          ["Harbour", "", "United States"],
+          ["Pier", "", "Karnataka"],
+          ["Quay", "", "Karnataka"],
+          ["Copse", "29BBBBB2222B1Z5", "Kerala"],
+          ["Dune", "", "Goa"],
+        ],
+      );
+      // Sales opens these clients and isn't shown their numbers, so nothing tells it a state either.
+      const theirs = yield* transfer.exportCsv(as("dev"), {
+        orgId,
+        space: "clients",
+        kind: "clients",
+      });
+      assert.include(theirs.files[0]!.csv, "Kaveri Foods");
+      assert.notMatch(theirs.files[0]!.csv, /Karnataka|Kerala|29BBBBB/);
+    }).pipe(Effect.provide(testLayer)),
   );
 });
