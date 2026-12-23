@@ -869,6 +869,7 @@ it.effect("a waiting card outlives another Space going live, checked again only 
     yield* build.recheck(orgId, "orders");
     assert.strictEqual(yield* build.cardStands(orgId, "orders", card.checkId), "overtaken");
     isFailing = false;
+    yield* publishBody("clients", `${CLIENTS}# Put right.\n`);
     yield* runCheck("orders");
     const { card: next } = yield* build.askToPublish(rhea, "orders");
     assert.strictEqual(
