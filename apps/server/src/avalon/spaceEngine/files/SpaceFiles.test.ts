@@ -491,7 +491,7 @@ describe("files on records", () => {
         WHERE name = 'Bill.txt'`;
       assert.strictEqual(bill?.untrusted, 1, "a file that came by mail keeps its outside mark");
       // The pages of an old invoice were all made under one name: each says its number, and is a PDF.
-      const sent = "avalon-chat-00000000-0000-4000-8000-0000000000dd-pdf";
+      const sent = `${STORED_ID.attachmentDash}00000000-0000-4000-8000-0000000000dd-pdf`;
       NodeFS.writeFileSync(`${stateDir}/attachments/${sent}.pdf`, "%PDF-1.7");
       const made = JSON.stringify({
         name: "invoice.pdf",

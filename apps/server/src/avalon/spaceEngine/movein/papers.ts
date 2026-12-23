@@ -1,4 +1,4 @@
-import type { AvalonOrgId } from "@t3tools/contracts";
+import { STORED_ID, type AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -104,7 +104,7 @@ export const papersNow = Effect.fn("SpaceMovein.papersNow")(function* (input: {
   const files = yield* sql<{ key: string; file: string; there: number }>`
     WITH had (record_id, file) AS (
       SELECT r.record_id, v.atom FROM avalon_records r, json_tree(r.fields_json) v
-        WHERE r.org_id = ${orgId} AND v.type = 'text' AND v.atom GLOB 'avalon-chat-*'
+        WHERE r.org_id = ${orgId} AND v.type = 'text' AND v.atom GLOB ${`${STORED_ID.attachmentDash}*`}
       UNION SELECT m.old_id, v.file_attachment_id FROM avalon_doc_jobs j
         JOIN avalon_engine_ids i ON i.org_id = j.org_id AND i.id = j.entry_record_id
         JOIN avalon_engine_moved m ON m.org_id = i.org_id AND m.rid = i.rid,

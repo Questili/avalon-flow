@@ -1147,7 +1147,7 @@ const seedForMistakes = Effect.gen(function* () {
           file_json)
         VALUES (${orgId}, ${doc}, ${n + 1}, 'file', 'Invoice', ${n === 0 ? "created" : "rewritten"},
           'Made', '[]', 'person', 'owner', ${worker}, ${NOW - (30 - n) * DAY},
-          ${`avalon-chat-${key}-${n + 1}`}, ${json({ workerId: worker, number, draft: number === null })})`;
+          ${`${STORED_ID.attachmentDash}${key}-${n + 1}`}, ${json({ workerId: worker, number, draft: number === null })})`;
       if (number !== null && figures !== undefined)
         yield* sql`INSERT INTO avalon_doc_job_figures (org_id, worker_id, entry_record_id, number,
             total_minor, tax_minor, currency, taxes_json, rendered_at)
@@ -1360,7 +1360,7 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
   "invoice: the page it was sent as, for an older one": cell(
     "invoices",
     "file",
-    "avalon-chat-INV-90-2",
+    `${STORED_ID.attachmentDash}INV-90-2`,
     named("Menus and signs"),
   ),
   "invoice: its earlier pages": cell("invoices", "earlier_pages", null, named("Menus and signs")),
