@@ -66,27 +66,6 @@ describe("kinNotificationRoute", () => {
       "/kin/env%201/kin-default/chats/c%2F1",
     ],
     [
-      "an old host’s approval push naming a chat, to the company’s Chats",
-      {
-        kin: 1,
-        orgId: "kin-default",
-        chatId: "chat-1",
-        pendingActionId: "act-1",
-        deepLink: "/kin/env-1/kin-default/actions/act-1",
-      },
-      "/kin/env-1/kin-default/chats",
-    ],
-    [
-      "an old host’s approval push without a chat, to the company’s Chats",
-      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/actions/act-1" },
-      "/kin/env-1/kin-default/chats",
-    ],
-    [
-      "an already-delivered approval-settings push, to the company’s Chats",
-      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/approvals" },
-      "/kin/env-1/kin-default/chats",
-    ],
-    [
       "a device linked to the person",
       { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/people/zoya/devices" },
       "/kin/env-1/kin-default/people/zoya/devices",
@@ -149,46 +128,6 @@ describe("kinNotificationRoute", () => {
       `${chatLink}?message=msg-1`,
     ],
     [
-      "a deal over the exact message it came from, not the legacy entry screen",
-      {
-        ...deferral,
-        subject: { _tag: "record", key: "DL-4", kind: "entry" },
-        landing: {
-          _tag: "record",
-          recordKind: "deal",
-          key: "DL-4",
-          fallback: { chatId: "chat-1", messageId: "msg 4" },
-        },
-      },
-      [`${chatLink}?message=msg%204`, "/kin/env-1/kin-default/records/deal/DL-4"],
-    ],
-    [
-      "a task move, to the task over its source notice even without a chat link",
-      {
-        kin: 1,
-        orgId: "kin-default",
-        deepLink: "/kin/env-1/kin-default/work/W-4",
-        landing: {
-          _tag: "record",
-          recordKind: "task",
-          key: "W-4",
-          fallback: { chatId: "chat-1", messageId: "msg-4" },
-        },
-      },
-      [`${chatLink}?message=msg-4`, "/kin/env-1/kin-default/records/task/W-4"],
-    ],
-    [
-      "a task taken back, to the notice instead of Tasks",
-      {
-        kin: 1,
-        orgId: "kin-default",
-        deepLink: "/kin/env-1/kin-default/work",
-        subject: { _tag: "tasks" },
-        landing: { _tag: "notice", chatId: "chat-1", messageId: "msg-4" },
-      },
-      `${chatLink}?message=msg-4`,
-    ],
-    [
       "a device warning over the chat it came in",
       {
         ...deferral,
@@ -205,47 +144,6 @@ describe("kinNotificationRoute", () => {
         landing: { _tag: "device", personId: "someone-else", deviceId: "d-1" },
       },
       "/kin/env-1/kin-default/people/zoya/devices",
-    ],
-    [
-      "a grouped update to Tasks instead of a single legacy record",
-      {
-        ...deferral,
-        subject: { _tag: "record", kind: "task", key: "W-4" },
-        landing: {
-          _tag: "set",
-          title: "Your tasks",
-          records: [
-            { recordKind: "task", key: "W-4" },
-            { recordKind: "task", key: "W-5" },
-          ],
-        },
-      },
-      [chatLink, "/kin/env-1/kin-default/work"],
-    ],
-    [
-      "a task, to its sheet over the chat",
-      { ...deferral, subject: { _tag: "record", key: "W-4", kind: "task" } },
-      [chatLink, "/kin/env-1/kin-default/records/task/W-4"],
-    ],
-    [
-      "an invoice, to its entry over the chat",
-      { ...deferral, subject: { _tag: "record", key: "INV-12", kind: "entry" } },
-      [chatLink, "/kin/env-1/kin-default/records/entry/INV-12"],
-    ],
-    [
-      "a client, to its page over the chat",
-      { ...deferral, subject: { _tag: "record", key: "C-1", kind: "client" } },
-      [chatLink, "/kin/env-1/kin-default/records/client/C-1"],
-    ],
-    [
-      "a doc, to its page over the chat",
-      { ...deferral, subject: { _tag: "record", key: "D-3", kind: "doc" } },
-      [chatLink, "/kin/env-1/kin-default/docs/D-3"],
-    ],
-    [
-      "several tasks, to Tasks over the chat",
-      { ...deferral, subject: { _tag: "tasks" } },
-      [chatLink, "/kin/env-1/kin-default/work"],
     ],
     [
       "a Waiting on you push",
@@ -312,35 +210,24 @@ describe("kinNotificationRoute", () => {
       chatLink,
     ],
     [
-      "a malformed key, to the chat",
-      { ...deferral, subject: { _tag: "record", key: "../settings", kind: "task" } },
+      "an old push about a record, to the chat it came in",
+      { ...deferral, subject: { _tag: "record", key: "W-4", kind: "task" } },
       chatLink,
     ],
     [
-      "a retired approval ignores its subject and opens the company’s Chats",
-      {
-        kin: 1,
-        orgId: "kin-default",
-        deepLink: "/kin/env-1/kin-default/approvals",
-        subject: { _tag: "record", key: "W-4", kind: "task" },
-      },
-      "/kin/env-1/kin-default/chats",
-    ],
-    // Someone's moves on the reader's tasks come in no chat.
-    [
-      "someone's moves on several of your tasks, to Tasks",
+      "an old Tasks push, to all Spaces",
       { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/work" },
-      "/kin/env-1/kin-default/work",
+      "/kin/env-1/kin-default/spaces",
     ],
     [
-      "someone's move on one task, to it over Tasks",
+      "an old push for one task, to what it is in its Space now",
       { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/work/W-31" },
-      ["/kin/env-1/kin-default/work", "/kin/env-1/kin-default/records/task/W-31"],
+      "/kin/env-1/kin-default/records/W-31",
     ],
     [
-      "being put on a project, to the project",
+      "an old push for a project, to what it is in its Space now",
       { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/projects/P-2" },
-      "/kin/env-1/kin-default/records/project/P-2",
+      "/kin/env-1/kin-default/records/P-2",
     ],
   ])("routes %s", (_name, data, path) => {
     const route = kinNotificationRoute(response({ data }));

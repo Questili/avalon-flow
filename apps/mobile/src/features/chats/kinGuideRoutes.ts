@@ -16,8 +16,6 @@ export function kinGuideTeamRoute(target: KinGuideActionTarget, companyConnectio
       return "KinScheduled" as const;
     case "settings:connections":
       return companyConnections ? ("KinConnections" as const) : ("KinMyMailbox" as const);
-    case "settings:sections":
-      return "KinSections" as const;
     case "settings:team":
       return "KinTeam" as const;
     default:

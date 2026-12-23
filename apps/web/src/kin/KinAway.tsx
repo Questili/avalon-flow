@@ -7,40 +7,18 @@ import {
   kinAwayProblem,
 } from "@t3tools/client-runtime/kin/kinAway";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { KIN_HAND_OVER, kinHandOverChoices } from "@t3tools/client-runtime/kin/kinHandOver";
-import { kinWorkAssignees } from "@t3tools/client-runtime/kin/kinWork";
-import { KIN_PEOPLE_PICKER } from "@t3tools/client-runtime/kin/kinWorkList";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  KinOrgId,
-  KinPersonProfile,
-  KinRecordKey,
-  KinWorkPrincipal,
-} from "@t3tools/contracts";
+import type { EnvironmentId, KinOrgId, KinPersonProfile } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
-import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient } from "./kinClient";
 import { useKinFormOpen } from "./kinOverlayParts";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { KinSettingsRow } from "./settings/KinSettingsLayout";
-import { KinPeoplePickerList } from "./KinPeoplePicker";
-import { toastKinUndo } from "./kinUndoToast";
-import { useKinWorkDirectory } from "./useKinWork";
 
 /** Away as a profile row: whoever may edit the profile opens it to set a day or say they're back. */
 export function KinAwayRow(props: {
@@ -152,199 +130,5 @@ function KinAwayForm(props: {
         )}
       </KinSettingsField>
     </KinSettingsFormDialog>
-  );
-}
-
-type Counted = { readonly keys: ReadonlyArray<KinRecordKey> } | { readonly problem: string } | null;
-
-/** What `from` holds open now, read when the dialog is asked for. */
-function useKinHandOverCount(environmentId: EnvironmentId, orgId: KinOrgId) {
-  const m = useMessages();
-  const handOver = useAtomCommand(kinClient.workHandOver, { reportFailure: false });
-  const [counted, setCounted] = useState<Counted>(null);
-  const ask = (from: KinWorkPrincipal) => {
-    setCounted(null);
-    void handOver({ environmentId, input: { orgId, from, to: from, dryRun: true } }).then(
-      (outcome) =>
-        setCounted(
-          AsyncResult.isSuccess(outcome)
-            ? { keys: outcome.value.keys }
-            : {
-                problem: kinFailureText(
-                  squashAtomCommandFailure(outcome),
-                  KIN_HAND_OVER.failed,
-                  undefined,
-                  m,
-                ),
-              },
-        ),
-    );
-  };
-  return { counted, ask };
-}
-
-/**
- * "Give all open tasks to…": counts what `from` holds, asks once whom to, moves them all, and
- * offers Undo, which gives exactly those back.
- */
-export function KinHandOverButton(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly from: KinWorkPrincipal;
-  /** Null for the viewer's own tasks. */
-  readonly fromName: string | null;
-  readonly label?: string;
-  /** `xs` on a section's title line. */
-  readonly size?: "xs" | "sm";
-  readonly onDone?: (moved: number) => void;
-}) {
-  const [open, setOpen] = useKinFormOpen();
-  const { counted, ask } = useKinHandOverCount(props.environmentId, props.orgId);
-  return (
-    <>
-      <Button
-        size={props.size ?? "sm"}
-        variant="outline"
-        className="self-start"
-        onClick={() => {
-          ask(props.from);
-          setOpen(true);
-        }}
-      >
-        {props.label ?? (props.fromName === null ? KIN_HAND_OVER.mineAction : KIN_HAND_OVER.action)}
-      </Button>
-      {open ? (
-        <KinHandOverDialog {...props} counted={counted} onClose={() => setOpen(false)} />
-      ) : null}
-    </>
-  );
-}
-
-function KinHandOverDialog(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly from: KinWorkPrincipal;
-  readonly fromName: string | null;
-  /** What they hold, once read (`useKinHandOverCount`). */
-  readonly counted: Counted;
-  readonly onDone?: (moved: number) => void;
-  readonly onClose: () => void;
-}) {
-  const m = useMessages();
-  const { environmentId, orgId, from } = props;
-  const handOver = useAtomCommand(kinClient.workHandOver, { reportFailure: false });
-  const directory = useKinWorkDirectory({ environmentId, orgId }, true);
-  const assignees = kinWorkAssignees({ ...directory, orgId, current: from });
-  // Today's choices, through the one picker: anyone but who holds them now, and nobody invited.
-  const open = <T extends { readonly invited?: boolean | undefined }>(rows: ReadonlyArray<T>) =>
-    rows.filter((choice) => choice.invited !== true);
-  const pickerChoices = {
-    leads: open(kinHandOverChoices(assignees.leads, from)),
-    people: open(kinHandOverChoices(assignees.people, from)),
-  };
-  const choices = [...pickerChoices.people, ...pickerChoices.leads];
-  const counted = props.counted !== null && "keys" in props.counted ? props.counted : null;
-  const [to, setTo] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failed, setProblem] = useState<string | null>(null);
-  const problem =
-    failed ?? (props.counted !== null && "problem" in props.counted ? props.counted.problem : null);
-  const chosen = choices.find((choice) => choice.key === to) ?? null;
-  const count = counted?.keys.length ?? 0;
-  const give = async () => {
-    if (chosen === null || counted === null || busy) return;
-    setBusy(true);
-    setProblem(null);
-    const outcome = await handOver({
-      environmentId,
-      input: { orgId, from, to: chosen.principal, keys: counted.keys },
-    });
-    setBusy(false);
-    if (!AsyncResult.isSuccess(outcome))
-      return setProblem(
-        kinFailureText(squashAtomCommandFailure(outcome), KIN_HAND_OVER.failed, undefined, m),
-      );
-    const moved = outcome.value.keys;
-    props.onDone?.(moved.length);
-    props.onClose();
-    toastKinUndo({
-      title: `${KIN_HAND_OVER.done(moved.length, chosen.name)}${KIN_HAND_OVER.kept(outcome.value.kept)}`,
-      // Long enough to read who took how many, and undo a move of many tasks.
-      timeout: 15_000,
-      undo:
-        moved.length === 0
-          ? null
-          : () =>
-              handOver({
-                environmentId,
-                input: { orgId, from: chosen.principal, to: from, keys: moved },
-              }).then((back) =>
-                AsyncResult.isSuccess(back)
-                  ? null
-                  : kinFailureText(
-                      squashAtomCommandFailure(back),
-                      KIN_HAND_OVER.failed,
-                      undefined,
-                      m,
-                    ),
-              ),
-      undone: KIN_HAND_OVER.undone,
-    });
-  };
-  return (
-    <Dialog open onOpenChange={(open) => !open && !busy && props.onClose()}>
-      <DialogPopup className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>
-            {counted === null
-              ? props.fromName === null
-                ? KIN_HAND_OVER.mineAction
-                : KIN_HAND_OVER.action
-              : count === 0
-                ? KIN_HAND_OVER.none(props.fromName)
-                : KIN_HAND_OVER.title(count, props.fromName)}
-          </DialogTitle>
-          {count === 0 ? (
-            counted === null && problem === null ? (
-              <DialogDescription>Counting…</DialogDescription>
-            ) : null
-          ) : (
-            <DialogDescription>{KIN_HAND_OVER.hint}</DialogDescription>
-          )}
-        </DialogHeader>
-        {count === 0 ? null : (
-          <DialogPanel>
-            <div className="flex max-h-80 flex-col overflow-y-auto">
-              <KinPeoplePickerList
-                choices={pickerChoices}
-                me={directory.names.me}
-                agentLine={KIN_PEOPLE_PICKER.agentStarts}
-                several={false}
-                picked={to}
-                disabled={busy}
-                onPick={setTo}
-              />
-            </div>
-          </DialogPanel>
-        )}
-        {problem === null ? null : (
-          <DialogPanel>
-            <Alert variant="error">
-              <AlertDescription>{problem}</AlertDescription>
-            </Alert>
-          </DialogPanel>
-        )}
-        <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={props.onClose}>
-            {count === 0 && counted !== null ? "Close" : "Cancel"}
-          </Button>
-          {count === 0 ? null : (
-            <Button disabled={chosen === null || busy} aria-busy={busy} onClick={() => void give()}>
-              {busy ? KIN_HAND_OVER.giving : KIN_HAND_OVER.confirm(count)}
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 }

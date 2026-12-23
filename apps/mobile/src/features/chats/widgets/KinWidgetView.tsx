@@ -32,11 +32,8 @@ import { KinDocCard } from "./KinDocCard";
 import { KinHostTroubleCard } from "./KinHostTroubleCard";
 import { KinMailRuleCard } from "./KinMailRuleCard";
 import { KinMemoryChangesCard } from "./KinMemoryChangesCard";
-import { KinMoneyInCheckCard } from "./KinMoneyInCheckCard";
 import { KinOwnerCheckCard } from "./KinOwnerCheckCard";
-import { KinStatementPasswordCard, KinStatementReviewCard } from "./KinStatementCards";
 import { KinTaskCard } from "./KinTaskCard";
-import { KinUiBlock } from "./KinUiBlock";
 import { KinVisual } from "./KinVisual";
 import { SecretRequestCard } from "../../threads/SecretRequestCard";
 
@@ -60,7 +57,6 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
   readonly heldFor?: string | null;
   /** The viewer may only read this chat: a draft's card offers no Send to. */
   readonly readOnly?: boolean;
-  readonly onUiReply?: ((text: string) => void) | undefined;
   /** The chat's agents by id, for the doc card's "by Growth". */
   readonly agentNames?: ReadonlyMap<string, string>;
   /** The message's own long press, for a card that takes presses across its whole face. */
@@ -117,20 +113,6 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
       );
     case "country":
       return <KinCountryCard country={view.country} environmentId={props.environmentId} />;
-    case "ui":
-      return (
-        <KinUiBlock
-          environmentId={props.environmentId}
-          input={{
-            orgId: view.widget.orgId,
-            chatId: view.widget.chatId,
-            messageId: view.widget.messageId,
-            figureId: view.ref.figureId,
-          }}
-          figure={view.ref}
-          onReply={props.onUiReply}
-        />
-      );
     case "chart":
       return <KinChartCard view={view.chart} />;
     case "visual":
@@ -153,12 +135,6 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
           {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
         />
       );
-    case "statement_review":
-      return <KinStatementReviewCard review={view.review} environmentId={props.environmentId} />;
-    case "statement_password":
-      return (
-        <KinStatementPasswordCard password={view.password} environmentId={props.environmentId} />
-      );
     case "secret_request":
       return <KinSecretRequest environmentId={props.environmentId} item={view.item} />;
     case "bill_batch":
@@ -169,8 +145,6 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
           ownerLevel={access === null || kinOwnerLevel(access)}
         />
       );
-    case "money_in_check":
-      return <KinMoneyInCheckCard check={view.check} />;
     case "host_trouble":
       return <KinHostTroubleCard widget={view.widget} environmentId={props.environmentId} />;
     case "mail_rule":

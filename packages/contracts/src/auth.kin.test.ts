@@ -13,7 +13,6 @@ import {
 } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { KinCacheDailyInput } from "./kinHostCare.ts";
-import { KinBankSenderRpcs } from "./kinBankSenders.ts";
 import {
   KIN_RPC_AGGREGATES,
   KIN_RPC_SCOPES,
@@ -56,14 +55,6 @@ it("decodes a coding-agent key's scope without allowing a pairing grant to mint 
   expect(isGrantScope(AuthKinChatScope)).toBe(true);
 });
 
-it.each(KinBankSenderRpcs)(
-  "guards $._tag for owners and co-owners with the Kin chat grant",
-  ({ _tag }) => {
-    expect(clientRpcRequiredScopes(_tag, undefined)).toEqual([AuthKinChatScope]);
-    expect(kinRpcAccess(_tag)).toBe("owner_level");
-  },
-);
-
 it("requires the person scope for kin.work.looked even in the kin-work aggregate", () => {
   const method = "kin.work.looked";
   expect(kinRpcAccess(method)).toBe("person");
@@ -92,19 +83,6 @@ it("requires the Usage grant and the owner level for daily cache figures, with a
   for (const localDate of ["2026-02-29", "2026-02-30", "2026-13-01", "2026-11-28T00:00:00Z", null])
     expect(accepts({ localDate })).toBe(false);
 });
-
-it.each(["kin.work.recordPayment", "kin.work.voidPayment"] as const)(
-  "%s takes the books: seeing Money alone records nothing",
-  (tag) => {
-    const access = kinRpcAccess(tag);
-    expect(access).toBe("handover:books");
-    if (access === undefined) throw new Error("Missing access entry");
-    expect(kinAccessAllows("co_owner", access)).toBe(true);
-    expect(kinAccessAllows("member", access)).toBe(false);
-    expect(kinAccessAllows("member", access, [{ thing: "money" }])).toBe(false);
-    expect(kinAccessAllows("member", access, [{ thing: "books" }])).toBe(true);
-  },
-);
 
 it.each([
   ["kin.memory.readRules", "handover:agents"],

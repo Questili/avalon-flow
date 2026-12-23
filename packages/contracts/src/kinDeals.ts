@@ -1,28 +1,10 @@
-import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
-import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt } from "./baseSchemas.ts";
 import { KinRequestId } from "./kinSchemas.ts";
-import { KinChatError, KinOrgId, KinText, KinTrimmedText } from "./kinChat.ts";
+import { KinOrgId, KinText, KinTrimmedText } from "./kinChat.ts";
 import { KinDay, KinMoney } from "./kinMoney.ts";
-import {
-  KinRecord,
-  KinRecordChange,
-  KinRecordId,
-  KinRecordKey,
-  KinPartyCreateInput,
-  KinPartyDetail,
-  KinRecordRef,
-  KinWorkPrincipal,
-} from "./kinWork.ts";
-
-/**
- * Deals: what we hope to win from a client or prospect, and the company's stages they move
- * through. Stored as entries of the built-in `deals` list; every rule is the host's (`deals.ts`).
- */
-
-const KIN_DEAL_STAGES_MAX = 12;
+import { KinRecordId, KinRecordKey, KinRecordRef, KinWorkPrincipal } from "./kinWork.ts";
 export const KinDealStageId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/));
 export type KinDealStageId = typeof KinDealStageId.Type;
 export const KinDealStageName = KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(40));
@@ -236,24 +218,6 @@ export const KinDealsResult = Schema.Struct({
 });
 export type KinDealsResult = typeof KinDealsResult.Type;
 
-export const KinDealPageInput = Schema.Struct({ orgId: KinOrgId, key: KinRecordKey });
-export type KinDealPageInput = typeof KinDealPageInput.Type;
-export const KinDealPage = Schema.Struct({
-  deal: KinDealRow,
-  stages: Schema.Array(KinDealStage),
-  notes: KinText,
-  /** Newest first, at most 50, as far as the reader may read them. */
-  changes: Schema.Array(KinRecordChange),
-  /** Open follow-ups linked to it, soonest first. */
-  steps: Schema.Array(KinDealNext),
-  /** Its client's quotes the reader may see and link, newest first; only when it may edit. */
-  quotes: Schema.optional(Schema.Array(KinDealQuote)),
-  /** Promises linked to it that the reader sees, not dropped: ours, then theirs, each by day. */
-  promises: Schema.optional(Schema.Array(KinRecord)),
-  seq: NonNegativeInt,
-});
-export type KinDealPage = typeof KinDealPage.Type;
-
 /** A follow-up: a task we owe the client, held by whoever makes it, linked to the deal. */
 export const KinDealStepInput = Schema.Struct({
   title: Title,
@@ -262,29 +226,6 @@ export const KinDealStepInput = Schema.Struct({
   dueAllDay: Schema.optional(Schema.Boolean),
 });
 export type KinDealStepInput = typeof KinDealStepInput.Type;
-
-export const KinDealCreateInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** A client's or prospect's key; a vendor is refused. */
-  party: KinRecordKey,
-  title: Title,
-  /** Default the first stage. */
-  stage: Schema.optional(KinDealStageId),
-  value: Schema.optional(KinMoney),
-  expectedOn: Schema.optional(KinDay),
-  /** Default the client's own. */
-  source: Schema.optional(Source),
-  /** Default whoever adds it. */
-  owner: Schema.optional(KinWorkPrincipal),
-  sensitive: Schema.optional(Schema.Boolean),
-  notes: Schema.optional(KinText.check(Schema.isMaxLength(4_000))),
-  /** A quote of the same client to link. */
-  quote: Schema.optional(KinRecordKey),
-  /** Its first next step, made in the same step. */
-  next: Schema.optional(KinDealStepInput),
-  clientRequestId: KinRequestId,
-});
-export type KinDealCreateInput = typeof KinDealCreateInput.Type;
 
 /** Only the fields given change; `null` clears one. `owner` hands it over. */
 export const KinDealUpdateInput = Schema.Struct({
@@ -320,35 +261,6 @@ export const KinDealMoveInput = Schema.Struct({
   to: KinDealMove,
 });
 export type KinDealMoveInput = typeof KinDealMoveInput.Type;
-export const KinDealResult = Schema.Struct({
-  deal: KinDealRow,
-  /** Winning it made its prospect a client, in the same step. */
-  becameClient: Schema.optional(Schema.Literal(true)),
-});
-export type KinDealResult = typeof KinDealResult.Type;
-
-/** A new client's first deal, made with it: what it is and about how much. */
-export const KinPartyFirstDeal = Schema.Struct({
-  title: Title,
-  value: KinMoney,
-  /** Default the first stage. */
-  stage: Schema.optional(KinDealStageId),
-  expectedOn: Schema.optional(KinDay),
-  next: Schema.optional(KinDealStepInput),
-});
-export type KinPartyFirstDeal = typeof KinPartyFirstDeal.Type;
-/** A new client and its deal in one step when Deals is on. */
-export const KinPartyWithDealCreateInput = Schema.Struct({
-  ...KinPartyCreateInput.fields,
-  deal: KinPartyFirstDeal,
-  acceptDealLeftOut: Schema.optional(Schema.Literal(true)),
-});
-export type KinPartyWithDealCreateInput = typeof KinPartyWithDealCreateInput.Type;
-export const KinPartyWithDealResult = Schema.Union([
-  Schema.Struct({ party: KinPartyDetail, deal: KinDealRow }),
-  Schema.Struct({ party: KinPartyDetail, dealLeftOut: KinTrimmedText }),
-]);
-export type KinPartyWithDealResult = typeof KinPartyWithDealResult.Type;
 
 export const KinDealAddStepInput = Schema.Struct({
   orgId: KinOrgId,
@@ -357,9 +269,6 @@ export const KinDealAddStepInput = Schema.Struct({
   clientRequestId: KinRequestId,
 });
 export type KinDealAddStepInput = typeof KinDealAddStepInput.Type;
-
-export const KinDealStagesInput = Schema.Struct({ orgId: KinOrgId });
-export type KinDealStagesInput = typeof KinDealStagesInput.Type;
 export const KinDealStagesResult = Schema.Struct({
   stages: Schema.Array(KinDealStage),
   /** The stages' version; a change names the one it was made on. */
@@ -374,97 +283,3 @@ export const KinDealStagesResult = Schema.Struct({
   quietDays: Schema.optional(NonNegativeInt),
 });
 export type KinDealStagesResult = typeof KinDealStagesResult.Type;
-
-export const KIN_DEAL_QUIET_DAYS_MAX = 365;
-/** "A deal goes quiet after N days": written to the playbook that sets it. Owner and co-owners. */
-export const KinDealQuietDaysSetInput = Schema.Struct({
-  orgId: KinOrgId,
-  days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: KIN_DEAL_QUIET_DAYS_MAX })),
-});
-export type KinDealQuietDaysSetInput = typeof KinDealQuietDaysSetInput.Type;
-/**
- * The whole list in its new order: a stage without an id is new. A stage left out is removed, and
- * its open deals move to `moveTo[id]`, each logged.
- */
-export const KinDealStagesSetInput = Schema.Struct({
-  orgId: KinOrgId,
-  rev: NonNegativeInt,
-  stages: Schema.Array(
-    Schema.Struct({ id: Schema.optional(KinDealStageId), name: KinDealStageName }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(KIN_DEAL_STAGES_MAX)),
-  moveTo: Schema.optional(Schema.Record(KinDealStageId, KinDealStageId)),
-});
-export type KinDealStagesSetInput = typeof KinDealStagesSetInput.Type;
-
-const KIN_DEAL_WS_METHODS = {
-  deals: "kin.work.deals",
-  deal: "kin.work.deal",
-  createDeal: "kin.work.createDeal",
-  createPartyWithDeal: "kin.work.createPartyWithDeal",
-  updateDeal: "kin.work.updateDeal",
-  moveDeal: "kin.work.moveDeal",
-  dealStep: "kin.work.dealStep",
-  dealStages: "kin.work.dealStages",
-  setDealStages: "kin.work.setDealStages",
-  setDealQuietDays: "kin.work.setDealQuietDays",
-} as const;
-
-const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
-export const KinDealRpcs = [
-  Rpc.make(KIN_DEAL_WS_METHODS.deals, { payload: KinDealsInput, success: KinDealsResult, error }),
-  Rpc.make(KIN_DEAL_WS_METHODS.deal, { payload: KinDealPageInput, success: KinDealPage, error }),
-  Rpc.make(KIN_DEAL_WS_METHODS.createDeal, {
-    payload: KinDealCreateInput,
-    success: KinDealResult,
-    error,
-  }),
-  Rpc.make(KIN_DEAL_WS_METHODS.createPartyWithDeal, {
-    payload: KinPartyWithDealCreateInput,
-    success: KinPartyWithDealResult,
-    error,
-  }),
-  Rpc.make(KIN_DEAL_WS_METHODS.updateDeal, {
-    payload: KinDealUpdateInput,
-    success: KinDealResult,
-    error,
-  }),
-  Rpc.make(KIN_DEAL_WS_METHODS.moveDeal, {
-    payload: KinDealMoveInput,
-    success: KinDealResult,
-    error,
-  }),
-  Rpc.make(KIN_DEAL_WS_METHODS.dealStep, {
-    payload: KinDealAddStepInput,
-    success: KinDealResult,
-    error,
-  }),
-  Rpc.make(KIN_DEAL_WS_METHODS.dealStages, {
-    payload: KinDealStagesInput,
-    success: KinDealStagesResult,
-    error,
-  }),
-  Rpc.make(KIN_DEAL_WS_METHODS.setDealStages, {
-    payload: KinDealStagesSetInput,
-    success: KinDealStagesResult,
-    error,
-  }),
-  Rpc.make(KIN_DEAL_WS_METHODS.setDealQuietDays, {
-    payload: KinDealQuietDaysSetInput,
-    success: KinDealStagesResult,
-    error,
-  }),
-] as const;
-
-export const KIN_DEAL_RPC_SCOPES = {
-  // A teammate's session reaches deals; the service shows and changes only what is theirs.
-  [KIN_DEAL_WS_METHODS.deals]: AuthKinChatScope,
-  [KIN_DEAL_WS_METHODS.deal]: AuthKinChatScope,
-  [KIN_DEAL_WS_METHODS.createDeal]: AuthKinChatScope,
-  [KIN_DEAL_WS_METHODS.createPartyWithDeal]: AuthKinChatScope,
-  [KIN_DEAL_WS_METHODS.updateDeal]: AuthKinChatScope,
-  [KIN_DEAL_WS_METHODS.moveDeal]: AuthKinChatScope,
-  [KIN_DEAL_WS_METHODS.dealStep]: AuthKinChatScope,
-  [KIN_DEAL_WS_METHODS.dealStages]: AuthKinChatScope,
-  [KIN_DEAL_WS_METHODS.setDealStages]: AuthKinChatScope,
-  [KIN_DEAL_WS_METHODS.setDealQuietDays]: AuthKinChatScope,
-} as const;

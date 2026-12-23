@@ -371,15 +371,6 @@ export function kinCellCommand(
   };
 }
 
-/** The one field to type for a quick add: it is all that is needed, so Return can save. */
-export function kinQuickField(doable: KinEngineDoable): KinEngineFormField | null {
-  const open = doable.asks.filter(
-    (field) => field.need && (field.start === undefined || field.start === null),
-  );
-  const [only, another] = open;
-  return only !== undefined && another === undefined && only.type._tag === "text" ? only : null;
-}
-
 export type KinLaneDrop =
   | { readonly _tag: "send"; readonly command: KinEngineCommand }
   /** It has to ask something first, or ask whether it's meant. */

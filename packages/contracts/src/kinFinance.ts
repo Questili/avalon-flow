@@ -7,12 +7,6 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { EnvironmentAuthorizationError, AuthKinChatScope } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
-  KinNextPageCursor,
-  KinPageCursor,
-  KinPageInputFields,
-  KinRequestId,
-} from "./kinSchemas.ts";
-import {
   KinAttachment,
   KinChatError,
   KinLabelText,
@@ -24,21 +18,13 @@ import { KIN_DEFAULT_HOME_CURRENCY } from "./kinCurrency.ts";
 import {
   KinCurrency,
   KinDay,
-  KinFileRef,
   KinListFieldKey,
   KinListId,
   KinMoney,
   KinMoneyAbout,
   KinMoneyTotals,
 } from "./kinMoney.ts";
-import {
-  KinGstin,
-  KinRecord,
-  KinRecordDetail,
-  KinRecordKey,
-  KinRecordRef,
-  KinRecordState,
-} from "./kinWork.ts";
+import { KinGstin, KinRecord, KinRecordRef, KinRecordState } from "./kinWork.ts";
 
 /**
  * Lists as configuration and the money they hold: list definitions, the cross-list dates view,
@@ -270,110 +256,6 @@ export const KinListDefinition = Schema.Struct({
 });
 export type KinListDefinition = typeof KinListDefinition.Type;
 
-/** Internal bookkeeping fields on built-in lists; never shown to people as list columns or details. */
-const KIN_BUILT_IN_INTERNAL_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
-  work: new Set(["reason", "untold", "fromDoc", "fromSection", "fromHash"]),
-  contacts: new Set(["emails", "phones"]),
-  goals: new Set(["direction", "above", "below", "every", "spec", "source"]),
-  docs: new Set(["home"]),
-};
-
-const KIN_BUILT_IN_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  work: {
-    milestone: "Milestone",
-    size: "Size",
-    attendees: "Attendees",
-    where: "Where",
-    from: "Where it was promised",
-    alsoOn: "With",
-    promisedTo: "Promised to",
-  },
-  projects: {
-    repos: "Repos",
-    billing: "Billing",
-    value: "Value",
-    billableHours: "Billable hours",
-    hourlyRate: "Hourly rate",
-    hourlyCap: "Project cap",
-    agreedTotal: "Agreed total",
-    startsOn: "Starts",
-    renewsOn: "Renews on",
-    noticeDays: "Notice days",
-    members: "People",
-    audience: "Audience",
-  },
-  clients: {
-    terms: "Terms",
-    address: "Billing address",
-    gstin: "Tax number",
-    accountsForTax: "Accounts for the tax themselves",
-    placeOfSupply: "Place of supply",
-    source: "Came from",
-    tags: "Tags",
-    nickname: "Nickname",
-  },
-  contacts: {
-    role: "Role",
-    email: "Email",
-    phone: "Phone",
-    tags: "Tags",
-    billing: "Gets invoices",
-  },
-  goals: {
-    measure: "Measures",
-    target: "Target",
-    current: "Now at",
-    unit: "Counts",
-    startsOn: "From",
-  },
-  deals: {
-    stage: "Stage",
-    value: "Value",
-    source: "Came from",
-    lostReason: "Lost reason",
-    concerns: "Concerns",
-  },
-};
-
-export const kinBuiltInInternalField = (list: string | undefined, key: string): boolean =>
-  list !== undefined && KIN_BUILT_IN_INTERNAL_FIELDS[list]?.has(key) === true;
-
-export const kinBuiltInFieldLabel = (
-  list: string | undefined,
-  field: Pick<KinListField, "key" | "label">,
-): string =>
-  list !== undefined && field.label === field.key
-    ? (KIN_BUILT_IN_FIELD_LABELS[list]?.[field.key] ?? field.label)
-    : field.label;
-
-const KIN_LIST_TITLE_LABELS: Readonly<Record<string, string>> = {
-  work: "Task",
-  clients: "Client",
-  contacts: "Contact",
-  projects: "Project",
-  milestones: "Milestone",
-  goals: "Goal",
-  deals: "Deal",
-  docs: "Doc",
-  invoices: "Invoice",
-  expenses: "Expense",
-  receipts: "Receipt",
-  quotes: "Quote",
-  dates: "Date",
-  credit_notes: "Credit note",
-};
-
-/** Singular heading for a list's first column, falling back to "Entry" when none is known. */
-export const kinListTitleLabel = (
-  def: Pick<KinListDefinition, "list" | "noun" | "bankRegister">,
-): string => {
-  const noun = def.noun?.trim();
-  if (noun !== undefined && noun !== "" && !(def.list === "work" && noun.toLowerCase() === "entry"))
-    return noun[0]!.toUpperCase() + noun.slice(1);
-  if (def.bankRegister === true) return "Bank transaction";
-  return KIN_LIST_TITLE_LABELS[def.list] ?? "Entry";
-};
-
 const DEBIT = /^(debit|dr|out|withdrawal|paid|spent|money out)/i;
 const CREDIT = /^(credit|cr|in|deposit|received|money in)/i;
 /** Which way a bank row's money went, from its `direction` field in the list's own words. */
@@ -381,21 +263,6 @@ export const kinBankDirection = (said: unknown) => {
   const text = typeof said === "string" ? said : "";
   return DEBIT.test(text) ? ("debit" as const) : CREDIT.test(text) ? ("credit" as const) : null;
 };
-
-export const KinListsInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** Also the archived ones. */
-  archived: Schema.optional(Schema.Boolean),
-  /** The later field types and features this caller can read. */
-  accept: Schema.optional(Schema.Array(Schema.String)),
-});
-export type KinListsInput = typeof KinListsInput.Type;
-export const KinListsResult = Schema.Struct({
-  lists: Schema.Array(KinListDefinition),
-  /** This host takes a name to bill on an invoice or quote; an older host sends nothing. */
-  billToByName: Schema.optional(Schema.Boolean),
-});
-export type KinListsResult = typeof KinListsResult.Type;
 
 /** Company-made lists that keep money or bank rows and are never opened to the team. */
 export const KIN_LISTS_NEVER_TEAM = [
@@ -407,85 +274,6 @@ export const KIN_LISTS_NEVER_TEAM = [
   "bank_transactions",
   "credit_notes",
 ] as const;
-
-/**
- * The owner's changes to a defined list, which never delete: archiving hides it and refuses new
- * entries, a retired field keeps its values. Each has its way back. Built-in lists are refused.
- */
-export const KinListUpdateInput = Schema.Struct({
-  ...KinRegisterFeatures,
-  rollups: KinListDefinition.fields.rollups,
-  orgId: KinOrgId,
-  list: KinListId,
-  rev: NonNegativeInt,
-  name: Schema.optional(Label),
-  /** What the list calls the states it uses; only the ones given change. */
-  stateLabels: Schema.optional(KinStateLabels),
-  /** By category as stored; only the ones given change, and `null` shows it as stored again. */
-  categoryLabels: Schema.optional(
-    Schema.Record(Schema.String, Schema.NullOr(Label)).check(Schema.isMaxProperties(30)),
-  ),
-  /**
-   * Whether entries are paid over time. Needs a list with amounts; turning it off is refused
-   * while an entry has a payment that counts, and Invoices always are.
-   */
-  payments: Schema.optional(Schema.Boolean),
-  archived: Schema.optional(Schema.Boolean),
-  team: Schema.optional(Schema.Boolean),
-  retireFields: Schema.optional(Schema.Array(KinListFieldKey).check(Schema.isMaxLength(30))),
-  restoreFields: Schema.optional(Schema.Array(KinListFieldKey).check(Schema.isMaxLength(30))),
-  /** Sets how it numbers what it issues from now on; numbers already issued stay. */
-  numbering: Schema.optional(KinNumberingRule),
-  /** The date Kin reminds on: a date field's key, or "date" for each entry's own date. Null stops it; the due day needs none. */
-  remindOn: Schema.optional(Schema.NullOr(KinListFieldKey)),
-  /** The one number check on every entry; null stops it. */
-  check: Schema.optional(Schema.NullOr(KinListCheck)),
-  /** As on `kin.work.lists`: the result carries remindOn and check only when this names them. */
-  accept: KinListsInput.fields.accept,
-});
-export type KinListUpdateInput = typeof KinListUpdateInput.Type;
-
-/** Field types a person picks for a new list; a link field needs a target the form doesn't ask. */
-export const KinListNewFieldType = Schema.Literals([
-  "text",
-  "number",
-  "date",
-  "yesno",
-  "choice",
-  "person",
-  "money",
-  "file",
-]);
-export type KinListNewFieldType = typeof KinListNewFieldType.Type;
-
-/**
- * A new list from the owner level's own tap, named and fielded as `list_define` names them. The
- * tap is the agreement, so no proposal card is posted. The host refuses a taken name or prefix
- * and Avalon Flow's own lists.
- */
-export const KinListDefineInput = Schema.Struct({
-  ...KinRegisterFeatures,
-  visibility: KinListDefinition.fields.visibility,
-  rollups: KinListDefinition.fields.rollups,
-  orgId: KinOrgId,
-  name: Label,
-  fields: Schema.Array(
-    Schema.Struct({
-      label: Label,
-      type: Schema.Union([KinListNewFieldType, Schema.Literal("link")]),
-      link: KinListField.fields.link,
-      linkList: Schema.optional(KinListId),
-      contact: KinListField.fields.contact,
-      choices: Schema.optional(Schema.Array(Label).check(Schema.isMaxLength(30))),
-    }),
-  ).check(Schema.isMaxLength(20)),
-  categories: Schema.optional(Schema.Array(Label).check(Schema.isMaxLength(30))),
-  amount: Schema.optional(Schema.Boolean),
-  currency: Schema.optional(KinCurrency),
-  team: Schema.optional(Schema.Boolean),
-  accept: KinListsInput.fields.accept,
-});
-export type KinListDefineInput = typeof KinListDefineInput.Type;
 
 /** One entry on a day: its due date or its own date. An entry with both is on the list twice. */
 export const KinDateRow = Schema.Struct({
@@ -504,28 +292,6 @@ export const KinDateRow = Schema.Struct({
 export type KinDateRow = typeof KinDateRow.Type;
 /** Only a due day can be late; an entry's own day, such as an invoice's issue day, never is. */
 export const kinDateRowLate = (row: KinDateRow) => row.kind === "due" && row.record.late;
-
-/** Everything with a date in `[from, to)`, across lists, soonest first. A calendar or agenda. */
-export const KinDatesInput = Schema.Struct({
-  orgId: KinOrgId,
-  from: IsoDateTime,
-  to: IsoDateTime,
-  lists: Schema.optional(Schema.Array(KinListId).check(Schema.isMaxLength(20))),
-  /** Neither done nor dropped. */
-  open: Schema.optional(Schema.Boolean),
-  cursor: Schema.optional(KinPageCursor),
-  limit: Schema.optional(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(200)),
-  ),
-});
-export type KinDatesInput = typeof KinDatesInput.Type;
-export const KinDatesResult = Schema.Struct({
-  rows: Schema.Array(KinDateRow),
-  total: NonNegativeInt,
-  nextCursor: KinNextPageCursor,
-  asOf: IsoDateTime,
-});
-export type KinDatesResult = typeof KinDatesResult.Type;
 
 const KinSpent = Schema.Struct({
   total: KinMoneyTotals,
@@ -622,163 +388,6 @@ export const KinMoneySummary = Schema.Struct({
   ),
 });
 export type KinMoneySummary = typeof KinMoneySummary.Type;
-export const KinMoneySummaryInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** `false` answers `upcoming` empty, `upcomingTotal` still counted: for screens that draw only the count. */
-  upcomingRows: Schema.optional(Schema.Boolean),
-  /** One client's page: what is owed is that client's alone, and none to a teammate without Money. */
-  party: Schema.optional(KinRecordKey),
-  /** Every owing client in `owed.byClient`, not the first 20 and a count of the rest. */
-  allClients: Schema.optional(Schema.Boolean),
-});
-export type KinMoneySummaryInput = typeof KinMoneySummaryInput.Type;
-
-/**
- * Money paid against an invoice, or an entry of any list paid over time. Paying it in full marks
- * it paid; it never overpays.
- */
-export const KinPaymentInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  /** In the entry's own currency. */
-  amount: KinMoney,
-  paidOn: KinDay,
-  note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
-  /** Tax the client deducted at source (TDS), recorded with the cash; an amount of 0 is TDS alone. */
-  tds: Schema.optional(KinMoney),
-  /** What the form showed as still owed; refused as a conflict when that has moved. */
-  owed: Schema.optional(KinMoney),
-  /** A retry with the same id records nothing more. */
-  clientRequestId: KinRequestId,
-});
-export type KinPaymentInput = typeof KinPaymentInput.Type;
-/** Takes a payment back; a paid entry it leaves short is owed again. */
-export const KinPaymentVoidInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  paymentId: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
-});
-export type KinPaymentVoidInput = typeof KinPaymentVoidInput.Type;
-
-/**
- * A receipt: money received, numbered in its own series. Against an invoice's payment, or an
- * advance received before any invoice, later set against one (`invoice` then names it).
- */
-export const KinReceipt = Schema.Struct({
-  key: KinRecordKey,
-  number: Schema.NullOr(TrimmedNonEmptyString),
-  state: KinRecordState,
-  receivedOn: Schema.NullOr(KinDay),
-  amount: Schema.NullOr(KinMoney),
-  receivedFrom: Schema.NullOr(KinRecordRef),
-  towards: Schema.NullOr(Schema.String),
-  mode: Schema.NullOr(Schema.String),
-  reference: Schema.NullOr(Schema.String),
-  invoice: Schema.NullOr(KinRecordKey),
-  /** The issued number of `invoice` (INV/26-27/001), null while it has none. */
-  invoiceNumber: Schema.NullOr(Schema.String),
-  paymentId: Schema.NullOr(TrimmedNonEmptyString),
-  /** True when it was received before it was set against an invoice. */
-  advance: Schema.Boolean,
-  document: Schema.NullOr(Schema.Struct({ key: KinRecordKey, title: KinTrimmedText })),
-});
-export type KinReceipt = typeof KinReceipt.Type;
-export const KinReceiptsInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** Newest first; default 100. */
-  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
-});
-export type KinReceiptsInput = typeof KinReceiptsInput.Type;
-export const KinReceiptsResult = Schema.Struct({ receipts: Schema.Array(KinReceipt) });
-export type KinReceiptsResult = typeof KinReceiptsResult.Type;
-/**
- * Makes a receipt, numbered and with its PDF: for a payment recorded on an invoice (a number the
- * old system gave it, in its note, is kept), or for a receipts entry such as an advance. With
- * `against`, an advance is set against that invoice as a payment. Retries return the same receipt.
- */
-export const KinMakeReceiptInput = Schema.Struct({
-  orgId: KinOrgId,
-  paymentId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
-  key: Schema.optional(KinRecordKey),
-  /** Money received before any invoice: a new receipt from the client, towards some work. */
-  advance: Schema.optional(
-    Schema.Struct({ client: Schema.optional(KinRecordKey), amount: KinMoney, receivedOn: KinDay }),
-  ),
-  against: Schema.optional(KinRecordKey),
-  towards: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(300))),
-  mode: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(40))),
-  reference: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(120))),
-  /** A retry with the same id returns the same receipt. */
-  clientRequestId: KinRequestId,
-});
-export type KinMakeReceiptInput = typeof KinMakeReceiptInput.Type;
-export const KinMakeReceiptResult = Schema.Struct({
-  receipt: KinReceipt,
-  /** Why its PDF couldn't be made; the receipt and its number stand either way. */
-  problems: Schema.Array(Schema.String),
-});
-export type KinMakeReceiptResult = typeof KinMakeReceiptResult.Type;
-
-/** A file the owner can keep on an entry: one on a message in a chat the owner is in. */
-export const KinWorkFile = Schema.Struct({ ...KinFileRef.fields, sentAt: IsoDateTime });
-export type KinWorkFile = typeof KinWorkFile.Type;
-/** Files in the owner's chats, newest first, for attaching one to an entry. */
-export const KinWorkFilesInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** Case-insensitive match on the file's name. */
-  text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-  ...KinPageInputFields,
-});
-export type KinWorkFilesInput = typeof KinWorkFilesInput.Type;
-export const KinWorkFilesResult = Schema.Struct({
-  files: Schema.Array(KinWorkFile),
-  nextCursor: KinNextPageCursor,
-});
-export type KinWorkFilesResult = typeof KinWorkFilesResult.Type;
-/**
- * Issues an entry of a numbered list: the server gives it the next number in its series, in
- * one transaction, and marks it issued. Issuing an issued entry returns the number it has.
- */
-export const KinIssueInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  /** The number the person selected in the issue dialog; refuse if it is no longer available. */
-  confirmedNumber: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(16))),
-});
-export type KinIssueInput = typeof KinIssueInput.Type;
-/**
- * Voids an entry: kept, with its number if it had one, so the series stays complete. `unvoid`
- * takes it back: owed again, or paid if its payments cover it. A void receipt stays void.
- */
-export const KinVoidInput = Schema.Struct({ orgId: KinOrgId, key: KinRecordKey });
-export type KinVoidInput = typeof KinVoidInput.Type;
-export const KinIssueResult = Schema.Struct({
-  key: KinRecordKey,
-  /** `null` for a voided draft, which never had one. */
-  number: Schema.NullOr(TrimmedNonEmptyString),
-  state: KinRecordState,
-  /** True when this call issued it; false when it already had its number. */
-  issued: Schema.Boolean,
-  /** Its documents, made again in place with the number when this call issued it. */
-  documents: Schema.Array(
-    Schema.Struct({ key: KinRecordKey, title: KinTrimmedText, version: Schema.Number }),
-  ),
-  /** Why a document couldn't be made again; the number stands either way. */
-  problems: Schema.Array(Schema.String),
-  /** Said plainly when its number follows entries dated after it, as a backdated one's does. */
-  notice: Schema.optional(Schema.String),
-});
-export type KinIssueResult = typeof KinIssueResult.Type;
-/** The number Issue would give the entry now; another issue first may take it. */
-export const KinNextNumberResult = Schema.Struct({
-  /** `null` when it has one already or its list doesn't number its entries. */
-  number: Schema.NullOr(TrimmedNonEmptyString),
-  /** The number the configured rule would give, when it doesn't continue the printed series. */
-  warning: Schema.optional(
-    Schema.Struct({ configuredNumber: TrimmedNonEmptyString, lastNumber: TrimmedNonEmptyString }),
-  ),
-});
-export type KinNextNumberResult = typeof KinNextNumberResult.Type;
 
 const ProfileText = Schema.NullOr(KinTrimmedText.check(Schema.isMaxLength(500)));
 export const KinCompanyBank = Schema.Struct({
@@ -1040,16 +649,6 @@ export const KinCompanyProfileSetInput = Schema.Struct({
 });
 export type KinCompanyProfileSetInput = typeof KinCompanyProfileSetInput.Type;
 
-export const KinDraftCreditNoteInput = Schema.Struct({
-  orgId: KinOrgId,
-  invoice: KinRecordKey,
-  amount: KinMoney,
-  reason: TrimmedNonEmptyString,
-  originKey: TrimmedNonEmptyString,
-});
-export type KinDraftCreditNoteInput = typeof KinDraftCreditNoteInput.Type;
-const CreditKey = Schema.Struct({ key: KinRecordKey });
-
 export const KinCountryCardState = Schema.Struct({
   company: Schema.String,
   round: Schema.Literals([1, 2]),
@@ -1081,90 +680,18 @@ export const KinAnswerCountryCardInput = Schema.Struct({
 export type KinAnswerCountryCardInput = typeof KinAnswerCountryCardInput.Type;
 
 const KIN_FINANCE_WS_METHODS = {
-  undoCreditPayment: "kin.work.undoCreditPayment",
-  unapplyCredit: "kin.work.unapplyCredit",
-  draftCreditNote: "kin.work.draftCreditNote",
-  lists: "kin.work.lists",
-  updateList: "kin.work.updateList",
-  defineList: "kin.work.defineList",
-  dates: "kin.work.dates",
-  money: "kin.work.money",
-  recordPayment: "kin.work.recordPayment",
-  voidPayment: "kin.work.voidPayment",
-  files: "kin.work.files",
   companyProfile: "kin.work.companyProfile",
   setCompanyProfile: "kin.work.setCompanyProfile",
   answerCountryCard: "kin.work.answerCountryCard",
-  issue: "kin.work.issue",
-  nextNumber: "kin.work.nextNumber",
-  void: "kin.work.void",
-  unvoid: "kin.work.unvoid",
-  receipts: "kin.work.receipts",
-  makeReceipt: "kin.work.makeReceipt",
   exportLink: "kin.work.exportLink",
 } as const;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 // Owner only, on the server; a chat-only session is refused before any handler runs.
 export const KinFinanceRpcs = [
-  Rpc.make(KIN_FINANCE_WS_METHODS.undoCreditPayment, {
-    payload: KinIssueInput,
-    success: CreditKey,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.unapplyCredit, {
-    payload: KinIssueInput,
-    success: CreditKey,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.draftCreditNote, {
-    payload: KinDraftCreditNoteInput,
-    success: CreditKey,
-    error,
-  }),
   Rpc.make(KIN_FINANCE_WS_METHODS.exportLink, {
     payload: KinExportLinkInput,
     success: KinExportLink,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.lists, {
-    payload: KinListsInput,
-    success: KinListsResult,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.updateList, {
-    payload: KinListUpdateInput,
-    success: KinListDefinition,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.defineList, {
-    payload: KinListDefineInput,
-    success: KinListDefinition,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.dates, {
-    payload: KinDatesInput,
-    success: KinDatesResult,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.money, {
-    payload: KinMoneySummaryInput,
-    success: KinMoneySummary,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.recordPayment, {
-    payload: KinPaymentInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.voidPayment, {
-    payload: KinPaymentVoidInput,
-    success: KinRecordDetail,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.files, {
-    payload: KinWorkFilesInput,
-    success: KinWorkFilesResult,
     error,
   }),
   Rpc.make(KIN_FINANCE_WS_METHODS.companyProfile, {
@@ -1182,59 +709,13 @@ export const KinFinanceRpcs = [
     success: KinCompanyProfile,
     error,
   }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.issue, {
-    payload: KinIssueInput,
-    success: KinIssueResult,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.nextNumber, {
-    payload: KinIssueInput,
-    success: KinNextNumberResult,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.void, { payload: KinVoidInput, success: KinIssueResult, error }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.unvoid, {
-    payload: KinVoidInput,
-    success: KinIssueResult,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.receipts, {
-    payload: KinReceiptsInput,
-    success: KinReceiptsResult,
-    error,
-  }),
-  Rpc.make(KIN_FINANCE_WS_METHODS.makeReceipt, {
-    payload: KinMakeReceiptInput,
-    success: KinMakeReceiptResult,
-    error,
-  }),
 ] as const;
 
 export const KIN_FINANCE_RPC_SCOPES = {
-  [KIN_FINANCE_WS_METHODS.undoCreditPayment]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.unapplyCredit]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.draftCreditNote]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.lists]: AuthKinChatScope,
-  // What a list is, like what a lead is for, is an owner setting.
-  [KIN_FINANCE_WS_METHODS.updateList]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.defineList]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.dates]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.money]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.recordPayment]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.voidPayment]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.files]: AuthKinChatScope,
   // Bank details: read and written only where owner settings are.
   [KIN_FINANCE_WS_METHODS.companyProfile]: AuthKinChatScope,
   [KIN_FINANCE_WS_METHODS.setCompanyProfile]: AuthKinChatScope,
   [KIN_FINANCE_WS_METHODS.answerCountryCard]: AuthKinChatScope,
-  // A number is an entry change, like a payment; nothing leaves the host.
-  [KIN_FINANCE_WS_METHODS.issue]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.nextNumber]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.void]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.unvoid]: AuthKinChatScope,
-  [KIN_FINANCE_WS_METHODS.receipts]: AuthKinChatScope,
-  // A receipt is an entry with a number, like issuing one.
-  [KIN_FINANCE_WS_METHODS.makeReceipt]: AuthKinChatScope,
   // Everything the company keeps, to the owner alone; the zip comes over HTTP, not the socket.
   [KIN_FINANCE_WS_METHODS.exportLink]: AuthKinChatScope,
 } as const;

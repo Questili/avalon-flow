@@ -87,7 +87,6 @@ vi.mock("./components/KinLoadFailed", () => ({ KinLoadFailed: () => null }));
 vi.mock("./components/KinAvatar", () => ({ KinAvatar: () => null }));
 vi.mock("./components/KinTab", () => ({ kinTabActions: {}, useKinTab: () => ({}) }));
 vi.mock("./components/KinTick", () => ({ KIN_TICK_COLUMN: 0, KinTick: () => null }));
-vi.mock("./components/KinUnreadPill", () => ({ KinUnreadButton: () => null }));
 vi.mock("./components/KinWorkStateSymbol", () => ({ KinWorkStateSymbol: () => null }));
 vi.mock("./components/kinTextGrows", () => ({
   kinLines: () => 1,
@@ -242,8 +241,9 @@ describe("Mobile form discard guards", () => {
     expect(own).toMatch(/useKinAskBeforeDiscard\(value\.trim\(\) !== ""\)/);
     expect(own.match(/leave\(\);\s*navigation\.goBack\(\);/g)).toHaveLength(2);
     // Text edited in place on a page that is itself no form.
-    for (const page of ["./KinAgentInstructions.tsx", "./components/KinProjectNote.tsx"])
-      expect(source(page)).toMatch(/useKinAskBeforeDiscard\(draft !== null && /);
+    expect(source("./KinAgentInstructions.tsx")).toMatch(
+      /useKinAskBeforeDiscard\(draft !== null && /,
+    );
 
     // Mobile BriefForm wires useKinAskBeforeDiscard(kinFormTyped(opened, draft)) and releases before goBack().
     expect(briefsSource).toMatch(/useKinAskBeforeDiscard\(kinFormTyped\(opened, draft\)\)/);

@@ -1,16 +1,13 @@
 import {
-  KIN_WORK_RPC_SCOPES,
   kinOwnerLevel,
-  sessionGrantsScope,
   sessionIsChatOnly,
-  type AuthEnvironmentScope,
   type EnvironmentId,
   type KinPersonAccess,
   type KinShell,
   type SessionGrantInput,
 } from "@t3tools/contracts";
-import { kinDestinations, type KinDestination, type KinPlacesRefused } from "./kinNavigation.ts";
-import { kinSectionOn, type KinListSectionId } from "./kinShell.ts";
+import { type KinPlacesRefused } from "./kinNavigation.ts";
+import { kinSectionOn } from "./kinShell.ts";
 import { msg } from "gt-i18n";
 import type { ConnectionAttemptError } from "../connection/model.ts";
 import {
@@ -263,31 +260,8 @@ export function kinAccessEnded(
   );
 }
 
-const grants = (session: SessionGrantInput | null) => (scope: AuthEnvironmentScope) =>
-  session !== null && sessionGrantsScope(session, scope);
-
-export type KinHomeTab = "chats" | "work" | "team" | "memory" | "settings";
-
-/** A tab of the phone's dock, distinct even when a space and a list share an id. */
-export type KinDockTab = KinDestination | "deals" | KinListSectionId | `space:${string}`;
-
 /** Places the host has answered it won't show this viewer, which a grant can't tell apart. */
 export type KinDockRefused = KinPlacesRefused;
-
-/** The dock for a session: `kinDestinations`, with Work read from the session's grant. */
-export function kinDockTabs(
-  session: SessionGrantInput | null,
-  ownerLevel: boolean,
-  refused: KinDockRefused,
-  reaches: KinPlaceReach | null = null,
-): ReadonlyArray<KinDockTab> {
-  return kinDestinations({
-    work: grants(session)(KIN_WORK_RPC_SCOPES["kin.work.list"]),
-    ownerLevel,
-    refused,
-    reaches,
-  });
-}
 
 /**
  * Which places someone besides the owner reaches: switched on for them, while the company has that
@@ -331,21 +305,4 @@ export function kinViewerOwnerLevel(
 ): boolean {
   if (access !== null) return kinOwnerLevel(access);
   return session !== null && session.authenticated && !sessionIsChatOnly(session);
-}
-
-/**
- * The tabs of a Kin-only home, in order: a tab whose page the host would refuse is never offered.
- * A member gets chats, work and settings; the owner and a co-owner also team and memory.
- */
-export function kinHomeTabs(
-  session: SessionGrantInput | null,
-  ownerLevel: boolean,
-): ReadonlyArray<KinHomeTab> {
-  const allowed = grants(session);
-  return [
-    "chats",
-    ...(allowed(KIN_WORK_RPC_SCOPES["kin.work.list"]) ? (["work"] as const) : []),
-    ...(ownerLevel ? (["team", "memory"] as const) : []),
-    "settings",
-  ];
 }

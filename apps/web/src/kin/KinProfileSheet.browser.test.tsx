@@ -93,11 +93,6 @@ vi.mock("./kinPictures", async () => {
   return { useKinProfiles: () => R.success(profiles()) };
 });
 
-vi.mock("./KinPersonTasks", () => ({
-  KinPersonTasks: (props: { readonly personId: string }) => (
-    <p>{`Tasks ${props.personId} holds`}</p>
-  ),
-}));
 vi.mock("./KinAvatar", () => ({ KinAvatar: () => null, KinInitials: () => null }));
 vi.mock("./KinAway", () => ({ KinAwayRow: () => null }));
 vi.mock("./KinTasksKeys", () => ({ KinTasksKeysSection: () => null }));
@@ -190,12 +185,6 @@ const opened = async (path: string, personId: KinPersonId) => {
 };
 
 describe("a person's profile over a Kin page", () => {
-  it("lists what someone else holds, as their Team page does", async () => {
-    await using _screen = await opened("/kin", zoya);
-    await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
-    await expect.element(page.getByText("Tasks zoya holds")).toBeVisible();
-  });
-
   it("opens, closes, and opens again without reloading", async () => {
     await using _screen = await opened("/kin", zoya);
     await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();

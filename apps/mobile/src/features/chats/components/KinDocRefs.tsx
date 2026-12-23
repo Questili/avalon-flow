@@ -1,5 +1,4 @@
 import { useNavigation } from "@react-navigation/native";
-import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { kinDocRefLabel } from "@t3tools/client-runtime/kin/kinDocs";
 import type { EnvironmentId, KinMessageRef } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -23,8 +22,7 @@ export function KinDocRefs(props: {
     if (ref._tag === "space") {
       // Files is a screen of its own, not a Space.
       if (ref.space === "files") navigation.navigate("KinFiles", at);
-      // A Space's page opens only with one of its records, which a reference never names.
-      else navigation.navigate("KinSpace", { ...at, space: ref.space });
+      else navigation.navigate("KinEngine", { ...at, space: ref.space });
     } else if (ref._tag === "doc")
       navigation.navigate("KinDoc", {
         ...at,
@@ -36,8 +34,7 @@ export function KinDocRefs(props: {
     // One this reader may no longer open says only that it is private.
     else if (ref.kind === "record") return;
     else if (ref.kind === "doc") navigation.navigate("KinDoc", { ...at, doc: ref.key });
-    else if (kinIsDealKey(ref.key)) navigation.navigate("KinDeal", { ...at, deal: ref.key });
-    else navigation.navigate("KinRecordLanding", { ...at, kind: ref.kind, key: ref.key });
+    else navigation.navigate("KinRecordLanding", { ...at, key: ref.key });
   };
   return (
     <View

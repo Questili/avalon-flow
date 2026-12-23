@@ -32,6 +32,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
 import { RowPressable } from "../../components/ui/RowPressable";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinJoinedBanner } from "./components/KinJoinedBanner";
 import { KinJoinSetupSheet } from "./components/KinJoinSetupSheet";
@@ -44,7 +45,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinOnboardingCard } from "./KinOnboardingCard";
 import { KinTeamEntry } from "./KinTeamScreen";
-import { KinWorkEntry } from "./KinWorkScreen";
+import { KinPlaceEntries } from "./components/KinPlaceEntries";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinChatRow, KinChatRowSkeletons, type KinChatRowMute } from "./components/KinChatRow";
 import { createKinChatSwipeGroup, KinChatSwipeGroupContext } from "./components/KinChatSwipe";
@@ -281,7 +282,10 @@ function KinChatsForHost({
               // Settings pages and tabs, and the list is chats.
               newLeadAt === null || KIN_ONLY || docked ? null : (
                 <>
-                  <KinWorkEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
+                  <KinPlaceEntries
+                    environmentId={newLeadAt.environmentId}
+                    orgId={newLeadAt.orgId}
+                  />
                   <KinMemoryEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
                   <KinTeamEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
                 </>
@@ -653,6 +657,7 @@ function KinChatsFoldedList(props: {
 }) {
   const bottomInset = useKinBottomInset();
   const { state, onOpenChat, banner, filter } = props;
+  const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const nowMs = useNowMinuteMs();
@@ -815,6 +820,23 @@ function KinChatsFoldedList(props: {
             />
           ) : null
         }
+        ListFooterComponent={
+          filter ? (
+            <ListActionRow
+              icon="magnifyingglass"
+              label={gt`Search everywhere for “${{ words: filter.words }}”`}
+              onPress={() =>
+                navigation.navigate("KinSearch", {
+                  environmentId: state.environmentId,
+                  orgId: filter.orgId,
+                  text: filter.words,
+                })
+              }
+            />
+          ) : (
+            props.agents
+          )
+        }
         keyExtractor={(item) =>
           item.type === "chat"
             ? item.row.chat.chatId
@@ -922,7 +944,6 @@ function KinChatsFoldedList(props: {
             {props.memory}
           </>
         }
-        ListFooterComponent={props.agents}
       />
     </KinChatSwipeGroupContext>
   );

@@ -1,4 +1,3 @@
-import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expectKinScreenAccessible } from "./kinA11y.testkit";
@@ -23,12 +22,6 @@ vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinOwnerLevel: () => true,
   useKinPlaceReach: () => null,
-  useKinSeesClients: () => true,
-}));
-
-vi.mock(import("./useKinShell"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinSectionOn: () => true,
 }));
 
 vi.mock(import("./kinClient"), async (importOriginal) => {
@@ -50,8 +43,6 @@ vi.mock("./settings/KinRulesPage", () => ({
   KinRulesPage: () => <textarea aria-label="Standing rules" />,
 }));
 
-import { KIN_SECTIONS_PAGE } from "@t3tools/client-runtime/kin/kinShell";
-
 import { render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
@@ -71,16 +62,6 @@ describe("Kin's Settings while its host is offline", () => {
     await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await expect.element(rules).toHaveValue("Invented rule: mine.");
     expectKinScreenAccessible();
-  });
-
-  it("shows a page that once looked its host up itself, not a blank one", async () => {
-    await using _screen = await render(
-      <SidebarProvider>
-        <KinSettingsModalHost />
-      </SidebarProvider>,
-      { router: "/kin?settings=sections" },
-    );
-    await expect.element(page.getByText(mSource(KIN_SECTIONS_PAGE.intro))).toBeVisible();
   });
 });
 

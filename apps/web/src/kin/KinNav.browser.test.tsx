@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
-import type { KinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
 import {
   EnvironmentId,
   KinOrgId,
@@ -40,7 +39,6 @@ const fixture = vi.hoisted(() => ({
   engine: null as unknown,
   chief: false,
   owner: null as unknown,
-  places: null as unknown,
   ask: vi.fn(async (): Promise<string | null> => null),
   waits: {} as Readonly<Record<string, number>>,
 }));
@@ -120,13 +118,10 @@ vi.mock(import("./useKinHost"), async (importOriginal) => {
 });
 
 vi.mock(import("./kinPlacesAtom"), async (importOriginal) => {
-  const places = Atom.make<KinPlaces>({ destinations: [], answered: false }).pipe(Atom.keepAlive);
-  fixture.places = places;
   const owner = Atom.make(true).pipe(Atom.keepAlive);
   fixture.owner = owner;
   return {
     ...(await importOriginal()),
-    kinPlacesAtom: () => places,
     kinOwnerLevelHereAtom: (() => owner) as never,
   };
 });
@@ -159,17 +154,12 @@ const setup = (
     spaces?: ReadonlyArray<KinEngineCard>;
     drafts?: ReadonlyArray<KinEngineDraftCard>;
     chief?: boolean;
-    destinations?: KinPlaces["destinations"];
   },
 ) => {
   setEngineNavPrefs(engineNavStorageKey(target, "person-rhea"), EMPTY_ENGINE_NAV_PREFS);
   appAtomRegistry.set(fixture.engine as Atom.Writable<unknown>, {
     spaces: options?.spaces ?? DEFAULT_SPACES,
     drafts: options?.drafts ?? [],
-  });
-  appAtomRegistry.set(fixture.places as Atom.Writable<KinPlaces>, {
-    destinations: options?.destinations ?? ["chats", "tasks", "money", "clients", "files"],
-    answered: true,
   });
   fixture.chief = options?.chief ?? true;
   fixture.ask.mockClear();
@@ -336,7 +326,8 @@ describe("KinNav and KinShellPhoneBar", () => {
     await userEvent.click(group.getByRole("button", { name: "Actions for Alpha" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Hide for me" }));
     await vi.waitFor(() =>
-      expect(directNames()).toEqual(["Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta"]),
+      // One past the limit is shown, not folded away on its own.
+      expect(directNames()).toEqual(["Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta"]),
     );
     const hiddenFold = group.getByRole("button", { name: /Hidden/ });
     await expect.element(hiddenFold).toBeVisible();

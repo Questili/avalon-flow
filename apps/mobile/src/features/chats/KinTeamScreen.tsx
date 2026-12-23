@@ -34,7 +34,6 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinListBanner } from "./components/KinListBanner";
-import { useKinOpenCounts } from "./state/useKinProfiles";
 import { refreshKinTeam, useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinFoldSection, KinGateView } from "./components/KinWorkPieces";
@@ -98,7 +97,6 @@ export function KinTeamScreen({ route }: StaticScreenProps<KinTeamParams>) {
 function KinTeamBody(target: KinTeamTarget) {
   const navigation = useNavigation();
   const team = useKinTeam(target);
-  useKinOpenCounts(target);
   const { list, allowed } = team;
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = () => {

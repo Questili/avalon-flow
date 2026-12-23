@@ -2,8 +2,7 @@
 
 A Space is a place Avalon Flow builds for anything your company tracks: equipment loans, bookings,
 stock, maintenance or orders. Each Space has its own records, steps, rules, totals, views and
-access. **Chats** and **Files** stay built in; Spaces built for your company sit beside Tasks,
-Clients, Prospects and Money.
+access. **Chats** and **Files** stay built in, and everything else your company keeps is a Space.
 
 ## Ask for a Space
 
@@ -159,7 +158,7 @@ a role given there is given in each of them that has it.
 
 To see it person by person, open someone under **Settings → Team** and look at **Spaces**. Or ask
 your Chief of staff in your own chat ("give Zoya the team role in Equipment loans", "give everyone
-Tasks") and tap the confirmation card.
+Bookings") and tap the confirmation card.
 
 Taking a role away works at once, and the records they added stay. Removing someone from the team
 takes their Space roles too.

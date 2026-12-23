@@ -1,36 +1,16 @@
 import { kinSpaceClearable } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
+import { groupName } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 import { kinSpaceCanChoose, kinSpaceValueKey, type KinSpaceRow } from "@t3tools/contracts";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
-import { Button } from "../../components/ui/button";
-import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
 import { KIN_TASK_LEAD_TONE } from "../KinTaskRowParts";
-import { groupName } from "./kit";
-import {
-  fetchSpaceRowsWindow,
-  fieldOf,
-  GroupLabel,
-  restColumns,
-  rowTotal,
-  RowName,
-  type Drawn,
-} from "./listParts";
+import { fieldOf, GroupLabel, restColumns, rowTotal, RowName, type Drawn } from "./listParts";
 import { SPACE_HAIRLINE, SPACE_RAISED, SPACE_WELL } from "./surfaces";
 import { Amount, FieldValue } from "./values";
 
 const DRAG_TYPE = "application/x-kin-space-row";
-const BOARD_COLUMN_PAGE = 50;
-const NULL_LANE_KEY = "__null__";
-const laneKey = (value: string | null) => value ?? NULL_LANE_KEY;
-
-interface ColumnPage {
-  readonly rows: ReadonlyArray<KinSpaceRow>;
-  readonly nextCursor: string | null;
-  readonly loading: boolean;
-}
-
 /**
  * Lanes are the group's values and share the width; on a phone one lane fills the screen and the
  * next peeks in. A card moves by drag, or Shift and an arrow, where the reader may move it.
@@ -44,145 +24,6 @@ export function ListBoard(props: Drawn) {
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<KinSpaceRow | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
-  const [lanes, setLanes] = useState<Record<string, ColumnPage>>({});
-  // The cards each lane holds, beside `lanes`, so a refresh can check a delta before drawing it.
-  const laneRowsRef = useRef<Record<string, ReadonlyArray<KinSpaceRow>>>({});
-  const laneCountsRef = useRef<Record<string, number>>({});
-  // What each lane's cards were read at; a page answer older than this, or read under another
-  // stamp, is never shown.
-  const laneSeqRef = useRef<
-    Record<string, { seq: number | undefined; stamp: string | undefined } | undefined>
-  >({});
-  // Bumped when a lane's page answer can't be shown, so the lanes are read again.
-  const [resync, setResync] = useState(0);
-  // The latest refresh started: the latest one wins, and a page that crossed it isn't shown.
-  const runRef = useRef<{ key: string; run: number; busy: boolean } | null>(null);
-  const laterRef = useRef<{ lanes: Set<string>; resync: boolean }>({
-    lanes: new Set(),
-    resync: false,
-  });
-  const paging = props.paging === true && typeof kit.send.rows === "function";
-  const refreshKey = props.refreshKey ?? "";
-  const nonEmptyLaneKeys = groups
-    .filter((column) => (props.groupCount?.(column.value) ?? column.rows.length) > 0)
-    .map((column) => laneKey(column.value))
-    .join("\0");
-  const syncKey = `${refreshKey}#${nonEmptyLaneKeys}#${resync}`;
-
-  const showLane = (
-    key: string,
-    rows: ReadonlyArray<KinSpaceRow>,
-    nextCursor: string | null,
-    read?: { seq: number | undefined; stamp: string | undefined },
-  ) => {
-    if (read !== undefined) laneSeqRef.current[key] = read;
-    laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, rows.length);
-    laneRowsRef.current[key] = rows;
-    setLanes((prev) => ({ ...prev, [key]: { rows, nextCursor, loading: false } }));
-  };
-  const settleLane = (key: string) =>
-    setLanes((prev) => {
-      const existing = prev[key];
-      return existing === undefined ? prev : { ...prev, [key]: { ...existing, loading: false } };
-    });
-
-  const loadMoreLane = async (value: string | null, cursor: string) => {
-    if (!paging) return;
-    const key = laneKey(value);
-    const started = runRef.current;
-    if (started?.busy === true) {
-      laterRef.current.lanes.add(key);
-      return;
-    }
-    setLanes((prev) => {
-      const existing = prev[key];
-      return existing === undefined ? prev : { ...prev, [key]: { ...existing, loading: true } };
-    });
-    const out = await kit.send.rows({
-      part: block.id,
-      ...(kit.param === undefined ? {} : { param: kit.param }),
-      groupValue: value,
-      limit: BOARD_COLUMN_PAGE,
-      cursor,
-    });
-    if (!out.ok) {
-      settleLane(key);
-      return;
-    }
-    const held = laneSeqRef.current[key];
-    const now = runRef.current;
-    if (
-      now?.run !== started?.run ||
-      held === undefined ||
-      (held.seq !== undefined && out.value.seq < held.seq) ||
-      out.value.stamp !== held.stamp
-    ) {
-      // Older than the cards held, read under other rules, or crossed by a refresh: read the
-      // lane again, this page included, rather than show it.
-      laneCountsRef.current[key] = Math.max(
-        laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE,
-        (Number(cursor.slice(2)) || 0) + BOARD_COLUMN_PAGE,
-      );
-      settleLane(key);
-      if (now?.busy === true) laterRef.current.resync = true;
-      else setResync((n) => n + 1);
-      return;
-    }
-    const base = laneRowsRef.current[key] ?? [];
-    const seen = new Set(base.map((row) => row.key));
-    showLane(
-      key,
-      [...base, ...out.value.rows.filter((row) => !seen.has(row.key))],
-      out.value.nextCursor,
-    );
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads each non-empty board column's own first page and refreshes loaded cards incrementally via sinceSeq when rows change
-  useEffect(() => {
-    if (!paging || nonEmptyLaneKeys === "") return;
-    const prevRun = runRef.current;
-    if (prevRun?.key === syncKey) return;
-    const run = (prevRun?.run ?? 0) + 1;
-    runRef.current = { key: syncKey, run, busy: true };
-    const current = () => runRef.current?.run === run;
-    const keys = nonEmptyLaneKeys.split("\0");
-    const nextCursors = new Map<string, string | null>();
-    const refreshLane = async (key: string) => {
-      const next = await fetchSpaceRowsWindow({
-        send: kit.send,
-        part: block.id,
-        param: kit.param,
-        groupValue: key === NULL_LANE_KEY ? null : key,
-        targetCount: laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE,
-        since: laneSeqRef.current[key],
-        getBaseRows: () => laneRowsRef.current[key] ?? [],
-        isCurrent: current,
-      });
-      // The helper's own check ran one await ago; a newer run may have started since.
-      if (next === null || !current()) return;
-      showLane(key, next.rows, next.cursor, { seq: next.seq, stamp: next.stamp });
-      nextCursors.set(key, next.cursor);
-    };
-    const refreshLanes = async () => {
-      for (const key of keys) {
-        await refreshLane(key);
-        if (!current()) return;
-      }
-      runRef.current = { key: syncKey, run, busy: false };
-      const later = laterRef.current;
-      laterRef.current = { lanes: new Set(), resync: false };
-      if (later.resync) {
-        setResync((n) => n + 1);
-        return;
-      }
-      for (const key of later.lanes) {
-        const cursor = nextCursors.get(key);
-        if (cursor !== undefined && cursor !== null)
-          void loadMoreLane(key === NULL_LANE_KEY ? null : key, cursor);
-      }
-    };
-    void refreshLanes();
-  }, [paging, block.id, kit.param, kit.send, syncKey, nonEmptyLaneKeys, loadMoreLane, showLane]);
 
   const rest = restColumns(props);
   const person = rest.find((name) => fieldOf(props, name)?.kind === "person");
@@ -237,11 +78,7 @@ export function ListBoard(props: Drawn) {
       ) : null}
       {groups.map((column, at) => {
         const count = props.groupCount?.(column.value) ?? column.rows.length;
-        const columnSum = props.groupSum?.(column.value) ?? props.sum(column.rows) ?? "";
-        const lane = paging && count > 0 ? lanes[laneKey(column.value)] : undefined;
-        const laneRows = count === 0 ? [] : lane !== undefined ? lane.rows : column.rows;
-        const laneWaiting = paging && count > 0 && lane === undefined && laneRows.length === 0;
-        const laneNext = lane?.nextCursor ?? null;
+        const columnSum = props.groupSum?.(column.value) ?? "";
         return (
           <section
             key={column.value ?? ""}
@@ -266,18 +103,14 @@ export function ListBoard(props: Drawn) {
               {props.slots?.lane?.(column.value)}
             </h3>
             <ul className="flex flex-1 flex-col gap-1.5">
-              {/* An empty lane is a quiet slot: its header already says 0; a non-empty lane waiting on its first page draws a loading slot instead of looking empty. */}
+              {/* An empty lane is a quiet slot: its header already says 0. */}
               {count === 0 ? (
                 <li
                   aria-hidden
                   className="min-h-20 flex-1 rounded-lg border border-dashed border-foreground/12"
                 />
-              ) : laneWaiting ? (
-                <li aria-busy className="flex flex-col gap-1.5 p-1">
-                  <Skeleton className="h-14 w-full" />
-                </li>
               ) : null}
-              {laneRows.map((row) => {
+              {column.rows.map((row) => {
                 const canMove =
                   movable &&
                   row.can.edit &&
@@ -405,19 +238,6 @@ export function ListBoard(props: Drawn) {
                 );
               })}
             </ul>
-            {laneNext === null ? null : (
-              <div className="flex justify-center pt-1.5">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={lane?.loading === true}
-                  aria-busy={lane?.loading === true}
-                  onClick={() => void loadMoreLane(column.value, laneNext)}
-                >
-                  {kit.m(KIN_SPACE_COPY.showMore)}
-                </Button>
-              </div>
-            )}
           </section>
         );
       })}

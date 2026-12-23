@@ -150,7 +150,7 @@ describe("terminal output window", () => {
       releasedPerAck: 4,
     },
     {
-      tag: "kin.work.subscribe",
+      tag: "kin.files.subscribe",
       field: "data",
       size: 1,
       limit: 8,

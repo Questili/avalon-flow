@@ -80,7 +80,7 @@ vi.mock("../state/useKinReconnect", () => ({
 import { KIN_SLOW_LOAD_COPY } from "@t3tools/client-runtime/kin/kinScreenState";
 
 import { KinLoadingView } from "./KinScreenState";
-import { KinDetailSkeleton, KinMoneyHeroSkeleton, KinWorkRowSkeletons } from "./KinSkeletons";
+import { KinDetailSkeleton, KinWorkRowSkeletons } from "./KinSkeletons";
 
 const count = (html: string, pattern: RegExp) => (html.match(pattern) ?? []).length;
 
@@ -88,7 +88,6 @@ describe("a Kin skeleton while a screen loads", () => {
   it("is announced once, with the loading screen's own label, whichever shape it draws", () => {
     for (const skeleton of [
       <KinWorkRowSkeletons key="rows" />,
-      <KinMoneyHeroSkeleton key="money" />,
       <KinDetailSkeleton key="detail" />,
     ]) {
       const html = renderToStaticMarkup(

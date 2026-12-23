@@ -10,7 +10,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
-import { kinDocRef, kinRecordRef, kinSpaceRef } from "./kinDocs.ts";
+import { kinDocRef, kinRecordRef } from "./kinDocs.ts";
 import { createKinOutboxDelivery } from "./kinOutboxDelivery.ts";
 
 describe("createKinOutboxDelivery", () => {
@@ -82,7 +82,12 @@ describe("createKinOutboxDelivery", () => {
         kind: "entry",
         number: "QST/26-27/014",
       }),
-      kinSpaceRef({ space: "sales", page: "pipeline", title: "Sales" }),
+      {
+        _tag: "space" as const,
+        space: "sales",
+        page: "pipeline",
+        title: "Sales",
+      },
     ];
 
     await delivery.kinOutbox.enqueue({

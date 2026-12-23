@@ -23,7 +23,7 @@ import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { KinListPickRow } from "../components/KinListPickRow";
 import { KinStatusChip } from "../components/KinStatusChip";
-import { KinFigureTile } from "../KinSpaceFigures";
+import { KinFigureTile } from "../components/KinFigureTile";
 import { KinChart } from "../widgets/KinChart";
 import type { KinWorkTarget } from "../state/useKinWork";
 import { EngineFileRow } from "./EngineFileField";

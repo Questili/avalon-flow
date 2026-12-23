@@ -23,8 +23,7 @@ import { KinOpenHereProvider, openKinDoc, type KinPreviewFile } from "./KinFileP
 import { KinChatCovered } from "./kinChatCovered";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { focusAfterPageLine } from "./KinPageLine";
-import { KIN_PLACE_PATH, kinChatRecordPlace, kinRecordPlace } from "./kinPlaces";
-import { KinWorkItemSheet } from "./KinWorkItemSheet";
+import { KIN_FILES_PATH, KIN_RECORD_PATH } from "./kinPlaceSearch";
 import {
   kinSideActive,
   kinSideClose,
@@ -38,13 +37,7 @@ import {
 import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
 import { kinSideStore, openKinSide } from "./kinSideStore";
 import { useKinChatOpensIn } from "./useKinChatOpensIn";
-import {
-  useKinWork,
-  useKinWorkChanges,
-  useKinWorkChoices,
-  useKinWorkDirectory,
-  type KinWorkTarget,
-} from "./useKinWork";
+import { useKinWorkDirectory, type KinWorkTarget } from "./useKinWork";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -103,7 +96,7 @@ function useKinSide(here: Here) {
   };
 }
 
-/** Whether a window is wide enough to keep a record beside the chat. */
+/** Whether a window is wide enough to keep a doc beside the chat. */
 const useKinSideRoom = () => useMediaQuery("lg");
 
 const useKinSideShown = (here: Here) =>
@@ -142,10 +135,10 @@ export function KinChatWithPanel(props: Here & { readonly children: ReactNode })
 }
 
 /**
- * How a chat opens a record it names from its words: a task, money entry, doc or made file opens
- * in the main view in the chat's place where the person chose that, else beside the chat on a wide
- * window; otherwise a made file opens over the page and the rest go where they live, as a record
- * of a Space always does. A modified click keeps the browser's own.
+ * How a chat opens a record it names from its words: a doc or made file opens in the main view in
+ * the chat's place where the person chose that, else beside the chat on a wide window; otherwise a
+ * made file opens over the page and a doc in Files. A record goes to its Space, as its link says.
+ * A modified click keeps the browser's own.
  */
 export function useKinChatOpen(here: Here) {
   const wide = useKinSideRoom();
@@ -158,24 +151,20 @@ export function useKinChatOpen(here: Here) {
     event: MouseEvent,
   ) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-    const key = KinRecordKey.make(to.key);
-    const place = kinChatRecordPlace(to);
-    if (place === null || to.space !== undefined) return;
-    const params = { environmentId: here.environmentId, orgId: here.orgId };
-    const beside = place.to === KIN_PLACE_PATH.tasks || place.to === KIN_PLACE_PATH.money;
-    if (room && beside) {
-      event.preventDefault();
-      side.open({ kind: "record", key, title });
-      return;
-    }
     if (to.kind !== "doc") return;
+    const key = KinRecordKey.make(to.key);
     event.preventDefault();
     void openKinDoc(
       here,
       key,
       room
         ? () => side.open({ kind: "doc", key, title, where: { doc: key } })
-        : () => void router.navigate({ to: place.to, params, search: place.search }),
+        : () =>
+            void router.navigate({
+              to: KIN_FILES_PATH,
+              params: { environmentId: here.environmentId, orgId: here.orgId },
+              search: { doc: key },
+            }),
       room ? (file) => side.open(fileTab(file)) : undefined,
     );
   };
@@ -300,11 +289,11 @@ export function KinSidePanel(props: {
   );
 }
 
-/** A tab's body: a made file in T3's previewer, or the panes the Tasks, Money and Files places show. */
+/** A tab's body: a made file in T3's previewer, or a doc as Files shows it. */
 function KinSideBody(props: KinWorkTarget & { readonly item: KinSideItem }) {
   const { item } = props;
   const side = useKinSide(props);
-  if (item.kind !== "file") return <KinSideWork {...props} item={item} />;
+  if (item.kind !== "file") return <KinSideDoc {...props} item={item} />;
   return (
     <LazyAttachmentFilePreview
       name={item.file.name}
@@ -316,19 +305,15 @@ function KinSideBody(props: KinWorkTarget & { readonly item: KinSideItem }) {
   );
 }
 
-function KinSideWork(
-  props: KinWorkTarget & { readonly item: Exclude<KinSideItem, { kind: "file" }> },
+function KinSideDoc(
+  props: KinWorkTarget & { readonly item: Extract<KinSideItem, { kind: "doc" }> },
 ) {
   const { item } = props;
   const target = { environmentId: props.environmentId, orgId: props.orgId };
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
-  const ready = useKinWork(target)._tag === "ready";
-  const directory = useKinWorkDirectory(target, ready);
-  const choices = useKinWorkChoices(target, ready);
-  const changes = useKinWorkChanges(target);
-  const params = { environmentId: props.environmentId, orgId: props.orgId };
+  const directory = useKinWorkDirectory(target, true);
   const side = useKinSide(target);
   const docTab = (key: KinRecordKey) =>
     side.open({ kind: "doc", key, title: key, where: { doc: key } });
@@ -337,33 +322,7 @@ function KinSideWork(
     file: (file: KinPreviewFile) => side.open(fileTab(file)),
     doc: docTab,
   };
-  const go = {
-    key: (key: KinRecordKey) => side.open({ kind: "record", key, title: key }),
-    party: (key: KinRecordKey) =>
-      void navigate({ ...kinRecordPlace({ kind: "client", key }), params }),
-    project: (key: KinRecordKey) =>
-      void navigate({ ...kinRecordPlace({ kind: "project", key }), params }),
-    doc: (key: KinRecordKey) => void openKinDoc(target, key, () => docTab(key), inPanel.file),
-  };
   const close = () => side.close(new Set([kinSideItemId(item)]));
-  if (item.kind === "record")
-    return (
-      <KinOpenHereProvider value={inPanel}>
-        <KinWorkItemSheet
-          {...target}
-          itemKey={KinRecordKey.make(item.key)}
-          frame="pane"
-          directory={directory}
-          changes={changes}
-          choices={choices}
-          onOpenKey={go.key}
-          onOpenClient={go.party}
-          onOpenProject={go.project}
-          onOpenDoc={go.doc}
-          onClose={close}
-        />
-      </KinOpenHereProvider>
-    );
   return (
     <KinOpenHereProvider value={inPanel}>
       <KinDocPage
@@ -387,17 +346,17 @@ function KinSideWork(
           new URL(
             router.history.createHref(
               router.buildLocation({
-                to: KIN_PLACE_PATH.files,
-                params,
+                to: KIN_FILES_PATH,
+                params: target,
                 search: { doc: item.key, ...(section === null ? {} : { section }) },
               }).href,
             ),
             window.location.href,
           ).toString()
         }
-        onOpenKey={go.key}
-        onOpenClient={go.party}
-        onOpenProject={go.project}
+        onOpenRecord={(record) =>
+          void navigate({ to: KIN_RECORD_PATH, params: { ...target, record } })
+        }
       />
     </KinOpenHereProvider>
   );

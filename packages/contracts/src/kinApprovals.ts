@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
 
-import { type AuthEnvironmentScope } from "./auth.ts";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { kinEntityId } from "./kinSchemas.ts";
 import { KinAgentId, KinChatId, KinOrgId, KinPersonId, KinTrimmedText } from "./kinChat.ts";
@@ -276,12 +275,3 @@ export class KinApprovalError extends Schema.TaggedError<KinApprovalError>()("Ki
   ]),
   message: Schema.String,
 }) {}
-
-export const KIN_APPROVAL_WS_METHODS = {} as const;
-
-export const KinApprovalRpcs = [] as const;
-
-export const KIN_APPROVAL_RPC_SCOPES = {} as const satisfies Record<
-  (typeof KIN_APPROVAL_WS_METHODS)[keyof typeof KIN_APPROVAL_WS_METHODS],
-  AuthEnvironmentScope
->;

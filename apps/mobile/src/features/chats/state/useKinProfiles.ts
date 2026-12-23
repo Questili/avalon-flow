@@ -5,8 +5,6 @@ import { AsyncResult } from "effect/reactivity";
 import { useKinHost } from "./useKinHost";
 import { useKinProfileResult } from "./useKinWork";
 
-export { useKinOpenCounts } from "./useKinWork";
-
 /** The org's profiles as last read, or null before the first answer. */
 export function useKinProfiles(environmentId: EnvironmentId | null, orgId: KinOrgId | null) {
   const result = useKinProfileResult(environmentId, orgId);
