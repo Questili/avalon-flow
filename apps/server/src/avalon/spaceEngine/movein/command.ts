@@ -104,7 +104,11 @@ export const runMovein = Effect.fn("avalon.movein.move")(function* (input: {
           backupPath: Option.getOrUndefined(input.backup),
         })
       : yield* rehearseTransfer({ whose, dbPath });
-  }).pipe(Effect.provide(onDatabase(dbPath, !input.apply)));
+  }).pipe(
+    Effect.provide(onDatabase(dbPath, !input.apply)),
+    // The list is what the owner reads, and must not start under a page of database upgrades.
+    Effect.provideService(References.MinimumLogLevel, "Warn"),
+  );
 }, Effect.scoped);
 
 export const moveinCommand = Command.make("movein", {

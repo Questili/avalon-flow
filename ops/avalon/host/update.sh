@@ -130,11 +130,12 @@ user_bus() {
 # What a stopped server's message tells the owner to run, from any avalon shell.
 STATUS="XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user status avalon-server"
 
-# Highest migration id in a build's source: the T3 ones (NNN_Name.ts) and Avalon's (KNNN_Name.ts).
+# Highest migration id in a build's source: the T3 ones (NNN_Name.ts) and Avalon's (KNNN_Name.ts), which
+# a build from before the rename has under kin.
 build_heads() {
   local t3 avalon
   t3="$(ls "$1/apps/server/src/persistence/Migrations" | sed -n 's/^0*\([0-9][0-9]*\)_.*\.ts$/\1/p' | sort -n | tail -n1)"
-  avalon="$(ls "$1/apps/server/src/avalon/persistence/migrations" | sed -n 's/^K0*\([0-9][0-9]*\)_.*\.ts$/\1/p' | sort -n | tail -n1)"
+  avalon="$(ls "$1"/apps/server/src/{avalon,kin}/persistence/migrations 2>/dev/null | sed -n 's/^K0*\([0-9][0-9]*\)_.*\.ts$/\1/p' | sort -n | tail -n1)"
   echo "${t3:-0} ${avalon:-0}"
 }
 
@@ -927,7 +928,7 @@ main() {
   where="$(lists)"
   if git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/movein/command.ts" 2>/dev/null; then spaces=1; fi
   if [ -n "$spaces" ] && [ "$where" = unreadable ]; then
-    say "couldn't read $DB, so nothing changed. Run this again."
+    say "couldn't read $DB, so nothing changed: $(sqlite3 -readonly "$DB" 'SELECT count(*) FROM sqlite_schema;' 2>&1 | tail -n1)"
     exit 1
   fi
   case "${2:-}" in

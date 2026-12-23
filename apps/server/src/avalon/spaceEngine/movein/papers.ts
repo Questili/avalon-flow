@@ -101,15 +101,16 @@ export const papersNow = Effect.fn("SpaceMovein.papersNow")(function* (input: {
   }
 
   // An old file by its id, wherever the entry kept it: in a field, on a page made of it, in a comment.
+  // CROSS JOIN holds the order: left to itself SQLite tries every page's file with every record.
   const files = yield* sql<{ key: string; file: string; there: number }>`
     WITH had (record_id, file) AS (
       SELECT r.record_id, v.atom FROM avalon_records r, json_tree(r.fields_json) v
         WHERE r.org_id = ${orgId} AND v.type = 'text' AND v.atom GLOB ${`${STORED_ID.attachmentDash}*`}
       UNION SELECT m.old_id, v.file_attachment_id FROM avalon_doc_jobs j
-        JOIN avalon_engine_ids i ON i.org_id = j.org_id AND i.id = j.entry_record_id
-        JOIN avalon_engine_moved m ON m.org_id = i.org_id AND m.rid = i.rid,
-          json_each(j.outcome_json, '$.documents') d
-        JOIN avalon_doc_versions v ON v.org_id = j.org_id
+        CROSS JOIN avalon_engine_ids i ON i.org_id = j.org_id AND i.id = j.entry_record_id
+        CROSS JOIN avalon_engine_moved m ON m.org_id = i.org_id AND m.rid = i.rid
+        CROSS JOIN json_each(j.outcome_json, '$.documents') d
+        CROSS JOIN avalon_doc_versions v ON v.org_id = j.org_id
           AND v.record_id = d.value ->> '$.recordId' AND v.version = d.value ->> '$.version'
         WHERE j.org_id = ${orgId} AND v.file_attachment_id IS NOT NULL
       UNION SELECT c.record_id, f.attachment_id FROM avalon_record_comment_files f

@@ -131,9 +131,11 @@ adopt_home() {
   systemctl --user daemon-reload
 }
 
+old_names_home() { [ -L "$HOME/kin-current" ]; }
+
 # After adopt_home gave up: the old server runs again if none of its files have moved yet.
 old_again_home() {
-  if [ ! -L "$HOME/kin-current" ] || [ ! -f "$HOME/.config/kin/kin-server.env" ]; then return 1; fi
+  if ! old_names_home || [ ! -f "$HOME/.config/kin/kin-server.env" ]; then return 1; fi
   systemctl --user enable --now kin-server
   systemctl --user enable --now kin-backup.timer kin-temp-clean.timer 2>/dev/null || true
 }
@@ -146,7 +148,7 @@ start_home() {
 }
 
 # Runs one of this script's functions as an account, in its own session and environment.
-HOME_PARTS=(say die add_names fast_forward repo_home adopt_clone run_update check_home adopt_home old_again_home start_home finish_home)
+HOME_PARTS=(say die add_names fast_forward repo_home adopt_clone run_update check_home adopt_home old_names_home old_again_home start_home finish_home)
 in_home() {
   local account="$1" uid home
   shift
@@ -194,7 +196,7 @@ finish() {
 }
 
 main() {
-  local release file done=0 begun
+  local release file done=0 begun=""
   [ "$(id -u)" -eq 0 ] || die "run it as root (sudo)."
   case "${1:-}" in
     --finish) finish; return ;;
@@ -222,14 +224,21 @@ main() {
   # The sandboxed agents' own files, which no backup has. A resumed one looks in the new folder. Copied
   # now, and only what has changed once more when nothing runs.
   local from=/var/lib/kin-agent/work to=/var/lib/avalon-agent/work copying=""
+  # setup.sh leaves the sandbox out where it can't work. A host that had one would lose its agents.
+  if [ -d "$from" ] && [ ! -d "$to" ]; then
+    die "the agents' sandbox couldn't be set up; setup.sh says why above. The server still runs. Put that right, then run this again."
+  fi
   if [ -d "$from" ] && [ -d "$to" ] && [ -z "$(ls -A "$to")" ]; then
     copying=1
     mkdir -p "$to.moving"
     cp -au --reflink=auto "$from/." "$to.moving/" 2>/dev/null || true
   fi
 
-  begun="$(date +%s)"
-  say "stopping the server. From here until it says so, Avalon Flow is away."
+  # With today's names already, by an earlier run, update.sh stops the server itself, if it has to.
+  if in_home "$ACCOUNT" old_names_home; then
+    begun="$(date +%s)"
+    say "stopping the server. From here until it says so, Avalon Flow is away."
+  fi
   if ! in_home "$ACCOUNT" adopt_home; then
     if in_home "$ACCOUNT" old_again_home; then die "nothing changed; the server runs as before."; fi
     die "the server is stopped, with its data as it was. Put right what is said above, then run the same command again."
@@ -254,7 +263,7 @@ main() {
     in_home "$ACCOUNT" start_home || true
     die "this host has its new names, and the update didn't finish: see above. When that is put right, run the same command again."
   fi
-  say "Avalon Flow is back, on the new version. It was away for $(($(date +%s) - begun)) s."
+  if [ -n "$begun" ]; then say "Avalon Flow is back, on the new version. It was away for $(($(date +%s) - begun)) s."; fi
 
   if [ -f /etc/nginx/sites-enabled/kin ] && [ ! -e /etc/nginx/sites-enabled/avalon ]; then
     mv -T /etc/nginx/sites-enabled/kin /etc/nginx/sites-enabled/avalon
