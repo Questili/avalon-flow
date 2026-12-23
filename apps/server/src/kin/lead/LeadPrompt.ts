@@ -1930,8 +1930,15 @@ export class KinLeadPrompt extends Context.Service<
                 ...(reactions.get(reaction.messageId) ?? []),
                 `${roles.get(reaction.memberId) ?? "member"} ${reaction.emoji}`,
               ]);
+            const undone = yield* tapsUndone(
+              orgId,
+              chatId,
+              messages.flatMap((one) =>
+                one.kind === "widget_action" && one.widgetId !== null ? [one.widgetId] : [],
+              ),
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             return messages.map((message) => ({
-              message,
+              message: withOutcome(message, undone),
               reactions: reactions.get(message.messageId)?.toSorted() ?? [],
             }));
           });
@@ -2858,6 +2865,32 @@ const spoken = (message: KinMessage) =>
         onSome: (tap) => tap.text,
       })
     : message.body;
+
+/** Why a card's button did nothing: its card says so, and no tool result tells the lead. */
+const tapsUndone = Effect.fnUntraced(function* (
+  orgId: KinOrgId,
+  chatId: KinChatId,
+  widgetIds: ReadonlyArray<string>,
+) {
+  if (widgetIds.length === 0) return new Map<string, string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string; says: string }>`SELECT widget_id AS id,
+      json_extract(state_json, '$.outcome.title') || ': '
+        || json_extract(state_json, '$.outcome.text') AS says
+    FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = ${chatId}
+      AND ${sql.in("widget_id", widgetIds)}
+      AND json_extract(state_json, '$.outcome.title') LIKE 'Nothing was %'`;
+  return new Map(rows.map((row) => [row.id, row.says]));
+});
+const withOutcome = (message: KinMessage, undone: ReadonlyMap<string, string>): KinMessage => {
+  const says =
+    message.kind === "widget_action" && message.widgetId !== null
+      ? undone.get(message.widgetId)
+      : undefined;
+  return says === undefined
+    ? message
+    : { ...message, body: JSON.stringify({ text: `${spoken(message)}. ${says}` }) };
+};
 
 const ATTACHED_NAME_LIMIT = 80;
 /** The names of a message's files: the model's only trace of one it is not handed. */

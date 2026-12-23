@@ -162,7 +162,9 @@ export function patchBody(
   }
   const problems: ProblemLine[] = [];
   if (doc.errors.length) return unread;
-  const was = patternsIn(doc);
+  // A star without quotes can't be read out, and is told below.
+  const isRead = starred(doc, lineCounter).length === 0;
+  const was = isRead ? patternsIn(doc) : new Map<string, string>();
   for (const path of patch.clear ?? []) {
     const steps = stepsOf(path);
     if (doc.hasIn(steps)) doc.deleteIn(steps);
@@ -198,9 +200,9 @@ export function patchBody(
       problems.push(problem(path, "This path runs through something that has no parts."));
     }
   }
-  renumber(doc, was);
   const left = starred(doc, lineCounter);
   if (left.length) return { body, problems: [...problems, ...left] };
+  renumber(doc, was);
   return { body: doc.toString({ lineWidth: 0 }), problems };
 }
 
