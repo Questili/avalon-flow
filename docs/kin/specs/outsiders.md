@@ -64,18 +64,23 @@ longer has it. A changed definition changes the links already out, and the publi
 
 One sentence for each, written by the host from the definition:
 
-> Anyone with a link can send an application: name, email and CV.
-> A link shows one quote (number, total, lines) and lets whoever has it accept or decline. Owners and Sales make them.
+> People outside, by the link “Work with us”: Anyone with the link can send an application: name, email
+> and cv. Owners and Hiring make them.
+>
+> People outside, by the link “Your quote” for 14 days: Whoever has the link sees one quote: number and
+> total, with its lines (what and amount). They can tap “Accept” or “Decline”. Owners and Sales make
+> them.
 
-A line appears when a link is new or shows or does more, and says "links already out too" when some
-could be.
+These lines have a card of their own, before any other, and are never shortened. A line appears when
+a link is new or anything about it changes, and says "Links already out change too" when the change
+reaches them.
 
 ## What it is recorded as
 
 The change is by `outside:<record>`, never by a person in the company, and its `via` is
-`link:<link id>`, which leads to who made the link. History reads "Someone outside, by a link Zoya
-made". `me` is blank for them, so no field can name them as a colleague. A name they give is only a
-field they filled in. Every word is stamped as coming from outside in the transaction that saves it
+`link:<link id>:<who made it>`. History reads "Someone outside", through "a link Zoya made". `me` is
+blank for them, so no field can name them as a colleague. A name they give is only a field they
+filled in. Every word is stamped as coming from outside in the transaction that saves it
 (`sealWords`), so an agent that reads it has its turn marked. Every file is marked untrusted.
 
 ## What the checker proves
@@ -83,7 +88,7 @@ field they filled in. Every word is stamped as coming from outside in the transa
 The outsider is one more role in every check, with three laws no ordinary role is held to:
 
 1. **Learns nothing more.** The role proof runs on it, as on any role: hidden records change nothing
-   it is shown. In the worlds tried, a second record of the same kind always stands beside theirs.
+   it is shown. It is tried with a second record of the same kind beside theirs.
 2. **Is told nothing more.** A refusal is an answer too. A rule that can stop their act and reads
    anything the link doesn't show has to say `tell: true`, which is the author saying they may know.
    Otherwise the check fails. They read a rule's own words only where it says `tell: true`; for any
@@ -105,9 +110,10 @@ nothing it could be made from.
 - **One answer for wrong, expired, taken back and not yours**: the same status, words and bytes.
 - **No cookie, no account, nothing from elsewhere.** The host writes the HTML; the page policy
   allows its one script and style by hash and nothing else. It works without the app's bundle.
-- **Tries and sizes.** Each link has a count of tries for the hour and for the day, kept in the
-  database, refused tries included. Files: 5 in a send, 10 MB each, 20 MB together, and a daily
-  total for a link.
+- **Tries and sizes.** Each link has a count of sends for the hour and the day and of bytes for the
+  day, kept in the database and counted before the body is read, refused ones too. Reading is counted
+  by the minute. Files: up to 5 in a field, 10 MB each, 20 MB together, and only kinds people send: a
+  PDF, a picture, a document. A name and first bytes that disagree are refused.
 - **A file is only ever a download**, both ways: a type no browser opens, never a page. They get the
   files in fields the link shows and no others, named by a hash that means nothing elsewhere.
 - **Record ids stay in.** `invoices:12` would say how many there are.
@@ -124,8 +130,8 @@ tunnel while it serves this host. Traffic goes to the host itself; the relay hol
 **On a host with neither, links don't work, and nothing here can change that.** A home network, a
 tailnet or the desktop app alone gives an address only insiders reach. There the sheet says so and
 makes no link, instead of giving one that opens for the person who made it and for nobody else. A
-host that is asleep or offline can't answer either: the form is not held anywhere and the sender
-sees that it wasn't sent.
+host that is asleep or offline can't answer either: its page doesn't open, nothing is held for it,
+and someone halfway through a form is told it didn't go through.
 
 ## Not here
 

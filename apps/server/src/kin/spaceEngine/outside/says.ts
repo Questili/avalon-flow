@@ -1,6 +1,15 @@
 // What a link lets whoever has it see and do, in one sentence, from the definition and never from its author.
 import { takenBy, type C } from "../lang.ts";
-import { either, fieldWord, listed, manyOf, moveWord, oneOf, roleWord } from "../build/words.ts";
+import {
+  capital,
+  either,
+  fieldWord,
+  listed,
+  manyOf,
+  moveWord,
+  oneOf,
+  roleWord,
+} from "../build/words.ts";
 import { labelOf } from "../service/words.ts";
 import type { Door } from "./doors.ts";
 
@@ -25,7 +34,7 @@ export const doorSays = (c: C, door: Door): string => {
   const lists = door.lists.map(
     ({ kind, show }) => `its ${manyOf(c.def, kind)} (${called(c, kind, show)})`,
   );
-  const does = door.does.map((move) => moveWord(c.def, door.kind, move));
+  const does = door.does.map((move) => `“${capital(moveWord(c.def, door.kind, move))}”`);
   const files = door.does.some((move) =>
     takenBy(c.kinds[door.kind]!, move).some(
       (name) => c.kinds[door.kind]!.fields[name]?.d.type === "file",
@@ -34,7 +43,7 @@ export const doorSays = (c: C, door: Door): string => {
   return [
     `Whoever has the link sees one ${one}: ${called(c, door.kind, door.show)}`,
     ...(lists.length ? [`, with ${listed(lists)}`] : []),
-    ...(does.length ? [`. They can ${either(does)} it${files ? " and send files" : ""}`] : []),
+    ...(does.length ? [`. They can tap ${either(does)}${files ? " and send files" : ""}`] : []),
     ".",
   ].join("");
 };

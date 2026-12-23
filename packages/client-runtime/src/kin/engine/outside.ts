@@ -53,6 +53,8 @@ export const KIN_OUTSIDE_COPY = {
     msg`${plural({ count }, { one: part`${{ count }} sent`, other: part`${{ count }} sent` })}`,
 } as const;
 
+/** Which kind of link one was made from. */
+export const kinDoorKey = (door: KinEngineDoor) => `${door.space}.${door.door}`;
 /** How long a link of this kind works, said before it is made. */
 export const kinDoorLasts = (door: KinEngineDoor, m: typeof mSource = mSource) =>
   door.days === undefined ? m(KIN_OUTSIDE_COPY.untilTaken) : m(KIN_OUTSIDE_COPY.forDays(door.days));
@@ -124,7 +126,7 @@ export function makeKinEngineOutsideHooks<R, ER>(
     const refresh = useAtomRefresh(atom);
     const may = useAtomValue(linkMake.permissionAtom(environmentId));
     /** Kept only while the sheet is open: nothing can show it again. */
-    const [made, setMade] = useState<KinEngineLinkMade | null>(null);
+    const [made, setMade] = useState<(KinEngineLinkMade & { readonly from: string }) | null>(null);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     const sending = async <A>(send: Parameters<typeof kinListSend<A>>[0]["send"]) => {
@@ -157,7 +159,7 @@ export function makeKinEngineOutsideHooks<R, ER>(
             },
           }),
         );
-        if (link !== null) setMade(link);
+        if (link !== null) setMade({ ...link, from: kinDoorKey(door) });
         return link;
       },
       takeBack: async (id: string) => {

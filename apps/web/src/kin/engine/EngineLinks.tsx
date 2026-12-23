@@ -1,5 +1,6 @@
 import {
   KIN_OUTSIDE_COPY,
+  kinDoorKey,
   kinDoorLasts,
   kinLinkFacts,
   makeKinEngineOutsideHooks,
@@ -76,11 +77,11 @@ function Links(props: Place) {
           <AlertDescription>{m(KIN_OUTSIDE_COPY.unreachable)}</AlertDescription>
         </Alert>
       )}
-      {made === null ? null : <Made key={made.link.id} made={made} />}
       {doors.map((door) => (
         <Door
-          key={`${door.space}.${door.door}`}
+          key={kinDoorKey(door)}
           door={door}
+          made={made?.from === kinDoorKey(door) ? made : null}
           blocked={blocked || !reachable}
           onMake={() => void make(door)}
         />
@@ -111,10 +112,12 @@ function Links(props: Place) {
 
 function Door(props: {
   readonly door: KinEngineDoor;
+  /** The one just made from it, whose words are shown this once. */
+  readonly made: KinEngineLinkMade | null;
   readonly blocked: boolean;
   readonly onMake: () => void;
 }) {
-  const { door } = props;
+  const { door, made } = props;
   const m = useMessages();
   return (
     <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5" data-engine-door={door.door}>
@@ -124,16 +127,20 @@ function Door(props: {
           {door.says} {kinDoorLasts(door, m)}
         </p>
       </div>
-      <Button
-        size="sm"
-        variant="outline"
-        className="self-start"
-        disabled={props.blocked}
-        aria-label={`${m(KIN_OUTSIDE_COPY.make)}: ${door.label}`}
-        onClick={props.onMake}
-      >
-        {m(KIN_OUTSIDE_COPY.make)}
-      </Button>
+      {made === null ? (
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          disabled={props.blocked}
+          aria-label={`${m(KIN_OUTSIDE_COPY.make)}: ${door.label}`}
+          onClick={props.onMake}
+        >
+          {m(KIN_OUTSIDE_COPY.make)}
+        </Button>
+      ) : (
+        <Made made={made} />
+      )}
     </SpaceSurface>
   );
 }
@@ -147,34 +154,31 @@ function Made(props: { readonly made: KinEngineLinkMade }) {
     target: namedClipboardTarget(link.label),
   });
   return (
-    <div ref={intoView} role="status">
-      <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5" data-engine-link-made>
-        <p className="text-sm font-medium text-foreground wrap-anywhere">{link.label}</p>
-        <Input
-          readOnly
-          aria-label={link.label}
-          value={url}
-          onFocus={(event) => event.currentTarget.select()}
-        />
-        <p className="text-sm text-muted-foreground">{m(KIN_OUTSIDE_COPY.once)}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => copyToClipboard(url, undefined)}>
-            {isCopied ? <CheckIcon /> : <CopyIcon />}
-            {isCopied ? m(KIN_OUTSIDE_COPY.copied) : m(KIN_OUTSIDE_COPY.copy)}
+    <div ref={intoView} role="status" className="flex flex-col gap-3" data-engine-link-made>
+      <Input
+        readOnly
+        aria-label={link.label}
+        value={url}
+        onFocus={(event) => event.currentTarget.select()}
+      />
+      <p className="text-sm text-muted-foreground">{m(KIN_OUTSIDE_COPY.once)}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => copyToClipboard(url, undefined)}>
+          {isCopied ? <CheckIcon /> : <CopyIcon />}
+          {isCopied ? m(KIN_OUTSIDE_COPY.copied) : m(KIN_OUTSIDE_COPY.copy)}
+        </Button>
+        {canShare ? (
+          <Button
+            size="sm"
+            variant="outline"
+            // Closing the share sheet rejects; there is nothing to report.
+            onClick={() => void navigator.share({ url }).catch(() => undefined)}
+          >
+            <Share2Icon />
+            {m(KIN_OUTSIDE_COPY.share)}
           </Button>
-          {canShare ? (
-            <Button
-              size="sm"
-              variant="outline"
-              // Closing the share sheet rejects; there is nothing to report.
-              onClick={() => void navigator.share({ url }).catch(() => undefined)}
-            >
-              <Share2Icon />
-              {m(KIN_OUTSIDE_COPY.share)}
-            </Button>
-          ) : null}
-        </div>
-      </SpaceSurface>
+        ) : null}
+      </div>
     </div>
   );
 }

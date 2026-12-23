@@ -38,6 +38,8 @@ export type HistoryLookup = {
 };
 
 export type ParsedVia =
+  /** Someone outside the company, by a link this person made. */
+  | { readonly kind: "link"; readonly madeBy: string }
   | { readonly kind: "direct" }
   | { readonly kind: "turn"; readonly wakeupId: string; readonly forPersonId?: string }
   | { readonly kind: "agent"; readonly agentId: string; readonly forPersonId?: string }
@@ -93,6 +95,7 @@ export const parseVia = (raw: string): ParsedVia => {
   }
   if (head.startsWith("key:") && head.length > 4)
     return { kind: "coding_agent", sessionId: head.slice(4) };
+  if (head.startsWith("link:")) return { kind: "link", madeBy: head.split(":")[2] ?? "" };
   if (head.startsWith("for:") && head.length > 4)
     return { kind: "for", forPersonId: head.slice(4) };
   return { kind: "other", raw: trimmed };
@@ -128,6 +131,8 @@ export const collectHistoryRefs = (
       if (parsed.forPersonId) people.add(parsed.forPersonId);
     } else if (parsed.kind === "coding_agent") {
       keys.add(parsed.sessionId);
+    } else if (parsed.kind === "link") {
+      people.add(parsed.madeBy);
     } else if (parsed.kind === "for") {
       people.add(parsed.forPersonId);
     }
@@ -385,6 +390,9 @@ export const buildHistoryEntry = (input: {
         id: parsedVia.forPersonId,
         name: lookup.people.get(parsedVia.forPersonId) ?? "Someone",
       };
+  } else if (parsedVia.kind === "link") {
+    const maker = lookup.people.get(parsedVia.madeBy);
+    via = { kind: "other", name: maker === undefined ? "a link" : `a link ${maker} made` };
   } else if (parsedVia.kind === "other") {
     const name = SOURCES.get(parsedVia.raw.split(":")[0]!) ?? "Avalon Flow";
     via = { kind: "other", name };

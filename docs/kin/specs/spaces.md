@@ -25,6 +25,7 @@ client or a task is. If one ever has to, the design has failed.
 | Automation      | Something the Space does by itself: `when` a thing happens, `tell` people or ask the `agent`.                                                                                              |
 | Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                                                             |
 | `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                                                                     |
+| `outside`       | What a link lets someone with no account see and do: a form, one record, or their own few things. See [outsiders.md](outsiders.md).                                                        |
 | Example         | A short story with the answers the owner expects.                                                                                                                                          |
 
 ## Decisions, and why
@@ -90,6 +91,8 @@ One rule: **everything a Space does is done by a person, with that person's acce
   or the owner who switched it on again since. Moving a Space into another or out of it changes
   nothing here. If they stop being an owner, it stops and says so.
 - An outside MCP client acts as the person who holds its key.
+- Someone outside the company acts through a link, with what its definition says and never more than
+  whoever made the link can see. See [People outside the company](outsiders.md).
 - A Space has no rights of its own, and neither has the link between two Spaces.
 
 What an agent wants to change or send waits for a tap, and is then done by whoever tapped.

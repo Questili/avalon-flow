@@ -175,6 +175,29 @@ takes their Space roles too.
 Before someone leaves, open them under **Settings → Team**, or open their profile. If they still look
 after open records, **Hand over** gives those to one other person, in every Space you can open.
 
+## Let someone outside take part
+
+A Space can let people with no account do one thing through a link:
+
+- **Fill in a form**, such as a job application with a CV. Each one becomes a record. They see
+  "Sent" and nothing else.
+- **Answer one record**, such as accepting a quote, with their name and a note.
+- **See their own few things**, such as a client's invoices, what is owed and the PDFs.
+
+Ask your agent for it, in words such as "let clients accept a quote from a link". The publish card
+says exactly what people outside will see and may do.
+
+Then open the record, or the Space for a form, and choose **⋯ → Links for people outside → Make
+link**. Copy or share it there and then: it is shown once, and nothing is sent for you. The same
+place lists the links that are out. **Take back** stops one at once.
+
+Whoever has a link can use it, like a key. It stops by itself at its end date, and when whoever made
+it leaves, loses the role that lets them make it, or can no longer see what it shows. What comes in
+through one is marked **From outside**, and the record's history says "Someone outside".
+
+Links need the computer Avalon Flow runs on to have an address on the internet. Without one, the
+same place says so and makes none.
+
 ## Change a Space or go back
 
 Ask your Chief of staff in your own chat to change a live Space. It edits a draft while everyone

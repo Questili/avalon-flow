@@ -243,6 +243,7 @@ describe("the three jobs", () => {
         record: "applications:1",
       } as never);
       assert.include(JSON.stringify(said), "Someone outside");
+      assert.include(JSON.stringify(said), "a link Rhea made");
     }),
   );
 

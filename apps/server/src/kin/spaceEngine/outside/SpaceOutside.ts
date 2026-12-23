@@ -440,7 +440,7 @@ const make = Effect.gen(function* () {
         commands: [command],
         files: brought,
         requestId: sent.once,
-        via: `link:${link.id}`,
+        via: `link:${link.id}:${link.madeBy}`,
         outside: outsideSource("link", [{ k: "link", name: doorLabel(company.c, door) }]),
         still: Effect.map(linkOf(token), (one) => one !== undefined),
       });

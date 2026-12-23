@@ -184,7 +184,7 @@ People outside the company (top-level outside): what a link lets someone with no
       words: Your quote
       of: quotes
       where: "stage != 'draft'"                         # opens only while this holds, by what is on the record itself
-      show: [number, client_name, total]                # these and nothing else. Values come out as an owner reads them. Never a link field: add a value such as client_name: "client.name"
+      show: [number, client_name, total, stage]         # these and nothing else. Values come out as an owner reads them. stage tells them later what they answered. Never a link field: add a value such as client_name: "client.name"
       lists: {quote_lines: {show: [what, amount]}}      # its parts, or a kind linked to it: {invoices: {show: [number, owed, pdf], where: "stage != 'draft'", sort: -due}}
       do: [accept, decline]                             # moves of this Space that make no other record; what they ask and offer is the form, so ask a name there
       days: 14                                          # how long a link lives; 30 when left out

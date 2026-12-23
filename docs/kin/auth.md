@@ -29,6 +29,13 @@ An owner-level person can keep one recovery code ([recoveryCodes.ts](../../apps/
 - **Refusals.** Wrong, used and unknown codes, and those of a lowered or removed person, get the same empty 400 from a read-only lookup by hash: a failure writes nothing and tells no one. There is no lock, since one would let anyone lock the owner out and 140 bits need none; behind the public address nginx slows too many tries from one address (`$kin_sensitive`, 429). The route takes only a small JSON body, and from a browser only this server's own origin.
 - **Told.** A success tells every owner-level person still in the company in their own chat with the Team agent, as a newly linked device is; with no Team agent, the lead's owner chat, which only the owner reads.
 
+## Links for people outside
+
+A Space's link ([People outside the company](specs/outsiders.md)) is not a session and never becomes
+one: only the four routes under `/api/kin/out` read it, from an `Authorization: Link` header, and no
+RPC, WebSocket or MCP path accepts it. It is stored as a SHA-256 hash, opens the one thing it was made
+for, and is checked against whoever made it each time.
+
 ## A device paired before key-bound pairing
 
 A device paired before the host offered key-bound pairing holds a bearer session with a fixed 30 days, which doesn't renew. When it ends, the device pairs once more; that pairing is key-bound and renews while the device is in use. Nothing moves an old pairing over automatically.
