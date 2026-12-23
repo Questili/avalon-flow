@@ -391,9 +391,22 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
   }
   const known = Object.keys(shape.keys);
   if (!known.length) return; // Anything goes: names are looked up when the story is played.
-  for (const [k, v] of Object.entries(x)) {
+  const written = Object.entries(x);
+  const isStray = (at: number) =>
+    written[at]?.[1] === null && !Object.hasOwn(shape.keys, written[at][0]);
+  for (const [i, [k, v]] of written.entries()) {
     const inner = shape.keys[k];
-    if (!Object.hasOwn(shape.keys, k) || !inner)
+    const [before, words] = written[i - 1] ?? [];
+    if (isStray(i) && isStray(i - 1)) continue;
+    // In {...} a comma ends the words, and what follows it is read as a name of its own.
+    if (isStray(i) && typeof words === "string") {
+      let end = i;
+      while (isStray(end)) end++;
+      const whole = [words, ...written.slice(i, end).map(([name]) => name)].join(", ");
+      say(
+        `"${k}" stands alone here, because a comma ended the words of \`${before}\` before it. Put them in quotes: ${before}: "${whole}".`,
+      );
+    } else if (!Object.hasOwn(shape.keys, k) || !inner)
       say(`There is nothing called "${k}" here.`, near(k, known));
     else look(v, inner, under(k), out);
   }

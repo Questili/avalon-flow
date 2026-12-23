@@ -637,9 +637,10 @@ export function draft(
         since: targetStage === was!.stage ? was!.since : stamp,
         ...(prevStage ? { prevStage } : {}),
       };
-      for (const f of m.clears ?? []) now.f[f] = null;
+      // It fills in from the record as it was, and only then empties it: who had it can be kept as it is cleared.
       const x = cx(c, s, who.id);
       for (const { name, node } of k.sets[cmd.by] ?? []) now.f[name] = run(x, node, now);
+      for (const f of m.clears ?? []) now.f[f] = null;
       // One already filled in is enough only for whoever is shown it, or the answer would tell them.
       const isUnknown = (f: string) =>
         !(f in vals) &&

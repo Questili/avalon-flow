@@ -63,6 +63,7 @@ import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { closedNotes } from "./checker/closedNotes.ts";
 import { roleGaps } from "./checker/roleGaps.ts";
+import { trapsIn } from "./checker/traps.ts";
 import { needNotes, roleNotes } from "./checker/roleNotes.ts";
 import { takesNotes } from "./takes.ts";
 import type { Touched } from "./checker/touched.ts";
@@ -1154,14 +1155,14 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   // 3. Parts nobody can use.
   out.exercised.dead += used.size;
   for (const { at, why } of unseen()) report("dead", at, why, () => []);
-  const gaps = roleGaps(c);
-  const had = old && roleGaps(old);
-  for (const { at, why } of gaps.problems)
-    if (!had?.problems.some((one) => one.why === why)) report("dead", at, why, () => []);
+  const slipsOf = (one: C) => [...roleGaps(one).problems, ...trapsIn(one).problems];
+  const had = new Set((old ? slipsOf(old) : []).map((one) => one.why));
+  for (const { at, why } of slipsOf(c)) if (!had.has(why)) report("dead", at, why, () => []);
   const notesOf = (one: C) => [
     ...needNotes(one),
     ...takesNotes(one),
     ...roleGaps(one).notices,
+    ...trapsIn(one).notices,
     ...closedNotes(one),
   ];
   const known = new Set(old ? notesOf(old) : []);

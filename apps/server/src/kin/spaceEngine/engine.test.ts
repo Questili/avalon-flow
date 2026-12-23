@@ -10,6 +10,7 @@ import { closedNotes } from "./checker/closedNotes.ts";
 import { fullCheck } from "./checker/full.ts";
 import { roleGaps } from "./checker/roleGaps.ts";
 import { roleNotes } from "./checker/roleNotes.ts";
+import { trapsIn } from "./checker/traps.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
 import {
@@ -1862,6 +1863,58 @@ roles:
 `);
   expect(never(crates("add"))).toBe("");
   expect(never(crates(""))).toMatch(/hand is given crates.lose.*Whoever may edit loads/);
+});
+it("names what is written correctly and seldom means what it says", () => {
+  const jobs = (moves: string, more = "") => `space: jobs
+name: Jobs
+kinds:
+  jobs:
+    fields:
+      holder: { type: person }
+      last: { type: person, auto: true }
+      kept: { type: text, words: Kept }
+    stages: { open: {}, doing: {}, done: {} }
+    moves:
+      start: { from: [open], to: doing }
+      finish: { from: [doing], to: done }
+      ${moves}
+${more}`;
+  const traps = (moves: string, more?: string) => trapsIn(company(jobs(moves, more)));
+  expect(traps("reopen: { from: [done], to: previous }")).toEqual({ problems: [], notices: [] });
+  expect(traps("note: { from: [open, doing], to: previous, asks: [kept] }").problems).toMatchObject(
+    [
+      {
+        at: "kinds.jobs.moves.note.to",
+        why: expect.stringContaining('a new one at "open" has none'),
+      },
+    ],
+  );
+  expect(traps("note: { from: [doing], to: previous, asks: [kept] }").notices.join()).toContain(
+    'back to the step it was at before "doing"',
+  );
+  const roles = "roles: { hand: { jobs: { see: all } }, lead: { also: [hand] } }";
+  expect(traps("reopen: { from: [done], to: previous }", roles).notices.join()).toContain(
+    "Nobody can be given hand (comes with lead) alone",
+  );
+  const comma = jobs("stop: { from: [doing], to: open }").replace(
+    "words: Kept }",
+    "words: Kept back, still to come, later }",
+  );
+  expect(said(comma)).toBe(
+    'jobs: kinds.jobs.fields.kept: "still to come" stands alone here, because a comma ended the words of `words` before it. Put them in quotes: words: "Kept back, still to come, later".',
+  );
+  // What a step clears can be kept by the same step, and asked about by it.
+  const c = company(
+    jobs(
+      'give_up: { from: [doing], to: open, clears: [holder], sets: { last: holder }, only_if: { say: Not yours., is: "holder = me" } }',
+    ),
+  );
+  const s = world(c, [
+    add("jobs", { holder: "rhea" }, "a"),
+    { do: "move", id: "$a", by: "start" },
+    { do: "move", id: "$a", by: "give_up" },
+  ]);
+  expect(s.by.jobs![0]!.f).toMatchObject({ holder: null, last: "rhea" });
 });
 it("asks whether something that is over should still be given new ones", () => {
   const sites = (stages: string, more = "") =>

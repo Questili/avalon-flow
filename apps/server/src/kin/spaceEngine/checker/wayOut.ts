@@ -471,9 +471,9 @@ export function waysOut(now: C, live?: C): WaysOut {
         });
         const refused = onlyIf(kind, act.by!, id);
         if (refused) return refused;
-        fillIn(clears.map((name) => [name, null]));
         for (const { name, node } of kind.sets[act.by!] ?? [])
           fillIn([[name, worked(node, kind.fields[name]!, id)]]);
+        fillIn(clears.map((name) => [name, null]));
         for (const f of Object.values(kind.fields))
           if (f.d.type === "serial" && f.d.at === act.by) fillIn([[f.name, p.something()]]);
         signed(kind, [
