@@ -87,6 +87,8 @@ const doneOf = (viewer: Viewer, q: Query, kind: string, a: string): string | und
 type Holding = ReadonlyArray<ReadonlyMap<number, string>>;
 /** For each word, the people whose name or handle it begins. */
 type Named = ReadonlyArray<ReadonlyArray<string>>;
+/** Some hundreds of records, as the length of their list of numbers. */
+const A_LOT = 2000;
 
 /**
  * Up to `most` records of a kind that hold every word, best first, or undefined when none could.
@@ -107,8 +109,14 @@ const matchesIn = (
   const number = q.bind(names.kind(kind));
   const table = names.table(kind);
   const a = q.alias();
+  // A word few records hold is asked of those few. A person can be on thousands.
+  const many = query.words.every(
+    (_, word) =>
+      named[word]!.length > 0 ||
+      [...holding[word]!.values()].reduce((all, rids) => all + rids.length, 0) > A_LOT,
+  );
   const groups = viewer.gated(kind, Object.keys(k.fields)).map((group) => ({
-    on: (row: string) => group.on(q, row),
+    on: (row: string) => group.on(q, row, many),
     fields: group.names.map((name) => k.fields[name]!),
   }));
   const fields = groups.flatMap(({ on, fields: some }) =>
@@ -141,7 +149,7 @@ const matchesIn = (
     return both([
       one.field.ty.t === "person"
         ? `${column} IN ${wanted}`
-        : `EXISTS (SELECT 1 FROM json_each(${column}) WHERE value IN ${wanted})`,
+        : `${column} IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(${column}) WHERE value IN ${wanted})`,
       one.gateOn(row),
     ]);
   };
@@ -199,7 +207,7 @@ const matchesIn = (
       : `(${[`NOT ${done}`, ...serials.map((text) => `${text} = lower(${raw})`)].join(" OR ")})`;
   return `SELECT * FROM (SELECT ${number} AS kind, ${a}.rid AS rid FROM ${table} ${a} WHERE ${both([
     ...every.map(isIn),
-    viewer.seen(q, kind, a),
+    viewer.seen(q, kind, a, many),
     open,
   ])} ORDER BY ${[rank, done, `${a}.rid DESC`].filter((by) => by !== undefined).join(", ")} LIMIT ${q.bind(most)})`;
 };

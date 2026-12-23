@@ -467,7 +467,7 @@ export class Query {
     if (!only) return undefined;
     const narrowed = [...only].flatMap(([top, grants]) => {
       const every = Sight.grantsOf(this.c, this.who, top);
-      return !this.#showAll(top, grants)
+      return !this.showsAll(top, grants)
         ? [`${top}:${grants.map((g) => every.indexOf(g)).join()}`]
         : [];
     });
@@ -502,7 +502,7 @@ export class Query {
     }
     const opened = lens.only.get(Sight.topKind(this.c, kind)) ?? every;
     const enough = asked.findIndex((way) =>
-      this.#showAll(Sight.topKind(this.c, kind), way.grants!, opened),
+      this.showsAll(Sight.topKind(this.c, kind), way.grants!, opened),
     );
     return enough < 0 ? asked : asked.slice(0, enough + 1);
   }
@@ -578,7 +578,7 @@ export class Query {
     );
   }
   /** Whether these grants show every record that `opened` do, all of the asker's when it isn't said. */
-  #showAll(
+  showsAll(
     top: string,
     grants: Grants,
     opened: Grants = Sight.grantsOf(this.c, this.who, top),
@@ -1820,7 +1820,7 @@ export class Query {
         (!k.values[name] || Sight.wayOf(this.c, this.who, g, kind, name) !== undefined),
     );
     if (grants.length === 0) return undefined;
-    return { node, grants, lens: SHOWN, all: this.#showAll(Sight.topKind(this.c, kind), grants) };
+    return { node, grants, lens: SHOWN, all: this.showsAll(Sight.topKind(this.c, kind), grants) };
   }
   #needs(cols: ReadonlyArray<Col | undefined>) {
     return cols.flatMap((col) => (col ? [{ node: col.node, lens: col.lens }] : []));

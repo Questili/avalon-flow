@@ -51,7 +51,14 @@ export type NameMatch<T> =
  * Grove Clinics), else a unique close spelling. When others also answer to it, by any of those or
  * as a whole word of their name, the several it could be; otherwise the nearest names to offer.
  */
-export const matchName = <T extends { readonly key?: string | null; readonly name: string }>(
+export const matchName = <
+  T extends {
+    readonly key?: string | null;
+    readonly name: string;
+    /** `fold` of its name, from whoever compares many names with the same ones. */
+    readonly folded?: string;
+  },
+>(
   typed: string,
   candidates: ReadonlyArray<T>,
   mode: "fuzzy" | "wordPrefix" = "fuzzy",
@@ -64,7 +71,7 @@ export const matchName = <T extends { readonly key?: string | null; readonly nam
   if (wanted === "") return { _tag: "none", nearest: [] };
   const exact = candidates.filter((one) => one.name.trim() === typed.trim());
   if (exact.length === 1) return { _tag: "found", item: exact[0]! };
-  const folded = candidates.map((one) => ({ one, name: fold(one.name) }));
+  const folded = candidates.map((one) => ({ one, name: one.folded ?? fold(one.name) }));
   if (mode === "wordPrefix") {
     const matches = folded
       .filter(({ name }) => name.startsWith(wanted) || name.includes(" " + wanted))
