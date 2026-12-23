@@ -23,7 +23,7 @@ import {
   type Node,
   type Read,
   type Step,
-  filledAgain,
+  takenAgain,
   walk,
   whoSet,
 } from "../lang.ts";
@@ -576,11 +576,11 @@ export class Loader {
     /** What each of these fills in again, by the links it is given. */
     const again = (k: CKind, cmd: Cmd) =>
       cmd.do === "edit" || cmd.do === "move"
-        ? filledAgain(k, [
+        ? takenAgain(k, [
             ...Object.keys(cmd.with ?? {}),
             ...(cmd.do === "move" ? (k.d.moves?.[cmd.by]?.clears ?? []) : []),
             ...(cmd.do === "move" ? (k.sets[cmd.by] ?? []).map((one) => one.name) : []),
-          ]).map(({ name, start }) => ({ name, node: start! }))
+          ])
         : [];
     for (const [at, cmd] of commands.entries()) {
       const k = kindAt(at);

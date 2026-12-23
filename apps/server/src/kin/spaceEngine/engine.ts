@@ -15,7 +15,7 @@ import {
   type Read,
   type Rule,
   type Step,
-  filledAgain,
+  takenAgain,
   takenBy,
   whoSet,
 } from "./lang.ts";
@@ -413,6 +413,13 @@ export const closedBy = (
   if (closing) return { closing, rec: r };
   return k.part ? closedBy(c, s, find(s, r.f[k.part.field])) : undefined;
 };
+/** Which of its kind's closings shut this record, as far as this person may know. */
+export const closedFor = (e: Eyes, r: Rec): number[] =>
+  e.c.kinds[r.kind]!.closings.flatMap(({ rule }, at) => {
+    const mine = e.mine(rule.node, r.kind);
+    const isMine = mine !== undefined && (mine.see === undefined || mine.see(r));
+    return isMine && run(mine, rule.node, r) === false ? [at] : [];
+  });
 const top = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
   const part = r && c.kinds[r.kind]!.part;
   return part ? top(c, s, find(s, r.f[part.field])) : r;
@@ -718,8 +725,8 @@ export function draft(
     const own = cmd.do === "move" ? (k.sets[cmd.by] ?? []).map((one) => one.name) : [];
     const changed = Object.keys(now.f).filter((f) => differs(was.f[f], now.f[f]));
     const x = cx(c, s, who.id);
-    for (const f of filledAgain(k, changed))
-      if (!own.includes(f.name)) now.f[f.name] = run(x, f.start!, now);
+    for (const { name, node, isStart } of takenAgain(k, changed))
+      if (!own.includes(name) && (isStart || was.f[name] != null)) now.f[name] = run(x, node, now);
   }
   if (cmd.do !== "reverse")
     for (const name of whoSet(k, Object.keys(now.f))) {

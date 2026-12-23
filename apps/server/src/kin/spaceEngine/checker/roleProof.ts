@@ -10,7 +10,8 @@ import {
   type Read,
   type Rule,
   type Step,
-  filledAgain,
+  takenAgain,
+  takenThrough,
   takenBy,
   walk,
 } from "../lang.ts";
@@ -320,6 +321,8 @@ type Fill = {
   readonly from: string;
   /** Set when all of it comes from fields other Spaces added. No role can be shown those, so nobody chose to hide them. */
   readonly added?: string;
+  /** The formula, when it is asked of the very record it fills in. */
+  readonly node?: Node;
 };
 /** Fields the app fills in when this role acts, from something the holder can't open or isn't shown. */
 function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => ReadonlyArray<CGrant>) {
@@ -371,6 +374,7 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
               ? `${act} ${k.name}`
               : `"${act}" ${k.name}`,
         from: listed(from) || "something hidden",
+        ...(on === into ? { node } : {}),
         ...(isAdded
           ? { added: listed([...fields, ...through.flatMap((f) => f.added ?? [])]) }
           : {}),
@@ -397,11 +401,8 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
             (move) => may(move) && takenBy(k, move).includes(f.name),
           )),
     );
-    for (const f of filledAgain(
-      k,
-      relinks.map(({ name }) => name),
-    ))
-      note("change", f.name, f.start!, own0, new Set(relinks.map(({ name }) => name)));
+    const links = new Set(relinks.map(({ name }) => name));
+    for (const { name, node } of takenAgain(k, links)) note("change", name, node, own0, links);
     const isShown = (kind: string) => (f: string) =>
       by.isGiven(kind, f, also?.(kind), kind === k.name ? grant : undefined);
     for (const move of Object.keys(k.d.moves ?? {})) {
@@ -458,6 +459,68 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
         note("change", name, node, isShown(k.name), tied);
   }
   return fills;
+}
+
+/** A test on the record a link leads to, as the record with the link asks it. */
+const liftedTo = (n: Node, link: string, to: string): string | undefined => {
+  const lift = (m: Node): Node | undefined => {
+    if (["lit", "me", "today", "now", "company"].includes(m.op)) return m;
+    if (["field", "stage", "fact", "value"].includes(m.op))
+      return { op: "via", link, to, x: m, ty: m.ty };
+    if (m.op !== "cmp" && m.op !== "has") return undefined;
+    const [a, b] = [lift(m.a), lift(m.b)];
+    return a && b && { ...m, a, b };
+  };
+  const out = lift(n);
+  return out && JSON.stringify(out);
+};
+const testsIn = (n: Node): Node[] => (n.op === "and" ? [...testsIn(n.a), ...testsIn(n.b)] : [n]);
+/** The formula a field was always taken by, when that is how this fill did. */
+const alwaysBy = (k: CKind, fill: Fill) => {
+  const taken = takenThrough(k).find((one) => one.name === fill.field);
+  const isSame = !!fill.node && JSON.stringify(taken?.node) === JSON.stringify(fill.node);
+  return isSame ? taken : undefined;
+};
+/**
+ * Whether what the app took through a link is no news to whoever sees it by this grant: the grant opens
+ * a record only when they open the one its link leads to as well, and are shown there what was taken.
+ * It is always that one's: when the link changes it is taken again.
+ */
+function isTheirs(c: C, held: Holder, grant: CGrant, k: CKind, fill: Fill): boolean {
+  const taken = fill.kind === k.name ? alwaysBy(k, fill) : undefined;
+  if (!taken) return false;
+  const opening = new Set(grant.see ? testsIn(grant.see).map((one) => JSON.stringify(one)) : []);
+  return allReads(c, taken.node, k.name).every((r) => {
+    if (r.name === "today") return true;
+    const [step, more] = r.steps;
+    if (!step) return shows(c, grant, k.name, r.name);
+    if (more || !("up" in step)) return false;
+    const to = c.kinds[step.to]!;
+    if (to.follows.length || to.part) return false;
+    return held.grants(to.name).some((g) => {
+      const see = g.see && liftedTo(g.see, step.up, to.name);
+      return shows(c, g, to.name, r.name) && (!g.see || (!!see && opening.has(see)));
+    });
+  });
+}
+/** The same for a value of the record the link leads to, when it reads only those linking to it. */
+function isOnTheirs(c: C, grant: CGrant, on: CKind, node: Node, fill: Fill): boolean {
+  const taken = alwaysBy(c.kinds[fill.kind]!, fill);
+  if (!taken || taken.links.size !== 1) return false;
+  const isIts = allReads(c, taken.node, fill.kind).every(({ steps: [step, more], kind, name }) =>
+    step
+      ? !more && "up" in step && kind === on.name && shows(c, grant, on.name, name)
+      : name === "today" || taken.links.has(name),
+  );
+  const reading = allReads(c, node, on.name).filter(
+    (r) => r.kind === fill.kind && r.name === fill.field,
+  );
+  return (
+    isIts &&
+    reading.every(
+      ({ steps: [step, more] }) => !more && !!step && "down" in step && taken.links.has(step.link),
+    )
+  );
 }
 
 /** What can shut one of these, or what it is part of. */
@@ -538,7 +601,10 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
       `${held.roles.find((one) => grantsBy(c, one, kind).includes(g))}'s`;
     for (const fill of fills) {
       const isPart = !!c.kinds[fill.kind]!.part;
-      const shown = held.grants(fill.kind).find((g) => shows(c, g, fill.kind, fill.field));
+      const own = c.kinds[fill.kind]!;
+      const shown = held
+        .grants(fill.kind)
+        .find((g) => shows(c, g, fill.kind, fill.field) && !isTheirs(c, held, g, own, fill));
       if (shown)
         add(
           fill.kind,
@@ -557,7 +623,12 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
         if (k.part) continue;
         for (const g of held.grants(k.name)) {
           for (const v of [...(g.show ?? []), ...g.full])
-            if (k.values[v] && reads(k.values[v].node, k.name))
+            if (
+              k.values[v] &&
+              reads(k.values[v].node, k.name) &&
+              !isTheirs(c, held, g, k, fill) &&
+              !isOnTheirs(c, g, k, k.values[v].node, fill)
+            )
               add(
                 k.name,
                 v,

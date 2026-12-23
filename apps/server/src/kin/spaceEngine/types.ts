@@ -125,6 +125,8 @@ export type RawRow = {
   readonly through?: ReadonlyArray<string>;
   /** The asker added it and nobody has changed it, so they may still remove it. Absent for an owner. */
   readonly asAdded?: boolean;
+  /** Which of its kind's `closings` shut it, by their place, as far as the asker may know. */
+  readonly closed?: ReadonlyArray<number>;
 };
 export type ListAsk = {
   readonly kind: string;

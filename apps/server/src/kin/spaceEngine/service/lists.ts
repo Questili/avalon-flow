@@ -540,8 +540,8 @@ export const listBlock = (
   const parentLocked =
     kind.part !== undefined &&
     about?.kind === kind.part.to &&
-    about.stage !== null &&
-    c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true;
+    (about.closed !== undefined ||
+      (about.stage !== null && c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true));
   const draw = (lookup: Lookup): KinEngineListBlock => {
     const asking = { ...askingOf(room), lookup };
     const add = spec.withAdd ? addDoable(asking, spec.kind, about) : undefined;

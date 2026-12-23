@@ -446,6 +446,10 @@ const reader = (c: C, x: ReturnType<typeof cx>) => {
   const words = (kind: string, name: string, r: Rec) => {
     const value = c.kinds[kind]!.values[name];
     const ty = (value?.node ?? c.kinds[kind]!.fields[name])!.ty;
+    if (value && ty.t === "link") {
+      const to = run(x, value.node, r);
+      return to === null ? null : asId(String(to));
+    }
     return major(ty, value ? run(x, value.node, r) : (r.f[name] ?? null), r.cur);
   };
   return {

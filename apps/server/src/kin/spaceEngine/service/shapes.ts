@@ -423,15 +423,16 @@ const heldBy = ({ c, rights }: Asking, kindName: string): ReadonlyArray<string> 
 export const addDoable = (
   asking: Asking,
   kindName: string,
-  about?: Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "cells" | "currency" | "stage">>,
+  about?: Pick<RawRow, "id" | "kind"> &
+    Partial<Pick<RawRow, "cells" | "currency" | "stage" | "closed">>,
 ): KinEngineDoable | undefined => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName];
   if (kind === undefined || !rights.may(kindName, "add")) return;
-  // Nothing can be added to a record whose step locks its parts.
+  // Nothing can be added to a record that is closed, or whose step locks its parts.
   if (
     about?.kind === kind.part?.to &&
-    c.kinds[about?.kind ?? ""]?.d.stages?.[about?.stage ?? ""]?.locks
+    (about?.closed || c.kinds[about?.kind ?? ""]?.d.stages?.[about?.stage ?? ""]?.locks)
   )
     return;
   const first = askedFirst(kind);
@@ -689,6 +690,7 @@ export const fitting = (
   const kind = c.kinds[row.kind]!;
   return can.flatMap(({ id, kind: of }) => {
     if (of !== row.kind || id === "add" || !rights.mayWith(row, id)) return [];
+    if (row.closed?.some((at) => !kind.closings[at]?.still.has(id))) return [];
     if (id === "reverse" && kind.d.posted) return [id];
     if (id === "edit" || (id === "reverse" && !kind.d.posted))
       return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];

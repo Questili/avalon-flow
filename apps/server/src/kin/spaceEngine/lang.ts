@@ -342,15 +342,39 @@ const linksOf = (k: CKind, n: Node): string[] => {
   if (n.op === "value") return linksOf(k, k.values[n.name]!.node);
   return inside(n).flatMap((m) => linksOf(k, m));
 };
+/** What a field was taken from where links of its record lead, and whether a new record has it already. */
+export type Taken = {
+  readonly name: string;
+  readonly node: Node;
+  readonly links: ReadonlySet<string>;
+  readonly isStart: boolean;
+};
+const takenOf = new WeakMap<CKind, ReadonlyArray<Taken>>();
+/** Fields only the app fills in through a link, always by the same formula. */
+export const takenThrough = (k: CKind): ReadonlyArray<Taken> => {
+  let had = takenOf.get(k);
+  if (!had) {
+    had = Object.values(k.fields).flatMap((f): Taken[] => {
+      if (!f.d.auto) return [];
+      const steps = Object.values(k.sets).flat();
+      const all = [f.start, ...steps.flatMap((one) => (one.name === f.name ? [one.node] : []))];
+      const [node, ...more] = all.flatMap((one) => one ?? []);
+      if (!node || more.some((one) => JSON.stringify(one) !== JSON.stringify(node))) return [];
+      const links = new Set(linksOf(k, node));
+      return links.size ? [{ name: f.name, node, links, isStart: !!f.start }] : [];
+    });
+    takenOf.set(k, had);
+  }
+  return had;
+};
 /**
- * What the app filled in from where a link leads, such as a rate, is that one's for good: a later rise
- * leaves it. When the link itself is changed it is another's, so it is filled in again.
+ * What the app took from where a link leads, such as a rate, stays as it was then whatever happens
+ * there. When the link itself is changed it was another's, so it is taken again.
  */
-export const filledAgain = (k: CKind, changed: Iterable<string>): ReadonlyArray<Field> => {
+export const takenAgain = (k: CKind, changed: Iterable<string>): ReadonlyArray<Taken> => {
   const names = new Set(changed);
-  return Object.values(k.fields).filter(
-    (f) =>
-      f.d.auto && f.start && !names.has(f.name) && linksOf(k, f.start).some((l) => names.has(l)),
+  return takenThrough(k).filter(
+    (one) => !names.has(one.name) && [...one.links].some((link) => names.has(link)),
   );
 };
 export type Wait = {

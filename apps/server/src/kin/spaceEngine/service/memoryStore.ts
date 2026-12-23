@@ -7,6 +7,7 @@ import {
   addsNow,
   byField,
   byMonth,
+  closedFor,
   curAt,
   decide,
   empty,
@@ -118,6 +119,7 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     if (value !== undefined) cells[name] = value;
   }
   const grants = at.through(record);
+  const closed = closedFor(at, record);
   return {
     id: record.id,
     kind: record.kind,
@@ -125,6 +127,7 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     stage: "stage" in cells ? record.stage || null : null,
     currency: c.kinds[record.kind]!.cur === "home" ? null : record.cur,
     cells,
+    ...(closed.length > 0 ? { closed } : {}),
     ...(at.who.owner
       ? {}
       : {
