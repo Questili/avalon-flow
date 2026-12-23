@@ -12,6 +12,7 @@ import {
   type Read,
   type Rule,
   type Step,
+  takenBy,
 } from "./lang.ts";
 import {
   cx,
@@ -364,7 +365,7 @@ function allowed(
   );
   if (!fit.length) return { no: "You can't do this here.", rule: "role" };
   if (k.part) return undefined;
-  const asks = cmd.do === "move" ? (k.d.moves?.[cmd.by]?.asks ?? []) : [];
+  const asks = cmd.do === "move" ? takenBy(k, cmd.by) : [];
   const names = Object.keys(sent).filter((f) => f !== "currency" && !asks.includes(f));
   const open = fit.some((g) => names.every((f) => maySet(c, g, kind, f)));
   if (open) return undefined;
@@ -478,7 +479,7 @@ export function draft(
       if (!m.from.includes(was!.stage))
         return no("It isn't at a step where that can happen.", "from");
       for (const f of Object.keys(vals))
-        if (!m.asks?.includes(f)) return no("That move doesn't take this.", "type", f);
+        if (!takenBy(k, cmd.by).includes(f)) return no("That move doesn't take this.", "type", f);
       const targetStage =
         m.to === "previous"
           ? was!.prevStage && k.stages.includes(was!.prevStage)
