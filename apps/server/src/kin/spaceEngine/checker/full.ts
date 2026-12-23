@@ -106,7 +106,9 @@ export function fullCheck(
   const asLive = touched ? Object.keys(c.kinds).filter((kind) => !touched.kinds.has(kind)) : [];
   if (asLive.length)
     notices.push(
-      `${asLive.join(", ").replaceAll("_", " ")}: unchanged since they went live, so they were tried only together with what changed.`,
+      asLive.length > 3
+        ? `${asLive.length} kinds of record haven't changed since they went live, so they were tried only together with what changed.`
+        : `${asLive.join(", ").replaceAll("_", " ")}: unchanged since they went live, so they were tried only together with what changed.`,
     );
   if (touched) of = 8 + touched.kinds.size + Object.keys(c.roles).length;
   const looked: Report = check(defs, {

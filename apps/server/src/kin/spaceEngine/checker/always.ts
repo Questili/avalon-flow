@@ -80,7 +80,11 @@ const filledIn = (c: C, trusting: boolean): C => {
     const fills = Object.entries(k.d.moves ?? {}).map(([by, move]) => {
       const set = k.sets[by]?.find((one) => one.name === name);
       const isGiven = !!move.asks?.includes(name) || (!!set && isSet(k.name, set.node));
-      return { move, isGiven, isKept: !set && !move.clears?.includes(name) };
+      return {
+        move,
+        isGiven,
+        isKept: !set && !move.clears?.includes(name) && !move.offers?.includes(name),
+      };
     });
     for (let had = -1; had !== at.size;) {
       had = at.size;

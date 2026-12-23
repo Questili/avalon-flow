@@ -77,7 +77,7 @@ type Seen = {
   refused?: (rule: string) => void;
   done?: (cmds: ReadonlyArray<Cmd>, wrote: ReadonlyArray<Rec>) => void;
 };
-function playOne(c: C, ex: Example, story: number, seen?: Seen): string[] {
+function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
   const wrong: string[] = [];
   // `today` is a day, or a moment when the hour matters.
   let s: State = {
@@ -191,7 +191,7 @@ function playOne(c: C, ex: Example, story: number, seen?: Seen): string[] {
 
   for (const [i, raw] of ex.steps.entries()) {
     const st = raw as Step;
-    const at = `story ${story} step ${i + 1}`;
+    const at = `story ${story}, step ${i + 1}`;
     try {
       if (st.day !== undefined) {
         const later = String(st.day);
@@ -252,4 +252,17 @@ function playOne(c: C, ex: Example, story: number, seen?: Seen): string[] {
 }
 /** Everything in the definition's stories that didn't come out as written. */
 export const playExamples = (c: C, def: Def = c.def, seen?: Seen): string[] =>
-  (def.examples ?? []).flatMap((ex, n) => playOne(c, ex, n + 1, seen));
+  storiesOf(def).flatMap(({ ex, called }) => playOne(c, ex, called, seen));
+/** Each story by its number. Read together, every Space's own begin again at 1, and say whose they are. */
+const storiesOf = (def: Def) => {
+  const all = def.examples ?? [];
+  const spaceOf = (ex: Example) => /^([a-z][a-z0-9_]*): /.exec(ex.say)?.[1];
+  const joined = all.every((ex) => spaceOf(ex) !== undefined);
+  const count = new Map<string | undefined, number>();
+  return all.map((ex) => {
+    const space = joined ? spaceOf(ex) : undefined;
+    const n = (count.get(space) ?? 0) + 1;
+    count.set(space, n);
+    return { ex, called: space === undefined ? `${n}` : `${n} of ${space}` };
+  });
+};

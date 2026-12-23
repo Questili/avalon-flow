@@ -4,6 +4,7 @@ import { compile, type C, type Def, type Node } from "./lang.ts";
 import { checksOf, cx, DECIMALS, homeOf, isDone, run, type Rec, type State } from "./engine.ts";
 import { major, playExamples } from "./examples.ts";
 import { print } from "./formula.ts";
+import { allReads } from "./sight.ts";
 import type { Seen } from "./check.ts";
 
 export type Example = NonNullable<Def["examples"]>[number];
@@ -189,29 +190,29 @@ function differs(c: C, d: C, b: Break, s: State): Rec | "figure" | undefined {
     (r) => !r.undone && !same(run(x, at(c, path), r), run(y, at(d, path), r)),
   );
 }
-const describe = (c: C, s: State, only: Rec | "figure"): string => {
-  const near =
-    only === "figure"
-      ? Object.values(s.by).flat()
-      : [
-          only,
-          ...Object.values(s.by)
-            .flat()
-            .filter((r) => r.id !== only.id),
-        ];
-  return near
-    .filter((r) => !r.undone)
+/** The records a break turns on, with only the facts its formula reads. */
+const describe = (c: C, s: State, only: Rec | "figure", place: Place): string => {
+  const from = at(c, place.path);
+  const reads = from?.op ? allReads(c, from, place.kind ?? "") : [];
+  const read = new Map<string, Set<string>>();
+  for (const r of reads) {
+    if (!r.kind) continue;
+    read.set(r.kind, (read.get(r.kind) ?? new Set()).add(r.name));
+  }
+  const near = Object.values(s.by)
+    .flat()
+    .filter((r) => !r.undone && (only === "figure" || r.id !== only.id) && read.has(r.kind));
+  return (only === "figure" ? near : [only, ...near])
     .slice(0, 5)
     .map((r) => {
+      const { fields } = c.kinds[r.kind]!;
       const facts = Object.entries(r.f)
         .filter(([f, v]) => {
-          const t = c.kinds[r.kind]!.fields[f]?.ty.t;
-          return v !== null && t !== "text" && t !== "file" && t !== undefined;
+          const t = fields[f]?.ty.t;
+          if (v === null || t === undefined || t === "text" || t === "file") return false;
+          return !reads.length || read.get(r.kind)?.has(f);
         })
-        .map(
-          ([f, v]) =>
-            `${f} ${c.kinds[r.kind]!.fields[f]!.ty.t === "money" ? (Number(v) / 100).toFixed(2) : v}`,
-        );
+        .map(([f, v]) => `${f} ${fields[f]!.ty.t === "money" ? (Number(v) / 100).toFixed(2) : v}`);
       return [`${r.id}${r.stage ? ` at "${r.stage}"` : ""}`, ...facts].join(", ");
     })
     .join("; ");
@@ -485,7 +486,7 @@ export function unnoticed(
         at: b.at,
         says: [b.say],
         examples: drafted ? [drafted] : [],
-        fallback: `Add one that settles it, such as on ${where.s.today}: ${describe(c, where.s, where.hit)}.`,
+        fallback: `Add one that settles it, such as on ${where.s.today}: ${describe(c, where.s, where.hit, b.place)}.`,
         steps: where.steps,
       });
   }
