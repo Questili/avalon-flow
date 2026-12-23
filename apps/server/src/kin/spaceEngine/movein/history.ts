@@ -1,4 +1,4 @@
-import type { KinOrgId } from "@t3tools/contracts";
+import { kinBankDirection, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -218,6 +218,12 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
         : [],
     ),
   );
+  const held = new Map(brought.records.map((one) => [one.id, one]));
+  /** A card's file says what is owed on it, and a Space what is left: the same number, turned. */
+  const onCard = (rec: Brought) => {
+    const statement = held.get(String(rec.cells.statement));
+    return held.get(String(statement?.cells.account))?.cells.type === "card";
+  };
   const entries: Array<Entry> = [];
   const revs = new Map<string, number>();
   let fromOldChanges = 0;
@@ -291,15 +297,22 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
           continue;
         }
         const read = (text: string | null) => {
+          if (rec.kind === "bank_lines" && name === "direction" && text !== null) {
+            const way = kinBankDirection(text);
+            return way === null ? undefined : way === "credit" ? "in" : "out";
+          }
           // "Confirmed" is the other way round here: a kept entry is no longer suggested.
           const said = diff.field === "confirmed" && text !== null ? String(text !== "true") : text;
-          return valueOf({
+          const value = valueOf({
             field,
             text: said,
             currency: rec.currency ?? brought.home,
             byKey,
             moment,
           });
+          return rec.kind === "bank_lines" && name === "balance" && Number(value) && onCard(rec)
+            ? -Number(value)
+            : value;
         };
         const [from, to] = [read(diff.from), read(diff.to)];
         if (from === undefined || to === undefined) lose(diff.field);

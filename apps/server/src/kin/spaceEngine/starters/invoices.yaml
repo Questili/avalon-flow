@@ -25,6 +25,8 @@ uses:
       billed: "sum(invoices.total where stage = 'issued')"
       received: "sum(invoices.received) + sum(invoices.from_advance) + sum(advances.unused)"
       owed: "sum(invoices.owed)"
+      quoted: "sum(quotes.total where stage = 'accepted')"
+      awaiting_answer: "sum(quotes.total where stage = 'sent')"
 kinds:
   invoices:
     title: number
@@ -1081,15 +1083,23 @@ examples:
     me: rhea
     steps:
       - { add: clients, as: lumen, with: { name: Lumen Grove } }
-      - { add: quotes, as: q, with: { what: Booking app, client: lumen, tax_percent: 18 } }
+      - { add: projects, as: app, with: { name: Booking app, client: lumen } }
+      - {
+          add: quotes,
+          as: q,
+          with: { what: Booking app, client: lumen, project: app, tax_percent: 18 },
+        }
       - { add: quote_lines, as: ql, with: { quote: q, what: Booking app, qty: 1.5, rate: 600000 } }
       - { expect: { q.total: 1062000, quotes_waiting: 0 } }
+      - { expect: { app.awaiting_answer: 0, app.quoted: 0 } }
       - { move: q, by: send, with: { dated: 2026-12-05, valid_until: 2027-01-05 } }
       - {
           expect:
             {
               quotes_waiting: 1,
               quotes_waiting_worth: 1062000,
+              app.awaiting_answer: 1062000,
+              app.quoted: 0,
               q.expired: "no",
               q.left_to_invoice: "no",
               q.done: false,
@@ -1097,6 +1107,7 @@ examples:
         }
       - { move: q, by: accept }
       - { expect: { q.left_to_invoice: "yes", quotes_waiting: 0, q.done: true } }
+      - { expect: { app.awaiting_answer: 0, app.quoted: 1062000 } }
       - {
           add: invoices,
           as: inv,

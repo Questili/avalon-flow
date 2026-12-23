@@ -14,6 +14,7 @@ import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
 import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
 import type { LeftOut } from "../compare/left.ts";
+import { todaysFigures } from "../compare/figures.ts";
 import { membersOf, openedBy, type RoleGiven } from "../compare/members.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { columnOf, fitTables, tableOf, toColumn, type Catalog } from "../store/catalog.ts";
@@ -301,7 +302,11 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   yield* ensureKeysTable();
 
   const { mistake } = input;
-  const brought = yield* bringOver(orgId);
+  const members = yield* membersOf(orgId);
+  const opened = yield* openedBy(orgId, members);
+  // Read before anything is written: these services read tables the move changes ids in.
+  const today = yield* todaysFigures(orgId, now);
+  const brought = yield* bringOver(orgId, opened);
   mistake?.brought?.(brought);
   const { sources } = brought;
   const { c, problems } = compiled(sources);
@@ -311,9 +316,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     });
 
   // Before anything is written: the move goes on to change ids in tables this reads.
-  const old = yield* readOld(orgId, c);
-  const members = yield* membersOf(orgId);
-  const opened = yield* openedBy(orgId, members);
+  const old = yield* readOld(orgId, c, opened);
 
   const [company] = yield* sql<{ definition: number }>`INSERT INTO kin_engine_companies
       (org_id, definition) VALUES (${orgId}, 1)
@@ -416,7 +419,6 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   ];
   mistake?.leftOut?.(leftOut);
   if (mistake?.written !== undefined) yield* mistake.written;
-  const code = codeOf(leftOut);
   const verification = yield* verifyTransfer({
     orgId,
     ownerId: input.by,
@@ -435,7 +437,10 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     names,
     members,
     opened,
+    today,
   });
+  leftOut.push(...verification.figures);
+  const code = codeOf(leftOut);
   const result: Transferred = {
     status: "transferred",
     orgId,

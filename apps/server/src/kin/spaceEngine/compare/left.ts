@@ -193,10 +193,30 @@ export const LEFT = {
     "Bank lines with no amount",
     "They didn't come over. They are kept with the old lists, and in the statement's file.",
   ),
+  figures: say(
+    "changed",
+    "Numbers that read differently after the move",
+    "Each is here with both, and why.",
+  ),
+  bank_charge: say(
+    "changed",
+    "Bills in another currency, and what the bank took for each",
+    "Someone who can open the bill can't open the bank, so the payment doesn't say it. The bank line it is matched to does.",
+  ),
+  bank_no_direction: say(
+    "changed",
+    "Bank entries that don't say whether money came in or went out",
+    "Each came over as money out. Put right the ones that came in.",
+  ),
+  bank_twice: say(
+    "changed",
+    "Bank lines that are in two of your files",
+    "Each counts once. The second copy came over as ignored.",
+  ),
   bank_unbalanced: say(
     "changed",
-    "Bank statements whose lines don't come to their closing balance",
-    "They wait to be checked, and count for nothing until you confirm them.",
+    "Bank statements you confirmed that don't come to their closing balance",
+    "Their lines came over and your answers with them. The account's balance is taken from the newest statement that adds up, as today.",
   ),
   budgets_monthly: say(
     "changed",

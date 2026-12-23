@@ -6,6 +6,7 @@ import {
   KinFieldValue,
   type KinMoney,
   type KinOrgId,
+  kinBankDirection,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -26,8 +27,10 @@ import {
   fieldText,
   isMoney,
 } from "../../work/lists.ts";
-import { allLists, numberingOf, PRESETS } from "../../work/registers.ts";
+import { allLists, listDef, numberingOf, PRESETS } from "../../work/registers.ts";
 import { dayIn, parseAmount } from "../../work/money.ts";
+import { closingOf } from "../../work/moneyAnswers.ts";
+import { chargedAtBank } from "../../work/moneyViews.ts";
 import { playbookClientValues } from "../../work/playbooks.ts";
 import { projectNoteOf } from "../../work/recordComments.ts";
 import {
@@ -39,12 +42,21 @@ import {
   termsDays,
 } from "../../work/recordRows.ts";
 import { fundingOf } from "../../work/reimbursement.ts";
+import {
+  type AccountRead,
+  chronologicalRows,
+  openingOf,
+  sameAccounts,
+} from "../../work/statements/bankAccounts.ts";
+import { knownRows, last4 } from "../../work/statements/bankList.ts";
 import { reviewOf } from "../../work/statements/statementReview.ts";
+import type { Statement } from "../../work/statements/statementTable.ts";
 import { KIN_OWNER_LEVEL, seenBy, teamLists } from "../../work/teamView.ts";
 import { STARTERS, starterSources } from "../starters/starters.ts";
 import type { Raw, Source } from "../types.ts";
 import { openFit } from "./fit.ts";
 import { type LeftOut, leftovers, type Topic } from "./left.ts";
+import type { Opened } from "./members.ts";
 import { stageNow } from "./stages.ts";
 import {
   capital,
@@ -149,6 +161,7 @@ const BANK_SORTS = new Set([
   "other",
 ]);
 const BANK_READ = new Set(["account", "direction", "balance", "reference"]);
+const TWICE = "This line is in another statement too, and counts there.";
 const OPEN_DEALS = new Set(["new", "in_talks", "proposal", "deciding"]);
 const dealStage = (id: string) => nameFrom(id, TAKEN);
 const CYCLES: Record<string, string> = {
@@ -405,7 +418,11 @@ const linesOf = Effect.fn("SpaceBringOver.lines")(function* (orgId: KinOrgId, ro
  * One company's clients, contacts, projects, tasks, deals and money as engine records. It only
  * reads. What it can't carry is in `leftOut` with the reason and how many, never dropped quietly.
  */
-export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: KinOrgId) {
+export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
+  orgId: KinOrgId,
+  /** What each member can open today. */
+  opened: ReadonlyMap<string, Opened>,
+) {
   const sql = yield* SqlClient.SqlClient;
   const zone = yield* ownerZone(orgId);
   const home = yield* homeCurrency(orgId);
@@ -670,6 +687,35 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     byRecord.set(row.recordId, row);
     if (more.get(row.recordId)?.cameFrom === 1) leave("came_from", row);
     if (partsOf(row).odd.some(([, value]) => !isValue(value))) leave("odd_fields", row);
+  }
+  const chargedHome = yield* chargedAtBank(
+    orgId,
+    kept.flatMap((row) =>
+      row.registerId === "expenses" && row.currency !== null && row.currency !== home
+        ? [row.recordId]
+        : [],
+    ),
+    home,
+    KIN_OWNER_LEVEL,
+  );
+  // Said on the payment only when everyone who opens the bill opens its bank line as well.
+  const chargedAt = Map.groupBy(
+    yield* sql<{ expense: string; line: string }>`SELECT target_record_id AS expense,
+        bank_record_id AS line FROM kin_bank_statement_entries
+      WHERE org_id = ${orgId} AND action IN ('expense_paid', 'expense_linked')`,
+    (one) => one.expense,
+  );
+  for (const row of kept) {
+    if (!chargedHome.has(row.recordId)) continue;
+    const lines = chargedAt.get(row.recordId) ?? [];
+    if (
+      [...opened.values()].every(
+        (sees) => !sees.has(row.recordId) || lines.every((one) => sees.has(one.line)),
+      )
+    )
+      continue;
+    chargedHome.delete(row.recordId);
+    if ((paymentsOn.get(row.recordId) ?? []).length === 0) leave("bank_charge", row);
   }
   const moneyOutByPayment = new Map<string, string>();
   const moneyOutByExpense = new Map<string, string>();
@@ -1523,6 +1569,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
           { currency },
         );
         const paid = paymentsOn.get(row.recordId) ?? [];
+        // What the bank took for a bill in another currency, as Money counts it today.
+        const charged = paid.length === 0 ? chargedHome.get(row.recordId) : undefined;
         const pay = (
           minor: number,
           paidOn: string,
@@ -1554,7 +1602,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
                   ? minor
                   : payment?.receivedCurrency === home
                     ? payment.receivedMinor
-                    : null,
+                    : (charged ?? null),
               paid_on: paidOn,
               rate_used: payment?.rate ?? null,
               note: noted === "" ? null : noted,
@@ -1757,6 +1805,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       readonly action: string;
       readonly targetRecordId: string | null;
       readonly paymentId: string | null;
+      readonly matched: string | null;
     };
     const statements = yield* sql<BankStatementRow>`SELECT
         statement_id AS "statementId", attachment_id AS "attachmentId", file_name AS "fileName",
@@ -1766,7 +1815,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       FROM kin_bank_statements WHERE org_id = ${orgId} ORDER BY created_at, statement_id`;
     const entries = yield* sql<BankEntryRow>`SELECT
         statement_id AS "statementId", row_index AS "rowIndex", bank_record_id AS "bankRecordId",
-        action, target_record_id AS "targetRecordId", payment_id AS "paymentId"
+        action, target_record_id AS "targetRecordId", payment_id AS "paymentId",
+        prior_json ->> '$.matched' AS matched
       FROM kin_bank_statement_entries WHERE org_id = ${orgId}
       ORDER BY statement_id, row_index, seq`;
     const entriesByStmtRow = new Map<string, Array<BankEntryRow>>();
@@ -1776,39 +1826,198 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       list.push(entry);
       entriesByStmtRow.set(k, list);
     }
-    const accountsByKey = new Map<string, string>();
-    const ensureAccount = (input: {
-      readonly name: string;
-      readonly bank: string | null;
-      readonly lastDigits: string | null;
-      readonly type: "account" | "card";
-      readonly currency: string;
-      readonly opening: number;
-      readonly openedOn: string;
-      readonly from: Brought["from"];
-    }) => {
-      const dedup =
-        input.lastDigits !== null && input.lastDigits !== ""
-          ? `digits:${(input.bank ?? "").toLowerCase()}:${input.lastDigits}`
-          : `name:${input.name.toLowerCase()}:${input.currency}`;
-      const existing = accountsByKey.get(dedup);
-      if (existing !== undefined) return existing;
-      const accountId = part(
-        "accounts",
-        input.from,
-        {
-          name: input.name,
-          bank: input.bank,
-          last_digits: input.lastDigits,
-          type: input.type,
-          opening: input.opening,
-          opened_on: input.openedOn,
-        },
-        { currency: input.currency },
-      );
-      accountsByKey.set(dedup, accountId);
-      return accountId;
+    type Read = AccountRead & {
+      readonly st: BankStatementRow;
+      readonly statement: Statement;
+      readonly lines: Statement["rows"];
+      readonly known: ReadonlyMap<number, string>;
+      readonly stage: "to_check" | "confirmed" | "no_balance" | "undone";
     };
+    const bankList = bankRegisterId === null ? undefined : yield* listDef(orgId, bankRegisterId);
+    const read: Array<Read> = [];
+    for (const st of statements) {
+      const statement = st.reviewJson === null ? undefined : reviewOf(st.reviewJson)?.statement;
+      if (st.status !== "read" || statement === undefined) {
+        leave("statements_unread", { id: st.statementId, name: st.fileName });
+        continue;
+      }
+      const lines = statement.rows.filter((r) => r.amountMinor > 0);
+      for (const bad of statement.rows)
+        if (bad.amountMinor <= 0)
+          leave("bank_no_amount", {
+            id: `${st.statementId}#${bad.index}`,
+            name: `${bad.description || "A line"} on ${bad.date}, in ${st.fileName}`,
+          });
+      const dates = lines.map((r) => r.date).toSorted();
+      const starts =
+        statement.from !== null && (dates[0] === undefined || statement.from <= dates[0])
+          ? statement.from
+          : (dates[0] ?? day(st.createdAt)!);
+      const lastDay =
+        statement.to !== null && (dates.at(-1) === undefined || statement.to >= dates.at(-1)!)
+          ? statement.to
+          : (dates.at(-1) ?? starts);
+      const kept = st.appliedAt !== null && st.undoneAt === null;
+      const seen = yield* knownRows(orgId, bankList, statement, st.statementId);
+      const known = new Map<number, string>();
+      for (const [at, line] of statement.rows.entries()) {
+        const answered = entriesByStmtRow.get(`${st.statementId}\u0000${line.index}`)?.[0];
+        const one =
+          answered?.bankRecordId ??
+          (seen.known.get(at) ?? (kept ? seen.possible.get(at) : undefined))?.recordId;
+        if (one !== undefined && byRecord.has(one)) known.set(line.index, one);
+      }
+      // A card's file says what is owed, so its lines take the balance the other way.
+      const net = lines.reduce(
+        (sum, r) =>
+          sum +
+          ((r.direction === "credit") === (statement.kind === "account") ? 1 : -1) * r.amountMinor,
+        0,
+      );
+      const rows = chronologicalRows(statement) ?? statement.rows;
+      const closing = closingOf({ ...statement, rows })?.minor ?? statement.closingMinor;
+      const opening = openingOf(statement, rows[0]) ?? (closing === null ? null : closing - net);
+      const sound =
+        closing !== null &&
+        opening !== null &&
+        closing === opening + net &&
+        statement.check.status !== "off";
+      if (kept && !sound) leave("bank_unbalanced", { id: st.statementId, name: st.fileName });
+      read.push({
+        st,
+        statement,
+        lines,
+        known,
+        stage:
+          st.undoneAt !== null
+            ? "undone"
+            : st.appliedAt === null
+              ? "to_check"
+              : sound
+                ? "confirmed"
+                : "no_balance",
+        kind: statement.kind,
+        bank: statement.bank,
+        digits: statement.account === "" ? null : statement.account,
+        accountId: statement.accountId ?? null,
+        currency: statement.currency || home,
+        from: starts,
+        on: lastDay < starts ? starts : lastDay,
+        opening: opening ?? 0,
+        closing: closing ?? (opening ?? 0) + net,
+      });
+    }
+    // Which statement is whose: today's rule, then one account per number however its files overlap.
+    const chained = sameAccounts(read.filter((one) => one.stage === "confirmed"));
+    type Account = {
+      readonly id: string;
+      readonly name: string;
+      readonly kind: Statement["kind"];
+      readonly currency: string;
+      readonly digits: string | null;
+      readonly cells: Record<string, Raw>;
+      readonly reads: Array<Read>;
+    };
+    const accounts: Array<Account> = [];
+    const agree = (a: string | null, b: string | null) => {
+      const [one, other] = [a, b].map((bank) =>
+        (bank ?? "").toLowerCase().replace(/[^a-z0-9]/g, ""),
+      );
+      return one === "" || other === "" || one === other;
+    };
+    const digitsHeld = new Set<string>();
+    const addAccount = (
+      one: Omit<Account, "id" | "reads" | "cells"> & {
+        readonly bank: string | null;
+        readonly openedOn: string;
+        readonly from: Brought["from"];
+      },
+    ) => {
+      // Two accounts may end in the same four digits; each keeps a number of its own.
+      const last =
+        one.digits === null
+          ? null
+          : [
+              one.digits,
+              `${one.digits} ${one.kind === "card" ? "card" : one.currency}`,
+              ...accounts.map((_, at) => `${one.digits} (${at + 2})`),
+            ].find((digits) => !digitsHeld.has(`${one.bank}|${digits}`))!;
+      if (last !== null) digitsHeld.add(`${one.bank}|${last}`);
+      const cells: Record<string, Raw> = {
+        name: one.name,
+        bank: one.bank,
+        last_digits: last,
+        type: one.kind,
+        opening: 0,
+        opened_on: one.openedOn,
+      };
+      const made: Account = {
+        id: part("accounts", one.from, cells, { currency: one.currency }),
+        name: one.name,
+        kind: one.kind,
+        currency: one.currency,
+        digits: one.digits,
+        cells,
+        reads: [],
+      };
+      accounts.push(made);
+      return made;
+    };
+    const statementFrom = (st: BankStatementRow): Brought["from"] => ({
+      recordId: st.statementId,
+      key: null,
+      addedBy: st.appliedBy,
+      addedAt: st.createdAt,
+      changedAt: st.undoneAt ?? st.appliedAt ?? st.readAt ?? st.createdAt,
+      closedAt: st.appliedAt,
+    });
+    const accountOf = new Map<Read, Account>();
+    for (const one of read) {
+      const mates = chained.find((group) => group.reads.includes(one));
+      const digits = mates?.digits ?? one.digits;
+      const name =
+        (one.st.account === one.digits ? null : one.st.account) ??
+        ([one.bank, one.digits].filter(Boolean).join(" ").trim() || "Bank account");
+      const account =
+        accounts.find(
+          (held) =>
+            held.kind === one.kind &&
+            held.currency === one.currency &&
+            (held.reads.some((other) => mates?.reads.includes(other)) ||
+              (digits === null
+                ? held.digits === null && held.name.toLowerCase() === name.toLowerCase()
+                : held.digits === digits &&
+                  held.reads.every(
+                    (other) =>
+                      agree(other.bank, one.bank) &&
+                      (other.accountId === null ||
+                        one.accountId === null ||
+                        other.accountId === one.accountId),
+                  ))),
+        ) ??
+        addAccount({
+          name,
+          kind: one.kind,
+          currency: one.currency,
+          digits,
+          bank: one.bank ?? mates?.bank ?? null,
+          openedOn: one.from,
+          from: statementFrom(one.st),
+        });
+      account.reads.push(one);
+      accountOf.set(one, account);
+    }
+    const turned = <N extends number | null>(kind: Statement["kind"], minor: N) =>
+      kind === "card" && minor !== null && minor !== 0 ? -minor : minor;
+    for (const { cells, kind, reads } of accounts) {
+      const counted = reads.filter((one) => one.stage === "confirmed");
+      const [first] = (counted.length > 0 ? counted : reads).toSorted((a, b) =>
+        a.from < b.from ? -1 : a.from > b.from ? 1 : 0,
+      );
+      // Until a statement is confirmed nothing says what the account holds.
+      cells.opening = counted.length === 0 ? 0 : turned(kind, first!.opening!);
+      cells.opened_on = first!.from;
+    }
     const sortFromAction = (action: string, category: string | null): string | null => {
       if (category !== null && BANK_SORTS.has(category)) return category;
       switch (action) {
@@ -1851,95 +2060,49 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       for (const [key, value] of partsOf(row).odd)
         more(`${snake(key)}_as_written`, `${key}, as written`, text(inWords(value)));
     };
-    const handledBankRecords = new Set<string>();
-    for (const st of statements) {
-      const review = st.reviewJson === null ? undefined : reviewOf(st.reviewJson);
-      if (st.status !== "read" || review === undefined) {
-        leave("statements_unread", { id: st.statementId, name: st.fileName });
-        continue;
-      }
-      const stmt = review.statement;
-      const currency = stmt.currency || home;
-      const validRows = stmt.rows.filter((r) => r.amountMinor > 0);
-      for (const bad of stmt.rows)
-        if (bad.amountMinor <= 0)
-          leave("bank_no_amount", {
-            id: `${st.statementId}#${bad.index}`,
-            name: `${bad.description || "A line"} on ${bad.date}, in ${st.fileName}`,
-          });
-      const dates = validRows.map((r) => r.date).toSorted();
-      const createdDay = day(st.createdAt)!;
-      const starts =
-        stmt.from !== null && (dates[0] === undefined || stmt.from <= dates[0])
-          ? stmt.from
-          : (dates[0] ?? createdDay);
-      const rawEnd =
-        stmt.to !== null && (dates.at(-1) === undefined || stmt.to >= dates.at(-1)!)
-          ? stmt.to
-          : (dates.at(-1) ?? starts);
-      const ends = rawEnd < starts ? starts : rawEnd;
-      const opening = stmt.openingMinor ?? 0;
-      const moved = validRows.reduce(
-        (sum, r) => sum + (r.direction === "credit" ? r.amountMinor : -r.amountMinor),
-        0,
-      );
-      const closing = stmt.closingMinor ?? opening + moved;
-      const addsUp = closing - opening === moved;
-      const stage =
-        st.undoneAt !== null
-          ? "undone"
-          : st.appliedAt !== null && addsUp
-            ? "confirmed"
-            : "to_check";
-      if (st.appliedAt !== null && st.undoneAt === null && !addsUp)
-        leave("bank_unbalanced", { id: st.statementId, name: st.fileName });
-      const stFrom: Brought["from"] = {
-        recordId: st.statementId,
-        key: null,
-        addedBy: st.appliedBy,
-        addedAt: st.createdAt,
-        changedAt: st.undoneAt ?? st.appliedAt ?? st.readAt ?? st.createdAt,
-        closedAt: st.appliedAt,
-      };
-      const accountName =
-        st.account ??
-        ([stmt.bank, stmt.account].filter(Boolean).join(" ").trim() || "Bank account");
-      const accountId = ensureAccount({
-        name: accountName,
-        bank: stmt.bank,
-        lastDigits: stmt.account,
-        type: stmt.kind === "card" ? "card" : "account",
-        currency,
-        opening,
-        openedOn: starts,
-        from: stFrom,
-      });
+    /** The one line an old entry becomes: where it was answered, else in a file that counts, else the first. */
+    const homes = new Map<string, string>();
+    for (const wanted of ["answered", "confirmed", "any"] as const)
+      for (const one of read)
+        for (const [index, recordId] of one.known) {
+          const at = `${one.st.statementId}\u0000${index}`;
+          if (homes.has(recordId)) continue;
+          if (wanted === "answered" && !entriesByStmtRow.has(at)) continue;
+          if (wanted === "confirmed" && one.stage !== "confirmed") continue;
+          homes.set(recordId, at);
+        }
+    for (const one of read) {
+      const { st } = one;
+      const stFrom = statementFrom(st);
+      const account = accountOf.get(one)!;
       const statementEngineId = fresh("statements");
       out.push({
         id: statementEngineId,
         kind: "statements",
-        stage,
-        currency,
+        stage: one.stage,
+        currency: one.currency,
         cells: {
-          account: accountId,
-          starts,
-          ends,
-          opening,
-          closing,
+          account: account.id,
+          starts: one.from,
+          ends: one.on,
+          opening: turned(one.kind, one.opening!),
+          closing: turned(one.kind, one.closing!),
           file: st.attachmentId,
           looks_after: st.appliedBy,
         },
         since: st.undoneAt ?? st.appliedAt ?? null,
         ...once,
-        before: stage === "undone" ? "confirmed" : stage === "confirmed" ? "to_check" : null,
+        before: one.stage === "undone" ? "confirmed" : one.stage === "to_check" ? null : "to_check",
         reversed: false,
         from: stFrom,
       });
       idOf.set(st.statementId, statementEngineId);
-      for (const r of validRows) {
-        const matchedEntries = entriesByStmtRow.get(`${st.statementId}\u0000${r.index}`) ?? [];
-        const bankRecId = matchedEntries[0]?.bankRecordId;
-        const bankRow = bankRecId === undefined ? undefined : byRecord.get(bankRecId);
+      for (const r of one.lines) {
+        const at = `${st.statementId}\u0000${r.index}`;
+        const held = one.known.get(r.index);
+        const repeated = held !== undefined && homes.get(held) !== at;
+        const bankRow = held === undefined || repeated ? undefined : byRecord.get(held);
+        const matchedEntries = repeated ? [] : (entriesByStmtRow.get(at) ?? []);
         const lineFrom: Brought["from"] =
           bankRow !== undefined
             ? {
@@ -1952,6 +2115,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
               }
             : stFrom;
         const kept = bankRow === undefined ? undefined : fieldsOf(bankRow);
+        const balance = (kept && minorOf(kept, "balance")?.minor) ?? r.balanceMinor;
         const lineId = part(
           "bank_lines",
           lineFrom,
@@ -1961,14 +2125,27 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
             what: bankRow?.title || r.description || "Bank line",
             direction: r.direction === "credit" ? "in" : "out",
             amount: r.amountMinor,
-            balance: (kept && minorOf(kept, "balance")?.minor) ?? r.balanceMinor,
+            balance: turned(one.kind, balance),
             reference: (kept && fieldText(kept, "reference")) ?? r.reference,
           },
-          { currency },
+          { currency: one.currency },
         );
-        if (bankRecId !== undefined) {
-          idOf.set(bankRecId, lineId);
-          handledBankRecords.add(bankRecId);
+        if (bankRow !== undefined) idOf.set(bankRow.recordId, lineId);
+        if (repeated) {
+          leave("bank_twice", {
+            id: `${st.statementId}#${r.index}`,
+            name: `${r.description || "A line"} on ${r.date}, in ${st.fileName}`,
+          });
+          part("explanations", lineFrom, {
+            line: lineId,
+            how: "ignored",
+            money_in: null,
+            money_out: null,
+            sort: null,
+            note: TWICE,
+            by: st.appliedBy,
+          });
+          continue;
         }
         const matches = matchedEntries.filter((e) => e.action !== "row");
         const isIgnored =
@@ -1979,12 +2156,14 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         if (!isIgnored && !isExplained) continue;
         // One line may have paid several invoices, or one with the tax held back on it: an answer each.
         for (const one of isIgnored || matches.length === 0 ? [undefined] : matches) {
-          const moneyIn = one?.paymentId == null ? null : (paymentId.get(one.paymentId) ?? null);
+          // An earlier payment the line was matched to is named in what the entry said before.
+          const pays = one?.paymentId ?? one?.matched ?? null;
+          const moneyIn = pays === null ? null : (paymentId.get(pays) ?? null);
           const moneyOut =
             one === undefined || moneyIn !== null
               ? null
-              : one.paymentId !== null
-                ? (moneyOutByPayment.get(one.paymentId) ?? null)
+              : pays !== null
+                ? (moneyOutByPayment.get(pays) ?? null)
                 : (moneyOutByExpense.get(one.targetRecordId ?? "") ?? null);
           const answer = part("explanations", lineFrom, {
             line: lineId,
@@ -2012,7 +2191,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         }
       }
     }
-    const leftoverBank = bankRows.filter((row) => !handledBankRecords.has(row.recordId));
+    const leftoverBank = bankRows.filter((row) => !homes.has(row.recordId));
     const groups = Map.groupBy(leftoverBank, (row) => {
       const fields = fieldsOf(row);
       return `${fieldText(fields, "account") ?? "Bank account"}\u0000${row.currency ?? home}`;
@@ -2035,20 +2214,33 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         changedAt: valid.at(-1)!.updatedAt,
         closedAt: null,
       };
-      const accountId = ensureAccount({
-        name: accountName,
-        bank: null,
-        lastDigits: null,
-        type: "account",
-        currency,
-        opening: 0,
-        openedOn: starts,
-        from: synthFrom,
-      });
+      const digits = last4(accountName);
+      const fitting = accounts.filter(
+        (one) => one.currency === currency && one.digits !== null && one.digits === digits,
+      );
+      const account =
+        (fitting.length === 1
+          ? fitting[0]
+          : accounts.find(
+              (one) =>
+                one.currency === currency && one.name.toLowerCase() === accountName.toLowerCase(),
+            )) ??
+        addAccount({
+          name: accountName,
+          kind: "account",
+          currency,
+          digits,
+          bank: null,
+          openedOn: starts,
+          from: synthFrom,
+        });
       let net = 0;
       const prepared = valid.map((row) => {
         const fields = fieldsOf(row);
-        const dir = fieldText(fields, "direction") === "credit" ? "in" : "out";
+        const said = fieldText(fields, "direction");
+        const way = said === null ? null : kinBankDirection(said);
+        if (way === null) leave("bank_no_direction", row);
+        const dir = way === "credit" ? "in" : "out";
         const amount = row.amountMinor!;
         net += dir === "in" ? amount : -amount;
         return { row, fields, dir, amount };
@@ -2057,10 +2249,10 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       out.push({
         id: statementEngineId,
         kind: "statements",
-        stage: "confirmed",
+        stage: "no_balance",
         currency,
         cells: {
-          account: accountId,
+          account: account.id,
           starts,
           ends,
           opening: 0,
@@ -2091,7 +2283,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
             what: row.title || "Bank line",
             direction: dir,
             amount,
-            balance: minorOf(fields, "balance")?.minor ?? null,
+            balance: turned(account.kind, minorOf(fields, "balance")?.minor ?? null),
             reference: fieldText(fields, "reference"),
           },
           { currency },

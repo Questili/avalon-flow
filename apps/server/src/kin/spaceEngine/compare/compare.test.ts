@@ -581,7 +581,9 @@ describe("Space comparison", () => {
           "Office move": "on_track",
         },
       );
-      const brought = yield* bringOver(orgId);
+      const members = yield* membersOf(orgId);
+      const opened = yield* openedBy(orgId, members);
+      const brought = yield* bringOver(orgId, opened);
       const { c, problems } = compileSources(brought.sources);
       assert.deepStrictEqual(problems, []);
       const key = (title: string) => {
@@ -590,9 +592,7 @@ describe("Space comparison", () => {
         return one.from.key;
       };
       const { leftOut } = brought;
-      const members = yield* membersOf(orgId);
       const roles = members.flatMap((one) => rolesFor(c, one));
-      const opened = yield* openedBy(orgId, members);
       const asked = { orgId, now: NOW, c, leftOut, roles, opened };
       const honest = yield* compareCompany({ ...asked, brought });
       assert.deepStrictEqual(honest.differences.map(lineOf), []);

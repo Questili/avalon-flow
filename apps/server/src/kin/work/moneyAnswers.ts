@@ -62,7 +62,7 @@ const shown = (totals: ReadonlyArray<KinMoney>) =>
   totals.length === 0 ? "none" : totals.map(formatMoney).join(" + ");
 
 /** A statement's last stated balance and the day it stood on, if it states one. */
-const closingOf = (statement: Statement) => {
+export const closingOf = (statement: Statement) => {
   const withBalance = statement.rows.findLast((row) => row.balanceMinor !== null);
   const lastDay = statement.rows.reduce<string | null>(
     (latest, row) => (latest === null || row.date > latest ? row.date : latest),
