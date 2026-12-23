@@ -13,7 +13,15 @@ import { sha256Hex } from "../../shortHash.ts";
 import { sealWords } from "../build/outside.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
-import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
+import {
+  deciding as decidingOn,
+  empty,
+  kindOfId,
+  topAggs,
+  topKind,
+  type Rec,
+  type State,
+} from "../engine.ts";
 import { filesIn, peopleIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
 import { countedPast, numberFields, patternOf } from "../serials.ts";
@@ -81,6 +89,7 @@ import {
   sharedPassPlans,
   type ActiveReadSession,
 } from "./readSession.ts";
+import { inTurns } from "./turns.ts";
 
 const PAGE = 50;
 const MOST = 2000;
@@ -643,7 +652,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* Effect.gen(() => loader.load(commands, numbers));
     const state = yield* loadedState(org, c, loader);
 
-    const answer = decide(c, state, who, commands, numbers);
+    const answer = yield* inTurns(decidingOn(c, state, who, commands, numbers));
     if ("ask" in answer) return answer satisfies Outcome;
     if ("no" in answer) {
       const { at: _, ...no } = answer;

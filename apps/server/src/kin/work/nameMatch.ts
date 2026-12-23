@@ -11,16 +11,22 @@ export const fold = (text: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
+// Kept between calls: a name is compared with tens of thousands of others.
+const ROWS: [Array<number>, Array<number>] = [[], []];
 /** How many letters differ, or more than `most` as soon as that is sure: no reader asks how far. */
 const distance = (a: string, b: string, most: number) => {
   if (a === b) return 0;
   if (Math.abs(a.length - b.length) > most) return most + 1;
-  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
-  let current = previous.slice();
+  let [previous, current] = ROWS;
+  for (let j = 0; j <= b.length; j += 1) previous[j] = j;
   for (let i = 1; i <= a.length; i += 1) {
-    current[0] = i;
-    let least = i;
-    for (let j = 1; j <= b.length; j += 1) {
+    // Further from the middle than `most` it has cost more than that already.
+    const from = Math.max(1, i - most);
+    const to = Math.min(b.length, i + most);
+    current[from - 1] = from === 1 ? i : most + 1;
+    if (to < b.length) current[to + 1] = most + 1;
+    let least = current[from - 1]!;
+    for (let j = from; j <= to; j += 1) {
       const here = Math.min(
         previous[j]! + 1,
         current[j - 1]! + 1,

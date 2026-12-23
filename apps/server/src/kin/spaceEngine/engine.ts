@@ -800,13 +800,21 @@ export const sharesNumber = (
  * All of a request or none of it. Each command sees the ones before it. Every rule is asked once, at
  * the end, about every record the request touched, so two halves that are only right together can be saved.
  */
-export function decide(
+export function decide(...asked: Parameters<typeof deciding>): Answer {
+  const steps = deciding(...asked);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
+}
+/** `decide`, with a place to wait after each record, for a request that has thousands. */
+export function* deciding(
   c: C,
   state: State,
   who: Who,
   cmds: ReadonlyArray<Cmd>,
   numbers?: Numbers,
-): Answer {
+): Generator<void, Answer> {
   const bring = bringing(c, state, who, cmds, numbers);
   if (!("s" in bring)) return bring;
   let { s } = bring;
@@ -819,6 +827,7 @@ export function decide(
   const filledIn = new Map<string, ReadonlyArray<string>>();
   const sent = new Map<string, Sent>();
   for (const [step, asked] of cmds.entries()) {
+    yield;
     const swapped = named(c, asked, names);
     if ("no" in swapped) return refusal(step, swapped);
     const [cmd, said] = spoken(swapped);
@@ -1165,7 +1174,8 @@ export function decide(
   }
   const x = cx(c, s, who.id);
   let hidden: (Refusal & { at?: string }) | undefined;
-  for (const { step, rec: now } of sent.values())
+  for (const { step, rec: now } of sent.values()) {
+    yield;
     for (const { check, rec } of affected(c, state, s, find(state, now.id), now)) {
       // A posted record is a fact: its rules gate adding and reversing its own kind, and nothing later can make it wrong.
       if (c.kinds[check.kind]!.d.posted && check.kind !== now.kind) continue;
@@ -1174,5 +1184,6 @@ export function decide(
       if (why.rule !== "hidden") return why;
       if (hidden === undefined || (hidden.no === PLAIN && check.tell)) hidden = why;
     }
+  }
   return hidden ?? { ok: true, state: s, wrote: [...sent.values()].map((t) => t.rec), names };
 }
