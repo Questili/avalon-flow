@@ -58,6 +58,8 @@ import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
+import { doorKey, throughDoor, type Door } from "./outside/doors.ts";
+import { asSent, holderOf, oversteps, refusalSlips } from "./outside/laws.ts";
 import { needNotes, roleNotes } from "./checker/roleNotes.ts";
 import { takesNotes } from "./takes.ts";
 import type { Touched } from "./checker/touched.ts";
@@ -73,6 +75,7 @@ export const LAWS = {
   version: "A new version leaves no live record stuck",
   holder: "Whatever waits, waits on someone",
   dead: "Every part can be used",
+  outside: "Someone outside learns and changes only what their link says",
 } as const;
 export type Law = keyof typeof LAWS;
 export type Found = { law: Law; at: string; why: string; steps: string[] };
@@ -283,10 +286,10 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     );
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
-  const decide = (s: State, who: Who, cmd: Cmd): Answer => {
-    let a = realDecide(c, s, who, [cmd]);
+  const decide = (s: State, who: Who, cmd: Cmd, as = c): Answer => {
+    let a = realDecide(as, s, who, [cmd]);
     if ("ask" in a && fault.has("alike accepted"))
-      a = realDecide(c, s, who, [{ ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask }]);
+      a = realDecide(as, s, who, [{ ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask }]);
     if ("ask" in a && fault.has("alike refused"))
       return { no: "This is already here.", rule: "same", step: 0 };
     if ("no" in a && a.rule === "hidden" && fault.has("hidden told"))
@@ -298,8 +301,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     const a = decide(s, OWNER, cmd);
     return "ask" in a && cmd.do === "add" ? decide(s, OWNER, { ...cmd, notSameAs: a.ask }) : a;
   };
-  const view = (s: State, who: Who, page?: number): View => {
-    const v = realView(c, s, who, page);
+  const view = (s: State, who: Who, page?: number, as = c): View => {
+    const v = realView(as, s, who, page);
     if (fault.has("total of the page"))
       for (const l of c.lists)
         if (l.total && v.lists[l.id]) v.lists[l.id]!.total = v.lists[l.id]!.rows.length;
@@ -1122,11 +1125,33 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     (n, grants) => n + 1 + Object.values(grants).filter((some) => some.some((g) => g.see)).length,
     0,
   );
-  const engine = { view: (s: State, who: Who) => view(s, who), decide };
-  // 4. What each role sees and is told, against a world where the hidden records don't exist.
-  for (const role of Object.keys(c.roles)) {
-    const own = givenBy(c, role),
-      who: Who = { id: "ana", owner: false, roles: [role] };
+  // 4. What each role sees and is told, against a world where the hidden records don't exist. Whoever
+  // holds a link is one more, in a company where that is the only role there is.
+  type Played = { role: string; c: C; who: Who; door?: Door };
+  const played: Played[] = [
+    ...Object.keys(c.roles).map((role) => ({
+      role,
+      c,
+      who: { id: "ana", owner: false, roles: [role] },
+    })),
+    ...Object.values(c.doors).map((door) => {
+      const role = doorKey(door.space, door.name);
+      return { role, c: throughDoor(c, role), who: holderOf(door), door };
+    }),
+  ];
+  const whole = c;
+  for (const { role, c, who, door } of played) {
+    const engine = {
+      view: (s: State, who: Who) => view(s, who, undefined, c),
+      decide: (s: State, who: Who, cmd: Cmd) => decide(s, who, cmd, c),
+    };
+    const own = givenBy(c, role);
+    if (door) {
+      out.exercised.outside++;
+      const { slips, notes } = refusalSlips(whole, door);
+      for (const { at, why } of slips) report("outside", at, why, () => []);
+      for (const note of notes) notice(note);
+    }
     const extra = own.flatMap(([k, g]) => [
       ...(g.see ? [{ node: g.see, kind: k }] : []),
       ...(g.show
@@ -1148,7 +1173,11 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     ]);
     if (touched && !ks.some((kind) => touched.kinds.has(kind))) continue;
     const proof = proveRole(c, role, checksOf(c).when);
-    opts.onStep?.(`Checking what ${role.replaceAll("_", " ")} can see and is told`);
+    opts.onStep?.(
+      door
+        ? `Checking what someone outside can see and is told through ${door.name.replaceAll("_", " ")}`
+        : `Checking what ${role.replaceAll("_", " ")} can see and is told`,
+    );
     const sl = slice(c, role, ks, extra, own.some(([, g]) => g.see) ? ["ana", "ben"] : ["ana"], 0);
     for (const k of ks) sl.limit[k] = 1;
     for (const x of extra)
@@ -1157,8 +1186,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       old && touched && old.roles[role]
         ? { c: old, proof: proveRole(old, role, checksOf(old).when) }
         : undefined;
-    out.notices.push(...roleNotes(c, role, proof, lived));
-    for (const { law, at, why } of proof.holes) report(law, at, why, () => []);
+    if (!door) out.notices.push(...roleNotes(c, role, proof, lived));
+    for (const { law, at, why } of proof.holes) report(law, door?.at ?? at, why, () => []);
     // One of everything first, then two of each kind the role sees only some of: one theirs, one hidden.
     const worlds = [
       sl,
@@ -1173,13 +1202,22 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     for (const w of worlds) {
       const e = explore(w, fault.size ? Math.max(600, most) : most, { quiet: true });
       for (const n of e.nodes.slice(0, most)) {
+        const tried = door
+          ? commands(c, n.s, w, 1).flatMap((cmd) => [cmd, asSent(c, door, cmd)])
+          : commands(c, n.s, w, 1);
+        if (door)
+          for (const { why, by } of oversteps(whole, door, n.s, who, tried))
+            report("outside", door.at, why, () => [
+              ...e.trail(e.nodes.indexOf(n)),
+              ...(by ? [say(c, n.s, by)] : []),
+            ]);
         const bare = withoutHidden(c, role, n.s, who);
         if (!bare) continue;
         out.exercised.hidden++;
         out.exercised.told++;
         const steps = () => e.trail(e.nodes.indexOf(n));
-        for (const leak of leaks(c, role, n.s, bare, who, commands(c, n.s, w, 1), proof, engine))
-          report(leak.law, leak.at, leak.why, () =>
+        for (const leak of leaks(c, role, n.s, bare, who, tried, proof, engine))
+          report(leak.law, door?.at ?? leak.at, leak.why, () =>
             leak.by ? [...steps(), say(c, n.s, leak.by)] : steps(),
           );
       }
@@ -1237,7 +1275,12 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     e.nodes.map((n, i) => ({ s: n.s, steps: () => e.trail(i), path: () => e.path(i) })),
   );
   for (const l of Object.keys(LAWS) as Law[])
-    if (!out.exercised[l] && (l !== "version" || opts.before)) out.idle.push(l);
+    if (
+      !out.exercised[l] &&
+      (l !== "version" || opts.before) &&
+      (l !== "outside" || Object.keys(c.doors).length)
+    )
+      out.idle.push(l);
   ms.total = performance.now() - t0;
   return out;
 }

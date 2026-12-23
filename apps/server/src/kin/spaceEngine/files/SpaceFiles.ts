@@ -36,8 +36,11 @@ export type NewFile = {
   readonly key: string;
   readonly name: string;
   readonly mimeType: string;
-  /** Its bytes, or the chat file or upload that holds them. */
-  readonly from: { readonly attachment: string } | { readonly bytes: Uint8Array };
+  /** Its bytes, the chat file or upload that holds them, or the file on this host that does. */
+  readonly from:
+    | { readonly attachment: string }
+    | { readonly bytes: Uint8Array }
+    | { readonly path: string };
 };
 
 type Filing<T extends FileCmd> = {
@@ -48,6 +51,8 @@ type Filing<T extends FileCmd> = {
   readonly files: ReadonlyArray<NewFile>;
   /** Inside a card's tap, whose transaction must not wait for Files. */
   readonly tapped: boolean;
+  /** The mark of where their bytes came from, when that is outside the company. */
+  readonly outside?: string;
 };
 
 /** What an agent does for one person: in its own turn, or by that person's tap on its card. */
@@ -60,6 +65,18 @@ export type AgentAct = {
   readonly requestId: string;
   readonly via: string;
   readonly tapped: boolean;
+};
+
+/** What someone holding a link does, with the files they sent along. */
+export type OutsideAct = {
+  readonly orgId: KinOrgId;
+  readonly who: Who;
+  readonly commands: ReadonlyArray<Cmd>;
+  readonly files: ReadonlyArray<NewFile>;
+  readonly requestId: string;
+  readonly via: string;
+  /** The mark on every word and file of it. */
+  readonly outside: string;
 };
 
 /** Undoes the filing of files whose write was refused, and carries that answer out. */
@@ -84,6 +101,8 @@ export class SpaceFiles extends Context.Service<
     ) => Effect.Effect<KinEngineActResult, KinChatError>;
     /** An agent's act, whose new files keep the mark of what its turn read outside the company. */
     readonly agentAct: (ask: AgentAct) => Effect.Effect<Outcome, KinChatError>;
+    /** The act of someone outside, whose words and files are all marked as theirs. */
+    readonly outsideAct: (ask: OutsideAct) => Effect.Effect<Outcome, KinChatError>;
     /**
      * Keeps a record's PDF in the field that asks for it: one file for each record and field, with
      * a new version each time it is printed. False when it isn't theirs to save, or the field holds
@@ -134,13 +153,16 @@ const make = Effect.gen(function* () {
     return path;
   });
   const kept = Effect.fnUntraced(function* (orgId: KinOrgId, file: NewFile) {
+    const { from } = file;
     const path =
-      "bytes" in file.from
-        ? yield* written(file.from.bytes)
-        : resolveAttachmentPathById({
-            attachmentsDir: own.roots.attachmentsDir,
-            attachmentId: file.from.attachment,
-          });
+      "bytes" in from
+        ? yield* written(from.bytes)
+        : "path" in from
+          ? from.path
+          : resolveAttachmentPathById({
+              attachmentsDir: own.roots.attachmentsDir,
+              attachmentId: from.attachment,
+            });
     if (path === null) return yield* gone(file.name);
     return { file, content: yield* own.keepStoreFile(orgId, path) };
   });
@@ -182,7 +204,11 @@ const make = Effect.gen(function* () {
                 yield* spaceFolder(own, orgId, company, spaces.get(file.key)!),
                 typeof name === "string" ? name : fileNameOf(file.name, ""),
                 content,
-                { mimeType: file.mimeType, sourceKey },
+                {
+                  mimeType: file.mimeType,
+                  sourceKey,
+                  ...(ask.outside === undefined ? {} : { untrusted: true, outside: ask.outside }),
+                },
                 true,
               ));
             ids.set(file.key, id);
@@ -274,6 +300,30 @@ const make = Effect.gen(function* () {
     Effect.provideService(SqlClient.SqlClient, sql),
   );
 
+  const outsideAct: SpaceFiles["Service"]["outsideAct"] = Effect.fn("SpaceFiles.outsideAct")(
+    function* (ask) {
+      const { orgId, who, requestId, via, outside } = ask;
+      const write = (commands: ReadonlyArray<Cmd>, newFiles: ReadonlySet<string>) =>
+        records.act(orgId, who, { requestId, via, outside, commands, newFiles });
+      if (ask.files.length === 0) return yield* write(ask.commands, new Set());
+      return yield* put(
+        {
+          orgId,
+          actor: { _tag: "system" },
+          company: yield* records.company(orgId),
+          commands: ask.commands,
+          files: ask.files,
+          tapped: false,
+          outside,
+        },
+        write,
+        // A send that was saved before keeps its files as they are, so these copies go.
+        (done) => "ok" in done && !done.repeat,
+      );
+    },
+    settled,
+  );
+
   const keepPrint: SpaceFiles["Service"]["keepPrint"] = Effect.fn("SpaceFiles.keepPrint")(
     function* (asker, company, print) {
       const { orgId, org, who, store } = asker;
@@ -337,7 +387,7 @@ const make = Effect.gen(function* () {
     settled,
   );
 
-  return SpaceFiles.of({ act, agentAct, keepPrint });
+  return SpaceFiles.of({ act, agentAct, outsideAct, keepPrint });
 });
 
 export const layer = Layer.effect(SpaceFiles, make);

@@ -7,6 +7,7 @@ import {
   DATED_COMPANY_DETAILS,
   type CompanyDetailName,
 } from "./companyDetails.ts";
+import { doorKey, readDoors, type Door, type DoorDef } from "./outside/doors.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { checkPrints, printsOf, type PrintDef } from "./prints/words.ts";
 import { isCounted, patternOf } from "./serials.ts";
@@ -38,6 +39,8 @@ export type Node = { ty: T } & (
   | { op: "today" }
   | { op: "now" }
   | { op: "me" }
+  /** The record a formula stands on, itself. Only what a link from outside is tied to asks it. */
+  | { op: "own"; kind: string }
   | { op: "company"; name: CompanyDetailName }
   | { op: "stage"; kind: string }
   | { op: "currency"; kind: string; cur: string }
@@ -268,6 +271,8 @@ export type Def = {
    */
   roles?: Record<string, Record<string, Grant | Grant[]>>;
   screens?: Record<string, Record<string, unknown> | null>;
+  /** What someone outside the company is shown and may do, through a link. */
+  outside?: Record<string, DoorDef>;
   /** What it does by itself, as whoever published it. */
   automations?: Record<string, AutomationDef>;
   examples?: {
@@ -426,6 +431,8 @@ export type C = {
   also: Record<string, ReadonlyArray<string>>;
   lists: CList[];
   automations: Automation[];
+  /** What a link lets someone outside see and do, by `doorKey`. Read through `asOutside`. */
+  doors: Record<string, Door>;
 };
 
 /** The formula node for a named stage, fact, worked-out value, or field of a kind. */
@@ -2324,7 +2331,34 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         )
       : [],
   );
-  const c: C = { def, kinds, figures, roles, also, lists, automations };
+  const doors = defs.flatMap((d) =>
+    uses.has(d?.space)
+      ? readDoors(
+          d,
+          alone ? "" : `${d.space}: `,
+          {
+            kinds,
+            names,
+            kindOf,
+            declared,
+            checkWords,
+            test: (src, place, kind) =>
+              want(formula(src, place, kind), "bool", { place, stack: [] }, "`where`"),
+          },
+          guard,
+        )
+      : [],
+  );
+  const c: C = {
+    def,
+    kinds,
+    figures,
+    roles,
+    also,
+    lists,
+    automations,
+    doors: named(doors.map((door) => [doorKey(door.space, door.name), door] as const)),
+  };
   if (!problems.length) problems.push(...waitProblems(c));
   if (!problems.length)
     for (const ck of Object.values(kinds)) {
@@ -2469,7 +2503,7 @@ function onlyPosted(kinds: Record<string, CKind>, n: Node): boolean {
 }
 /** Everything a formula depends on, with the way there. This is how the records a write affects are found. */
 export function reads(
-  c: C,
+  c: Pick<C, "kinds">,
   n: Node,
   kind: string,
   steps: Step[] = [],

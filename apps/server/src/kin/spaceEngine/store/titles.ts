@@ -6,6 +6,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { kindOfId } from "../engine.ts";
 import type { C } from "../lang.ts";
+import { isOutside } from "../outside/ids.ts";
 import { mentioned, titleFields, titleOf } from "../service/shapes.ts";
 import type { RawRow } from "../types.ts";
 
@@ -14,6 +15,8 @@ const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.St
 export type PeopleNames = (
   ids: ReadonlyArray<string>,
 ) => Effect.Effect<ReadonlyMap<string, string>, SqlError>;
+
+const SOMEONE_OUTSIDE = "Someone outside";
 
 /** What the people and agents with these ids are called. */
 export const peopleNames = Effect.fn("SpaceStore.peopleNames")(function* (
@@ -29,7 +32,10 @@ export const peopleNames = Effect.fn("SpaceStore.peopleNames")(function* (
     UNION ALL
     SELECT agent_id AS id, display_name AS name FROM kin_agents
       WHERE org_id = ${org} AND agent_id IN (SELECT value FROM json_each(${asked}))`;
-  return new Map(rows.map(({ id, name }) => [id, name]));
+  return new Map([
+    ...ids.flatMap((id) => (isOutside(id) ? [[id, SOMEONE_OUTSIDE] as const] : [])),
+    ...rows.map(({ id, name }) => [id, name] as const),
+  ]);
 });
 
 /** What these records are called, for those that can be opened. A record named by its link has that one's name. */

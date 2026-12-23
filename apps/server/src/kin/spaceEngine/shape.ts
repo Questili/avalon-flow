@@ -296,6 +296,26 @@ const GRANT: Shape = {
   },
   need: ["see"],
 };
+/** What a link for someone outside is for, shows and offers. */
+const OUTSIDE: Shape = {
+  keys: {
+    words: WORDS,
+    add: "text",
+    asks: "names",
+    of: "text",
+    where: "formula",
+    show: "names",
+    lists: {
+      map: {
+        keys: { show: "names", link: "text", where: "formula", sort: "text" },
+        need: ["show"],
+      },
+    },
+    do: "names",
+    by: "names",
+    days: "number",
+  },
+};
 const DEF: Shape = {
   keys: {
     space: "text",
@@ -312,6 +332,7 @@ const DEF: Shape = {
       },
     },
     screens: { map: { map: { either: ["text", BLOCK], say: "a block" } } },
+    outside: { map: OUTSIDE },
     automations: { map: AUTOMATION },
     examples: {
       list: {

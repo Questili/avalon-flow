@@ -382,6 +382,8 @@ export type OutsideReadItem = { readonly id?: string; readonly own?: string } & 
   /** A repo `kin_github_read` read in a shared turn (`name`), for the person asking (`for`). */
   | { readonly k: "repo"; readonly name?: string; readonly for?: string }
   | { readonly k: "coding-agent"; readonly name?: string }
+  /** What someone with no account sent through a Space's link; `name` is what the link is called. */
+  | { readonly k: "link"; readonly name?: string }
   /** A Space's record that woke the turn: whoever may write in the Space chose its words. */
   | { readonly k: "space"; readonly name?: string }
 );
@@ -400,6 +402,7 @@ const keyRead = (key: string): OutsideReadItem => {
   if (key === "github") return { k: "github" };
   if (key === "web search") return { k: "web" };
   if (key === "space") return { k: "space" };
+  if (key === "link") return { k: "link" };
   if (key.startsWith("web:")) return { k: "web", host: key.slice("web:".length) };
   if (key.startsWith("social:")) return { k: "social", handle: key.slice("social:".length) };
   if (key.startsWith(CODING_AGENT_SOURCE))
@@ -419,6 +422,7 @@ const KINDS = new Set([
   "repo",
   "coding-agent",
   "space",
+  "link",
 ]);
 // Bidi and other control characters would reorder or hide what a label shows.
 const part = (value: unknown) => {
@@ -549,6 +553,10 @@ const detailOf = (read: OutsideReadItem): string => {
       return read.name === undefined ? "a coding agent" : `${read.name}, a coding agent`;
     case "space":
       return read.name === undefined ? "a record in a Space" : `a record in ${read.name}`;
+    case "link":
+      return read.name === undefined
+        ? "someone outside, through a link"
+        : `someone outside, through the link “${read.name}”`;
   }
 };
 /** A read as anyone may read it: its kind, with no sender, subject, account or connection. */
@@ -577,6 +585,8 @@ const neutralOf = (read: OutsideReadItem): string => {
       return "a coding agent";
     case "space":
       return "a record in a Space";
+    case "link":
+      return "someone outside, through a link";
   }
 };
 

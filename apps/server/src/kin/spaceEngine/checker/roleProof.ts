@@ -66,6 +66,7 @@ const FOLLOWED: Record<Node["op"], true> = {
   today: true,
   now: true,
   me: true,
+  own: true,
   company: true,
   stage: true,
   currency: true,

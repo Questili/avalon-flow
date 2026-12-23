@@ -21,6 +21,8 @@ import { hasYetToMove } from "../movein/schema.ts";
 import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
+import { asOutside } from "../outside/doors.ts";
+import { isOutside } from "../outside/ids.ts";
 import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
@@ -119,6 +121,9 @@ const canonical = (value: unknown): unknown => {
     .toSorted(([a], [b]) => (a < b ? -1 : 1))
     .map(([key, held]) => [key, canonical(held)]);
 };
+/** The company as this asker has it: someone outside holds a link, and no role in it is theirs. */
+const seenBy = (live: Live, who: Who): Live =>
+  isOutside(who.id) ? { ...live, c: asOutside(live.c) } : live;
 const fingerprint = (value: unknown) => sha256Hex(JSON.stringify(canonical(value)));
 const asJson = (value: ReadonlyArray<unknown>) => JSON.stringify(value);
 const asNote = (note: SpaceNote) => JSON.stringify(note);
@@ -285,7 +290,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const record: SpaceStore["record"] = (org, who, id) =>
     reading(
       Effect.gen(function* () {
-        const live = yield* committed(org);
+        const live = seenBy(yield* committed(org), who);
         const kind = kindOf(id);
         if (!opens(live, who, kind)) return undefined;
         const query = yield* asking(org, live, who);
@@ -325,7 +330,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const list: SpaceStore["list"] = (org, who, ask: ListAsk) =>
     reading(
       Effect.gen(function* () {
-        const live = yield* committed(org);
+        const live = seenBy(yield* committed(org), who);
         if (!opens(live, who, ask.kind)) return undefined;
         const query = yield* asking(org, live, who);
         const session = yield* CurrentReadSession;
@@ -678,7 +683,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     (ask.dry ? NodeSqliteClient.readOnly : identity)(
       sql.withTransaction(
         Effect.gen(function* () {
-          const live = yield* liveOf(org);
+          const live = seenBy(yield* liveOf(org), who);
           const asked = fingerprint([who.id, ask.commands, ...(ask.numbers ? [ask.numbers] : [])]);
           const key = requestKey(who.id, ask.via, ask.requestId);
           const [before] = ask.dry

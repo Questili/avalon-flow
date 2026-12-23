@@ -35,6 +35,8 @@ import {
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
 import { pageAndSums, tallied } from "./store/answers.ts";
 import { sharedPassPlans } from "./store/readSession.ts";
+import { asOutside } from "./outside/doors.ts";
+import { holderOf } from "./outside/laws.ts";
 import { withAlso } from "./roles.ts";
 import type { Raw } from "./types.ts";
 import type { Weekday } from "./workdays.ts";
@@ -389,10 +391,13 @@ export function parity(
   const names = numbersFor(c);
   const store = throwaway(c, names);
   const roles = Object.keys(c.roles);
-  const people: Who[] = [
-    { id: "owner", owner: true, roles: [] },
-    ...roles.map((role) => ({ id: "ana", owner: false, roles: withAlso(c, [role]) })),
-    ...(roles.length > 1 ? [{ id: "ana", owner: false, roles }] : []),
+  const people: Array<{ readonly who: Who; readonly c: C }> = [
+    ...[
+      { id: "owner", owner: true, roles: [] },
+      ...roles.map((role) => ({ id: "ana", owner: false, roles: withAlso(c, [role]) })),
+      ...(roles.length > 1 ? [{ id: "ana", owner: false, roles }] : []),
+    ].map((who) => ({ who, c })),
+    ...Object.values(c.doors).map((door) => ({ who: holderOf(door), c: asOutside(c) })),
   ];
   const today = states[0]?.today ?? "2026-12-22";
   const made = Array.from({ length: MADE_UP }, (_, i) => madeUp(c, seed + i, today));
@@ -416,7 +421,7 @@ export function parity(
     const idOf = (rid: number) => ids[rid - 1]!;
     store.db.exec("BEGIN");
     store.load(s);
-    for (const [i, who] of people.entries()) {
+    for (const [i, { who, c }] of people.entries()) {
       const company: CompanyDetails = {
         ...s.company,
         home_currency: s.company?.home_currency ?? homeOf(s),

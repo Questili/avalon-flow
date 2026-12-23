@@ -29,6 +29,9 @@ export function touchedBy(was: C, now: C): Touched {
   for (const role of new Set([...Object.keys(was.roles), ...Object.keys(now.roles)]))
     for (const name of Object.keys(now.kinds))
       if (written(now.roles[role]?.[name]) !== written(was.roles[role]?.[name])) kinds.add(name);
+  for (const key of new Set([...Object.keys(was.doors), ...Object.keys(now.doors)]))
+    if (written(now.doors[key]) !== written(was.doors[key]))
+      for (const name of Object.keys(now.doors[key]?.grants ?? {})) kinds.add(name);
   const lists = new Map(was.lists.map((list) => [list.id, written(list)]));
   for (const list of now.lists) if (lists.get(list.id) !== written(list)) kinds.add(list.kind);
   return { kinds, places };

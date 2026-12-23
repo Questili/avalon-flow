@@ -15,6 +15,7 @@ import {
   type Node,
   type T,
 } from "./lang.ts";
+import { personIn, standsFor } from "./outside/ids.ts";
 import { phoneTyped, ringsIn } from "./search/phones.ts";
 import * as Sight from "./sight.ts";
 import { stateBookOf } from "./textShapes.ts";
@@ -240,6 +241,7 @@ const isSimple = (n: Node, value?: (n: Value) => boolean): boolean => {
     case "today":
     case "now":
     case "me":
+    case "own":
     case "company":
     case "stage":
     case "fact":
@@ -1251,8 +1253,13 @@ export class Query {
         return this.bind(this.today);
       case "now":
         return this.bind(this.now);
-      case "me":
-        return this.bind(this.who.id);
+      case "me": {
+        if (n.ty.t !== "link") return this.bind(personIn(this.who.id));
+        const kind = this.bind(this.names.kind(n.ty.to));
+        return `(SELECT rid FROM kin_engine_ids WHERE kind = ${kind} AND id = ${this.bind(standsFor(this.who.id))})`;
+      }
+      case "own":
+        return `${at.a}.rid`;
       case "company": {
         const v = companyDetailValue(this.company, this.today, this.home, n.name);
         return this.bind(typeof v === "number" ? whole(v, placesOf(n.ty)) : v);

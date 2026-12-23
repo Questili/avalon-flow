@@ -1,6 +1,7 @@
 // Turns a broken rule into something a person can act on: which field, or which records, would have to change.
 import type { C, Node, Read, Step } from "./lang.ts";
 import { counted, find, run, type Cx, type Rec, type State } from "./reader.ts";
+import { isOutside } from "./outside/ids.ts";
 import { eyes } from "./sight.ts";
 import type { Who } from "./types.ts";
 
@@ -127,6 +128,8 @@ export function explain(
   sent: ReadonlyMap<string, Sent>,
 ): Why {
   const hidden: Why = { no: check.tell ? check.say : PLAIN, rule: "hidden" };
+  // Someone outside reads only what its author chose to tell them.
+  if (isOutside(who.id)) return hidden;
   const e = eyes(c, s, who);
   const view = e.over(check.reads);
   if (!view || (e.see && !e.see(rec))) return hidden;

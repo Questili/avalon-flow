@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import { fieldNode, largest, placesOf, type C, type CKind, type Node, type T } from "./lang.ts";
+import { personIn, standsFor } from "./outside/ids.ts";
 import { holding, recIn } from "./recList.ts";
 import { stateOf } from "./textShapes.ts";
 import type { Raw } from "./types.ts";
@@ -259,7 +260,9 @@ function build(n: Node): Fn {
     case "now":
       return (x) => momentOf(x.s);
     case "me":
-      return (x) => x.me;
+      return n.ty.t === "link" ? (x) => standsFor(x.me) : (x) => personIn(x.me);
+    case "own":
+      return (_, r) => r.id;
     case "company": {
       const name = n.name;
       return (x) => companyDetailValue(x.s.company, x.s.today, homeOf(x.s), name);

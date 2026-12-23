@@ -489,6 +489,8 @@ export class Company {
       }
       case "me":
         return { sym: "me" };
+      case "own":
+        return null;
       case "stage":
       case "field":
         return this.read(o, n.op === "stage" ? "stage" : n.name, v);

@@ -33,6 +33,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
+import { isOutside, personIn } from "./outside/ids.ts";
 import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { countedPast, countOf, isYearly, patternOf, readNumber, written } from "./serials.ts";
@@ -664,7 +665,7 @@ export function draft(
       const set = k.fields[name]!.d.who_set!;
       const start = k.fields[set]!.start;
       const had = was ? was.f[set] : start && run(cx(c, s, who.id), start, now);
-      if (differs(had, now.f[set])) now.f[name] = who.id;
+      if (differs(had, now.f[set])) now.f[name] = personIn(who.id);
     }
   const far = cmd.do === "edit" && !k.part ? beyond(c, s, e, was!, now) : undefined;
   if (far) {
@@ -1091,7 +1092,8 @@ export function decide(
         })
       : refusal(step, { no: PLAIN, rule: "hidden", field });
   }
-  if (!who.owner)
+  // Someone outside is never shown what they sent, so nothing asks whether they could open it.
+  if (!who.owner && !isOutside(who.id))
     for (const id of made) {
       if (autoMade.has(id)) continue;
       const r = find(s, id)!;
