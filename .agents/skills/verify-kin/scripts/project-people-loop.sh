@@ -22,7 +22,7 @@ team_tasks zoya
 expect_not_in "$(kv as zoya web snapshot --full)" "$TITLE" "Zoya sees the project's task before she is on it"
 
 # The owner adds her in the project's own form.
-told() { rows "select count(*) from kin_messages m join kin_chats c on c.chat_id = m.chat_id where c.direct_key like '$ZOYA:%' and m.body like '%Rhea Kapoor put you%on project “${PROJECT}”%'"; }
+told() { rows "select count(*) from kin_bell where person_id = '$ZOYA' and about = 'projects:2:given' and line = 'Rhea Kapoor put you on it'"; }
 before="$(told)"
 kv as owner web open "engine/projects?record=projects:2" >/dev/null
 kv as owner web wait "What happened" >/dev/null || fail "the project's page never opened"

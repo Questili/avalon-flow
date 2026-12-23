@@ -5,7 +5,7 @@ import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
 import type { KinScreenTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { BellIcon, FolderIcon, type LucideIcon, MessagesSquareIcon } from "lucide-react";
+import { ShieldAlertIcon, FolderIcon, type LucideIcon, MessagesSquareIcon } from "lucide-react";
 
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
@@ -103,7 +103,7 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
     {
       id: "waiting",
       label: gt`Waiting`,
-      icon: BellIcon,
+      icon: ShieldAlertIcon,
       active: isWaiting,
       target: { to: "/kin/$environmentId/$orgId/waiting", params: { environmentId, orgId } },
       ...(waitingBadge === null

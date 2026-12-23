@@ -437,22 +437,6 @@ export type NamedKey = (typeof NamedKeys.Type)[number];
 const decodeNames = Schema.decodeUnknownOption(Schema.fromJsonString(NamedKeys));
 export const encodeNames = Schema.encodeSync(Schema.fromJsonString(NamedKeys));
 
-/**
- * Which record each title in a notice means, kept before the notice itself so the first to see it
- * can open them. A title alone wouldn't do: what repeats has the same one every time.
- */
-export const keepNoticeNames = Effect.fn("KinMessageLinks.keepNoticeNames")(function* (
-  orgId: KinOrgId,
-  messageId: string,
-  names: ReadonlyArray<NamedKey>,
-) {
-  if (names.length === 0) return;
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO kin_message_names (org_id, message_id, names_json)
-    VALUES (${orgId}, ${messageId}, ${encodeNames(names)})
-    ON CONFLICT (org_id, message_id) DO NOTHING`;
-});
-
 /** What every person in the chat may see: owner level only when all of them are. */
 export const chatReaders = Effect.fn("KinMessageLinks.chatReaders")(function* (
   orgId: KinOrgId,

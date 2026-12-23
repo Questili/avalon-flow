@@ -2799,17 +2799,11 @@ const make = Effect.gen(function* () {
                     if (
                       (rendered.reason === "wording_changed" ||
                         rendered.reason === "condition_retired") &&
-                      event?._tag === "pulse" &&
-                      Option.isSome(chatRepository) &&
-                      Option.isSome(chatHub)
+                      event?._tag === "pulse"
                     )
                       yield* sql
-                        .withTransaction(
-                          reportRuleWordingChanged(event, yield* Clock.currentTimeMillis),
-                        )
+                        .withTransaction(reportRuleWordingChanged(event))
                         .pipe(
-                          Effect.provideService(Repository.KinChatRepository, chatRepository.value),
-                          Effect.provideService(KinChatHub, chatHub.value),
                           Effect.catchCause((cause) =>
                             Effect.logWarning("Kin couldn't post a mail rule notice", { cause }),
                           ),

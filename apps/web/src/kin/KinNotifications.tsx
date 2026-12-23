@@ -9,6 +9,7 @@ import type { KinNotificationDestination } from "@t3tools/client-runtime/kin/kin
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { useNavigate } from "@tanstack/react-router";
+import { useKinBellUnread } from "@t3tools/client-runtime/kin/react/useKinBell";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
@@ -20,11 +21,12 @@ import { Button } from "../components/ui/button";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useClientSettings } from "../hooks/useSettings";
 import { hasNotificationSound, unlockNotificationAudio } from "../threadNotifications";
+import { kinBell } from "./kinBellState";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { focusAfterPageLine, KinPageLine } from "./KinPageLine";
 import { kinChatRecordPlace } from "./kinPlaces";
-import { closeSettledKinAlerts } from "./kinSystemAlerts";
-import { useKinInbox } from "./useKinHost";
+import { closeKinBellAlert, closeSettledKinAlerts } from "./kinSystemAlerts";
+import { kinHostKeptTarget, useKinInbox } from "./useKinHost";
 
 const permissionListeners = new Set<() => void>();
 
@@ -203,5 +205,10 @@ export function KinMessageAlerts() {
     if (rows === null || environmentId === null) return;
     closeSettledKinAlerts(environmentId, rows);
   }, [rows, environmentId]);
+  const bellUnread = useKinBellUnread(kinBell, kinHostKeptTarget(host));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the bell's shown OS alert once it is read anywhere
+  useEffect(() => {
+    if (environmentId !== null && bellUnread === 0) closeKinBellAlert(environmentId);
+  }, [bellUnread, environmentId]);
   return null;
 }

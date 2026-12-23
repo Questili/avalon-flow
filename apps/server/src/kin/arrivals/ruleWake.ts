@@ -2,7 +2,6 @@ import { agentWorkLimits } from "../agentWorkLimits.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import {
   KinMailRuleMatch,
-  KinMessageId,
   formatKinWhen,
   kinMailRuleHasRetiredClass,
   kinMailRuleMatchLine,
@@ -20,13 +19,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { KinChatHub } from "../chat/KinChatHub.ts";
-import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import {
   senderCheckSummary,
   type SenderCheckReason,
   type SenderCheckVerdict,
 } from "../connections/MailText.ts";
+import { tell } from "../bell/bell.ts";
 import { mailLine, wakeMatches } from "../pulse/outside.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
@@ -188,40 +186,25 @@ export const claimRuleMail = Effect.fn("KinMailRules.claimMail")(function* (
   yield* mailRulesMoved(rule.orgId);
 });
 
-const notice = Effect.fn("KinMailRules.notice")(function* (
-  rule: Pick<WakeRule, "orgId" | "ruleId" | "chatId">,
+/** Tells whoever made the rule. */
+const notice = (
+  rule: Pick<WakeRule, "orgId" | "ruleId" | "saidBy">,
   key: string,
-  body: string,
-  at: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const repo = yield* KinChatRepository;
-  const hub = yield* KinChatHub;
-  const messageId = KinMessageId.make(`mail-rule:${rule.ruleId}:${key}`);
-  const rows = yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${rule.orgId}
-    AND message_id = ${messageId}`;
-  if (rows.length > 0) return;
-  const message = yield* repo.insertMessage({
+  mailbox: string,
+  line: string,
+) =>
+  tell({
     orgId: rule.orgId,
-    chatId: rule.chatId,
-    messageId,
-    audience: "owner",
-    author: { _tag: "system" },
-    kind: "system",
-    body,
-    intent: null,
-    mentions: [],
-    replyTo: null,
-    widgetId: null,
-    floorRunId: null,
-    status: "posted",
-    sentBy: null,
-    clientMessageId: null,
-    createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
-    editedAt: null,
+    personId: rule.saidBy,
+    news: [
+      {
+        id: `mail-rule:${rule.ruleId}:${key}`,
+        title: `Mail rule on ${mailbox}`,
+        line,
+        to: { _tag: "settings" },
+      },
+    ],
   });
-  yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId: rule.orgId, message }));
-});
 
 export const wakeRuleMail = Effect.fn("KinMailRules.wakeMail")(function* (
   rule: Pick<
@@ -340,7 +323,13 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
       const asked =
         destination.ownerMade &&
         (yield* askAboutLimit(rule, { label, month: limit.month, notice: words }, at));
-      if (!asked) yield* notice(rule, `limit:${limit.month}`, words, at);
+      if (!asked)
+        yield* notice(
+          rule,
+          `limit:${limit.month}`,
+          destination.mailbox.label,
+          `Reached its limit of ${rule.monthlyCap === 1 ? "1 run" : `${rule.monthlyCap} runs`}, held until ${until}`,
+        );
     }
     return;
   }
@@ -379,8 +368,8 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
     yield* notice(
       rule,
       `batch:${day}`,
-      `Avalon Flow grouped ${largestBatch.total} emails from ${largestBatch.sender} into one mail rule run. Each email is in the rule’s history in Settings → Connections.`,
-      at,
+      destination.mailbox.label,
+      `${largestBatch.total} emails from ${largestBatch.sender} went into one run`,
     );
   }
 });
@@ -453,23 +442,23 @@ export const checkRuleWake = Effect.fn("KinMailRules.checkQueuedWake")(function*
 
 export const reportRuleWordingChanged = Effect.fn("KinMailRules.reportChanged")(function* (
   pulse: Extract<KinEvent, { readonly _tag: "pulse" }>,
-  at: number,
 ) {
   if (pulse.rule === undefined || pulse.chatId === undefined) return;
   const checked = yield* checkRuleWake(pulse);
   if (!("held" in checked)) return;
   if (checked.held !== "wording_changed" && checked.held !== "condition_retired") return;
   const sql = yield* SqlClient.SqlClient;
-  const [mailbox] = yield* sql<{ label: string }>`SELECT c.label FROM kin_mail_rules r
+  const [mailbox] = yield* sql<{ label: string; saidBy: KinPersonId }>`SELECT c.label,
+      r.said_by AS "saidBy" FROM kin_mail_rules r
     JOIN kin_connections c ON c.org_id = r.org_id AND c.connection_id = r.connection_id
     WHERE r.org_id = ${pulse.orgId} AND r.rule_id = ${pulse.rule.ruleId}`;
   if (mailbox === undefined) return;
   yield* notice(
-    { orgId: pulse.orgId, ruleId: pulse.rule.ruleId, chatId: pulse.chatId },
+    { orgId: pulse.orgId, ruleId: pulse.rule.ruleId, saidBy: mailbox.saidBy },
     `changed:${pulse.eventId}`,
+    mailbox.label,
     checked.held === "condition_retired"
-      ? `The mail rule on ${mailbox.label} uses a condition that isn't supported anymore, so it won't run. Edit it in Settings → Connections to choose another filter, or remove it.`
-      : `The mail rule on ${mailbox.label} was changed outside Avalon Flow, so it won't run. Remove it in Settings → Connections, then ask here for it again.`,
-    at,
+      ? "Uses a condition that isn't supported anymore, so it won't run. Edit or remove it."
+      : "Was changed outside Avalon Flow, so it won't run. Remove it, then ask for it again.",
   );
 });

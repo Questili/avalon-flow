@@ -174,7 +174,7 @@ Automations (top-level): what the Space does by itself from the moment it is pub
     yours: {when: {given: orders, to: holder}, tell: holder} # added with someone there, or changed to them: "Rhea gave you order X"
     asked: {when: {added: requests}, tell: approver} # and the answer: {when: {moved: requests, to: approved}, tell: who}. Whoever did it isn't told
   when is one of: {added: k} | {given: k, to: person field} | {moved: k, to: stage} | {late: k, by: 3} | {due: k, within: 7} | {figure: owed, above: 5000, in: this_month}
-  late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late: automate only to tell others, earlier, or have an agent act.
+  late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late. tell goes to each one's bell: use it only to tell others, or earlier.
   needs: mail, calendar, or what a connection is called. Until it is connected the automation waits; the owner sees Connect on the card.
 
 Formulas

@@ -26,6 +26,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { readBell } from "../bell/bell.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
@@ -104,6 +105,15 @@ export const PulseReadResult = Schema.Struct({
       note: Schema.String,
       items: Schema.Array(Schema.String),
     }),
+  ),
+  bell: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        at: Schema.String,
+        told: Schema.String,
+        record: Schema.optional(Schema.String),
+      }),
+    ),
   ),
 });
 export const PulseAsideResult = Schema.Struct({
@@ -213,6 +223,24 @@ const waitsForOwner = Effect.fnUntraced(function* (lead: Lead) {
   };
 });
 
+/** How many rows of a bell an agent reads: the newest, which a "done" may answer. */
+const BELL_SHOWN = 10;
+
+/** What the bell last told the one person this turn answers. In a turn others read, nothing. */
+const bellOfAsker = Effect.fnUntraced(function* (lead: Lead, viewer: KinPulse.Viewer) {
+  const asker = yield* turnAsker(lead);
+  if (asker === null) return [];
+  if (viewer._tag === "people" && viewer.people.join() !== asker) return [];
+  const { items } = yield* readBell(lead.orgId, KinPersonId.make(asker));
+  // A follow-up's words may come from outside; the agent holds what it follows up on itself.
+  const theirs = items.filter((item) => item.to?._tag !== "chat");
+  return theirs.slice(0, BELL_SHOWN).map((item) => ({
+    at: item.at,
+    told: `${item.title} · ${item.line}`,
+    ...(item.to?._tag === "record" ? { record: item.to.key } : {}),
+  }));
+});
+
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseReadInput.Type) {
   const viewed = yield* viewerOf(lead);
   const { setAside, ...read } = yield* KinPulse.read({
@@ -224,12 +252,20 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseRead
     withAside: true,
   });
   const store = yield* spaceStore();
-  const recordIds = read.facts.flatMap((fact) => fact.subject.recordId ?? []);
+  const bell = yield* bellOfAsker(lead, viewed.viewer);
+  const recordIds = [
+    ...read.facts.flatMap((fact) => fact.subject.recordId ?? []),
+    ...bell.flatMap((row) => row.record ?? []),
+  ];
   const readers = viewed.viewer._tag === "people" ? viewed.viewer.people : [viewed.personId];
   for (const reader of readers)
     if (reader != null) yield* markShown(lead, store, yield* whoFor(lead.orgId, reader), recordIds);
   const waits = yield* waitsForOwner(lead);
-  const told = waits === undefined ? read : { ...read, waitsFor: waits };
+  const told = {
+    ...read,
+    ...(bell.length === 0 ? {} : { bell }),
+    ...(waits === undefined ? {} : { waitsFor: waits }),
+  };
   if (setAside === undefined || setAside.length === 0) return told;
   const name = yield* leadNamer(lead.orgId, lead.agentId);
   const zone = yield* ownerZone(lead.orgId);
@@ -483,7 +519,7 @@ export const KinPulseToolkit = Toolkit.make(
   Tool.make("pulse_read", {
     ...shared,
     description:
-      "What needs attention now, computed from the company's Spaces and Avalon Flow's own work: what waits on someone and is late, due or open, stuck tasks, held work, mail it missed; each fact with a key, its consequence and who should act. Use it, not memory, for what is late, overdue or due today. Read-only.",
+      'What needs attention now: what waits on someone in Spaces and is late, due or open, stuck tasks, held work, missed mail; each fact with a key, its consequence and who should act. Use it, not memory, for anything late or due. bell: what Avalon Flow last told whoever asks; a bare "done" may mean one.',
     parameters: PulseReadInput,
     success: PulseReadResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

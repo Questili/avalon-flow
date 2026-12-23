@@ -5,10 +5,7 @@ import {
   AuthStandardClientScopes,
   KinChatError,
   KinInviteId,
-  KinMessageId,
-  kinRecoveryUsedOwnerNotice,
   KinPersonId,
-  type KinChatId,
   type KinOrgId,
   type KinRecoveryCodeMade,
   type KinRecoveryCodeState,
@@ -21,17 +18,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { tell } from "../bell/bell.ts";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
-import { KinChatHub } from "../chat/KinChatHub.ts";
-import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { iso } from "../dayText.ts";
-import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import * as LeadAccess from "../lead/LeadAccess.ts";
-import * as Reach from "../lead/Reach.ts";
 import { isOwnerHimself, ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 
 // Crockford base32: no I, L, O or U, so a code read aloud or retyped has one spelling.
@@ -104,11 +96,8 @@ export class KinRecoveryCodes extends Context.Service<
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const identity = yield* KinIdentity;
-  const repo = yield* KinChatRepository;
-  const hub = yield* KinChatHub;
   const refresh = yield* KinRefreshObserver;
   const auth = yield* Effect.serviceOption(EnvironmentAuth);
-  const chats = yield* Effect.serviceOption(KinChatService);
   const fail = (operation: string) => (e: unknown) =>
     isKinError(e) ? e : toPersistenceSqlError(operation)(e);
 
@@ -211,67 +200,31 @@ export const make = Effect.gen(function* () {
     return { signIn: "invite", credential: `${orgId}.${inviteId}.${secret}` } as const;
   });
 
-  /**
-   * Told to every owner-level person still in the company where a new device of theirs is told:
-   * their own chat with the Team agent. With no Team agent, or none they reach, the lead's owner
-   * chat, which only the owner reads.
-   */
+  /** Told to every owner-level person still in the company, at once whatever the hour. */
   const alert = Effect.fn("KinRecoveryCodes.alert")(function* (
     orgId: KinOrgId,
     displayName: string,
-    now: number,
   ) {
-    const said = NodeCrypto.randomUUID();
-    const say = Effect.fn("KinRecoveryCodes.say")(function* (
-      chatId: KinChatId,
-      to: string,
-      audience: "chat" | "owner",
-    ) {
-      const message = yield* repo.insertMessage({
+    const id = `recovery-used:${NodeCrypto.randomUUID()}`;
+    const people = yield* sql<{ personId: KinPersonId }>`SELECT p.person_id AS "personId"
+      FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+        AND (p.person_id = ${identity.owner.personId}
+          OR ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))})
+      ORDER BY p.person_id`;
+    for (const { personId } of people)
+      yield* tell({
         orgId,
-        chatId,
-        audience,
-        messageId: KinMessageId.make(`recovery-used:${said}:${to}`),
-        author: { _tag: "system" },
-        kind: "text",
-        body: kinRecoveryUsedOwnerNotice(displayName),
-        intent: null,
-        mentions: [],
-        replyTo: null,
-        widgetId: null,
-        floorRunId: null,
-        status: "posted",
-        sentBy: null,
-        clientMessageId: null,
-        createdAt: iso(now),
-        editedAt: null,
-      });
-      yield* hub.publish({ type: "message.posted", orgId, message });
-    });
-    const withSql = Effect.provideService(SqlClient.SqlClient, sql);
-    const team = Option.isSome(chats) ? yield* LeadAccess.teamAgent(orgId).pipe(withSql) : null;
-    let told = 0;
-    if (Option.isSome(chats) && team !== null) {
-      const people = yield* sql<{ personId: KinPersonId }>`SELECT p.person_id AS "personId"
-        FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
-          AND (p.person_id = ${identity.owner.personId}
-            OR ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))})
-        ORDER BY p.person_id`;
-      for (const { personId } of people) {
-        // As `KinPeople.accept`: someone kept from the Team agent is not told there.
-        if (!(yield* Reach.reaches(orgId, Reach.person(personId), Reach.agent(team)).pipe(withSql)))
-          continue;
-        const { chatId } = yield* chats.value.createDirect(
-          { _tag: "person", orgId, personId },
-          { orgId, agentId: team },
-        );
-        yield* say(chatId, personId, "chat");
-        told++;
-      }
-    }
-    if (told > 0) return;
-    const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-    if (lead !== undefined) yield* say(lead.ownerChatId, "owner", "owner");
+        personId,
+        news: [
+          {
+            id,
+            title: "Recovery code used",
+            line: `${displayName} signed in on a new device. If that's unexpected, remove it in Settings → Team.`,
+            to: { _tag: "settings" },
+            loud: "urgent",
+          },
+        ],
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   });
 
   const redeem = Effect.fn("KinRecoveryCodes.redeem")(
@@ -303,7 +256,7 @@ export const make = Effect.gen(function* () {
             WHERE org_id = ${orgId} AND person_id = ${spent[0]!.personId}`;
           if (person === undefined) return yield* missing;
           const result = yield* signInFor(orgId, { personId: spent[0]!.personId, ...person }, now);
-          yield* alert(orgId, person.displayName, now);
+          yield* alert(orgId, person.displayName);
           yield* refresh.touch(orgId, "people");
           return { _tag: "signIn", result } as const;
         }),

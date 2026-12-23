@@ -17,7 +17,7 @@ import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import {
-  BellIcon,
+  ShieldAlertIcon,
   CalendarClockIcon,
   FolderIcon,
   type LucideIcon,
@@ -116,7 +116,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
     row(
       "waiting",
       KIN_WAITING_TITLE,
-      BellIcon,
+      ShieldAlertIcon,
       ["go", "open", "waiting", "inbox", "pending", "questions", "approvals", "attention"],
       async () => {
         await navigate({ to: "/kin/$environmentId/$orgId/waiting", params: target });

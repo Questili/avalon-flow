@@ -562,14 +562,11 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
       ${answersChat(sql)}
       OR ${commented})`;
 
-  // Pushes about chats; what a remaining push was about stays.
+  // Pushes about chats.
   yield* sql`DELETE FROM kin_push_sent WHERE org_id = ${orgId}
     AND (chat_id IS NOT NULL OR message_id IS NOT NULL)`;
   yield* sql`DELETE FROM kin_push_outcomes WHERE org_id = ${orgId}
     AND (chat_id IS NOT NULL OR message_id IS NOT NULL)`;
-  yield* sql`DELETE FROM kin_push_about WHERE org_id = ${orgId}
-    AND ref NOT IN (SELECT topic FROM kin_push_sent WHERE org_id = ${orgId})
-    AND ref NOT IN (SELECT message_id FROM kin_messages WHERE org_id = ${orgId})`;
 
   const problemsAfter = yield* foreignKeyProblems();
   const added = [...problemsAfter].filter((problem) => !problemsBefore.has(problem));

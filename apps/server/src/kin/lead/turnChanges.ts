@@ -138,6 +138,22 @@ export const turnChanges = Effect.fn("KinAgentChanges.turn")(function* (
           AND ${replyGroupKeySql(sql, "m")} = ${replyGroupKeySql(sql, "reply")}
       )`;
   if (replies.length === 0) return receipts;
+  // What a card beside the reply is about, which the card says already.
+  const carded = yield* sql<{ messageId: string; key: string }>`
+    WITH cards AS (
+      SELECT reply.message_id, w.state_json FROM kin_messages reply
+      JOIN kin_messages card ON card.org_id = reply.org_id AND card.chat_id = reply.chat_id
+        AND card.source_wakeup_id = reply.source_wakeup_id AND card.status = 'posted'
+      JOIN kin_widgets w ON w.org_id = card.org_id AND w.widget_id = card.widget_id
+      WHERE reply.org_id = ${orgId}
+        AND reply.message_id IN ${sql.in(replies.map((one) => one.messageId))})
+    SELECT message_id AS "messageId", json_extract(state_json, '$.draftDoc.key') AS key FROM cards
+      WHERE json_extract(state_json, '$.draftDoc.key') IS NOT NULL
+    UNION SELECT message_id, json_extract(state_json, '$.workKey') FROM cards
+      WHERE json_extract(state_json, '$.workKey') IS NOT NULL
+    UNION SELECT cards.message_id, json_extract(doc.value, '$.key') FROM cards,
+      json_each(cards.state_json, '$.documents') doc`;
+  const onCard = new Set(carded.map((one) => `${one.messageId}\0${one.key}`));
   const { docs, spaces } = yield* turnRows(
     viewer,
     orgId,
@@ -153,7 +169,9 @@ export const turnChanges = Effect.fn("KinAgentChanges.turn")(function* (
       ...spaces
         .filter((one) => one.wakeupId === wakeupId)
         .map((one) => ({ at: one.entry.at, item: spaceItem(one, agentId) })),
-    ].toSorted((a, b) => a.at - b.at || a.item.change.seq - b.item.change.seq);
+    ]
+      .filter(({ item }) => !onCard.has(`${messageId}\0${item.key}`))
+      .toSorted((a, b) => a.at - b.at || a.item.change.seq - b.item.change.seq);
     receipts.set(messageId, {
       count: items.length,
       items: items.slice(0, KIN_TURN_CHANGES_SHOWN).map((one) => one.item),

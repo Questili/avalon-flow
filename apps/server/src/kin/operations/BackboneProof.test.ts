@@ -1,4 +1,5 @@
 // Loaded first: the chat and trigger modules import each other.
+import { allTold } from "../bell/bell.testkit.ts";
 import "../chat/KinChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1704,22 +1705,14 @@ describe("Spaces Backbone Step 1 proofs", () => {
           );
           // An unsure verdict also waits, without recording a new positive mark.
           assert.strictEqual(afterRecovery.tools.find((t) => t.name === "quiet_note")!.mode, "ask");
-          const lapseNotices = yield* sql<{ body: string; lapsed: string | null }>`SELECT body,
-              tool_lapsed_json AS lapsed FROM kin_messages
-            WHERE org_id = ${orgId} AND message_id LIKE 'kin-tool-lapsed:%' ORDER BY seq`;
+          const lapseNotices = yield* allTold;
           assert.lengthOf(lapseNotices, 1);
-          assert.include(lapseNotices[0]!.body, "list_orders");
-          assert.include(lapseNotices[0]!.body, "sends mail");
-          // The setting as Settings › Connections names it, and kept for the reader's language.
-          assert.include(lapseNotices[0]!.body, "was set back to Waits for your tap because");
-          assert.deepStrictEqual(JSON.parse(lapseNotices[0]!.lapsed!), {
-            tool: "list_orders",
-            connection: added.connection.label,
-            mail: false,
-            mode: true,
-            ownerOnly: false,
-            why: "sendsMail",
-          });
+          // The setting as Settings › Connections names it.
+          assert.include(
+            lapseNotices[0],
+            `list_orders on ${added.connection.label} · Set back to Waits for your tap: `,
+          );
+          assert.include(lapseNotices[0], "sends mail");
           const ordersBefore = fakeMcp.calls.filter((c) => c.tool === "list_orders").length;
           yield* sql`DELETE FROM kin_wakeup_outside_reads
             WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
@@ -1863,10 +1856,9 @@ describe("Spaces Backbone Step 1 proofs", () => {
           assert.isUndefined(
             afterReplace.tools.find((t) => t.name === "replace_me")!.audienceOwnerSet,
           );
-          const allNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
-            WHERE org_id = ${orgId} AND message_id LIKE 'kin-tool-lapsed:%' ORDER BY seq`;
-          assert.isTrue(allNotices.some((n) => n.body.includes("purge_archive")));
-          assert.isTrue(allNotices.some((n) => n.body.includes("replace_me")));
+          const allNotices = yield* allTold;
+          assert.isTrue(allNotices.some((one) => one.includes("purge_archive")));
+          assert.isTrue(allNotices.some((one) => one.includes("replace_me")));
 
           // 5. Item 6b: Whole-connection switch "Teammates can use this connection".
           //    Reset list_orders to safe read tool so we prove read tools close when switch is off.

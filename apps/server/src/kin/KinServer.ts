@@ -28,6 +28,7 @@ import type { KinPushDevices } from "./push/KinPushDevices.ts";
 import type { KinDesktopNotices } from "./push/KinDesktopNotices.ts";
 import type { KinPushPresence } from "./push/KinPushPresence.ts";
 import type { KinPushSender } from "./push/KinPushSender.ts";
+import type { KinBell } from "./bell/KinBell.ts";
 import type { KinPresence } from "./reply/KinPresence.ts";
 import type { KinDocRenderer } from "./gendocs/render.ts";
 import type { KinToolchain } from "./gendocs/toolchain.ts";
@@ -112,6 +113,7 @@ export type Services =
   | KinDesktopNotices
   | KinPushPresence
   | KinPushSender
+  | KinBell
   | KinPresence
   | KinBillPreviews
   | KinWorkspace

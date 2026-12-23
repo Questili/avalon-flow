@@ -4,6 +4,7 @@ import {
   kinInboxSettledSince,
   type KinInboxState,
 } from "@t3tools/client-runtime/kin/kinInboxModel";
+import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { kinSessionEnds } from "@t3tools/client-runtime/kin/kinSessionEnd";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -18,7 +19,7 @@ import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";
 
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { kinClient } from "../state/kinClient";
+import { kinBell, kinClient } from "../state/kinClient";
 import { kinHostAtom } from "../state/useKinHost";
 import { kinCoalesced } from "./kinCoalesced";
 import {
@@ -163,6 +164,8 @@ async function reconcileWithHost(
 export function installKinNotificationSync(): () => void {
   let environmentId: EnvironmentId | null = null;
   let unsubscribeInbox: (() => void) | null = null;
+  let unsubscribeBell: (() => void) | null = null;
+  let bell = 0;
   let inbox: KinInboxState | null = null;
   let badge: number | null = null;
   // Once per coming to the front, when the host first answers; again whenever a push arrives,
@@ -194,7 +197,7 @@ export function installKinNotificationSync(): () => void {
   const reconcile = () => {
     if (environmentId === null || inbox === null) return;
     const live = inbox;
-    updateBadge(kinBadgeCount(live));
+    updateBadge(kinBadgeCount(live) + bell);
     void dismissKinNotifications(environmentId, (chatId) => kinChatSettled(live, chatId)).catch(
       warn("Clearing read Kin notifications failed"),
     );
@@ -204,6 +207,9 @@ export function installKinNotificationSync(): () => void {
     generation++;
     unsubscribeInbox?.();
     unsubscribeInbox = null;
+    unsubscribeBell?.();
+    unsubscribeBell = null;
+    bell = 0;
     environmentId = null;
     arrivals.length = 0;
     inbox = null;
@@ -212,14 +218,33 @@ export function installKinNotificationSync(): () => void {
     badge = null;
   };
 
+  // The host names the company after it connects, so this is asked again until it has.
+  const watchBell = (host: KinHost) => {
+    if (unsubscribeBell !== null || host._tag !== "host" || host.probe._tag !== "ready") return;
+    const orgId = host.probe.orgs.me[0]?.orgId;
+    if (orgId === undefined) return;
+    unsubscribeBell = appAtomRegistry.subscribe(
+      kinBell.shown({ environmentId: host.environmentId, orgId }),
+      ({ unread }) => {
+        bell = unread;
+        reconcile();
+      },
+      { immediate: true },
+    );
+  };
+
   const sync = () => {
     const host = appAtomRegistry.get(kinHostAtom);
     const next =
       host._tag === "host" && AppState.currentState === "active" ? host.environmentId : null;
-    if (next === environmentId) return reconcile();
+    if (next === environmentId) {
+      watchBell(host);
+      return reconcile();
+    }
     reset();
     environmentId = next;
     if (next === null) return;
+    watchBell(host);
     unsubscribeInbox = appAtomRegistry.subscribe(
       kinClient.inbox({ environmentId: next, input: {} }),
       (result) => {
@@ -239,7 +264,7 @@ export function installKinNotificationSync(): () => void {
 
   const unsubscribeEnd = kinSessionEnds.onEnd(({ orgId }) => {
     if (environmentId === orgId) reset();
-    else if (inbox !== null) updateBadge(kinBadgeCount(inbox), true);
+    else if (inbox !== null) updateBadge(kinBadgeCount(inbox) + bell, true);
   });
   const unsubscribeHost = appAtomRegistry.subscribe(kinHostAtom, sync, { immediate: true });
   const appState = AppState.addEventListener("change", sync);

@@ -6,7 +6,6 @@ import {
   KinChatId,
   type KinChoiceOutcome,
   KinEventId,
-  KinMessageId,
   type KinOrgId,
   KinPersonId,
   KinWidgetId,
@@ -20,12 +19,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { tell, tellOwners } from "../bell/bell.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { DAY_MS } from "../durations.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { noticeHolder } from "../pulse/holderNotice.ts";
 import { kindCountLabel, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { EVERYONE } from "../spaceEngine/store/held.ts";
@@ -116,7 +115,7 @@ export const handOverLeaverSpaces = Effect.fn("KinLeaver.handOverSpaces")(functi
   const store = yield* spaceStore();
   const { company, records } = yield* findLeaverRecords(input.orgId, input.from);
   if (records.length === 0) {
-    return { moved: [], given: [], left: [] } satisfies Record<string, ReadonlyArray<KindHeld>>;
+    return { moved: [], given: [], givenIds: [], left: [] };
   }
   const actor = yield* whoFor(input.orgId, input.by);
   const units = records.map((one) => unitFor(one, { _tag: "give", to: input.to }, input.from));
@@ -144,6 +143,7 @@ export const handOverLeaverSpaces = Effect.fn("KinLeaver.handOverSpaces")(functi
       company.c,
       succeeded.filter((one) => open.has(one.id)),
     ),
+    givenIds: [...open.keys()],
     /** What a rule of its Space kept in the leaver's name. */
     left: summarizeHeld(
       company.c,
@@ -380,6 +380,7 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
   const {
     moved: held,
     given,
+    givenIds,
     left,
   } = yield* handOverLeaverSpaces({
     orgId,
@@ -406,18 +407,20 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
     return yield* settle(none, none);
   }
   const what = heldText(held);
-  const tell = to !== tap.personId && recordCount(given) > 0;
-  if (tell) {
-    const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-    if (lead !== undefined)
-      yield* noticeHolder({
-        orgId,
-        personId: to,
-        agentId: lead.agentId,
-        body: `${byName} gave you what ${gone} looked after: ${heldText(given)}. Each one's Activity says so.`,
-        key: `leaver-${plan.personId}-${plan.removedAt}`,
-      });
-  }
+  const told = to !== tap.personId && recordCount(given) > 0;
+  if (told)
+    yield* tell({
+      orgId,
+      personId: to,
+      news: [
+        {
+          id: `leaver-${plan.personId}-${plan.removedAt}`,
+          title: `From ${gone}`,
+          line: `${byName} gave you ${heldText(given)}`,
+          records: givenIds,
+        },
+      ],
+    });
   const title = cutText(`Given to ${toName}`, 120);
   const after = `${kept} To move one on, change who looks after it on its page.`;
   return yield* settle(
@@ -426,7 +429,7 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
       text:
         to === tap.personId
           ? `You now look after ${what} that ${gone} looked after.${after}`
-          : `${toName} now looks after ${what} that ${gone} looked after${tell ? ", and was told" : ""}.${after}`,
+          : `${toName} now looks after ${what} that ${gone} looked after${told ? ", and was told" : ""}.${after}`,
     },
     {
       title,
@@ -534,8 +537,6 @@ export const leaverChatOwn = Effect.fn("KinLeaver.chatOwn")(function* (input: {
   }
   const mailRules = yield* pauseMailRulesFor(orgId, { kind: "left", id: gone.personId }, removedAt);
   if (paused.length === 0 && mailRules.length === 0) return;
-  const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-  if (lead === undefined) return;
   if (mailRules.length > 0) {
     const mailboxes = yield* sql<{ label: string }>`SELECT DISTINCT label FROM kin_connections
       WHERE org_id = ${orgId} AND connection_id IN ${sql.in(mailRules.map((row) => row.connectionId))}
@@ -545,49 +546,23 @@ export const leaverChatOwn = Effect.fn("KinLeaver.chatOwn")(function* (input: {
       labels.length < 2
         ? (labels[0] ?? "a mailbox")
         : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
-    const message = yield* repo.insertMessage({
+    yield* tellOwners({
       orgId,
-      chatId: lead.ownerChatId,
-      audience: "owner",
-      messageId: KinMessageId.make(`kin-leaver-mail-rules:${gone.personId}:${removedAt}`),
-      author: { _tag: "system" },
-      kind: "system",
-      body:
-        mailRules.length === 1
-          ? `${gone.displayName} left, so the mail rule ${gone.displayName} set up on ${on} is paused. Resume or remove it from its mailbox in Settings → Connections.`
-          : `${gone.displayName} left, so ${mailRules.length} mail rules ${gone.displayName} set up on ${on} are paused. Resume or remove each from its mailbox in Settings → Connections.`,
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      clientMessageId: null,
-      createdAt: at,
-      editedAt: null,
+      news: {
+        id: `kin-leaver-mail-rules:${gone.personId}:${removedAt}`,
+        title: `${gone.displayName} left`,
+        line: `${plural(mailRules.length, "mail rule", "mail rules")} they set up on ${on} ${mailRules.length === 1 ? "is" : "are"} paused`,
+        to: { _tag: "settings" },
+      },
     });
-    yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message }));
   }
-  if (paused.length === 0) return;
-  const message = yield* repo.insertMessage({
-    orgId,
-    chatId: lead.ownerChatId,
-    audience: "owner",
-    messageId: KinMessageId.make(`kin-leaver-routines:${gone.personId}:${removedAt}`),
-    author: { _tag: "system" },
-    kind: "system",
-    body: `${gone.displayName} left, so ${plural(paused.length, "routine", "routines")} they set up ${paused.length === 1 ? "is" : "are"} paused: ${paused.join(", ")}. Resume or delete each from its card.`,
-    intent: null,
-    mentions: [],
-    replyTo: null,
-    widgetId: null,
-    floorRunId: null,
-    status: "posted",
-    sentBy: null,
-    clientMessageId: null,
-    createdAt: at,
-    editedAt: null,
-  });
-  yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message }));
+  if (paused.length > 0)
+    yield* tellOwners({
+      orgId,
+      news: {
+        id: `kin-leaver-routines:${gone.personId}:${removedAt}`,
+        title: `${gone.displayName} left`,
+        line: `${plural(paused.length, "routine", "routines")} they set up ${paused.length === 1 ? "is" : "are"} paused: ${paused.join(", ")}`,
+      },
+    });
 });

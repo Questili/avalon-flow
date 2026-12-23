@@ -1,6 +1,5 @@
 import {
   KinChatError,
-  KinMessageId,
   KinOrgId,
   KinPersonId,
   type KinEngineTrigger,
@@ -24,10 +23,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
-import { KinChatHub } from "../../chat/KinChatHub.ts";
-import { KinChatRepository } from "../../chat/KinChatRepository.ts";
+import { tell } from "../../bell/bell.ts";
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
-import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinEventQueue } from "../../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
@@ -48,11 +45,9 @@ import { inTheDay } from "../waits/tell.ts";
 import {
   deliverFire,
   emptyChain,
-  isRefusal,
   MAX_AGENT_TURNS_PER_HOUR,
   MAX_NOTICES_PER_HOUR,
-  personDirectChat,
-  postSystemNotice,
+  ONE_BY_ONE,
   recordFire,
   traceChain,
   unfired,
@@ -85,8 +80,6 @@ const CHANGE_BATCH = 200;
 
 /** Brought over from an older list or put on another step by a new version: nothing happened now. */
 const NOT_NEWS = /^(movein|adjust)\b/;
-/** More than this in one look is one notice with the count. */
-const ONE_BY_ONE = 5;
 
 const isChatError = Schema.is(KinChatError);
 const ownersOnly = new KinChatError({
@@ -182,12 +175,9 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const store = yield* SpaceRecords;
   const scheduler = yield* Effect.serviceOption(Scheduler.Scheduler);
-  const chatService = yield* Effect.serviceOption(KinChatService);
-  const chatRepo = yield* Effect.serviceOption(KinChatRepository);
-  const chatHub = yield* Effect.serviceOption(KinChatHub);
   const eventQueue = yield* Effect.serviceOption(KinEventQueue);
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
-  const deps: DeliveryDeps = { store, chatService, chatRepo, chatHub, eventQueue };
+  const deps: DeliveryDeps = { store, eventQueue };
 
   yield* ensureTriggerTables();
 
@@ -412,9 +402,6 @@ const make = Effect.gen(function* () {
       const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
         WHERE org_id = ${orgId} AND person_id = ${action.personId} AND removed_at IS NULL`;
       if (person === undefined) return yield* invalid("That person isn't in this company.");
-      if ((yield* personDirectChat(orgId, action.personId)) === undefined) {
-        return yield* invalid(`${person.name} doesn't have an active direct chat yet.`);
-      }
       return person.name;
     }
     if (action._tag === "tell_chat") {
@@ -760,13 +747,20 @@ const make = Effect.gen(function* () {
           chain: emptyChain,
           at,
         });
-        const chatId = tellMaker ? yield* personDirectChat(orgId, trigger.madeBy) : undefined;
-        if (chatId === undefined) return;
-        const messageId = KinMessageId.make(`space-trig-stop:${trigger.triggerId}:${at}`);
-        const body = `“${trigger.name}” is switched off. ${why}`;
-        yield* postSystemNotice(deps, orgId, chatId, messageId, body, at).pipe(
-          Effect.catchIf(isRefusal, () => Effect.void),
-        );
+        if (!tellMaker) return;
+        yield* tell({
+          orgId,
+          personId: trigger.madeBy,
+          news: [
+            {
+              id: `space-trig-stop:${trigger.triggerId}:${at}`,
+              about: `${trigger.triggerId}:stop`,
+              title: trigger.name,
+              line: `Switched off. ${why}`,
+              to: { _tag: "space", space: trigger.space },
+            },
+          ],
+        });
       }),
     );
   });
@@ -789,7 +783,7 @@ const make = Effect.gen(function* () {
         summary:
           trigger.action._tag === "agent_turn"
             ? `It asked an agent ${MAX_AGENT_TURNS_PER_HOUR} times in an hour, the most it may. What comes now waits, and is passed on together.`
-            : `It sent ${MAX_NOTICES_PER_HOUR} messages in an hour, the most it may. What comes now waits, and is told together.`,
+            : `It sent ${MAX_NOTICES_PER_HOUR} notifications in an hour, the most it may. What comes now waits, and is told together.`,
         chain: emptyChain,
         at,
       });

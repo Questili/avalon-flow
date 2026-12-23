@@ -10,7 +10,7 @@ A coding agent you set up earlier has Avalon Flow under the name `kin` in its se
 working, so there is no need to add it again under the new name.
 
 A [Space](./kin-spaces.md) holds what your company keeps track of, such as jobs, orders or bills.
-On your phone, tap **All Spaces** (the grid at the top of Chats) to open any Space you can see, and
+On your phone, tap **All Spaces** (the grid at the top of Waiting) to open any Space you can see, and
 **Being built** drafts for owners. Pin up to two there to keep them between **Chats** and **Files**
 in the bottom bar. Until you choose, the bar has the two with the most waiting on you.
 
@@ -78,10 +78,9 @@ Once you're in, you add your other devices yourself. Open **Your devices** (on t
 Profile**; on the phone, **Settings → Advanced → This phone → Your devices**) and choose **Link a device**.
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
 a few minutes. Scan the QR code with the new phone, or open the link in the new
-browser. Each time a device is linked, Avalon Flow tells you in your chat with the Team agent; without a
-Team agent, in your direct chats. Your phones with notifications on also get an alert, when phone
-alerts are set up for your team's Avalon Flow. If no notice reaches you, check **Your devices** for any
-you didn't add.
+browser. Each time a device is linked, Avalon Flow tells you under the bell, and your phones with
+notifications on get an alert, when phone alerts are set up for your team's Avalon Flow. If no notice
+reaches you, check **Your devices** for any you didn't add.
 
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
@@ -133,6 +132,11 @@ On a phone, tap **Settings → Quiet hours** to edit them.
 desktop app it alerts you while Avalon Flow is open in a window you aren't looking at; on the phone it opens
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions
 and decisions, Briefs, Devices and security, Quiet hours), so you can silence one and keep the rest.
+
+The **bell** at the top of Chats holds what Avalon Flow tells you: something given to you, due or
+late, a new device. Tap a line to open what it is about. Opening the bell marks it all read, and
+a line leaves when its record is done. Chats hold only what people and agents say, and the cards
+you act on.
 
 Opening a chat clears its unread dot and takes its notifications away. A **New** line marks where
 the messages you hadn't seen begin, and stays there while the chat is open. An agent may still
