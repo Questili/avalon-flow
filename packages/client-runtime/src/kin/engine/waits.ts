@@ -1,21 +1,32 @@
-import { formatKinWhen, type KinEngineWaitItem, type KinOpenRead } from "@t3tools/contracts";
+import {
+  formatKinWhen,
+  type KinEngineWaitItem,
+  type KinOpenItem,
+  type KinOpenRead,
+} from "@t3tools/contracts";
 
 import { KIN_WAITING_TITLE } from "../kinInboxModel.ts";
 import type { KinWaitingBannerView } from "../kinScreenState.ts";
 
 const EMPTY_ITEMS: ReadonlyArray<KinEngineWaitItem> = [];
+const EMPTY_BATCHES: ReadonlyArray<KinOpenBillBatch> = [];
 const EMPTY_BY_SPACE: Readonly<Record<string, number>> = {};
+
+export type KinOpenBillBatch = Extract<KinOpenItem, { readonly _tag: "billBatch" }>;
 
 export interface KinOpenSpaceWaitsSummary {
   readonly items: ReadonlyArray<KinEngineWaitItem>;
   readonly total: number;
   readonly bySpace: Readonly<Record<string, number>>;
+  /** Batches of scanned bills still to be decided on; in `total` too. */
+  readonly batches: ReadonlyArray<KinOpenBillBatch>;
 }
 
 export const EMPTY_SPACE_WAITS: KinOpenSpaceWaitsSummary = {
   items: EMPTY_ITEMS,
   total: 0,
   bySpace: EMPTY_BY_SPACE,
+  batches: EMPTY_BATCHES,
 };
 
 /** All waiting records from live Spaces in the open list, in server priority order. */
@@ -27,10 +38,17 @@ export function kinOpenSpaceWaits(
   return items.length === 0 ? EMPTY_ITEMS : items;
 }
 
-/** Total waiting records across live Spaces (uncapped when provided by the host). */
+const kinOpenBillBatches = (read: KinOpenRead): ReadonlyArray<KinOpenBillBatch> => {
+  const batches = read.rows.flatMap((row) => (row.item._tag === "billBatch" ? [row.item] : []));
+  return batches.length === 0 ? EMPTY_BATCHES : batches;
+};
+
+/** Records across live Spaces and batches of scanned bills waiting on the viewer (uncapped). */
 export function kinOpenSpaceWaitCount(read: KinOpenRead | null | undefined): number {
   if (read == null) return 0;
-  return read.counts.spaceWaits ?? kinOpenSpaceWaits(read).length;
+  return (
+    (read.counts.spaceWaits ?? kinOpenSpaceWaits(read).length) + (read.counts.billBatches ?? 0)
+  );
 }
 
 /** Per-Space count of records waiting on the viewer, for sidebar and dock badges. */
@@ -51,10 +69,11 @@ export function kinOpenSpaceWaitsSummary(
 ): KinOpenSpaceWaitsSummary {
   if (read == null) return EMPTY_SPACE_WAITS;
   const items = kinOpenSpaceWaits(read);
-  const total = read.counts.spaceWaits ?? items.length;
+  const total = kinOpenSpaceWaitCount(read);
+  const batches = kinOpenBillBatches(read);
   const bySpace = kinOpenSpaceCounts(read);
   if (items.length === 0 && total === 0) return EMPTY_SPACE_WAITS;
-  return { items, total, bySpace };
+  return { items, total, bySpace, batches };
 }
 
 const formatDay = (by: string, now: Date) => {
