@@ -423,6 +423,12 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     one.column.type._tag === "date" &&
     one.column.worked &&
     ![due, block.on, plan.leadColumn?.name].includes(one.name);
+  // Two days on a row say which each is, all but the one it is due or drawn by.
+  const isOneOfDays = (one: KinCellLook, shown: ReadonlyArray<KinCellLook>) =>
+    one.column.type._tag === "date" &&
+    one.text !== null &&
+    ![due, block.on].includes(one.name) &&
+    shown.filter(({ column }) => column.type._tag === "date").length > 1;
   const isLateWord = (one: KinCellLook) =>
     late !== null && (isYesNo(one) ? one.label : labelled(one)) === late;
   // Beside a warning, none left is what it is about.
@@ -449,14 +455,14 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     )
     .sort((a, b) => rank(a) - rank(b))
     .slice(0, SECOND_LINE)
-    .map((one) => ({
+    .map((one, _, shown) => ({
       ...one,
       text:
         one.name === level && lead._tag === "level"
           ? lead.text
           : isYesNo(one)
             ? one.label
-            : isLooseDay(one)
+            : isLooseDay(one) || isOneOfDays(one, shown)
               ? `${one.label} ${one.text}`
               : named(one),
     }));

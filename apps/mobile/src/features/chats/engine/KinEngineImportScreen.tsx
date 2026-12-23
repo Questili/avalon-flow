@@ -516,11 +516,9 @@ function Runs(props: {
         <KinWorkRowSkeletons />
       </KinSkeletonStatus>
     ) : null;
+  if (runs?.length === 0 && problem === null) return null;
   return (
     <ListSection title={gt`Earlier imports`}>
-      {runs !== null && runs.length === 0 ? (
-        <ListRowLayout label={gt`Nothing imported here yet`} disabled />
-      ) : null}
       {(runs ?? []).map((run) => {
         const label = run.file ?? run.kindLabel;
         const when = formatKinWhen(run.at, "dateTimeYear", {

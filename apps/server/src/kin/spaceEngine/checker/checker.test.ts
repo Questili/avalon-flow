@@ -450,6 +450,32 @@ examples:
     const used = report.problems.find((one) => one.place === "passes: kinds.passes.values.used");
     expect(used?.say).toContain("Paste under examples of passes (");
   });
+  it("says when everything a role sees is called by records it can't open", () => {
+    const def = (opens: boolean) =>
+      ({
+        space: "gate",
+        name: "Gate",
+        kinds: {
+          homes: { title: "name", fields: { name: { type: "text", need: true } } },
+          reads: {
+            title: "home",
+            fields: { home: { type: "link", to: "homes", need: true }, at: { type: "date" } },
+          },
+        },
+        roles: {
+          desk: {
+            reads: { see: "all", do: ["add"] },
+            ...(opens ? { homes: { see: "all", do: [] } } : {}),
+          },
+        },
+      }) as unknown as Def;
+    const said = (opens: boolean) =>
+      check(def(opens), { limits: SMALL }).notices.filter((line) => line.includes("Private"));
+    expect(said(true)).toEqual([]);
+    expect(said(false)).toEqual([
+      "desk will see every one of the reads called “Private” until they also hold a role that opens homes. Tell the owner to give both, or add something they can read to kinds.reads.title",
+    ]);
+  });
   it("says a role shows nothing by itself, with a fix that works as pasted", () => {
     const flats = {
       space: "flats",

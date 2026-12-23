@@ -19,7 +19,7 @@ import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { KinSettingsDialog } from "../settings/KinSettingsControls";
-import { toastKinDone, toastKinUndo } from "../kinUndoToast";
+import { closeKinUndo, toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
 
@@ -162,20 +162,24 @@ export function useEngineActs(input: {
     refocus(row.id);
     return answer._tag === "done";
   };
+  const ask = (next: Asking) => {
+    closeKinUndo();
+    setAsking(next);
+  };
   const run = (can: KinEngineDoable, row: KinEngineRow | undefined): Promise<boolean> => {
     if (can.id === "edit" && can.asks.length === 0 && row !== undefined) {
       const asks = input
         .columns(row.kind)
         .filter((one) => one.editable && !one.worked)
         .map((one) => ({ name: one.name, label: one.label, type: one.type, need: false }));
-      setAsking({ can: { ...can, asks }, row });
+      ask({ can: { ...can, asks }, row });
       return Promise.resolve(true);
     }
     if (row !== undefined && !can.confirm && can.asks.length === 0 && can.id !== "add") {
       const made = kinFormCommand(can, {}, row);
       if (made.ok && made.command !== null) return send([made.command], row, can);
     }
-    setAsking({ can, row });
+    ask({ can, row });
     return Promise.resolve(true);
   };
   const dialog = (

@@ -14,7 +14,7 @@ import { RotateCcwIcon } from "lucide-react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
-import { SpaceHeading, SpaceNote, SpaceRowSkeletons, SpaceSurface } from "../space/surfaces";
+import { SpaceHeading, SpaceRowSkeletons, SpaceSurface } from "../space/surfaces";
 import type { KinWorkTarget } from "../useKinWork";
 
 const SHOWN = 10;
@@ -38,7 +38,7 @@ export function EngineImportRuns(props: {
   const { online } = props;
   const { earlier, problem, reading, retry, runs } = useKinImportRuns(props);
 
-  if (runs === null && problem === null && !online) return null;
+  if (problem === null && (runs?.length === 0 || (runs === null && !online))) return null;
   return (
     <div className="flex flex-col gap-3" data-engine-import-runs>
       <SpaceHeading title={gt`Earlier imports`} />
@@ -58,8 +58,6 @@ export function EngineImportRuns(props: {
         problem === null ? (
           <SpaceRowSkeletons rows={2} />
         ) : null
-      ) : runs.length === 0 ? (
-        <SpaceNote>{gt`Nothing imported here yet.`}</SpaceNote>
       ) : (
         <ul className="flex flex-col gap-2">
           {runs.map((run) => (

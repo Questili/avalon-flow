@@ -2,7 +2,7 @@
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 
-import type { C, Node, Read } from "../lang.ts";
+import { ANY, type C, type Node, type Read } from "../lang.ts";
 import type { Who } from "../types.ts";
 import type { RoleProof } from "./roleProof.ts";
 import { needsOf, opens } from "../roleNeeds.ts";
@@ -55,7 +55,21 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
     // Another of the role's grants on the same records, or on all of them, may show it.
     const shown = c.roles[role]![k]!.filter((one) => !one.see || Equal.equals(one.see, g.see));
     const { title } = c.kinds[k]!;
-    const isNamed = title.some((name) => shown.some(({ show }) => !show || show.has(name)));
+    const read = title.filter((name) => shown.some(({ show }) => !show || show.has(name)));
+    const isNamed = read.length > 0;
+    // Called only by records they can't open, each reads "Private".
+    const shut = read.flatMap((name) => {
+      const ty = c.kinds[k]!.fields[name]?.ty;
+      return (ty?.t === "link" || ty?.t === "links") &&
+        ty.to !== ANY &&
+        grantsBy(c, role, ty.to).length === 0
+        ? [ty.to]
+        : [];
+    });
+    if (isNamed && shut.length === read.length)
+      notice(
+        `${role} will see every one of the ${k} called “Private” until they also hold a role that opens ${[...new Set(shut)].join(" or ")}. Tell the owner to give both, or add something they can read to kinds.${k}.title`,
+      );
     if (title.length > 0 && !isNamed)
       notice(
         `${role} will see ${k} and not what each is called, so every one reads the same. Unless that is meant, add ${title.join(" and ")} to ${g.at}.show`,
