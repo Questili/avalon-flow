@@ -23,7 +23,6 @@ import {
   type KinDecisionRequest,
   type KinDecisionResponse,
   type KinDecisionVerdict,
-  KinWakeupId,
 } from "@t3tools/contracts";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import * as ConfigProvider from "effect/ConfigProvider";

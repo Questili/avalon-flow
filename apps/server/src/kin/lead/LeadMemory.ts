@@ -2067,7 +2067,9 @@ const make = Effect.gen(function* () {
           };
           // Theirs alone, so the run at its time asks the person they named, with no card first.
           const typed =
-            asked !== undefined && replacedPrior === undefined && (yield* typedReminder(ctx, input));
+            asked !== undefined &&
+            replacedPrior === undefined &&
+            (yield* typedReminder(ctx, input));
           const deferOutside = typed
             ? undefined
             : yield* scheduledStamp(
