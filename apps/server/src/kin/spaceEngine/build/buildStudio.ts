@@ -34,7 +34,7 @@ import { playInto, stepsIn } from "./played.ts";
 import { roleSays } from "./roleWords.ts";
 import { besideOf, together } from "./together.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
-import { capital, listed, manyOf, roleWord } from "./words.ts";
+import { capital, manyOf, roleWord } from "./words.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
 
 const OWNER_ROLE = "__owner__";
@@ -149,18 +149,8 @@ const rolesForDef = (
   return [ownerRole, ...defined];
 };
 
-const structuralDiff = (before: Def, after: Def): ReadonlyArray<string> => {
-  const lines: string[] = [];
-  if (before.name !== after.name) lines.push(`Renamed from "${before.name}" to "${after.name}".`);
-  const addedScreens = Object.keys(after.screens ?? {}).filter(
-    (s) => !(s in (before.screens ?? {})),
-  );
-  if (addedScreens.length > 0)
-    lines.push(
-      `Added ${listed(addedScreens.slice(0, 3).map((s) => capital(s.replaceAll("_", " "))))} screen.`,
-    );
-  return lines;
-};
+const structuralDiff = (before: Def, after: Def): ReadonlyArray<string> =>
+  before.name === after.name ? [] : [`Renamed from "${before.name}" to "${after.name}".`];
 
 const plainChanges = (
   held: ReadonlySet<string>,

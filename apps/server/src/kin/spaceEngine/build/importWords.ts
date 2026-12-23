@@ -6,7 +6,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { cutText } from "../../text.ts";
-import type { C } from "../lang.ts";
+import { inside, type C, type Node } from "../lang.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { ABOVE_NAMES, type planImport } from "../transfer/importPlan.ts";
 import type { Numbers, Outcome, RawRow, Shown } from "../types.ts";
@@ -26,10 +26,41 @@ const COLUMNS_SAID = 10;
 const ALIKE = 3;
 const VALUES_SAID = 12;
 
-/** The amounts a kind's own lists show, in the order it defines them; its own amounts where none does. */
+const summedIn = new WeakMap<C, ReadonlySet<string>>();
+/** Every amount something here adds up over records, as "kind.name": a list's total, or a sum in a formula. */
+const summed = (c: C): ReadonlySet<string> => {
+  const known = summedIn.get(c);
+  if (known !== undefined) return known;
+  const out = new Set<string>();
+  /** What a sum of this is also a sum of: "sum(total - paid)" adds up both. */
+  const parts = (node: Node): void => {
+    if (node.op === "field" || node.op === "value") out.add(`${node.kind}.${node.name}`);
+    else if (node.op === "round") parts(node.a);
+    else if (node.op === "if" || (node.op === "bin" && (node.o === "+" || node.o === "-"))) {
+      parts(node.a);
+      parts(node.b);
+    }
+  };
+  const look = (node: Node): void => {
+    if (node.op === "agg" && node.fn === "sum" && node.item !== undefined) parts(node.item);
+    for (const one of inside(node)) look(one);
+  };
+  for (const { node } of Object.values(c.figures)) look(node);
+  for (const { values } of Object.values(c.kinds))
+    for (const { node } of Object.values(values)) look(node);
+  for (const { kind, total } of c.lists) if (total !== undefined) out.add(`${kind}.${total}`);
+  summedIn.set(c, out);
+  return out;
+};
+
+/**
+ * The amounts a kind's own lists show, in the order it defines them; its own amounts where none does.
+ * Only those added up elsewhere too: the day rates of 19 cameras come to nothing anybody wants.
+ */
 const amountsOf = (c: C, kind: string) => {
   const held = c.kinds[kind]!;
-  const isMoney = (name: string) => typeOf(c, kind, name)?.t === "money";
+  const isMoney = (name: string) =>
+    typeOf(c, kind, name)?.t === "money" && summed(c).has(`${kind}.${name}`);
   const inLists = new Set(
     c.lists.flatMap((list) =>
       list.kind === kind ? [...list.show, ...(list.total === undefined ? [] : [list.total])] : [],

@@ -585,8 +585,8 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const again = yield* call("space_publish_ask", { space: "visits" });
     small(again.json.card);
     assert.deepStrictEqual(again.json.card, [
-      "New rule: “Plan visits from today on.”",
       "Adds place to visits.",
+      "New rule: “Plan visits from today on.”",
     ]);
     assert.strictEqual(posted.at(-1)!.question, "Update Site visits?");
     assert.strictEqual(posted.at(-1)!.options[0]!.label, "Update");
@@ -739,7 +739,7 @@ it("a card says what a removed step takes away, and that a list no longer follow
   });
   assert.deepStrictEqual(lines, [
     "Sales will see some other visits.",
-    "Takes away the step waiting on visits.",
+    "Removes the step “waiting” on visits.",
     "2 visits need a look: Waiting is going away.",
   ]);
 });
@@ -779,15 +779,13 @@ roles:
     }).lines;
   };
   const rule = `    rules:\n      some: {say: "Add a seat.", is: "seats > 0"}\n`;
-  assert.deepStrictEqual(said(rule, ""), ["No longer stopped: “Add a seat.”"]);
-  assert.deepStrictEqual(said("seats > 0", "seats > -9"), [
-    "Stops different things: “Add a seat.”",
-  ]);
+  assert.deepStrictEqual(said(rule, ""), ["Removed rule: “Add a seat.”"]);
+  assert.deepStrictEqual(said("seats > 0", "seats > -9"), ["Rule changed: “Add a seat.”"]);
   assert.deepStrictEqual(said('start: "8"', 'start: "10"'), [
     "Changes how seats is filled in on jobs.",
   ]);
   assert.deepStrictEqual(said(", tap: true", ""), [
-    "An agent may now do this without a person: hand back.",
+    "An agent can now use “hand back” on jobs without asking anyone.",
   ]);
   assert.deepStrictEqual(said("[what, seats]", "[what]"), [
     "Desk will no longer see seats on jobs.",
@@ -866,14 +864,14 @@ figures:
     return said(side(live.replaceAll(from, to)));
   };
   assert.deepStrictEqual(changed(", tap: true", ""), [
-    "An agent may now do this without a person: set bank on sales.",
+    "An agent can now set bank on sales without asking anyone.",
   ]);
   assert.deepStrictEqual(changed("    posted: true\n", ""), [
-    "An agent may now do this without a person: add payments.",
+    "An agent can now add payments without asking anyone.",
     "Payments can now be changed or removed.",
   ]);
   assert.deepStrictEqual(changed("{locks: true}", "{}"), [
-    "Sales at shut can now be changed or removed.",
+    "Sales at “shut” can now be changed or removed.",
   ]);
   assert.deepStrictEqual(changed(`{name: "'Shut'"}`, `{name: "'Open to all'"}`), [
     "“shut” does something different on sales.",
@@ -924,9 +922,9 @@ it("a card for a changed Space says what is new to its people, and nothing that 
       naming: { home: "INR" },
     }).lines;
   const lines = [
-    "Only loans at “returned” and where “deposit” is 0 now count as finished.",
+    "Adds deposit, deposit back and the step “not chasing” to loans, and the total deposits.",
     "Tells you when a loan is 2 days late.",
-    "Adds deposit to loans.",
+    "Only loans at “returned” and where “deposit” is 0 now count as finished.",
   ];
   // Nobody holds the role yet, so nobody will see anything.
   assert.deepStrictEqual(said([]), lines);
@@ -935,10 +933,78 @@ it("a card for a changed Space says what is new to its people, and nothing that 
     ...lines,
   ]);
   assert.deepStrictEqual(said([], next, live), [
-    "Takes away the step not chasing on loans, deposit on loans and deposit back on loans.",
-    "Only loans at “returned” now count as finished.",
-    "No longer shown: deposits.",
+    "Removes the step “not chasing”, deposit and deposit back on loans, and the total deposits.",
     "Stops: Tells you when a loan is 2 days late.",
+    "Only loans at “returned” now count as finished.",
+  ]);
+});
+
+it("a chat's card says who can do more, what goes, what is new and what stops them, and points to the rest", () => {
+  const live = `space: rentals
+name: Rentals
+kinds:
+  gear:
+    title: name
+    words: {one: Gear, many: gear}
+    fields:
+      name: {type: text, need: true}
+      type: {type: choice, of: [camera, light], start: "'camera'"}
+  pieces:
+    title: gear
+    fields:
+      gear: {type: link, to: gear, need: true}
+      due: {type: date}
+    stages: {booked: {}, out: {}}
+    moves:
+      hand_out: {from: [booked], to: out, only_if: {say: "Say what it is.", is: "not blank(gear)"}}
+    rules:
+      one: {say: "Nothing goes out on a Sunday.", is: "not blank(gear)"}
+roles:
+  desk:
+    pieces: {see: all, do: [add]}
+screens:
+  home:
+    all: {words: All gear, list: gear}
+`;
+  const next = [
+    [
+      "start: \"'camera'\"}",
+      "start: \"'light'\"}\n      tag: {type: text}\n      day_rate: {type: money}",
+    ],
+    [
+      '{say: "Say what it is.", is: "not blank(gear)"}}',
+      '{say: "Say what it is and when it is due.", is: "not blank(gear) and not blank(due)"}}\n      not_left: {words: "Hasn\'t left yet", from: [out], to: booked}',
+    ],
+    ['    rules:\n      one: {say: "Nothing goes out on a Sunday.", is: "not blank(gear)"}\n', ""],
+    ["do: [add]", "do: [add, hand_out, not_left]"],
+    ["list: gear}", "list: gear}\n    out: {words: Out now, list: pieces}"],
+  ].reduce((body, [from, to]) => {
+    assert.include(body, from!);
+    return body.replace(from!, () => to!);
+  }, live);
+  const side = (body: string) => {
+    const { c, sources, problems } = readWhole([], { space: "rentals", body });
+    assert.deepStrictEqual(problems, []);
+    return sideOf(c!, sources);
+  };
+  const { lines, brief } = cardLines({
+    before: side(live),
+    after: side(next),
+    look: [],
+    held: new Set(["rentals/desk"]),
+    naming: { home: "INR" },
+  });
+  const both = [
+    "Desk can use “hand out” and “hasn't left yet” on pieces.",
+    "Removed rule: “Nothing goes out on a Sunday.”",
+    "Adds tag and day rate to gear, and the view “Out now”.",
+    "New rule: “Say what it is and when it is due.”",
+  ];
+  assert.deepStrictEqual(brief, [...both, "Look at it first for the rest."]);
+  assert.deepStrictEqual(lines, [
+    ...both,
+    "Rule replaced: “Say what it is.”",
+    "Changes how type is filled in on gear.",
   ]);
 });
 
@@ -2997,4 +3063,65 @@ it.effect(
       const [after] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_events`;
       assert.deepStrictEqual(after, open);
     }).pipe(Effect.provide(layer)),
+);
+
+const SHOP = {
+  space: "shop",
+  version: 1,
+  body: `space: shop
+name: Shop
+kinds:
+  invoices:
+    title: [number, client]
+    words: {one: Invoice, many: Invoices}
+    fields:
+      number: {type: text, need: true}
+      client: {type: text, need: true}
+  lines:
+    title: what
+    words: {one: Line, many: Lines}
+    fields:
+      what: {type: text, need: true}
+      invoice: {type: link, to: invoices, need: true}
+      rate: {type: money}
+      amount: {type: money}
+figures:
+  billed: "sum(lines.amount)"
+screens:
+  home:
+    all: {list: lines, show: [what, rate, amount]}
+`,
+};
+it.effect("an import adds up only what the Space does, and names only real guesses", () =>
+  Effect.gen(function* () {
+    const { kept, on, asRhea } = yield* importing([SHOP]);
+    const made = yield* kept.act(orgId, asRhea, {
+      requestId: "invoices",
+      via: "rpc",
+      commands: ["Night Owl Films", "Kadam Weddings"].map((client, at) => ({
+        do: "add" as const,
+        kind: "invoices",
+        with: { number: `NL/26-27/04${at + 1}`, client },
+      })),
+    });
+    assert.isTrue("ok" in made, JSON.stringify(made));
+    const asked = yield* callOn(on, "space_import", {
+      kind: "lines",
+      columns: ["what", "invoice", "rate", "amount"],
+      rows: [
+        ["Lights", "NL/26-27/041", 500, 1000],
+        ["Tripod", "NL/26-27/042 Kadam Wedding", 200, 200],
+      ],
+    });
+    assert.deepStrictEqual(
+      asked.json.card?.split("\n"),
+      [
+        "Add 2 lines to Shop?",
+        "2 lines: amount ₹1,200",
+        "",
+        '"NL/26-27/042 Kadam Wedding" is read as NL/26-27/042 · Kadam Weddings.',
+      ],
+      asked.text,
+    );
+  }).pipe(Effect.provide(layer)),
 );
