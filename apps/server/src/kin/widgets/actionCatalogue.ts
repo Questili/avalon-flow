@@ -432,9 +432,9 @@ const relayEntry = define({
       ? plan.checkIn !== undefined
         ? {
             title: "Left for check-in",
-            text: `Avalon Flow is leaving it for ${plan.to.name}'s next check-in.`,
+            text: `Left for ${plan.to.name}'s next check-in.`,
           }
-        : { title: "Sending it", text: `Avalon Flow is sending it to ${plan.to.name}.` }
+        : { title: "Sent", text: `Sent to ${plan.to.name}.` }
       : { title: "Not sent", text: `Nothing was sent to ${plan.to.name}.` };
   }),
 });

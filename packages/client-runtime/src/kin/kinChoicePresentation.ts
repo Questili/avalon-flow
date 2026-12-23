@@ -842,10 +842,10 @@ export function kinChoiceCardView(
     askedBy: by === undefined ? null : line(by),
     // Answered, the title says what happened, never the question it asked.
     question:
-      card.answer !== null && card.outcome !== undefined
-        ? line(card.outcome.title)
-        : card.send?.outcome != null && card.send.outcome.state !== "sending"
-          ? sentTitle(card.send)
+      card.send?.outcome != null && card.send.outcome.state !== "sending"
+        ? sentTitle(card.send)
+        : card.answer !== null && card.outcome !== undefined
+          ? line(card.outcome.title)
           : line(callQuestion(card.question, card.send, resolve)),
     outcome:
       card.answer === null || card.outcome === undefined
@@ -1681,7 +1681,7 @@ export function kinReviewStatusLine(
       ? kinChoiceDecidedLine(view, viewerPersonId)
       : saysOnlyChoice(view)
         ? line(view.outcome.text)
-        : view.outcome.title) ??
+        : (outcome?.text ?? view.outcome.title)) ??
     outcome?.text ??
     kinChoiceOutcomeSentence(view.answer?.label ?? "", view.answer?.personId === viewerPersonId);
   return {

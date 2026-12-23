@@ -411,19 +411,21 @@ export function kinAskEnded(
     view.answeredBy ?? (settled.answer === null ? null : { ...settled.answer, name: null });
   const mine = by !== null && by.personId === viewerPersonId;
   const who = by === null ? null : mine ? "You" : (by.name ?? "Someone");
+  const came = settled.outcome?.text.trim() ?? "";
+  const says = came !== "" && came !== settled.answer?.label;
   const outcome =
     view.answeredHow === "dismissed" && who !== null
       ? resolve(mine ? KIN_ASK_ENDED_COPY.youDismissed : KIN_ASK_ENDED_COPY.theyDismissed(who))
-      : view.answeredHow === "card" && view.answerWords !== null && who !== null
+      : view.answeredHow === "card" && view.answerWords !== null && who !== null && !says
         ? resolve(
             mine
               ? KIN_ASK_ENDED_COPY.youAnswered(view.answerWords)
               : KIN_ASK_ENDED_COPY.theyAnswered(who, view.answerWords),
           )
-        : view.answerWords !== null && who !== null
+        : view.answeredHow !== "card" && view.answerWords !== null && who !== null
           ? `${who} replied: “${view.answerWords}”`
-          : settled.outcome !== null && settled.outcome.text.trim() !== settled.answer?.label
-            ? settled.outcome.text.trim()
+          : says
+            ? came
             : settled.answer !== null && who !== null
               ? `${who} chose “${oneLine(settled.answer.label)}”.`
               : settled.closedLine;
