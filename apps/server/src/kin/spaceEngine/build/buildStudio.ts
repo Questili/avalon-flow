@@ -25,9 +25,9 @@ import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
 import type { Cmd, Company, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
-import { namedHolders, type Asker, type SpaceBuild } from "./build.ts";
+import { namedHolders, noDraft, type Asker, type SpaceBuild } from "./build.ts";
 import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
-import { sealOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
+import { checkKeyOf, markOf, sealOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { playInto, stepsIn } from "./played.ts";
@@ -36,19 +36,6 @@ import { besideOf, together } from "./together.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { capital, listed, manyOf, roleWord } from "./words.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
-
-const checkKeyOf = (
-  orgId: string,
-  definition: number,
-  draft: SpaceDraft,
-  beside: ReadonlyArray<SpaceDraft>,
-) =>
-  JSON.stringify([
-    orgId,
-    definition,
-    `${draft.space}@${draft.rev}`,
-    ...beside.map(({ space, rev }) => `${space}@${rev}`),
-  ]);
 
 const OWNER_ROLE = "__owner__";
 const MAX_SANDBOXES = 48;
@@ -202,7 +189,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
   const sandboxes = new Map<string, SandboxEntry>();
   const revHistory = new Map<
     string,
-    { readonly rev: number; readonly body: string; readonly prevBody?: string }
+    Pick<SpaceDraft, "rev" | "at" | "body"> & { readonly prevBody?: string }
   >();
   const viewers = new Map<string, Map<string, ViewerSlot>>();
   const bumps = new Map<string, SubscriptionRef.SubscriptionRef<number>>();
@@ -213,19 +200,20 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     return { sources, defs };
   })();
 
-  const touchRev = (orgId: string, space: string, rev: number, body: string) => {
+  const touchRev = ({ orgId, space, rev, at, body }: SpaceDraft) => {
     const key = `${orgId}\0${space}`;
     const had = revHistory.get(key);
-    if (had === undefined) {
+    // Counting from 1 again, it is another draft, made after that one was discarded.
+    if (had === undefined || (rev <= had.rev && at !== had.at)) {
       if (revHistory.size >= MAX_PREV_BODIES) {
         const oldest = revHistory.keys().next().value;
         if (oldest !== undefined) revHistory.delete(oldest);
       }
-      revHistory.set(key, { rev, body });
+      revHistory.set(key, { rev, at, body });
       return undefined;
     }
     if (had.rev !== rev) {
-      revHistory.set(key, { rev, body, prevBody: had.body });
+      revHistory.set(key, { rev, at, body, prevBody: had.body });
       return had.body;
     }
     return had.prevBody;
@@ -260,18 +248,18 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
   const loadDraft = Effect.fn("SpaceStudio.loadDraft")(function* (asker: Asker, draftId: string) {
     yield* owners(asker);
     const draft = yield* drafts.get(asker.orgId, draftId);
-    if (draft === undefined) return yield* invalid("There is no draft of that Space.");
+    if (draft === undefined) return yield* noDraft;
     const company = yield* store.company(asker.orgId);
     const all = yield* drafts.all(asker.orgId);
     const { whole, asleep } = together(company, draft, all, yield* store.kept(asker.orgId));
-    const prevBody = touchRev(asker.orgId, draft.space, draft.rev, draft.body);
+    const prevBody = touchRev(draft);
     /** As people will meet it. */
     const c = whole.c && withAsleep(whole.c, asleep);
     return { draft, company, whole, c, asleep, prevBody };
   });
 
   const sandboxKey = (asker: Asker, draft: SpaceDraft) =>
-    `${asker.orgId}\0${asker.personId}\0${draft.space}\0${draft.rev}`;
+    `${asker.orgId}\0${asker.personId}\0${markOf(draft)}`;
 
   const getOrCreateSandbox = Effect.fn("SpaceStudio.sandbox")(function* (
     asker: Asker,
@@ -679,7 +667,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     key: string,
   ) {
     const draft = yield* drafts.get(asker.orgId, draftId);
-    if (draft === undefined) return yield* invalid("There is no draft of that Space.");
+    if (draft === undefined || draft.brought) return yield* noDraft;
     const company: Company = yield* store.company(asker.orgId);
     const beside = besideOf(
       company,
@@ -690,7 +678,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const live = awakeSources(company).some(
       (one) => one.space === draft.space && one.body === draft.body,
     );
-    const checkKey = checkKeyOf(draft.orgId, company.definition, draft, beside);
+    const checkKey = checkKeyOf(company.definition, draft, beside);
     const checking = deps.checks?.isRunning(checkKey) ?? false;
     const asked = draft.asked;
     const hasCard =

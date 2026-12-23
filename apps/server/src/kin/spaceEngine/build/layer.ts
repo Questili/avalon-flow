@@ -112,6 +112,12 @@ export const layer = Layer.effectContext(
             .draftSave(askerOf(asker), input)
             .pipe(Effect.tap(() => studio.notify(asker.orgId, input.space))),
       ),
+      draftDiscard: Effect.fn("SpaceBuilding.draftDiscard")(
+        (asker: SpaceAsker, input: Input<"draftDiscard">) =>
+          build
+            .discard(askerOf(asker), { space: input.draftId, rev: input.rev })
+            .pipe(Effect.tap(() => studio.notify(asker.orgId, input.draftId))),
+      ),
       draft: Effect.fn("SpaceBuilding.draft")((asker: SpaceAsker, input: Input<"draft">) =>
         build.draft(askerOf(asker), input.draftId),
       ),

@@ -82,6 +82,10 @@ export class SpaceBuilding extends Context.Service<
       asker: SpaceAsker,
       input: { readonly space: string; readonly body: string; readonly rev?: number | undefined },
     ) => Answer<KinEngineDraftView>;
+    readonly draftDiscard: (
+      asker: SpaceAsker,
+      input: Draft & { readonly rev: number },
+    ) => Answer<void>;
     readonly drafts: (asker: SpaceAsker) => Answer<ReadonlyArray<KinEngineDraftCard>>;
     readonly draft: (asker: SpaceAsker, input: Draft) => Answer<KinEngineDraftView>;
     readonly check: (

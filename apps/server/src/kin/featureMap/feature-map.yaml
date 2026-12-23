@@ -1544,12 +1544,12 @@ features:
 
   - id: space-draft
     name: Look over a new or changed Space before it goes live
-    synonyms: [Space draft, Publish a Space, Build a Space]
+    synonyms: [Space draft, Publish a Space, Build a Space, Discard a draft]
     tab: spaces
     web: [home, "section:Spaces"]
     phone: [tab:chats, KinEngineDraft]
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    note: An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it.
+    note: An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it. Until then they, or their agent, can discard it for good.
     tools: [space_guide, space_draft, space_check, space_publish_ask]
     proof:
       - apps/web/src/kin/engine/EngineAdjust.browser.test.tsx

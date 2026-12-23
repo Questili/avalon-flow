@@ -43,6 +43,9 @@ draft over the live version it was checked against. If a draft depends on anothe
 both are checked and published together. A card closes by itself once its draft changes or goes live
 another way.
 
+Don't want it? **Discard** on the draft throws it away for good, or ask your Chief of staff to. What is
+live stays as it is.
+
 A ready-made Space comes with only what it can't do without: Invoices brings Clients. Start another
 later, such as Projects, and its links appear in the ones you have, like a project on an invoice.
 

@@ -59,6 +59,15 @@ export function useKinDraftMoves(
   }, [pulse]);
 }
 
+/** Once a draft open here is gone, reads again what is listed, so it isn't there either. */
+export function useKinDraftGone(gone: boolean, refreshShown: () => void) {
+  const refresh = useEffectEvent(refreshShown);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reacts to the host's word that someone else discarded it
+  useEffect(() => {
+    if (gone) refresh();
+  }, [gone]);
+}
+
 const COPY = {
   changedBy: (name: string) =>
     msg`${{ name }} changed this draft. The sample records started again.`,
@@ -107,6 +116,16 @@ const COPY = {
     msg({
       context: "chat box, the person finishes the sentence",
     })`In the "${{ space }}" Space, please change `,
+} as const;
+
+/** Throwing a draft away, asked once, and what anyone else looking at it reads then. */
+export const KIN_DRAFT_DISCARD = {
+  action: msg({ context: "button, throws a Space's draft away" })`Discard`,
+  title: msg("Discard this draft?"),
+  detail: msg("This can't be undone."),
+  /** For a draft that would change a live Space. */
+  titleChanges: msg("Discard these changes?"),
+  gone: msg("This draft was discarded"),
 } as const;
 
 /** Said over a draft that someone else changed while it was open here. */

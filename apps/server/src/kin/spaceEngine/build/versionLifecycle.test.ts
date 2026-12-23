@@ -15,6 +15,7 @@ import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
@@ -235,6 +236,12 @@ const setup = (customCheck?: (ask: CheckAsk, n: number) => Stream.Stream<KinEngi
           delete race.between;
           if (between !== undefined) yield* between;
           return yield* drafts.save(draft, was);
+        }),
+        drop: Effect.fnUntraced(function* (draft) {
+          const { between } = race;
+          delete race.between;
+          if (between !== undefined) yield* between;
+          return yield* drafts.drop(draft);
         }),
       },
       engine: ENGINE_ID,
@@ -754,7 +761,90 @@ it.effect("an open publish card closes by itself however its draft moves on or g
     const { checkId } = yield* post("live");
     yield* build.publish(rhea, { draftId: "orders", checkId });
     assert.deepEqual(yield* Queue.take(closed), ["live", "Published"]);
+
+    yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PACKED });
+    yield* post("dropped");
+    yield* build.discard(rhea, { space: "orders" });
+    assert.deepEqual(yield* Queue.take(closed), ["dropped", "Discarded"]);
     assert.strictEqual(yield* Queue.size(closed), 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a discarded draft is gone for good, and only that", () =>
+  Effect.gen(function* () {
+    const release = yield* Deferred.make<void>();
+    const started = yield* Deferred.make<void>();
+    let isSlow = false;
+    const { act, build, drafts, publishBody, race, runCheck, store } = yield* setup((ask, n) =>
+      isSlow
+        ? Stream.unwrap(
+            Effect.as(
+              Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)),
+              passCheck(ask, n),
+            ),
+          )
+        : passCheck(ask, n),
+    );
+    yield* publishBody("orders", ORDERS_V1);
+    yield* act("rhea", [{ do: "add", kind: "orders", with: { name: "Signs", total: 100 } }]);
+    const before = yield* store.company(orgId);
+
+    // Nobody loses words they saved meanwhile, or a draft that isn't theirs, unread.
+    yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PACKED });
+    const mine = yield* build.draft(rhea, "orders");
+    race.between = build
+      .patch(meera, { space: "orders", set: { name: "Meera's orders" } })
+      .pipe(Effect.asVoid, Effect.orDie);
+    yield* Effect.flip(build.discard(rhea, { space: "orders", rev: mine.rev }));
+    yield* Effect.flip(build.discard(rhea, { space: "orders" }));
+    const theirs = yield* build.draft(rhea, "orders");
+    assert.include(theirs.body, "Meera's orders");
+    yield* Effect.flip(build.discard(by("dev", false), { space: "orders", rev: theirs.rev }));
+
+    // Another made while its check still runs is not what that check passed.
+    isSlow = true;
+    const slow = yield* runCheck("orders").pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+    yield* build.discard(rhea, { space: "orders", rev: theirs.rev });
+    assert.strictEqual((yield* Effect.flip(build.draft(rhea, "orders"))).reason, "not_found");
+    const after = yield* store.company(orgId);
+    assert.deepEqual([after.definition, after.sources], [before.definition, before.sources]);
+    assert.strictEqual(
+      yield* build.store
+        .list(orgId, { id: "rhea", owner: true, roles: [] }, { kind: "orders", size: 1 })
+        .pipe(Effect.map((one) => one?.count)),
+      1,
+    );
+    yield* TestClock.adjust("1 second");
+    while ((yield* drafts.get(orgId, "orders"))?.rev !== theirs.rev)
+      yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PAID_TO_CLOSE });
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(slow);
+    assert.isUndefined((yield* build.draft(rhea, "orders")).report);
+    // What is live already is no draft.
+    yield* build.discard(rhea, { space: "orders" });
+    yield* Effect.flip(build.discard(rhea, { space: "orders" }));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("what came along with a ready-made Space goes when nothing left needs it", () =>
+  Effect.gen(function* () {
+    const { build, drafts } = yield* setup(passCheck);
+    const left = Effect.map(drafts.all(orgId), (all) => all.map((one) => one.space));
+    yield* build.startReady(rhea, "invoices");
+    const alone = yield* left;
+    assert.include(alone, "clients");
+    yield* build.startReady(rhea, "projects");
+    // Invoices can't be read without it, so it only stops being anyone's own.
+    yield* build.discard(rhea, { space: "projects" });
+    assert.sameMembers(yield* left, alone);
+    assert.isEmpty((yield* build.draft(rhea, "invoices")).problems);
+    assert.deepEqual(
+      (yield* build.drafts(rhea)).map((one) => one.space),
+      ["invoices"],
+    );
+    yield* build.discard(rhea, { space: "invoices" });
+    assert.isEmpty(yield* left);
   }).pipe(Effect.provide(layer)),
 );
 

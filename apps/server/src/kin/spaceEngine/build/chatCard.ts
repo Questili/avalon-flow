@@ -150,7 +150,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   );
 });
 
-/** Closes every publish card whose tap would now publish nothing: its draft moved on or is live. */
+/** Closes every publish card whose tap would now publish nothing: its draft moved on, is live or is gone. */
 export const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
   orgId: KinOrgId,
   chat: Pick<KinChatService["Service"], "closeReplaced">,
@@ -173,12 +173,14 @@ export const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function
       outcome:
         stands === "live"
           ? { title: "Published", text: "Published from its draft." }
-          : { title: "Out of date", text: "The draft changed after this card." },
+          : stands === "gone"
+            ? { title: "Discarded", text: "The draft was discarded." }
+            : { title: "Out of date", text: "The draft changed after this card." },
     });
   }
 });
 
-/** Runs it once now, then after every draft saved and every change to a Space. */
+/** Runs it once now, then after every draft saved or discarded and every change to a Space. */
 export const followPublishCards = Effect.fn("SpacePublishCard.follow")(function* (
   orgId: KinOrgId,
   chat: Pick<KinChatService["Service"], "closeReplaced">,
