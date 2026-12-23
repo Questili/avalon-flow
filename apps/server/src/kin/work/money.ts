@@ -7,8 +7,6 @@ import {
   type KinCurrencyRate,
   type KinMoney,
   type KinMoneyAbout,
-  formatKinWhen,
-  KIN_TEXT_LOCALE,
   parseKinMoney,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -46,12 +44,6 @@ export const formatMoney = (money: KinMoney) => formatMinor(BigInt(money.minor),
 /** Exact minor units of any size, `-₹1,200.50` below zero; never through a float. */
 export const formatMinor = (minor: bigint, currency: string) =>
   formatKinMoney(minor, currency, { cents: "always" });
-
-/** `minor` rounded to a whole major unit: rupees, dollars, yen. */
-export const roundToWhole = (minor: number, currency: string) => {
-  const unit = 10 ** currencyDigits(currency);
-  return Math.round(minor / unit) * unit;
-};
 
 /** A line people read: `₹4,20,000`, with paise only when there are some. */
 export const formatMoneyPlain = (money: KinMoney) => formatKinMoney(money.minor, money.currency);
@@ -126,11 +118,7 @@ export const dayIn = (ms: number, zone: string) =>
 /** An instant as `zone`'s own clock reads it, with its offset: `2026-12-05T00:16:00.000+14:00`. */
 export const timeIn = (ms: number, zone: string) =>
   DateTime.formatIsoOffset(DateTime.makeZonedUnsafe(ms, { timeZone: zone }));
-export const dayOrTime = (at: string, allDay: boolean, zone: string) =>
-  allDay ? dayIn(Date.parse(at), zone) : timeIn(Date.parse(at), zone);
-/** `Mon 23 Nov 2026`: the day an instant falls on in `zone`, beside a due's machine value. */
-export const dayWords = (ms: number, zone: string) =>
-  formatKinWhen(ms, "dayYear", { zone, locale: KIN_TEXT_LOCALE }).replace(/,/g, "");
+
 /** `2026-11` from a day. */
 export const monthOf = (day: string) => day.slice(0, 7);
 /**
@@ -178,32 +166,6 @@ export const farAbove = (
   return money.currency === home && size > EMPTY_LIST_MAJOR * 10n ** BigInt(currencyDigits(home))
     ? `${formatMoney(money)} is far above what ${listName} holds so far. ${CHECK_IT}`
     : undefined;
-};
-
-/** One unit price times its decimal quantity, rounded half up once in minor units. */
-export const pricedQuantity = (text: string, minor: number) => {
-  const quantity = /^(\d{1,9})(?:\.(\d{1,3}))?$/u.exec(text);
-  if (quantity === null) return undefined;
-  const places = quantity[2] ?? "";
-  const den = 10n ** BigInt(places.length);
-  const product = BigInt(minor) * BigInt(`${quantity[1]}${places}`);
-  return product / den + (2n * (product % den) >= den ? 1n : 0n);
-};
-
-/** What typed lines come to before tax, each quantity times rate rounded half up; none if unread. */
-export const linesBeforeTax = (
-  lines: ReadonlyArray<{ readonly quantity: string; readonly rate: string }>,
-  currency: string,
-): KinMoney | undefined => {
-  let total = 0n;
-  for (const line of lines) {
-    const rate = parseAmount(line.rate, currency);
-    if ("error" in rate || rate.money.currency !== currency) return undefined;
-    const amount = pricedQuantity(line.quantity, rate.money.minor);
-    if (amount === undefined) return undefined;
-    total += amount;
-  }
-  return total > BigInt(Number.MAX_SAFE_INTEGER) ? undefined : { minor: Number(total), currency };
 };
 
 /** An invoice dated after its own due day, as days in the owner's zone. */

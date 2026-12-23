@@ -2,7 +2,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   KIN_DOC_KINDS,
-  KIN_LISTS_NEVER_TEAM,
   KinFieldValue,
   type KinRecordState,
   type KinWorkListName,
@@ -157,10 +156,6 @@ export const LISTS: Record<ListName, List> = {
     fields: ["home"],
   },
 };
-
-export const PRESET_IDS = ["expenses", "invoices", "dates", "receipts", "quotes"] as const;
-
-export const TEAM_LIST_RESERVED = [...Object.keys(LISTS), ...KIN_LISTS_NEVER_TEAM];
 
 /** The true list, for a client that knows lists newer than `workListOf` reads them as. */
 export const listNameOf = (registerId: string) =>

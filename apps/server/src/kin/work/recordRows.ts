@@ -166,23 +166,6 @@ export const actorOf = (kind: string, id: string | null): Actor =>
  */
 export const isSuggestion = (row: { readonly confirmed: number }) => row.confirmed === 0;
 
-/** `isSuggestion` in SQL, for an entry `r`: true for one that was kept. */
-export const keptEntry = (sql: SqlClient.SqlClient) => sql`r.confirmed = 1`;
-
-/**
- * The one rule for what a figure, a chart or a file counts: an entry `r` that isn't void, dropped
- * or undone, unless the filter it answers names dropped entries itself, and isn't a suggestion.
- * Every query that adds up or exports amounts uses it or `countedPayment`; `counted.test.ts` finds
- * one that doesn't.
- */
-export const countedEntry = (
-  sql: SqlClient.SqlClient,
-  asked?: ReadonlyArray<KinRecordState> | undefined,
-) =>
-  asked?.includes("dropped") === true
-    ? keptEntry(sql)
-    : sql`r.state <> 'dropped' AND ${keptEntry(sql)}`;
-
 const pullNumber = (url: string) => {
   const found = /\/pull\/(\d+)(?:[/?#]|$)/.exec(url)?.[1];
   return found === undefined ? undefined : Number.parseInt(found, 10);

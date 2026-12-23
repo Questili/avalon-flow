@@ -432,16 +432,6 @@ export const rememberRefused = Effect.fn("KinCompanyProfile.rememberRefused")(fu
 export const countryChosenLine = (country: string, currency: string) =>
   `This company's country is chosen now: ${country}, so Avalon Flow keeps its books in ${currency}. What Avalon Flow refused you before for want of it can be recorded now.`;
 
-/**
- * Whether a document may print a client's tax number: never for a company that said it is not
- * registered for its tax, nor while one whose Company details keep its number has none.
- */
-export const printsClientTaxNumber = (
-  profile: Pick<KinCompanyProfile, "taxRegistered" | "gstin" | "country">,
-) =>
-  profile.taxRegistered !== false &&
-  (profile.gstin !== null || regionOf(profile.country)?.keepsTaxNumber !== true);
-
 /** What an agent is told of a company its owner said is not registered for its tax; else nothing. */
 export const notRegisteredFact = (
   profile: Pick<KinCompanyProfile, "taxRegistered" | "country" | "tax">,
