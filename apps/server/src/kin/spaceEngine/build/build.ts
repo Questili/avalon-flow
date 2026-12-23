@@ -24,7 +24,7 @@ import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
 import { heldIn, offeredIn } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
-import { makeMemoryStore } from "../service/memoryStore.ts";
+import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
 import type { CheckAsk, Company, HeldRole, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
@@ -939,7 +939,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           );
     let at = examples[0]?.today ?? "2026-01-01";
     const { orgId, home = KIN_DEFAULT_HOME_CURRENCY } = asker;
-    const pretend = makeMemoryStore({ sources, today: () => at, home });
+    const pretend = makeMemoryStore({ sources, today: () => at, home, c: state.c, most: TRIED });
     yield* playInto(pretend, orgId, { ...state.def, examples }, home, (next) => {
       at = next;
     });

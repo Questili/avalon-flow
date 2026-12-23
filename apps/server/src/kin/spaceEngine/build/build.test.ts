@@ -1092,7 +1092,7 @@ roles:
       assert.lengthOf(monthly.json.parts, 1, monthly.text);
       assert.strictEqual(monthly.json.parts[0].key, "2026-12");
 
-      // 5. space_map surfaces move transitions/tap and space_check fails fast on broken examples.
+      // 5. space_map surfaces move transitions/tap and space_check stops at broken examples.
       const mapNow = yield* callLocal("space_map", {});
       assert.isFalse(mapNow.failed, mapNow.text);
       const accMap = mapNow.json.spaces[0].kinds.find(
@@ -1106,18 +1106,20 @@ roles:
     today: 2026-12-22
     steps:
       - {add: accounts, as: a, with: {name: Test}}
-      - {expect: {a.done: true}}
+      - {expect: {a.done: true, collected: 0}}
 `,
       );
-      let checkerRan = false;
+      // Only the check plays them: it runs apart, and an example can go on for as long as it likes.
+      const asked: Array<ReturnType<typeof fullCheck>> = [];
       const fastBuild = makeSpaceBuild({
         store: makeMemoryStore({ sources: [], today: () => "2026-12-22" }),
         drafts: memoryDrafts(),
         engine: ENGINE_ID,
         people: () => Effect.succeed([{ id: rhea, name: "Rhea", owner: true, here: true }]),
-        check: () => {
-          checkerRan = true;
-          return Stream.empty;
+        check: (ask) => {
+          const report = fullCheck(ask);
+          asked.push(report);
+          return Stream.make({ _tag: "finished" as const, checkId: "quick-1", report });
         },
       });
       const callFast = (name: string, args: Record<string, unknown>) =>
@@ -1125,9 +1127,9 @@ roles:
       yield* callFast("space_draft", { space: "quickfail", body: brokenEx });
       const fastFail = yield* callFast("space_check", { space: "quickfail" });
       assert.strictEqual(fastFail.json.result, "failed", fastFail.text);
-      assert.isFalse(
-        checkerRan,
-        "space_check must fail fast on broken examples before model search",
+      assert.deepStrictEqual(
+        asked.map(({ states, unchecked }) => [states, unchecked]),
+        [[0, ["The full search waits until every example step passes."]]],
       );
       assert.include(fastFail.json.problems[0].say, "a.done is false");
 

@@ -744,6 +744,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       );
     return { node: unit, late: worked.late };
   };
+  /** How many values of each kind are worked out so far. */
+  const found = new Map<string, number>();
   const valueNode = (k: string, v: string, stack: string[], place: string): Val => {
     const ck = kinds[k]!,
       have = ck.values[v];
@@ -765,9 +767,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     );
     const made: Val = {
       name: v,
-      i: Object.keys(def.kinds[k]!.values!).indexOf(v),
+      i: found.get(k) ?? 0,
       ...marked(node, def.kinds[k]!.values![v]!, `kinds.${k}.values.${v}`),
     };
+    found.set(k, made.i + 1);
     sizes.set(made, counted(node, `kinds.${k}.values.${v}`));
     return (ck.values[v] = made);
   };

@@ -1,3 +1,4 @@
+import { KinChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
@@ -262,6 +263,17 @@ const diff = (was: Rec | undefined, now: Rec) => {
   return { was: before, became: after };
 };
 
+/**
+ * Formula steps one question may take where anyone's definition is tried: a few hundredths of a
+ * second. The ready-made Spaces take under a twentieth of this.
+ */
+export const TRIED = 2_000_000;
+const tooMuch = new KinChatError({
+  reason: "limit",
+  message:
+    "This works through too much to try here. Use fewer records in the examples, or simpler sums.",
+});
+
 /** `SpaceStore` over the engine's own `decide` and reader. Draws drafts and stands in for tables in tests. */
 export const makeMemoryStore = (options: {
   readonly sources: ReadonlyArray<Source>;
@@ -270,12 +282,16 @@ export const makeMemoryStore = (options: {
   /** The currency the company keeps its books in. */
   readonly home?: string;
   readonly company?: () => CompanyDetails;
+  /** The same sources, where they are compiled already. */
+  readonly c?: C | undefined;
+  /** The most formula steps one question may take. With it, other work gets a turn before each. */
+  readonly most?: number;
 }): SpaceStore => {
   const rooms = new Map<string, Room>();
   const roomOf = (org: string): Room => {
     let room = rooms.get(org);
     if (room === undefined) {
-      const c = withHeldRoles(compileSources(options.sources).c);
+      const c = withHeldRoles(options.c ?? compileSources(options.sources).c);
       const paused = new Set<string>();
       room = {
         company: { c, sources: options.sources, definition: 0, paused },
@@ -298,12 +314,18 @@ export const makeMemoryStore = (options: {
     }
     const day = options.today();
     const { now: _was, ...rest } = room.state;
+    let left = options.most ?? Infinity;
+    const spend = (steps: number) => {
+      left -= steps;
+      if (left < 0) throw tooMuch;
+    };
     room.state = {
       ...rest,
       today: day.slice(0, 10),
       ...(day.length > 10 ? { now: day } : {}),
       ...(options.home === undefined ? {} : { home: options.home }),
       ...(options.company === undefined ? {} : { company: options.company() }),
+      ...(options.most === undefined ? {} : { spend }),
     };
     return room;
   };
@@ -652,5 +674,17 @@ export const makeMemoryStore = (options: {
         }),
       ),
   };
-  return store;
+  if (options.most === undefined) return store;
+  const next =
+    <A extends ReadonlyArray<unknown>, B, E>(ask: (...given: A) => Effect.Effect<B, E>) =>
+    (...given: A) =>
+      Effect.andThen(Effect.yieldNow, ask(...given));
+  return {
+    ...store,
+    record: next(store.record),
+    list: next(store.list),
+    figure: next(store.figure),
+    titles: next(store.titles),
+    act: next(store.act),
+  };
 };

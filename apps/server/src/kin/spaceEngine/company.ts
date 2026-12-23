@@ -10,7 +10,7 @@ import {
   type KindDef,
 } from "./lang.ts";
 import type { Source } from "./types.ts";
-import { yaml } from "./yaml.ts";
+import { yamlOf } from "./yaml.ts";
 
 export type Combined = {
   def: Def;
@@ -238,9 +238,10 @@ export function compileSources(sources: ReadonlyArray<Pick<Source, "space" | "bo
 } {
   const unread: Problem[] = [];
   const defs: Def[] = [];
-  for (const { space, body } of sources)
+  for (const source of sources) {
+    const { space } = source;
     try {
-      const d = yaml(body);
+      const d = yamlOf(source);
       if (!isMap(d)) throw new Error("It is empty.");
       if (d.space !== space)
         unread.push(
@@ -250,6 +251,7 @@ export function compileSources(sources: ReadonlyArray<Pick<Source, "space" | "bo
     } catch (e) {
       unread.push(new Problem(space, (e as Error).message));
     }
+  }
   const { c, problems } = compile(defs);
   return { c, problems: [...unread, ...problems] };
 }

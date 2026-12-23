@@ -3,7 +3,16 @@ import { KIN_CURRENCY_CODES, KIN_DEFAULT_HOME_CURRENCY, kinCurrency } from "@t3t
 import * as DateTime from "effect/DateTime";
 
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
-import { fieldNode, largest, placesOf, type C, type CKind, type Node, type T } from "./lang.ts";
+import {
+  fieldNode,
+  inside,
+  largest,
+  placesOf,
+  type C,
+  type CKind,
+  type Node,
+  type T,
+} from "./lang.ts";
 import { holding, recIn } from "./recList.ts";
 import { stateOf } from "./textShapes.ts";
 import type { Raw } from "./types.ts";
@@ -41,6 +50,8 @@ export type State = {
   company?: CompanyDetails;
   by: Record<string, Rec[]>;
   n: Record<string, number>;
+  /** Told how much each reading takes, and throws once that is too much. */
+  spend?: ((steps: number) => void) | undefined;
 };
 export const momentOf = (s: State) => s.now ?? `${s.today}T00:00`;
 /** The currency the company keeps its books in. */
@@ -221,9 +232,24 @@ const merge = (a: Bag, pa: number, b: Bag, pb: number, sign: number, p: number):
   return out;
 };
 
+const sizes = new WeakMap<Node, number>();
+/** The steps of a formula. What is inside an aggregate counts again for each record it reads. */
+const sizeOf = (n: Node | undefined): number => {
+  if (n === undefined) return 0;
+  let size = sizes.get(n);
+  if (size === undefined) {
+    size = 1;
+    if (n.op !== "agg") for (const part of inside(n)) size += sizeOf(part);
+    sizes.set(n, size);
+  }
+  return size;
+};
 const fns = new WeakMap<Node, Fn>();
 const NOBODY = {} as Rec;
-export const run = (x: Cx, n: Node, r: Rec = NOBODY): Cell => fn(n)(x, r);
+export const run = (x: Cx, n: Node, r: Rec = NOBODY): Cell => {
+  x.s.spend?.(sizeOf(n));
+  return fn(n)(x, r);
+};
 const fn = (n: Node): Fn => {
   let f = fns.get(n);
   if (!f) fns.set(n, (f = build(n)));
@@ -295,6 +321,7 @@ function build(n: Node): Fn {
         if (had !== undefined) return had;
         const at = x.at ? x.at(r, name) : x;
         if (!at) return (m[i] = null);
+        x.s.spend?.(sizeOf(x.c.kinds[kind]!.values[name]!.node));
         return (m[i] = at === x ? f(x, r) : run(at, n, r));
       };
     }
@@ -520,7 +547,10 @@ export function* counted(x: Cx, n: Extract<Node, { op: "agg" }>, r: Rec): Genera
   if (n.from && (!spanFrom || !spanTo)) return;
   const sub = within(x, r);
   const list = x.s.by[n.kind]!;
+  const { spend } = x.s;
+  const each = spend && 1 + inside(n).reduce((all, part) => all + sizeOf(part), 0);
   for (const c of n.link ? holding(list, n.link, r.id) : list) {
+    if (each !== undefined) spend!(each);
     if (c.undone || (x.see && !x.see(c))) continue;
     if (where && where(sub, c) !== true) continue;
     if (on) {
