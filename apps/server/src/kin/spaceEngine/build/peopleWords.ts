@@ -168,6 +168,18 @@ const reachOf = (c: C, grants: ReadonlyArray<CGrant>): Reach => {
 const beyond = (less: Reach, more: Reach): Reach =>
   more.filter((one) => !less.some((wide) => wide.isSubsetOf(one)));
 const isEach = (reach: Reach) => reach.some((one) => one.size === 0);
+/** Whether every one of these names whoever is asking, such as "added_by = me". */
+const isTheirs = (reach: Reach) =>
+  reach.length > 0 &&
+  reach.every((one) =>
+    [...one].some((test) => {
+      const [node] = JSON.parse(test) as [Node];
+      if (node.op === "has") return node.b.op === "me" && node.a.op === "field";
+      if (node.op !== "cmp" || node.o !== "=") return false;
+      const other = node.a.op === "me" ? node.b : node.b.op === "me" ? node.a : undefined;
+      return other?.op === "field" || (other?.op === "fact" && other.name === "added_by");
+    }),
+  );
 /** Whether some may have been lost only on paper: another test stands in the place of theirs. */
 const isUnsure = (less: Reach, more: Reach) =>
   !isEach(beyond(less, more)) && beyond(more, less).length > 0;
@@ -180,7 +192,7 @@ type Part =
   | {
       readonly t: "kind";
       readonly kind: string;
-      /** "" for all of them, or "some ", "some other ". */
+      /** "" for all of them, or "some ", "their own ", "some other ". */
       readonly which: string;
       /** What they aren't shown on those. */
       readonly hides: ReadonlyArray<string>;
@@ -257,6 +269,7 @@ function partsOf(
     const [had, has] = [grantsOn(less, kind), grantsOn(more, kind)];
     const open = reachOf(less.c, had);
     const all = isEach(reachOf(c, has)) && c.kinds[kind]!.follows.length === 0;
+    const limited = isTheirs(reachOf(c, has)) ? "their own " : "some ";
     const isFresh = had.length === 0;
     const opened = beyond(open, reachOf(c, has));
     const followed = !isFresh && followsMore(less, more, kind, isLoss);
@@ -265,7 +278,7 @@ function partsOf(
         t: "kind",
         kind,
         which:
-          isFresh && isLoss ? "" : isLoss ? "some " : all ? "" : isFresh ? "some " : "some other ",
+          isFresh && isLoss ? "" : isLoss ? "some " : all ? "" : isFresh ? limited : "some other ",
         hides: isLoss ? [] : withheld(more, kind),
         maybe: isLoss && !isFresh && (!opened.length || isUnsure(open, reachOf(c, has))),
       });
@@ -280,7 +293,11 @@ function partsOf(
       const by = beyond(had, has);
       if (by.length === 0) return undefined;
       if (gave.length === 0)
-        return { which: isLoss || isEverywhere ? "" : "some ", maybe: false, by };
+        return {
+          which: isLoss || isEverywhere ? "" : isTheirs(has) ? "their own " : "some ",
+          maybe: false,
+          by,
+        };
       return { which: isLoss ? "some " : "other ", maybe: isLoss && isUnsure(had, has), by };
     };
     for (const name of moneyFirst(c, kind, Object.keys(c.kinds[kind]!.values))) {
@@ -401,7 +418,9 @@ const kindsSay = ({ def }: C, parts: ReadonlyArray<Part>, all: string) =>
         : [
             which === ""
               ? `${all}${listed(some.map(({ kind }) => manyOf(def, kind)))}`
-              : `some ${listed(some.map(({ kind }) => `${which.slice("some ".length)}${manyOf(def, kind)}`))}`,
+              : which.startsWith("some ")
+                ? `some ${listed(some.map(({ kind }) => `${which.slice("some ".length)}${manyOf(def, kind)}`))}`
+                : `${which}${listed(some.map(({ kind }) => manyOf(def, kind)))}`,
           ],
   );
 

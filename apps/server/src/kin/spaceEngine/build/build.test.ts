@@ -1273,6 +1273,20 @@ roles:
   assert.deepStrictEqual(said(live, some, ["all: team"]).lines, [
     "Everyone will no longer see some freelancers.",
   ]);
+  // Whose they are is said when the rule is that they are their own.
+  const none = live.replace(/ {2}rates:\n.*\n/, "");
+  const own = (see: string) =>
+    said(
+      none.replace(/ {2}team:\n.*\n/, "  team: {}\n"),
+      none.replace("{see: all, show: [name, trade], do: []}", `{see: "${see}", do: [add, edit]}`),
+      ["dev: team"],
+    ).lines;
+  assert.deepStrictEqual(own("added_by = me"), [
+    "Dev will see their own freelancers and can add and edit their own freelancers.",
+  ]);
+  assert.deepStrictEqual(own("added_by = me or trade = 'rigger'"), [
+    "Dev will see some freelancers and can add and edit some freelancers.",
+  ]);
 });
 
 it("a card for people with several roles is right about steps, totals over everything and fixed details", () => {
@@ -1518,14 +1532,16 @@ it("a card names a kind or a detail for someone exactly when what they really se
       let waiting: string[] = [];
       for (const item of seen.split(/, | and /).filter(Boolean)) {
         const [, word = "", on] =
-          /^(?:all |some )?(?:other )?(\w+)(?: on (?:some |other )?(\w+))?$/.exec(item)!;
+          /^(?:all |some |their own )?(?:other )?(\w+)(?: on (?:some |other |their own )?(\w+))?$/.exec(
+            item,
+          )!;
         if (KINDS.includes(word)) kinds.add(word);
         else waiting.push(word);
         if (on === undefined) continue;
         for (const name of waiting) names.add(`${name} on ${on}`);
         waiting = [];
       }
-      for (const [, on] of does.matchAll(/(?:edit|and)(?= (?:some |other )?(\w+))/g))
+      for (const [, on] of does.matchAll(/(?:edit|and)(?= (?:some |other |their own )?(\w+))/g))
         if (KINDS.includes(on!)) names.add(`edit on ${on}`);
     }
     return { kinds, names };
