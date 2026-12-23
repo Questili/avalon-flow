@@ -87,6 +87,14 @@ const sealedAs = Effect.fn("SpaceImportCard.sealed")(function* (orgId: KinOrgId,
   return row === undefined ? undefined : decoded(row.asked);
 });
 
+const cellsOf = (row: string) =>
+  row.split("\u001f").filter((cell, at, all) => cell !== "" && all.indexOf(cell) === at);
+/** Whether two rows say mostly the same: a date or a note put right keeps it the same row. */
+const isSameRow = (one: ReadonlyArray<string>, other: ReadonlySet<string>) =>
+  one.filter((cell) => other.has(cell)).length * 2 > Math.max(one.length, other.size);
+/** Enough rows to tell a card put right from another one, however long both are. */
+const COMPARED = 40;
+
 /** Open cards in this chat for mostly the same rows of the same kind: the new one is that one put right. */
 const olderOf = Effect.fn("SpaceImportCard.older")(function* (
   orgId: KinOrgId,
@@ -99,13 +107,14 @@ const olderOf = Effect.fn("SpaceImportCard.older")(function* (
     FROM kin_card_plans p JOIN kin_widgets w USING (org_id, chat_id, widget_id)
     WHERE p.org_id = ${orgId} AND p.chat_id = ${chatId} AND w.closed_at IS NULL
       AND json_extract(p.plan_json, '$.kind') = 'space_import'`;
-  const here = new Set(rows);
+  const here = rows.map((row) => new Set(cellsOf(row)));
   const older: Array<string> = [];
   for (const { id, ask } of open) {
     const had = yield* sealedAs(orgId, ask);
     if (had === undefined || had.input.kind !== input.kind) continue;
-    const shared = had.rows.filter((row) => here.has(row)).length;
-    if (shared * 2 >= Math.min(had.rows.length, rows.length)) older.push(id);
+    const some = had.rows.slice(0, COMPARED).map(cellsOf);
+    const shared = some.filter((row) => here.some((one) => isSameRow(row, one))).length;
+    if (shared * 2 >= Math.min(some.length, rows.length)) older.push(id);
   }
   return older;
 });

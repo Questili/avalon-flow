@@ -65,7 +65,7 @@ export const GUIDE = `A Space is one YAML definition. Any unlisted key is refuse
 Flow
 1. space_map first. Start from a \`ready\` one when it fits. Link to existing kinds with \`uses\`; never make a second one. Keep a Space to 2–4 kinds.
 2. Draft at once; the publish card asks whether to build it. Ask first (at most 3) only what changes what gets built and can't be guessed. Build what they asked for and what it can't work without; offer extras in one line.
-3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask, with give: [{role, person}] if they said who should have it. Only an owner's tap publishes. Never drop a live kind or stage. Once live, a list or file they already keep goes in with space_import.
+3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask, with give: [{role, person}] if they said who should have it. Only an owner's tap publishes. Never drop a live kind or stage. Once live, a list or file they already keep goes in with space_import; if its rows bring numbers of their own, give that serial their pattern before publishing.
 
 icon (top-level, after name): always set the closest of
   ${KIN_ENGINE_ICONS.join(" | ")}
