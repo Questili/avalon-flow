@@ -737,7 +737,7 @@ features:
     tools: [doc_history, doc_restore]
     proof:
       - packages/client-runtime/src/kin/kinDocChanges.test.ts
-      - .agents/skills/verify-kin/scripts/invoice-multiturn-pdf.sh
+      - apps/server/src/kin/docs/docs.test.ts
     walk: [web, phone]
 
   - id: doc-changes
@@ -823,14 +823,14 @@ features:
       - How our invoices look
     tab: settings
     web: [settings, section:Company details]
-    phone: [SettingsKin, KinCompany]
+    phone: [SettingsKin, KinCompany, KinCompanyForm]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [company_profile]
     note: >-
-      The phone reads one screen (legal name and address, tax, bank, time zone, Stop all agents)
-      and takes the phone's country in one tap while a new company has none; editing, brand,
-      templates and the data export are on the computer.
+      The phone shows and edits the details (legal name and address, tax, bank, country) and takes
+      its own country in one tap while a new company has none; brand and templates are on the
+      computer.
     depth_reason: >-
       A long settings form (legal details, brand, templates) that stays a page like the rest of
       Settings; the owner's rule says forms are sheets, so this is an open exception.

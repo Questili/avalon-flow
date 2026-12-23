@@ -16,6 +16,7 @@ import { KIN_ONLY } from "../../../lib/kinOnly";
 import { useOpenWorkspaceDetail } from "../../layout/useOpenWorkspaceDetail";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 import {
+  KIN_OPEN_RECORD,
   kinTaskCardWithoutThread,
   type KinTaskCardView,
   type KinTaskTone,
@@ -105,6 +106,7 @@ export function KinTaskDetails({
   readonly environmentId: EnvironmentId;
   readonly readOnly: boolean;
 }) {
+  const m = useMessages();
   const open = useKinWorkLink();
   const key = task.workKey;
   return (
@@ -112,7 +114,7 @@ export function KinTaskDetails({
       {key === null ? null : (
         <View className="flex-row">
           <Chip
-            label={key}
+            label={m(KIN_OPEN_RECORD)}
             onPress={() => open("KinRecordLanding", { environmentId, orgId: task.orgId, key })}
           />
         </View>

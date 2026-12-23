@@ -8,7 +8,13 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { KinOrgId, KinPersonId, KinRecordId, type KinWorkPrincipal } from "@t3tools/contracts";
+import {
+  KinChatId,
+  KinOrgId,
+  KinPersonId,
+  KinRecordId,
+  type KinWorkPrincipal,
+} from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -28,6 +34,7 @@ import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinShell from "./old/KinShell.ts";
 import { readProfile } from "../../work/companyProfile.ts";
+import { migrateTaskCommentsForRecord } from "../../work/taskCommentCarryOver.ts";
 import * as KinImport from "./old/KinImport.testkit.ts";
 import * as KinRecords from "./old/KinRecords.ts";
 import { logTouch } from "./old/touches.ts";
@@ -44,6 +51,7 @@ import { columnsOf, fieldsOf } from "../store/load.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as KinChat from "../../chat/layer.ts";
 import { heldFiles } from "../../chat/keptFiles.ts";
+import { typedSql } from "../../chat/keySent.ts";
 import * as KinPulse from "../../pulse/KinPulse.ts";
 import { liveHolds } from "../../pulse/holds.ts";
 import { untold } from "../../pulse/told.ts";
@@ -452,12 +460,12 @@ const seedWhatIsEasyToLose = Effect.fnUntraced(function* (rows: {
     WHERE org_id = ${orgId} AND record_id = ${expRow.recordId}`;
   yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
       author_id, body, files_json, request_hash, created_at, removed_at, removed_by_kind,
-      removed_by_id)
+      removed_by_id, coding_agent_key)
     VALUES (${orgId}, 'cmt_1', ${taskRow.recordId}, 1, 'person', 'zoya', 'Client liked the second one',
         ${JSON.stringify([{ type: "file", id: "att_note", name: "menu.pdf", mimeType: "application/pdf", sizeBytes: 10 }])},
-        'h1', ${NOW - 5 * DAY}, NULL, NULL, NULL),
+        'h1', ${NOW - 5 * DAY}, NULL, NULL, NULL, 'key-zoya'),
       (${orgId}, 'cmt_2', ${taskRow.recordId}, 2, 'person', 'dev', 'Wrong task', '[]', 'h2',
-        ${NOW - 4 * DAY}, ${NOW - 3 * DAY}, 'person', 'dev')`;
+        ${NOW - 4 * DAY}, ${NOW - 3 * DAY}, 'person', 'dev', NULL)`;
   yield* sql`INSERT INTO kin_record_comment_files (org_id, attachment_id, comment_id)
     VALUES (${orgId}, 'att_note', 'cmt_1')`;
   yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
@@ -1453,6 +1461,9 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
   "table: a comment's words": db(
     "UPDATE kin_engine_record_notes SET body = 'zz' WHERE author_id = 'zoya'",
   ),
+  "table: a coding agent's comment as the person's own": db(
+    "UPDATE kin_engine_record_notes SET coding_agent_key = NULL",
+  ),
   "table: a word to search by": db(
     "DELETE FROM kin_engine_words_of WHERE word_id = (SELECT MIN(word_id) FROM kin_engine_words_of)",
   ),
@@ -1919,6 +1930,14 @@ describe("Space movein one-time transfer", () => {
           "att_note",
           "att_rcpt_figma",
         ]);
+        // What Zoya's coding agent wrote is never taken for what Zoya typed.
+        const chatId = KinChatId.make("chat-task-1");
+        yield* migrateTaskCommentsForRecord(orgId, there.wanted.task!, chatId);
+        assert.deepStrictEqual(
+          yield* sql`SELECT body, ${sql.literal(typedSql("m"))} AS typed FROM kin_messages m
+            WHERE author_person_id = 'zoya' AND chat_id = ${chatId}`,
+          [{ body: "Client liked the second one", typed: 0 }],
+        );
       }).pipe(
         (work) =>
           SqlClient.SqlClient.use((sql) =>

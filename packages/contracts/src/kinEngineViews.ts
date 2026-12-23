@@ -191,3 +191,11 @@ export const KIN_ENGINE_VIEW_RPC_ACCESS = {
   "kin.engine.views.delete": "person",
   "kin.engine.views.keep": "person",
 } as const;
+
+export const KIN_ENGINE_VIEW_RPC_AGGREGATES = {
+  "kin.engine.views.query": "kin-spaces",
+  "kin.engine.views.list": "kin-spaces",
+  "kin.engine.views.save": "kin-spaces",
+  "kin.engine.views.delete": "kin-spaces",
+  "kin.engine.views.keep": "kin-spaces",
+} as const;
