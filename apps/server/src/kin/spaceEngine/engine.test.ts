@@ -1338,7 +1338,7 @@ kinds:
 `;
   const c = company(visits("each: [who, room]"));
   const visit = (who: string, room: string | null, at: string) =>
-    add("visits", { who, room, starts: `2026-12-22T${at}` });
+    add("visits", { who, room, minutes: 45, starts: `2026-12-22T${at}` });
   const s = world(c, [visit("dev", "Blue", "09:00")]);
   const next = (who: string, room: string | null, at: string) =>
     decide(c, s, owner, [visit(who, room, at)]);

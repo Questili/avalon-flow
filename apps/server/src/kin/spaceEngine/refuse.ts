@@ -159,7 +159,8 @@ export function explain(
     const named = [...fields].filter((f) => editable(mine.rec, f) && mine.fields.has(f));
     const [best] = named
       .filter((f) => c.kinds[mine.rec.kind]!.fields[f]!.ty.t !== "link")
-      .toSorted((a, b) => likely(mine.rec, a) - likely(mine.rec, b));
+      // A clash names its own fields, the likeliest first: when it starts, before how long it lasts.
+      .toSorted((a, b) => (check.fields ? 0 : likely(mine.rec, a) - likely(mine.rec, b)));
     plain = !!best;
     const pick = best ?? (field ? undefined : named[0]);
     if (pick) [field, step] = [pick, mine.step];

@@ -95,7 +95,7 @@ export function useKinEngineChoices(target: KinWorkTarget, space: string): Engin
     });
     if (!found.ok) return null;
     const { options, add, none } = kinPicked(found.value);
-    return { options: options.map((one) => ({ id: one.id, text: one.name })), add, none };
+    return { options: options.map(({ name, ...one }) => ({ ...one, text: name })), add, none };
   };
 }
 
