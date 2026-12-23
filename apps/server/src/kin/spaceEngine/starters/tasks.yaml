@@ -187,7 +187,7 @@ roles:
             steps_total,
           ],
       }
-  # Everything a new task may say, except that the whole team sees it: that is an owner's to say.
+  # Everything a new task may say, except its client and that the whole team sees it.
   adds_tasks:
     tasks:
       {
@@ -214,7 +214,6 @@ roles:
             attending,
             repeat_every,
             private,
-            client,
             project,
             milestone,
             deal,
@@ -261,7 +260,7 @@ roles:
       {
         see: "blank(project) and (owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me)))",
         show: [client, due, repeat_every],
-        do: [edit],
+        do: [add, edit],
       }
   # Someone on the project can keep one of its tasks to themselves, and whoever did can undo it.
   # They also move a task on to another project they are on.
