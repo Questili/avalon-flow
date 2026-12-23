@@ -112,6 +112,42 @@ export function kinSpaceWaitDetail(item: KinEngineWaitItem, now: Date): string {
   return [due ?? "", rest].filter((part) => part !== "").join(" · ");
 }
 
+/** This many alike are all shown; of more, only the first few until the reader asks for the rest. */
+const ALIKE_SHOWN = 5;
+const ALIKE_FIRST = 3;
+export type KinSpaceWaitRow =
+  | { readonly _tag: "wait"; readonly key: string; readonly item: KinEngineWaitItem }
+  | {
+      readonly _tag: "rest";
+      readonly key: string;
+      readonly count: number;
+      readonly spaceName: string;
+    };
+/**
+ * What waits, in the order it came, with a long run asking the same thing folded after its first
+ * few: ninety fees to collect must not hide the one customer who is waiting for an answer.
+ */
+export function kinSpaceWaitRows(
+  items: ReadonlyArray<KinEngineWaitItem>,
+  open: ReadonlySet<string>,
+): ReadonlyArray<KinSpaceWaitRow> {
+  const alike = (item: KinEngineWaitItem) => `${item.space}:${item.kind}:${item.wait}`;
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(alike(item), (counts.get(alike(item)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return items.flatMap((item): ReadonlyArray<KinSpaceWaitRow> => {
+    const key = alike(item);
+    const total = counts.get(key)!;
+    const at = (seen.get(key) ?? 0) + 1;
+    seen.set(key, at);
+    const row = { _tag: "wait" as const, key: `${item.recordId}:${item.wait}`, item };
+    if (total <= ALIKE_SHOWN || open.has(key) || at <= ALIKE_FIRST) return [row];
+    return at === ALIKE_FIRST + 1
+      ? [{ _tag: "rest", key, count: total - ALIKE_FIRST, spaceName: item.spaceName }]
+      : [];
+  });
+}
+
 /** Folds live Space waits into the Chats-home Waiting on you banner count and summary. */
 export function kinWaitingBannerWithSpaces(
   banner: KinWaitingBannerView | null,

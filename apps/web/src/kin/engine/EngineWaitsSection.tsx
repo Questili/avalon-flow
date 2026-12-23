@@ -1,8 +1,14 @@
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
-import { type KinOpenBillBatch, kinSpaceWaitParts } from "@t3tools/client-runtime/kin/engine/waits";
+import {
+  type KinOpenBillBatch,
+  kinSpaceWaitParts,
+  kinSpaceWaitRows,
+} from "@t3tools/client-runtime/kin/engine/waits";
 import type { EnvironmentId, KinEngineWaitItem, KinOrgId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { ChevronRightIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { KIN_BILLS_PATH } from "../kinPlaceSearch";
@@ -17,15 +23,39 @@ export function EngineWaitsSection(props: {
   readonly batches: ReadonlyArray<KinOpenBillBatch>;
   readonly nowMs: number;
 }) {
+  const gt = useGT();
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   if (props.items.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
   return (
     <SpaceSurface className="overflow-hidden">
       <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)} data-kin-engine-waits="">
-        {props.items.map((item) => {
+        {kinSpaceWaitRows(props.items, open).map((row) => {
+          if (row._tag === "rest")
+            return (
+              <li key={row.key}>
+                <button
+                  type="button"
+                  className={cn(
+                    "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-start text-sm text-muted-foreground",
+                    SPACE_ROW_STATES,
+                  )}
+                  onClick={() => setOpen((held) => new Set([...held, row.key]))}
+                >
+                  <span className="min-w-0 flex-1">
+                    {gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`}
+                  </span>
+                  <ChevronDownIcon
+                    aria-hidden
+                    className="size-4 shrink-0 text-muted-foreground/60"
+                  />
+                </button>
+              </li>
+            );
+          const { item } = row;
           const { due, rest } = kinSpaceWaitParts(item, now);
           return (
-            <li key={`${item.recordId}:${item.wait}`}>
+            <li key={row.key}>
               <Link
                 to="/kin/$environmentId/$orgId/engine/$space"
                 params={{

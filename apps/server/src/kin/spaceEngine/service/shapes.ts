@@ -17,6 +17,7 @@ import {
   type CKind,
   type CList,
   type Late,
+  type Def,
   type Node,
   type T,
   takenBy,
@@ -58,8 +59,23 @@ export const stageLabels = (kind: CKind, c?: C) =>
     ...(c && finishes(c, kind, id) ? { done: true } : {}),
   }));
 
+/** The field a value only repeats, such as a client's phone on their order: it is still a phone. */
+const repeated = (
+  c: C,
+  kind: CKind,
+  name: string,
+): Def["kinds"][string]["fields"][string] | undefined => {
+  let node = kind.values[name]?.node;
+  while (node?.op === "via" || node?.op === "this" || node?.op === "value")
+    node = node.op === "value" ? c.kinds[node.kind]?.values[node.name]?.node : node.x;
+  return node?.op === "field" ? c.kinds[node.kind]?.d.fields[node.name] : undefined;
+};
+
 export const valueType = (type: T, kind?: CKind, name?: string, c?: C): KinEngineValueType => {
-  const field = name === undefined ? undefined : kind?.d.fields[name];
+  const field =
+    name === undefined || !kind
+      ? undefined
+      : (kind.d.fields[name] ?? (c && repeated(c, kind, name)));
   const more = field as { long?: boolean; as?: never } | undefined;
   switch (type.t) {
     case "num":
@@ -676,11 +692,16 @@ export const mentionsMe = (node: Node | undefined) => {
 export const nameOf = (node: Node | undefined) =>
   node?.op === "field" || node?.op === "value" ? node.name : undefined;
 
-const levelOf = (kind: CKind) => {
+/** Reads other records, so it moves as they are added: a discount off a price never does. */
+const countsOthers = (c: C, kind: CKind, node: Node) =>
+  allReads(c, node, kind.name).some((read) => read.steps.some((step) => "down" in step));
+
+const levelOf = (c: C, kind: CKind) => {
   for (const value of Object.values(kind.values)) {
     const node = value.node;
     if (node.op !== "bin" || node.o !== "-" || node.a.op !== "field") continue;
     if (node.ty.t !== "num" && node.ty.t !== "money") continue;
+    if (!countsOthers(c, kind, node.b)) continue;
     const of = node.a.name;
     const part = "name" in node.b ? node.b.name : undefined;
     const bounded = kind.rules.some((rule) => {
@@ -711,7 +732,7 @@ export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts 
   const reads = (name: string) => rights.reads(kindName, name);
   const { tick } = kind.d;
   const isMove = tick !== undefined && kind.d.moves?.[tick] !== undefined;
-  const level = levelOf(kind);
+  const level = levelOf(c, kind);
   const due = [
     ...kind.waits.map((wait) => nameOf(wait.until)),
     ...Object.values(kind.values).map((value) => lateBy(kind, value)),

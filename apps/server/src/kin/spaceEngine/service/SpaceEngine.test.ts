@@ -752,6 +752,44 @@ it.effect("names only who is in the company, and lets who left go back where the
   }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("shows how much is left only of what other records use up", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const body = `space: dues
+name: Dues
+kinds:
+  dues:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      full: { type: money, need: true }
+      discount: { type: money, need: true, start: "0" }
+    values: { net: "full - discount", paid: "sum(bits.amount)", still: "full - paid" }
+    rules:
+      fits: { say: "Too much off.", is: "discount <= full" }
+      over: { say: "Too much paid.", is: "paid <= full" }
+  bits:
+    title: due
+    fields:
+      due: { type: link, to: dues, need: true }
+      amount: { type: money, need: true }
+`;
+    const published = yield* store.publish(orgId, {
+      sources: [...sources, { space: "dues", version: 1, body }],
+      over: definition,
+      checkId: "dues",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok);
+    const added = yield* act("rhea", [
+      { do: "add", kind: "dues", as: "one", with: { name: "December", full: 300000 } },
+    ]);
+    const about = (yield* page("rhea", "dues", idOf(added, "one"))).about;
+    assert.deepEqual(about?.facts?.level, { left: "still", of: "full" });
+  }).pipe(Effect.provide(STORES.database)),
+);
 it.effect("counts working days by the company's own days off and holidays, as they are now", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -824,6 +862,7 @@ kinds:
     title: name
     fields:
       name: { type: text, need: true }
+      phone: { type: text, as: phone }
     stages: { on: {}, resting: {}, over: {} }
     moves:
       take_names: { from: [on], to: on, makes: { kind: days, link: group } }
@@ -835,6 +874,7 @@ kinds:
     fields:
       group: { type: link, to: groups, need: true }
       day: { type: date, need: true, start: today }
+    values: { phone: "group.phone" }
 roles:
   teacher:
     groups: { see: all, do: [take_names, rest, go_on, end] }
@@ -876,6 +916,11 @@ roles:
       const taken = yield* act("dev", [{ do: "move", id, by: "take_names" }]);
       const made =
         taken._tag === "done" ? taken.wrote.find((one) => one.kind === "days") : undefined;
+      const record = (yield* page("dev", "school", made!.id)).blocks.find(
+        (one) => one._tag === "record",
+      );
+      const phone = record?._tag === "record" && record.columns.find((one) => one.name === "phone");
+      assert.deepInclude(phone, { worked: true, type: { _tag: "text", as: "phone" } });
       const undone = yield* act("dev", [{ do: "reverse", id: made!.id }]);
       assert.strictEqual(undone._tag, "done");
     }).pipe(Effect.provide(STORES.database)),
