@@ -77,17 +77,21 @@ const start = Effect.fn("KinAskedCard.start")(function* (
 const remind = Effect.fn("KinAskedCard.remind")(function* (
   { orgId, personId }: ActionTap,
   plan: AskedPlan,
-  { itemId }: Does<"remind">,
+  { itemId, replaces }: Does<"remind">,
 ) {
-  if (plan.go) {
-    yield* clearItemSource(orgId, itemId);
-    return plan.says;
+  if (plan.go) yield* clearItemSource(orgId, itemId);
+  const stops = plan.go ? replaces : itemId;
+  if (stops !== undefined) {
+    const service = yield* needed(yield* Effect.serviceOption(KinScheduled));
+    const person = { _tag: "person", orgId, personId } as const;
+    // One that already went out, or was stopped since, leaves nothing to stop.
+    yield* service.delete(person, { orgId, id: scheduledId("once", stops) }).pipe(
+      Effect.catchIf(
+        (error) => error.reason === "not_found",
+        () => Effect.void,
+      ),
+    );
   }
-  const service = yield* needed(yield* Effect.serviceOption(KinScheduled));
-  yield* service.delete(
-    { _tag: "person", orgId, personId },
-    { orgId, id: scheduledId("once", itemId) },
-  );
   return plan.says;
 });
 

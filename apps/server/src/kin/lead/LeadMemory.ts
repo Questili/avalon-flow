@@ -1999,10 +1999,8 @@ const make = Effect.gen(function* () {
     defer: Effect.fn("LeadMemory.defer")(function* (scope, wanted) {
       const { ctx } = yield* turn(scope);
       // What its card shows is all of what it asks them.
-      const input =
-        (yield* outsideStamp(ctx).pipe(provideSql)) === undefined
-          ? wanted
-          : { ...wanted, what: plainWords(wanted.what) };
+      const stamped = (yield* outsideStamp(ctx).pipe(provideSql)) !== undefined;
+      const input = stamped ? { ...wanted, what: plainWords(wanted.what) } : wanted;
       return yield* lockedSetup(
         ctx.orgId,
         ctx.agentId,
@@ -2013,6 +2011,25 @@ const make = Effect.gen(function* () {
             yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
           if (!chat) return yield* missing();
           const asked = input.ask === undefined ? undefined : yield* askedHandle(ctx, input);
+          // Theirs alone, so the run at its time asks the person they named, with no card first.
+          const typed = stamped && asked !== undefined && (yield* typedReminder(ctx, input));
+          const onCard =
+            stamped &&
+            input.onDue === "ask" &&
+            asked !== undefined &&
+            asked !== source.saidBy &&
+            (input.replaces !== undefined || !typed);
+          const asker = yield* turnAsker(ctx).pipe(provideSql);
+          // A card needs someone to tap it, and its tap stops a reminder, not something that repeats.
+          if (
+            onCard &&
+            (asker === null ||
+              (input.replaces !== undefined &&
+                (yield* KinSchedules.readSchedule(sql, ctx.orgId, input.replaces)) !== undefined))
+          )
+            return yield* invalid(OUTSIDE_REFUSAL);
+          // On a card, the one it replaces stands until the tap.
+          const replaces = onCard ? undefined : input.replaces;
           const id =
             input.itemId ??
             KinMemoryItemId.make(
@@ -2021,31 +2038,24 @@ const make = Effect.gen(function* () {
           if (input.replaces === id) return yield* invalid("`replaces` names this same item.");
           // A retry of a replacement already made has nothing left to replace.
           const retried =
-            input.replaces !== undefined &&
+            replaces !== undefined &&
             (yield* receipted(ctx, `item:${id}`, { ...input, itemId: id }));
-          if (input.replaces !== undefined && !retried) yield* checkCancel(ctx, input.replaces);
+          if (replaces !== undefined && !retried) yield* checkCancel(ctx, replaces);
           const replacedPrior =
-            input.replaces === undefined || retried
-              ? undefined
-              : yield* markedItem(ctx, input.replaces);
+            replaces === undefined || retried ? undefined : yield* markedItem(ctx, replaces);
           const replaced =
-            input.replaces === undefined || retried
+            replaces === undefined || retried
               ? undefined
-              : yield* KinSchedules.readSchedule(sql, ctx.orgId, input.replaces);
+              : yield* KinSchedules.readSchedule(sql, ctx.orgId, replaces);
           const oldReminder =
-            input.replaces !== undefined && !retried && member !== undefined
-              ? input.replaces
-              : undefined;
+            replaces !== undefined && !retried && member !== undefined ? replaces : undefined;
           if (oldReminder !== undefined) {
             if (replaced !== undefined) return yield* invalid(SHARED_REFUSAL);
             yield* cancelOwn(ctx, oldReminder, input.sourceEventId, true, true);
           }
           const cut =
-            member === undefined &&
-            replaced === undefined &&
-            input.replaces !== undefined &&
-            !retried
-              ? yield* cancelOwn(ctx, input.replaces, input.sourceEventId, true)
+            member === undefined && replaced === undefined && replaces !== undefined && !retried
+              ? yield* cancelOwn(ctx, replaces, input.sourceEventId, true)
               : undefined;
           if (replaced !== undefined && replaced.deletedAt === null)
             yield* ownSchedule(ctx, replaced, input.sourceEventId);
@@ -2073,18 +2083,14 @@ const make = Effect.gen(function* () {
             // Out of the team's memory, whoever set it.
             sensitive: true,
           };
-          // Theirs alone, so the run at its time asks the person they named, with no card first.
-          const typed =
-            asked !== undefined &&
-            replacedPrior === undefined &&
-            (yield* typedReminder(ctx, input));
-          const deferOutside = typed
-            ? undefined
-            : yield* scheduledStamp(
-                ctx,
-                { sourceEventId: input.sourceEventId, what: input.what },
-                replacedPrior,
-              );
+          const deferOutside =
+            typed && !onCard && replacedPrior === undefined
+              ? undefined
+              : yield* scheduledStamp(
+                  ctx,
+                  { sourceEventId: input.sourceEventId, what: input.what },
+                  replacedPrior,
+                );
           const stage = writer.stage(ctx.orgId, ctx.wakeupId, {
             path: `deferrals/${id}.md`,
             createOnly: true,
@@ -2169,9 +2175,7 @@ const make = Effect.gen(function* () {
               : undefined;
           const to = person === undefined ? "" : ` ${person.name}`;
           const selfWake = member !== undefined && input.onDue !== "remind";
-          const asker = yield* turnAsker(ctx).pipe(provideSql);
-          if (scheduled === "ask_follow_up" && deferOutside !== undefined && person !== undefined) {
-            if (asker === null) return yield* invalid(OUTSIDE_REFUSAL);
+          if (onCard && person !== undefined && asker !== null) {
             const clock = {
               zone: yield* ownerZone(ctx.orgId).pipe(provideSql),
               locale: yield* textLocale(ctx.orgId).pipe(provideSql),
@@ -2181,10 +2185,19 @@ const make = Effect.gen(function* () {
               personId: asker,
               subject: `reminder:${id}`,
               question: `Message ${person.name} on ${when}?`,
-              lines: [input.what],
+              lines: [
+                input.what,
+                ...(input.replaces === undefined
+                  ? []
+                  : ["It takes the place of the one you have now."]),
+              ],
               yes: { label: "Set it", line: when },
               no: { label: "Not now", line: "It isn't set" },
-              does: { do: "remind", itemId: id },
+              does: {
+                do: "remind",
+                itemId: id,
+                ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
+              },
               done: { title: "Set", text: `It reaches ${person.name} on ${when}.` },
               kept: { title: "Not set", text: "Nothing goes out." },
             }).pipe(provideSql);

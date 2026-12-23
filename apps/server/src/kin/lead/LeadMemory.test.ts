@@ -970,6 +970,28 @@ it.live(
         assert.include(whileAway.note, " Recorded return date: 2026-11-16.");
         yield* sql`UPDATE kin_people SET away_until = NULL
           WHERE org_id = ${orgId} AND person_id = 'fixture-member'`;
+        // After outside text the same follow-up waits on one card, and so does replacing one.
+        yield* markOutside(fixtureTurn, "web:example.org");
+        const held = yield* service
+          .defer(scope, {
+            ...askMember,
+            what: "Invented list from a mail",
+            replaces: asked.itemId,
+          })
+          .pipe(Effect.provideService(KinChatService, chats));
+        assert.strictEqual(held.note, ON_THEIR_CARD);
+        const [plan] = yield* sql<{ does: string; detail: string }>`SELECT
+            json_extract(p.plan_json, '$.does') AS does,
+            json_extract(w.state_json, '$.detail') AS detail
+          FROM kin_card_plans p JOIN kin_widgets w ON w.widget_id = p.widget_id
+          WHERE p.option_id = 'option-1' AND json_extract(p.plan_json, '$.kind') = 'asked'`;
+        assert.deepStrictEqual(JSON.parse(plan!.does), {
+          do: "remind",
+          itemId: held.itemId,
+          replaces: asked.itemId,
+        });
+        assert.include(plan!.detail, "Invented list from a mail");
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'fixture-wakeup'`;
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
           VALUES ('other-meera', ${other}, 'meera', 'Meera', '2026-11-08T00:00:00.000Z')`;
         for (const [ask, onDue, refusal] of [
