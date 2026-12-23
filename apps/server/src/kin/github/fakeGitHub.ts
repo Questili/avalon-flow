@@ -99,6 +99,9 @@ export interface FakeItem {
   state: "open" | "closed";
   draft: boolean;
   merged: boolean;
+  /** Logins a review is asked of and hasn't come from. */
+  asked?: string[];
+  closed_at?: number;
   created_at: number;
   labels: string[];
   head_ref: string;
@@ -427,6 +430,7 @@ export class FakeGitHub {
     this.happened(input.repo, input.number, input.actor, "PullRequestEvent");
   }
   requestReview(input: { repo: string; number: number; actor: string }) {
+    this.item(input.repo, input.number).asked = [this.world.user];
     this.happened(input.repo, input.number, input.actor, "PullRequestEvent", "review_requested");
   }
   setChecks(input: { repo: string; number: number; failing: string[] }) {
@@ -436,12 +440,15 @@ export class FakeGitHub {
   merge(input: { repo: string; number: number; actor: string }) {
     const item = this.item(input.repo, input.number);
     item.state = "closed";
+    item.closed_at = this.world.now;
     item.merged = true;
     this.happened(input.repo, input.number, input.actor, "PullRequestEvent");
   }
   /** Closed without a merge. */
   close(input: { repo: string; number: number; actor: string }) {
-    this.item(input.repo, input.number).state = "closed";
+    const item = this.item(input.repo, input.number);
+    item.state = "closed";
+    item.closed_at = this.world.now;
     this.happened(input.repo, input.number, input.actor, "PullRequestEvent");
   }
   /**
@@ -516,6 +523,7 @@ export class FakeGitHub {
       created_at: iso(item.created_at),
       updated_at: iso(item.updated_at ?? item.created_at),
       html_url: `https://github.com/${item.repo}/${item.pull ? "pull" : "issues"}/${item.number}`,
+      closed_at: item.closed_at === undefined ? null : iso(item.closed_at),
       ...(item.pull ? { pull_request: { url: "" } } : {}),
     };
   }
@@ -1520,6 +1528,8 @@ export class FakeGitHub {
             ...this.issueJson(item),
             draft: item.draft,
             merged: item.merged,
+            requested_reviewers: (item.asked ?? []).map((login) => ({ login })),
+            requested_teams: [],
             head: {
               ref: item.head_ref,
               sha: item.head_sha,

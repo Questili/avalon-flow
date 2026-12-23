@@ -119,6 +119,12 @@ something. Say it when you ask for the Space ("tell me two weeks before a contra
 later. The starting Spaces already watch late invoices, renewals and late tasks, and tell people
 when a task or project is given to them.
 
+An agent that has something late starts on it by itself, once for each due date. If it is paused or
+can't start, whoever gave it the work is told instead.
+
+A task linked to a pull request on GitHub follows it: **Waiting** once a review is asked, **Done**
+when it is merged, and back to **Not started** when it is closed without a merge.
+
 A record can also wait on a role, such as everyone who approves time off. Each of them finds it on
 **Home** until one answers. An approval can leave out whoever asked, and when nobody with the role
 can answer, the owners are asked.
