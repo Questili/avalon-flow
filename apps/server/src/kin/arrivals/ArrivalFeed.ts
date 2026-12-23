@@ -249,6 +249,7 @@ const make = Effect.gen(function* () {
               connectionId,
               found.addresses,
               reads.flatMap((read) => ("arrival" in read ? [senderOf(read.arrival)] : [])),
+              reads.flatMap((read) => ("arrival" in read ? [read.arrival.subject] : [])),
             );
             const arrived = yield* arrive({
               orgId,

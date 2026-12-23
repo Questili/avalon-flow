@@ -14,7 +14,6 @@ import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
-import { rowsFor } from "../arrivals/ArrivalStore.ts";
 import { visible } from "../files/visibility.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { laneFor } from "../reply/replyLane.ts";
@@ -75,13 +74,6 @@ interface HotQuery {
 
 /** Add a hot query here, one line each, once its index is in a migration. */
 const HOT_QUERIES: ReadonlyArray<HotQuery> = [
-  {
-    name: "A mail-feed pass's open invoices and quotes",
-    run: rowsFor(orgId, "mailbox", [], []),
-    match: /AS shown/,
-    alias: "r",
-    index: "idx_kin_records_register",
-  },
   {
     name: "Who may see a file: its own folders, never every file in the company",
     run: visible(

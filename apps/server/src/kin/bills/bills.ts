@@ -4023,8 +4023,12 @@ export const keepEntered = Effect.fn("KinBills.keepEntered")(function* (
       if (stored !== undefined) return yield* decodeEntered(stored);
       const row = yield* billRow(orgId, hash);
       if (row === undefined) return yield* notFound;
-      if (row.state !== "unreadable" || row.recordId !== null || row.dismissedAt !== null)
-        return yield* invalid("Only a bill not read cleanly is kept with figures typed in.");
+      if (
+        (row.state !== "unreadable" && row.state !== "read") ||
+        row.recordId !== null ||
+        row.dismissedAt !== null
+      )
+        return yield* invalid("Only a bill not kept yet is kept with figures typed in.");
       if (typeof figures === "string") return yield* invalid(figures);
       const { read, money, tax } = figures;
       const target = yield* requireBillTarget(orgId);
