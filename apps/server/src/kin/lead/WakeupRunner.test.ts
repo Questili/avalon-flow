@@ -1589,6 +1589,7 @@ describe("WakeupRunner", () => {
     ["deleted native task", "native", true],
     ["live native task", "native", false],
     ["number feed from before Spaces", "feed", true],
+    ["task only named like a feed", "feed", false],
     ["misdirected routine", "misdirected", true],
     ["native routine withheld in a shared chat", "withheld-native", true],
     ["memory schedule that vanished", "legacy", true],
@@ -1629,7 +1630,7 @@ describe("WakeupRunner", () => {
             '2026-11-08T00:00:00.000Z', 'never', 0)`;
         yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
             source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
-          VALUES ('task', ${orgId}, ${itemId}, ${agentId}, 'owner-chat', 'ask',
+          VALUES ('task', ${orgId}, ${itemId}, ${agentId}, 'owner-chat', ${kind === "feed" && silent ? "kin-numbers:nw_feed" : "ask"},
             'owner', 'owner_only', ${yield* KinSchedules.promptSha256("Invented")}, 'inbox', 0, 0)`;
         if (kind === "native" && silent)
           change = sql`DELETE FROM scheduled_tasks WHERE task_id = 'task'`.pipe(

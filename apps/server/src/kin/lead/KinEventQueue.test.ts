@@ -186,15 +186,16 @@ const holdCheckIn = Effect.fn("test.holdCheckIn")(function* (page: {
   yield* queue.enqueue(
     yield* decodeEvent({
       ...pulse,
-      eventId: "prepare",
-      dedupeKey: "prepare",
-      factKeys: ["quote_unanswered:one:last=1"],
+      eventId: "told",
+      dedupeKey: "told",
+      factKeys: ["late:tasks:1"],
+      chatId: "chat-other",
     }),
   );
   yield* TestClock.adjust("20 seconds");
   assert.deepStrictEqual(
     (yield* Effect.scoped(queue.claim(input("busy")))).map((entry) => entry.eventId),
-    ["prepare"],
+    ["told"],
   );
   yield* sql`UPDATE kin_wakeups SET run_id = 'run' WHERE wakeup_id = 'busy'`;
 });
@@ -695,29 +696,6 @@ describe("KinEventQueue", () => {
     }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 
-  it.effect.each([false, true])("prepare-batch limits enabled = %s", (limited) =>
-    Effect.gen(function* () {
-      yield* seed();
-      const queue = yield* KinEventQueue.KinEventQueue;
-      for (let i = 0; i < 11; i++)
-        yield* queue.enqueue(
-          yield* decodeEvent({
-            _tag: "pulse",
-            orgId: "a",
-            agentId: "lead-a",
-            receivedAt: DateTime.formatIso(DateTime.makeUnsafe(0)),
-            provenance: { _tag: "system" },
-            eventId: `prepare-${i}`,
-            dedupeKey: `prepare:${i}`,
-            factKeys: [`quote_unanswered:${i}`],
-          }),
-        );
-      yield* TestClock.adjust("20 seconds");
-      const claimed = yield* Effect.scoped(queue.claim(input("prepared")));
-      assert.lengthOf(claimed, limited ? 10 : 11);
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
-  );
-
   it.effect("holds pause and partial budget deferrals without consuming provider attempts", () =>
     Effect.gen(function* () {
       yield* seed();
@@ -960,9 +938,10 @@ describe("KinEventQueue", () => {
       yield* queue.enqueue(
         yield* decodeEvent({
           ...pulse,
-          eventId: "prepare",
-          dedupeKey: "prepare",
-          factKeys: ["quote_unanswered:one:last=1"],
+          eventId: "told",
+          dedupeKey: "told",
+          factKeys: ["late:tasks:1"],
+          chatId: "chat-other",
         }),
       );
       yield* TestClock.adjust(MINUTE);
@@ -971,7 +950,7 @@ describe("KinEventQueue", () => {
       yield* TestClock.adjust("2 seconds");
       assert.deepStrictEqual(yield* claim("early"), ["rhea-first"]);
       yield* finish("early");
-      assert.deepStrictEqual(yield* claim("busy"), ["prepare"]);
+      assert.deepStrictEqual(yield* claim("busy"), ["told"]);
       yield* sql`UPDATE kin_wakeups SET run_id = 'run' WHERE wakeup_id = 'busy'`;
 
       if (kind === "cap") {
@@ -1224,7 +1203,7 @@ describe("KinEventQueue", () => {
             wakeupId: KinWakeupId.make("page"),
             status: "completed",
           });
-          assert.deepStrictEqual(yield* ids("rest"), ["prepare"]);
+          assert.deepStrictEqual(yield* ids("rest"), ["told"]);
           yield* restarted.finish({
             orgId,
             wakeupId: KinWakeupId.make("rest"),
@@ -1236,7 +1215,7 @@ describe("KinEventQueue", () => {
           [
             { event_id: "ask", state: "done", wakeup_id: "again" },
             { event_id: "checkin", state: "done", wakeup_id: "page" },
-            { event_id: "prepare", state: "done", wakeup_id: "rest" },
+            { event_id: "told", state: "done", wakeup_id: "rest" },
           ],
         );
       }).pipe(Effect.provide(layer)),
@@ -1380,73 +1359,6 @@ describe("KinEventQueue", () => {
           [{ state: "done", attempts: 2 }],
         );
       }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "a head start runs alone: never beside a message or a check-in, ten facts at a time",
-    () =>
-      Effect.gen(function* () {
-        yield* seed();
-        const queue = yield* KinEventQueue.KinEventQueue;
-        const sql = yield* SqlClient.SqlClient;
-        const ids = (events: ReadonlyArray<{ readonly eventId: string }>) =>
-          events.map((entry) => entry.eventId);
-        const pulse = (id: string, extra: Record<string, unknown>) =>
-          Effect.gen(function* () {
-            return yield* decodeEvent({
-              _tag: "pulse",
-              eventId: id,
-              orgId: "a",
-              agentId: "lead-a",
-              receivedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
-              dedupeKey: id,
-              provenance: { _tag: "system" },
-              factKeys: [],
-              ...extra,
-            });
-          });
-        const quotes = Array.from({ length: 12 }, (_, n) => `quote-${String(n).padStart(2, "0")}`);
-        for (const id of quotes)
-          yield* queue.enqueue(yield* pulse(id, { factKeys: [`quote_unanswered:${id}:last=1`] }));
-        yield* queue.enqueue(
-          yield* pulse("noon", {
-            checkIn: { scheduleId: "checkin-noon", title: "Noon", what: "Look.", slot: "s" },
-          }),
-        );
-        yield* queue.enqueue(
-          yield* stored("owner-ask", "chat-lead-a").pipe(
-            Effect.andThen(event("owner-ask", "chat.message")),
-          ),
-        );
-        yield* TestClock.adjust("2 seconds");
-        // The owner's message and the check-in share his chat; no head start joins them.
-        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(input("ask")))), [
-          "owner-ask",
-          "noon",
-        ]);
-        yield* finish("ask");
-        yield* TestClock.adjust("20 seconds");
-        const prep = input("prep");
-        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(prep))), quotes.slice(0, 10));
-        // A message while it runs waits for a turn of its own.
-        yield* sql`UPDATE kin_wakeups SET run_id = 'run' WHERE wakeup_id = 'prep'`;
-        yield* queue.enqueue(
-          yield* stored("owner-again", "chat-lead-a").pipe(
-            Effect.andThen(event("owner-again", "chat.message")),
-          ),
-        );
-        assert.deepStrictEqual(yield* queue.steer(prep), []);
-        yield* finish("prep");
-        yield* TestClock.adjust("20 seconds");
-        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(input("again")))), [
-          "owner-again",
-        ]);
-        yield* finish("again");
-        assert.deepStrictEqual(
-          ids(yield* Effect.scoped(queue.claim(input("rest")))),
-          quotes.slice(10),
-        );
-      }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
   it.effect(
