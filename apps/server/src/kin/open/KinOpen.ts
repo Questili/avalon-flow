@@ -197,7 +197,10 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
 });
 export type OpenSources = Effect.Success<ReturnType<typeof sources>>;
 
-/** The list from its sources: every row counted, the first `cap` sent, in Needs you's order. */
+/**
+ * The list from its sources: every row counted, `cap` of them sent, in Needs you's order. Past the
+ * cap facts are cut first: hundreds about other people's work must not push out what waits on them.
+ */
 export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): KinOpenRead => {
   const ranked: Array<{ readonly rank: number; readonly at: number; readonly row: KinOpenRow }> =
     [];
@@ -258,6 +261,9 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): KinOpenRea
     (a, b) =>
       a.rank - b.rank || a.at - b.at || (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0),
   );
+  const isFact = (one: (typeof ranked)[number]) => one.row.item._tag === "fact";
+  let factRoom = cap - ranked.filter((one) => !isFact(one)).length;
+  const sent = ranked.filter((one) => !isFact(one) || factRoom-- > 0).slice(0, cap);
   return {
     asOf: iso(at),
     counts: {
@@ -270,7 +276,7 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): KinOpenRea
         : { spaceWaits: from.spaceWaits.total, spaces: from.spaceWaits.bySpace }),
       ...(from.billBatches.length === 0 ? {} : { billBatches: from.billBatches.length }),
     },
-    rows: ranked.slice(0, cap).map((one) => one.row),
+    rows: sent.map((one) => one.row),
   };
 };
 

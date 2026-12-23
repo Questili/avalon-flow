@@ -166,11 +166,12 @@ const seed = Effect.gen(function* () {
   yield* sql`PRAGMA foreign_keys = ON`;
 });
 
-const open = (personId: KinPersonId, ownerLevel = false) =>
+const open = (personId: KinPersonId, ownerLevel = false, rowCap?: number) =>
   KinOpen.compute({
     orgId,
     viewer: { personId, ownerLevel },
     at: NOW,
+    rowCap,
     acceptSenses: ["entry_late", "entry_check"],
   });
 const ids = (read: KinOpenRead) => read.rows.map((row) => row.id);
@@ -301,6 +302,11 @@ it.effect("Later and Undo change only the reader's reminders and badge, not the 
     assert.strictEqual(about(before)[0]!.item._tag, "spaceWait");
     const fact = factsOn(ownerBefore, record)[0]!.item;
     if (fact._tag !== "fact") return yield* Effect.die(new Error("No fact."));
+    // Short of room, facts are cut first, though they rank above some of what waits on her.
+    const hers = ownerBefore.rows.filter((row) => row.item._tag !== "fact");
+    assert.notDeepEqual(ownerBefore.rows.slice(0, hers.length), hers);
+    const cut = yield* open(rhea, true, hers.length);
+    assert.deepStrictEqual(cut, { ...ownerBefore, rows: hers });
     const until = "2026-11-20";
     const set = { orgId, action: "set", record, until } as const;
     const held = yield* Pulse.aside(as(arjun), set);
