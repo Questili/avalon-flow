@@ -41,6 +41,12 @@ export const unitFor = (
   switch (change._tag) {
     case "set":
       return [{ do: "edit", id, rev, with: change.with }];
+    case "column": {
+      const its = change.values.find((typed) => typed.id === id);
+      return its === undefined
+        ? []
+        : [{ do: "edit", id, rev, with: { [change.field]: its.value } }];
+    }
     case "move":
       return [
         {

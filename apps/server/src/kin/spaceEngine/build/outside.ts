@@ -128,6 +128,7 @@ export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
       road,
     );
 
+  if (wrote.length > 1) yield* Effect.yieldNow;
   const back = act.via.startsWith("undo");
   const said = wrote.flatMap(({ rec, seq, became }) => {
     const { ever } = act.catalog.get(rec.kind)!;

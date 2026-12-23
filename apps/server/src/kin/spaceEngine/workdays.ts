@@ -25,7 +25,21 @@ export type WorkWeek = {
   readonly holidays: ReadonlyArray<number>;
   /** How many days are worked before each of those holidays. */
   readonly before: ReadonlyArray<number>;
+  /** The minute of a day it opens, and how many minutes it is open for. */
+  readonly opens: number;
+  readonly open: number;
 };
+/** From nine to five until the company says otherwise. */
+const USUAL_HOURS = ["09:00", "17:00"] as const;
+/** The minute of the day a moment says; a day with no time is its first. */
+export const minuteOf = (moment: string) =>
+  moment.length > 10 ? Number(moment.slice(11, 13)) * 60 + Number(moment.slice(14, 16)) : 0;
+/** Whether these are hours a company can be open: from one time to a later one that day. */
+export const areHours = (hours: unknown): hours is readonly [string, string] =>
+  Array.isArray(hours) &&
+  hours.length === 2 &&
+  hours.every((one) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(one))) &&
+  hours[0] < hours[1];
 const make = (details: CompanyDetails | undefined): WorkWeek => {
   const off = new Set<Weekday>(details?.days_off ?? USUAL);
   const on = [0, 1, 2, 3, 4, 5, 6].filter((day) => !off.has(WEEK[day]!));
@@ -35,12 +49,17 @@ const make = (details: CompanyDetails | undefined): WorkWeek => {
     .filter((day) => on.includes(day % 7))
     .sort((a, b) => a - b);
   const passed = (day: number) => Math.floor(day / 7) * on.length + by[day % 7]!;
+  const [opens, shuts] = (areHours(details?.hours) ? details.hours : USUAL_HOURS).map((time) =>
+    minuteOf(`2000-01-01T${time}`),
+  ) as [number, number];
   return {
     worked: on.length,
     by,
     on,
     holidays,
     before: holidays.map((day, i) => passed(day) - i - 1),
+    opens,
+    open: shuts - opens,
   };
 };
 const dayOf = (day: string) => Date.parse(`${day}T00:00:00Z`) / 864e5 + FROM_1970;
@@ -76,7 +95,29 @@ export const workdayAfter = (w: WorkWeek, from: number, steps: number): number |
   if (steps === 0) return from;
   if (Math.abs(steps) > MOST_STEPS) return null;
   const nth = steps > 0 ? upTo(w, from) + steps : upTo(w, from - 1) + steps + 1;
-  if (nth < 1) return null;
+  return nth < 1 ? null : dayWorked(w, nth);
+};
+/** The day that is this many days worked from the first there is. */
+const dayWorked = (w: WorkWeek, nth: number) => {
   const at = nth + under(w.before, nth) - 1;
   return Math.floor(at / w.worked) * 7 + w.on[at % w.worked]!;
+};
+
+/** How many minutes the company has been open by a moment, given as its day and minute of the day. */
+const openBy = (w: WorkWeek, day: number, minute: number) => {
+  const before = upTo(w, day - 1);
+  const today = Math.min(Math.max(minute - w.opens, 0), w.open);
+  return before * w.open + (upTo(w, day) - before) * today;
+};
+type Moment = { readonly day: number; readonly minute: number };
+/** Minutes open between two moments; none when the second is first. */
+export const minutesOpen = (w: WorkWeek, from: Moment, to: Moment): number =>
+  Math.max(0, openBy(w, to.day, to.minute) - openBy(w, from.day, from.minute));
+/** The moment this many minutes of being open after another, or before it. What ends as it shuts is due that day. */
+export const momentAfter = (w: WorkWeek, from: Moment, minutes: number): Moment | null => {
+  if (minutes === 0) return from;
+  const at = openBy(w, from.day, from.minute) + minutes;
+  if (at < 0 || Math.abs(minutes) > MOST_STEPS * 60) return null;
+  const nth = Math.floor((minutes > 0 ? at - 1 : at) / w.open) + 1;
+  return { day: dayWorked(w, nth), minute: w.opens + at - (nth - 1) * w.open };
 };

@@ -381,7 +381,7 @@ export type KinEngineUnseen = typeof KinEngineUnseen.Type;
  * What an app sends for a field: text, number, yes/no, or several texts or ids. An amount goes with
  * the currency the person saw, and is refused if the record keeps another.
  */
-const Sent = Schema.NullOr(
+export const KinEngineSentField = Schema.NullOr(
   Schema.Union([
     Schema.String,
     Schema.Number,
@@ -390,7 +390,7 @@ const Sent = Schema.NullOr(
     Schema.Struct({ minor: Schema.Int, currency: Schema.String }),
   ]),
 );
-export const KinEngineSentFields = Schema.Record(Schema.String, Sent);
+export const KinEngineSentFields = Schema.Record(Schema.String, KinEngineSentField);
 export const KinEngineCommand = Schema.Union([
   Schema.Struct({
     do: Schema.Literal("add"),

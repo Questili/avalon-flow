@@ -262,6 +262,41 @@ describe("SpaceMany", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("fills in one field down a list, each with its own, in one save", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const made = yield* act("rhea", [job("a"), job("b"), job("c"), job("d")]);
+      const [a, b, c, d] = made.map((one) => one.id) as [string, string, string, string];
+      const typed: KinEngineManyChange = {
+        _tag: "column",
+        field: "price",
+        values: [
+          { id: a, value: 71 },
+          { id: b, value: 64.5 },
+          { id: c, value: -1 },
+        ],
+      };
+      const prices = Effect.map(rowsOf("jobs"), (rows) =>
+        [a, b, c, d].map((id) => rows.find((row) => row.id === id)!.cells.price),
+      );
+      const { checked, applied } = yield* change("rhea", some([a, b, c]), typed);
+      assert.deepInclude(checked, { count: 3, changes: 2 });
+      assert.deepStrictEqual(
+        checked.stays.map((one) => [one.say, one.records.map(({ id }) => id)]),
+        [["This can't be below zero.", [c]]],
+      );
+      assert.deepStrictEqual(yield* prices, [71, 64.5, null, null]);
+      assert.strictEqual((yield* undo("rhea", applied.batch)).changes, 2);
+      assert.deepStrictEqual(yield* prices, [null, null, null, null]);
+      const more = yield* Effect.flip(check("rhea", some([a, b, c, d]), typed));
+      assert.include(more.message, "each");
+      // Dev isn't shown a price, so filling one in is refused as it is for one record.
+      yield* act("rhea", [{ do: "edit", id: a, with: { keeper: "dev" } }]);
+      const one: KinEngineManyChange = { ...typed, values: [{ id: a, value: 5 }] };
+      assert.strictEqual((yield* check("dev", some([a]), one)).changes, 0);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("saves nothing once the records moved on, and answers a repeated request once", () =>
     Effect.gen(function* () {
       yield* seed;

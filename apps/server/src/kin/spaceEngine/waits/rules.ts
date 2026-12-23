@@ -1,5 +1,5 @@
 // rules.ts: a wait has to reach someone who can open the record and answer it. What would not is refused here.
-import { asksWho, type C, type CKind, type OnlyIf, type Wait } from "../lang.ts";
+import { asksWho, OWNERS, type C, type CKind, type OnlyIf, type Wait } from "../lang.ts";
 import { Problem } from "../parse.ts";
 import { withAlso } from "../roles.ts";
 import { directReads, grantsOf, isLink, mayRead, shows, topKind } from "../sight.ts";
@@ -63,7 +63,9 @@ export const waitProblems = (c: C): ReadonlyArray<Problem> =>
         typeof k.d.waits?.on === "string"
           ? `kinds.${k.name}.waits`
           : `kinds.${k.name}.waits.${w.name}`;
-      if (w.who === undefined) return roleProblems(c, k, w, at);
+      // An owner opens and may do everything, so there is nothing to ask of a role.
+      if (w.who === undefined)
+        return w.on === OWNERS && !(OWNERS in c.roles) ? [] : roleProblems(c, k, w, at);
       return w.while && asksWho(c, w.while)
         ? [
             new Problem(

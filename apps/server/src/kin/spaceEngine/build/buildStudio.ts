@@ -18,7 +18,7 @@ import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
-import { makeMemoryStore } from "../service/memoryStore.ts";
+import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
@@ -64,6 +64,7 @@ const kept = settledAs("Space studio operation failed", NO_SPACES);
 const played = Effect.fn("SpaceStudio.played")(function* (
   orgId: string,
   sources: ReadonlyArray<Source>,
+  c: C,
   def: Def,
   home: string,
 ) {
@@ -76,7 +77,7 @@ const played = Effect.fn("SpaceStudio.played")(function* (
           : [],
       );
   let now = examples[0]?.today ?? "2026-01-01";
-  const store = makeMemoryStore({ sources, today: () => now, home });
+  const store = makeMemoryStore({ sources, today: () => now, home, c, most: TRIED });
   yield* playInto(store, orgId, { ...def, examples }, home, (next) => {
     now = next;
   });
@@ -284,7 +285,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       return existing;
     }
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const { store: pretend, now } = yield* played(asker.orgId, sources, def, home);
+    const { store: pretend, now } = yield* played(asker.orgId, sources, c, def, home);
     const sampleList = extractSamplePeople(def, c);
     const entry: SandboxEntry = {
       store: pretend,
@@ -404,7 +405,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const previewSources: ReadonlyArray<Source> = [...depsNeeded, source];
     const { c } = compileSources(previewSources);
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const { store: pretend, now } = yield* played(asker.orgId, previewSources, def, home);
+    const { store: pretend, now } = yield* played(asker.orgId, previewSources, c, def, home);
     const samplePeople = extractSamplePeople(def, c);
     const roles = rolesForDef(c, def, samplePeople, asker.personId);
     const who = whoForRole(asker, source.space, def, c, input.role);

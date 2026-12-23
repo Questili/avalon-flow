@@ -155,6 +155,8 @@ const inside = (n: Node): ReadonlyArray<Node> => {
     case "days":
     case "workdays":
     case "add_workdays":
+    case "workhours":
+    case "add_workhours":
       return [n.a, n.b];
     case "not":
     case "round":
@@ -338,6 +340,9 @@ const filled = (pre: Extract<ReadyAgg, { kind: "grouped" }>, bag = true) =>
   `COALESCE(SUM(${pre.n}), 0) = COALESCE(SUM(${pre.f!})${bag ? ` FILTER (WHERE k IS NOT NULL)` : ""}, 0)`;
 /** A date's day, counted as `workdays.ts` counts them. */
 const dayNumber = (date: string) => `(unixepoch(substr(${date}, 1, 10)) / 86400 + ${FROM_1970})`;
+/** The minute of the day a moment says, as `minuteOf` reads it. */
+const minuteIn = (moment: string) =>
+  `(CASE WHEN length(${moment}) > 10 THEN CAST(substr(${moment}, 12, 2) AS INTEGER) * 60 + CAST(substr(${moment}, 15, 2) AS INTEGER) ELSE 0 END)`;
 /** Works a text out once under a short name, unless repeating it costs nothing. */
 const once = (
   parts: Readonly<Record<string, string>>,
@@ -1336,6 +1341,13 @@ export class Query {
         });
       case "add_workdays":
         return this.#afterWorkdays(go(n.a), go(n.b));
+      case "workhours":
+        return once({ a: go(n.a), b: go(n.b) }, ({ a, b }) => {
+          const minutes = `MAX(0, ${this.#openBy(b!)} - ${this.#openBy(a!)})`;
+          return `((10 * ${minutes} + 3) / 6)`;
+        });
+      case "add_workhours":
+        return this.#afterWorkhours(go(n.a), go(n.b), placesOf(n.b.ty));
       case "in":
         return `(${go(n.a)} ${n.not ? "NOT IN" : "IN"} (${n.of.map((v) => this.bind(v)).join(", ")}))`;
       case "has": {
@@ -1403,6 +1415,40 @@ export class Query {
       start,
     );
     return `(SELECT ${text} FROM ${inner})`;
+  }
+  /** Days worked up to one, that day counted. */
+  #workedBy(day: string): string {
+    const { holidays } = workWeekOf(this.company);
+    return `(${this.#passed(day)}${this.#counted(holidays, (one) => `${one} <= ${day}`)})`;
+  }
+  /** `openBy` in SQL, of a day `t` and a minute `c` that are columns. */
+  #openAt(): string {
+    const { opens, open } = workWeekOf(this.company);
+    const before = this.#workedBy("(t - 1)");
+    return `(${before} * ${open} + (${this.#workedBy("t")} - ${before}) * MIN(MAX(c - ${opens}, 0), ${open}))`;
+  }
+  #openBy(moment: string): string {
+    return `(SELECT ${this.#openAt()} FROM (SELECT ${dayNumber(moment)} AS t, ${minuteIn(moment)} AS c LIMIT -1))`;
+  }
+  /** `momentAfter` in SQL, step by step. */
+  #afterWorkhours(from: string, hours: string, places: number): string {
+    const { worked, on, before, opens, open } = workWeekOf(this.company);
+    const most = MOST_STEPS * 60;
+    const at = `nth${this.#counted(before, (one) => `${one} < nth`, "+")} - 1`;
+    const day = `(i / ${worked} * 7 + CAST(substr('${on.join("")}', i % ${worked} + 1, 1) AS INTEGER) - ${FROM_1970}) * 86400`;
+    const layers = [
+      `d, m, ${day} + (${opens} + x - (nth - 1) * ${open}) * 60 AS s`,
+      `d, m, x, nth, ${at} AS i`,
+      `d, m, x, CASE WHEN x >= 0 AND m BETWEEN -${most} AND ${most} THEN (CASE WHEN m > 0 THEN x - 1 ELSE x END) / ${open} + 1 END AS nth`,
+      `d, m, ${this.#openAt()} + m AS x`,
+      `d, m, ${dayNumber("d")} AS t, ${minuteIn("d")} AS c`,
+    ];
+    const start = `(SELECT ${from} AS d, ${hours} * 60 / ${10 ** places} AS m LIMIT -1)`;
+    const inner = layers.reduceRight(
+      (of, columns) => `(SELECT ${columns} FROM ${of} LIMIT -1)`,
+      start,
+    );
+    return `(SELECT CASE WHEN m = 0 THEN d WHEN s BETWEEN ${FIRST_SECOND} AND ${LAST_SECOND} THEN strftime('%Y-%m-%dT%H:%M', s, 'unixepoch') END FROM ${inner})`;
   }
   /** A value worked out over one lens: already there on the row, or written out in place. */
   #worth(n: Value, at: Place, how: How, lens: Lens | undefined): string {

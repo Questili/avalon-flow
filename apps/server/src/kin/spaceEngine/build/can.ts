@@ -1,8 +1,9 @@
 import type { KinEnginePublishCard } from "@t3tools/contracts";
 
 import type { Automation } from "../automations.ts";
-import type { C, CKind, Def } from "../lang.ts";
+import { OWNERS, type C, type CKind, type Def } from "../lang.ts";
 import { knownBy, offeredIn } from "../roles.ts";
+import { goesByDay } from "../rounds.ts";
 import { readable } from "../service/words.ts";
 import { automationSays } from "../triggers/say.ts";
 import { listed, manyOf, oneOf, roleWord } from "./words.ts";
@@ -85,7 +86,10 @@ export function itselfSays(input: {
     kinds.flatMap((kind) => {
       const had = was && askedOf(was.c, was.c.kinds[kind.name]);
       return askedOf(c, kind)
-        .filter((role) => !had?.includes(role) && was?.holds(role, kind.space) !== false)
+        .filter(
+          (role) =>
+            !had?.includes(role) && (role === OWNERS || was?.holds(role, kind.space) !== false),
+        )
         .map((role) => ({ role, many: manyOf(c.def, kind.name) }));
     }),
     (one) => one.role,
@@ -105,12 +109,14 @@ export function itselfSays(input: {
           `Reminds whoever ${listed(dated.map((kind) => manyOf(c.def, kind.name)))} wait on: the day before, on the day and once late.`,
         ]
       : []),
-    ...[...asked].map(
-      ([role, some]) =>
-        `Asks everyone with the role ${readable(role)} about ${listed(some.map((one) => one.many))} until one of them answers, or the owners when none of them can.`,
+    ...[...asked].map(([role, some]) =>
+      role === OWNERS && !(OWNERS in c.roles)
+        ? `Asks the owners about ${listed(some.map((one) => one.many))} until one of them answers.`
+        : `Asks everyone with the role ${readable(role)} about ${listed(some.map((one) => one.many))} until one of them answers, or the owners when none of them can.`,
     ),
     ...again.map(
-      (kind) => `Adds the next ${oneOf(c.def, kind.name)} when one that repeats is done.`,
+      (kind) =>
+        `Adds the next ${oneOf(c.def, kind.name)} when ${goesByDay(kind) ? "the day comes for one that repeats" : "one that repeats is done"}.`,
     ),
     ...automations.map((one) => {
       const line = automationLine(c, one, home, agent);

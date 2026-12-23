@@ -1,4 +1,5 @@
 import { fold } from "../../work/nameMatch.ts";
+import { atOnce, type Turns } from "../turns.ts";
 
 /** Which rows of a sheet name its columns, which hold its records, and which are neither. */
 
@@ -16,6 +17,9 @@ export type Csv = {
     readonly text: string;
   }>;
 };
+
+/** Cells looked at in one stretch: a few thousandths of a second. */
+const STRETCH = 20_000;
 
 const LOOKED_AT = 15;
 const at = (row: CsvRow | undefined, index: number) => row?.cells[index]?.trim() ?? "";
@@ -80,35 +84,60 @@ const joinedHeads = (
 const TOTAL = /^(?:(?:grand|sub|net|overall) ?)?totals?(?: (?:amount|value|due))?(?: \d[\d ]*)?$/;
 const numberIn = (cell: string) =>
   Number(/-?\d[\d,]*(?:\.\d+)?/.exec(cell)?.[0].replaceAll(",", "") ?? Number.NaN);
-/** Whether every filled cell from this column on is what the rows above it add up to. */
-const addsUp = (row: CsvRow, above: ReadonlyArray<CsvRow>, from: number) => {
-  const cells = row.cells.flatMap((cell, index) =>
-    index < from || cell.trim() === "" ? [] : [index],
-  );
-  return (
-    above.length >= 2 &&
-    cells.length > 0 &&
-    cells.every((index) => {
-      const sum = above.reduce((all, one) => all + (numberIn(at(one, index)) || 0), 0);
-      return sum !== 0 && Math.abs(sum - numberIn(at(row, index))) < 0.01;
-    })
-  );
+/** Whether every filled cell from a column on is what the rows kept above it add up to. */
+const totalling = (kept: ReadonlyArray<CsvRow>) => {
+  // Each column goes on from the row it was last added up to, so many totals read a sheet once.
+  const sums: Array<{ to: number; sum: number }> = [];
+  const sumOf = (index: number) => {
+    const had = (sums[index] ??= { to: 0, sum: 0 });
+    for (; had.to < kept.length; had.to += 1) had.sum += numberIn(at(kept[had.to], index)) || 0;
+    return had.sum;
+  };
+  return (row: CsvRow, from: number) => {
+    const cells = row.cells.flatMap((cell, index) =>
+      index < from || cell.trim() === "" ? [] : [index],
+    );
+    return (
+      kept.length >= 2 &&
+      cells.length > 0 &&
+      cells.every((index) => {
+        const sum = sumOf(index);
+        return sum !== 0 && Math.abs(sum - numberIn(at(row, index))) < 0.01;
+      })
+    );
+  };
 };
 
 /** The records under the column names, and the lines that only look like them. */
-const recordsIn = (rows: ReadonlyArray<CsvRow>, heads: ReadonlyArray<CsvRow>) => {
-  const widest = rows.reduce((most, row) => Math.max(most, filled(row)), 0);
+const recordsIn = function* (
+  rows: ReadonlyArray<CsvRow>,
+  heads: ReadonlyArray<CsvRow>,
+): Turns<Pick<Csv, "rows"> & { readonly left: NonNullable<Csv["left"]> }> {
+  let looked = 0;
+  const tired = (row: CsvRow) => {
+    looked += row.cells.length + 1;
+    if (looked < STRETCH) return false;
+    looked = 0;
+    return true;
+  };
+  let widest = 0;
+  for (const row of rows) {
+    widest = Math.max(widest, filled(row));
+    if (tired(row)) yield;
+  }
   const named = new Set(heads.map((row) => fold(textOf(row))));
   const kept: Array<CsvRow> = [];
+  const addsUp = totalling(kept);
   const left: Array<NonNullable<Csv["left"]>[number]> = [];
   let ended = false;
   for (const [index, row] of rows.entries()) {
+    if (tired(row)) yield;
     const first = row.cells.findIndex((cell) => cell.trim() !== "");
     const total =
       widest >= 2 &&
       TOTAL.test(fold(at(row, first))) &&
-      (filled(row) < widest || addsUp(row, kept, first + 1));
-    const unnamed = index === rows.length - 1 && first > 0 && addsUp(row, kept, first);
+      (filled(row) < widest || addsUp(row, first + 1));
+    const unnamed = index === rows.length - 1 && first > 0 && addsUp(row, first);
     const again = named.has(fold(textOf(row)));
     // What stands by itself under a total signs the sheet off.
     if (total || unnamed || again || (ended && widest >= 3 && filled(row) === 1)) {
@@ -121,11 +150,11 @@ const recordsIn = (rows: ReadonlyArray<CsvRow>, heads: ReadonlyArray<CsvRow>) =>
       ended = false;
     }
   }
-  return kept.length === 0 ? { kept: rows, left: [] } : { kept, left };
+  return kept.length === 0 ? { rows, left: [] } : { rows: kept, left };
 };
 
 /** A sheet's rows, blank ones already gone, as its column names and its records. */
-export const tableOf = (records: ReadonlyArray<CsvRow>): Csv | undefined => {
+export const readTable = function* (records: ReadonlyArray<CsvRow>): Turns<Csv | undefined> {
   let from = headAt(records);
   const head = records[from];
   if (head === undefined) return undefined;
@@ -145,12 +174,13 @@ export const tableOf = (records: ReadonlyArray<CsvRow>): Csv | undefined => {
     heads = [records[from]!, head];
     headers = [...above];
   }
-  const { kept, left } = recordsIn(records.slice(from + heads.length), heads);
+  const { rows, left } = yield* recordsIn(records.slice(from + heads.length), heads);
   const over = records.slice(0, from).map(textOf);
   return {
     headers,
-    rows: kept,
+    rows,
     ...(over.length > 0 ? { above: over } : {}),
     ...(left.length > 0 ? { left } : {}),
   };
 };
+export const tableOf = (records: ReadonlyArray<CsvRow>) => atOnce(readTable(records));

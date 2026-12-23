@@ -27,7 +27,7 @@ export type SpaceDraft = {
   readonly body: string;
   readonly by: string;
   readonly at: number;
-  /** Kinds a person chose to have beside a similar one. */
+  /** Kinds said to be something else than a similar one there is. The card tells the owner. */
   readonly keepBoth: ReadonlyArray<string>;
   /** It is this earlier version again, word for word. Any edit makes it an ordinary draft. */
   readonly back?: number;

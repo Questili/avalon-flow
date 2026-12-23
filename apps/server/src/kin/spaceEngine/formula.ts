@@ -35,6 +35,8 @@ export function print(n: Node): string {
     case "days":
     case "workdays":
     case "add_workdays":
+    case "workhours":
+    case "add_workhours":
       return `${n.op}(${print(n.a)}, ${print(n.b)})`;
     case "has":
       return `${print(n.a)} has ${print(n.b)}`;
@@ -50,7 +52,9 @@ export function print(n: Node): string {
       const on = n.on ? ` on ${print(n.on)}` : "";
       const span = n.from && n.to ? ` from ${print(n.from)} to ${print(n.to)}` : "";
       const grouped = n.by && n.each ? ` by ${print(n.by)} as ${print(n.each)}` : "";
-      return `${n.fn}(${n.kind}${item}${on}${span}${n.where ? ` where ${print(n.where)}` : ""}${grouped})`;
+      const isSize = n.item?.ty.t === "num" || n.item?.ty.t === "money";
+      const fn = isSize && n.fn === "latest" ? "max" : isSize && n.fn === "earliest" ? "min" : n.fn;
+      return `${fn}(${n.kind}${item}${on}${span}${n.where ? ` where ${print(n.where)}` : ""}${grouped})`;
     }
     default:
       return `${n.op}(${"a" in n && typeof n.a === "object" ? print(n.a as Node) : ""})`;

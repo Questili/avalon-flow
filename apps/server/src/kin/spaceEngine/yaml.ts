@@ -18,3 +18,11 @@ export function yaml(text: string): Json {
     throw error;
   }
 }
+
+const read = new WeakMap<object, Json>();
+/** What a Space's text says, read once for as long as its source is held. Nobody may change it. */
+export function yamlOf(source: { readonly body: string }): Json {
+  let had = read.get(source);
+  if (had === undefined) read.set(source, (had = yaml(source.body)));
+  return had;
+}

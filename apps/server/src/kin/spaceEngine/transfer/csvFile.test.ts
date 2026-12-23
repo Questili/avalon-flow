@@ -15,6 +15,7 @@ import {
   parseYesNoCell,
 } from "./csv.ts";
 import * as ImportFile from "./csvFile.ts";
+import { tableOf } from "./table.ts";
 
 const isChatError = Schema.is(KinChatError);
 const utf16 = (text: string, big: boolean, mark: boolean) => {
@@ -85,6 +86,42 @@ describe("reading a CSV", () => {
       "Company,Type,,\nAcme,Client,,x\n",
     ])
       assert.include(read(plain).headers, "Company");
+  });
+
+  it("looks at a cell a few times however many totals a sheet has, and stops on the way", () => {
+    let looked = 0;
+    const row = (cells: ReadonlyArray<string>, line: number) => ({
+      line,
+      cells: new Proxy(cells, {
+        get: (of, at) => {
+          if (typeof at === "string" && /^\d+$/.test(at)) looked += 1;
+          return Reflect.get(of, at) as unknown;
+        },
+      }),
+    });
+    const width = 20;
+    const wide = (first: string, rest: string) => [first, ...Array(width - 1).fill(rest)];
+    const sheet = [
+      Array.from({ length: width }, (_, at) => `Column ${"abcdefghijklmnopqrst"[at]}`),
+      wide("One", "2"),
+      ...Array.from({ length: 600 }, (_, at) =>
+        at % 2 === 0 ? wide(`Row ${at}`, "0") : wide("Total", "2"),
+      ),
+    ];
+    const read = tableOf(sheet.map(row));
+    assert.strictEqual(read?.rows.length, 301);
+    assert.strictEqual(read?.left?.length, 300);
+    assert.isBelow(looked, sheet.length * width * 20);
+
+    const bytes = new TextEncoder().encode(
+      Array.from({ length: 50_000 }, (_, at) => `Client ${at},${at},Pune`).join("\n"),
+    );
+    const reading = ImportFile.readingCsv(bytes);
+    let stops = 0;
+    let step = reading.next();
+    for (; !step.done; step = reading.next()) stops += 1;
+    assert.isAbove(stops, 10);
+    assert.deepStrictEqual(step.value, ImportFile.readCsv(bytes));
   });
 
   it("reads names over two rows, and leaves totals out of the records, saying so", () => {

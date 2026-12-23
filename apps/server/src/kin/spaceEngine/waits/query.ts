@@ -291,6 +291,25 @@ const askedOver = Effect.fn("SpaceWaits.asked")(function* (
   return asked;
 });
 
+/** Repeating records whose `when` is so now and whose next one hasn't been made. */
+export const readRounds = Effect.fn("SpaceWaits.rounds")(function* (
+  orgId: string,
+  moment: string,
+  kind: CKind,
+) {
+  const room = yield* roomFor(orgId, yield* spaceStore());
+  const { when } = kind.repeat ?? {};
+  if (when === undefined || !room.catalog.has(kind.name)) return [];
+  const src = over(room, EVERYTHING, moment, kind, [when], [], undefined, { holds: [when] });
+  if (src === undefined) return [];
+  return yield* run<{ id: string; rev: number }>(
+    src.select(`${idOf(src.a)} AS id, ${src.a}.rev AS rev`, [
+      `COALESCE(${src.is(when)}, 0) = 1`,
+      `${src.a}.repeated IS NULL`,
+    ]),
+  );
+}, inOnePicture);
+
 type WaitRow = {
   readonly id: string;
   readonly holders: ReadonlyArray<string>;
