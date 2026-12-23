@@ -170,12 +170,18 @@ export const kinEngineDoneAtom = Atom.make<
       /** Null once taking it back was refused; `text` then says why. */
       readonly back: (() => void) | null;
       readonly at: number;
+      /** The record it added, so its page turns to the list that holds it. */
+      readonly added?: { readonly id: string; readonly kind: string } | undefined;
     })
   | null
 >(null).pipe(Atom.keepAlive);
 /** Says what was just done, and offers the way back when there is one. */
-export const sayKinEngineDone = (target: KinWorkTarget, text: string, back: (() => void) | null) =>
-  registry.set(kinEngineDoneAtom, { ...target, text, back, at: Date.now() });
+export const sayKinEngineDone = (
+  target: KinWorkTarget,
+  text: string,
+  back: (() => void) | null,
+  added?: { readonly id: string; readonly kind: string },
+) => registry.set(kinEngineDoneAtom, { ...target, text, back, at: Date.now(), added });
 export const dismissKinEngineDone = () => registry.set(kinEngineDoneAtom, null);
 
 /** Sends what a person does, and keeps the way back for the page to offer. */
@@ -225,14 +231,7 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
     return said;
   };
   /** Says a record was added, with the way back while it is still just as it was added. */
-  const sayAdded = (kind: string, said: Awaited<ReturnType<typeof act>>, goesBack = true) => {
-    const made = said._tag === "done" ? said.wrote.find((one) => one.kind === kind) : undefined;
-    if (made !== undefined)
-      sayKinEngineDone(
-        target,
-        gt`Added`,
-        goesBack ? () => void undo([{ do: "reverse", id: made.id }]) : null,
-      );
-  };
+  const sayAdded = (made: { readonly id: string; readonly kind: string }) =>
+    sayKinEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]), made);
   return { send, sayAdded };
 }

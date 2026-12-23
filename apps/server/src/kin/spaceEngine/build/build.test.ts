@@ -592,7 +592,10 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const given = yield* call("space_manage_ask", give);
     assert.isTrue(given.json.asked, given.text);
     assert.include(given.json.card, "Give Zoya the role Sales in Site visits?");
-    assert.include(given.json.card, "Visits: sees those with them as who. Can add, edit");
+    assert.include(
+      given.json.card,
+      "Visits: sees those with their name under “who”. Can add, edit",
+    );
     const toAll = yield* call("space_manage_ask", { ...give, person: "everyone" });
     assert.include(toAll.json.card, "Give everyone the role Sales in Site visits?");
     assert.include(toAll.json.card, "Agents and guests don't get it.");

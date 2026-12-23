@@ -497,9 +497,7 @@ describe("a task's chat", () => {
   it("a dropped task's chat stays to read, with nowhere to write", async () => {
     setup(null);
     await using _dropped = await screen("task-dropped");
-    await expect
-      .element(page.getByText("This task was dropped, so its chat is read only."))
-      .toBeVisible();
+    await expect.element(page.getByText("This is closed, so its chat is read only.")).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Invented: bake the trial cakes · Dropped" }))
       .toBeVisible();

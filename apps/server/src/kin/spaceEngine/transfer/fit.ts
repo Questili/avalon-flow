@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { readIsolated } from "../../work/statements/statementReader.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { isPausedFor } from "../service/lists.ts";
+import { isPausedFor, takesRows } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
@@ -48,7 +48,7 @@ const fitter = Effect.fn("SpaceTransfer.fitter")(function* (asker: SpaceAsker) {
     outline.kinds.flatMap((kind) =>
       rights.opens(kind) &&
       rights.may(kind, "add") &&
-      c.kinds[kind]!.part === undefined &&
+      takesRows(outline, kind) &&
       isPausedFor(company, asker.who, kind) === undefined
         ? [{ space: outline.space, kind, kinds: outline.kinds }]
         : [],

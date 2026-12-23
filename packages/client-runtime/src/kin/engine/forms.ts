@@ -209,6 +209,23 @@ export function kinFormParts(
   };
 }
 
+/**
+ * What a field's name says beside it: whichever is the smaller group, those that must be filled in
+ * or those that may be left. Nothing when they are all the same.
+ */
+export function kinFormMark(fields: ReadonlyArray<KinEngineFormField>, m: M) {
+  const asked = fields.filter((one) => one.type._tag !== "yesno");
+  const needed = asked.filter((one) => one.need).length;
+  const marksNeeded = needed <= asked.length - needed;
+  return (field: KinEngineFormField) =>
+    needed === 0 ||
+    needed === asked.length ||
+    field.type._tag === "yesno" ||
+    field.need !== marksNeeded
+      ? null
+      : m(marksNeeded ? COPY.mustFill : COPY.mayLeave);
+}
+
 type Read =
   | { readonly ok: true; readonly value: SentValue }
   | { readonly ok: false; readonly problem: string };

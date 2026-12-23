@@ -21,7 +21,7 @@ export function EngineManageStatus(props: EngineManagePartProps) {
   const shown = useAtomValue(kinEngineShownAtom(target));
   const { people, refresh } = useKinEnginePeople(target, space.space);
   const { may, busy, problem, archive, pause } = useKinEngineArchive(target);
-  const [asking, setAsking] = useState<"pause" | "resume" | "archive" | null>(null);
+  const [asking, setAsking] = useState<"pause" | "archive" | null>(null);
   if (people._tag !== "ready")
     return <ManageGap target={target} state={people} online={online} onRetry={refresh} />;
   const { stays, roles } = people.value;
@@ -37,11 +37,6 @@ export function EngineManageStatus(props: EngineManagePartProps) {
         gt`People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.`,
       ),
       action: gt({ context: "button, pauses a Space" })`Pause`,
-    },
-    resume: {
-      title: gt`Turn ${name} back on?`,
-      detail: gt`People can change its records again.`,
-      action: gt({ context: "button, turns a paused Space on" })`Turn on`,
     },
     archive: {
       title: gt`Archive ${name}?`,
@@ -59,28 +54,24 @@ export function EngineManageStatus(props: EngineManagePartProps) {
       <ManageNotice online={online} may={may} problem={problem} />
       <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5">
         <SpaceHeading title={space.paused ? gt`It is paused` : gt`It is on`} />
-        <p className="text-sm text-muted-foreground">
-          {space.paused
-            ? gt`People can read it, but nothing in it can be changed.`
-            : gt`Pause it to stop every change while people can still read it.`}
-        </p>
+        {space.paused ? (
+          <p className="text-sm text-muted-foreground">
+            {gt`People can read it, but nothing in it can be changed.`}
+          </p>
+        ) : null}
         <Button
           size="sm"
           variant={space.paused ? "default" : "outline"}
           className="self-start"
           disabled={blocked}
           aria-busy={busy}
-          onClick={() => setAsking(space.paused ? "resume" : "pause")}
+          onClick={() => (space.paused ? void pause(space.space, false) : setAsking("pause"))}
         >
           {space.paused ? gt`Turn it back on` : gt`Pause it`}
         </Button>
       </SpaceSurface>
       <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5" data-engine-archive>
         <SpaceHeading title={gt({ context: "heading, putting a Space away" })`Archive`} />
-        <p className="text-sm text-muted-foreground wrap-anywhere">
-          {stays ??
-            gt`Take it out of everyone's way. Everything in it is kept, and you can bring it back.`}
-        </p>
         {stays === undefined ? (
           <Button
             size="sm"
@@ -92,14 +83,16 @@ export function EngineManageStatus(props: EngineManagePartProps) {
           >
             {gt`Archive it`}
           </Button>
-        ) : null}
+        ) : (
+          <p className="text-sm text-muted-foreground wrap-anywhere">{stays}</p>
+        )}
       </SpaceSurface>
       <EngineDone {...props} />
       <KinConfirm
         ask={asking === null ? null : asks[asking]}
         onConfirm={() => {
           if (asking === "archive") void archive(space.space).then(refresh);
-          else if (asking !== null) void pause(space.space, asking === "pause");
+          else if (asking === "pause") void pause(space.space, true);
         }}
         onClose={() => setAsking(null)}
       />

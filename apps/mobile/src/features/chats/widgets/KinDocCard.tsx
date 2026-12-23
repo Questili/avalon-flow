@@ -242,11 +242,13 @@ export const KinDocCard = memo(function KinDocCard(props: {
                 <Text textRole="caption" className="text-foreground-muted">
                   {fileFacts.facts}
                 </Text>
-                <View className="rounded-full border border-border-subtle bg-card px-2 py-0.5">
-                  <Text textRole="caption" className="font-t3-medium text-foreground-secondary">
-                    {fileFacts.badge}
-                  </Text>
-                </View>
+                {fileFacts.badge === null ? null : (
+                  <View className="rounded-full border border-border-subtle bg-card px-2 py-0.5">
+                    <Text textRole="caption" className="font-t3-medium text-foreground-secondary">
+                      {fileFacts.badge}
+                    </Text>
+                  </View>
+                )}
               </View>
             )}
           </View>

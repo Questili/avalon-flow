@@ -109,7 +109,11 @@ function KinWaitingOneAsk(props: ResolvedKinWaitingAskProps & { readonly askId: 
   const view = widget === null ? null : kinAskWidgetView(widget, viewer);
   if (view !== null && view.kind !== "blocks") return <KinWaitingQuestion {...props} />;
   const main =
-    view === null || view.ask.length > 0 ? null : (view.buttons.find((one) => one.main) ?? null);
+    view === null || view.ask.length > 0
+      ? null
+      : (view.buttons.find((one) => one.main) ??
+        view.buttons.find((one) => one.does === "answer") ??
+        null);
   // A choice shows all its answers, so the first is never read as the only one.
   const shown =
     main === null || view === null
@@ -151,7 +155,9 @@ function KinWaitingOneAsk(props: ResolvedKinWaitingAskProps & { readonly askId: 
         </p>
       ) : widget === null ? null : (
         <div className="flex flex-col gap-1.5">
-          {main?.line == null ? null : <p className="text-xs text-muted-foreground">{main.line}</p>}
+          {main?.line == null || !main.main ? null : (
+            <p className="text-xs text-muted-foreground">{main.line}</p>
+          )}
           {main === null || !canAct || !kinAskSharedShown(direct, main.mayTap) ? null : (
             <p className="text-xs text-muted-foreground">{m(KIN_ASK_SHARED_COPY)}</p>
           )}

@@ -282,7 +282,7 @@ const narrowed = (
   const left = around.flatMap((which) => which.labels).filter((label) => !reached.has(label));
   const short = left.every((label) => !/^(?:$|whose |where |that have )/.test(label));
   if (left.length > 0 && short && left.length <= reached.size)
-    return `${does}, except ${on}those that are only ${either(left)}`;
+    return `${does}, except ${on}those only ${either(left)}`;
   // What is kept from them was said once already.
   const said = new Set(around.map((which) => which.except));
   const which = one.which.map((group) =>

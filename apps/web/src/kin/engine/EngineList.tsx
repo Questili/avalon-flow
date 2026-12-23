@@ -19,7 +19,7 @@ import { kinBoardDrop, type KinListQuery } from "@t3tools/client-runtime/kin/eng
 import type { KinEngineCard, KinEngineRow, KinEngineViewMode } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, SearchIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -74,6 +74,8 @@ export function EngineList(props: {
   /** What the page's own figures already say, so a list's total doesn't say it again. */
   readonly said: ReadonlySet<string>;
   readonly tabs?: EngineTabs | undefined;
+  /** The record just added here, which is brought into sight. */
+  readonly landed?: string | undefined;
 }) {
   const { state, host, acts, tabs } = props;
   const gt = useGT();
@@ -123,6 +125,15 @@ export function EngineList(props: {
     about: props.about,
     undated: gt`No date`,
   });
+
+  const landed = look.rows.find((row) => row.id === props.landed)?.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the page to a record just added, once its row is drawn
+  useEffect(() => {
+    if (landed !== undefined)
+      document
+        .querySelector(`[data-kin-row="${CSS.escape(landed)}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [landed]);
 
   const folded = look.lanes.filter((lane) => lane.folded && lane.count > 0);
   const lastOpen = look.lanes.findLast((lane) => !lane.folded);
@@ -373,7 +384,7 @@ export function EngineList(props: {
       {tabs === undefined ? (
         <BlockHeader
           block={drawn.block}
-          count={count}
+          {...(count === 0 ? {} : { count })}
           total={total}
           tools={<div className="flex min-w-0 flex-wrap items-center gap-1.5">{tools}</div>}
         />
@@ -394,7 +405,9 @@ export function EngineList(props: {
                 return (
                   <Toggle key={one.id} value={one.id} aria-label={`${one.label}, ${held}`}>
                     {one.label}
-                    <span className="text-muted-foreground tabular-nums">{held}</span>
+                    {held === 0 ? null : (
+                      <span className="text-muted-foreground tabular-nums">{held}</span>
+                    )}
                   </Toggle>
                 );
               })}

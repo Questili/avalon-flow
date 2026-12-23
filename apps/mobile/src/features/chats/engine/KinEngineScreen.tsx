@@ -21,7 +21,7 @@ import { useState } from "react";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { KinTabChips } from "../components/KinTabChips";
-import { KinTasksUndoToast } from "../components/KinTasksUndoToast";
+import { KinUndoToast } from "../components/KinUndoToast";
 import { KinWorkFrame, KinWorkStaleNotice } from "../components/KinWorkPieces";
 import { useKinBottomInset } from "../components/KinScrollView";
 import { useKinListPull } from "../components/useKinListPull";
@@ -126,7 +126,7 @@ function LivePage({ target, params }: PageProps) {
   });
   const spaceOf = useKinEngineSpaceOf(target, space);
   const { zone } = useKinWorkZone(target);
-  const { send, sayAdded } = useKinEngineSend(target, space);
+  const { send } = useKinEngineSend(target, space);
   const link = kinHostLink(useKinHostAt(target.environmentId));
   const pull = useKinListPull(false, refresh);
   const focused = useIsFocused();
@@ -160,6 +160,8 @@ function LivePage({ target, params }: PageProps) {
     );
   }
   const page = state.value;
+  const doneHere =
+    done?.environmentId === target.environmentId && done.orgId === target.orgId ? done : null;
   const open = (row: Pick<KinEngineRow, "id" | "kind">) =>
     navigation.dispatch(
       StackActions.push("KinEngineRecord", {
@@ -179,7 +181,6 @@ function LivePage({ target, params }: PageProps) {
     ].find((one) => one.kind === before.row.kind && one.id === command.by);
     const made = kinMadeBy(ran, said, before.stage);
     if (made?.alone !== true) return said;
-    sayAdded(made.kind, said, ran?.confirm !== true);
     open(made);
     return said;
   };
@@ -193,6 +194,7 @@ function LivePage({ target, params }: PageProps) {
         send={sendHere}
         manage={manage}
         bar={bar}
+        landed={doneHere?.added === undefined ? null : { ...doneHere.added, at: doneHere.at }}
         onPrint={setPrinting}
         onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         onImport={
@@ -201,15 +203,13 @@ function LivePage({ target, params }: PageProps) {
             : undefined
         }
         over={
-          done === null ||
-          !focused ||
-          done.environmentId !== target.environmentId ||
-          done.orgId !== target.orgId ? null : (
-            <KinTasksUndoToast
-              key={done.at}
-              text={done.text}
+          doneHere === null || !focused ? null : (
+            <KinUndoToast
+              over
+              key={doneHere.at}
+              text={doneHere.text}
               bottom={bottom}
-              onUndo={done.back}
+              onUndo={doneHere.back}
               onDismiss={dismissKinEngineDone}
             />
           )

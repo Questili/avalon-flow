@@ -41,6 +41,8 @@ export function useEngineActs(input: {
   readonly page: KinEnginePageView;
   /** The record this page is about, whose currency a new record's amounts are read in. */
   readonly about: KinEngineRow | undefined;
+  /** A record was added and stays on this page. */
+  readonly onLanded: (made: { readonly id: string; readonly kind: string }) => void;
 }) {
   const { host } = input;
   const gt = useGT();
@@ -80,24 +82,21 @@ export function useEngineActs(input: {
           row.stage ??
           row.cells.stage);
     const added = kinMadeBy(ran, answer, typeof stood === "string" ? stood : undefined);
-    const alone = added?.alone === true ? added : undefined;
-    if (command.do === "add" || alone !== undefined) {
-      const made =
-        command.do === "add" ? answer.wrote.find((one) => one.kind === command.kind) : alone;
+    if (added?.alone === true) return host.open(added);
+    if (command.do === "add") {
+      const made = answer.wrote.find((one) => one.kind === command.kind);
       if (made === undefined) return;
-      if (alone !== undefined) host.open(alone);
+      if (ran?.holds !== undefined) return host.open(made);
+      input.onLanded(made);
       toastKinUndo({
         title: gt`Added`,
         timeout: UNDO_FOR,
         undone: gt`Removed`,
-        undo:
-          ran?.confirm === true && alone !== undefined
-            ? null
-            : async () => {
-                const said = await back([{ do: "reverse", id: made.id }]);
-                if (said === null) host.leave?.(made.id);
-                return said;
-              },
+        undo: async () => {
+          const said = await back([{ do: "reverse", id: made.id }]);
+          if (said === null) host.leave?.(made.id);
+          return said;
+        },
       });
       return;
     }
@@ -136,6 +135,8 @@ export function useEngineActs(input: {
         : page.space.kinds
             .find((one) => one.kind === row.kind)
             ?.stages.find((one) => one.id === move.to)?.label;
+    // The page shows what it holds now, so with no way back there is nothing to say.
+    if (undo === null && stage === undefined) return;
     toastKinUndo({
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
       timeout: UNDO_FOR,

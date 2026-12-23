@@ -96,10 +96,10 @@ export function useEngineActs(send: EngineSend) {
   };
 }
 
-/** Asks once before what the same person can't undo. */
+/** Asks once before what has to be meant. */
 export function engineConfirmed(
   doable: KinEngineDoable,
-  words: { readonly title: string; readonly message: string },
+  words: { readonly title: string; readonly message?: string },
   onConfirm: () => void,
 ) {
   if (!doable.confirm) return onConfirm();

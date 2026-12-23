@@ -2,8 +2,8 @@ import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
-  kinPageTabs,
   kinPageHolds,
+  kinPageTabs,
   kinUnused,
   spaceLook,
   type KinBlockLook,
@@ -11,6 +11,7 @@ import {
   type KinLookContext,
   type KinTabsLook,
 } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { useKinPageTabs, type KinLanded } from "@t3tools/client-runtime/kin/engine/tabHooks";
 import {
   formatKinWhen,
   type KinEngineCard,
@@ -245,8 +246,13 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
     ),
   );
   const kit = useEngineKit(host, openId);
+  const [landed, setLanded] = useState<KinLanded | null>(null);
+  const tabs = useKinPageTabs(look, landed);
+  /** The words typed stay when the reader goes to another of its lists. */
+  const [words, setWords] = useState<{ readonly list: string; readonly start: KinListQuery }>();
   const acts = useEngineActs({
     host,
+    onLanded: (made) => setLanded((held) => ({ ...made, at: (held?.at ?? 0) + 1 })),
     space: page.space.space,
     about: page.about?.row,
     page,
@@ -276,11 +282,7 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
   const buttons = (
     page.about === undefined ? [look.can.main, ...look.can.more] : [look.can.main]
   ).filter((one) => one !== null);
-  const list = (
-    block: KinListLook,
-    narrow: boolean,
-    tabs?: { readonly start: KinListQuery; readonly shown: Omit<EngineTabs, "current"> },
-  ) => (
+  const list = (block: KinListLook, narrow: boolean, beside?: Omit<EngineTabs, "current">) => (
     <host.ListRead
       key={block.id}
       target={host.target}
@@ -291,7 +293,9 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
       }}
       block={block.block}
       seq={page.seq}
-      start={tabs?.start}
+      start={
+        beside === undefined ? undefined : words?.list === block.id ? words.start : KIN_LIST_QUERY
+      }
       saves={host.saves}
     >
       {(read) => (
@@ -306,7 +310,8 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
           narrow={narrow}
           addShown={buttons.some((one) => one.id === "add" && one.kind === block.block.kind)}
           said={said}
-          tabs={tabs === undefined ? undefined : { ...tabs.shown, current: block.id }}
+          tabs={beside === undefined ? undefined : { ...beside, current: block.id }}
+          landed={landed?.id}
         />
       )}
     </host.ListRead>
@@ -334,43 +339,20 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
       case "list":
         return list(block, narrow);
       case "tabs":
-        return (
-          <TabbedLists key={block.id} look={block} list={(one, tabs) => list(one, narrow, tabs)} />
-        );
+        return list(tabs.shown(block), narrow, {
+          lists: block.lists.map((one) => ({
+            id: one.id,
+            label: one.label,
+            count: one.block.count,
+          })),
+          pick: (id, { search }) => {
+            tabs.pick(block.id, id);
+            setWords(search === undefined ? undefined : { list: id, start: { search } });
+          },
+        });
     }
   };
-  return { look, acts, draw, context };
-}
-
-/** One of several lists at a time. The words typed stay when the reader goes to another. */
-function TabbedLists(props: {
-  readonly look: KinTabsLook;
-  readonly list: (
-    look: KinListLook,
-    tabs: { readonly start: KinListQuery; readonly shown: Omit<EngineTabs, "current"> },
-  ) => React.ReactNode;
-}) {
-  const { lists, open } = props.look;
-  const [picked, setPicked] = useState<{ readonly id: string; readonly start: KinListQuery }>();
-  // An empty first tab gives way to one that holds something, once: a tab never changes underfoot.
-  const [opened] = useState(() => {
-    const first = lists.find((one) => one.id === open);
-    return (first?.count === 0 ? lists.find((one) => one.count > 0)?.id : undefined) ?? open;
-  });
-  const shown =
-    lists.find((one) => one.id === picked?.id) ??
-    lists.find((one) => one.id === opened) ??
-    lists.find((one) => one.id === open);
-  return shown === undefined
-    ? null
-    : props.list(shown, {
-        start: picked?.start ?? KIN_LIST_QUERY,
-        shown: {
-          lists: lists.map((one) => ({ id: one.id, label: one.label, count: one.block.count })),
-          pick: (id, { search }) =>
-            setPicked({ id, start: search === undefined ? KIN_LIST_QUERY : { search } }),
-        },
-      });
+  return { look, acts, draw, context, can: tabs.can };
 }
 
 function ReadyPage(props: {
@@ -384,9 +366,9 @@ function ReadyPage(props: {
   readonly openId: string | null;
 }) {
   const { page, host } = props;
-  const { look, acts, draw, context } = useEngineScreen(page, host, props.openId);
+  const { look, acts, draw, context, can } = useEngineScreen(page, host, props.openId);
   const unused = kinUnused(page, context);
-  const adds = [look.can.main, ...look.can.more];
+  const adds = [can.main, ...can.more];
   const first = unused?.add ?? null;
   const ordered = adds.filter((one) => first === null || one !== first);
   const entries = ordered.flatMap((one) =>
@@ -451,7 +433,7 @@ function ReadyPage(props: {
             {unused === null ? null : (
               <KinWorkNotice
                 title={unused.title}
-                detail={unused.detail}
+                {...(unused.detail === null ? {} : { detail: unused.detail })}
                 action={
                   first === null || host.made === true ? undefined : (
                     <Button

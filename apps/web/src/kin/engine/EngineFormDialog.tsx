@@ -3,6 +3,7 @@ import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
 import {
   kinFormCommand,
+  kinFormMark,
   kinFormParts,
   kinFormSave,
   kinFormStart,
@@ -102,6 +103,7 @@ export function EngineFormDialog(props: {
   const unseen = useKinEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
+  const markOf = kinFormMark(shown, m);
   const fileFields = shown.filter((one) => one.type._tag === "file");
   const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m, props.about?.id) : null;
   const same = answer?._tag === "same" ? answer : null;
@@ -177,7 +179,7 @@ export function EngineFormDialog(props: {
     <KinSettingsFormDialog
       title={can.label}
       description={
-        !can.confirm
+        can.final !== true
           ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
           : row === undefined
             ? gt`This can't be undone.`
@@ -241,6 +243,7 @@ export function EngineFormDialog(props: {
             draft={draft[field.name]}
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
             note={field.type._tag === "person" ? unseen(field.name, m) : null}
+            mark={markOf(field)}
             currency={amountCurrency(field)}
             country={host.country}
             busy={busy}
