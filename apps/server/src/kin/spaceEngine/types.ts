@@ -275,6 +275,14 @@ export type PrintToKeep = {
  * memory over `decide`, which draws drafts and lets the rest be built and tested without tables.
  * Every read takes who is asking and leaves out what they can't open; `undefined` means not theirs.
  */
+/** A decision made ahead of its write, and all that it rests on. */
+export type Ahead = {
+  readonly seq: number;
+  readonly definition: number;
+  readonly day: string;
+  /** The store's own: nothing else reads it. */
+  readonly decided: unknown;
+};
 export interface SpaceStore {
   readonly company: (org: string) => Io<Company>;
   /** What formulas read as `company.x`. */
@@ -318,8 +326,15 @@ export interface SpaceStore {
       readonly dry?: boolean;
       /** Files made for this request alone, which nobody could open before. */
       readonly newFiles?: ReadonlySet<string>;
+      /** What `ahead` said of these same commands. It counts only while nothing has changed since. */
+      readonly ahead?: Ahead | undefined;
     },
   ) => Io<Outcome>;
+  /**
+   * Works out what `act` would decide, before it takes the lock that keeps everyone else from
+   * writing. Worth it for hundreds of records at once.
+   */
+  readonly ahead: (org: string, who: Who, commands: ReadonlyArray<Cmd>) => Io<Ahead>;
   /** Takes back records just as they were added, each one that can go, and says why the others stay. */
   readonly takeBack: (
     org: string,

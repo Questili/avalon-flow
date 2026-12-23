@@ -5,6 +5,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as NodeURL from "node:url";
@@ -810,6 +811,19 @@ export const stampEvent = Effect.fn("KinOutsideContent.stampEvent")(function* (
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
     VALUES (${orgId}, ${eventId}, ${source}) ON CONFLICT (org_id, event_id) DO NOTHING`;
+});
+
+const eventIdsJson = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+/** `stampEvent` for many events that came the same way, such as every row of an import. */
+export const stampEvents = Effect.fn("KinOutsideContent.stampEvents")(function* (
+  orgId: KinOrgId,
+  eventIds: ReadonlyArray<string>,
+  source: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    SELECT ${orgId}, value, ${source} FROM json_each(${eventIdsJson(eventIds)}) WHERE true
+    ON CONFLICT (org_id, event_id) DO NOTHING`;
 });
 
 /** Where an entry's change stores its turn's stamp (`KinRecords.logChange`). */

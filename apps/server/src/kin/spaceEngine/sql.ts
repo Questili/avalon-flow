@@ -82,7 +82,7 @@ type ReadyAgg =
  * What a formula is worked out over. Absent, everything. Else the records this person may open, seen
  * through these grants for each kind; `named` is over all of those, for a value a role's card names.
  */
-type Lens = { readonly id: string; readonly only: Sight.Lens; readonly named?: true };
+export type Lens = { readonly id: string; readonly only: Sight.Lens; readonly named?: true };
 type How = {
   readonly lens?: Lens | undefined;
   /** The one currency being worked out, as SQL, while an amount in several is taken apart. */
@@ -473,7 +473,7 @@ export class Query {
     });
     return { lens: narrowed.length === 0 ? this.#mine : { id: narrowed.join(";"), only } };
   }
-  #lensFor(node: Node, kind: string): { readonly lens: Lens | undefined } | undefined {
+  lensFor(node: Node, kind: string): { readonly lens: Lens | undefined } | undefined {
     return this.#lensOf(this.who.owner ? undefined : Sight.lensOf(this.c, this.who, node, kind));
   }
   #lensForSplit(node: Node, field: string): { readonly lens: Lens | undefined } | undefined {
@@ -497,7 +497,7 @@ export class Query {
       const named = by("named");
       if (named.length > 0) asked.push({ grants: named, lens: NAMED });
       const worked = by("worked");
-      const own = worked.length > 0 && this.#lensFor(this.c.kinds[kind]!.values[name]!.node, kind);
+      const own = worked.length > 0 && this.lensFor(this.c.kinds[kind]!.values[name]!.node, kind);
       if (own) asked.push({ grants: worked, lens: own.lens });
     }
     const opened = lens.only.get(Sight.topKind(this.c, kind)) ?? every;
@@ -642,6 +642,47 @@ export class Query {
       first: parts.filter(first).map((part) => this.#atSteps(kind, part)),
       rest: parts.filter((part) => !first(part)),
     };
+  }
+  /**
+   * What a record has to pass before these are worth working out on it: `holds` can only be true
+   * where these are, and `over` can only be other than true. The formulas themselves still decide.
+   */
+  narrowed(
+    kind: string,
+    a: string,
+    asked: {
+      readonly holds: ReadonlyArray<{ readonly node: Node; readonly lens: Lens | undefined }>;
+      readonly over?: { readonly node: Node; readonly lens: Lens | undefined };
+      readonly many: boolean;
+    },
+  ): ReadonlyArray<string> {
+    const at = this.#plain(kind, a);
+    const { over, many } = asked;
+    const out = asked.holds.flatMap(({ node, lens }) =>
+      this.#sifted(kind, node, { lens }).first.map((one) => this.#holds(one, at, { lens }, many)),
+    );
+    if (over === undefined) return out;
+    const { lens } = over;
+    const whole = this.#truth(over.node, { lens });
+    for (const one of whole.t === "any" ? whole.of : [whole]) {
+      const tests = testsOf(one);
+      if (tests.length === 0 || !tests.every((test) => this.#isOwn(test, lens))) continue;
+      // A step is never blank, so not being at the last ones is being at the others.
+      const [test] = tests;
+      const left =
+        one.t === "test" && (test!.op === "in" || test!.op === "cmp") && test!.a.op === "stage"
+          ? this.#atSteps(
+              kind,
+              truthOf({ op: "not", a: test!, ty: test!.ty }, () => undefined),
+            )
+          : undefined;
+      out.push(
+        left
+          ? this.#holds(left, at, { lens }, many)
+          : `NOT COALESCE(${this.#holds(one, at, { lens }, many)}, 0)`,
+      );
+    }
+    return out;
   }
   /**
    * "Not one of the last steps" as the steps that leaves, which an index finds. What is unfinished
@@ -1686,7 +1727,7 @@ export class Query {
 
   /** Undefined when some of what the figure reads is closed to this asker. */
   figure(n: Node, period: Period): Statement | undefined {
-    const have = this.#lensFor(n, "");
+    const have = this.lensFor(n, "");
     if (!have) return undefined;
     const aggs = topAggs(n) as ReadonlyArray<Agg>;
     if (aggs.length > 1) {
@@ -1700,7 +1741,7 @@ export class Query {
   }
   /** One row for each month with a dated record the asker can open, and one for those with no date. */
   months(n: Node, period: Period): Statement | undefined {
-    const have = this.#lensFor(n, "");
+    const have = this.lensFor(n, "");
     return have && this.#parts(n, have.lens, period, "month");
   }
   /** One row for each value of `field` on visible records, plus NULL when any record has none. */
@@ -2014,7 +2055,7 @@ export class Query {
   /** What a list's test stands on for this asker, and the grants that open its records to it. */
   listed(def: CList): Way | undefined {
     if (!Sight.listOpen(this.c, this.who, def)) return undefined;
-    const have = def.where && this.#lensFor(def.where, def.kind);
+    const have = def.where && this.lensFor(def.where, def.kind);
     const top = Sight.topKind(this.c, def.kind);
     return { grants: have?.lens?.only.get(top), lens: have?.lens };
   }
