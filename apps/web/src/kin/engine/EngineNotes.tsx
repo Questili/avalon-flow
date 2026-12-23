@@ -390,6 +390,9 @@ export function EngineNotes(props: {
                           size="sm"
                           disabled={!canSend}
                           aria-busy={notes.posting}
+                          // A tap keeps the box focused: on a phone the bottom bar would come back
+                          // mid-tap and move this button out from under the finger.
+                          onPointerDown={(event) => event.preventDefault()}
                         >
                           <SendHorizontalIcon />
                           {notes.posting

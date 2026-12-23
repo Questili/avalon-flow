@@ -6,6 +6,7 @@ import {
   kinEngineHistoryJoined,
   kinEngineHistoryLine,
   kinEngineUndoActive,
+  kinEngineUndoLeft,
   readKinEngineHistory,
 } from "./history.ts";
 
@@ -72,6 +73,10 @@ describe("engine history helpers", () => {
 
     expect(kinEngineUndoActive({ seq: 3, until: now + 5_000, allowed: true }, now)).not.toBeNull();
     expect(kinEngineUndoActive({ seq: 3, until: now - 1, allowed: true }, now)).toBeNull();
+    expect(kinEngineUndoLeft(now + 5_000, now)).toBe(5_000);
+    expect(kinEngineUndoLeft(now - 1, now)).toBe(0);
+    // A device whose clock is a month slow still shows the page: no timer runs longer than this.
+    expect(kinEngineUndoLeft(now + 31 * 86_400_000, now)).toBe(2_147_483_647);
   });
 
   it("keeps every line when new changes push some off the first page after earlier ones were read", async () => {
