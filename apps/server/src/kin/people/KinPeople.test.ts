@@ -1,4 +1,3 @@
-import * as KinShell from "../shell/KinShell.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -76,12 +75,13 @@ import * as Stop from "../lead/KinStop.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import { layerKinAuthTest, pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { addTask } from "../spaceEngine/tasks.testkit.ts";
 import { personClock } from "../questions/openQuestions.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
-import * as Records from "../work/KinRecords.ts";
 import * as TeamView from "../work/teamView.ts";
-import { money as moneySummary } from "../work/ownerMoney.ts";
 import { list as docsList } from "../docs/ownerDocs.ts";
 import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
 import * as TasksKeys from "../tasksKey/TasksKeys.ts";
@@ -112,7 +112,6 @@ const identities = KinIdentity.layer.pipe(
   Layer.provideMerge(Repository.layer),
 );
 const layer = People.layer.pipe(
-  Layer.provideMerge(Records.layer),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(identities),
@@ -2185,29 +2184,23 @@ it.effect(
       // Model people: a co-owner who sees Money, holding a task the owner gave her.
       yield* service.setPlaces(ownerSession, { orgId, personId, money: true });
       yield* service.setAccess(ownerSession, { orgId, personId, access: "co_owner" });
-      const records = yield* Records.KinRecords;
-      const byOwner = {
-        actor: { _tag: "person" as const, personId: identity.owner.personId },
-        via: "owner" as const,
-        askedBy: identity.owner.personId,
-      };
-      const { row: task } = yield* records.create(orgId, byOwner, {
-        originKey: "people-model-task",
+      const now = yield* Clock.currentTimeMillis;
+      const task = yield* addTask(orgId, identity.owner.personId, {
         title: "Invented: draft the brief",
-        owner: { _tag: "person", personId },
+        ownerId: personId,
+        dueAt: now - 2 * 86_400_000,
+      });
+      const team = yield* service.profiles(ownerSession, orgId);
+      assert.deepEqual(team.profiles.find((one) => one.personId === personId)?.load, {
+        open: 1,
+        late: 1,
       });
 
       assert.isTrue((yield* service.removeAccess(ownerSession, { orgId, personId })).revoked);
-      // Her task stays hers, and its history says who removed her access.
-      const kept = (yield* records.get(orgId, task.key))!;
-      assert.deepEqual([kept.ownerKind, kept.ownerId, kept.state], ["person", personId, "open"]);
+      // Her task stays hers.
+      const kept = yield* (yield* spaceStore()).record(orgId, systemWho(), task);
+      assert.deepEqual([kept?.cells.owner, kept?.stage], [personId, "open"]);
       const sql = yield* SqlClient.SqlClient;
-      const [change] = yield* sql<{ actor: string; fields: string }>`SELECT c.actor_id AS actor,
-          c.fields_json AS fields FROM kin_record_changes c
-        JOIN kin_records r ON r.record_id = c.record_id
-        WHERE r.key = ${task.key} ORDER BY c.seq DESC LIMIT 1`;
-      assert.equal(change?.actor, identity.owner.personId);
-      assert.include(change?.fields, "accessRemoved");
       // While she is gone she holds no level anywhere.
       const [gone] = yield* sql<{ access: string }>`SELECT access FROM kin_people
         WHERE person_id = ${personId}`;
@@ -2235,7 +2228,7 @@ it.effect(
       assert.deepEqual([held.clients, held.money], [false, false]);
       assert.deepEqual(
         list.places?.find((one) => one?.personId === personId),
-        { personId, clients: true, docs: true, money: true, leads: [], leading: [] },
+        { personId, clients: true, docs: true, money: true },
       );
       // The way back: a new link from the owner returns the same person, as she was.
       const returned = yield* service.accept({ secret: (yield* link()).secret });
@@ -2247,10 +2240,10 @@ it.effect(
         (yield* service.list(ownerSession, orgId)).places?.find(
           (one) => one?.personId === personId,
         ),
-        { personId, clients: true, docs: true, money: true, leads: [], leading: [] },
+        { personId, clients: true, docs: true, money: true },
       );
-      const still = (yield* records.get(orgId, task.key))!;
-      assert.deepEqual([still.ownerKind, still.ownerId], ["person", personId]);
+      const still = yield* (yield* spaceStore()).record(orgId, systemWho(), task);
+      assert.equal(still?.cells.owner, personId);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -2305,7 +2298,7 @@ it.effect(
         service.accessMe(session, { orgId }).pipe(Effect.map((me) => me.places));
       assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: true, money: false });
       assert.deepEqual(yield* placesOf(ownerSession), { clients: true, docs: true, money: true });
-      // What `me` says is refused, Money's summary and the doc reads refuse alike; the owner, neither.
+      // What `me` says of docs, the doc reads refuse alike; the owner, never.
       const refusals = (session: Parameters<typeof service.accessMe>[0]) =>
         Effect.gen(function* () {
           const people = yield* identity.resolve(session);
@@ -2314,29 +2307,27 @@ it.effect(
           return {
             me: (yield* service.accessMe(session, { orgId })).refused,
             host: {
-              money: yield* refusedBy(moneySummary(people, { orgId, upcomingRows: false })),
               docs: yield* refusedBy(docsList(people, { orgId })),
             },
           };
         });
-      const alike = (session: Parameters<typeof service.accessMe>[0], refused: object) =>
+      const alike = (
+        session: Parameters<typeof service.accessMe>[0],
+        refused: { readonly money: boolean; readonly docs: boolean },
+      ) =>
         Effect.map(refusals(session), (both) => {
           assert.deepEqual(both.me, refused);
-          assert.deepEqual(both.host, refused);
+          assert.deepEqual(both.host.docs, refused.docs);
         });
       yield* alike(raviSession, { money: true, docs: false });
       yield* alike(ownerSession, { money: false, docs: false });
-      assert.deepStrictEqual((yield* service.accessMe(ownerSession, { orgId })).shell, {
-        rev: 0,
-        sections: ["clients", "deals", "money", "invoices", "docs"].map((id) => ({ id, on: true })),
-      });
       const switched = yield* service.setPlaces(ownerSession, {
         orgId,
         personId: ravi.person.personId,
         money: true,
       });
       // Files is everyone's: no switch closes it, and older apps still read it as on.
-      assert.deepInclude(switched, { clients: true, docs: true, money: true, leads: [] });
+      assert.deepInclude(switched, { clients: true, docs: true, money: true });
       assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: true, money: true });
       yield* alike(raviSession, { money: false, docs: false });
       // Every kind is told the host's public address for the links it makes, and nothing while it has none.
@@ -2352,61 +2343,6 @@ it.effect(
         personId: ravi.person.personId,
         money: false,
       });
-      const changeShell = (rev: number, on: boolean) =>
-        KinShell.KinShell.use((shell) =>
-          shell.set(orgId, coOwner.personId, rev, [{ id: "deals", on }]),
-        ).pipe(Effect.provide(KinShell.layer));
-      const parties = [meeraSession, raviSession];
-      const original = yield* Effect.forEach(parties, (session) =>
-        service.accessMe(session, { orgId }),
-      );
-      assert.isFalse(original[0]?.refused?.money);
-      assert.isTrue(original[1]?.refused?.money);
-      yield* changeShell(0, false);
-      for (const [n, session] of parties.entries()) {
-        const { shell, ...after } = yield* service.accessMe(session, { orgId });
-        const { shell: _before, ...before } = original[n]!;
-        assert.deepStrictEqual(after, before);
-        assert.isTrue(shell?.sections.some((section) => section.id === "deals" && !section.on));
-      }
-      const set = (rev: number, sections: Parameters<KinShell.KinShell["Service"]["set"]>[3]) =>
-        KinShell.KinShell.use((shell) => shell.set(orgId, coOwner.personId, rev, sections)).pipe(
-          Effect.provide(KinShell.layer),
-        );
-      yield* set(1, [
-        { id: "clients", on: false, name: " Donors ", noun: " donor " },
-        { id: "money", on: false, name: "Ignored", noun: "ignored" },
-        { id: "deals", on: false },
-        { id: "invoices", on: false },
-      ]);
-      for (const [n, session] of parties.entries()) {
-        const { shell, refused } = yield* service.accessMe(session, { orgId });
-        assert.deepStrictEqual(refused, original[n]!.refused);
-        assert.deepStrictEqual(
-          shell?.sections.find(({ id }) => id === "clients"),
-          {
-            id: "clients",
-            on: false,
-            name: "Donors",
-            noun: "donor",
-          },
-        );
-        assert.deepStrictEqual(
-          shell?.sections.find(({ id }) => id === "money"),
-          {
-            id: "money",
-            on: false,
-          },
-        );
-      }
-      yield* changeShell(2, true);
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_company_shell SET shell_json = 'broken' WHERE org_id = ${orgId}`;
-      const { shell: fallback, ...still } = yield* service.accessMe(raviSession, { orgId });
-      const { shell: expectedShell, ...expectedMe } = original[1]!;
-      assert.deepStrictEqual(still, expectedMe);
-      // Defaults, at the stored row's rev so the owner's next Sections save can replace it.
-      assert.deepStrictEqual(fallback, { ...expectedShell, rev: 3 });
       yield* service.setPlaces(ownerSession, {
         orgId,
         personId: ravi.person.personId,
@@ -4072,7 +4008,6 @@ it.effect.each([
 );
 
 const withRecords = People.layer.pipe(
-  Layer.provideMerge(Records.layer),
   Layer.provideMerge(Service.layer),
   Layer.provideMerge(Stop.layer),
   Layer.provideMerge(KinEventQueue.layer),
@@ -4152,7 +4087,6 @@ it.effect("removing a person closes their open questions and leaves their tasks 
     const sql = yield* SqlClient.SqlClient;
     const repo = yield* Repository.KinChatRepository;
     const chats = yield* Service.KinChatService;
-    const records = yield* Records.KinRecords;
     const { owner } = identity;
     const { orgId } = owner;
     yield* pairSession(ownerSession.sessionId);
@@ -4239,19 +4173,10 @@ it.effect("removing a person closes their open questions and leaves their tasks 
       VALUES (${orgId}, 'ask_arjun', 'conn_arjun', 'mail_send', 'p', '{}', ${finance}, 'w',
         ${direct.chatId}, ${mail.widgetId}, 0)`;
     assert.lengthOf(yield* repo.listOpenWaiting({ orgId, personId: arjun }), 2);
-    const { row: task } = yield* records.create(
-      orgId,
-      {
-        actor: { _tag: "person", personId: owner.personId },
-        via: "owner",
-        askedBy: owner.personId,
-      },
-      {
-        originKey: "arjun-task",
-        title: "Invented: file the receipts",
-        owner: { _tag: "person", personId: arjun },
-      },
-    );
+    const task = yield* addTask(orgId, owner.personId, {
+      title: "Invented: file the receipts",
+      ownerId: arjun,
+    });
 
     yield* service.removeAccess(ownerSession, { orgId, personId: arjun });
     assert.deepStrictEqual(
@@ -4286,13 +4211,9 @@ it.effect("removing a person closes their open questions and leaves their tasks 
     const mailClosed = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: mail.widgetId }));
     assert.isNotNull(mailClosed.closedAt);
     assert.deepInclude(mailClosed.state, { outcome: { title: "Not sent", text: MAILBOX_GONE } });
-    // The task is neither closed nor moved: it stays Arjun's, flagged for the owner to decide.
-    const kept = (yield* records.get(orgId, task.key))!;
-    assert.deepStrictEqual([kept.ownerKind, kept.ownerId, kept.state], ["person", arjun, "open"]);
-    const [flag] = yield* sql<{ fields: string }>`SELECT c.fields_json AS fields
-      FROM kin_record_changes c JOIN kin_records r ON r.record_id = c.record_id
-      WHERE r.key = ${task.key} ORDER BY c.seq DESC LIMIT 1`;
-    assert.include(flag?.fields, "accessRemoved");
+    // The task is neither closed nor moved: it stays Arjun's.
+    const kept = yield* (yield* spaceStore()).record(orgId, systemWho(), task);
+    assert.deepStrictEqual([kept?.cells.owner, kept?.stage], [arjun, "open"]);
   }).pipe(Effect.provide(withRecords)),
 );
 

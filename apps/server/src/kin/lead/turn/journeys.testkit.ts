@@ -51,13 +51,11 @@ import { fileStore, makeFakeMail } from "../../connections/FakeMail.ts";
 import * as Kin from "../../layer.ts";
 import * as KinMcp from "../../mcp/layer.ts";
 import { registerToolkit } from "../../mcp/registerToolkit.ts";
-import { KinSalesToolkit } from "../../sales/mcp.ts";
+import { KinWebPageToolkit } from "../mcp/webPageTool.ts";
 import { webPage } from "../../sales/read.ts";
 import { KinWebPages } from "../../sales/webPage.ts";
 import { KinBillToolkit } from "../../bills/mcp/billTools.ts";
 import { handlers as billHandlers } from "../../bills/mcp/billHandlers.ts";
-import { handlers as workHandlers } from "../../work/mcp/handlers.ts";
-import { KinWorkToolkit } from "../../work/mcp/tools.ts";
 import * as Handoff from "../Handoff.ts";
 import { LeadMemory } from "../LeadMemory.ts";
 import { snapshotSource } from "../OutsideContent.ts";
@@ -91,7 +89,7 @@ export const journeyLayer = Kin.layer.pipe(
   Layer.provideMerge(settings()),
 );
 
-const webTools = Toolkit.make(KinSalesToolkit.tools.web_page);
+const webTools = Toolkit.make(KinWebPageToolkit.tools.web_page);
 const webHandlers = McpToolAccess.toLayer(webTools, {
   web_page: McpToolAccess.reads((input) =>
     McpInvocationContext.pipe(
@@ -132,10 +130,6 @@ const registrations = Layer.mergeAll(
     leadHandlers,
   ),
   selected(Toolkit.make(KinBillToolkit.tools.bills_add), billHandlers),
-  selected(
-    Toolkit.make(KinWorkToolkit.tools.money_propose, KinWorkToolkit.tools.records_query),
-    workHandlers,
-  ),
   selected(
     Toolkit.make(
       OrchestratorToolkit.tools.delegate_task,

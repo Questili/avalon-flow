@@ -1,7 +1,6 @@
-import { KIN_TAGS_MAX, KinChatError, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-
+import { KIN_TAGS_MAX, KinChatError, type KinOrgId } from "@t3tools/contracts";
 import type { FieldValue, ListName } from "./lists.ts";
 import { crmSeenBy, type KinViewer } from "./teamView.ts";
 
@@ -44,18 +43,6 @@ const companyTags = Effect.fn("KinTags.company")(function* (orgId: KinOrgId, vie
     if (fold !== "" && !spelled.has(fold)) spelled.set(fold, tag.trim());
   }
   return spelled;
-});
-
-/** Every stored spelling of this tag, so a filter finds one written before tags were cleaned. */
-export const spellingsOf = Effect.fn("KinTags.spellings")(function* (
-  orgId: KinOrgId,
-  tag: string,
-  viewer: KinViewer,
-) {
-  const fold = tagFold(tag);
-  const all = new Set((yield* used(orgId, viewer)).filter((one) => tagFold(one) === fold));
-  all.add(tag.trim());
-  return [...all];
 });
 
 const tooMany = new KinChatError({

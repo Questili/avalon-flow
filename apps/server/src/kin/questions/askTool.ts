@@ -29,8 +29,6 @@ import { holds } from "../people/handoverRows.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { laneFor } from "../reply/replyLane.ts";
-import * as CardActions from "../widgets/cardActions.ts";
-import { ASK_RUNS, MONEY_ACTIONS } from "../widgets/cardPlans.ts";
 import {
   choiceCardState,
   readAs,
@@ -48,19 +46,18 @@ import { namedDue } from "./rules.ts";
 type Lead = Omit<Effect.Success<ReturnType<typeof resolveLead>>, "wakeupId"> & {
   readonly wakeupId: KinWakeupId;
 };
-type Tool = "kin_ask" | "money_propose" | "kin_issue";
 
 export const refuseAsk = (message: string) =>
   new KinChatError({ reason: "invalid_state", message });
 const denied = (message: string) => new KinChatError({ reason: "not_allowed", message });
 const plain = (words: string) => words.trim().replace(/\.$/, "").toLowerCase();
-const MONEY = "Money goes through money_propose.";
+const NO_ACTION = "An answer changes nothing on its own: change a record with space_do.";
 const missingAsk = () => refuseAsk("No open ask of yours matches; use an id from Waiting.");
 const isChatError = Schema.is(KinChatError);
 
 export const inAskTurn = Effect.fn("KinAskTool.inTurn")(function* <A, E, R>(
   caller: Effect.Success<ReturnType<typeof resolveLead>>,
-  tool: Tool,
+  tool: "kin_ask",
   input: unknown,
   change: (lead: Lead, chatId: KinChatId) => Effect.Effect<A, E, R>,
 ) {
@@ -92,7 +89,7 @@ export const askRequest = (
   lead: Lead,
   askerChatId: KinChatId,
   to: Recipient,
-  tool: Tool,
+  tool: "kin_ask",
   toolInput: unknown,
 ) => ({
   source: "agent" as const,
@@ -100,11 +97,7 @@ export const askRequest = (
   agentId: lead.agentId,
   wakeupId: lead.wakeupId,
   askerChatId,
-  // Issuing stays with owners: no handover answers it (`CARD_HANDOVERS`).
-  to:
-    tool === "kin_issue" && typeof to !== "string" && "holders" in to
-      ? { level: "owner" as const }
-      : to,
+  to,
   clientId: tool,
   toolInput,
 });
@@ -320,13 +313,7 @@ const hasAction = (items: unknown) =>
   Array.isArray(items) && items.some((item: unknown) => Predicate.hasProperty(item, "action"));
 
 const validate = (input: Input) => {
-  if (
-    "action" in input ||
-    hasAction(input.options) ||
-    hasAction(input.answers) ||
-    input.answers?.some(({ run }) => run !== undefined && Object.hasOwn(MONEY_ACTIONS, run))
-  )
-    return MONEY;
+  if ("action" in input || hasAction(input.options) || hasAction(input.answers)) return NO_ACTION;
   if ("default" in input)
     return "There's no default: the ask waits for an answer, and you are woken at its day.";
   if ("options" in input) return "Put your choices in answers, not options.";
@@ -349,12 +336,6 @@ const validate = (input: Input) => {
     return "Name the owner in to to send a draft up.";
   if (input.answers?.length === 1) return "Give the card two or more answers.";
   if (input.fill?.length === 0) return "Give the card one or more fields.";
-  for (const { run } of input.answers ?? []) {
-    if (run === undefined) continue;
-    if (!Object.hasOwn(ASK_RUNS, run)) return "Use done, drop or create_list for run.";
-    if (input.about?.length !== 1)
-      return "Give one task key or list proposal id in about for a button that runs.";
-  }
   return undefined;
 };
 
@@ -413,62 +394,40 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
             ...(input.answers ?? []).map(({ label, kind }) => ({ label, kind })),
             ...(input.other ? [{ label: "Something else" }] : []),
           ];
-  const plans = yield* Effect.forEach(input.answers ?? [], (option) =>
-    option.run === undefined
-      ? Effect.undefined
-      : CardActions.draw(lead, chatId, {
-          kind: option.run as keyof typeof ASK_RUNS,
-          target: input.about![0]!,
-        }),
-  );
   const fillText = input.fill?.map(
     ({ label, value }) => label + (value === undefined ? "" : ": " + value),
   );
   const detail = [input.detail, ...(fillText ?? [])].filter(Boolean).join("\n\n");
-  const card = { question: input.question!, detail, options, actions: plans };
+  const card = { question: input.question!, detail, options };
   const state = choiceCardState(card);
   if (new Set(state.options.map((option) => readAs(option.label))).size !== state.options.length)
-    return yield* refuseAsk(
-      "Give each button a different label after Avalon Flow names what it runs.",
-    );
+    return yield* refuseAsk("Give each button a different label.");
 
   if (target !== direct && !(yield* ownerLevel(lead.orgId, target))) {
     const why = yield* unreadableBy(
       lead.orgId,
       target,
-      [
-        card.question,
-        detail,
-        ...about,
-        ...state.options.flatMap(({ label, action }) => [label, action?.line]),
-      ].join("\n"),
+      [card.question, detail, ...about, ...state.options.map(({ label }) => label)].join("\n"),
       asker ?? undefined,
     );
     if (why !== undefined)
       return yield* denied("Ask without information they can't read: " + why + ".");
   }
-  const firstAction = plans.findIndex((plan) => plan !== undefined);
-  const main =
-    firstAction >= 0
-      ? firstAction
-      : Math.max(
-          0,
-          options.findIndex((one) => "kind" in one && one.kind === "yes"),
-        );
+  const main = Math.max(
+    0,
+    options.findIndex((one) => "kind" in one && one.kind === "yes"),
+  );
   const buttons = state.options.map(({ optionId: id, label }, index): KinAskButton => {
-    const run = input.answers?.[index]?.run as keyof typeof ASK_RUNS | undefined;
     return {
       id,
       label,
       ...(index === main ? { main: true } : {}),
       does:
-        run !== undefined
-          ? { action: ASK_RUNS[run] }
-          : wordsOnly ||
-              (input.fill !== undefined && index === 0) ||
-              (input.other && index === options.length - 1)
-            ? "submit"
-            : "answer",
+        wordsOnly ||
+        (input.fill !== undefined && index === 0) ||
+        (input.other && index === options.length - 1)
+          ? "submit"
+          : "answer",
     };
   });
   const blocks: KinAskBlocks = {
@@ -510,7 +469,6 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     question: card.question,
     options,
     detail,
-    plans,
     about,
     taskKeys,
     blocks,

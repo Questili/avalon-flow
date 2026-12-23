@@ -192,14 +192,7 @@ const placeDoc = Effect.fn("KinFiles.docs.move")(function* (
         : role.startsWith("client:") && record !== undefined
           ? { _tag: "client", partyId: record }
           : role.startsWith("project:") && record !== undefined
-            ? {
-                _tag: "project",
-                projectId: record,
-                partyId:
-                  (yield* files.own.sql<{ partyId: string | null }>`SELECT party_id AS "partyId"
-                    FROM kin_records WHERE org_id = ${orgId} AND record_id = ${record}`)[0]
-                    ?.partyId ?? null,
-              }
+            ? { _tag: "project", projectId: record }
             : undefined;
   if (filing === undefined) return yield* NOT_A_HOME;
   if (role === home) return yield* change();

@@ -844,13 +844,13 @@ function AgentInHand(props: {
               {detail === null ? null : (
                 <span className="text-xs text-muted-foreground">{detail}</span>
               )}
-              {item.key === undefined ? (
+              {item.record === undefined ? (
                 <span className="text-sm text-foreground">{item.title}</span>
               ) : (
                 <Link
-                  to={KIN_PLACE_PATH.tasks}
-                  params={{ environmentId, orgId }}
-                  search={{ task: item.key }}
+                  to="/kin/$environmentId/$orgId/engine/$space"
+                  params={{ environmentId, orgId, space: item.record.space }}
+                  search={{ record: item.record.id }}
                   onClick={props.onClose}
                   className="text-sm text-foreground underline-offset-4 hover:underline"
                 >

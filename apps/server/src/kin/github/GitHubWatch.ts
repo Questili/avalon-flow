@@ -70,12 +70,11 @@ import { gitHubApp } from "./KinGitHubApp.ts";
 import { reviewText } from "./reviewDiff.ts";
 import { KinGitHubHook } from "./appHook.ts";
 import {
-  CHECKS_OFFER,
   checkAuthorLinked,
   checksAt,
   checksFollowUp,
   checksLine,
-  claimChecksOffer,
+  claimChecksWords,
 } from "./headChecks.ts";
 import { HOUR_MS, MINUTE_MS } from "../durations.ts";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
@@ -2958,7 +2957,7 @@ export const ownerGitHubReview = Effect.fn("KinGitHubWatch.ownerGitHubReview")(f
       (yield* writesTo(get, repo, author)) === true);
   const checks = yield* checksAt(lead.orgId, repo, head);
   const line = checksLine(checks, head, inside);
-  const mayOffer = yield* checksFollowUp({ ...lead, repo, headSha: head, checks });
+  const mayOffer = yield* checksFollowUp({ orgId: lead.orgId, repo, checks });
   const sent = yield* sendReview(lead, { ...input, repo, body: `${input.body}\n\n${line}` }, head);
   if (sent === undefined) return undefined;
   if (sent._tag === "posted") {
@@ -2984,7 +2983,7 @@ export const ownerGitHubReview = Effect.fn("KinGitHubWatch.ownerGitHubReview")(f
                 AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
                 AND m.person_id = a.owner_person_id AND m.left_at IS NULL)`;
             if (ownerChat === undefined) return;
-            const offer = mayOffer && (yield* claimChecksOffer(orgId, repo));
+            const words = mayOffer ? yield* claimChecksWords(orgId, repo) : undefined;
             const message = yield* chats.value.insertMessage({
               orgId,
               chatId: ownerChat.chatId,
@@ -2992,7 +2991,7 @@ export const ownerGitHubReview = Effect.fn("KinGitHubWatch.ownerGitHubReview")(f
               messageId: KinMessageId.make(`kin-review-owner:${sent.url}`),
               author: { _tag: "system" },
               kind: "system",
-              body: `${postedLine(`${repo}#${input.number}`, reviewedHead, sent.url)}\n\n${line}${offer ? `\n\n${CHECKS_OFFER}` : ""}`,
+              body: `${postedLine(`${repo}#${input.number}`, reviewedHead, sent.url)}\n\n${line}${words === undefined ? "" : `\n\n${words}`}`,
               intent: null,
               mentions: [],
               replyTo: null,

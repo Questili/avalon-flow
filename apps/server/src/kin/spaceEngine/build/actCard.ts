@@ -130,7 +130,7 @@ type FormatLookup = {
 /** The part of a record its values are read with. */
 type Holder = Pick<RawRow, "kind" | "currency">;
 
-const formatValue = (
+export const formatValue = (
   { c, home, people, titles, files }: FormatLookup,
   { kind, currency }: Holder,
   name: string,
@@ -173,7 +173,7 @@ const formatValue = (
 };
 
 /** The names of every person and record these cells point to, as `who` may read them. */
-const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
+export const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
   store: SpaceStore,
   orgId: KinOrgId,
   who: Who,

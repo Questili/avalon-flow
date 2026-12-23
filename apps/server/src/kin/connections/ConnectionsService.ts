@@ -227,7 +227,6 @@ import {
   CALENDAR_TOOLS,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
-  addressesIn,
   SOLO_ALLOWED_CALENDAR_TOOLS,
   type MailAgendaEvent,
   type MailArrival,
@@ -240,8 +239,6 @@ import {
   receivedAfter,
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
-import { sectionOnFor } from "../shell/KinShell.ts";
-import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
@@ -279,7 +276,10 @@ import {
 import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
-import { unreadableBy, viewVisible } from "../work/teamView.ts";
+import { openToAll } from "../docs/homes.ts";
+import { kindCarriesMoney, resolveRecordRef } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { unreadableBy } from "../work/teamView.ts";
 import {
   attachmentOf,
   chatWhos,
@@ -319,7 +319,6 @@ import {
 import { choiceExpired } from "../widgets/choiceCard.ts";
 import * as Docs from "../docs/docs.ts";
 import { attachmentFileExtension, createDeterministicAttachmentId } from "../../attachmentStore.ts";
-import { KinRecords, layer as recordsLayer } from "../work/KinRecords.ts";
 import { readCallArguments } from "./callArguments.ts";
 import { KinGitHubLogin } from "./GitHubLogin.ts";
 import { textLocale } from "../work/companyProfile.ts";
@@ -1015,20 +1014,18 @@ const askClosed = (ask: {
       return ASK_CLOSED.confirmed;
   }
 };
-/** Whether a mail carries a quote, an invoice or another paid-over-time entry's file. */
+/** Whether a mail carries the file of a record whose kind holds money, as a quote or an invoice does. */
 const carriesMoney = Effect.fnUntraced(function* (orgId: KinOrgId, prepared: Prepared | undefined) {
   if (prepared?._tag !== "email") return false;
-  const ids = prepared.attachments.flatMap((one) =>
-    one.entryRecordId === null ? [one.recordId] : [one.recordId, one.entryRecordId],
-  );
-  if (ids.length === 0) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM kin_records r WHERE r.org_id = ${orgId}
-    AND r.record_id IN ${sql.in(ids)} AND (r.register_id IN ('quotes', 'invoices')
-      OR EXISTS (SELECT 1 FROM kin_registers g WHERE g.org_id = r.org_id
-        AND g.register_id = r.register_id AND json_extract(g.definition_json, '$.payments') = 1))
-    LIMIT 1`;
-  return rows.length > 0;
+  const records = prepared.attachments.flatMap((one) => one.entryRecordId ?? []);
+  if (records.length === 0) return false;
+  const company = yield* (yield* spaceStore()).company(orgId);
+  for (const id of new Set(records)) {
+    const record = yield* resolveRecordRef(orgId, id, company);
+    // One no Space knows any more can't be shown to be free of money.
+    if (record === undefined || kindCarriesMoney(record.cKind)) return true;
+  }
+  return false;
 });
 
 /**
@@ -1049,7 +1046,7 @@ const filesReadable = Effect.fnUntraced(function* (
       : one.entryRecordId === null
         ? [one.recordId]
         : [one.recordId, one.entryRecordId])
-      if (!(yield* viewVisible(orgId, [KinPersonId.make(personId)], recordId))) return false;
+      if (!(yield* openToAll(orgId, [KinPersonId.make(personId)], recordId))) return false;
   return true;
 });
 export const UNREADABLE_FILE =
@@ -1551,7 +1548,6 @@ const make = Effect.gen(function* () {
     Config.withDefault(DEFAULT_SIGN_IN_ADDRESS),
   );
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
-  const records = yield* KinRecords;
   // GitHub is the owner's own host login (GitHubLogin.ts), not a gateway connection.
   const githubLogin = yield* Effect.serviceOption(KinGitHubLogin);
   const githubAccount = Option.isSome(githubLogin)
@@ -2025,15 +2021,6 @@ const make = Effect.gen(function* () {
     account: row.accountLabel,
     addresses: sendAsOf(row).map((one) => one.address),
   });
-  /** While Money is off, mail from known bank senders is left out of an agent's mailbox reads. */
-  const quietBanks = (orgId: KinOrgId) =>
-    sectionOnFor(orgId, "money").pipe(
-      Effect.flatMap((on) => quietBankSenderAddresses(orgId, on)),
-      provideSql,
-      Effect.orElseSucceed(() => new Set<string>()),
-    );
-  const quietFrom = (quiet: ReadonlySet<string>, from: string | null) =>
-    quiet.has(normalizeAddress(addressesIn(from)[0]) ?? "");
   // Pictures drawn from attachments, per turn: a turn's reads share one chat upload's allowance.
   const attachmentPages = new Map<string, ReturnType<typeof attachmentPageBudget>>();
   const turnPages = (wakeupId: string) => {
@@ -2081,7 +2068,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    if (file.threadId !== threadId || quietFrom(yield* quietBanks(orgId), file.from))
+    if (file.threadId !== threadId)
       return yield* new KinGatewayError({
         reason: "protocol",
         message: `No message ${messageId} in that thread.`,
@@ -2137,11 +2124,10 @@ const make = Effect.gen(function* () {
     if (provider !== undefined && tool.name === MAIL_TOOL.read && attachmentId !== undefined)
       return yield* attachmentRead(turn, row, provider, args);
     if (provider !== undefined) {
-      const quiet = yield* quietBanks(orgId);
       return yield* withSignIn(orgId, row, (force) =>
         Effect.all([tokenOf(orgId, row, force), Clock.currentTimeMillis]).pipe(
           Effect.flatMap(([token, now]) =>
-            provider.call(http, token, mailboxOf(row), tool.name, args, now, quiet),
+            provider.call(http, token, mailboxOf(row), tool.name, args, now),
           ),
         ),
       );
@@ -5376,8 +5362,6 @@ const make = Effect.gen(function* () {
     // under From mail as any other, and their own, keyed to them, opens for them while they hold it.
     const held = row.personId == null && !asker.company;
     const mine = held ? keyOf([asker.person]) : origin;
-    const docServices = <A, E>(effect: Effect.Effect<A, E, KinRecords | SqlClient.SqlClient>) =>
-      effect.pipe(provideSql, Effect.provideService(KinRecords, records));
     const answer = (doc: Docs.Written) =>
       new McpSchema.CallToolResult({
         content: [
@@ -5388,7 +5372,7 @@ const make = Effect.gen(function* () {
         ],
       });
     const mark = shown(turn, row.connectionId, { k: "service", label: row.label });
-    const saved = (key: string) => docServices(Docs.savedFile(orgId, key));
+    const saved = (key: string) => provideSql(Docs.savedFile(orgId, key));
     const existing = yield* saved(mine);
     if (existing !== undefined) return answer(existing);
 
@@ -5399,8 +5383,6 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    if (quietFrom(yield* quietBanks(orgId), file.from))
-      return yield* fail("not_found", "Avalon Flow couldn't find that mail attachment.");
     if (file.mail !== undefined)
       return yield* fail(
         "invalid_state",
@@ -5440,7 +5422,7 @@ const make = Effect.gen(function* () {
           { base, storedId }: { readonly base: string; readonly storedId: string },
           heldBy: boolean,
         ) {
-          const written = yield* docServices(
+          const written = yield* provideSql(
             Docs.fileVersion(
               orgId,
               {
@@ -7060,17 +7042,6 @@ const make = Effect.gen(function* () {
         if (posted === "kept") return yield* answered({ note: KEPT_FOR_OUTSIDE });
         // Any other card for the mail closes as replaced; another agent's ask ends with it, quietly.
         if (replaced.length > 0) yield* levelGate.closeReplaced(turn, replaced, newer);
-        // A mail filed under an entry shows on its Tasks row, in place of any card this replaced.
-        if (entryRecordId !== null)
-          yield* sql.afterCommit(
-            records
-              .announce(turn.orgId)
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Kin couldn't tell Tasks to read again", { cause }),
-                ),
-              ),
-          );
         const asked =
           prepared._tag === "eventDelete"
             ? "Nothing was deleted yet: the event is deleted only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not delete it."
@@ -8492,7 +8463,6 @@ const make = Effect.gen(function* () {
         if (prepared.mailboxPerson !== undefined) {
           const provider = mailProviderOf(connection);
           if (provider === undefined || definition.name !== row.toolName) return yield* unavailable;
-          const quiet = yield* quietBanks(orgId);
           const result = yield* withSignIn(orgId, connection, (force) =>
             readAsShown(tokenOf(orgId, connection, force)).pipe(
               Effect.flatMap((token) =>
@@ -8516,7 +8486,6 @@ const make = Effect.gen(function* () {
                       row.toolName,
                       prepared.args,
                       yield* Clock.currentTimeMillis,
-                      quiet,
                     );
                   }),
                 ),
@@ -8946,14 +8915,6 @@ const make = Effect.gen(function* () {
                       }),
                     ),
                   );
-                if (cards.length > 0)
-                  yield* records
-                    .announce(orgId)
-                    .pipe(
-                      Effect.catch(() =>
-                        Effect.logWarning("Kin couldn't tell Tasks to read again", { orgId }),
-                      ),
-                    );
               }),
             );
           }),
@@ -9494,4 +9455,4 @@ const make = Effect.gen(function* () {
 
 /** Needs the guarded gateway and the secret store; built inside Kin's own layers. */
 // Records are built once per layer graph (by reference), so this is the server's own instance.
-export const layer = Layer.effect(KinConnections, make).pipe(Layer.provide(recordsLayer));
+export const layer = Layer.effect(KinConnections, make);

@@ -64,6 +64,7 @@ export const kinLintOverrides = [
       "**/*.{test,testkit}.ts",
       "apps/server/src/kin/files/**",
       "apps/server/src/kin/work/teamView.ts",
+      "apps/server/src/kin/spaceEngine/movein/old/teamView.ts",
       "apps/server/src/kin/persistence/migrations/**",
     ],
     rules: { "t3code/kin-file-reads": "error" },

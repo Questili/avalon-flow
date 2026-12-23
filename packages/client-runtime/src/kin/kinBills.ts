@@ -296,7 +296,8 @@ function kinBillFields(
 function actionsOf(row: KinBillRow): ReadonlyArray<KinBillAction> {
   switch (row.state) {
     case "read":
-      return row.expense === undefined ? [] : ["keep", "edit", "drop"];
+      // Not kept yet: its figures are looked over, then kept. Keep all leaves some to this.
+      return row.expense === undefined ? ["fix", "dismiss"] : ["keep", "edit", "drop"];
     case "duplicate":
       return row.duplicateOf === undefined
         ? ["addAnyway", "dismiss"]

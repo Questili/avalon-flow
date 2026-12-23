@@ -36,14 +36,12 @@ import {
 } from "../connections/MailText.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import type { KinBudget } from "../lead/KinBudget.ts";
+import { directChat } from "../lead/directChat.ts";
 import { driverOf, isDevServer, leadModelProblem } from "../lead/leadModels.ts";
-import { directChat } from "../pulse/draftWake.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
 import { makeSmallModel } from "../reader/smallModel.ts";
-import { sectionOnFor } from "../shell/KinShell.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine, cutText } from "../text.ts";
-import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { mailRuleHeaderFacts } from "./ruleMatch.ts";
 import { wakeablePlaybookMail, type PlaybookMail } from "./rulePlaybook.ts";
@@ -181,7 +179,6 @@ type Held = {
   readonly senderCheckReason: SenderCheckReason | null;
   readonly domain: PlaybookMail["domain"];
   readonly replyAgentId: string | null;
-  readonly clientId: string | null;
   readonly matched: string | null;
   readonly receivedBy: string | null;
 };
@@ -343,7 +340,6 @@ const readHeld = Effect.fn("KinMailDigest.read")(function* (
         ...(row.replyAgentId === null ? {} : { replyAgentId: row.replyAgentId }),
         arrivalId: row.arrivalId,
         mailClass: row.mailClass,
-        ...(row.clientId === null ? {} : { clientId: row.clientId }),
         line: row.matched === null ? line : { ...line, matched: row.matched },
       },
       ...(message === undefined || guarded === undefined
@@ -419,7 +415,6 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
       sender_check AS "senderCheck", sender_check_reason AS "senderCheckReason",
       json_extract(refs_json, '$.domain') AS domain,
       json_extract(refs_json, '$.replyAgentId') AS "replyAgentId",
-      json_extract(refs_json, '$.clientId') AS "clientId",
       json_extract(refs_json, '$.matched') AS matched,
       json_extract(refs_json, '$.to') AS "receivedBy"
     FROM kin_arrivals WHERE org_id = ${orgId} AND connection_id = ${connectionId}
@@ -522,9 +517,6 @@ const digestMatch = (
       text: digestText(mails, entries),
       more: rest.slice(0, OUTSIDE_PER_EVENT - 1),
       notListed: notListed + Math.max(0, rest.length - (OUTSIDE_PER_EVENT - 1)),
-      clients: mails.flatMap((mail) =>
-        mail.clientId === undefined ? [] : [{ clientId: mail.clientId, line: mail.line }],
-      ),
       ...(own === undefined ? {} : { own }),
     },
   };
@@ -630,7 +622,6 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
     for (const change of found.changes) named.add(change.messageId);
   }
   const ownAddresses = new Set(found.addresses.map((address) => normalizeAddress(address)));
-  const quiet = yield* quietBankSenderAddresses(orgId, yield* sectionOnFor(orgId, "money"));
   const results =
     named.size === 0
       ? []
@@ -644,7 +635,7 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
     .filter((arrival) => {
       const from = normalizeAddress(arrival.fromAddress) ?? "";
       const floor = owed.get(arrival.messageId)?.since ?? since;
-      return arrival.receivedAt >= floor && !ownAddresses.has(from) && !quiet.has(from);
+      return arrival.receivedAt >= floor && !ownAddresses.has(from);
     })
     .toSorted((a, b) => a.receivedAt - b.receivedAt);
   const listed = arrived.slice(0, OUTSIDE_PER_EVENT);
@@ -661,7 +652,6 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
       senderCheckReason: facts.senderCheckReason,
       domain: "chief",
       replyAgentId: null,
-      clientId: null,
       matched: null,
       receivedBy: receivedAmong(
         { account: row.accountLabel, addresses: found.addresses },

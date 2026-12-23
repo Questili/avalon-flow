@@ -133,8 +133,7 @@ export const KinPulseHandled = Schema.Struct({
 export type KinPulseHandled = typeof KinPulseHandled.Type;
 
 /**
- * A record set aside: nothing about it, and for a client or project nothing under it, is told or
- * asked until `until` (null: until someone lifts it). A teammate's own (`mine`) hides it for them.
+ * A record set aside: nothing about it is told or asked until `until` (null: until someone lifts it). A teammate's own (`mine`) hides it for them.
  */
 const AsideRecord = Schema.Union([
   KinRecordKey,
@@ -147,8 +146,6 @@ export const KinPulseAside = Schema.Struct({
     key: AsideRecord,
     title: Schema.String.check(Schema.isMaxLength(280)),
   }),
-  /** `all`: the record and everything under it (a client or project); `only`: that record. */
-  covers: Schema.Literals(["all", "only"]),
   until: Schema.NullOr(CanonicalUtcTimestamp),
   by: KinPulseHandled.fields.by,
   /** The person whose word it was, when an agent set it. */
@@ -230,8 +227,6 @@ export type KinPulseFact = typeof KinPulseFact.Type;
 
 /** A filter on facts; empty is the whole company. */
 export const KinPulseScope = Schema.Struct({
-  project: Schema.optional(TrimmedNonEmptyString),
-  client: Schema.optional(TrimmedNonEmptyString),
   family: Schema.optional(KinPulseFamily),
 });
 export type KinPulseScope = typeof KinPulseScope.Type;

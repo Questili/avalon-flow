@@ -26,6 +26,7 @@ import {
   KinOrgId,
   KinPersonId,
   KinReactionEmoji,
+  KinRecordName,
   KinRoleTags,
   KinStillRunning,
   KinWakeupId,
@@ -34,7 +35,7 @@ import {
 import { KinCountryCode } from "./kinFinance.ts";
 import { KinCurrency, KinDayShape, KinFourDigitDay } from "./kinMoney.ts";
 import { TimeOfDay, TimeZone } from "./kinTime.ts";
-import { KinRecordId, KinRecordKey, KinRecordState, KinWorkPrincipal } from "./kinWork.ts";
+import { KinRecordId, KinRecordKey } from "./kinWork.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ScheduledTaskWebhookDeliveryId } from "./scheduledTask.ts";
 
@@ -159,7 +160,7 @@ export type KinLeadCreated = typeof KinLeadCreated.Type;
 
 /** Something a lead has in hand, in the owner's terms. Titles are text to show, never markup. */
 export const KinLeadTracking = Schema.Struct({
-  // work: an open Work entry the lead owns (key and state set), or a coding task running now. reminder: it will remind. follow_up: it will start, ask or
+  // work: a Space record waiting on it (record set), or a coding task running now. reminder: it will remind. follow_up: it will start, ask or
   // chase when due. scheduled: a recurring task.
   kind: Schema.Literals(["work", "reminder", "follow_up", "scheduled"]),
   title: Schema.String.check(Schema.isMaxLength(280)),
@@ -168,11 +169,8 @@ export const KinLeadTracking = Schema.Struct({
   // A due day with no time: `dueAt` is that day's end where the owner is. Absent from older hosts.
   dueAllDay: Schema.optional(Schema.Boolean),
   chatId: Schema.NullOr(KinChatId),
-  // Work entries only: the entry's key and state, so a row opens its entry.
-  key: Schema.optional(KinRecordKey),
-  state: Schema.optional(KinRecordState),
-  // A waiting Work entry: who it waits on. Absent from older hosts.
-  waitingOn: Schema.optional(KinWorkPrincipal),
+  // The Space record it is, so a row opens it.
+  record: Schema.optional(Schema.Struct({ space: Schema.String, id: Schema.String })),
 });
 export type KinLeadTracking = typeof KinLeadTracking.Type;
 export const KIN_LEAD_TRACKING_CAP = 20;
@@ -273,7 +271,7 @@ export type KinLeadUpdateInput = typeof KinLeadUpdateInput.Type;
 export const KinAgentChange = Schema.Struct({
   seq: PositiveInt,
   at: IsoDateTime,
-  key: KinRecordKey,
+  key: KinRecordName,
   title: Schema.String,
   registerId: Schema.String,
   kind: Schema.Literals(["created", "updated", "linked"]),
@@ -294,7 +292,7 @@ export const KinAgentChange = Schema.Struct({
   undone: Schema.optional(Schema.Boolean),
   /** An entry linked to another: that other end, or null when this viewer can't see it. */
   linkedTo: Schema.optional(
-    Schema.NullOr(Schema.Struct({ key: KinRecordKey, title: Schema.String })),
+    Schema.NullOr(Schema.Struct({ key: KinRecordName, title: Schema.String })),
   ),
   /** An add whose only later changes are links. */
   linkedSince: Schema.optional(Schema.Boolean),
@@ -790,7 +788,7 @@ export const KinPulseOutsideLine = Schema.Struct({
   subject: OutsideText(300),
   /** A repo, or a calendar event's start. */
   where: OutsideText(200),
-  /** What it matched that Kin knows, such as "contact CT-2 of client C-1 Lumen". */
+  /** What it matched that Kin knows, such as "tasks:4 Site visit". */
   matched: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
   /** Set when the mail server did not confirm the sender: "failed" or "not checked (<why>)". */
   senderCheck: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),

@@ -1,4 +1,5 @@
 import {
+  KinAgentId,
   KinChatError,
   type KinEngineFeed,
   type KinEngineFeedItem,
@@ -37,8 +38,10 @@ import type { MailMessage } from "../../connections/MailProvider.ts";
 import { billingSenderOf, normalizeAddress } from "../../connections/MailSignals.ts";
 import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
 import { outsideSource } from "../../lead/OutsideContent.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { shortHash } from "../../shortHash.ts";
-import { capText } from "../../text.ts";
+import { capText, cutText } from "../../text.ts";
+import { sealWhichAdd, type SpaceWhichPlan } from "../../widgets/cardPlans.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { timeIn } from "../../work/money.ts";
@@ -63,6 +66,7 @@ import {
   type StoredItem,
 } from "./schema.ts";
 import { readStatementTable } from "./statementTable.ts";
+import { recordsThatFit, typedFacts } from "./which.ts";
 import { isChatError, settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -216,7 +220,8 @@ const make = Effect.gen(function* () {
       filled.add(field);
     }
     for (const field of fields)
-      if (field.need && !field.hasStart && !filled.has(field.name))
+      // Which record it belongs to is asked, mail by mail, when nothing says where to read it.
+      if (field.need && !field.hasStart && !filled.has(field.name) && field.kind !== "link")
         problems.push({
           field: field.name,
           label: field.label,
@@ -231,12 +236,16 @@ const make = Effect.gen(function* () {
     plan: KinEngineFeedPlan,
     mail: FeedMail,
     lenient: boolean,
+    /** A record someone, or the app for them, says it belongs to, whatever the mail reads. */
+    chosen?: { readonly field: string; readonly id: string },
   ) {
     const problems: Array<KinEngineFeedProblem> = [];
     const values: Record<string, string> = {};
     const cells: Array<readonly [string, string]> = [];
     const missed = new Set<string>();
+    if (chosen !== undefined) cells.push([chosen.field, chosen.id]);
     for (const { field, read } of plan.fields) {
+      if (field === chosen?.field) continue;
       const found = readField(mail, read);
       if ("say" in found) {
         missed.add(field);
@@ -267,6 +276,7 @@ const make = Effect.gen(function* () {
         ...(plan.decimalMark === undefined ? {} : { decimalMark: plan.decimalMark }),
         ...(plan.dateFormat === undefined ? {} : { dateFormat: plan.dateFormat }),
       },
+      ...(chosen === undefined ? {} : { links: { "1": { [chosen.field]: chosen.id } } }),
       // A name read before is no reason to stop: whether two are one is the Space's own rule.
       keepBoth: [1],
     });
@@ -299,6 +309,7 @@ const make = Effect.gen(function* () {
     if (add?.do === "add") {
       // The import takes a near name because a person looks at each row; here nobody does.
       for (const field of check.fields) {
+        if (field.name === chosen?.field) continue;
         const given = add.with[field.name];
         const ids = [given].flat().filter((id): id is string => typeof id === "string");
         const isLink = field.kind === "link" || field.kind === "links";
@@ -341,6 +352,127 @@ const make = Effect.gen(function* () {
         return bare;
       }),
     };
+  });
+
+  /** The link that is all this mail leaves open, if it is. */
+  const onlyLink = (
+    asker: SpaceAsker,
+    company: Company,
+    plan: KinEngineFeedPlan,
+    problems: ReadonlyArray<KinEngineFeedProblem>,
+  ) => {
+    const [open, ...others] = new Set(problems.map((one) => one.field));
+    if (open === undefined || others.length > 0) return undefined;
+    return transferFields(company.c, rightsOf(company.c, asker.who), plan.kind).find(
+      (field) => field.name === open && field.kind === "link" && field.linkKind !== undefined,
+    );
+  };
+
+  /**
+   * Asks the owners which record a mail's new one belongs to, when that is all it leaves open.
+   * True when they were asked: with no record it fits, there is nothing to choose.
+   */
+  const askWhich = Effect.fn("SpaceFeeds.askWhich")(function* (
+    asker: SpaceAsker,
+    feed: Feed,
+    itemId: string,
+    mail: FeedMail,
+    problems: ReadonlyArray<KinEngineFeedProblem>,
+    outside: string,
+  ) {
+    const { orgId } = asker;
+    const { plan } = feed;
+    const company = yield* asker.store.company(asker.org);
+    const field = onlyLink(asker, company, plan, problems);
+    if (field?.linkKind === undefined || Option.isNone(chat)) return false;
+    const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
+    if (lead === undefined) return false;
+    const { fits, more } = yield* recordsThatFit({
+      asker,
+      kind: field.linkKind,
+      text: `${mail.subject} ${mail.text}`,
+      linkedTo: Effect.fnUntraced(function* (id) {
+        const read = yield* weigh(asker, plan, mail, false, { field: field.name, id });
+        const add = Option.getOrUndefined(sealWhichAdd(read.commands[0]));
+        if (add === undefined) return undefined;
+        const tried = yield* asker.store.act(asker.org, asker.who, {
+          requestId: "feed-which",
+          via: "feed-which",
+          commands: [add],
+          dry: true,
+        });
+        return "ok" in tried ? add : undefined;
+      }),
+    });
+    const [likeliest] = fits;
+    if (likeliest === undefined) return false;
+    const wordOf = (kind: string) =>
+      kindWords(kind, company.c.kinds[kind]!.d as { words?: unknown }).one.toLowerCase();
+    const word = wordOf(field.linkKind);
+    const spaceName =
+      outlinesFor(company).find((space) => space.space === plan.space)?.name ?? "the Space";
+    // Only what the Space keeps as amounts, days and choices: the mail's own words stay out.
+    const lines = yield* typedFacts(asker, company, likeliest.command, field.name);
+    const plans = [
+      ...fits.map((fit): SpaceWhichPlan => ({
+        kind: "space_which",
+        feedId: feed.feedId,
+        itemId,
+        spaceName,
+        title: cutText(fit.title, 80),
+        line: fit.line || `Adds it to ${fit.title}`,
+        command: fit.command,
+        outside,
+      })),
+      {
+        kind: "space_which" as const,
+        feedId: feed.feedId,
+        itemId,
+        spaceName,
+        title: "None of these",
+        line: "Adds nothing",
+        command: null,
+        outside,
+      },
+    ];
+    const rest = more
+      ? ` Other ${word} records could fit too. For one of those, add it in ${spaceName} yourself.`
+      : "";
+    const detail = `${lines.join("\n")}\nFrom mail sent by ${plan.address}. Nothing is added until you choose.${rest}`;
+    return yield* chat.value
+      .openHostAsk({
+        source: "host",
+        orgId,
+        agentId: KinAgentId.make(lead.agentId),
+        to: { level: "owner" },
+        about: [itemId],
+        clientId: `space-which:${feed.feedId}:${itemId}:${yield* Clock.currentTimeMillis}`,
+        render: () => ({
+          question: cutText(`Which ${word} is this ${wordOf(plan.kind)} for?`, 240),
+          detail,
+          options: plans.map(({ title }) => ({ label: title })),
+          plans: plans.map((one) => ({ plan: one, label: one.title, line: one.line })),
+          blocks: {
+            v: 1,
+            show: [{ type: "text", text: detail, fallback: cutText(detail, 600) }],
+            ask: [],
+            buttons: plans.map(({ title, line }, at) => ({
+              id: `option-${at + 1}`,
+              label: title,
+              does: "answer" as const,
+              line,
+            })),
+          },
+        }),
+      })
+      .pipe(
+        Effect.as(true),
+        Effect.catch((error) =>
+          Effect.logWarning("Space feed question failed", { orgId, error: String(error) }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
   });
 
   /** Why this message can't count as mail from the sender, however it reads. */
@@ -438,7 +570,13 @@ const make = Effect.gen(function* () {
             received: parts.received,
             text: parts.text,
             values: read.values,
-            problems: [...(passed === undefined ? [] : [{ say: passed }]), ...read.problems],
+            problems: [
+              ...(passed === undefined ? [] : [{ say: passed }]),
+              ...read.problems,
+              ...(onlyLink(asker, company, plan, read.problems) === undefined
+                ? []
+                : [{ say: "Owners are asked which one, if any fits." }]),
+            ],
             same: asked.map((id) => ({ id, title: titles.get(id) ?? "A record" })),
           });
         }
@@ -605,6 +743,12 @@ const make = Effect.gen(function* () {
     by: string | null,
   ) {
     const now = yield* Clock.currentTimeMillis;
+    // A question about it is over, however the mail ended.
+    if (Option.isSome(chat))
+      yield* chat.value.mootAsks({
+        orgId,
+        reason: { kind: "record", key: itemId, state: result.state },
+      });
     yield* sql`UPDATE kin_engine_feed_items SET state = ${result.state},
         why = ${"why" in result ? result.why : null},
         record_id = ${result.state === "made" ? result.record : null},
@@ -664,13 +808,11 @@ const make = Effect.gen(function* () {
       yield* sql`UPDATE kin_engine_feed_items SET mail_key = ${key}
         WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
     }
-    const zone = yield* ownerZone(orgId);
-    const weighed = yield* weigh(
-      asker,
-      plan,
-      partsOf(message, row.receivedAt, zone),
-      anyway !== null,
-    ).pipe(
+    const mail = partsOf(message, row.receivedAt, yield* ownerZone(orgId));
+    const outside = outsideSource(row.connectionId, [
+      { k: "mail", id: row.connectionId, from: plan.address, subject: message.subject },
+    ]);
+    const weighed = yield* weigh(asker, plan, mail, anyway !== null).pipe(
       Effect.catchIf(isChatError, (error) =>
         Effect.succeed({
           problems: [{ say: error.message }] as ReadonlyArray<KinEngineFeedProblem>,
@@ -680,21 +822,20 @@ const make = Effect.gen(function* () {
       ),
     );
     const sameWhy = "It looks like a record already there.";
-    if (weighed.problems.length > 0)
-      return yield* finish({
+    if (weighed.problems.length > 0) {
+      yield* finish({
         state: "held",
         why: weighed.problems
           .map((one) => (one.label === undefined ? one.say : `${one.label}: ${one.say}`))
           .join(" "),
       });
+      return yield* askWhich(asker, feed, row.itemId, mail, weighed.problems, outside);
+    }
     if (weighed.commands.length === 0)
       return yield* finish({ state: "held", why: sameWhy, same: weighed.same });
     // The record and the note that it was made are one: a stop in between makes neither.
     yield* sql.withTransaction(
       Effect.gen(function* () {
-        const outside = outsideSource(row.connectionId, [
-          { k: "mail", id: row.connectionId, from: plan.address, subject: message.subject },
-        ]);
         const act = (notSameAs: ReadonlyArray<string>) =>
           asker.store.act(asker.org, asker.who, {
             requestId: `feed:${feed.feedId}:${row.itemId}`,
@@ -803,9 +944,10 @@ const make = Effect.gen(function* () {
       Effect.map(([row]) => row?.n ?? 0),
     );
     const before = yield* heldNow;
-    for (const row of due) yield* work(can.asker, feed, row, null);
-    // Said when there was nothing to look at and now there is, not once a mail.
-    if (before === 0 && (yield* heldNow) > 0) {
+    let asked = 0;
+    for (const row of due) if ((yield* work(can.asker, feed, row, null)) === true) asked += 1;
+    // Said when there was nothing to look at and now there is, not once a mail, nor beside a question.
+    if (before === 0 && (yield* heldNow) > asked) {
       const outline = outlinesFor(can.company).find((space) => space.space === feed.plan.space);
       const def = can.company.c.kinds[feed.plan.kind]!.d as { words?: unknown };
       yield* tell(

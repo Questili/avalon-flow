@@ -1,3 +1,6 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import {
   KIN_UI_LIMITS,
   KIN_UI_RESERVED_NAMES,
@@ -10,12 +13,10 @@ import {
   type KinUiNode,
   type KinUiStateSlot,
 } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SchemaIssue from "effect/SchemaIssue";
 
 /** Past these a raw program is refused before it is decoded at all. */
 const RAW_DEPTH = 48;
+
 const RAW_VALUES = 12_000;
 
 export interface CompiledUi {
@@ -73,6 +74,7 @@ const rawProblem = (raw: unknown): string | null => {
 };
 
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();
+
 const decodeProgram = Schema.decodeUnknownEffect(KinUiProgram);
 
 /** Where a decode failed, by path only: the schema's message can quote the value. */
@@ -455,12 +457,3 @@ export const compileUi = Effect.fn("KinUi.compile")(function* (raw: unknown) {
     literals: literalsOf(program),
   } satisfies CompiledUi;
 });
-
-/** A stored program, read back: compiled again, so nothing kept from an older host slips by. */
-export const recompile = (program: KinUiProgram) =>
-  compileUi(program).pipe(
-    Effect.mapError(
-      // oxlint-disable-next-line t3code/require-error-cause -- a stored program that no longer compiles reads as gone; its problems are the agent's, never the reader's.
-      () => new KinChatError({ reason: "not_found", message: "Avalon Flow record not found." }),
-    ),
-  );

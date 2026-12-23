@@ -1,9 +1,7 @@
-import type { KinRepeatRule } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-
+import type { KinRepeatRule } from "@t3tools/contracts";
 import { dayIn } from "./money.ts";
 import { endOfDay, type StoredRepeat } from "./recordRows.ts";
-import { DAY_MS } from "../durations.ts";
 
 /**
  * When a repeating entry's next one falls: a month, quarter or year on from each of its dates,
@@ -12,6 +10,7 @@ import { DAY_MS } from "../durations.ts";
  */
 
 const MONTHS = { month: 1, quarter: 3, year: 12 } as const;
+
 const daysIn = (year: number, month: number) =>
   DateTime.toPartsUtc(DateTime.endOf(DateTime.makeUnsafe({ year, month, day: 1 }), "month")).day;
 
@@ -117,11 +116,4 @@ export const nextDates = (
     dateAt: date.at,
     repeat: { ...repeat, dueClock: due.clock, dateClock: date.clock },
   };
-};
-
-/** How many whole repeats fit between two instants at the least, so a jump never overshoots. */
-export const repeatsBetween = (rule: KinRepeatRule, from: number, to: number) => {
-  const days = Math.floor((to - from) / DAY_MS);
-  const per = rule.every === "days" ? rule.days : MONTHS[rule.every] * 31;
-  return Math.max(Math.floor(days / per) - 1, 0);
 };

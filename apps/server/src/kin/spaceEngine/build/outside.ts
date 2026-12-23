@@ -12,6 +12,8 @@ import {
   stampEvent,
   stampReads,
 } from "../../lead/OutsideContent.ts";
+import { isOwnerLevelSql } from "../../people/KinAccess.ts";
+import { sensitiveShown, turnSensitive } from "../../work/sensitiveReads.ts";
 import type { C } from "../lang.ts";
 import type { Rec } from "../reader.ts";
 import type { Catalog } from "../store/catalog.ts";
@@ -185,7 +187,37 @@ export const outsideIn = Effect.fn("SpaceOutside.in")(function* (
   return [...stamps];
 });
 
-/** Marks the turn for outside words these records show it. Before they reach it. */
+/** Which of these records say something now that came from outside the company. */
+export const fromOutside = Effect.fn("SpaceOutside.from")(function* (
+  orgId: KinOrgId,
+  ids: ReadonlyArray<string>,
+) {
+  return new Set((yield* marksOn(orgId, ids)).filter((mark) => mark.standing).map(({ id }) => id));
+});
+
+/** Whether one of these records is open to owners only, with someone else on the team. */
+const forOwnersOnly = Effect.fn("SpaceOutside.forOwnersOnly")(function* (
+  store: SpaceStore,
+  orgId: KinOrgId,
+  ids: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const team = yield* sql<{ id: string }>`SELECT p.person_id AS id FROM kin_people p
+    WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      AND NOT ${sql.literal(isOwnerLevelSql("p"))} ORDER BY p.person_id`;
+  let left = [...new Set(ids)];
+  for (const { id } of team) {
+    if (left.length === 0) return false;
+    const open = yield* store.titles(orgId, yield* store.who(orgId, { id, owner: false }), left);
+    left = left.filter((one) => !open.has(one));
+  }
+  return team.length > 0 && left.length > 0;
+});
+
+/**
+ * Marks the turn for what these records show it, before they reach it: words from outside, and
+ * what only owners may open, so what it writes next is kept from everyone else.
+ */
 export const markShown = Effect.fn("SpaceOutside.markShown")(function* (
   turn: { readonly orgId: KinOrgId; readonly wakeupId: string },
   store: SpaceStore,
@@ -193,6 +225,11 @@ export const markShown = Effect.fn("SpaceOutside.markShown")(function* (
   ids: ReadonlyArray<string>,
   past = false,
 ) {
+  if (
+    !(yield* turnSensitive(turn.orgId, turn.wakeupId)) &&
+    (yield* forOwnersOnly(store, turn.orgId, ids))
+  )
+    yield* sensitiveShown(turn);
   for (const stamp of yield* outsideIn(store, turn.orgId, who, ids, past))
     yield* stampReads(stamp).some((read) => read.k === "coding-agent")
       ? codingAgentTextShown(turn, stamp)
