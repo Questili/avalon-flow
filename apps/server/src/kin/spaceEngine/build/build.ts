@@ -1141,7 +1141,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           if (draft === undefined) return "gone" as const;
           const state = yield* stateOf(draft);
           if (isLive(state.company, draft)) return "live" as const;
-          return askedNow(state)?.checkId === checkId ? ("open" as const) : ("stale" as const);
+          if (askedNow(state)?.checkId === checkId) return "open" as const;
+          return draft.asked?.checkId === checkId && draft.check?.rev === draft.rev
+            ? ("overtaken" as const)
+            : ("stale" as const);
         }),
       ),
     /** The company of each draft as it is saved or discarded. */

@@ -10,7 +10,6 @@ import {
   KinWidgetId,
   ThreadId,
 } from "@t3tools/contracts";
-import { kinCompanySaid } from "@t3tools/shared/kinProduct";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
