@@ -25,6 +25,8 @@ import {
   kinOwnerLevel,
   kinWhenFormat,
   type MemoryItemEvery,
+  type KinPersonId,
+  type KinWidgetId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -42,6 +44,7 @@ import { afterReadingIndexLine, outsideIndexRef } from "../memory/buildIndex.ts"
 import { reaches, shareable, storedLabels } from "../memory/sensitivity.ts";
 import { checkRuleWake } from "../arrivals/ruleWake.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
+import { canChatAudienceReadWidget } from "../chat/privateCards.ts";
 import { PRIVATE_DOC, sensitiveDocs, viewportRefs, type Viewport } from "../chat/privateDocs.ts";
 import {
   accessSql,
@@ -1184,6 +1187,7 @@ export class KinLeadPrompt extends Context.Service<
               message.kind === "widget_action" && message.widgetId !== null
                 ? [message.widgetId]
                 : [],
+              ownerOnly,
             ).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.catch(readFailed("Kin card outcome unavailable")),
@@ -1946,6 +1950,7 @@ export class KinLeadPrompt extends Context.Service<
               messages.flatMap((one) =>
                 one.kind === "widget_action" && one.widgetId !== null ? [one.widgetId] : [],
               ),
+              ownerOnly,
             ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             return messages.map((message) => ({
               message: withOutcome(message, undone),
@@ -2874,21 +2879,39 @@ const spoken = (message: KinMessage) =>
       })
     : message.body;
 
-/** Why a card's button did nothing: its card says so, and no tool result tells the lead. */
+/**
+ * Why a card's button did nothing: its card says so, and no tool result tells the lead. A turn
+ * others read hears it only of a card they may all open.
+ */
 const tapsUndone = Effect.fnUntraced(function* (
   orgId: KinOrgId,
   chatId: KinChatId,
   widgetIds: ReadonlyArray<string>,
+  ownerOnly: boolean,
 ) {
   if (widgetIds.length === 0) return new Map<string, string>();
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ id: string; says: string }>`SELECT widget_id AS id,
+  const rows = yield* sql<{ id: KinWidgetId; says: string }>`SELECT widget_id AS id,
       json_extract(state_json, '$.outcome.title') || ': '
         || json_extract(state_json, '$.outcome.text') AS says
     FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = ${chatId}
       AND ${sql.in("widget_id", widgetIds)}
       AND json_extract(state_json, '$.outcome.title') LIKE 'Nothing was %'`;
-  return new Map(rows.map((row) => [row.id, row.says]));
+  const told = ownerOnly
+    ? rows
+    : yield* Effect.filter(rows, (row) =>
+        Effect.flatMap(
+          sql<{
+            recipient: "person" | "owner_level";
+            personId: KinPersonId;
+            aboutJson: string;
+          }>`SELECT recipient,
+              person_id AS "personId", about_json AS "aboutJson" FROM kin_asks
+            WHERE org_id = ${orgId} AND widget_id = ${row.id} LIMIT 1`,
+          ([ask]) => canChatAudienceReadWidget({ orgId, chatId, widgetId: row.id, ask }),
+        ),
+      );
+  return new Map<string, string>(told.map((row) => [row.id, row.says]));
 });
 const withOutcome = (message: KinMessage, undone: ReadonlyMap<string, string>): KinMessage => {
   const says =

@@ -1741,6 +1741,38 @@ export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>, sha
   return words.filter((word) => theirs.has(word)).length >= words.length * share;
 };
 
+const EACH_WORD = /[\p{L}\p{M}\p{N}]+/gu;
+/** Words that ask for nothing by themselves, so an agent may put them around what was agreed. */
+const AROUND = new Set(
+  "a an and are at by can could for hello hi in is it just of on please remind the this to you your"
+    .split(" ")
+    .map(stem),
+);
+const TURNS_ROUND = ["no", "not", "never", "without"];
+const everyWord = (text: string) =>
+  (
+    text
+      .toLowerCase()
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/n't\b|\bcannot\b/g, " not")
+      .replace(/'s\b/g, "")
+      .match(EACH_WORD) ?? []
+  ).map((word) => (word.length < 4 || /\p{N}/u.test(word) ? word : stem(word)));
+/**
+ * Whether a text for someone else says only what a person agreed to: no word, name or number of its
+ * own, however short, and no "not" left out. Anything else waits for their tap.
+ */
+export const saysOnly = (agreed: string, text: string) => {
+  const theirs = new Set(everyWord(agreed));
+  const words = everyWord(text);
+  return (
+    words.length > 0 &&
+    words.every((word) => theirs.has(word) || AROUND.has(word)) &&
+    TURNS_ROUND.every((word) => !theirs.has(word) || words.includes(word)) &&
+    askedInOwnWords(agreed, [text])
+  );
+};
+
 const pastedIn = Effect.fnUntraced(function* (orgId: KinOrgId, eventIds: ReadonlyArray<string>) {
   const stamps = new Set<string>();
   if (eventIds.length === 0) return stamps;

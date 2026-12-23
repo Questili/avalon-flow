@@ -6,20 +6,37 @@ export type Traps = {
   readonly notices: ReadonlyArray<string>;
 };
 
-/** Everyone a test turns away by name: what it says isn't `me`, however it is reached. */
-const notMe = (c: C, node: Node, isNot = false): ReadonlyArray<Node> => {
-  if (node.op === "not") return notMe(c, node.a, !isNot);
-  if (node.op === "value") {
-    const named = c.kinds[node.kind]?.values[node.name]?.node;
-    return named === undefined ? [] : notMe(c, named, isNot);
-  }
-  if (node.op === "cmp" && node.o === (isNot ? "=" : "!=")) {
-    const other = node.a.op === "me" ? node.b : node.b.op === "me" ? node.a : undefined;
-    let held = other;
-    while (held?.op === "via" || held?.op === "this") held = held.x;
-    return held === undefined ? [] : [held];
-  }
-  return inside(node).flatMap((one) => notMe(c, one, isNot));
+/** What a test says isn't `me`, however it is reached. */
+const awayFrom = (node: Node, isNot: boolean) => {
+  if (node.op !== "cmp" || node.o !== (isNot ? "=" : "!=")) return undefined;
+  let held = node.a.op === "me" ? node.b : node.b.op === "me" ? node.a : undefined;
+  while (held?.op === "via" || held?.op === "this") held = held.x;
+  return held;
+};
+/** Tests that must all hold, taken apart. */
+const together = (c: C, node: Node, isNot = false): ReadonlyArray<readonly [Node, boolean]> => {
+  if (node.op === "not") return together(c, node.a, !isNot);
+  if (node.op === (isNot ? "or" : "and"))
+    return [...together(c, node.a, isNot), ...together(c, node.b, isNot)];
+  const named = node.op === "value" ? c.kinds[node.kind]?.values[node.name]?.node : undefined;
+  return named === undefined ? [[node, isNot]] : together(c, named, isNot);
+};
+/** The fields that alone turn someone away: with no test beside them of who added that record. */
+const alone = (
+  c: C,
+  tests: ReturnType<typeof together>,
+  kept: ReadonlySet<string> = new Set(),
+): ReadonlyArray<Extract<Node, { op: "field" }>> => {
+  const away = tests.map(([node, isNot]) => awayFrom(node, isNot));
+  const added = away.flatMap((one) =>
+    one?.op === "fact" && one.name === "added_by" ? [one.kind] : [],
+  );
+  const all = new Set([...kept, ...added]);
+  return tests.flatMap(([node, isNot], at) => {
+    const one = away[at];
+    if (one !== undefined) return one.op === "field" && !all.has(one.kind) ? [one] : [];
+    return inside(node).flatMap((each) => alone(c, together(c, each, isNot), all));
+  });
 };
 
 /** How this field comes to name someone else than whoever added the record, if it can. */
@@ -30,7 +47,9 @@ const handedOn = (c: C, kind: string, name: string) => {
   if (field.d.who_set !== undefined) return `someone else changes ${field.d.who_set}`;
   if (field.start?.op !== "me") return undefined;
   const move = Object.keys(k.sets).find((one) =>
-    k.sets[one]!.some((set) => set.name === name && set.node.op === "me"),
+    k.sets[one]!.some(
+      ({ name: set, node }) => set === name && !(node.op === "fact" && node.name === "added_by"),
+    ),
   );
   return move && `someone else uses ${move}`;
 };
@@ -39,14 +58,10 @@ const handedOn = (c: C, kind: string, name: string) => {
 const forgetful = (c: C): Traps["problems"] =>
   Object.values(c.kinds).flatMap((k) =>
     Object.entries(k.only).flatMap(([step, rules]) => {
-      const away = rules.flatMap((rule) => notMe(c, rule.node));
-      return away.flatMap((one) => {
-        if (one.op !== "field") return [];
+      const tests = rules.flatMap((rule) => together(c, rule.node));
+      return alone(c, tests).flatMap((one) => {
         const how = handedOn(c, one.kind, one.name);
-        const isKept = away.some(
-          (other) => other.op === "fact" && other.name === "added_by" && other.kind === one.kind,
-        );
-        if (how === undefined || isKept) return [];
+        if (how === undefined) return [];
         const link = one.kind === k.name ? "" : "the link and a dot, then ";
         const place = step === "add" ? `kinds.${k.name}` : `kinds.${k.name}.moves.${step}`;
         return [

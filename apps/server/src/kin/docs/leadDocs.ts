@@ -43,6 +43,7 @@ import {
   markOutside,
   outsideStamp,
   rememberTextLinks,
+  fileOutsideStamps,
   renderLabelledForAgent,
   turnAllTypedByPerson,
 } from "../lead/OutsideContent.ts";
@@ -276,7 +277,15 @@ export const SearchResult = Schema.Struct({
   /** Said when no doc has every word and the hits share only some. */
   widened: Schema.optional(Schema.String),
   /** Files that say these words, to read with files_read. */
-  files: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))),
+  files: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        name: Schema.String,
+        afterReading: Schema.optional(Schema.String),
+      }),
+    ),
+  ),
   hits: Schema.Array(
     Schema.Struct({
       key: Schema.String,
@@ -1166,10 +1175,35 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
         Effect.flatMap(({ files, actor }) =>
           files.searchText(lead.orgId, actor, wordsOf(input.text), FILES_FOUND),
         ),
+        // A turn that may not open Files still finds its docs.
+        Effect.catchIf(
+          (error) => isChatError(error) && error.reason === "not_allowed",
+          () => Effect.succeed([]),
+        ),
       );
+  // A name can carry an outsider's words too, so a file is marked here as where it is listed.
+  const stamps = yield* fileOutsideStamps(
+    lead.orgId,
+    inFiles.map((one) => one.id),
+  );
+  const files = yield* Effect.forEach(inFiles, (one) =>
+    Effect.gen(function* () {
+      const stamp = stamps.get(one.id);
+      if (stamp === undefined) return one;
+      const afterReading = yield* renderLabelledForAgent({
+        turn: lead,
+        kind: "file",
+        id: one.id,
+        stamp,
+        detailed: sourceViewer.detailed,
+        reader: sourceViewer.reader,
+      });
+      return { ...one, afterReading };
+    }),
+  );
   return {
     ...(widened ? { widened: WIDENED } : {}),
-    ...(inFiles.length === 0 ? {} : { files: inFiles }),
+    ...(files.length === 0 ? {} : { files }),
     hits: hits.map((hit) => {
       const afterReading = docOutside.get(hit.recordId);
       return {

@@ -103,6 +103,7 @@ import {
   outsideToolAllowed,
   recordSetup,
   renderLabelledForAgent,
+  saysOnly,
   replacementStamp,
   setUpHere,
   snapshotSource,
@@ -842,13 +843,8 @@ const make = Effect.gen(function* () {
     input: typeof DeferInput.Type,
   ) {
     const typed = yield* typedWords(ctx, input.sourceEventId);
-    const [first = ""] = (input.ask ?? "").toLowerCase().split(/\s+/);
-    return (
-      typed !== undefined &&
-      first !== "" &&
-      typed.toLowerCase().includes(first) &&
-      askedInOwnWords(typed, [input.what])
-    );
+    const [first = ""] = (input.ask ?? "").split(/\s+/);
+    return typed !== undefined && saysOnly(typed, `${first} ${input.what}`);
   });
   const scheduledSetup = Effect.fn("LeadMemory.scheduledSetup")(function* (
     scope: McpInvocationScope,
