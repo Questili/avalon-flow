@@ -243,19 +243,23 @@ sampled, and the report discloses this under `unchecked` (`checker/full.ts`, `ch
   each run on a bounded sample of reached states rather than every state explored.
 
 No check can know whether a formula matches the owner's business intent (such as whether a tax rate
-should be 5% or 18%, or a rule nobody mentioned). Two safeguards narrow that gap: every new money
-figure must be pinned by an example, and the publish card asks the owner one example question
-(preferring money) without showing the draft's answer.
+should be 5% or 18%, or a rule nobody mentioned). One safeguard narrows that gap: every new money
+figure must be pinned by an example, which the owner can look at in the draft.
 
 ## Publishing and managing
 
 An agent can draft, check and ask. Only an owner can publish, give or take roles, pause, resume,
 archive or bring a Space back. The publish card (`build/card.ts`) is written by the host from the
-definition and the check, never by the model: who can newly see what, what it adds or stops, what it
-reminds people of, which totals change, and which live records need a look. Five lines at most; when
-there is more to say, who sees it comes first on its own card. The last card ends with what the
-whole Space can do: who sees it, what it does by itself, and what it connects to, with Connect for
-an app that is missing.
+definition and the check, never by the model. It is one card. For a change it says only what people
+will notice, worst first; what doesn't fit is on the draft, and the card says so. Who sees or does
+more is never what is left out, and whatever a role isn't shown on a kind it opens is named or
+counted, never passed over: an owner can't otherwise tell a good draft from one that forgot to hide
+something.
+
+A publish can give roles too, when the owner has said who should have the Space. They are part of
+what the card is sealed to (`sealOf` in `build/drafts.ts`), so a card asked for without them can't
+stand in for one with them, and both are saved in one transaction or neither is. A card closes when
+its draft or anything it was checked against moves on.
 
 The tap publishes only the exact draft rev that passed, by the engine that checked it, over the live
 company definition it was compared with. Going back to an earlier version drafts that version,
