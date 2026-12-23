@@ -255,7 +255,7 @@ export const comparePowers = (input: {
         const can = editing.some((grant) => maySet(c, grant, want.kind, name));
         if (can && !could) more.push(said(want.kind, name));
         if (can && could && name === "project" && d.need !== true && power?.keepsProject === true)
-          count("changes_more", want.kind, `leave "${said(want.kind, name)}" empty`, want.row);
+          count("changes_more", want.kind, "take one out of its project", want.row);
         if (could && !can && known(want.kind, name))
           count("changes_less", want.kind, `change "${said(want.kind, name)}"`, want.row);
       }

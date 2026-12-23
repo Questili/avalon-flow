@@ -1445,8 +1445,8 @@ describe("Space movein one-time transfer", () => {
         assert.deepStrictEqual(said("sees_less"), []);
         assert.deepStrictEqual(said("changes_less"), []);
         assert.deepStrictEqual(said("changes_more"), [
-          'Dev: leave "Project" empty in Work (1)',
-          'Zoya: leave "Project" empty in Work (1)',
+          "Dev: take one out of its project in Work (1)",
+          "Zoya: take one out of its project in Work (1)",
         ]);
 
         // Both readings of the old lists can't see a formula that is wrong, or a role that gives more.

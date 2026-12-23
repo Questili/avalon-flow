@@ -288,7 +288,7 @@ export const LEFT = {
   changes_more: say(
     "sight",
     "What someone can change after the move and can't today",
-    "Today only you or whoever gave a task says how often it comes back, and only you take something out of its project. After the move, whoever works on it can too.",
+    "Today only you take something out of its project. After the move, whoever works on it can too.",
   ),
   changes_less: say(
     "sight",
