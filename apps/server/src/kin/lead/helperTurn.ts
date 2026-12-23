@@ -31,7 +31,6 @@ export const HELPER_TOOLS: ReadonlySet<string> = new Set([
   "memory_search",
   "memory_read",
   "kin_github_read",
-  "statement_rows",
   "bills_list",
   "files_list",
   "files_read",

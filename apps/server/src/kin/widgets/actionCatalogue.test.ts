@@ -44,7 +44,7 @@ import {
   started,
   zoya,
 } from "../questions/KinAsks.testkit.ts";
-import { presetDefinition } from "../work/registers.ts";
+import { presetDefinition } from "../spaceEngine/movein/old/presets.testkit.ts";
 import {
   CATALOGUE,
   type PrepareCtx,

@@ -12,7 +12,7 @@ import * as Statement from "effect/sql/Statement";
 
 import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
-import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import { rowsFor } from "../arrivals/ArrivalStore.ts";
 import { visible } from "../files/visibility.ts";
@@ -20,9 +20,6 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinRecords from "../work/KinRecords.ts";
-import * as Work from "../work/ownerWork.ts";
-import { lastHolderMessageByTask, unreadTaskChats } from "../work/taskDiscuss.ts";
-import * as Touches from "../work/touches.ts";
 import * as KinPersistence from "./KinPersistence.ts";
 
 // The server's own SQLite on the migrated schema with no statistics, as every host runs once
@@ -31,9 +28,6 @@ import * as KinPersistence from "./KinPersistence.ts";
 const orgId = KinOrgId.make("org");
 const ownerId = KinPersonId.make("owner");
 const memberId = KinPersonId.make("zoya");
-const as = (personId: KinPersonId): ReadonlyArray<PersonIdentity> => [
-  { _tag: "person", orgId, personId },
-];
 
 const layer = Layer.mergeAll(
   KinRecords.layer,
@@ -79,31 +73,8 @@ interface HotQuery {
   readonly index: string;
 }
 
-const TASKS = Array.from({ length: 200 }, (_, index) => `task-${index}`);
-
 /** Add a hot query here, one line each, once its index is in a migration. */
 const HOT_QUERIES: ReadonlyArray<HotQuery> = [
-  {
-    name: "Work summary's closed count",
-    run: Work.summary(as(ownerId), { orgId }),
-    match: /COUNT\(\*\) AS closed/,
-    alias: "r",
-    index: "idx_kin_records_register",
-  },
-  {
-    name: "A teammate's Tasks: the projects of the clients they see",
-    run: Work.list(as(memberId), { orgId, open: true }),
-    match: /lp\.register_id = 'projects'/,
-    alias: "lp",
-    index: "idx_kin_records_party",
-  },
-  {
-    name: "The client senses' owed obligations",
-    run: Touches.clientRows(orgId, Date.parse("2026-01-02T00:00:00.000Z")),
-    match: /category = 'obligation'/,
-    alias: "kin_records",
-    index: "idx_kin_records_register",
-  },
   {
     name: "A mail-feed pass's open invoices and quotes",
     run: rowsFor(orgId, "mailbox", [], []),
@@ -121,20 +92,6 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
     match: /json_array_length\(s\.chain_json\)/,
     alias: "n",
     index: String.raw`sqlite_autoindex_kin_files_1 \(org_id=\? AND file_id`,
-  },
-  {
-    name: "The Open list's unread task chats: from the listed tasks, never every message",
-    run: unreadTaskChats(orgId, memberId, TASKS),
-    match: /SELECT DISTINCT c\.task_record_id/,
-    alias: "kin_messages",
-    index: String.raw`\w+ \(chat_id=\? AND seq`,
-  },
-  {
-    name: "Tasks' last word from their holder: from the listed tasks",
-    run: lastHolderMessageByTask(orgId, memberId, TASKS),
-    match: /JOIN kin_messages m ON/,
-    alias: "m",
-    index: String.raw`\w+ \(org_id=\? AND chat_id`,
   },
   {
     name: "A turn's reply lane, from its own events",

@@ -1,7 +1,6 @@
-import { KIN_SET_UP_MESSAGE_PREFIX, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-
+import { KIN_SET_UP_MESSAGE_PREFIX, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
 import { storedClientId } from "../chat/KinChatRepository.ts";
 
 const PRESSED = storedClientId("send", KIN_SET_UP_MESSAGE_PREFIX);

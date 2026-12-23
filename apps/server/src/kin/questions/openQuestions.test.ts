@@ -91,7 +91,6 @@ import * as AskPerson from "./askPerson.ts";
 import * as DraftCards from "../work/draftCards.ts";
 import * as LeadDocs from "../docs/leadDocs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
-import * as OwnerWork from "../work/ownerWork.ts";
 import { sectionsOf } from "../docs/docBody.ts";
 import * as Questions from "./openQuestions.ts";
 import { approvalOf, approvedDocOrigin, type DraftKind, madeUnderApproval } from "./approval.ts";
@@ -3257,10 +3256,6 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
         priced.key,
       );
       assert.notInclude(yield* found("arjun"), priced.key);
-      assert.notInclude(
-        JSON.stringify((yield* OwnerWork.get(arjun, { orgId, key: "P-4" })).linkedFrom ?? []),
-        priced.key,
-      );
       // Without Docs or a project he leads, and in her chat, his read with her card's id takes the
       // card's own path, which reads as him: refused all the same.
       yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = 'arjun'`;

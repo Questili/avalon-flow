@@ -47,7 +47,7 @@ import * as Memory from "../memory/Memory.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
 import { tick } from "../pulse/KinPulse.ts";
 import * as Questions from "../questions/openQuestions.ts";
-import { presetDefinition } from "../work/registers.ts";
+import { presetDefinition } from "../spaceEngine/movein/old/presets.testkit.ts";
 import { KinChatRepository } from "./KinChatRepository.ts";
 import { KinChatService } from "./KinChatService.ts";
 import { KinIdentity } from "./KinIdentity.ts";

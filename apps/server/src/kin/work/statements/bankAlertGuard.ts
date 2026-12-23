@@ -1,5 +1,4 @@
 import { isKinCurrency, parseKinMoney } from "@t3tools/contracts";
-
 import { oneLine as tidy } from "../../text.ts";
 import { DAY_MS } from "../../durations.ts";
 import type { AlertProposal } from "./BankAlertReader.ts";
@@ -8,34 +7,50 @@ import { parseDay } from "./statementTable.ts";
 
 const DEBIT =
   /\b(?:debit(?:ed)?|spent|spend|paid out|paid to|sent to|used (?:for|at)|purchased?|withdraw(?:al|n)?|money (?:out|left))\b/i;
+
 const CREDIT = /\b(?:credit(?:ed)?|received|deposit(?:ed)?|paid in|money (?:in|arrived))\b/i;
+
 // "Debit card" and "credit card" name a card, not a way money moved.
 const CARD_NAME = /\b(?:debit|credit)\s+card\b/gi;
+
 // A credit card's spend is the card's debt, not money out of a bank account.
 const CARD_DEBITED = /\bdebited\s+from\s+(?:your\s+)?credit\s+card\b/i;
+
 const CARD_SPENT = /\bcredit\s+card\b[\s\S]*\b(?:used (?:for|at)|purchased?|spent|spend)\b/i;
+
 const CARD_DEBT = new RegExp(`${CARD_DEBITED.source}|${CARD_SPENT.source}`, "i");
+
 // "For transactions debited from your credit card, contact Cards." It prints no figure or number.
 const CARD_HELP = /^\s*(?:for|if|in case)\b\D*$/i;
+
 const BALANCE = /\b(?:balance|bal)\b/i;
+
 const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
+
 const NOT_MOVED =
   /\b(?:not|never|failed|declined|rejected|reversed|scheduled|pending|will|ignore|reply|due|upcoming|hold|blocked|requested|to be)\b/i;
+
 const CURRENCY_LABEL = /\bcurrency(?: code)?\s*:\s*(\S+)/gi;
+
 const CURRENCY_TOKEN = String.raw`(?:[A-Z]{3}|[A-Za-z]{0,3}\p{Sc}|[Rr][Ss]\.?)`;
+
 const currencyBefore = new RegExp(String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t]*$`, "u");
+
 const currencyAfter = new RegExp(String.raw`^[ \t]*(${CURRENCY_TOKEN})(?![\p{L}\p{Sc}])`, "u");
+
 // Banks also print a non-breaking space there. Across one, only a real currency counts, so
 // "DEC\u00a010" and "14:05\u00a0IST" read as they did before.
 const currencyBeforeWide = new RegExp(
   String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t\u00a0]*$`,
   "u",
 );
+
 const currencyAfterWide = new RegExp(
   String.raw`^[ \t\u00a0]*(${CURRENCY_TOKEN})(?![\p{L}\p{Sc}])`,
   "u",
 );
+
 const ENDING =
   /(?:\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*[*x•]*|[*x•]{2,})(\d{4,})(?!\d)/gi;
 
@@ -69,6 +84,7 @@ const wayOf = (block: string) => {
       ? "debit"
       : "credit";
 };
+
 /** A block that says, plainly and once, that money moved one way. */
 const movedWay = (block: string) => {
   const way = wayOf(block);

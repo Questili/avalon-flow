@@ -1,3 +1,6 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { isMoney, type FieldValues } from "../work/lists.ts";
 import {
   KinSpaceFieldName,
@@ -9,9 +12,6 @@ import {
   type KinSpaceValue,
   type KinSpaceValues,
 } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 import { registerOpen, registerPolicy } from "./registerPolicy.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { sectionOfRegister } from "../shell/sections.ts";
@@ -35,7 +35,9 @@ import {
 } from "../work/teamView.ts";
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
+
 const isSpaceFieldName = Schema.is(KinSpaceFieldName);
+
 export const isSpaceRegister = Schema.is(KinSpaceRegister);
 
 const hasValidTeamSince = (def: ListDef) =>
@@ -245,6 +247,7 @@ export const customPlan = Effect.fn("KinSpaces.customPlan")(function* (
 });
 
 export const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+
 type ResolvedLinks = ReadonlyMap<
   string,
   {

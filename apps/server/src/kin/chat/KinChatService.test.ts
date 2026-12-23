@@ -1,4 +1,3 @@
-import * as ChatPromises from "../work/chatPromises.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- prepares attachment fixtures on the real filesystem.
 import * as NodeFS from "node:fs";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
@@ -23,8 +22,6 @@ import { billPhotoPreviewId } from "../bills/billPhotoForModel.ts";
 import { environment } from "./TaskCard.testkit.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { CommandId } from "@t3tools/contracts";
-import { bindShellChange } from "../shell/changes.ts";
-import * as KinShell from "../shell/KinShell.ts";
 import { startWakeupRun, authorityLayer, startAgentWakeup } from "./WakeupAuthority.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -325,110 +322,6 @@ const seed = Effect.fn("test.seed")(function* (
   const agent = yield* identity.resolveAgent(caller);
   return { repo, service, identity, person, agent, chat };
 });
-
-it.effect("inline promise pages keep separate cursors and author checks for a batch", () =>
-  Effect.gen(function* () {
-    const { service, person, chat } = yield* seed();
-    const { orgId } = person;
-    const send = (id: string, count: number) =>
-      service.send(person, {
-        chatId: chat.chatId,
-        body: Array.from({ length: count }, (_, i) => `I'll send file ${i}.`).join(" "),
-        clientMessageId: id,
-      });
-    const first = yield* send("first", 22);
-    const second = yield* send("second", 1);
-    const input = {
-      orgId,
-      result: "open" as const,
-      messageId: first.messageId,
-      additional: [second.messageId],
-    };
-    const batch = yield* ChatPromises.list([person], input);
-    assert.lengthOf(batch.promises, 20);
-    assert.isDefined(batch.next);
-    assert.isTrue(batch.promises.every((one) => one.messageId === first.messageId));
-    assert.deepStrictEqual("additional" in batch && batch.additional, [
-      yield* ChatPromises.list([person], { orgId, result: "open", messageId: second.messageId }),
-    ]);
-    const older = yield* ChatPromises.list([person], {
-      orgId,
-      result: "open",
-      messageId: first.messageId,
-      before: batch.next,
-    });
-    assert.lengthOf(older.promises, 2);
-    const other = { ...person, personId: KinPersonId.make("other") };
-    assert.deepStrictEqual(yield* ChatPromises.list([other], input), {
-      promises: [],
-      additional: [{ promises: [] }],
-    });
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect(
-  "records clear promises only in an authorized chat and never exposes them to a wider Space",
-  () =>
-    Effect.gen(function* () {
-      const { service, person, chat, repo } = yield* seed();
-      const sql = yield* SqlClient.SqlClient;
-      const { orgId } = person;
-      const body =
-        "I’ll send the proof Friday. Willow will send the logos Monday. We might do a second cover.";
-      const request = { chatId: chat.chatId, body, clientMessageId: "agreed" };
-      const message = yield* service.send(person, request);
-      yield* service.send(person, request);
-      const list = (result: "open" | "both" | "mistake" | "dropped") =>
-        ChatPromises.list([person], { orgId, result });
-      const { promises } = yield* list("open");
-      assert.deepStrictEqual(promises.map((one) => one.title).toSorted(), [
-        "I’ll send the proof Friday",
-        "Willow will send the logos Monday",
-      ]);
-      assert.strictEqual(promises[0]?.messageId, message.messageId);
-      assert.lengthOf(
-        yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND category = 'obligation'`,
-        0,
-      );
-      const other = { ...person, personId: KinPersonId.make("other") };
-      yield* repo.insertPerson({
-        orgId,
-        personId: other.personId,
-        handle: "other",
-        displayName: "Other",
-        githubLogin: null,
-        createdAt: timestamp,
-      });
-      assert.lengthOf((yield* ChatPromises.list([other], { orgId, result: "open" })).promises, 0);
-      const undo = { orgId, ...promises[0]!, state: "mistake" as const };
-      yield* ChatPromises.change([other], undo).pipe(Effect.flip);
-      yield* ChatPromises.change([person], undo);
-      assert.include(yield* Effect.flip(ChatPromises.change([person], undo)), {
-        reason: "conflict",
-      });
-      assert.include(yield* Effect.flip(ChatPromises.change([other], undo)), {
-        reason: "not_found",
-      });
-      assert.lengthOf((yield* list("mistake")).promises, 1);
-      assert.lengthOf((yield* list("both")).promises, 0);
-      yield* ChatPromises.change([person], {
-        orgId,
-        ...promises[1]!,
-        state: "open",
-        title: "Correction",
-      });
-      const corrected = (yield* list("open")).promises[0]!;
-      assert.strictEqual(corrected.title, "Correction");
-      yield* ChatPromises.change([person], { orgId, ...corrected, state: "dropped" });
-      assert.lengthOf((yield* list("both")).promises, 1);
-      assert.lengthOf((yield* list("dropped")).promises, 1);
-      yield* sql`UPDATE kin_chat_members SET left_at = ${timestamp} WHERE chat_id = ${chat.chatId} AND person_id = ${person.personId}`;
-      assert.lengthOf((yield* list("mistake")).promises, 0);
-      assert.lengthOf((yield* list("both")).promises, 0);
-      yield* sql`UPDATE kin_messages SET status = 'deleted' WHERE message_id = ${message.messageId}`;
-      assert.lengthOf(yield* sql`SELECT 1 FROM kin_chat_promises`, 0);
-    }).pipe(Effect.provide(layer)),
-);
 
 it.effect("reopening a former reader's direct chat ends its old thread", () =>
   Effect.gen(function* () {
@@ -4665,99 +4558,6 @@ describe("KinChatService", () => {
   );
 
   it.effect(
-    "a sections card applies once through the real tap, for the owner and for a co-owner",
-    () => {
-      let announcements = 0;
-      return Effect.gen(function* () {
-        const { service, person, agent, chat } = yield* seed();
-        const sql = yield* SqlClient.SqlClient;
-        const gate = yield* LevelGate.KinLevelGate;
-        const coOwner = { ...person, personId: KinPersonId.make("probe-co-owner") };
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-          VALUES (${coOwner.personId}, ${person.orgId}, 'zoya', 'Zoya', ${timestamp}, 'co_owner')`;
-        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
-            person_id, role, joined_at)
-          VALUES ('probe-co-owner-member', ${person.orgId}, ${chat.chatId}, 'person',
-            ${coOwner.personId}, 'member', ${timestamp})`;
-        const card = (changeId: string, on: boolean) =>
-          Effect.gen(function* () {
-            const shell = yield* KinShell.get(person.orgId);
-            const after = shell.sections.map((one) => (one.id === "deals" ? { ...one, on } : one));
-            return yield* gate.ask(
-              agent,
-              {
-                chatId: chat.chatId,
-                clientMessageId: `kin-shell:${changeId}`,
-                question: "Change how Avalon Flow is set up for this company?",
-                detail: on ? "Turn on Deals" : "Turn off Deals",
-                options: [
-                  { label: "Confirm", kind: "yes" as const },
-                  { label: "Cancel", kind: "no" as const },
-                ],
-              },
-              (widget) =>
-                bindShellChange({
-                  orgId: person.orgId,
-                  changeId,
-                  agentId,
-                  wakeupId: "probe",
-                  before: shell.sections,
-                  after,
-                  baseRev: shell.rev,
-                  widgetId: widget.widgetId,
-                  now: 0,
-                }).pipe(Effect.asVoid, Effect.provideService(SqlClient.SqlClient, sql)),
-            );
-          });
-        const tap = (
-          who: typeof person,
-          widget: { widgetId: KinWidgetId; revision: number },
-          id: string,
-        ) =>
-          service
-            .act(who, {
-              widgetId: widget.widgetId,
-              revision: widget.revision,
-              actionId: "choose",
-              value: "option-1",
-              clientActionId: id,
-            })
-            .pipe(
-              Effect.provideService(RefreshHub.KinRefreshObserver, { touch: () => Effect.void }),
-            );
-        // Two Confirms at once: one applies, the other finds the card answered.
-        const off = yield* card("sc_probe_off", false);
-        const taps = yield* Effect.forEach(
-          [
-            [person, "tap-a"],
-            [coOwner, "tap-b"],
-          ] as const,
-          ([who, id]) => Effect.exit(tap(who, off, id)),
-          { concurrency: "unbounded" },
-        );
-        assert.strictEqual(taps.filter(Exit.isSuccess).length, 1);
-        const once = yield* KinShell.get(person.orgId);
-        assert.strictEqual(once.rev, 1);
-        assert.strictEqual(announcements, 1);
-        assert.isFalse(once.sections.find((one) => one.id === "deals")!.on);
-        // A co-owner's Confirm applies too.
-        yield* tap(coOwner, yield* card("sc_probe_on", true), "tap-c");
-        const back = yield* KinShell.get(person.orgId);
-        assert.strictEqual(back.rev, 2);
-        assert.strictEqual(announcements, 2);
-        assert.isTrue(back.sections.find((one) => one.id === "deals")!.on);
-      }).pipe(
-        Effect.provide(Layer.provideMerge(LevelGate.layer, layer)),
-        Effect.provideService(RefreshHub.KinWorkRefresh, () =>
-          Effect.sync(() => {
-            announcements += 1;
-          }),
-        ),
-      );
-    },
-  );
-
-  it.effect(
     "a screen too far behind ends, and resuming from its cursor brings what it missed",
     () =>
       Effect.gen(function* () {
@@ -5101,26 +4901,4 @@ it.effect(
         assert.notInclude(row.lastMessage.body, `Owner only question ${i}`);
       }
     }).pipe(Effect.provide(layer)),
-);
-
-it.effect("a redaction removes even resolved promises without recapturing the replacement", () =>
-  Effect.gen(function* () {
-    const { service, person, chat } = yield* seed();
-    const sql = yield* SqlClient.SqlClient;
-    const { orgId } = person;
-    const message = yield* service.send(person, {
-      chatId: chat.chatId,
-      body: "I’ll send the proof Friday.",
-      clientMessageId: "redacted-promise",
-    });
-    const { promises } = yield* ChatPromises.list([person], { orgId, result: "open" });
-    assert.lengthOf(promises, 1);
-    yield* ChatPromises.change([person], { orgId, ...promises[0]!, state: "done" });
-    const rows = sql`SELECT state FROM kin_chat_promises WHERE org_id = ${orgId}
-      AND message_id = ${message.messageId}`;
-    yield* sql`UPDATE kin_messages SET body = body WHERE message_id = ${message.messageId}`;
-    assert.deepStrictEqual(yield* rows, [{ state: "done" }]);
-    yield* sql`UPDATE kin_messages SET body = 'I’ll send it Monday.' WHERE message_id = ${message.messageId}`;
-    assert.lengthOf(yield* rows, 0);
-  }).pipe(Effect.provide(layer)),
 );

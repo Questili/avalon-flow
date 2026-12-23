@@ -36,7 +36,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { SessionStore } from "../auth/SessionStore.ts";
 import * as KinPeople from "./people/KinPeople.ts";
-import * as KinShell from "./shell/KinShell.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
@@ -312,18 +311,8 @@ const accessBytes = Effect.fn("KinWireBudget.accessBytes")(function* () {
       ),
     ),
   );
-  const shell = yield* KinShell.KinShell;
   const measured: Record<string, number> = {};
-  for (const [label, on] of [
-    ["accessMe", true],
-    ["accessMeDealsOff", false],
-    ["accessMeClientsRenamed", true],
-  ] as const) {
-    if (!on) yield* shell.set(orgId, ownerId, 0, [{ id: "deals", on }]);
-    if (label === "accessMeClientsRenamed")
-      yield* shell.set(orgId, ownerId, 1, [
-        { id: "clients", on: true, name: "Donors", noun: "donor" },
-      ]);
+  for (const label of ["accessMe"] as const) {
     for (const [name, personId] of VIEWERS) {
       const result = yield* people.accessMe(
         {
@@ -334,7 +323,6 @@ const accessBytes = Effect.fn("KinWireBudget.accessBytes")(function* () {
         },
         { orgId },
       );
-      expect(result.shell?.sections.find((section) => section.id === "deals")?.on).toBe(on);
       measured[`${name}.${label}.bytes`] = wireBytes(KinAccessMeResult, result);
       measured[`${name}.${label}.rows`] = rowsOf(result, undefined);
     }
@@ -431,7 +419,7 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
       const measured: Record<string, number> = {};
       Object.assign(measured, yield* reconnect());
       Object.assign(measured, chatList());
-      Object.assign(measured, yield* accessBytes().pipe(Effect.provide(KinShell.layer)));
+      Object.assign(measured, yield* accessBytes());
       Object.assign(measured, yield* looksBytes());
       Object.assign(measured, yield* attentionReads());
       Object.assign(measured, yield* attentionMove());

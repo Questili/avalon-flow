@@ -1,22 +1,22 @@
-import { normalizeAddress } from "../../connections/MailSignals.ts";
-import { KinConnectionId, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-
-import type { KinConnectionActivity } from "../../connections/ConnectionsService.ts";
-import { KinConnections } from "../../connections/ConnectionsService.ts";
+import * as BankAlertReader from "./BankAlertReader.ts";
+import { normalizeAddress } from "../../connections/MailSignals.ts";
+import type { KinOrgId } from "@t3tools/contracts";
+import {
+  type KinConnectionActivity,
+  KinConnections,
+} from "../../connections/ConnectionsService.ts";
 import { toolsOf } from "../../connections/ConnectionRows.ts";
 import { MAIL_TOOL, addressesIn, type MailMessage } from "../../connections/MailProvider.ts";
 import type { OnMail } from "../../pulse/outside.ts";
 import { KinRecords } from "../KinRecords.ts";
-import * as BankAlertReader from "./BankAlertReader.ts";
 import {
   ALERT_RETRY_WINDOW,
   bankAlertMailbox,
-  retryAlertMailboxes,
   retryAlertThreads,
   takeAlerts,
   threadSeen,
@@ -166,53 +166,6 @@ export const takeAlertMail = Effect.fn("KinBankAlerts.mail")(function* (
       ...tally,
     });
   return tally;
-});
-
-const replayHeld = Effect.fn("KinBankAlerts.replayHeld")(function* (
-  connections: Pick<KinConnections["Service"], "readThread">,
-  orgId: KinOrgId,
-  address: string,
-) {
-  const now = yield* Clock.currentTimeMillis;
-  for (const { connectionId } of yield* retryAlertMailboxes(orgId, address, now)) {
-    yield* takeAlertMail(
-      connections,
-      orgId,
-      {
-        _tag: "mail",
-        connectionId: KinConnectionId.make(connectionId),
-        since: now,
-        until: now,
-        account: null,
-        cursor: null,
-        calendar: [],
-        mail: [],
-      },
-      address,
-    );
-  }
-});
-
-export const startHeldAlertReplay = Effect.fn("KinBankAlerts.startHeldReplay")(function* (
-  orgId: KinOrgId,
-  address: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const connections = yield* Effect.serviceOption(KinConnections);
-  const records = yield* Effect.serviceOption(KinRecords);
-  const reader = yield* Effect.serviceOption(BankAlertReader.BankAlertReader);
-  // The row's approved state also makes it eligible on a later poll if this host restarts.
-  if (Option.isNone(connections) || Option.isNone(records) || Option.isNone(reader)) return;
-  yield* sql.afterCommit(
-    replayHeld(connections.value, orgId, address).pipe(
-      Effect.provideService(KinRecords, records.value),
-      Effect.provideService(BankAlertReader.BankAlertReader, reader.value),
-      Effect.catchCause(() => Effect.logWarning("Kin couldn't reopen held bank alert mail")),
-      Effect.interruptible,
-      Effect.forkDetach,
-      Effect.asVoid,
-    ),
-  );
 });
 
 /**

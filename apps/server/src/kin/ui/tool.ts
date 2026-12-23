@@ -1,5 +1,5 @@
-import { KinTrimmedText } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { KinTrimmedText } from "@t3tools/contracts";
 
 export const KIN_UI_TOOL_NAME = "kin_ui";
 
@@ -13,6 +13,7 @@ export const UiInput = Schema.Struct({
       "The figure: {v:1, title, fallback, root, state, data, nodes}, flat, every child named by id.",
   }),
 });
+
 export type UiInput = typeof UiInput.Type;
 
 export const UiResult = Schema.Struct({ figure: KinTrimmedText, next: Schema.String });

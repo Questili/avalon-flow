@@ -28,7 +28,6 @@ import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinWebPageToolkit } from "../lead/mcp/webPageTool.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
-import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import {
   classifySegment,
@@ -56,7 +55,6 @@ it("gives every lead tool a status a person would say, never Kin's own vocabular
     KinCompanyToolkit,
     KinDocsToolkit,
     KinBillToolkit,
-    KinStatementToolkit,
     KinDocumentToolkit,
     KinWebPageToolkit,
     KinConnectionsToolkit,

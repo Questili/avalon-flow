@@ -62,7 +62,6 @@ import { SESSION_REFUSAL } from "./Audience.ts";
 import { githubTriggerText } from "../github/eventPrompt.ts";
 import { postedResult } from "../github/GitHubWatch.ts";
 import { billTurnText } from "../bills/billTurn.ts";
-import { feedTurnText } from "../numbers/words.ts";
 import { isEveningCheckIn, isMorningCheckIn, WEEKLY_RULE, wantsWeekly } from "../pulse/weekly.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
@@ -82,7 +81,6 @@ import {
 import * as sessionPrompt from "./LeadPrompt.ts";
 import { fingerprintPrompt, type PromptFingerprint } from "./sessionCarry.ts";
 import { captureChatCursor, readCursor } from "./sessionChanges.ts";
-import * as KinShell from "../shell/KinShell.ts";
 import { CHIEF_OF_STAFF_SET_UP } from "./characterDefaults.ts";
 import { directKey } from "./LeadAccess.ts";
 import {
@@ -106,7 +104,6 @@ import { withRuns } from "../triggers/deferralRuns.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import { PRESETS } from "../work/registers.ts";
-import { KIN_SPACE_PRESETS } from "../spaces/presets.ts";
 import { leadToolNames } from "./leadToolIndex.ts";
 import { KIN_CORE } from "./toolCatalog.ts";
 
@@ -1301,7 +1298,6 @@ it.effect(
       };
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
       VALUES (${orgId}, 'dispatch', 'Invented hidden list', 'DX', 0, 0, ${JSON.stringify(def)})`;
-      yield* KinShell.set(orgId, personId, 0, [{ id: "list:dispatch", on: true }]);
       const first = yield* sharedInput("confined-first");
       const saved = {
         ...(yield* prompt.buildSession(first)),
@@ -2247,7 +2243,7 @@ it.effect("an owner turn names who is talking and states what the lead started a
     yield* sql`UPDATE kin_schedules SET created_at = ${now - 1} WHERE task_id = 'scheduled'`;
     const draft = section(yield* build("undo-draft"));
     expect(draft).toMatch(/Morning recap.*kin_schedule replaces:"sch-recap"/);
-    const custom = { ...KIN_SPACE_PRESETS.tasks, name: "Invented rota" };
+    const custom = { pages: [], name: "Invented rota" };
     for (const rev of [1, 2])
       yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
         VALUES (${orgId}, 'mine-inventedrota00001', ${personId}, ${rev},
@@ -4874,7 +4870,6 @@ it.effect("a message that points at a Space says what it shows and which tools r
       files: ["files_list", "files_read"],
       "mine-inventedboard01": ["space_read"],
     };
-    expect(Object.keys(reads)).toEqual(expect.arrayContaining(Object.keys(KIN_SPACE_PRESETS)));
     const known = new Set<string>([...leadToolNames, ...KIN_CORE]);
     for (const [space, tools] of Object.entries(reads)) {
       yield* repo.insertMessage({
@@ -5385,7 +5380,6 @@ it.each([
   ],
   ["a GitHub review trigger", githubTriggerText("tidewater/portal", reviewTrigger)],
   ["bills", billTurnText([{ id: "B1", image: true, name: "receipt.png" }], ["Travel"])],
-  ["a number feed", feedTurnText([{ key: "G-1", name: "DAU" }], "PostHog", "2026-11-20")],
 ])("%s that may end quietly is told to end with kin_skip", (_seat, text) => {
   expect(text).toContain("kin_skip");
   expect(text).not.toContain("NO_REPLY");

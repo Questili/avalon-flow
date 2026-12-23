@@ -232,8 +232,6 @@ const ownerLevelTools = {
   memory_label: "agents",
   kin_github_watch: "connections",
   company_profile: "company",
-  statement_read: ownersKeep,
-  statement_rows: "money",
   bills_add: ownersKeep,
   bills_list: "money",
   bill_set: ownersKeep,

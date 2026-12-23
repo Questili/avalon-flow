@@ -61,12 +61,10 @@ import { handlers as documentHandlers, KinDocumentToolkit } from "../gendocs/mcp
 import * as Render from "../gendocs/render.ts";
 import * as Workspace from "../gendocs/workspace.ts";
 import { handlers as docHandlers } from "../docs/mcp/docHandlers.ts";
-import { handlers as statementHandlers } from "../work/mcp/statementHandlers.ts";
 import * as Bills from "../bills/bills.ts";
 import * as KinAttachmentStore from "../chat/KinAttachmentStore.ts";
 import { handlers as billHandlers } from "../bills/mcp/billHandlers.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
-import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
@@ -336,7 +334,6 @@ const registration = Layer.mergeAll(
   registerLeadToolkit(KinCompanyToolkit, companyHandlers),
   registerLeadToolkit(KinPlaceToolkit, placeHandlers),
   registerLeadToolkit(KinDocsToolkit, docHandlers),
-  registerLeadToolkit(KinStatementToolkit, statementHandlers),
   registerLeadToolkit(KinBillToolkit, billHandlers).pipe(Layer.provide(KinAttachmentStore.layer)),
   registerLeadToolkit(KinDocumentToolkit, documentHandlers),
   registerLeadToolkit(KinPulseToolkit, pulseHandlers),

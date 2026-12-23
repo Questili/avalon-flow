@@ -1,10 +1,6 @@
 import type { KinPulseSense } from "@t3tools/contracts";
-import type * as SqlClient from "effect/sql/SqlClient";
-
 import type { PresetId } from "../work/registers.ts";
 import type { ListName } from "../work/lists.ts";
-
-export const DEALS_OFF = "Deals is turned off for this company.";
 
 export type SectionId = "clients" | "deals" | "money" | "invoices" | "docs";
 
@@ -108,24 +104,6 @@ const section = (table: Readonly<Record<string, SectionId | null>>, id: string) 
   Object.hasOwn(table, id) ? (table[id] ?? null) : null;
 
 export const sectionOfList = (listId: string) => section(SECTIONS.lists, listId);
-/**
- * The person's own place a list's rows need besides the company's section: Money's lists, and
- * Clients' directory of clients and contacts (`allSeeClients`). A search kind is a list's name.
- */
-export const placeOfList = (listId: string) => {
-  if (listId === "clients" || listId === "contacts") return "clients" as const;
-  const of = sectionOfList(listId);
-  return of === "money" || of === "invoices" ? ("money" as const) : undefined;
-};
-export const sectionOfKey = (recordKey: string) =>
-  section(
-    SECTIONS.keys,
-    recordKey
-      .trim()
-      .toUpperCase()
-      .match(/^([A-Z][A-Z0-9]{0,7})-[1-9]\d{0,8}$/)?.[1] ?? "",
-  );
-export const sectionOfSense = (senseId: string) => section(SECTIONS.senses, senseId);
 
 type SectionRegister = {
   readonly id: string;
@@ -149,10 +127,3 @@ export const sectionOfRegister = ({
 /** Kin's own lists, and any paid over time, have their place already: none is a section. */
 export const listSectionRefused = (row: SectionRegister) =>
   Object.hasOwn(SECTIONS.lists, row.id) || sectionOfRegister(row) !== null;
-
-export const registerSectionColumns = (sql: SqlClient.SqlClient) =>
-  sql`r.register_id AS id, json_extract(g.definition_json, '$.payments') AS payments,
-    g.bank_register AS "bankRegister"`;
-
-export const looksLikeRecordReference = (value: string, explicit = false) =>
-  value.length > 0 && value.length <= 40 && !/[\r\n]/.test(value) && (explicit || /\d/.test(value));

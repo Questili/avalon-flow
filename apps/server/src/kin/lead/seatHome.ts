@@ -10,8 +10,6 @@ import { isEngineeringDomain } from "./t3Tools.ts";
  * the company has a lead in it; with none, every lead keeps them.
  */
 const SEAT_HOME: Readonly<Record<string, string>> = {
-  statement_read: "finance",
-  statement_rows: "finance",
   bills_add: "finance",
   bills_list: "finance",
   bill_set: "finance",

@@ -1,22 +1,24 @@
-import { KinChatError, type KinOrgId, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-
 import * as Reach from "../lead/Reach.ts";
+import { KinChatError, type KinOrgId, type KinPersonId } from "@t3tools/contracts";
 import { ownerLevel } from "../people/KinAccess.ts";
 
 const PEOPLE_GONE = new KinChatError({
   reason: "invalid_state",
   message: "Someone you picked isn't on the team any more.",
 });
+
 export const PEOPLE_APART = new KinChatError({
   reason: "not_allowed",
   message: "You can't message someone you picked here, so you can't put them on a project.",
 });
+
 export const OWNER_STAYS_ON = new KinChatError({
   reason: "not_allowed",
   message: "Only an owner takes an owner off a project.",
 });
+
 export const PEOPLE_KEPT_APART = new KinChatError({
   reason: "not_allowed",
   message: "Someone on this project can't message them here, so they can't be on it together.",

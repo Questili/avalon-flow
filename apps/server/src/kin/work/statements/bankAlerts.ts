@@ -1,11 +1,11 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as BankAlertReader from "./BankAlertReader.ts";
 import type { MailAuthResults } from "../../connections/MailProvider.ts";
 import { shortHash } from "../../shortHash.ts";
 import { normalizeAddress } from "../../connections/MailSignals.ts";
 import { type KinOrgId, KinPersonId } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as SqlClient from "effect/sql/SqlClient";
-
 import { KinRecords, type Writer } from "../KinRecords.ts";
 import { parseFields } from "../lists.ts";
 import { homeCurrency } from "../companyProfile.ts";
@@ -39,7 +39,6 @@ import {
   type CandidateHint,
   maskedCandidateEndings,
 } from "./bankAlertCandidates.ts";
-import * as BankAlertReader from "./BankAlertReader.ts";
 import type { Statement, StatementRow } from "./statementTable.ts";
 import { DAY_MS } from "../../durations.ts";
 
@@ -287,14 +286,18 @@ export const threadSeen = Effect.fn("KinBankAlerts.threadSeen")(function* (
 });
 
 export const ALERT_RETRY_WINDOW = 14 * DAY_MS;
+
 // Only unparsed rows use reference for an ordered parser marker instead of a bank reference.
 const PARSER_MARKER = "parser:0003";
+
 /** An alert no model was available to read: retried like an older parser's, and told as such. */
 export const UNREAD_ALERT_MARKER = "parser:0000";
 
 // Already read: only a place on the Finance cards is pending.
 const UNSURE_ALERT_MARKER = "unsure";
+
 const REMOVED_MARKER = "removed:pending";
+
 // Unverified rows have no reference; this marks one read under today's sender check. Rows set
 // aside before it are read once more, and one that still fails keeps it, so it isn't read again.
 // A readable one is marked only once its card is up (0002: earlier rows get one chance at a card).
@@ -337,17 +340,6 @@ export const retryAlertThreads = Effect.fn("KinBankAlerts.retryThreads")(functio
     FROM kin_bank_alerts WHERE org_id = ${orgId} AND connection_id = ${connectionId}
       AND ${canRetryAlert(sql, now, address)}
     ORDER BY thread_id`;
-});
-
-export const retryAlertMailboxes = Effect.fn("KinBankAlerts.retryMailboxes")(function* (
-  orgId: KinOrgId,
-  address: string,
-  now: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{ connectionId: string }>`SELECT DISTINCT connection_id AS "connectionId"
-    FROM kin_bank_alerts WHERE org_id = ${orgId} AND ${canRetryAlert(sql, now, address)}
-    ORDER BY connection_id`;
 });
 
 /**
@@ -681,165 +673,4 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
     }),
   );
   return tally satisfies AlertTally;
-});
-
-export interface AlertBalance {
-  readonly bank: string;
-  readonly account: string;
-  readonly currency: string;
-  readonly balanceMinor: number;
-  readonly sentAt: number;
-}
-
-/**
- * Per account, the available balance of the newest alert that printed one. A bank is one bank
- * however its senders case its name, as `bankKeyOf` folds it.
- */
-export const alertBalances = Effect.fn("KinBankAlerts.balances")(function* (orgId: KinOrgId) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql<AlertBalance>`SELECT bank, account, currency, "balanceMinor", "sentAt" FROM (
-      SELECT a.bank, a.account, a.currency, a.balance_minor AS "balanceMinor",
-        a.sent_at AS "sentAt", ROW_NUMBER() OVER (PARTITION BY lower(a.bank), a.account, a.currency
-          ORDER BY a.sent_at DESC, a.alert_id DESC) AS newest
-      FROM kin_bank_alerts a
-      WHERE a.org_id = ${orgId} AND a.balance_minor IS NOT NULL AND a.sent_at IS NOT NULL)
-    WHERE newest = 1 ORDER BY lower(bank), account, currency`;
-});
-
-/** How many alert mails since `since` Kin couldn't count, by why. */
-export const rejectedAlerts = Effect.fn("KinBankAlerts.rejected")(function* (
-  orgId: KinOrgId,
-  since: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ outcome: "unverified" | "unparsed"; count: number }>`SELECT outcome,
-      COUNT(*) AS count FROM kin_bank_alerts
-    WHERE org_id = ${orgId} AND outcome IN ('unverified', 'unparsed') AND seen_at >= ${since}
-    GROUP BY outcome ORDER BY outcome`;
-  return {
-    unverified: rows.find((one) => one.outcome === "unverified")?.count ?? 0,
-    unparsed: rows.find((one) => one.outcome === "unparsed")?.count ?? 0,
-  };
-});
-
-/** An account Money shows, as far as an alert can be matched to it. */
-interface CashAccount {
-  readonly kind: "account" | "card";
-  readonly bank: string | null;
-  readonly digits: string | null;
-  readonly currency: string;
-  /** The day of the statement balance it shows. */
-  readonly on: string;
-}
-
-/**
- * Each alert balance beside the one statement account it is (same digits and currency, the same
- * bank or none named), when it is from after that balance's day; else on its own. One that
- * could be two accounts' is on its own, so it is never shown as either's.
- */
-export const alertsBeside = Effect.fn("KinBankAlerts.beside")(function* <A extends CashAccount>(
-  orgId: KinOrgId,
-  accounts: ReadonlyArray<A>,
-) {
-  const zone = yield* ownerZone(orgId);
-  const beside = new Map<A, AlertBalance>();
-  const alone: Array<AlertBalance> = [];
-  for (const balance of yield* alertBalances(orgId)) {
-    const fits = accounts.filter(
-      (one) =>
-        one.kind === "account" &&
-        one.currency === balance.currency &&
-        one.digits === balance.account &&
-        (one.bank === null || one.bank.toLowerCase() === balance.bank.toLowerCase()),
-    );
-    if (fits.length !== 1) alone.push(balance);
-    else if (dayIn(balance.sentAt, zone) > fits[0]!.on) beside.set(fits[0]!, balance);
-  }
-  return { beside, alone };
-});
-
-/** An alert's entry a statement of its account and days doesn't have. */
-export interface AlertGap {
-  readonly key: string;
-  readonly date: string;
-  readonly amountMinor: number;
-  readonly direction: "debit" | "credit" | null;
-}
-
-/** How a statement and the bank alerts of its account and days agree, for its review card. */
-export interface AlertCheck {
-  /** Rows that are an alert's entry already: one entry, not two. */
-  readonly merged: number;
-  readonly notOnStatement: ReadonlyArray<AlertGap>;
-  /** Rows from the first alert's day on that no alert has. */
-  readonly notInAlerts: number;
-  readonly alertsSince: string;
-}
-
-/**
- * The alerts of a statement's account against its rows: which rows are alerts' entries, which
- * alerts of its days it doesn't have, and which of its rows since alerts began no alert has. None
- * for a bank Kin reads no alerts of, a card's statement, or one without its last four digits.
- */
-export const alertCheck = Effect.fn("KinBankAlerts.check")(function* (
-  orgId: KinOrgId,
-  listId: string | undefined,
-  statement: Statement,
-  known: ReadonlyMap<number, { readonly recordId: string }>,
-) {
-  const { bank, account } = statement;
-  if (
-    listId === undefined ||
-    statement.kind !== "account" ||
-    account === null ||
-    !/^\d{4}$/.test(account) ||
-    statement.rows.length === 0
-  )
-    return undefined;
-  const sql = yield* SqlClient.SqlClient;
-  const zone = yield* ownerZone(orgId);
-  const entries = yield* sql<{
-    recordId: string;
-    bank: string;
-    key: string;
-    amountMinor: number;
-    currency: string | null;
-    dateAt: number;
-    fieldsJson: string;
-  }>`SELECT r.record_id AS "recordId", a.bank, r.key,
-      r.amount_minor AS "amountMinor", r.currency, r.date_at AS "dateAt", r.fields_json AS "fieldsJson"
-    FROM kin_records r JOIN kin_bank_alerts a ON a.org_id = r.org_id
-      AND a.record_id = r.record_id AND a.outcome = 'recorded'
-    WHERE r.org_id = ${orgId} AND r.register_id = ${listId} AND a.account = ${account}
-      AND r.origin_key LIKE 'alert:%' AND r.date_at IS NOT NULL
-    ORDER BY r.date_at, r.key`;
-  const mine = entries
-    .filter(
-      (one) =>
-        (bank === null || one.bank.toLowerCase() === bank.toLowerCase()) &&
-        (one.currency ?? statement.currency) === statement.currency,
-    )
-    .map((one) => ({ ...one, date: dayIn(one.dateAt, zone) }));
-  if (mine.length === 0) return undefined;
-  const days = statement.rows.map((row) => row.date).toSorted();
-  const from = statement.from ?? days[0]!;
-  const to = statement.to ?? days.at(-1)!;
-  const rowsOf = new Set([...known.values()].map((one) => one.recordId));
-  const alertIds = new Set(mine.map((one) => one.recordId));
-  const alertsSince = mine[0]!.date;
-  const notOnStatement = mine
-    .filter((one) => one.date >= from && one.date <= to && !rowsOf.has(one.recordId))
-    .map((one) => ({
-      key: one.key,
-      date: one.date,
-      amountMinor: one.amountMinor,
-      direction: directionOf(parseFields(one.fieldsJson)),
-    }));
-  const notInAlerts = statement.rows.filter((row) => {
-    const entry = known.get(row.index);
-    return row.date >= alertsSince && (entry === undefined || !alertIds.has(entry.recordId));
-  }).length;
-  const merged = [...known.values()].filter((one) => alertIds.has(one.recordId)).length;
-  if (merged === 0 && notOnStatement.length === 0 && notInAlerts === 0) return undefined;
-  return { merged, notOnStatement, notInAlerts, alertsSince } satisfies AlertCheck;
 });

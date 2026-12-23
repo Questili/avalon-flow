@@ -1,9 +1,8 @@
-import { KinChatError, KinGstin } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-
+import { KinChatError, KinGstin } from "@t3tools/contracts";
 import { fieldText, parseFields, type FieldValue } from "./lists.ts";
 
 export const BILL_TO_FIELDS = {
@@ -58,9 +57,8 @@ export const billedParty = (
   };
 };
 
-export const billToAddress = (fields: Fields) => text(fields, "billToAddress");
-
 const detailKeys = ["billToTaxNumber", "billToPlace", "billToEmail"] as const;
+
 export const clearsBillTo = (patch: Fields) =>
   Object.hasOwn(patch, "billToName") && billToNameOf(patch) === null;
 
@@ -73,6 +71,7 @@ export const clearedBillTo = {
 };
 
 const isGstin = Schema.is(KinGstin);
+
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 export const validateBillTo = Effect.fn("KinBillTo.validate")(function* (
@@ -106,9 +105,6 @@ export const validateBillTo = Effect.fn("KinBillTo.validate")(function* (
       "billToTaxNumber is not a GSTIN: give the 15 characters alone, like 29ABCDE1234F1Z5. Nothing changed.",
     );
 });
-
-export const billingClientId = (entry: { readonly partyId: string | null } | undefined) =>
-  entry?.partyId ?? null;
 
 // SQLite's default trim removes only ASCII spaces. Match the text check in billedParty.
 const whitespace =

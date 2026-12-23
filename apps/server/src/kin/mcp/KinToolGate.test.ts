@@ -42,7 +42,6 @@ import { TurnEvent } from "../lead/eventIds.ts";
 import { sourceOf } from "../work/leadWork.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
-import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import * as KinToolGate from "./KinToolGate.ts";
 import { registerToolkit } from "./registerToolkit.ts";
@@ -53,7 +52,6 @@ it("fills and hides the event of every Kin tool that takes one, and of no other"
     KinLeadToolkit,
     KinCompanyToolkit,
     KinDocsToolkit,
-    KinStatementToolkit,
     KinBillToolkit,
     KinDocumentToolkit,
     KinPulseToolkit,

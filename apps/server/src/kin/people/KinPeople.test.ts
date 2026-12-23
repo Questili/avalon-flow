@@ -1,4 +1,3 @@
-import * as KinShell from "../shell/KinShell.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -81,7 +80,6 @@ import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
 import * as Records from "../work/KinRecords.ts";
 import * as TeamView from "../work/teamView.ts";
-import { money as moneySummary } from "../work/ownerMoney.ts";
 import { list as docsList } from "../docs/ownerDocs.ts";
 import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
 import * as TasksKeys from "../tasksKey/TasksKeys.ts";
@@ -2305,7 +2303,7 @@ it.effect(
         service.accessMe(session, { orgId }).pipe(Effect.map((me) => me.places));
       assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: true, money: false });
       assert.deepEqual(yield* placesOf(ownerSession), { clients: true, docs: true, money: true });
-      // What `me` says is refused, Money's summary and the doc reads refuse alike; the owner, neither.
+      // What `me` says of docs, the doc reads refuse alike; the owner, never.
       const refusals = (session: Parameters<typeof service.accessMe>[0]) =>
         Effect.gen(function* () {
           const people = yield* identity.resolve(session);
@@ -2314,22 +2312,20 @@ it.effect(
           return {
             me: (yield* service.accessMe(session, { orgId })).refused,
             host: {
-              money: yield* refusedBy(moneySummary(people, { orgId, upcomingRows: false })),
               docs: yield* refusedBy(docsList(people, { orgId })),
             },
           };
         });
-      const alike = (session: Parameters<typeof service.accessMe>[0], refused: object) =>
+      const alike = (
+        session: Parameters<typeof service.accessMe>[0],
+        refused: { readonly money: boolean; readonly docs: boolean },
+      ) =>
         Effect.map(refusals(session), (both) => {
           assert.deepEqual(both.me, refused);
-          assert.deepEqual(both.host, refused);
+          assert.deepEqual(both.host.docs, refused.docs);
         });
       yield* alike(raviSession, { money: true, docs: false });
       yield* alike(ownerSession, { money: false, docs: false });
-      assert.deepStrictEqual((yield* service.accessMe(ownerSession, { orgId })).shell, {
-        rev: 0,
-        sections: ["clients", "deals", "money", "invoices", "docs"].map((id) => ({ id, on: true })),
-      });
       const switched = yield* service.setPlaces(ownerSession, {
         orgId,
         personId: ravi.person.personId,
@@ -2352,61 +2348,6 @@ it.effect(
         personId: ravi.person.personId,
         money: false,
       });
-      const changeShell = (rev: number, on: boolean) =>
-        KinShell.KinShell.use((shell) =>
-          shell.set(orgId, coOwner.personId, rev, [{ id: "deals", on }]),
-        ).pipe(Effect.provide(KinShell.layer));
-      const parties = [meeraSession, raviSession];
-      const original = yield* Effect.forEach(parties, (session) =>
-        service.accessMe(session, { orgId }),
-      );
-      assert.isFalse(original[0]?.refused?.money);
-      assert.isTrue(original[1]?.refused?.money);
-      yield* changeShell(0, false);
-      for (const [n, session] of parties.entries()) {
-        const { shell, ...after } = yield* service.accessMe(session, { orgId });
-        const { shell: _before, ...before } = original[n]!;
-        assert.deepStrictEqual(after, before);
-        assert.isTrue(shell?.sections.some((section) => section.id === "deals" && !section.on));
-      }
-      const set = (rev: number, sections: Parameters<KinShell.KinShell["Service"]["set"]>[3]) =>
-        KinShell.KinShell.use((shell) => shell.set(orgId, coOwner.personId, rev, sections)).pipe(
-          Effect.provide(KinShell.layer),
-        );
-      yield* set(1, [
-        { id: "clients", on: false, name: " Donors ", noun: " donor " },
-        { id: "money", on: false, name: "Ignored", noun: "ignored" },
-        { id: "deals", on: false },
-        { id: "invoices", on: false },
-      ]);
-      for (const [n, session] of parties.entries()) {
-        const { shell, refused } = yield* service.accessMe(session, { orgId });
-        assert.deepStrictEqual(refused, original[n]!.refused);
-        assert.deepStrictEqual(
-          shell?.sections.find(({ id }) => id === "clients"),
-          {
-            id: "clients",
-            on: false,
-            name: "Donors",
-            noun: "donor",
-          },
-        );
-        assert.deepStrictEqual(
-          shell?.sections.find(({ id }) => id === "money"),
-          {
-            id: "money",
-            on: false,
-          },
-        );
-      }
-      yield* changeShell(2, true);
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_company_shell SET shell_json = 'broken' WHERE org_id = ${orgId}`;
-      const { shell: fallback, ...still } = yield* service.accessMe(raviSession, { orgId });
-      const { shell: expectedShell, ...expectedMe } = original[1]!;
-      assert.deepStrictEqual(still, expectedMe);
-      // Defaults, at the stored row's rev so the owner's next Sections save can replace it.
-      assert.deepStrictEqual(fallback, { ...expectedShell, rev: 3 });
       yield* service.setPlaces(ownerSession, {
         orgId,
         personId: ravi.person.personId,

@@ -3375,7 +3375,9 @@ describe("Kin migrations", () => {
       const { bankListToBe } = yield* Effect.promise(
         () => import("../work/statements/bankList.ts"),
       );
-      const { presetDefinition } = yield* Effect.promise(() => import("../work/registers.ts"));
+      const { presetDefinition } = yield* Effect.promise(
+        () => import("../spaceEngine/movein/old/presets.testkit.ts"),
+      );
       const preset = presetDefinition("expenses", "INR");
       const shapes: ReadonlyArray<
         readonly [

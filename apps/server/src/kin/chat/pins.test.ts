@@ -20,9 +20,7 @@ import * as NodePath from "node:path";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinRecords from "../work/KinRecords.ts";
-import { undoBatch } from "../work/importUndo.ts";
 import { teamVisible } from "../work/teamView.ts";
-import * as OwnerClients from "../work/ownerClients.ts";
 import * as Chat from "./layer.ts";
 import { KinIdentity } from "./KinIdentity.ts";
 import { KinChatRepository } from "./KinChatRepository.ts";
@@ -229,61 +227,6 @@ it.effect("refuses a project a group member cannot open", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("withholds private source bytes after a demotion, a join, and hard deletion", () =>
-  Effect.gen(function* () {
-    const { sql, rhea, meera, zoya, pins, input, project, addZoya, create } = yield* setup;
-    const {
-      pins: [pinned],
-    } = yield* pins.pin([meera], { ...input, key: project.key });
-    if (pinned?._tag !== "project") return assert.fail("Expected a project pin");
-    assert.strictEqual((yield* pins.list([meera], input)).pins[0]?._tag, "project");
-    const open = yield* create({
-      list: "work",
-      title: "Check the cold room",
-      owner: { _tag: "person", personId: zoya.personId },
-      originKey: "import:pin-redaction:task:cold-room",
-    });
-    const {
-      pins: [visible],
-    } = yield* pins.pin([meera], { ...input, key: open.key });
-    if (visible?._tag !== "task") return assert.fail("Expected a task pin");
-    yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera.personId}`;
-    yield* scopesNamed(input.orgId);
-    const hidden = { _tag: "hidden", pinId: pinned.pinId } as const;
-    const demoted = yield* pins.list([meera], input);
-    assert.deepStrictEqual(demoted.pins, [{ _tag: "hidden", pinId: visible.pinId }, hidden]);
-    const bytes = JSON.stringify(demoted);
-    for (const secret of [project.title, "Juniper Cold Chain", "73451", project.key])
-      assert.notInclude(bytes, secret);
-    assert.deepInclude((yield* pins.list([rhea], input)).pins, pinned);
-    yield* addZoya;
-    assert.deepStrictEqual((yield* pins.list([zoya], input)).pins, [visible, hidden]);
-    const attempt = yield* Effect.flip(pins.pin([zoya], { ...input, key: project.key }));
-    assert.strictEqual(attempt.reason, "not_allowed");
-
-    yield* undoBatch(input.orgId, rhea.personId, "pin-redaction", {
-      apply: true,
-      includeChanged: false,
-    });
-
-    const goneTask = { _tag: "gone", pinId: visible.pinId } as const;
-    const goneProject = { _tag: "gone", pinId: pinned.pinId } as const;
-    const goneBytes = JSON.stringify(yield* pins.list([zoya], input));
-    assert.notInclude(goneBytes, "pinnedBy");
-    assert.notInclude(goneBytes, "pinnedAt");
-    assert.deepStrictEqual(JSON.parse(goneBytes), { pins: [goneTask, goneProject] });
-    for (const reader of [rhea, meera]) {
-      assert.deepStrictEqual((yield* pins.list([reader], input)).pins, [
-        { ...goneTask, pinnedBy: visible.pinnedBy, pinnedAt: visible.pinnedAt },
-        { ...goneProject, pinnedBy: pinned.pinnedBy, pinnedAt: pinned.pinnedAt },
-      ]);
-    }
-    assert.deepStrictEqual((yield* pins.unpin([zoya], { ...input, pinId: pinned.pinId })).pins, [
-      goneTask,
-    ]);
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect("counts only a viewer's own project tasks and recalculates after a Work change", () =>
   Effect.gen(function* () {
     const { sql, rhea, zoya, pins, input, project, addZoya, create } = yield* setup;
@@ -324,30 +267,6 @@ it.effect("counts only a viewer's own project tasks and recalculates after a Wor
       done: 1,
       total: 1,
     });
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("keeps a dropped task shown and an undone import gone", () =>
-  Effect.gen(function* () {
-    const { sql, rhea, pins, input, task } = yield* setup;
-    const dropped = yield* task("kin-task-drop");
-    const imported = yield* task("import:juniper:kin-task-check");
-    yield* pins.pin([rhea], { ...input, key: dropped.key });
-    const {
-      pins: [added],
-    } = yield* pins.pin([rhea], { ...input, key: imported.key });
-    if (added?._tag !== "task") return assert.fail("Expected a task pin");
-    yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = ${dropped.recordId}`;
-    yield* undoBatch(input.orgId, rhea.personId, "juniper", { apply: true, includeChanged: false });
-    const read = (yield* pins.list([rhea], input)).pins;
-    assert.deepInclude(read, {
-      _tag: "gone",
-      pinId: added.pinId,
-      pinnedAt: added.pinnedAt,
-      pinnedBy: added.pinnedBy,
-    });
-    const one = read.find((pin) => pin._tag === "task");
-    assert.strictEqual(one?.state, "dropped");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -473,50 +392,6 @@ it.effect("admits and reads a source only through its own screen's gates, as the
       (yield* pins.list([rhea], input)).pins.map((pin) => pin._tag),
       ["task", "project"],
     );
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("shows a pinned project to exactly the people its own page opens for", () =>
-  Effect.gen(function* () {
-    const { sql, rhea, zoya, pins, input, project, addZoya } = yield* setup;
-    yield* addZoya;
-    const state = (one: {
-      readonly inIt: boolean;
-      readonly clients: boolean;
-      readonly made: boolean;
-      readonly sensitive: boolean;
-    }) =>
-      Effect.gen(function* () {
-        yield* sql`UPDATE kin_people SET sees_clients = ${one.clients ? 1 : 0}
-          WHERE person_id = ${zoya.personId}`;
-        yield* sql`UPDATE kin_records SET sensitive = ${one.sensitive ? 1 : 0},
-            fields_json = ${JSON.stringify({ members: one.inIt ? [`person:${zoya.personId}`] : [] })},
-            created_by_kind = 'person',
-            created_by_id = ${one.made ? zoya.personId : rhea.personId}
-          WHERE record_id = ${project.recordId}`;
-        yield* scopesNamed(input.orgId);
-      });
-    yield* state({ inIt: true, clients: false, made: false, sensitive: false });
-    yield* pins.pin([rhea], { ...input, key: project.key });
-    const outcomes: Array<boolean> = [];
-    for (const inIt of [false, true])
-      for (const clients of [false, true])
-        for (const made of [false, true])
-          for (const sensitive of [false, true]) {
-            const one = { inIt, clients, made, sensitive };
-            yield* state(one);
-            const page = yield* Effect.exit(
-              OwnerClients.project([zoya], { orgId: input.orgId, key: project.key }),
-            );
-            const [pin] = (yield* pins.list([zoya], input)).pins;
-            assert.strictEqual(
-              pin?._tag === "project",
-              page._tag === "Success",
-              JSON.stringify(one),
-            );
-            outcomes.push(page._tag === "Success");
-          }
-    assert.isTrue(outcomes.includes(true) && outcomes.includes(false));
   }).pipe(Effect.provide(layer)),
 );
 

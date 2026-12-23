@@ -1,7 +1,6 @@
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { defaultRecipes } from "../gendocs/recipeDefaults.ts";
 import { recipeLabelled } from "../gendocs/recipeLabels.ts";
 import { KinWorkspace } from "../gendocs/workspace.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
@@ -30,7 +29,6 @@ export const readSessionDefinitions = Effect.fn("KinSessionDefinitions.read")(fu
 ) {
   const workspace = yield* KinWorkspace;
   const catalog = yield* workspace.recipes(orgId);
-  const defaults = yield* defaultRecipes(orgId, catalog);
   const recipes: ReadonlyArray<Definition> = yield* Effect.forEach(catalog, (recipe) =>
     recipeLabelled(orgId, recipe).pipe(
       Effect.map((labelled) => ({
@@ -39,7 +37,6 @@ export const readSessionDefinitions = Effect.fn("KinSessionDefinitions.read")(fu
         value: [
           recipe.kind,
           `inputs: ${recipe.inputs.map(({ name, type }) => `${name} (${type})`).join(", ") || "none"}`,
-          ...(defaults.has(recipe.name) ? ["default recipe"] : []),
           ...(recipe.sensitive || labelled ? ["confidential"] : []),
         ].join("; "),
         revision: recipe.commit,

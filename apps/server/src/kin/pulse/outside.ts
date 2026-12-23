@@ -1,4 +1,3 @@
-import { normalizeAddress } from "../connections/MailSignals.ts";
 import { senderCheckSummary } from "../connections/MailText.ts";
 import { shortHash } from "../shortHash.ts";
 import {
@@ -15,11 +14,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { KinConnectionActivity, KinConnections } from "../connections/ConnectionsService.ts";
-import * as KinShell from "../shell/KinShell.ts";
-import { addressesIn } from "../connections/MailProvider.ts";
 import { markEventPrivate } from "../connections/privateCarry.ts";
 import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
-import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -129,9 +125,6 @@ export const fromConnections = (
       WHERE org_id = ${orgId} AND removed_at IS NULL AND paused_at IS NULL AND state = 'active'
         AND preset IN ${sql.in(MAIL_PRESETS)} AND person_id IS NULL
       ORDER BY created_at, connection_id`;
-      const money = yield* KinShell.sectionOnFor(orgId, "money").pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
       const mailboxes: Array<{
         connectionId: string;
         label: string;
@@ -160,12 +153,8 @@ export const fromConnections = (
           cursor: activity._tag === "mail" ? activity.cursor : null,
         });
       }
-      const hidden = yield* quietBankSenderAddresses(orgId, money).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
       for (const { connectionId, label, activity } of mailboxes) {
         for (const mail of activity.mail) {
-          if (hidden.has(normalizeAddress(addressesIn(mail.from)[0]) ?? "")) continue;
           const line = mailLine(label, activity.account, mail);
           lines.push(line);
           mailThreads.set(line, { connectionId, threadId: mail.threadId });

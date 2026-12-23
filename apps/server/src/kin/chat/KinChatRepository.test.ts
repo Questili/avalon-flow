@@ -30,7 +30,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import { KIN_SPACE_PRESETS } from "../spaces/presets.ts";
 import { captureChatCursor } from "../lead/sessionChanges.ts";
 import * as Tracer from "effect/Tracer";
 import * as Repository from "./KinChatRepository.ts";
@@ -177,7 +176,7 @@ describe("KinChatRepository", () => {
       Effect.gen(function* () {
         const repo = yield* seed;
         const sql = yield* SqlClient.SqlClient;
-        const body = JSON.stringify({ ...KIN_SPACE_PRESETS.tasks, name: "My launch" });
+        const body = JSON.stringify({ pages: [], name: "My launch" });
         yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
         VALUES (${orgId}, 'mine-launch', ${personId}, 1, ${body}, ${personId}, 'rpc', 0)`;
         const send = (id: string) =>

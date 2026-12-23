@@ -227,7 +227,6 @@ import {
   CALENDAR_TOOLS,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
-  addressesIn,
   SOLO_ALLOWED_CALENDAR_TOOLS,
   type MailAgendaEvent,
   type MailArrival,
@@ -240,8 +239,6 @@ import {
   receivedAfter,
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
-import { sectionOnFor } from "../shell/KinShell.ts";
-import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
@@ -2026,15 +2023,6 @@ const make = Effect.gen(function* () {
     account: row.accountLabel,
     addresses: sendAsOf(row).map((one) => one.address),
   });
-  /** While Money is off, mail from known bank senders is left out of an agent's mailbox reads. */
-  const quietBanks = (orgId: KinOrgId) =>
-    sectionOnFor(orgId, "money").pipe(
-      Effect.flatMap((on) => quietBankSenderAddresses(orgId, on)),
-      provideSql,
-      Effect.orElseSucceed(() => new Set<string>()),
-    );
-  const quietFrom = (quiet: ReadonlySet<string>, from: string | null) =>
-    quiet.has(normalizeAddress(addressesIn(from)[0]) ?? "");
   // Pictures drawn from attachments, per turn: a turn's reads share one chat upload's allowance.
   const attachmentPages = new Map<string, ReturnType<typeof attachmentPageBudget>>();
   const turnPages = (wakeupId: string) => {
@@ -2082,7 +2070,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    if (file.threadId !== threadId || quietFrom(yield* quietBanks(orgId), file.from))
+    if (file.threadId !== threadId)
       return yield* new KinGatewayError({
         reason: "protocol",
         message: `No message ${messageId} in that thread.`,
@@ -2138,11 +2126,10 @@ const make = Effect.gen(function* () {
     if (provider !== undefined && tool.name === MAIL_TOOL.read && attachmentId !== undefined)
       return yield* attachmentRead(turn, row, provider, args);
     if (provider !== undefined) {
-      const quiet = yield* quietBanks(orgId);
       return yield* withSignIn(orgId, row, (force) =>
         Effect.all([tokenOf(orgId, row, force), Clock.currentTimeMillis]).pipe(
           Effect.flatMap(([token, now]) =>
-            provider.call(http, token, mailboxOf(row), tool.name, args, now, quiet),
+            provider.call(http, token, mailboxOf(row), tool.name, args, now),
           ),
         ),
       );
@@ -5400,8 +5387,6 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    if (quietFrom(yield* quietBanks(orgId), file.from))
-      return yield* fail("not_found", "Avalon Flow couldn't find that mail attachment.");
     if (file.mail !== undefined)
       return yield* fail(
         "invalid_state",
@@ -7061,17 +7046,6 @@ const make = Effect.gen(function* () {
         if (posted === "kept") return yield* answered({ note: KEPT_FOR_OUTSIDE });
         // Any other card for the mail closes as replaced; another agent's ask ends with it, quietly.
         if (replaced.length > 0) yield* levelGate.closeReplaced(turn, replaced, newer);
-        // A mail filed under an entry shows on its Tasks row, in place of any card this replaced.
-        if (entryRecordId !== null)
-          yield* sql.afterCommit(
-            records
-              .announce(turn.orgId)
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Kin couldn't tell Tasks to read again", { cause }),
-                ),
-              ),
-          );
         const asked =
           prepared._tag === "eventDelete"
             ? "Nothing was deleted yet: the event is deleted only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not delete it."
@@ -8493,7 +8467,6 @@ const make = Effect.gen(function* () {
         if (prepared.mailboxPerson !== undefined) {
           const provider = mailProviderOf(connection);
           if (provider === undefined || definition.name !== row.toolName) return yield* unavailable;
-          const quiet = yield* quietBanks(orgId);
           const result = yield* withSignIn(orgId, connection, (force) =>
             readAsShown(tokenOf(orgId, connection, force)).pipe(
               Effect.flatMap((token) =>
@@ -8517,7 +8490,6 @@ const make = Effect.gen(function* () {
                       row.toolName,
                       prepared.args,
                       yield* Clock.currentTimeMillis,
-                      quiet,
                     );
                   }),
                 ),
@@ -8947,14 +8919,6 @@ const make = Effect.gen(function* () {
                       }),
                     ),
                   );
-                if (cards.length > 0)
-                  yield* records
-                    .announce(orgId)
-                    .pipe(
-                      Effect.catch(() =>
-                        Effect.logWarning("Kin couldn't tell Tasks to read again", { orgId }),
-                      ),
-                    );
               }),
             );
           }),

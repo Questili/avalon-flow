@@ -63,8 +63,6 @@ export type RenderRequest = {
   readonly page?: boolean;
   /** The company's tax; India's GST when absent, as a recipe's own sample is worked out. */
   readonly tax?: TaxRegime;
-  /** A table's inputs read from the bank's register: their sheets total by its way. */
-  readonly bankInputs?: ReadonlyArray<string>;
 };
 
 /** Pixels per inch of a page preview: an A4 page about 900 pixels wide. */
@@ -415,7 +413,7 @@ export const makeLayer = (limits: typeof RENDER_LIMITS = RENDER_LIMITS) =>
           if (request.recipe.kind === "table") {
             const tooLarge = tableTooLarge(request.recipe, request.inputs);
             if (tooLarge !== undefined) return failed(tooLarge);
-            const files = tableFiles(request.recipe, request.inputs, request.bankInputs);
+            const files = tableFiles(request.recipe, request.inputs);
             const declared = request.recipe.outputs.map((output) =>
               fileName(output, request.inputs),
             );
