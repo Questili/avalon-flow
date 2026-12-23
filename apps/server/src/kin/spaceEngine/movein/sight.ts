@@ -16,6 +16,7 @@ import { grantOf, shows } from "../sight.ts";
 import { Query } from "../sql.ts";
 import type { Row } from "../store/answers.ts";
 import { type Catalog, namesOf } from "../store/catalog.ts";
+import type { OpenNow } from "./powers.ts";
 import type { Back } from "./readBack.ts";
 import { type Fact, isRef, type OldWorld, type Want } from "./readOld.ts";
 
@@ -25,6 +26,7 @@ export type Sight = {
   readonly leaks: ReadonlyArray<string>;
   readonly less: ReadonlyArray<LeftOut>;
   readonly roles: ReadonlyArray<RoleGiven>;
+  readonly now: OpenNow;
 };
 
 const NEVER_TEAM: ReadonlySet<string> = new Set(KIN_LISTS_NEVER_TEAM);
@@ -108,6 +110,7 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
   const leaks: Array<string> = [];
   const less = leftovers();
   const given: Array<RoleGiven> = [];
+  const now: Map<string, OpenNow extends ReadonlyMap<string, infer V> ? V : never> = new Map();
   let checked = 0;
   for (const member of members) {
     const opened = input.opened.get(member.id)!;
@@ -217,6 +220,11 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
         for (const [, { from }] of cellsOf(id, want, role))
           for (const fact of from) reads.add(factAt(fact));
       }
+    const kept = (of: ReadonlyArray<string>) => of.filter((role) => !taken.has(role));
+    now.set(member.id, {
+      roles: kept(who.roles),
+      opens: new Map([...opens].map(([id, by]) => [id, kept(by)])),
+    });
     /** Whether a link's other end was open to them; the old screens named it only then. */
     const linked = (value: unknown) =>
       (Array.isArray(value) ? value : [value]).every(
@@ -252,5 +260,5 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
       );
     }
   }
-  return { checked, leaks, less: less.all(), roles: given } satisfies Sight;
+  return { checked, leaks, less: less.all(), roles: given, now } satisfies Sight;
 });

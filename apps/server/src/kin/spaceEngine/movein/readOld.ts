@@ -2520,7 +2520,9 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
       ? []
       : (kindOfList(register) ?? []),
   );
-  return { archived, wants, told, wrong, docLinks, stageFor, dealAt, home, zone };
+  const lists = new Map([...kindsOfLists].map(([register, kind]) => [kind, register]));
+  const listOf = (kind: string) => lists.get(kind);
+  return { archived, wants, told, wrong, docLinks, listOf, stageFor, dealAt, home, zone };
 });
 export type OldWorld = Effect.Success<ReturnType<typeof readOld>>;
 

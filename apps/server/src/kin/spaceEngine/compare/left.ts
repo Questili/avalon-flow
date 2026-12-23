@@ -285,6 +285,11 @@ export const LEFT = {
     "What someone can read today and can't after the move",
     "Give each person a role in the Space if they need it.",
   ),
+  changes_less: say(
+    "sight",
+    "What someone can change today and can't after the move",
+    "They can still open these. Give each person a role in the Space that lets them, if they need it.",
+  ),
 } as const satisfies Readonly<Record<string, Say>>;
 export type Topic = keyof typeof LEFT;
 

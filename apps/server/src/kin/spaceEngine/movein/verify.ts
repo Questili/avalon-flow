@@ -24,6 +24,7 @@ import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import type { SpaceStore, Who } from "../types.ts";
 import { readBack } from "./readBack.ts";
 import type { OldWorld } from "./readOld.ts";
+import { comparePowers, type TodaysPowers } from "./powers.ts";
 import { readPast } from "./readPast.ts";
 import {
   countersNow,
@@ -70,6 +71,7 @@ export type VerificationReport = {
 const BESIDE: ReadonlySet<Topic> = new Set<Topic>([
   "number_style",
   "sees_less",
+  "changes_less",
   "outside_comments",
   "comments_left",
   "reminders_off",
@@ -139,6 +141,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   readonly members: ReadonlyArray<Member>;
   readonly opened: ReadonlyMap<string, Opened>;
   readonly today: TodaysFigures;
+  readonly powers: TodaysPowers;
   /** What the app's own rows named before any was pointed elsewhere. */
   readonly names: Effect.Success<ReturnType<typeof readNames>>;
 }) {
@@ -277,6 +280,16 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   );
   const unsaid = sight.less.flatMap((one) => one.names).filter((one) => !missed.has(one));
   say("What someone can't read any more is said", missed.size, unsaid);
+  const able = comparePowers({ c, old, back, members, today: input.powers, now: sight.now });
+  say("Who can change what, for every person and every record", able.checked, able.gains);
+  const fewer = new Set(
+    input.leftOut.flatMap((one) => (one.topic === "changes_less" ? one.names : [])),
+  );
+  say(
+    "What someone can't change any more is said",
+    fewer.size,
+    able.less.flatMap((one) => one.names).filter((one) => !fewer.has(one)),
+  );
 
   const styles = input.leftOut.flatMap((one) => (one.topic === "number_style" ? one.ids : []));
   const counters = yield* countersNow({ orgId, c, old, back, told: styles });

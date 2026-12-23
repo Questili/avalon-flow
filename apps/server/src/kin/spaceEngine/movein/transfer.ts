@@ -46,6 +46,7 @@ import { carryMarks, outsideMarks } from "./marks.ts";
 import { carryDocLinks, carryNotes, leftBeside } from "./notes.ts";
 import { startQuietly } from "./quiet.ts";
 import { ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
+import { comparePowers, todaysPowers } from "./powers.ts";
 import { readBack } from "./readBack.ts";
 import { readOld } from "./readOld.ts";
 import { readNames } from "./readRest.ts";
@@ -306,6 +307,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   const opened = yield* openedBy(orgId, members);
   // Read before anything is written: these services read tables the move changes ids in.
   const today = yield* todaysFigures(orgId, now);
+  const powers = yield* todaysPowers(orgId, members, opened);
   const brought = yield* bringOver(orgId, opened);
   mistake?.brought?.(brought);
   const { sources } = brought;
@@ -416,6 +418,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     ...history.lost,
     ...(yield* leftBeside(orgId, now)),
     ...sight.less,
+    ...comparePowers({ c, old, back, members, today: powers, now: sight.now }).less,
   ];
   mistake?.leftOut?.(leftOut);
   if (mistake?.written !== undefined) yield* mistake.written;
@@ -438,6 +441,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     members,
     opened,
     today,
+    powers,
   });
   leftOut.push(...verification.figures);
   const code = codeOf(leftOut);

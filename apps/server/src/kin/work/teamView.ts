@@ -2021,6 +2021,8 @@ export const teamCan = Effect.fn("KinTeamView.can")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   rows: ReadonlyArray<CanRow>,
+  /** What they may do once signed in, wherever they are now. */
+  signedIn?: true,
 ) {
   const factsOf = yield* teamFactsOf(
     orgId,
@@ -2029,7 +2031,8 @@ export const teamCan = Effect.fn("KinTeamView.can")(function* (
   );
   return new Map(
     rows.map((row) => {
-      const facts = factsOf(row.recordId);
+      const now = factsOf(row.recordId);
+      const facts = signedIn === true ? { ...now, member: true } : now;
       const takes = (input: TeamWrite["input"]) =>
         teamRule(facts, { row, changes: true, input }) === undefined;
       const open = row.state !== "done" && row.state !== "dropped";
