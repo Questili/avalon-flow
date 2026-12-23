@@ -84,3 +84,25 @@ export const cantAdd = (
     }),
   );
 };
+
+/** Sorts roles of a Space that open these records: those that open all of them, and of those the ones that give least. */
+export const leastFirst = (c: C, space: string, on: string, roles: ReadonlyArray<string>) => {
+  const gives = (role: string) => {
+    const held = withAlso(c, [heldIn(space, role)]);
+    const grants = Object.keys(c.kinds).flatMap((kind) =>
+      held.flatMap((one) => grantsBy(c, one, kind).map((grant) => ({ kind, grant }))),
+    );
+    const total = (of: (one: (typeof grants)[number]) => number) =>
+      grants.reduce((sum, one) => sum + of(one), 0);
+    return [
+      grants.some(({ kind, grant }) => kind === on && grant.see === undefined) ? 0 : 1,
+      new Set(grants.map((one) => one.kind)).size,
+      total(({ grant }) => grant.do.size),
+      total(({ kind, grant }) => grant.show?.size ?? Object.keys(c.kinds[kind]!.fields).length),
+    ];
+  };
+  return roles
+    .map((role) => ({ role, gives: gives(role) }))
+    .toSorted((a, b) => a.gives.map((one, at) => one - b.gives[at]!).find((by) => by !== 0) ?? 0)
+    .map((one) => one.role);
+};
