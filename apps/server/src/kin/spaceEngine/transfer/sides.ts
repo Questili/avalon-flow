@@ -65,7 +65,7 @@ export const sidesOf = (
     );
     if (unfillable || fields.length === 0) return [];
     const { one, many } = kindWords(name, kind.d as { words?: unknown });
-    const { title } = kind.d;
+    const [title] = kind.title;
     return [
       {
         kind: name,
@@ -103,7 +103,7 @@ export const guessTargets = (
   ) => (field: KinEngineTransferField, cell: string, header: string) => boolean,
 ): ReadonlyArray<KinEngineTransferColumn> => {
   const own = guessColumns(headers, rows, about.fields, c, about.kind, fitsIn(about.kind));
-  const ownTitle = c.kinds[about.kind]?.d.title;
+  const ownTitle = c.kinds[about.kind]?.title[0];
   const free = own.map((one) => one.target === "skip");
   const tried = sides.map((side) => {
     const bare = side.fields.map((field) => ({ ...field, name: splitTarget(field.name).field }));
@@ -132,7 +132,7 @@ export const guessTargets = (
     const names = reach.length > 0 && firm >= 0 && !own.some((one) => one.target === ownTitle);
     if (swaps) targets[name] = side.title!;
     // "Description" may have gone to the record itself, where a line has no other name.
-    const title = bare.find((field) => field.name === c.kinds[side.kind]?.d.title);
+    const title = bare.find((field) => field.name === c.kinds[side.kind]?.title[0]);
     const found = targets.filter((one) => one !== "skip").length;
     const named = own.findIndex(
       (one) =>

@@ -10,10 +10,11 @@ import { kindOfId } from "../engine.ts";
 import { fieldNode, type C, type CKind, type Field, type Node, walk } from "../lang.ts";
 import { movedRecord } from "../movein/keep.ts";
 import { hasKeysTable, normalizeKey } from "../search/keys.ts";
-import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
+import { columnOf, readCatalog, tableOf, titleColumns } from "../store/catalog.ts";
 import type { Company, ListAsk, Raw, RawRow, Who } from "../types.ts";
 import { rightsOf } from "./rights.ts";
 import { spaceStore } from "./SpaceRecords.ts";
+import { ownTitle } from "./shapes.ts";
 import { kindWords, partLabel } from "./words.ts";
 
 /** Any Space record, named by its Space, kind and id. */
@@ -215,13 +216,7 @@ export const openAmong = Effect.fn("SpaceChatRefs.openAmong")(function* (
 
 /** The record's human title from its definition's `title` field, falling back to its id. */
 export const recordTitle = (cKind: CKind, row: Pick<RawRow, "id" | "cells">): string => {
-  const field = cKind.d.title;
-  if (field !== undefined) {
-    const value = row.cells[field];
-    if (typeof value === "string" && value.trim() !== "") return value.trim();
-    if (typeof value === "number") return String(value);
-  }
-  return row.id;
+  return ownTitle(cKind, row.cells) || row.id;
 };
 
 /** All person/agent ids named in any `person` or `people` field of `row`. */
@@ -500,12 +495,12 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
     if (table === undefined) continue;
     const from = `FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
       WHERE i.org_id = ? AND t.gone_at IS NULL`;
-    const titled = cKind.d.title === undefined ? undefined : table.live.get(cKind.d.title);
-    if (titled?.holds === "text" && opens(cKind.name)) {
-      const title = `t.${columnOf(titled.field)}`;
+    const titled = titleColumns(cKind, table);
+    if (titled.length > 0 && opens(cKind.name)) {
       const named = yield* sql.unsafe<{ id: string }>(
-        `SELECT i.id ${from} AND length(${title}) >= 6 AND instr(?, lower(${title})) > 0`,
-        [orgId, folded],
+        `SELECT i.id ${from} AND length(${titled[0]}) >= 6
+           ${titled.map((title) => `AND instr(?, lower(${title})) > 0`).join(" ")}`,
+        [orgId, ...titled.map(() => folded)],
       );
       for (const { id } of named)
         if ((yield* store.record(orgId, who, id)) === undefined && (yield* counts(id)))
@@ -752,21 +747,30 @@ export const recordsNamed = Effect.fn("SpaceChatRefs.recordsNamed")(function* (
     const [id, [row, ...others]] = only;
     const cKind = c.kinds[row!.kind];
     if (cKind === undefined) continue;
-    const said = (field: string | undefined) => {
-      const value = field === undefined ? undefined : row!.cells[field];
-      return typeof value === "string" &&
-        value.trim() !== "" &&
-        others.every((each) => each.cells[field!] === value)
-        ? value.trim()
-        : null;
+    const said = (...fields: ReadonlyArray<string>) => {
+      const own = ownTitle(
+        { ...cKind, title: fields },
+        Object.fromEntries(
+          fields.flatMap((name) => {
+            const value = row!.cells[name];
+            return others.every((each) => each.cells[name] === value) ? [[name, value]] : [];
+          }),
+        ),
+      );
+      return own === "" ? null : own;
     };
     out.set(name, {
       space: cKind.space,
       kind: cKind.name,
       id,
       one: kindWords(cKind.name, cKind.d).one,
-      title: said(cKind.d.title),
-      number: said(Object.values(cKind.fields).find((one) => one.d.type === "serial")?.name),
+      title: said(...cKind.title),
+      number: said(
+        ...Object.values(cKind.fields)
+          .filter((one) => one.d.type === "serial")
+          .slice(0, 1)
+          .map((one) => one.name),
+      ),
     });
   }
   return out;
@@ -810,16 +814,18 @@ export const recordsTitledIn = Effect.fn("SpaceChatRefs.recordsTitledIn")(functi
   const folded = text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
   for (const kind of kinds) {
     const table = catalog.get(kind.name);
-    const title = kind.d.title === undefined ? undefined : table?.live.get(kind.d.title);
-    if (table === undefined || title?.holds !== "text") continue;
-    const words = `trim(t.${columnOf(title.field)})`;
+    const titled = table === undefined ? [] : titleColumns(kind, table);
+    if (table === undefined || titled.length === 0) continue;
+    const all = titled.map((column) => `trim(${column})`);
+    const words = all[0]!;
     const under = filed(kind.name);
     const rows = yield* sql.unsafe<{ id: string; stage: string | null }>(
       `SELECT i.id, t.stage FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
        WHERE i.org_id = ? AND t.gone_at IS NULL AND length(${words}) > 2
-         ${under > 0 ? "" : `AND instr(${words}, ' ') > 0`} AND instr(?, lower(${words})) > 0
+         ${under > 0 ? "" : `AND instr(${words}, ' ') > 0`}
+         ${all.map((one) => `AND instr(?, lower(${one})) > 0`).join(" ")}
        ORDER BY t.rid`,
-      [orgId, folded],
+      [orgId, ...all.map(() => folded)],
     );
     for (const { id, stage } of rows)
       found.push({ id, under, finished: stage !== null && stageFinishes(kind, stage) });

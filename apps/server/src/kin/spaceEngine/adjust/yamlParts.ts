@@ -53,3 +53,9 @@ export const movesIn = (moves: YAMLMap): ReadonlyArray<MoveNode> =>
         ]
       : [],
   );
+
+/** Every grant a role gives on a kind: one, or a list of them. */
+export const grantsAt = (role: YAMLMap, kind: string): ReadonlyArray<YAMLMap> => {
+  const given = role.get(kind, true);
+  return (isSeq(given) ? given.items : [given]).filter((one) => isMap(one));
+};

@@ -13,7 +13,16 @@ import { sha256Hex } from "../../shortHash.ts";
 import { sealWords } from "../build/outside.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
-import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
+import {
+  alikeText,
+  decide,
+  empty,
+  kindOfId,
+  topAggs,
+  topKind,
+  type Rec,
+  type State,
+} from "../engine.ts";
 import { filesIn, peopleIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
 import { hasYetToMove } from "../movein/schema.ts";
@@ -22,6 +31,7 @@ import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
+import { ownTitle } from "../service/shapes.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
@@ -47,6 +57,8 @@ import type {
 } from "../types.ts";
 import { pageAndSums, tallied, toRow, type Row } from "./answers.ts";
 import {
+  alikeColumn,
+  alikeFields,
   columnOf,
   fitTables,
   namesOf,
@@ -465,6 +477,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const same = (name: string) =>
       JSON.stringify(was?.f[name] ?? null) === JSON.stringify(now.f[name] ?? null);
     const changed = [...table.live.values()].filter((column) => !same(column.name));
+    const alike = alikeFields(live.c.kinds[now.kind]!);
     const cells: Array<readonly [string, unknown]> = [
       ["rev", now.rev],
       ["stage", now.stage || null],
@@ -477,6 +490,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ...changed.map(
         (column) => [columnOf(column.field), toColumn(column, now.f[column.name], rids)] as const,
       ),
+      ...changed.flatMap(({ name, field }) => {
+        const text = now.f[name];
+        return alike.has(name)
+          ? [[alikeColumn(field), typeof text === "string" ? alikeText(text) : null] as const]
+          : [];
+      }),
     ];
     if (was)
       yield* sql.unsafe(
@@ -953,8 +972,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       const names = new Map(yield* called(org, live, { id: "", owner: true, roles: [] }, ids));
       // An archived Space's records are in no live one, so only its own versions name them.
       for (const { id, kind, f } of held) {
-        const title = f[(was.c.kinds[kind] ?? c.kinds[kind])?.d.title ?? ""];
-        if (!names.has(id) && typeof title === "string" && title !== "") names.set(id, title);
+        const title = ownTitle((was.c.kinds[kind] ?? c.kinds[kind])!, f);
+        if (!names.has(id) && title !== "") names.set(id, title);
       }
       return found.map(({ place, say }): Misfit => ({ place, say: say(names) }));
     });
@@ -976,12 +995,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const id = cmd.do === "add" ? cmd.kind : cmd.id;
     const loader = new Loader(sql, org, live.c, live.catalog, ANYONE);
     yield* Effect.gen(() => loader.ensure([id]));
-    const { title } = live.c.kinds[kindOf(id)]?.d ?? {};
-    const name = title === undefined ? undefined : loader.recs.get(id)?.rec.f[title];
+    const kind = live.c.kinds[kindOf(id)];
+    const name = kind && ownTitle(kind, loader.recs.get(id)?.rec.f ?? {});
     const why = "no" in outcome ? outcome.no : "It looks the same as another one.";
     return {
       place: `kinds.${kindOf(id)}`,
-      say: `“${typeof name === "string" && name !== "" ? name : id}” can't be changed with it. ${why}`,
+      say: `“${name || id}” can't be changed with it. ${why}`,
     } satisfies Misfit;
   });
   /** Changes the records a new version needs changed, inside the caller's transaction. */

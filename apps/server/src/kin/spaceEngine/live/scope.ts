@@ -2,7 +2,7 @@ import { kindOfId } from "../engine.ts";
 import { ANY, type C, type Node } from "../lang.ts";
 import { outlinesFor, type SpaceOutline } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
-import { allReads, grantsOf, standsOnFull, topKind } from "../sight.ts";
+import { allReads, givenBy, grantsOf, standsOnFull, topKind } from "../sight.ts";
 import type { Company, Who } from "../types.ts";
 
 type BlockDef = {
@@ -271,8 +271,8 @@ export function sightAffectingFields(c: C, kind: string): ReadonlySet<string> {
   if (!k) return fields;
   for (const link of k.follows) fields.add(link);
   if (k.part) fields.add(k.part.field);
-  for (const grants of Object.values(c.roles)) {
-    for (const [grantKind, grant] of Object.entries(grants)) {
+  for (const role of Object.keys(c.roles)) {
+    for (const [grantKind, grant] of givenBy(c, role)) {
       if (!grant.see) continue;
       for (const read of allReads(c, grant.see, grantKind)) {
         if (read.kind === kind && read.name !== "#" && read.name !== "today") {

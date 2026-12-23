@@ -42,8 +42,7 @@ const fitter = Effect.fn("SpaceTransfer.fitter")(function* (asker: SpaceAsker) {
   const company = yield* asker.store.company(asker.org);
   const { c } = company;
   const rights = rightsOf(c, asker.who);
-  const { fitsIn, team } = yield* cellFits(asker, c, asker.home ?? KIN_DEFAULT_HOME_CURRENCY);
-  const people = new Map(team.map((one) => [one.id, one.name]));
+  const { fitsIn } = yield* cellFits(asker, c, asker.home ?? KIN_DEFAULT_HOME_CURRENCY);
   const known = new Map<string, ReturnType<typeof nameFinder>>();
   const places = outlinesFor(company).flatMap((outline) =>
     outline.kinds.flatMap((kind) =>
@@ -83,10 +82,7 @@ const fitter = Effect.fn("SpaceTransfer.fitter")(function* (asker: SpaceAsker) {
       if (field.kind === "link" || field.kind === "links") {
         const to = field.linkKind;
         if (to !== undefined && !known.has(to))
-          known.set(
-            to,
-            nameFinder(yield* loadNames(asker, c, to, people), { left: 0, missed: false }),
-          );
+          known.set(to, nameFinder(yield* loadNames(asker, c, to), { left: 0, missed: false }));
         suits = (cell) => known.get(to ?? "")?.match(cell)._tag === "found";
       } else if (field.kind === "stage" || field.kind === "choice")
         suits = (cell) => choiceIn(field, cell, header) !== undefined;

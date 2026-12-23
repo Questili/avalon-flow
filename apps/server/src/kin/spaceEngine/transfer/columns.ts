@@ -311,8 +311,8 @@ export const guessColumns = (
   const ownWords = new Set(["of", "the", ...fold(`${own.one} ${own.many}`).split(" ")]);
   // Where a record is only numbered, the one text it can't be without is what people call it by.
   const texts = fields.filter((field) => field.kind === "text" && field.need && !field.hasStart);
-  const called = fields.some((field) => field.name === kind?.d.title)
-    ? kind?.d.title
+  const called = fields.some((field) => field.name === kind?.title[0])
+    ? kind?.title[0]
     : texts.length === 1
       ? texts[0]!.name
       : undefined;
@@ -401,7 +401,7 @@ export const guessColumns = (
   }
 
   // A record that must have a name goes by the first column that gives every row its own words.
-  const title = fields.find((field) => field.name === kind?.d.title);
+  const title = fields.find((field) => field.name === kind?.title[0]);
   const waits = fields.some(
     (field) => field.need && field.kind === "link" && !taken.has(field.name),
   );

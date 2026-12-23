@@ -3,7 +3,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { fold, matchName, type NameMatch } from "../../work/nameMatch.ts";
 import type { C, CKind } from "../lang.ts";
-import { typeIn } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import type { Raw, RawRow } from "../types.ts";
@@ -25,11 +24,8 @@ export const loadNames = Effect.fn("SpaceTransfer.names")(function* (
   asker: SpaceAsker,
   c: C,
   kindName: string,
-  people: ReadonlyMap<string, string>,
 ) {
-  const kind = c.kinds[kindName]!;
-  const { title } = kind.d;
-  if (title === undefined) return [];
+  if (c.kinds[kindName]!.title.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
   const ids = yield* sql<{ id: string }>`SELECT i.id FROM kin_engine_ids i
     JOIN kin_engine_kinds k ON k.kind = i.kind
@@ -40,18 +36,9 @@ export const loadNames = Effect.fn("SpaceTransfer.names")(function* (
     asker.who,
     ids.map((one) => one.id),
   );
-  const type = typeIn(kind, title)?.t;
-  // A kind can go by the record or the person it is about, whose own name is what people type.
-  const through =
-    type === "link"
-      ? yield* asker.store.titles(asker.org, asker.who, [...new Set(own.values())])
-      : type === "person"
-        ? people
-        : undefined;
-  return [...own].flatMap(([id, held]): ReadonlyArray<Named> => {
-    const name = through ? (through.get(held) ?? "") : held;
-    return name === "" ? [] : [{ id, key: id, name }];
-  });
+  return [...own].flatMap(([id, name]): ReadonlyArray<Named> =>
+    name === "" ? [] : [{ id, key: id, name }],
+  );
 });
 
 const FEW = 5;
