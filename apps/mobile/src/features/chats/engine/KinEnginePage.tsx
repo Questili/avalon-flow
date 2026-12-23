@@ -46,8 +46,13 @@ import { kinTabActions, kinTabFoot, useKinTab } from "../components/KinTab";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
 import { EngineListHead, type EngineListAsk } from "./EngineListHead";
-import { EngineFilterSheet, EngineViewSheet } from "./EngineListSheets";
-import { EngineListStates, type EngineLists, type EnginePlace } from "./EngineLists";
+import { EngineFilterSheet, EngineLinkFilterSheet, EngineViewSheet } from "./EngineListSheets";
+import {
+  EngineListStates,
+  type EngineLists,
+  type EngineListState,
+  type EnginePlace,
+} from "./EngineLists";
 import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
@@ -58,6 +63,7 @@ import {
   type EngineItem,
   type EngineMove,
 } from "./enginePage";
+import { engineFindsKind } from "./engineQuery";
 import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
 import { useKinHomeCurrency } from "../state/useKinMoney";
@@ -133,6 +139,7 @@ function Page(
   });
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
   const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
+  const [picked, setPicked] = useState<ReadonlyMap<string, string>>(NO_NAMES);
   const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const tab = useKinTab();
@@ -381,6 +388,16 @@ function Page(
     page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
 
+  /** Every linked record's name this page knows: those on the list's rows, and those picked here. */
+  const linked = ({ block }: EngineListState) => {
+    const names = new Map(picked);
+    for (const row of block.rows)
+      for (const cell of Object.values(row.cells))
+        if (cell !== null && typeof cell === "object" && cell._tag === "links")
+          for (const one of cell.to) if (one.id !== null) names.set(one.id, one.title);
+    return names;
+  };
+
   const headButton = (doable: KinEngineDoable) => {
     const loading = acts.busy !== null && acts.doing === doable.label;
     return {
@@ -444,6 +461,7 @@ function Page(
             onTab={(place, list) => setTabs((all) => ({ ...all, [place]: list }))}
             state={state}
             people={props.people}
+            picked={linked(state)}
             currency={props.currency}
             onAsk={(ask) => setAsking([item.list.id, ask])}
             now={new Date(now)}
@@ -586,6 +604,7 @@ function Page(
         : undefined;
   const { answer } = acts;
   const asked = asking === null ? undefined : lists.get(asking[0]);
+  const finds = asking?.[1].kind === "filter" ? engineFindsKind(asking[1].column) : null;
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -717,6 +736,17 @@ function Page(
       )}
       {asking === null || asked === undefined ? null : asking[1].kind === "view" ? (
         <EngineViewSheet state={asked} view={asking[1].view} onClose={() => setAsking(null)} />
+      ) : finds !== null ? (
+        <EngineLinkFilterSheet
+          state={asked}
+          target={props.target}
+          space={page.space.space}
+          column={asking[1].column}
+          kind={finds}
+          names={linked(asked)}
+          onPicked={({ id, name }) => setPicked((all) => new Map(all).set(id, name))}
+          onClose={() => setAsking(null)}
+        />
       ) : (
         <EngineFilterSheet
           state={asked}
@@ -740,6 +770,7 @@ function Page(
   );
 }
 
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
 const NOTHING_YET: ReadonlyArray<EngineItem> = [];
 
 /** A board runs edge to edge; a row touches the one above it; everything else keeps the page's margin. */
