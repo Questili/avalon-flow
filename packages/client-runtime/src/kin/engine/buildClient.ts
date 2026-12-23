@@ -13,7 +13,6 @@ import type {
   KinOrgId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
 
@@ -541,7 +540,7 @@ export function makeKinEngineBuildHooks<R, ER>(app: KinHookApp<R, ER>) {
       !enabled || scope.viewer === null
         ? (waitingAtom as Read<KinEngineDraftPulse>)
         : client.watch({ environmentId, input: { orgId, draftId, viewer: scope.viewer } });
-    return Option.getOrNull(AsyncResult.value(useAtomValue(atom)));
+    return kinWorkReadState(useAtomValue(atom));
   }
 
   function useKinEnginePublish(target: KinScreenTarget) {

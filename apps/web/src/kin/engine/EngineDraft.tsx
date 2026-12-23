@@ -1,4 +1,8 @@
-import { kinDraftStanding, type KinEngineProblem } from "@t3tools/client-runtime/kin/engine/drafts";
+import {
+  KIN_DRAFT_DISCARD,
+  kinDraftStanding,
+  type KinEngineProblem,
+} from "@t3tools/client-runtime/kin/engine/drafts";
 import {
   formatKinWhen,
   type KinEngineCheckProgress,
@@ -6,7 +10,7 @@ import {
   type KinEngineDraftView,
   type KinEnginePublishCard,
 } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { EyeIcon, RefreshCwIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -14,6 +18,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../componen
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { KinConfirm } from "../KinConfirm";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { EngineIcon } from "./engineIcon";
 import { NeedRow } from "./EngineNeeds";
@@ -48,10 +53,14 @@ export function EngineDraftFrame(props: {
   /** Opens Connections, for an app this Space needs. */
   readonly onConnect: () => void;
   readonly onPublish: (card: KinEnginePublishCard, why: string | undefined) => void;
+  /** Throws the draft away; null where this device may not. */
+  readonly onDiscard: (() => void) | null;
 }) {
   const { draft, studio, viewers, progress, checking } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
+  const [discarding, setDiscarding] = useState(false);
   const { report, problems } = kinDraftStanding(draft, progress);
   const blocked = props.busy || !props.online;
   const passed = report?.result === "passed";
@@ -101,15 +110,43 @@ export function EngineDraftFrame(props: {
             </span>
           )}
         </div>
-        {viewers.length > 0 ? (
-          <Badge size="sm" variant="outline" data-engine-draft-viewers>
-            <EyeIcon aria-hidden />
-            {viewers.length === 1 && viewers[0] !== undefined
-              ? gt`${{ name: viewers[0].name }} is also looking`
-              : gt`${{ count: viewers.length }} others are also looking`}
-          </Badge>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {viewers.length > 0 ? (
+            <Badge size="sm" variant="outline" data-engine-draft-viewers>
+              <EyeIcon aria-hidden />
+              {viewers.length === 1 && viewers[0] !== undefined
+                ? gt`${{ name: viewers[0].name }} is also looking`
+                : gt`${{ count: viewers.length }} others are also looking`}
+            </Badge>
+          ) : null}
+          {props.onDiscard === null ? null : (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={blocked}
+              onClick={() => setDiscarding(true)}
+            >
+              {m(KIN_DRAFT_DISCARD.action)}
+            </Button>
+          )}
+        </div>
       </div>
+      <KinConfirm
+        ask={
+          discarding
+            ? {
+                title: m(
+                  draft.over === null ? KIN_DRAFT_DISCARD.title : KIN_DRAFT_DISCARD.titleChanges,
+                ),
+                detail: m(KIN_DRAFT_DISCARD.detail),
+                action: m(KIN_DRAFT_DISCARD.action),
+                destructive: true,
+              }
+            : null
+        }
+        onConfirm={() => props.onDiscard?.()}
+        onClose={() => setDiscarding(false)}
+      />
 
       {props.updatedNotice === null ? null : (
         <Alert variant="info" data-engine-draft-updated>

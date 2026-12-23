@@ -1877,7 +1877,8 @@ export const KIN_PLACES = [
     "synonyms": [
       "Space draft",
       "Publish a Space",
-      "Build a Space"
+      "Build a Space",
+      "Discard a draft"
     ],
     "web": [
       "home",
@@ -1893,7 +1894,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it.",
+    "note": "An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it. Until then they, or their agent, can discard it for good.",
     "form": false
   },
   {

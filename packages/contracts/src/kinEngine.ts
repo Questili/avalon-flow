@@ -711,6 +711,12 @@ export const KinEngineRpcs = [
     success: KinEngineDraftView,
     error,
   }),
+  /** For good. `rev` is the one they looked at: a newer one stays. */
+  Rpc.make("kin.engine.draftDiscard", {
+    payload: Schema.Struct({ ...Draft.fields, rev: NonNegativeInt }),
+    success: Schema.Void,
+    error,
+  }),
   Rpc.make("kin.engine.draft", { payload: Draft, success: KinEngineDraftView, error }),
   Rpc.make("kin.engine.check", {
     payload: Draft,
@@ -827,6 +833,7 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.unseen": AuthKinChatScope,
   "kin.engine.act": AuthKinChatScope,
   "kin.engine.draftSave": AuthKinChatScope,
+  "kin.engine.draftDiscard": AuthKinChatScope,
   "kin.engine.draft": AuthKinChatScope,
   "kin.engine.check": AuthKinChatScope,
   "kin.engine.publish": AuthKinChatScope,

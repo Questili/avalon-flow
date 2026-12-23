@@ -155,7 +155,7 @@ export const SpaceDraftInput = Schema.Struct({
     description: "The whole definition as YAML.",
   }),
   ready: Schema.optional(Schema.Literal(true)).annotate({
-    description: "Alone: start from this ready-made Space.",
+    description: "Alone: start from this ready-made one.",
   }),
   set: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
     description:
@@ -165,13 +165,13 @@ export const SpaceDraftInput = Schema.Struct({
     description: '["kinds.loans.rules.enough"]',
   }),
   keep: Schema.optional(Schema.Array(Schema.String)).annotate({
-    description: "Kinds a problem says are kept elsewhere but really differ; the owner decides.",
+    description: "Kinds a problem says exist but really differ; the owner decides.",
   }),
   rev: Schema.optional(NonNegativeInt).annotate({
     description: "The rev you last read.",
   }),
   version: Schema.optional(NonNegativeInt).annotate({
-    description: "Alone: draft this earlier version again.",
+    description: "Alone: draft this version again. 0: discard the draft.",
   }),
 });
 export const SpaceDraftResult = Schema.Struct({
@@ -695,6 +695,11 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
       return yield* invalid(
         `Send version alone: {"space": "${space}", "version": ${input.version}}. Change it with set and clear afterwards.`,
       );
+    if (input.version === 0) {
+      yield* build.discard(asker, { space, rev });
+      const next = "The draft is discarded. Nothing live changed.";
+      return { ok: true, space, rev: 0, problems: [], next };
+    }
     const back = yield* build.goBack(asker, { space, version: input.version });
     return drafted(space, back.rev, back.problems);
   }

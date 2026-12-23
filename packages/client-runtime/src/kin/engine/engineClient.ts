@@ -23,7 +23,7 @@ interface KinEngineDraftAsk {
   readonly draftId: string;
   readonly viewer: string;
 }
-/** The engine's reads and its one write, for both apps. */
+/** The engine's reads and writes, for both apps. */
 export function makeKinEngineClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
@@ -81,6 +81,10 @@ export function makeKinEngineClient<R, ER>(
       }: KinEngineQuickAddInput & { readonly viewer: KinEngineDraftAsk["viewer"] }) =>
         readForm(input),
       staleTimeMs: FRESH_MS,
+    }),
+    engineDraftDiscard: createKinRpcCommand(runtime, {
+      label: "kin:engine:draft:discard",
+      tag: "kin.engine.draftDiscard",
     }),
     /** Never sent twice by itself: `makeKinEngineTap` keeps one `requestId` for a retry. */
     engineAct: createKinRpcCommand(runtime, { label: "kin:engine:act", tag: "kin.engine.act" }),

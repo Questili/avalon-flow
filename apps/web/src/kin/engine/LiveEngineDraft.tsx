@@ -1,10 +1,12 @@
 import { useKinCheckOnArrival } from "@t3tools/client-runtime/kin/engine/adjustForm";
 import {
+  KIN_DRAFT_DISCARD,
   KIN_DRAFT_OWNER,
   kinDraftChanged,
   kinDraftFixAll,
   kinDraftFixOne,
   kinDraftStanding,
+  useKinDraftGone,
   useKinDraftMoves,
   type KinEngineProblem,
 } from "@t3tools/client-runtime/kin/engine/drafts";
@@ -53,6 +55,8 @@ export function LiveEngineDraft(
     readonly onOpen: (record: string | null) => void;
     /** Goes to the live Space, asking there who should have these. */
     readonly onLive: (asks?: ReadonlyArray<string>) => void;
+    /** Goes to where the drafts are listed. */
+    readonly onLeave: () => void;
     /** Opened from Settings: the revision they just made, checked by itself, or 0. */
     readonly made: number | null;
     readonly onSettings: () => void;
@@ -81,7 +85,10 @@ export function LiveEngineDraft(
 
   const studioRead = useKinEngineDraftStudio(target, { draftId, rev });
   const studio = studioRead._tag === "ready" ? studioRead.value : null;
-  const pulse = useKinEngineDraftWatch(target, draftId, owner && draft._tag !== "refused");
+  const watch = useKinEngineDraftWatch(target, draftId, owner && draft._tag !== "refused");
+  const pulse = watch._tag === "ready" ? watch.value : null;
+  const gone = !read.discarding && (draft._tag === "gone" || watch._tag === "gone");
+  useKinDraftGone(gone, read.refreshShown);
 
   const canPreview = view !== null && view.problems.length === 0;
   const activeRole = role === KIN_DRAFT_OWNER ? undefined : role;
@@ -140,6 +147,14 @@ export function LiveEngineDraft(
           title={gt`Only an owner can build Spaces`}
           detail={gt`Ask a company owner to review or publish this draft.`}
         />
+      </div>
+    );
+  }
+
+  if (gone) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6">
+        <KinWorkNotice title={m(KIN_DRAFT_DISCARD.gone)} />
       </div>
     );
   }
@@ -232,6 +247,13 @@ export function LiveEngineDraft(
     if (result.ok) props.onLive(result.asks);
   };
 
+  const handleDiscard = async ({ rev, over }: KinEngineDraftView) => {
+    const problem = await read.discard(rev);
+    if (problem !== null) toastManager.add({ type: "error", title: problem });
+    else if (over === null) props.onLeave();
+    else props.onLive();
+  };
+
   const showRoleBar = view !== null && view.problems.length === 0 && view.live !== true;
   const activeRoleLabel = roles.find((one) => one.id === role)?.name ?? gt`This role`;
 
@@ -261,7 +283,7 @@ export function LiveEngineDraft(
                 onDismissUpdated={() => setUpdatedNotice(null)}
                 progress={read.progress}
                 checking={read.checking || pulse?.checking === true}
-                busy={publish.busy}
+                busy={publish.busy || read.discarding}
                 online={online}
                 mayPublish={publish.may}
                 zone={zone}
@@ -283,6 +305,7 @@ export function LiveEngineDraft(
                 onOpenLive={() => props.onLive()}
                 onConnect={() => openKinSettings(router.history, "connections")}
                 onPublish={(card, why) => void handlePublish(card, why)}
+                onDiscard={read.mayDiscard ? () => void handleDiscard(view) : null}
               />
 
               {showRoleBar ? (
