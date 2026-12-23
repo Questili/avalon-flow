@@ -1,9 +1,9 @@
 // sift(): which of many changes the engine takes together, and why each of the others stays out.
 // Beside decide(), pure and in memory, and like it knows no business.
-import { decide, find } from "../engine.ts";
+import { decide, find, kindOfId } from "../engine.ts";
 import type { C } from "../lang.ts";
 import type { Rec, State } from "../reader.ts";
-import { eyes } from "../sight.ts";
+import { eyes, fieldFor } from "../sight.ts";
 import type { Cmd, Refusal, SiftedOutcome, Who } from "../types.ts";
 
 /** What is asked of one record. Its commands go in together or not at all. */
@@ -31,12 +31,6 @@ const withoutRev = (unit: Unit): Unit =>
     const { rev: _, ...rest } = cmd;
     return rest;
   });
-/** Already at the step this move leads to. */
-const isThere = (c: C, state: State, [cmd]: Unit) => {
-  if (cmd?.do !== "move") return false;
-  const rec = find(state, cmd.id);
-  return rec !== undefined && c.kinds[rec.kind]!.d.moves?.[cmd.by]?.to === rec.stage;
-};
 
 /**
  * All of them first, since some are only right together. Then each on top of those before it, so one
@@ -50,6 +44,31 @@ function sift(
   turned: (unit: Unit) => Refusal | undefined,
 ): Sifted {
   const refused = units.map(turned);
+  const e = eyes(c, state, who);
+  /** The record a unit is about, once they may know of it: one they can't open is left to `decide`. */
+  const about = (unit: Unit) => {
+    const rec = find(state, idIn(unit));
+    return rec && !rec.undone && (!e.see || e.see(rec)) ? rec : undefined;
+  };
+  /** The step it is at, when they are shown it. */
+  const stepOf = (unit: Unit) => {
+    const rec = about(unit);
+    return rec && fieldFor(e, rec, "stage");
+  };
+  /** Already at the step this move leads to. */
+  const isThere = (unit: Unit) => {
+    const [cmd] = unit;
+    const at = cmd?.do === "move" ? stepOf(unit) : undefined;
+    return (
+      cmd?.do === "move" &&
+      at !== undefined &&
+      c.kinds[kindOfId(cmd.id)]!.d.moves?.[cmd.by]?.to === at
+    );
+  };
+  /** Whether a unit the engine took changes nothing. Of a move, only whoever is shown the step is told. */
+  const isIdle = (unit: Unit, before: State, after: State) =>
+    holds(find(before, idIn(unit))) === holds(find(after, idIn(unit))) &&
+    (unit[0]?.do !== "move" || stepOf(unit) !== undefined);
   const settled = (
     goes: ReadonlyArray<number>,
     same: ReadonlyArray<number>,
@@ -64,12 +83,7 @@ function sift(
       goes.flatMap((at) => units[at]!),
     );
     if ("ok" in answer) {
-      const still = new Set(
-        goes.filter(
-          (at) =>
-            holds(find(state, idIn(units[at]!))) === holds(find(answer.state, idIn(units[at]!))),
-        ),
-      );
+      const still = new Set(goes.filter((at) => isIdle(units[at]!, state, answer.state)));
       const idle = new Set([...still].map((at) => idIn(units[at]!)));
       return {
         goes: goes.filter((at) => !still.has(at)),
@@ -97,11 +111,11 @@ function sift(
   let goes: Array<number> = [];
   let waiting: Array<number> = [];
   for (const [at, unit] of units.entries()) {
-    const rec = find(state, idIn(unit));
+    const rec = about(unit);
     const moved = unit.find((cmd) => (cmd.do === "edit" || cmd.do === "move") && cmd.rev);
     const no = refused[at];
     if (no) stays.push({ at, no });
-    else if (isThere(c, state, unit)) same.push(at);
+    else if (isThere(unit)) same.push(at);
     else if (rec !== undefined && moved && "rev" in moved && moved.rev !== rec.rev)
       stays.push({ at, no: { no: "Someone changed it just now.", rule: "rev", step: 0 } });
     else waiting.push(at);
@@ -116,7 +130,7 @@ function sift(
         left.push({ at, no: "no" in answer ? answer : ALIKE });
         continue;
       }
-      if (holds(find(after, idIn(unit))) === holds(find(answer.state, idIn(unit)))) {
+      if (isIdle(unit, after, answer.state)) {
         same.push(at);
         continue;
       }

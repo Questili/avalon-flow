@@ -91,6 +91,7 @@ const YARD = {
           do: ["edit", "start"],
         },
       },
+      porter: { jobs: { see: "secret = 'no'", show: ["name"], do: ["start"] } },
     },
     screens: {
       home: {
@@ -381,6 +382,51 @@ describe("SpaceMany", () => {
       yield* engine.pause(as("rhea"), { orgId, space: "shed", paused: true });
       assert.deepStrictEqual(yield* answers("tools"), never);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "tells nobody of a record they can't open, or the step of one that doesn't show it",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const [hidden, shown, open] = yield* act("rhea", [
+          job("hidden", { secret: "yes" }),
+          job("shown"),
+          job("open"),
+        ]);
+        const shut = [hidden!, shown!].map(({ id }): KinEngineCommand => ({
+          do: "move",
+          id,
+          by: "shut",
+        }));
+        yield* act("rhea", shut);
+        const asked: ReadonlyArray<KinEngineManyChange> = [
+          ...["start", "stop", "bill", "shut", "none"].map((by) => ({ _tag: "move" as const, by })),
+          { _tag: "set", with: { name: "New" } },
+          { _tag: "remove" },
+        ];
+        const answers = (person: string, id: string) =>
+          Effect.forEach(asked, (what) =>
+            Effect.map(check(person, some([id]), what), (answer) =>
+              JSON.stringify(answer).replaceAll(id, "it"),
+            ),
+          );
+        assert.deepStrictEqual(yield* answers("dev", hidden!.id), yield* answers("dev", "jobs:99"));
+        // Shown the record and not its step, nothing but trying the move they have tells one from another.
+        yield* store.setRoles(orgId, {
+          space: "yard",
+          person: "zoya",
+          roles: ["porter"],
+          by: "rhea",
+        });
+        const [starts, ...rest] = yield* answers("zoya", shown!.id);
+        const [begins, ...others] = yield* answers("zoya", open!.id);
+        assert.notStrictEqual(starts, begins);
+        const unnamed = (texts: ReadonlyArray<string>) =>
+          texts.map((text) => text.replaceAll('"title":"open"', '"title":"shown"'));
+        assert.deepStrictEqual(rest, unnamed(others));
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("removes records with their parts and puts all of it back", () =>
