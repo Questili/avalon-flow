@@ -76,8 +76,8 @@ describe("OAuthVault", () => {
   it.effect("statement passwords an earlier version kept are deleted, and nothing else is", () =>
     Effect.gen(function* () {
       const store = yield* ServerSecretStore.ServerSecretStore;
-      const kept = ["avalon-bank-account-key", "avalon-connection-conn_0123456789abcdef01234567"];
-      const passwords = ["a", "b"].map((one) => `avalon-statement-${one.repeat(24)}`);
+      const kept = ["kin-bank-account-key", "kin-connection-conn_0123456789abcdef01234567"];
+      const passwords = ["a", "b"].map((one) => `kin-statement-${one.repeat(24)}`);
       for (const name of [...kept, ...passwords])
         yield* store.set(name, new TextEncoder().encode("invented"));
       yield* (yield* ConnectionSecrets.AvalonConnectionSecrets).removeStatementPasswords();

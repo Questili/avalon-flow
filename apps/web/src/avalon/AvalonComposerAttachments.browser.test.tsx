@@ -222,7 +222,7 @@ describe("drawing on a picture before it goes", () => {
       <AppAtomRegistryProvider>
         <AvalonMessageAttachments
           environmentId={environmentId}
-          orgId="avalon-default"
+          orgId="kin-default"
           attachments={[
             {
               type: "image",

@@ -60,7 +60,7 @@ const picturesName = (vendor: string) => `${STORED_ID.picturesDash}${vendor}`;
 // The store keeps each secret as `<name>.bin`; connection ids are `conn_` and 24 hex digits.
 const storedName = new RegExp(String.raw`^${STORED_ID.connectionDash}(conn_[0-9a-f]{24})\.bin$`);
 // Statement passwords an earlier version kept; a password is typed for each file now.
-const statementPassword = /^(avalon-statement-[0-9a-f]{24})\.bin$/;
+const statementPassword = new RegExp(String.raw`^(${STORED_ID.statementDash}[0-9a-f]{24})\.bin$`);
 
 /**
  * Connection credentials, kept only in the server's secret store (a 0600 file in its 0700
