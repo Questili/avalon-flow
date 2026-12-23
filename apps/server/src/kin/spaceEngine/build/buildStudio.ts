@@ -20,7 +20,7 @@ import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawList, drawPage, drawRows, type Drawing } from "../service/pageBuilder.ts";
-import { starterSources } from "../starters/starters.ts";
+import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
 import type { Cmd, Company, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
 import type { Asker, SpaceBuild } from "./build.ts";
@@ -51,7 +51,6 @@ const OWNER_ROLE = "__owner__";
 const MAX_SANDBOXES = 48;
 const MAX_PREV_BODIES = 128;
 /** A card names this many kinds of record, then says there are more. */
-const SUMMARY_KINDS = 5;
 const WATCH_POLL = "1500 millis";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -132,19 +131,6 @@ const rolesForDef = (
     samplePersonId: sampleId,
   }));
   return [ownerRole, ...defined];
-};
-
-/** What it keeps, or which Spaces it brings together, as an owner would list them. */
-const starterSummary = (def: Def, nameOf: (space: string) => string): string => {
-  const isPart = (kind: string) =>
-    Object.values(def.kinds?.[kind]?.fields ?? {}).some((field) => field.part === true);
-  const kinds = Object.keys(def.kinds ?? {})
-    .filter((kind) => !isPart(kind))
-    .map((kind) => manyOf(def, kind).toLowerCase());
-  const most = kinds.length > SUMMARY_KINDS ? [...kinds.slice(0, SUMMARY_KINDS), "more"] : kinds;
-  if (most.length > 0) return `${capital(listed(most))}.`;
-  const holds = (def.holds ?? []).map(nameOf);
-  return holds.length > 0 ? `${listed(holds)} in one place.` : "One page over your other Spaces.";
 };
 
 const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<string> => {
@@ -433,10 +419,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
         space: source.space,
         name: def.name,
         ...iconPart(def),
-        summary: starterSummary(
-          def,
-          (space) => cachedStarters.defs.get(space)?.name ?? capital(space),
-        ),
+        summary: STARTER_WORDS[source.space as (typeof STARTERS)[number]],
         kinds: Object.keys(def.kinds ?? {}).map((k) => manyOf(def, k)),
         roles: offeredIn(def).map(roleWord),
         needs: missing.map((dep) => ({
