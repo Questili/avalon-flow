@@ -128,6 +128,11 @@ away, unprompted agent alerts also arrive quietly without ringing; a person's ow
 and a reply you asked for alert as normal outside quiet hours. Only you can change your quiet hours.
 On a phone, tap **Settings → Quiet hours** to edit them.
 
+To take time off, tell an agent in your own chat with it ("I'm off 14 and 15 January") or set the
+first and last day under **Away** on your profile. You can book it ahead: it starts and ends by
+itself, on your own calendar. Only one leave is kept at a time, so a new one replaces the last. The
+owner hears of it at their next check-in.
+
 **Settings → Notifications** sets how this device tells you about new messages. On the web and the
 desktop app it alerts you while Avalon Flow is open in a window you aren't looking at; on the phone it opens
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions

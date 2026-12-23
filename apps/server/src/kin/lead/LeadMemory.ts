@@ -108,7 +108,7 @@ import {
 } from "./OutsideContent.ts";
 import { memoryPrivateTo, privateTo } from "../connections/privateTurn.ts";
 import { validZone } from "../triggers/quietHold.ts";
-import { stillAway } from "../triggers/quietHours.ts";
+import { awayAt } from "../triggers/quietHours.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
@@ -2111,8 +2111,14 @@ const make = Effect.gen(function* () {
           const [person] =
             target === undefined
               ? []
-              : yield* sql<{ name: string; zone: string | null; back: string | null }>`
-                  SELECT display_name AS name, time_zone AS zone, away_until AS back FROM kin_people
+              : yield* sql<{
+                  name: string;
+                  zone: string | null;
+                  away: string | null;
+                  awayFrom: string | null;
+                }>`
+                  SELECT display_name AS name, time_zone AS zone, away_until AS away,
+                    away_from AS "awayFrom" FROM kin_people
                   WHERE org_id = ${ctx.orgId} AND handle = ${target} AND removed_at IS NULL
                   ORDER BY person_id LIMIT 1`;
           const zone =
@@ -2122,9 +2128,9 @@ const make = Effect.gen(function* () {
           const back =
             person !== undefined &&
             zone !== undefined &&
-            person.back !== null &&
-            stillAway(person.back, zone, Date.parse(input.due))
-              ? person.back
+            person.away !== null &&
+            awayAt(person, zone, Date.parse(input.due))
+              ? person.away
               : undefined;
           const to = person === undefined ? "" : ` ${person.name}`;
           const selfWake = member !== undefined && input.onDue !== "remind";

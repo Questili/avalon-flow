@@ -26,6 +26,7 @@ export type ProfileFields = Pick<
   | "chatsSettleAfterHours"
   | "chatOpensIn"
   | "awayUntil"
+  | "awayFrom"
 >;
 
 /** The `kin_people` assignments for the given profile fields, stamped `profile_updated_at`. */
@@ -60,7 +61,12 @@ export const profileSets = Effect.fn("KinPeople.profileSets")(function* (
       ? null
       : sql`chats_settle_after_hours = ${fields.chatsSettleAfterHours}`,
     fields.chatOpensIn === undefined ? null : sql`chat_opens_in = ${fields.chatOpensIn}`,
-    fields.awayUntil === undefined ? null : sql`away_until = ${fields.awayUntil}`,
+    ...(fields.awayUntil === undefined
+      ? []
+      : [
+          sql`away_until = ${fields.awayUntil}`,
+          sql`away_from = ${fields.awayUntil === null ? null : (fields.awayFrom ?? null)}`,
+        ]),
     sql`profile_updated_at = ${now}`,
   ].filter((part) => part !== null);
 });
