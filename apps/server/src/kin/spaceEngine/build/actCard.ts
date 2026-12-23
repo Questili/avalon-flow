@@ -99,7 +99,7 @@ export const resolveSpaceStore = Effect.gen(function* () {
   return yield* unavailable;
 });
 
-const agentDisplayName = Effect.fn("SpaceActCard.agentName")(function* (
+export const agentDisplayName = Effect.fn("SpaceActCard.agentName")(function* (
   orgId: KinOrgId,
   agentId: string,
 ) {

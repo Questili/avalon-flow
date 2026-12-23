@@ -47,6 +47,7 @@ export const ASK_ACTIONS = {
   ...KIN_CARD_ACTIONS,
   ...MAIL_ACTIONS,
   "space.act": "space_act",
+  "space.build": "space_build",
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
 
@@ -459,6 +460,20 @@ export const SpaceActPlan = Schema.Struct({
 });
 export type SpaceActPlan = typeof SpaceActPlan.Type;
 
+/**
+ * An owner's yes to a change an agent asked them for: the turn the tap wakes may draft these new
+ * parts of this Space and nothing else (`spaceEngine/build/askedBuild.ts`). It changes nothing live.
+ */
+const SpaceBuildPlan = Schema.Struct({
+  kind: Schema.Literal("space_build"),
+  space: Schema.String,
+  places: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+  button: Schema.String,
+  line: Schema.String,
+  draw: CardDraw,
+});
+export type SpaceBuildPlan = typeof SpaceBuildPlan.Type;
+
 const SpaceWhichAdd = Schema.Struct({
   do: Schema.Literal("add"),
   kind: Schema.String,
@@ -557,6 +572,7 @@ export const CardPlan = Schema.Union([
     ]),
   }),
   SpaceActPlan,
+  SpaceBuildPlan,
   SpaceWhichPlan,
   RoutePlan,
   MailRulePlan,
