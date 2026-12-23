@@ -128,15 +128,6 @@ export const KinEngineTriggersListInput = Schema.Struct({
 });
 export type KinEngineTriggersListInput = typeof KinEngineTriggersListInput.Type;
 
-export const KinEngineTriggerCreateInput = Schema.Struct({
-  orgId: KinOrgId,
-  space: Name,
-  name: Schema.optional(Words.check(Schema.isMaxLength(160))),
-  when: KinEngineTriggerWhen,
-  action: KinEngineTriggerAction,
-});
-export type KinEngineTriggerCreateInput = typeof KinEngineTriggerCreateInput.Type;
-
 export const KinEngineTriggerPauseInput = Schema.Struct({
   orgId: KinOrgId,
   triggerId: TriggerId,
@@ -165,11 +156,6 @@ export const KinEngineTriggerRpcs = [
     success: Schema.Struct({ triggers: Schema.Array(KinEngineTrigger) }),
     error,
   }),
-  Rpc.make("kin.engine.triggerCreate", {
-    payload: KinEngineTriggerCreateInput,
-    success: KinEngineTrigger,
-    error,
-  }),
   Rpc.make("kin.engine.triggerPause", {
     payload: KinEngineTriggerPauseInput,
     success: KinEngineTrigger,
@@ -192,7 +178,6 @@ export const KinEngineTriggerRpcs = [
 
 export const KIN_ENGINE_TRIGGER_RPC_SCOPES = {
   "kin.engine.triggers": AuthKinChatScope,
-  "kin.engine.triggerCreate": AuthKinChatScope,
   "kin.engine.triggerPause": AuthKinChatScope,
   "kin.engine.triggerRemove": AuthKinChatScope,
   "kin.engine.triggerRuns": AuthKinChatScope,

@@ -4,7 +4,6 @@ import {
   KinPersonId,
   type KinEngineTrigger,
   type KinEngineTriggerAction,
-  type KinEngineTriggerCreateInput,
   type KinEngineTriggerPauseInput,
   type KinEngineTriggerRemoveInput,
   type KinEngineTriggerRun,
@@ -112,6 +111,16 @@ const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
   );
 
+/** One an owner asks an agent for, beside those a Space's definition brings. */
+type NewTrigger = {
+  readonly orgId: KinOrgId;
+  readonly space: string;
+  readonly name?: string | undefined;
+  readonly when: KinEngineTriggerWhen;
+  readonly action: KinEngineTriggerAction;
+  readonly sourceEvent?: string | undefined;
+};
+
 export class SpaceTriggers extends Context.Service<
   SpaceTriggers,
   {
@@ -120,14 +129,8 @@ export class SpaceTriggers extends Context.Service<
       input: KinEngineTriggersListInput,
     ) => Answer<{ readonly triggers: ReadonlyArray<KinEngineTrigger> }>;
     /** What adding this would do, in a sentence, checked as `create` checks it; adds nothing. */
-    readonly describe: (
-      people: People,
-      input: Omit<KinEngineTriggerCreateInput, "name">,
-    ) => Answer<string>;
-    readonly create: (
-      people: People,
-      input: KinEngineTriggerCreateInput & { readonly sourceEvent?: string | undefined },
-    ) => Answer<KinEngineTrigger>;
+    readonly describe: (people: People, input: Omit<NewTrigger, "name">) => Answer<string>;
+    readonly create: (people: People, input: NewTrigger) => Answer<KinEngineTrigger>;
     readonly pause: (people: People, input: KinEngineTriggerPauseInput) => Answer<KinEngineTrigger>;
     readonly remove: (
       people: People,
@@ -580,7 +583,7 @@ const make = Effect.gen(function* () {
 
   const drafted = Effect.fn("SpaceTriggers.drafted")(function* (
     people: People,
-    input: Omit<KinEngineTriggerCreateInput, "name">,
+    input: Omit<NewTrigger, "name">,
   ) {
     const person = yield* requireOwner(people, input.orgId);
     const company = yield* store.company(input.orgId);
@@ -598,7 +601,7 @@ const make = Effect.gen(function* () {
   });
 
   const describe = Effect.fn("SpaceTriggers.describe")(
-    function* (people: People, input: Omit<KinEngineTriggerCreateInput, "name">) {
+    function* (people: People, input: Omit<NewTrigger, "name">) {
       return (yield* drafted(people, input)).says;
     },
     settled,
@@ -606,10 +609,7 @@ const make = Effect.gen(function* () {
   );
 
   const create = Effect.fn("SpaceTriggers.create")(
-    function* (
-      people: People,
-      input: KinEngineTriggerCreateInput & { readonly sourceEvent?: string | undefined },
-    ) {
+    function* (people: People, input: NewTrigger) {
       const { person, says } = yield* drafted(people, input);
       const name = input.name?.trim() || says;
       const now = yield* Clock.currentTimeMillis;

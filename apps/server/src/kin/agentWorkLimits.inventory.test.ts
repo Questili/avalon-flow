@@ -163,7 +163,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "spaceEngine/build/buildStudio.ts": "MAX_SANDBOXES MAX_PREV_BODIES",
   "spaceEngine/checker/process.ts": "CHECKER_LIMITS",
   "spaceEngine/history/service.ts": "DEFAULT_LIMIT MAX_LIMIT",
-  "spaceEngine/live/looks.ts": "CAP",
   "spaceEngine/live/stream.ts": "BURST_MAX MAX_RECORDS_NAMED CACHE_CAP",
   "spaceEngine/search/rank.ts": "SNIPPET_MAX",
   "spaceEngine/search/sqlSearch.ts": "DEFAULT_LIMIT",

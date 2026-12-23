@@ -16,7 +16,7 @@ const disabled = new KinChatError({
   message: "Avalon Flow is not running on this host.",
 });
 
-/** Thin transport for `kin.engine.{live,look,sinceLooked,sight,sightChange}`. */
+/** Thin transport for `kin.engine.{live,sight,sightChange}`. */
 export const makeKinEngineLiveHandlers = Effect.fn("makeKinEngineLiveHandlers")(function* (
   session: AuthenticatedSession,
 ) {
@@ -33,14 +33,6 @@ export const makeKinEngineLiveHandlers = Effect.fn("makeKinEngineLiveHandlers")(
   return group.of({
     "kin.engine.live": (input) =>
       Stream.unwrap(Effect.map(services, ({ live, people }) => live.live(people, input))),
-    "kin.engine.look": Effect.fn("SpaceLive.rpc.look")(function* (input) {
-      const { live, people } = yield* services;
-      return yield* live.look(people, input);
-    }),
-    "kin.engine.sinceLooked": Effect.fn("SpaceLive.rpc.sinceLooked")(function* (input) {
-      const { live, people } = yield* services;
-      return yield* live.sinceLooked(people, input);
-    }),
     "kin.engine.sight": Effect.fn("SpaceLive.rpc.sight")(function* (input) {
       const { live, people } = yield* services;
       return yield* live.sight(people, input);

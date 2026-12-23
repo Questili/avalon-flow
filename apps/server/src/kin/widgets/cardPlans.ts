@@ -10,7 +10,8 @@ import {
   type KinOrgId,
   KinPersonId,
   KinHandoverThing,
-  KinEngineTriggerCreateInput,
+  KinEngineTriggerAction,
+  KinEngineTriggerWhen,
   type KinWidgetId,
   ModelSelection,
 } from "@t3tools/contracts";
@@ -562,9 +563,9 @@ const AskedPlan = Schema.Struct({
     Schema.Struct({
       do: Schema.Literal("watch_add"),
       watch: Schema.Struct({
-        space: KinEngineTriggerCreateInput.fields.space,
-        when: KinEngineTriggerCreateInput.fields.when,
-        action: KinEngineTriggerCreateInput.fields.action,
+        space: Schema.String,
+        when: KinEngineTriggerWhen,
+        action: KinEngineTriggerAction,
       }),
       sourceEvent: Schema.String,
     }),
