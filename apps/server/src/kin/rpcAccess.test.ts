@@ -150,6 +150,7 @@ const MEMBER = [
   "kin.engine.transfer.apply",
   "kin.engine.transfer.check",
   "kin.engine.transfer.export",
+  "kin.engine.transfer.fit",
   "kin.engine.transfer.runs",
   "kin.engine.transfer.undo",
   "kin.engine.undo",

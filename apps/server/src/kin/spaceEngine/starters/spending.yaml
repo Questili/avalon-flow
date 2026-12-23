@@ -282,7 +282,7 @@ screens:
         show: [what, vendor, category, late, due, to_pay],
         as: [rows, table, calendar],
         on: due,
-        sort: due,
+        sort: pay_on,
         total: to_pay,
       }
     all:

@@ -31,7 +31,7 @@ screens:
       show: [number, what, client, status, due_on, owed]
       as: [rows, table, calendar]
       on: due
-      sort: due
+      sort: due_on
       total: owed
     coming_in:
       words: Coming in, 30 days
@@ -39,7 +39,7 @@ screens:
       list: invoices
       where: "owing = 'yes' and not blank(due_on) and due_on >= today and due_on <= today + 30"
       show: [number, what, client, due_on, owed]
-      sort: due
+      sort: due_on
       total: owed
     recent_in:
       words: Payments in
@@ -55,7 +55,7 @@ screens:
       show: [what, vendor, category, late, due, to_pay]
       as: [rows, table, calendar]
       on: due
-      sort: due
+      sort: pay_on
       total: to_pay
     going_out:
       words: Going out, 30 days
@@ -63,7 +63,7 @@ screens:
       list: expenses
       where: "to_pay != 0 and not blank(pay_on) and pay_on <= today + 30"
       show: [what, vendor, category, due, to_pay]
-      sort: due
+      sort: pay_on
       total: to_pay
     renewing:
       words: Renewing, 30 days
@@ -109,14 +109,14 @@ screens:
       list: invoices
       where: "owing = 'yes' and not blank(due_on) and due_on >= today and due_on <= today + 30"
       show: [number, what, client, due_on, owed]
-      sort: due
+      sort: due_on
       total: owed
     going_out:
       words: Going out
       list: expenses
       where: "to_pay != 0 and not blank(pay_on) and pay_on <= today + 30"
       show: [what, vendor, category, due, to_pay]
-      sort: due
+      sort: pay_on
       total: to_pay
     renewing:
       words: Renewing

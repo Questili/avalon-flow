@@ -6,6 +6,7 @@ import type {
   KinEngineTransferExport,
   KinEngineTransferExportFile,
   KinEngineTransferExportInput,
+  KinEngineTransferFitInput,
   KinEngineTransferRunsInput,
   KinEngineTransferUndoInput,
 } from "@t3tools/contracts";
@@ -30,6 +31,10 @@ export function makeKinEngineTransferClient<R, ER>(
       runtime,
       { label: "kin:engine:transfer:apply", tag: "kin.engine.transfer.apply" },
     ),
+    fit: createKinRpcCommand<R, ER, "kin.engine.transfer.fit", KinEngineTransferFitInput>(runtime, {
+      label: "kin:engine:transfer:fit",
+      tag: "kin.engine.transfer.fit",
+    }),
     runs: createKinRpcCommand<R, ER, "kin.engine.transfer.runs", KinEngineTransferRunsInput>(
       runtime,
       { label: "kin:engine:transfer:runs", tag: "kin.engine.transfer.runs" },

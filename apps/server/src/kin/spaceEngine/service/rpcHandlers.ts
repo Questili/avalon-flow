@@ -317,6 +317,10 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { transfer, people } = yield* services;
       return yield* transfer.apply(people, input);
     }),
+    "kin.engine.transfer.fit": Effect.fn("SpaceEngine.rpc.transferFit")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.fit(people, input);
+    }),
     "kin.engine.transfer.runs": Effect.fn("SpaceEngine.rpc.transferRuns")(function* (input) {
       const { transfer, people } = yield* services;
       return yield* transfer.runs(people, input);

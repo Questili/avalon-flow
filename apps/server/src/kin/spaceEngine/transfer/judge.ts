@@ -4,18 +4,30 @@ import * as Effect from "effect/Effect";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import type { Cmd, Refusal } from "../types.ts";
 
+/** A record of another kind that a row holds beside its own. */
+export type PlannedSide = {
+  readonly row: number;
+  readonly kind: string;
+  /** The field that ties it to the record it stands beside. */
+  readonly link: string;
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly keep: boolean;
+  readonly notSameAs: ReadonlyArray<string>;
+};
 export type Planned = {
   readonly row: number;
   readonly line: number;
   readonly values: Readonly<Record<string, unknown>>;
   readonly move?: string;
+  /** Added with it, before it moves on: what is locked takes no more. */
+  readonly sides: ReadonlyArray<PlannedSide>;
   /** Add it whatever it looks like. */
   readonly keep: boolean;
   readonly notSameAs: ReadonlyArray<string>;
 };
 export type Turned =
-  | { readonly row: Planned; readonly no: Refusal }
-  | { readonly row: Planned; readonly ask: ReadonlyArray<string> };
+  | { readonly row: Planned; readonly side?: PlannedSide; readonly no: Refusal }
+  | { readonly row: Planned; readonly side?: PlannedSide; readonly ask: ReadonlyArray<string> };
 
 /** One look at a time finds the true first fault; past this many, rows are tried apart in halves. */
 const ONE_BY_ONE = 8;
@@ -24,7 +36,7 @@ const LONGEST_MS = 8_000;
 
 export const commandsFor = (kind: string, rows: ReadonlyArray<Planned>) => {
   const commands: Array<Cmd> = [];
-  const rowAt: Array<Planned> = [];
+  const rowAt: Array<{ readonly row: Planned; readonly side?: PlannedSide }> = [];
   for (const row of rows) {
     commands.push({
       do: "add",
@@ -33,10 +45,19 @@ export const commandsFor = (kind: string, rows: ReadonlyArray<Planned>) => {
       with: row.values,
       ...(row.notSameAs.length === 0 ? {} : { notSameAs: row.notSameAs }),
     });
-    rowAt.push(row);
+    rowAt.push({ row });
+    for (const side of row.sides) {
+      commands.push({
+        do: "add",
+        kind: side.kind,
+        with: { ...side.values, [side.link]: `$r${row.row}` },
+        ...(side.notSameAs.length === 0 ? {} : { notSameAs: side.notSameAs }),
+      });
+      rowAt.push({ row, side });
+    }
     if (row.move === undefined) continue;
     commands.push({ do: "move", id: `$r${row.row}`, by: row.move });
-    rowAt.push(row);
+    rowAt.push({ row });
   }
   return { commands, rowAt };
 };
@@ -69,11 +90,16 @@ export const judgeRows = Effect.fn("SpaceTransfer.judge")(function* (
         dry: true,
       });
       if ("ok" in answer) return;
-      const row = rowAt[answer.step] ?? trying[0]!;
-      if ("no" in answer) return { row, no: answer } satisfies Turned;
-      const more = answer.ask.filter((id) => !row.notSameAs.includes(id));
-      if (!row.keep || more.length === 0) return { row, ask: answer.ask } satisfies Turned;
-      const wider = { ...row, notSameAs: [...row.notSameAs, ...more] };
+      const hit = rowAt[answer.step] ?? { row: trying[0]! };
+      const { row, side } = hit;
+      if ("no" in answer) return { ...hit, no: answer } satisfies Turned;
+      const about = side ?? row;
+      const more = answer.ask.filter((id) => !about.notSameAs.includes(id));
+      if (!about.keep || more.length === 0) return { ...hit, ask: answer.ask } satisfies Turned;
+      const notSameAs = [...about.notSameAs, ...more];
+      const wider = side
+        ? { ...row, sides: row.sides.map((one) => (one === side ? { ...side, notSameAs } : one)) }
+        : { ...row, notSameAs };
       widened.set(row.row, wider);
       trying = trying.map((one) => (one.row === row.row ? wider : one));
       yield* Effect.yieldNow;
