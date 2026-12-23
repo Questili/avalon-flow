@@ -823,6 +823,31 @@ const make = Effect.gen(function* () {
     "Teammates can only set schedules and reminders for themselves, from their own message in their direct chat with this agent.";
   const ownerOnly =
     "Only the owner's own message can set up a scheduled task. Ask the owner to say what to run and when.";
+  const typedWords = Effect.fn("LeadMemory.typedWords")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    eventId: string,
+  ) {
+    const [said] = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
+      JOIN kin_messages m ON m.org_id = e.org_id
+        AND m.message_id = json_extract(e.json, '$.messageId')
+        AND m.chat_id = json_extract(e.json, '$.chatId')
+      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId} AND e.event_id = ${eventId}`;
+    return said === undefined ? undefined : splitTypedText(said.body).typedText;
+  });
+  /** A follow-up for someone they named, in their own words: outside text read since didn't ask it. */
+  const typedReminder = Effect.fn("LeadMemory.typedReminder")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    input: typeof DeferInput.Type,
+  ) {
+    const typed = yield* typedWords(ctx, input.sourceEventId);
+    const [first = ""] = (input.ask ?? "").toLowerCase().split(/\s+/);
+    return (
+      typed !== undefined &&
+      first !== "" &&
+      typed.toLowerCase().includes(first) &&
+      askedInOwnWords(typed, [input.what])
+    );
+  });
   const scheduledSetup = Effect.fn("LeadMemory.scheduledSetup")(function* (
     scope: McpInvocationScope,
     input: typeof ScheduleInput.Type | typeof DeferInput.Type,
@@ -847,7 +872,8 @@ const make = Effect.gen(function* () {
     if (
       !(yield* outsideToolAllowed(ctx, schedule ? "kin_schedule" : "kin_defer", input).pipe(
         provideSql,
-      ))
+      )) &&
+      (schedule || !(yield* typedReminder(ctx, input)))
     )
       return yield* invalid(OUTSIDE_REFUSAL);
     yield* checkSource(ctx, input.sourceEventId);
@@ -1099,13 +1125,8 @@ const make = Effect.gen(function* () {
       (text) => text !== "" && !kept.includes(text),
     );
     if (fresh.length === 0) return false;
-    const [said] = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
-      JOIN kin_messages m ON m.org_id = e.org_id
-        AND m.message_id = json_extract(e.json, '$.messageId')
-        AND m.chat_id = json_extract(e.json, '$.chatId')
-      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId}
-        AND e.event_id = ${input.sourceEventId}`;
-    return said === undefined || !askedInOwnWords(splitTypedText(said.body).typedText, fresh);
+    const typed = yield* typedWords(ctx, input.sourceEventId);
+    return typed === undefined || !askedInOwnWords(typed, fresh, 2 / 3);
   });
   const checkCancel = Effect.fn("LeadMemory.checkCancel")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
@@ -2044,11 +2065,16 @@ const make = Effect.gen(function* () {
             // Out of the team's memory, whoever set it.
             sensitive: true,
           };
-          const deferOutside = yield* scheduledStamp(
-            ctx,
-            { sourceEventId: input.sourceEventId, what: input.what },
-            replacedPrior,
-          );
+          // Theirs alone, so the run at its time asks the person they named, with no card first.
+          const typed =
+            asked !== undefined && replacedPrior === undefined && (yield* typedReminder(ctx, input));
+          const deferOutside = typed
+            ? undefined
+            : yield* scheduledStamp(
+                ctx,
+                { sourceEventId: input.sourceEventId, what: input.what },
+                replacedPrior,
+              );
           const stage = writer.stage(ctx.orgId, ctx.wakeupId, {
             path: `deferrals/${id}.md`,
             createOnly: true,

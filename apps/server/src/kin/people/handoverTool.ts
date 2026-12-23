@@ -91,6 +91,9 @@ const reachLine = (one: { readonly label: string; readonly reach: string }) =>
 
 const ALREADY = "It was already so: nothing changed and no card was posted. Say that in one line.";
 
+const OPEN_STILL_WAITS =
+  "Payments, outgoing mail, access changes and deletions still wait for an owner.";
+
 /** A connected service opened to every teammate, or closed to the owners again. */
 const runService = Effect.fn("KinHandoverTool.service")(function* (
   lead: Lead,
@@ -121,14 +124,13 @@ const runService = Effect.fn("KinHandoverTool.service")(function* (
     about: label,
     key: `service:${id}:${open}`,
     question: open ? `Let every teammate use ${label}?` : `Keep ${label} to the owners?`,
-    detail: open
-      ? "Payments, outgoing mail, access changes and deletions still wait for an owner."
-      : "Teammates' requests to it will no longer run.",
+    detail: open ? OPEN_STILL_WAITS : "Teammates' requests to it will no longer run.",
     plan,
     label: shown.button,
     line: shown.line,
   });
-  return { lines: [now], next };
+  // The agent hears the card's limit too: asked for more than this gives, it has to say so.
+  return { lines: open ? [now, OPEN_STILL_WAITS] : [now], next };
 });
 
 /** Kin's own card for the owners: here when an owner asked, else in their own chat. */

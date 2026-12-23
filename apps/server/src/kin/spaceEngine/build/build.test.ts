@@ -2203,6 +2203,14 @@ it.effect("in a group a Space answers with what everyone there may see, and tell
       assert.include(said.text, "Available: what, kit, holder, day.");
     }
     assert.strictEqual((yield* find({ kind: "hires", search: "note" })).json.count, 0);
+    // With no kind it looks in each they may open, and still not in a field they may not.
+    const anywhere = yield* find({ search: "Lamp" });
+    assert.deepStrictEqual(
+      anywhere.json.rows,
+      (yield* find({ kind: "hires", search: "Lamp" })).json.rows,
+      anywhere.text,
+    );
+    assert.strictEqual((yield* find({ search: "note" })).json.count, 0);
     assert.strictEqual((yield* find({ figure: "gear.going_out" })).json.value, "5");
     const map = yield* ask("space_map", { space: "gear" });
     assert.deepStrictEqual(map.json.spaces[0].figures, ["gear.going_out", "gear.kits_owned"]);
@@ -2216,6 +2224,7 @@ it.effect("in a group a Space answers with what everyone there may see, and tell
     assert.deepStrictEqual(titles(his), ["Lamp", "Body"], his.text);
     assert.strictEqual(his.json.count, 2);
     assert.notMatch(his.text, /note|kit"|Lens|Stand|Cable/);
+    assert.strictEqual((yield* find({ search: "Lens" })).json.count, 0);
     const shut = yield* find({ id: lens });
     const never = yield* find({ id: "hires:999" });
     assert.strictEqual(shut.text.replace(lens!, "ID"), never.text.replace("hires:999", "ID"));

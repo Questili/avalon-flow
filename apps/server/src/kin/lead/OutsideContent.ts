@@ -1713,10 +1713,10 @@ const OWN_WORD = /[\p{L}\p{N}]{4,}/gu;
 const stem = (word: string) => word.slice(0, 5);
 /**
  * Whether wording an agent wrote is the person's own ask, not an idea from text it read: every
- * address, host and number in it is one they typed, and at least half its words are theirs
+ * address, host and number in it is one they typed, and at least `share` of its words are theirs
  * (by their first five letters, so "summary" covers "summarise").
  */
-export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>) => {
+export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>, share = 1 / 2) => {
   const said = typed.toLowerCase();
   const asked = texts.join("\n").toLowerCase();
   const marks = asked
@@ -1730,7 +1730,7 @@ export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>) => 
   if (marks.some((mark) => !said.includes(mark))) return false;
   const theirs = new Set((said.match(OWN_WORD) ?? []).map(stem));
   const words = (asked.match(OWN_WORD) ?? []).map(stem);
-  return words.filter((word) => theirs.has(word)).length * 2 >= words.length;
+  return words.filter((word) => theirs.has(word)).length >= words.length * share;
 };
 
 const pastedIn = Effect.fnUntraced(function* (orgId: KinOrgId, eventIds: ReadonlyArray<string>) {

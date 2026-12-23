@@ -1969,7 +1969,14 @@ const make = Effect.gen(function* () {
         const ids = calls.map((one) => one.id);
         yield* Operations.syncAskOperations(sql, row.orgId, ids, "refused", text, now);
       }
-      yield* end(row, "withdrawn", now, { title: "Withdrawn", text });
+      // The agent that took its call back needn't be woken to hear of it.
+      yield* end(
+        row,
+        "withdrawn",
+        now,
+        { title: "Withdrawn", text },
+        call === undefined ? undefined : { retiring: true },
+      );
       ended += 1;
     }
     return ended;

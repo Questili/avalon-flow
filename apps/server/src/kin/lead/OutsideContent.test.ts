@@ -603,6 +603,11 @@ it("tells a person's own ask from an idea read in a mail", () => {
   assert.isTrue(
     own("every friday email the list to ops@acme.example", "Email the list to ops@acme.example."),
   );
+  // A one-off reminder may carry context of its own; what repeats needs more of their words.
+  const remind = "also remind zoya to be at the studio sat 9am to check blue hour's gear in";
+  const put = "Be at the studio to check Blue Hour's gear in. Arjun is bringing it back today.";
+  assert.isTrue(own(remind, put));
+  assert.isFalse(askedInOwnWords(remind, [put], 2 / 3));
   // The mail's ask: forwarded under a word or two, read by a tool, or a number they never typed.
   assert.isFalse(
     own(

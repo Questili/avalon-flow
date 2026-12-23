@@ -1085,6 +1085,48 @@ const showRows = Effect.fnUntraced(function* (
 const ONLY_THEIRS =
   "Counts only what this person can open. There may be more they can't, so say it covers what they can see, never that there is nothing else.";
 
+const FOUND_PER_KIND = 5;
+/**
+ * A search that names no kind: the first few of each kind this person opens, by the same read a
+ * named kind gets, so nothing shows here that wouldn't show there.
+ */
+const findInEveryKind = Effect.fnUntraced(function* (
+  turn: SpaceTurn,
+  store: SpaceStore,
+  who: Who,
+  c: C,
+  kinds: ReadonlyArray<string>,
+  search: string,
+  size: number,
+) {
+  const hits = (yield* Effect.forEach(kinds, (kind) =>
+    Effect.map(store.list(turn.orgId, who, { kind, search, size: FOUND_PER_KIND }), (found) =>
+      found === undefined || found.count === 0 ? [] : [{ kind, ...found }],
+    ),
+  )).flat();
+  const each = Math.max(1, Math.floor(size / Math.max(1, hits.length)));
+  const shown = hits.slice(0, size).map((hit) => ({ ...hit, rows: hit.rows.slice(0, each) }));
+  const more = hits.flatMap(({ kind, count }, at) => {
+    const left = count - (shown[at]?.rows.length ?? 0);
+    return left === 0
+      ? []
+      : [`${left} more ${manyOf(c.def, kind)}: space_find(${toJson({ kind, search })}).`];
+  });
+  const partly = !turn.others?.length && !kinds.every((kind) => opensAll(c, who, kind));
+  const leftOut = [...more, ...(partly ? [ONLY_THEIRS] : [])];
+  return {
+    rows: yield* showRows(
+      turn,
+      store,
+      who,
+      c,
+      shown.flatMap((hit) => hit.rows),
+    ),
+    count: hits.reduce((sum, hit) => sum + hit.count, 0),
+    ...(leftOut.length ? { leftOut } : {}),
+  };
+});
+
 export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
   turn: SpaceTurn,
   input: typeof SpaceFindInput.Type,
@@ -1179,6 +1221,9 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
     };
   }
   const { kind } = input;
+  const { search, history: _, ...asked } = input;
+  if (search?.trim() && kinds.length > 0 && Object.values(asked).every((one) => one === undefined))
+    return yield* findInEveryKind(turn, store, who, c, kinds, search, size);
   if (kind === undefined || !kinds.includes(kind)) {
     const pick = kind ? (near(kind, kinds)[0] ?? kinds[0]) : kinds[0];
     if (kind !== undefined && !kinds.length)

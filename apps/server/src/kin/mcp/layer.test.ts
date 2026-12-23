@@ -1460,11 +1460,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.notInclude(indexBeforeLookup, "schedule_task:");
         for (const name of ["mail_rule", "pulse_read", "doc_edit", "docs_search"])
           assert.include(indexBeforeLookup, `${name}: `);
-        const wrongSearch = yield* leadCall("tool_call", {
-          name: "docs_search",
-          arguments: { query: "Grove" },
-        });
-        expect.soft(wrongSearch).toContain("use text");
+        // They document `text`; `query`, which agents reach for, reads as it.
+        for (const name of ["docs_search", "memory_search", "kin_chat_search"]) {
+          const byText = yield* leadCall("tool_call", { name, arguments: { text: "Grove" } });
+          assert.notInclude(byText, "Unknown argument", name);
+          const byQuery = yield* leadCall("tool_call", { name, arguments: { query: "Grove" } });
+          assert.strictEqual(byQuery, byText, name);
+        }
         const proxiedPlace = yield* leadCall("tool_call", {
           name: "kin_place",
           arguments: { about: "set the country" },
