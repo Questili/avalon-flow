@@ -132,17 +132,26 @@ export const leavesOut = (c: C, who: Asker, node: Node): boolean =>
         !giving.some((one) => !one.see || (grant.see && Equal.equals(one.see, grant.see))),
     ),
   );
+/** Whether they open every record of a kind, whatever it says or belongs to. */
+export const opensAll = (c: C, who: Asker, kind: string): boolean =>
+  who.owner ||
+  (!c.kinds[topKind(c, kind)]!.follows.length && grantsOf(c, who, kind).some((g) => !g.see));
 /** Whether what this person gets for a formula covers every record, as an owner's does. */
 const countsAll = (c: C, who: Asker, node: Node, kind: string): boolean =>
   directReads(c, node, kind).every((r) => {
     if (!r.kind) return true;
-    const grants = grantsOf(c, who, r.kind);
-    if (c.kinds[topKind(c, r.kind)]!.follows.length || !grants.some((g) => !g.see)) return false;
+    if (!opensAll(c, who, r.kind)) return false;
     const value = c.kinds[r.kind]!.values[r.name];
     return (
-      !value || grants.some((g) => g.full.has(r.name)) || countsAll(c, who, value.node, r.kind)
+      !value ||
+      grantsOf(c, who, r.kind).some((g) => g.full.has(r.name)) ||
+      countsAll(c, who, value.node, r.kind)
     );
   });
+/** Whether a figure they are shown is the one an owner sees. */
+export const isWholeFigure = (c: C, who: Asker, key: string): boolean =>
+  who.owner ||
+  (countsAll(c, who, c.figures[key]!.node, "") && !leavesOut(c, who, c.figures[key]!.node));
 /** The figures these roles are shown: over every record, or only over what they can open. */
 export function totalsOf(c: C, roles: ReadonlyArray<string>, space?: string) {
   const who: Asker = { owner: false, roles };
@@ -151,9 +160,10 @@ export function totalsOf(c: C, roles: ReadonlyArray<string>, space?: string) {
       (space === undefined || !key.includes("__") || key.startsWith(`${space}__`)) &&
       mayRead(c, who, c.figures[key]!.node, ""),
   );
-  const isWhole = (key: string) =>
-    countsAll(c, who, c.figures[key]!.node, "") && !leavesOut(c, who, c.figures[key]!.node);
-  return { whole: own.filter(isWhole), partly: own.filter((key) => !isWhole(key)) };
+  return {
+    whole: own.filter((key) => isWholeFigure(c, who, key)),
+    partly: own.filter((key) => !isWholeFigure(c, who, key)),
+  };
 }
 /** Whether some role of theirs gives this formula a value worked out over everything. */
 export function standsOnFull(c: C, who: Asker, node: Node, kind: string): boolean {

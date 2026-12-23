@@ -372,11 +372,13 @@ const textBlock = (text: string, heading?: true): KinAskBlock => ({
 
 const detailOf = (sections: ReadonlyArray<Section>) =>
   sections
-    .flatMap((section) => [
-      ...(sections.length > 1 || section.lines.length === 0 ? [section.heading] : []),
-      ...section.lines.map(lineText),
-    ])
-    .join("\n");
+    .map((section) =>
+      [
+        ...(sections.length > 1 || section.lines.length === 0 ? [section.heading] : []),
+        ...section.lines.map(lineText),
+      ].join("\n"),
+    )
+    .join("\n\n");
 
 /** What fits a card's table is a table. What doesn't is written out: a person agrees to all of it. */
 const blocksOf = (sections: ReadonlyArray<Section>): ReadonlyArray<KinAskBlock> => {
@@ -681,7 +683,9 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     question = `${sections[0]!.heading} in ${listed(names)}?`;
   }
   if (first !== undefined && (others.length === 0 || addsParts)) {
-    button = cutText(`${first.verbs} ${addsParts || !first.title ? first.noun : first.title}`, 40);
+    // The question names the record; a button too long for it says what kind of thing it is.
+    const isNamed = !addsParts && first.title && `${first.verbs} ${first.title}`.length <= 40;
+    button = cutText(`${first.verbs} ${isNamed ? first.title : first.noun}`, 40);
     const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
     question = !addsParts
       ? `${summary[0]}?`
