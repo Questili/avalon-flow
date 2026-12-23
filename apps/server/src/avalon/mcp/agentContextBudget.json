@@ -5,7 +5,7 @@
     "owner": 9978,
     "confined": 9967
   },
-  "avalonSharedInstructionsHash": "5145ef9063669dac7d4d6d9f69a7aad5752142e89a65bb0438da3f704aefdaa7",
+  "avalonSharedInstructionsHash": "94dece98cdc0ae9ca88970628416d0a1859b180bcf1189bb7b92c90319715bb4",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
