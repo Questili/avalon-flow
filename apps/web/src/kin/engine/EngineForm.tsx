@@ -39,6 +39,8 @@ export function EngineField(props: {
   readonly currency: string | undefined;
   /** The company's own, which says what places there are to pick. */
   readonly country: string | null | undefined;
+  /** The company's day, "2026-12-22". */
+  readonly today: string;
   readonly busy: boolean;
   readonly first: boolean;
   /** Where a file pasted or dropped beside the fields goes. */
@@ -168,7 +170,12 @@ export function EngineField(props: {
       );
     input = (
       <div className="grid grid-cols-2 gap-2">
-        <EngineDayField control={control} value={day} onChange={(next) => set(next, time)} />
+        <EngineDayField
+          control={control}
+          today={props.today}
+          value={day}
+          onChange={(next) => set(next, time)}
+        />
         <Input
           type="time"
           aria-label={gt`${field.label}, time if it matters`}
@@ -181,7 +188,7 @@ export function EngineField(props: {
   } else if (type._tag === "date")
     input = (
       <div className="grid">
-        <EngineDayField control={control} value={text} onChange={onChange} />
+        <EngineDayField control={control} today={props.today} value={text} onChange={onChange} />
       </div>
     );
   else if (type._tag === "text" && type.as === "place" && !several && kinPlaces(country).length > 0)

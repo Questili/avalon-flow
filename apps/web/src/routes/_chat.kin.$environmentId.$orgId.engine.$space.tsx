@@ -22,6 +22,7 @@ function KinEngineRoute() {
   const router = useRouter();
   const pushed = useLocation({ select: (location) => location.state.kinDialogPushed === true });
   const under = useLocation({ select: (location) => location.state.kinEngineUnder ?? NOTHING });
+  const asks = useLocation({ select: (location) => location.state.kinEngineAsks ?? NOTHING });
   const opensIn = useKinChatOpensIn({ environmentId, orgId });
   const open = (next: string | null, how: EngineOpening = {}) => {
     // Closing a record this page opened is the browser's Back, so Back never reopens it.
@@ -58,6 +59,15 @@ function KinEngineRoute() {
           to: "/kin/$environmentId/$orgId/engine/$space",
           params: { environmentId, orgId, space: tab.space },
           search: tab.screen === undefined ? {} : { screen: tab.screen },
+        })
+      }
+      asks={asks}
+      onAsked={() =>
+        void navigate({
+          to: ".",
+          search: (search) => search,
+          replace: true,
+          state: (state) => ({ ...state, kinEngineAsks: undefined }),
         })
       }
       under={under.at(-1)}

@@ -33,6 +33,7 @@ import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
+import { EngineAskPeople } from "./govern/EngineAskPeople";
 import { useEngineManageMenuItems } from "./govern/useKinEngineGovern";
 import { KinEngineDraftPage } from "./KinEngineDraftPage";
 import { useEngineMayImport } from "./importCalls";
@@ -60,6 +61,8 @@ type Params = {
   readonly draft?: string;
   /** The role a draft's made-up record is seen as. */
   readonly role?: string;
+  /** What just went live from here with nobody but owners in it: this page asks who should have it. */
+  readonly asks?: ReadonlyArray<string> | undefined;
   /** The draft's revision that Settings just made. */
   readonly made?: number;
 };
@@ -218,6 +221,13 @@ function LivePage({ target, params }: PageProps) {
         notice={
           state.stale || link === "offline" ? (
             <KinWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
+          ) : params.asks?.length ? (
+            <EngineAskPeople
+              target={target}
+              spaces={params.asks}
+              online={link === "connected"}
+              onDone={() => navigation.setParams({ asks: undefined } as never)}
+            />
           ) : undefined
         }
         onBack={() => navigation.goBack()}
@@ -242,6 +252,7 @@ function LivePage({ target, params }: PageProps) {
             space: page.space.space,
             doable: formOf(page, doable, only),
             row,
+            today: page.today,
             ...(about === undefined ? {} : { about }),
             ...(stage === undefined ? {} : { stage }),
             ...(became === undefined ? {} : { became }),

@@ -2343,7 +2343,7 @@ it.effect("the publish card says who can open it, what it does by itself and wha
     // Connected meanwhile: the same card says so, without being asked for again.
     connected = true;
     const seen = yield* local.draft(rheaAsker, "loans");
-    assert.isTrue(seen.card?.connects.every((one) => one.ready));
+    assert.isEmpty(seen.card?.connects);
     const { checkId } = asked.card;
     yield* local.publish(rheaAsker, { draftId: "loans", checkId });
     yield* store.setRoles(orgId, { space: "loans", person: zoya, roles: ["team"], by: rhea });

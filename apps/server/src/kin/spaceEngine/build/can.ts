@@ -132,7 +132,7 @@ export const cardText = (
   brief: ReadonlyArray<string>,
   { itself, connects }: Pick<KinEnginePublishCard, "itself" | "connects">,
 ) => {
-  const missing = connects.filter((one) => !one.ready).map((one) => one.label);
+  const missing = connects.map((one) => one.label);
   return [
     ...brief,
     ...(itself.length ? ["By itself, as you:", ...itself.map((line) => `- ${line}`)] : []),

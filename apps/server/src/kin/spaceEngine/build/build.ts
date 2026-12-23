@@ -621,7 +621,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       asker,
       seen.card.connects.map((one) => one.need),
     );
-    return { ...seen, card: { ...seen.card, connects: needs } };
+    return { ...seen, card: { ...seen.card, connects: needs.filter((one) => !one.ready) } };
   });
 
   const cardOf = Effect.fn("SpaceBuild.cardOf")(function* (
@@ -675,7 +675,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       isNew,
       lines,
       itself: itselfSays({ c: sides.c, spaces: fresh, home, agent }),
-      connects: isNew ? needs : needs.filter((one) => !one.ready),
+      connects: needs.filter((one) => !one.ready),
     };
     return { card, brief };
   });

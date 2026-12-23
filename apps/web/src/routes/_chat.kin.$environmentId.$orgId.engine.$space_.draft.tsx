@@ -30,8 +30,13 @@ function KinEngineDraftRoute() {
       screen={screen}
       record={record ?? null}
       main={opensIn === "main"}
-      onLive={() =>
-        void navigate({ to: "/kin/$environmentId/$orgId/engine/$space", params, replace: true })
+      onLive={(kinEngineAsks) =>
+        void navigate({
+          to: "/kin/$environmentId/$orgId/engine/$space",
+          params,
+          replace: true,
+          state: { kinEngineAsks },
+        })
       }
       made={made}
       onSettings={() =>

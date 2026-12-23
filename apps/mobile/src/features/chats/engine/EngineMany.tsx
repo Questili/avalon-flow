@@ -34,7 +34,6 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
-import { useNowMinuteMs } from "../../../lib/clock";
 import { kinHaptics } from "../kinHaptics";
 import { kinHookApp } from "../state/kinHookApp";
 import { useKinHostAt } from "../state/useKinHost";
@@ -169,6 +168,7 @@ export function EngineManySheet(props: {
   readonly target: KinWorkTarget;
   readonly space: string;
   readonly pick: KinEngineManyPick;
+  readonly now: number;
   /** It was saved or taken back, so the lists behind are read again. */
   readonly onChanged: () => void;
   readonly onSaved: () => void;
@@ -179,7 +179,6 @@ export function EngineManySheet(props: {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
   const online = kinHostLink(useKinHostAt(environmentId)) === "connected";
   const currency = useKinHomeCurrency(target) ?? undefined;
   const country = useKinCompanyCountry(target);
@@ -263,7 +262,12 @@ export function EngineManySheet(props: {
                   country={country}
                   disabled={form.saving}
                   autoFocus={false}
-                  context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
+                  context={{
+                    now: props.now,
+                    zone: zone ?? undefined,
+                    locale: engineLocale(locale),
+                    m,
+                  }}
                   // Adding a record belongs to that record's own form, not to a change to many.
                   choices={async (asked, text) => {
                     const near = kinPickNear(way.asks, form.draft, asked.name);

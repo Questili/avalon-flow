@@ -1,3 +1,4 @@
+import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinMadeBy } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
@@ -34,6 +35,8 @@ type Params = {
   readonly space: string;
   readonly doable: KinEngineDoable;
   readonly row: KinEngineRow | null;
+  /** The company's day, as the page that opened this was told it. */
+  readonly today?: string | undefined;
   /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
   readonly about?: KinEngineRow;
   /** Of the record this is about: a payment on a dollar invoice is typed in dollars. */
@@ -56,7 +59,6 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const navigation = useNavigation();
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
   const [typed, setTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const leave = useKinAskBeforeDiscard(typed && !busy);
@@ -71,6 +73,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const home = useKinHomeCurrency(target);
   const country = useKinCompanyCountry(target);
   const { zone } = useKinWorkZone(target);
+  const now = kinEngineNow(params.today, useNowMinuteMs(), zone ?? undefined);
   const { send, sayAdded } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
@@ -114,6 +117,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
             space: params.space,
             doable: kinPickAddForm(add, words),
             row: null,
+            today: params.today,
             into: { key, add },
           }),
         );

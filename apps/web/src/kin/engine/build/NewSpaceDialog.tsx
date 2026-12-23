@@ -21,7 +21,6 @@ import {
 import { Separator } from "../../../components/ui/separator";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { Textarea } from "../../../components/ui/textarea";
-import { toastManager } from "../../../components/ui/toast";
 import { cn } from "../../../lib/utils";
 import { retryKinAccess } from "../../kinClient";
 import { useKinAskChief } from "../../kinNavSpaces";
@@ -103,10 +102,6 @@ export function NewSpaceDialog(props: {
     }
     const created = await starterUse.createDraft(starter.space);
     if (created === null) return;
-    toastManager.add({
-      type: "success",
-      title: gt`${{ name: starter.name }} is ready to try as a draft.`,
-    });
     openSpace(created.draftId, true);
   };
 

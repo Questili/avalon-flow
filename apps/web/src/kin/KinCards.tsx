@@ -190,6 +190,7 @@ import {
 } from "./KinAskBlocks";
 import { useKinOwnerLevelKnown } from "./useKinOwnerLevel";
 import { useKinBillCardKeep } from "./useKinBills";
+import { useOpenPublished } from "./engine/engineSettingsDraft";
 import { useNowMinuteMs } from "./useKinClock";
 import { cn, randomUUID } from "../lib/utils";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -207,15 +208,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinVisual } from "./KinVisual";
 import { kinClient } from "./kinClient";
 import { kinKeepFocus } from "./kinFocus";
-import { kinLazy, KinLazy } from "./KinLazy";
 import { kinHostConnected, useKinHostAt } from "./useKinHost";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 import { toastManager } from "../components/ui/toast";
 import { useKinModelName } from "./useKinModelName";
 
-const EngineAskFromChat = kinLazy(() =>
-  import("./engine/EngineAskFromChat").then((module) => ({ default: module.EngineAskFromChat })),
-);
 const CANT_ACT_TEXT = KIN_DEVICE_COPY.cantAct("browser", "answer");
 
 // A settled card's buttons go; focus stays on the card, whose name says what became of it.
@@ -1210,6 +1207,15 @@ function KinChoiceCard(props: {
         ticked: setTicked,
       },
     });
+  const openPublished = useOpenPublished({ environmentId, orgId: choice.orgId });
+  const published = lastStatus?.holding === true ? choice.outcome?.space : null;
+  const goThere = useEffectEvent((space: string) =>
+    openPublished(space, choice.outcome?.unheld ?? []),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- what this reader's tap put live arrives with the chat, not with the tap's own answer
+  useEffect(() => {
+    if (published != null) goThere(published);
+  }, [published]);
   const leave = useEffectEvent(() => {
     if (appAtomRegistry.get(atom).busy !== null) return;
     if (kinSendEditLeaveSaves(shownEdit, editBusy, editable)) void saveEdit(true);
@@ -1423,21 +1429,6 @@ function KinChoiceCard(props: {
             {choice.image === null ? null : (
               <KinChoiceImage environmentId={environmentId} image={choice.image} />
             )}
-            {choice.spaceDraft === null || !openForViewer ? null : (
-              <Button
-                size="xs"
-                variant="outline"
-                className="self-start"
-                render={
-                  <Link
-                    to="/kin/$environmentId/$orgId/engine/$space/draft"
-                    params={{ environmentId, orgId: choice.orgId, space: choice.spaceDraft }}
-                  />
-                }
-              >
-                {gt`Look at it first`}
-              </Button>
-            )}
           </div>
           {sendTapOwner !== null ||
           warnedView.send?.mayHaveGone == null ||
@@ -1600,6 +1591,20 @@ function KinChoiceCard(props: {
                       </Button>
                     </>
                   ) : null}
+                  {choice.spaceDraft === null ? null : (
+                    <Button
+                      size="xs"
+                      variant="ghost-muted"
+                      render={
+                        <Link
+                          to="/kin/$environmentId/$orgId/engine/$space/draft"
+                          params={{ environmentId, orgId: choice.orgId, space: choice.spaceDraft }}
+                        />
+                      }
+                    >
+                      {gt`Look at it first`}
+                    </Button>
+                  )}
                   {dismissible ? (
                     <Button
                       variant="ghost-muted"
@@ -1665,14 +1670,6 @@ function KinChoiceCard(props: {
           )}
         </CardFrame>
       </KinReviewStatusLine>
-      {lastStatus?.holding !== true || (choice.outcome?.unheld.length ?? 0) === 0 ? null : (
-        <KinLazy line fallback={null}>
-          <EngineAskFromChat
-            target={{ environmentId, orgId: choice.orgId }}
-            spaces={choice.outcome!.unheld}
-          />
-        </KinLazy>
-      )}
     </>
   );
 }

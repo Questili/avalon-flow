@@ -184,6 +184,7 @@ export function KinHomeSpaceTab(props: {
             space: page.space.space,
             doable: editFormOf(page, doable, only),
             row,
+            today: page.today,
             ...(stage === undefined ? {} : { stage }),
             ...(became === undefined ? {} : { became }),
             ...(currency === undefined ? {} : { currency }),
