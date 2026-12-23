@@ -2082,7 +2082,7 @@ ${more}`;
   expect(s.by.jobs![0]!.f).toMatchObject({ holder: null, last: "rhea" });
 });
 describe("a step nobody takes on what they entered", () => {
-  const slips = (is: string, more = "") => `space: slips
+  const slips = (is: string, by = "me") => `space: slips
 name: Slips
 kinds:
   slips:
@@ -2090,15 +2090,15 @@ kinds:
     fields:
       what: { type: text, need: true }
       amount: { type: money, need: true }
+      helper: { type: person }
       entered_by: { type: person, auto: true, start: me }
       amount_by: { type: person, who_set: amount }
     stages: { entered: {}, approved: {} }
     moves:
-      correct: { from: [entered], to: entered, asks: [amount], sets: { entered_by: me } }
+      correct: { from: [entered], to: entered, asks: [amount], sets: { entered_by: ${by} } }
       approve: { from: [entered], to: approved, only_if: { say: Not your own., is: "${is}" } }
       undo: { from: [approved], to: entered }
       copy: { from: [entered, approved], to: entered, makes: { kind: slips, with: { what: what, amount: amount } } }
-    ${more}
 `;
   const SAFE = "added_by != me and entered_by != me and amount_by != me";
   const who = (id: string): Who => ({ id, owner: true, roles: [] });
@@ -2139,6 +2139,14 @@ kinds:
     expect(why("not (entered_by = me)")).toHaveLength(1);
     expect(why(SAFE)).toEqual([]);
     expect(why("added_by != me")).toEqual([]);
+    // Beside it in every way through, or it doesn't hold.
+    expect(why("added_by != me or entered_by != me")).toHaveLength(1);
+    expect(why("blank(helper) or entered_by != me and added_by != me")).toEqual([]);
+    expect(why("added_by != me and (blank(helper) or entered_by != me)")).toEqual([]);
+    // Handing it to anyone, not only to whoever takes the step.
+    const handed = (by: string) => trapsIn(company(slips("entered_by != me", by))).problems;
+    expect(handed("helper")).toHaveLength(1);
+    expect(handed("added_by")).toEqual([]);
     const ready = [
       "bank",
       "clients",
