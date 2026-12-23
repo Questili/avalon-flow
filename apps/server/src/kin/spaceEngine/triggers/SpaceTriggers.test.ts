@@ -321,8 +321,11 @@ describe("SpaceTriggers", () => {
         yield* writeLoan(rhea, true, [{ do: "move", id: lensId, by: "hand_out" }]);
         yield* triggers.tickOrg(orgId);
         yield* triggers.tickOrg(orgId);
-        for (const person of [rhea, zoya])
-          assert.include(yield* bellOf(person), "Cinema lens · Equipment Loans · Checked out");
+        assert.include(yield* bellOf(rhea), "Cinema lens · Equipment Loans · Checked out");
+        assert.include(
+          yield* bellOf(zoya),
+          "Cinema lens · Equipment Loans · New loan · Check the kit list. · Checked out",
+        );
         assert.lengthOf(yield* toldTo(rhea), 1);
         assert.lengthOf(yield* toldTo(zoya), 2);
 
@@ -334,7 +337,7 @@ describe("SpaceTriggers", () => {
         assert.lengthOf(yield* toldTo(rhea), 2);
         assert.strictEqual(
           (yield* bellOf(rhea)).at(-1),
-          "Cinema lens · Equipment Loans · Was due 22 Dec",
+          "Cinema lens · Equipment Loans · Checked out · Was due 22 Dec",
         );
 
         // Figure crossing: add a 250.00 deposit -> total 650.00 > 500.00 -> fires once.
@@ -1178,7 +1181,10 @@ describe("SpaceTriggers", () => {
         assert.lengthOf(yield* toldTo(zoya), 1);
         yield* TestClock.setTime(Date.parse("2027-01-07T10:00:00.000Z"));
         yield* triggers.tickOrg(orgId);
-        assert.strictEqual((yield* bellOf(zoya)).at(-1), "Crane · Equipment Loans · Due 10 Jan");
+        // One row for the loan, with both things she hasn't read.
+        assert.deepStrictEqual(yield* bellOf(zoya), [
+          "Crane · Equipment Loans · New loan · Check the kit. · Due 10 Jan",
+        ]);
 
         // Switched off here it stays off through the next version; only the Space can take it out.
         const off = { orgId, triggerId: one("new").triggerId };
@@ -1503,14 +1509,16 @@ describe("SpaceTriggers", () => {
       yield* triggers.tickOrg(orgId);
       yield* TestClock.adjust(`${2 * DAY_MS} millis`);
       yield* triggers.tickOrg(orgId);
-      assert.deepStrictEqual(yield* bellOf(rhea), [
+      // Two of them fire at once, in either order.
+      assert.sameMembers(yield* bellOf(rhea), [
         "20 new loans · Equipment Loans · Check the kit.",
         "20 new loans · Equipment Loans",
         "20 loans reached Checked out · Equipment Loans",
         "20 loans are late · Equipment Loans",
       ]);
       // Eight are hidden from Zoya, and no count she reads holds them.
-      assert.deepStrictEqual(yield* bellOf(zoya), [
+      // Two of them fire at once, in either order.
+      assert.sameMembers(yield* bellOf(zoya), [
         "12 new loans · Equipment Loans · Check the kit.",
         "12 new loans · Equipment Loans",
         "12 loans reached Checked out · Equipment Loans",

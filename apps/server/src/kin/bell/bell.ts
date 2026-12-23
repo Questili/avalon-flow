@@ -196,7 +196,14 @@ const shown = Effect.fn("KinBell.shown")(function* (
     for (const item of yield* readSpaceWaits({ ...ask, who, moment, dueBy: tomorrow }))
       if (stand.has(`${item.id}\0${item.wait}`)) waits.set(`${item.id}\0${item.wait}`, item);
   }
-  const out: Array<KinBellItem & { readonly urgent: boolean }> = [];
+  type Shown = Omit<KinBellItem, "line"> & {
+    readonly urgent: boolean;
+    readonly of: string;
+    /** What happened, then when it is due. */
+    readonly said: ReadonlyArray<string>;
+  };
+  // One row a record: its two newest are said together, and what was read before gives way.
+  const out = new Map<string, Shown>();
   for (const [at, row] of rows.entries()) {
     const ids = named[at]!;
     const open = ids.filter((id) => words.has(id));
@@ -218,19 +225,26 @@ const shown = Effect.fn("KinBell.shown")(function* (
       record !== undefined && id !== undefined
         ? ({ _tag: "record", key: id, kind: "record", space: record.space } as const)
         : Option.getOrUndefined(decodeTarget(row.toJson ?? undefined));
-    out.push({
-      seq: row.seq,
-      at: iso(row.at),
-      unread: row.unread === 1,
+    const unread = row.unread === 1;
+    const key = record === undefined ? `${row.seq}` : `${id}`;
+    const newer = out.get(key);
+    const said = newer?.said ?? [];
+    if (newer !== undefined && (newer.unread !== unread || said.length === 2)) continue;
+    out.set(key, {
+      seq: newer?.seq ?? row.seq,
+      at: newer?.at ?? iso(row.at),
+      unread,
       title: record?.title ?? row.title,
-      line: [...(record === undefined ? [] : [record.of ?? record.spaceName]), line]
-        .filter((part) => part !== "")
-        .join(" · "),
+      of: record === undefined ? "" : (record.of ?? record.spaceName),
+      said: said.includes(line) ? said : row.wait === null ? [line, ...said] : [...said, line],
       ...(target === undefined ? {} : { to: target }),
-      urgent: row.urgent === 1,
+      urgent: row.urgent === 1 || newer?.urgent === true,
     });
   }
-  return out;
+  return [...out.values()].map(({ of, said, ...item }) => ({
+    ...item,
+    line: [of, ...said].filter((part) => part !== "").join(" · "),
+  }));
 });
 
 const PAGE = 50;
