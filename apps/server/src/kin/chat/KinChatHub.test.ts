@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { addTask } from "../spaceEngine/tasks.testkit.ts";
 import {
   KinAgentId,
   KinChatId,
@@ -198,6 +199,13 @@ it.effect("matches a message's titles once for every open screen, each linked to
         mutedUntil: null,
       });
     }
+    const tasks = yield* Effect.forEach(
+      [
+        { title: "Print the menus", ownerId: "asha", also: { private: "yes" } },
+        { title: "Call the florist", ownerId: "bela", also: { private: "yes" } },
+      ],
+      (task) => addTask(orgId, personId, task),
+    );
     const said: KinMessage = {
       orgId,
       chatId,
@@ -253,12 +261,12 @@ it.effect("matches a message's titles once for every open screen, each linked to
           ? event.message.links?.map((link) => (link.to._tag === "record" ? link.to.key : null))
           : null,
       ),
-      [["W-1", "W-2"], ["W-1"], ["W-2"]],
+      [tasks, tasks.slice(0, 1), tasks.slice(1)],
     );
-    const wholeList = reads.filter(
-      (text) => text.includes("instr(trim(r.title)") && !text.includes("json_each(?)"),
-    );
-    assert.strictEqual(wholeList.length, 1);
+    // Each kind's titles are gone through once, however many screens are open.
+    const scans = reads.filter((text) => text.includes("instr(?, lower(trim("));
+    assert.isNotEmpty(scans);
+    assert.lengthOf(scans, new Set(scans).size);
 
     reads.length = 0;
     const [plain] = yield* Stream.runCollect(unlinked.pipe(Stream.take(1))).pipe(
