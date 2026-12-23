@@ -155,8 +155,8 @@ Everyone joins as a **Teammate**. Under **Settings → Team**, open their name t
 one owner, and the account paired to the host must stay an owner.
 
 Removing access signs them out everywhere. It also deletes their private memory and the keys to
-their own mailbox, which disconnects it. Their open tasks stay in their name and show under
-**Needs you** for you to give to someone else; no agent picks them up. To bring them back, choose
+their own mailbox, which disconnects it. Their open records stay in their name, and owners
+get a card asking who should take them. To bring them back, choose
 **Make a new link** on their row: they return as the same person, with their role, places, chats
 and tasks, but not their private memory, and they connect their mailbox again. Any owner can choose
 which level they return at before the link is opened.
@@ -436,7 +436,8 @@ records no money, and agents say so.
 
 Send photos or PDFs of bills to the agent that reads them (Finance, where the company has one), and
 ask it to add them. It reads each one in the background, and a card in your chat counts as it goes.
-Owners can open **Review** on that card. A bill read cleanly waits there for **Keep all**. One that
+Owners can open **Review** on that card. Whoever added the bills also finds them in **Waiting on
+you** until each one is settled. A bill read cleanly waits there for **Keep all**. One that
 looks like a bill already kept, that Avalon Flow couldn't read, or whose amount or date needs a
 check, waits for you: **Fix and keep** opens it with what was read filled in, and **Add anyway**
 keeps a look-alike. A field Avalon Flow couldn't read stays empty rather than guessed. A kept bill
