@@ -1873,13 +1873,17 @@ describe("a long list of records", () => {
   it("finds what looking through it finds, in every list made from it", () => {
     let seed = 11;
     const upTo = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    // Each is first asked about late, when many lists already go on from each other.
+    const fields = ["client", ...Array.from({ length: 60 }, (_, i) => `link${i}`)];
     const rec = (n: number): Rec => ({
       id: `jobs:${n}`,
       kind: "jobs",
       rev: 1,
       stage: "",
       cur: "INR",
-      f: { client: upTo(5) === 0 ? null : `clients:${upTo(9)}` },
+      f: Object.fromEntries(
+        fields.map((name) => [name, upTo(5) === 0 ? null : `clients:${upTo(9)}`]),
+      ),
       by: "",
       at: "",
       changed: "",
@@ -1893,9 +1897,14 @@ describe("a long list of records", () => {
       const next = withRec(list, one, fresh);
       expect(next).toEqual(fresh ? [...list, one] : list.map((o) => (o.id === one.id ? one : o)));
       // Two lists can go on from the same one, so an earlier list is asked again after each change.
-      for (const some of [next, list]) {
+      const late = fields[Math.floor(turn / 10)]!;
+      for (const [some, field] of [
+        [next, "client"],
+        [list, late],
+        [next, late],
+      ] as const) {
         const client = `clients:${upTo(9)}`;
-        expect(holding(some, "client", client)).toEqual(some.filter((o) => o.f.client === client));
+        expect(holding(some, field, client)).toEqual(some.filter((o) => o.f[field] === client));
         const id = `jobs:${upTo(some.length + 2)}`;
         expect(recIn(some, id)).toBe(some.find((o) => o.id === id));
       }

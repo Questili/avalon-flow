@@ -10,6 +10,8 @@ type Known = {
   /** Every place a record has had in any of them: nearly always the one. */
   readonly at: Map<string, number | ReadonlyArray<number>>;
   readonly holding: Map<string, Map<string, Set<string>>>;
+  /** Every record any of them has held: what a field first asked about late is known from. */
+  readonly ever: Array<Rec>;
 };
 const known = new WeakMap<ReadonlyArray<Rec>, { readonly of: Known; readonly size: number }>();
 
@@ -22,7 +24,11 @@ const note = (some: Map<string, Set<string>>, value: unknown, id: string) => {
 const knownOf = (list: ReadonlyArray<Rec>): Known => {
   const had = known.get(list);
   if (had !== undefined && had.size === list.length) return had.of;
-  const of: Known = { at: new Map(list.map((one, i) => [one.id, i])), holding: new Map() };
+  const of: Known = {
+    at: new Map(list.map((one, i) => [one.id, i])),
+    holding: new Map(),
+    ever: list.slice(),
+  };
   known.set(list, { of, size: list.length });
   return of;
 };
@@ -51,11 +57,11 @@ export const holding = (
   value: string,
 ): ReadonlyArray<Rec> => {
   if (list.length < FEW) return list.filter((one) => one.f[field] === value);
-  const { holding: fields } = knownOf(list);
+  const { holding: fields, ever } = knownOf(list);
   let some = fields.get(field);
   if (some === undefined) {
     some = new Map();
-    for (const one of list) note(some, one.f[field], one.id);
+    for (const one of ever) note(some, one.f[field], one.id);
     fields.set(field, some);
   }
   return [...(some.get(value) ?? [])]
@@ -75,6 +81,7 @@ export const withRec = (list: ReadonlyArray<Rec>, rec: Rec, fresh: boolean): Rec
     // Known before the next list is made, or each of thousands would be gone through from the start.
     const of = knownOf(list);
     placed(of, rec.id, at);
+    of.ever.push(rec);
     for (const [field, some] of of.holding) note(some, rec.f[field], rec.id);
     known.set(next, { of, size: next.length });
   }
