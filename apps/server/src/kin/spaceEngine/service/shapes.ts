@@ -728,15 +728,25 @@ const lateBy = (kind: CKind, { late, node }: CKind["values"][string]): string | 
   return days.size === 1 ? [...days][0] : undefined;
 };
 
-/** What decides how a kind is drawn. A fact resting on something this person can't see is left out. */
-export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts => {
+/**
+ * What decides how a kind is drawn. A fact resting on something this person can't see is left out.
+ * With one record's `answer`, its days are those of what it waits for now.
+ */
+export const factsOf = (
+  c: C,
+  rights: Rights,
+  kindName: string,
+  answer?: (node: Node) => Raw | undefined,
+): KinEngineFacts => {
   const kind = c.kinds[kindName]!;
   const reads = (name: string) => rights.reads(kindName, name);
   const { tick } = kind.d;
   const isMove = tick !== undefined && kind.d.moves?.[tick] !== undefined;
   const level = levelOf(c, kind);
   const due = [
-    ...kind.waits.map((wait) => nameOf(wait.until)),
+    ...kind.waits.map((wait) =>
+      wait.while !== undefined && answer?.(wait.while) === false ? undefined : nameOf(wait.until),
+    ),
     ...Object.values(kind.values).map((value) => lateBy(kind, value)),
   ].find((name) => name !== undefined && reads(name));
   return {
@@ -770,7 +780,7 @@ const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
   return known;
 };
 /** Works formulas out over only the cells this person was given; undefined when those aren't enough. */
-const answering = (c: C, row: RawRow, me: string, now: string) => {
+export const answering = (c: C, row: RawRow, me: string, now: string) => {
   const cells = amountsIn(c.kinds[row.kind]!, row.cells);
   const record: Rec = {
     ...plainRecord(row.id, row.kind, row.stage ?? ""),

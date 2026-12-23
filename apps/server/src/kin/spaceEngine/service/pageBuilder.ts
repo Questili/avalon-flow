@@ -13,6 +13,7 @@ import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
 import { type SpaceOutline } from "./compose.ts";
 import { printOptionsOf } from "../prints/words.ts";
 import {
+  answering,
   addDoable,
   cellOf,
   columnOf,
@@ -265,7 +266,12 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
     : [...adds, ...own.filter((one) => fits.includes(one.id))].toSorted(
         (a, b) => place(a) - place(b),
       );
-  const facts = factsOf(c, rights, about.kind);
+  const facts = factsOf(
+    c,
+    rights,
+    about.kind,
+    answering(c, about, room.who.id, room.now ?? `${room.today}T00:00`),
+  );
   const prints = printOptionsOf(kind, rights);
   return {
     row: rowView(room, about, factCells(facts), can, lookup),

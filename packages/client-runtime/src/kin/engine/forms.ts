@@ -553,6 +553,18 @@ export interface KinRefusal {
   }>;
 }
 
+/** A receipt called what its bill is called says nothing beside that bill. */
+const namedByOther = (row: KinEngineRow, rows: ReadonlyArray<KinEngineRow>) =>
+  Object.values(row.cells).some(
+    (cell) =>
+      cell !== null &&
+      typeof cell === "object" &&
+      "to" in cell &&
+      cell.to.some(({ id }) =>
+        rows.some((one) => one !== row && one.id === id && one.title === row.title),
+      ),
+  );
+
 export const kinRefusal = (
   answer: Extract<KinEngineActResult, { readonly _tag: "refused" }>,
   doable?: KinEngineDoable,
@@ -566,6 +578,6 @@ export const kinRefusal = (
       ? null
       : (answer.field ?? null),
   fix: answer.fix
-    .filter((row) => row.id !== about)
+    .filter((row) => row.id !== about && !namedByOther(row, answer.fix))
     .map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),
 });
