@@ -70,7 +70,7 @@ const ToolWhen = Schema.Union([
     on: Schema.Literal("figure"),
     figure: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(125)),
     side: Schema.Literals(["above", "below"]),
-    threshold: Schema.Union([Schema.Number, Schema.String]).annotate({
+    threshold: Schema.Union([Schema.Finite, Schema.String]).annotate({
       description: 'Number or amount as people write it, such as "5,000" or 10.',
     }),
     currency: Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/))),

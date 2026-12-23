@@ -213,7 +213,7 @@ export const SpaceManageAskResult = Schema.Struct({
   next: Schema.String,
 });
 
-const FieldValue = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
+const FieldValue = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]);
 export const SpaceFindInput = Schema.Struct({
   kind: Schema.optional(Schema.String).annotate({ description: "Kind from space_map." }),
   id: Schema.optional(Schema.String).annotate({ description: "One record by id." }),
@@ -817,7 +817,7 @@ const runPublishAsk = Effect.fnUntraced(function* (
     asked: true as const,
     cards: cards.map((card) => card.lines),
     ...(can === undefined ? {} : { can: canText(can).split("\n") }),
-    next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat. Nothing is live until an owner taps. ${
+    next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat. ${cards.length > 1 ? "They aren't" : "It isn't"} live until an owner taps. ${
       cards.some((card) => card.question !== undefined)
         ? "It asks them one question; don't tell them the answer. "
         : ""
