@@ -128,6 +128,7 @@ import {
   type KinComposerHandle,
 } from "./components/KinComposer";
 import { KinEmptyChat } from "./components/KinEmptyChat";
+import { KinEmptyChatSpace } from "./components/KinEmptyChatSpace";
 import { KinUndoToast } from "./components/KinUndoToast";
 import { KinFeedReveal } from "./components/kinFeedReveal";
 import { KinOutsideMediaPlaceContext } from "./components/kinOutsidePlace";
@@ -2063,7 +2064,6 @@ function KinChatFeed(props: {
       </View>
     );
 
-  // Inside the list, so the first send keeps the same tree and the composer keeps the keyboard.
   const emptyWords =
     props.retired === null
       ? kinEmptyChat({
@@ -2072,9 +2072,9 @@ function KinChatFeed(props: {
           about: props.about ?? null,
         })
       : kinRetiredEmptyChat(props.retired.name);
-  const empty = feed.empty ? (
-    <View className="p-4">{intro ?? <KinEmptyChat {...emptyWords} />}</View>
-  ) : null;
+  // Inside the list, so the first send keeps the same tree and the composer keeps the keyboard.
+  const emptyIntro = feed.empty && intro !== null ? <View className="p-4">{intro}</View> : null;
+  const emptyLayout = { justifyContent: intro === null ? "flex-end" : "center" } as const;
 
   const actionsRow =
     actionsFor === null
@@ -2136,9 +2136,9 @@ function KinChatFeed(props: {
           paddingBottom: 4,
           ...(emptyMinHeight === null
             ? feed.empty
-              ? { flexGrow: 1, justifyContent: "center" }
+              ? { flexGrow: 1, ...emptyLayout }
               : {}
-            : { minHeight: emptyMinHeight, ...(feed.empty ? { justifyContent: "center" } : {}) }),
+            : { minHeight: emptyMinHeight, ...(feed.empty ? emptyLayout : {}) }),
         }}
         onLayout={(event) => setListHeight(event.nativeEvent.layout.height)}
         data={rows}
@@ -2229,7 +2229,7 @@ function KinChatFeed(props: {
         // text) only scrolls clear of the composer from here.
         ListFooterComponent={
           <View style={{ paddingBottom: endCoverage }}>
-            {empty}
+            {emptyIntro}
             <KinPresenceLines
               environmentId={props.environmentId}
               presence={props.presence}
@@ -2244,6 +2244,17 @@ function KinChatFeed(props: {
           </View>
         }
       />
+      {!feed.empty || intro !== null || listHeight === 0 ? null : (
+        <KinEmptyChatSpace
+          height={listHeight}
+          top={barOverlap}
+          composerHeight={composerHeight}
+          keyboardOffset={keyboardOffset}
+          followsKeyboard={!keyboardSuspect}
+        >
+          <KinEmptyChat {...emptyWords} />
+        </KinEmptyChatSpace>
+      )}
       <KeyboardStickyView
         enabled={!keyboardSuspect}
         pointerEvents="box-none"
