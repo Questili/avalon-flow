@@ -46,3 +46,11 @@ it("draws every Space from the app's own parts, never from parts of its own", ()
   });
   expect(found).toEqual([]);
 });
+
+it("writes lists with the shared helper, since the phone's engine has no Intl.ListFormat", () => {
+  const chats = NodeURL.fileURLToPath(new URL("../", import.meta.url));
+  const calls = (NodeFS.readdirSync(chats, { recursive: true }) as Array<string>)
+    .filter((path) => /\.tsx?$/.test(path) && !path.includes(".test"))
+    .filter((path) => /new Intl\.ListFormat/.test(NodeFS.readFileSync(`${chats}${path}`, "utf8")));
+  expect(calls).toEqual([]);
+});

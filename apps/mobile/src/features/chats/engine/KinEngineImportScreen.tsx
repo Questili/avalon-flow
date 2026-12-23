@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/kin/engine/importFile";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import { kinListWords } from "@t3tools/client-runtime/kin/kinListWords";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   formatKinWhen,
@@ -132,9 +133,10 @@ function Import(props: {
   });
   const { applied, blocked, book, busy, kinds, locked, picked, problem, review, undone } =
     importing;
-  const list = new Intl.ListFormat(engineLocale(useLocale()));
+  const locale = useLocale();
+  const list = (words: ReadonlyArray<string>) => kinListWords(words, locale, m);
   const said = (sums: ReturnType<typeof kinImportSums>) =>
-    list.format(sums.each.map(({ count, label }) => m(KIN_IMPORT_FILE.sum(count, label))));
+    list(sums.each.map(({ count, label }) => m(KIN_IMPORT_FILE.sum(count, label))));
   const coming =
     review === null ? null : kinImportSums({ ...review.check, added: review.check.willAdd });
   const leftOut = review === null ? [] : kinImportLeftOut(review.check);
@@ -265,9 +267,7 @@ function Import(props: {
               <Text textRole="footnote" className="px-2 text-foreground">
                 {m(
                   KIN_IMPORT_FILE.leftOut(
-                    list.format(
-                      leftOut.map((one) => one.header || m(KIN_IMPORT_FILE.column(one.number))),
-                    ),
+                    list(leftOut.map((one) => one.header || m(KIN_IMPORT_FILE.column(one.number)))),
                     leftOut.length,
                   ),
                 )}

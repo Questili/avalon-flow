@@ -33,7 +33,12 @@ import { kinImportKinds, makeKinEngineTransferClient } from "./transfer.ts";
 
 export type KinTransferAnswer<T> =
   | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly problem: string };
+  | {
+      readonly ok: false;
+      readonly problem: string;
+      /** The host never answered, so the same question can be asked again. */
+      readonly unanswered?: boolean;
+    };
 export type KinCall<Input, T> = (input: Input) => Promise<KinTransferAnswer<T>>;
 
 /** What bringing a file in asks of the host. */
@@ -55,9 +60,9 @@ export const kinCaller =
   ): KinCall<Input, T> =>
   async (input) => {
     const result = await runKinCommand(app.registry, command, { environmentId, input });
-    return result._tag === "Success"
-      ? { ok: true, value: result.value }
-      : { ok: false, problem: kinFailure(squashAtomCommandFailure(result), what).text };
+    if (result._tag === "Success") return { ok: true, value: result.value };
+    const failure = kinFailure(squashAtomCommandFailure(result), what);
+    return { ok: false, problem: failure.text, unanswered: failure.kind === "offline" };
   };
 
 /** The calls of one app's client runtime, and whether this device may make them. */
@@ -199,6 +204,14 @@ export function useKinImport(input: {
     readonly sheets: ReadonlyArray<string>;
   } | null>(null);
   const sending = useRef(false);
+  /**
+   * A chosen file the host never heard of. Android's file picker is another app, and a phone that
+   * was away for a while comes back with a new connection, which cuts off the check.
+   */
+  const unheard = useRef<{
+    readonly source: KinEngineTransferSource;
+    readonly label: string;
+  } | null>(null);
 
   /** One thing at a time, however quickly a button is pressed twice. True once it went through. */
   const once = async (what: NonNullable<typeof busy>, run: () => Promise<string | null>) => {
@@ -224,6 +237,7 @@ export function useKinImport(input: {
       source,
       ...settledIn(answers),
     });
+    if (answer.ok || answer.unanswered !== true) unheard.current = null;
     if (!answer.ok) return answer.problem;
     const { upload, mapping } = answer.value;
     setReview({
@@ -254,6 +268,7 @@ export function useKinImport(input: {
       ...(how.password === undefined ? {} : { password: Redacted.make(how.password) }),
       ...(how.sheet === undefined ? {} : { sheet: how.sheet }),
     });
+    if (answer.ok || answer.unanswered !== true) unheard.current = null;
     if (!answer.ok) return answer.problem;
     if (answer.value._tag === "password") {
       setLocked({ file, wrong: answer.value.wrong });
@@ -272,6 +287,18 @@ export function useKinImport(input: {
       ? readSheet(source)
       : look(source, label, NO_ANSWERS);
   };
+  const choose = async (source: KinEngineTransferSource, label: string) => {
+    unheard.current = { source, label };
+    await once("checking", () => open(source, label));
+  };
+  const chooseAgain = useEffectEvent(() => {
+    const file = unheard.current;
+    if (file !== null) void choose(file.source, file.label);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- checks the file a dropped connection cut off, once the host can be reached again
+  useEffect(() => {
+    if (online) chooseAgain();
+  }, [online]);
   const takeGiven = async () => {
     if (given === undefined) return;
     const { name, read } = given;
@@ -317,9 +344,7 @@ export function useKinImport(input: {
       if (book !== null && sheet !== book.sheet)
         await once("checking", () => readSheet(book.file, { sheet }));
     },
-    choose: async (source: KinEngineTransferSource, label: string) => {
-      await once("checking", () => open(source, label));
-    },
+    choose,
     /** The file it was opened with, to check again after a failure or a start over. */
     given: given === undefined ? null : { name: given.name, take: takeGiven },
     /** Settles something, and has the file checked again with it. */
@@ -361,6 +386,7 @@ export function useKinImport(input: {
       }),
     /** Back to choosing a file, with nothing kept of this one. */
     startOver: () => {
+      unheard.current = null;
       setReview(null);
       setApplied(null);
       setLocked(null);
