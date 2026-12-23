@@ -2081,6 +2081,79 @@ ${more}`;
   ]);
   expect(s.by.jobs![0]!.f).toMatchObject({ holder: null, last: "rhea" });
 });
+describe("a step nobody takes on what they entered", () => {
+  const slips = (is: string, more = "") => `space: slips
+name: Slips
+kinds:
+  slips:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      amount: { type: money, need: true }
+      entered_by: { type: person, auto: true, start: me }
+      amount_by: { type: person, who_set: amount }
+    stages: { entered: {}, approved: {} }
+    moves:
+      correct: { from: [entered], to: entered, asks: [amount], sets: { entered_by: me } }
+      approve: { from: [entered], to: approved, only_if: { say: Not your own., is: "${is}" } }
+      undo: { from: [approved], to: entered }
+      copy: { from: [entered, approved], to: entered, makes: { kind: slips, with: { what: what, amount: amount } } }
+    ${more}
+`;
+  const SAFE = "added_by != me and entered_by != me and amount_by != me";
+  const who = (id: string): Who => ({ id, owner: true, roles: [] });
+  const did = (c: C, s: State, id: string, ...cmds: Cmd[]) => saved(decide(c, s, who(id), cmds));
+  const may = (c: C, s: State, id: string, slip = "slips:1") =>
+    "ok" in decide(c, s, who(id), [{ do: "move", id: slip, by: "approve" }]);
+
+  it("isn't passed on by a correction, a copy, or taking one back", () => {
+    const c = company(slips(SAFE));
+    const entered = did(c, empty(c, TODAY), "ana", add("slips", { what: "Crane", amount: 900 }));
+    const corrected = did(c, entered, "ben", {
+      do: "move",
+      id: "slips:1",
+      by: "correct",
+      with: { amount: 700 },
+    });
+    expect(["ana", "ben", "cara"].map((id) => may(c, corrected, id))).toEqual([false, false, true]);
+    // Approved and taken back again, nobody's part in it is forgotten.
+    const again = did(
+      c,
+      did(c, corrected, "cara", { do: "move", id: "slips:1", by: "approve" }),
+      "cara",
+      { do: "move", id: "slips:1", by: "undo" },
+    );
+    expect(["ana", "ben", "cara"].map((id) => may(c, again, id))).toEqual([false, false, true]);
+    // A copy is entered by whoever made it.
+    const copied = did(c, corrected, "ben", { do: "move", id: "slips:1", by: "copy" });
+    expect(["ben", "cara"].map((id) => may(c, copied, id, "slips:2"))).toEqual([false, true]);
+  });
+
+  it("is refused in a definition where who entered it can change hands", () => {
+    const why = (is: string) =>
+      trapsIn(company(slips(is))).problems.map((one) => [one.at, one.why]);
+    expect(why("entered_by != me")).toEqual([
+      ["kinds.slips.moves.approve.only_if", expect.stringContaining("added_by != me")],
+    ]);
+    expect(why("amount_by != me")).toHaveLength(1);
+    expect(why("not (entered_by = me)")).toHaveLength(1);
+    expect(why(SAFE)).toEqual([]);
+    expect(why("added_by != me")).toEqual([]);
+    const ready = [
+      "bank",
+      "clients",
+      "deals",
+      "invoices",
+      "overview",
+      "plans",
+      "projects",
+      "spending",
+      "tasks",
+    ];
+    const { c } = compileSources(ready.map(starter));
+    expect(trapsIn(c).problems).toEqual([]);
+  });
+});
 it("takes the best and the worst of a number, blank while there is none", () => {
   const marks = (more = "", school = "") => `space: school
 name: School
