@@ -190,7 +190,6 @@ function KinWaitingContent(props: {
   readonly view: ReturnType<typeof useKinWaitingView>;
   readonly doneRef: React.RefObject<HTMLParagraphElement | null>;
   readonly showHeading?: boolean;
-  readonly showCaughtUpLine?: boolean;
   readonly emptyDescription: string;
   readonly below?: React.ReactNode;
   readonly hasBelowItems?: boolean;
@@ -296,7 +295,7 @@ function KinWaitingContent(props: {
         {dismissAll.done}
       </p>
       {empty && !hasBelow ? (
-        <Empty size="compact">
+        <Empty size="compact" data-kin-caught-up="">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CircleCheckIcon />
@@ -307,18 +306,6 @@ function KinWaitingContent(props: {
         </Empty>
       ) : (
         <>
-          {empty && props.showHeading === true && props.showCaughtUpLine === true ? (
-            <SpaceHeading
-              className="hidden px-1 md:flex"
-              title={KIN_WAITING_TITLE}
-              aside={
-                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <CircleCheckIcon aria-hidden className="size-3.5" />
-                  {gt`All caught up`}
-                </span>
-              }
-            />
-          ) : null}
           {!empty && props.showHeading === true && waitingTotal > 0 ? (
             <SpaceHeading
               className="px-1"
@@ -488,7 +475,6 @@ function KinWaitingDialogs(props: {
 export function KinWaitingBody(
   props: KinWorkTarget & {
     readonly showHeading?: boolean;
-    readonly showCaughtUpLine?: boolean;
     readonly hideEmptyOnNarrow?: boolean;
     readonly emptyDescription?: string;
     readonly above?: React.ReactNode;
@@ -536,9 +522,6 @@ export function KinWaitingBody(
               view={view}
               doneRef={doneRef}
               {...(props.showHeading === undefined ? {} : { showHeading: props.showHeading })}
-              {...(props.showCaughtUpLine === undefined
-                ? {}
-                : { showCaughtUpLine: props.showCaughtUpLine })}
               emptyDescription={props.emptyDescription ?? gt`Nothing is waiting on you right now.`}
               below={props.below}
               {...(props.hasBelowItems === undefined ? {} : { hasBelowItems: props.hasBelowItems })}

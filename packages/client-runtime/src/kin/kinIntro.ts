@@ -1,4 +1,5 @@
 import type { KinMessage } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 /**
  * Sample asks on the first-run intro, each read whole on its chip (`label`). `send` posts `text`
@@ -11,7 +12,6 @@ export const KIN_INTRO_PROMPTS: ReadonlyArray<{
 }> = [
   // Every lead gets these, whatever its domain, so none of them names engineering work.
   { label: "What can you do?", text: "What can you do?", send: true },
-  { label: "What are you working on?", text: "What are you working on?", send: true },
   { label: "Set a reminder", text: "Remind me tomorrow at 9 to ", send: false },
 ];
 
@@ -19,8 +19,11 @@ export const KIN_INTRO_PROMPTS: ReadonlyArray<{
 export const KIN_INTRO_START_HINT = "Starts the message for you to finish";
 export const kinIntroSendsTo = (agentName: string) => `Sends this to ${agentName}`;
 
-/** On the intro while a company made new has no country (`countryNeeded`): opens Company details. */
-export const KIN_INTRO_COUNTRY = "Choose your company's country";
+/** The one thing an agent's empty chat says while no AI account can answer in it. */
+export const KIN_CONNECT_AI = {
+  detail: msg("Connect an AI account so your agents can reply."),
+  action: msg("Connect AI account"),
+};
 
 /**
  * The intro shows in the owner's direct chat with their lead until the owner has said anything.

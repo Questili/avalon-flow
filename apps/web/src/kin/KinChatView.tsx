@@ -24,11 +24,9 @@ import {
 import { kinRepinsEnd } from "@t3tools/client-runtime/kin/kinFeedFollow";
 import {
   kinIntroSendsTo,
-  KIN_INTRO_COUNTRY,
   KIN_INTRO_PROMPTS,
   KIN_INTRO_START_HINT,
 } from "@t3tools/client-runtime/kin/kinIntro";
-import { kinIntroSetUpLine } from "@t3tools/client-runtime/kin/kinSetUp";
 import {
   kinHeldCardAgent,
   kinRetiredChatLine,
@@ -61,10 +59,10 @@ import {
 import { kinDocAskPlaceholder, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   KinChatId,
   kinComputerNoticeId,
   kinNoticesOnlyChat,
-  KinOrgId,
   type EnvironmentId,
   type KinAttachment,
   type KinChatPinsResult,
@@ -183,9 +181,9 @@ import { KIN_COMPOSER_ATTRIBUTE, KinLoadingLine } from "./KinPageLine";
 import { KIN_UNSENT_ATTRIBUTE } from "./KinUpdatedLine";
 import { kinDeadEndCopy } from "./kinTeammateMark";
 import { kinHostKeptTarget, useKinHost, useKinHostAt } from "./useKinHost";
-import { useKinCountryNeeded } from "./useKinCompany";
+import { useKinAgentModels } from "./KinAgentModelPicker";
+import { KinConnectAi } from "./KinFirstAgent";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
-import { useKinWhatWeSellAnswer } from "./useKinDocs";
 import { openKinSettings } from "./kinSettingsAddress";
 import { clearKinDraft, kinDraftAtom, kinDraftKey, restoreDraft } from "./kinDraft";
 import { kinWaiting } from "./kinWaiting";
@@ -1127,10 +1125,7 @@ function KinChatFeed(props: {
     showIntro && screen.agentName !== null ? (
       <KinIntro
         environmentId={environmentId}
-        orgId={props.orgId}
         agentName={screen.agentName}
-        charter={screen.charter}
-        setsUp={screen.setsUp}
         onSend={(text) => void sendMessage({ body: text })}
         onStart={(text) => {
           appAtomRegistry.set(kinDraftAtom(draftKey), text);
@@ -1538,65 +1533,34 @@ function KinPresenceLine(props: {
   );
 }
 
-/** First run in the owner's chat with their lead: what it does and a few asks to start with. */
+/** First run in the owner's chat with their lead: a few asks to start with, once it can answer. */
 function KinIntro(props: {
   readonly environmentId: EnvironmentId;
-  readonly orgId: string;
   readonly agentName: string;
-  readonly charter: string | null;
-  readonly setsUp: boolean;
   readonly onSend: (text: string) => void;
   readonly onStart: (text: string) => void;
 }) {
-  const router = useRouter();
-  const countryNeeded = useKinCountryNeeded(props);
-  const ownerLevel = useKinOwnerLevel(props.environmentId);
-  const countryFirst = countryNeeded && ownerLevel;
-  const answer = useKinWhatWeSellAnswer(
-    { environmentId: props.environmentId, orgId: KinOrgId.make(props.orgId) },
-    props.setsUp && ownerLevel,
-  );
+  const { checking, offered } = useKinAgentModels(props.environmentId);
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  if (canSignIn && !checking && offered.length === 0)
+    return <KinConnectAi environmentId={props.environmentId} agentName={props.agentName} />;
   return (
     <Empty size="compact">
       <EmptyHeader>
         <EmptyTitle>{KIN_CHAT_COPY.sayHello(props.agentName)}</EmptyTitle>
-        <EmptyDescription>
-          {props.charter ??
-            `Ask for what you need in plain words. ${props.agentName} replies here, and asks you when a decision is yours.`}
-        </EmptyDescription>
-        {typeof answer === "string" ? (
-          <EmptyDescription>{kinIntroSetUpLine(props.agentName, answer)}</EmptyDescription>
-        ) : null}
       </EmptyHeader>
       <div className="flex flex-wrap justify-center gap-2">
-        {countryFirst ? (
-          <Button size="sm" onClick={() => openKinSettings(router.history, "company")}>
-            {KIN_INTRO_COUNTRY}
+        {KIN_INTRO_PROMPTS.map((prompt) => (
+          <Button
+            key={prompt.text}
+            size="sm"
+            variant="outline"
+            title={prompt.send ? kinIntroSendsTo(props.agentName) : KIN_INTRO_START_HINT}
+            onClick={() => (prompt.send ? props.onSend : props.onStart)(prompt.text)}
+          >
+            {prompt.label}
           </Button>
-        ) : null}
-        {KIN_INTRO_PROMPTS.map((prompt) =>
-          prompt.send ? (
-            <Button
-              key={prompt.text}
-              size="sm"
-              variant="outline"
-              title={kinIntroSendsTo(props.agentName)}
-              onClick={() => props.onSend(prompt.text)}
-            >
-              {prompt.label}
-            </Button>
-          ) : (
-            <Button
-              key={prompt.text}
-              size="sm"
-              variant="outline"
-              title={KIN_INTRO_START_HINT}
-              onClick={() => props.onStart(prompt.text)}
-            >
-              {prompt.label}
-            </Button>
-          ),
-        )}
+        ))}
       </div>
     </Empty>
   );

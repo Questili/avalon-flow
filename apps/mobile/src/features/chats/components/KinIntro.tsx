@@ -1,92 +1,82 @@
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
-import { View } from "react-native";
-
-import { Button } from "../../../components/ui/Button";
-import { EmptyState } from "../../../components/ui/EmptyState";
 import {
-  kinIntroSendsTo,
-  KIN_INTRO_COUNTRY,
+  KIN_CONNECT_AI,
   KIN_INTRO_PROMPTS,
   KIN_INTRO_START_HINT,
+  kinIntroSendsTo,
 } from "@t3tools/client-runtime/kin/kinIntro";
-import { kinLeadIntroDetail } from "@t3tools/client-runtime/kin/kinLeadPresentation";
-import { kinIntroSetUpLine } from "@t3tools/client-runtime/kin/kinSetUp";
-import { useKinWhatWeSellAnswer } from "../state/useKinDocs";
-import { useKinIsOwnerLevel } from "../state/kinChatOnly";
-import { useKinCountryNeeded } from "../state/useKinMoney";
+import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinLeadNoModel } from "@t3tools/client-runtime/kin/kinLeadPresentation";
+import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
+import { View } from "react-native";
+
+import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
+import { EmptyState } from "../../../components/ui/EmptyState";
+import { useEnvironmentScope } from "../../../state/session";
+import { useKinAgentModelOptions } from "../KinAgentModelRow";
+
+/** An agent's empty chat, or the place it will be, while no AI account can answer. */
+export function KinConnectAi(props: {
+  readonly environmentId: EnvironmentId;
+  readonly agentName: string;
+}) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  return (
+    <EmptyState
+      variant="plain"
+      title={props.agentName}
+      detail={m(canSignIn ? KIN_CONNECT_AI.detail : kinLeadNoModel(false).detail)}
+      {...(canSignIn
+        ? {
+            actionLabel: m(KIN_CONNECT_AI.action),
+            onAction: () => navigation.navigate("SettingsProviderAccounts"),
+          }
+        : {})}
+    />
+  );
+}
 
 /**
- * First run in the owner's chat with their lead: what the lead is for and a few asks to start with.
+ * First run in the owner's chat with their lead: a few asks to start with, once it can answer.
  * Gone once the owner has sent anything (`kinIntroVisible`).
  */
 export function KinIntro(props: {
   readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
   readonly agentName: string;
-  /** What the owner made the lead for; null until it loads, or when it has none. */
-  readonly charter: string | null;
-  /** The viewer's own Chief of staff, whose intro may name the company's answer. */
-  readonly setsUp: boolean;
   readonly onSend: (text: string) => void;
   readonly onStart: (text: string) => void;
 }) {
-  const navigation = useNavigation();
-  const countryNeeded = useKinCountryNeeded(props);
-  const ownerLevel = useKinIsOwnerLevel(props.environmentId);
-  const answer = useKinWhatWeSellAnswer(props, props.setsUp && ownerLevel);
-  const detail = kinLeadIntroDetail(props.charter);
+  const { checking, modelOptions } = useKinAgentModelOptions(props.environmentId);
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
   return (
     <View className="w-full max-w-[520px] self-center">
-      <EmptyState
-        variant="plain"
-        title={
-          (props.charter ?? "").trim() === "" ? `What ${props.agentName} does` : props.agentName
-        }
-        detail={
-          typeof answer === "string"
-            ? `${detail}\n\n${kinIntroSetUpLine(props.agentName, answer)}`
-            : detail
-        }
-        action={
+      {canSignIn && !checking && modelOptions.length === 0 ? (
+        <KinConnectAi environmentId={props.environmentId} agentName={props.agentName} />
+      ) : (
+        <View className="items-center gap-5 px-8 py-8">
+          <Text textRole="title" className="text-center font-t3-bold text-foreground">
+            {KIN_CHAT_COPY.sayHello(props.agentName)}
+          </Text>
           <View className="flex-row flex-wrap justify-center gap-2">
-            {countryNeeded && ownerLevel ? (
+            {KIN_INTRO_PROMPTS.map((prompt) => (
               <Button
-                tone="primary"
+                key={prompt.text}
+                tone="secondary"
                 size="compact"
-                label={KIN_INTRO_COUNTRY}
-                onPress={() =>
-                  navigation.navigate("KinCompany", {
-                    environmentId: String(props.environmentId),
-                    orgId: String(props.orgId),
-                  })
+                label={prompt.label}
+                accessibilityHint={
+                  prompt.send ? kinIntroSendsTo(props.agentName) : KIN_INTRO_START_HINT
                 }
+                onPress={() => (prompt.send ? props.onSend : props.onStart)(prompt.text)}
               />
-            ) : null}
-            {KIN_INTRO_PROMPTS.map((prompt) =>
-              prompt.send ? (
-                <Button
-                  key={prompt.text}
-                  tone="secondary"
-                  size="compact"
-                  label={prompt.label}
-                  accessibilityHint={kinIntroSendsTo(props.agentName)}
-                  onPress={() => props.onSend(prompt.text)}
-                />
-              ) : (
-                <Button
-                  key={prompt.text}
-                  tone="secondary"
-                  size="compact"
-                  label={prompt.label}
-                  accessibilityHint={KIN_INTRO_START_HINT}
-                  onPress={() => props.onStart(prompt.text)}
-                />
-              ),
-            )}
+            ))}
           </View>
-        }
-      />
+        </View>
+      )}
     </View>
   );
 }

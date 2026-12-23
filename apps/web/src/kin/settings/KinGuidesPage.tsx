@@ -118,7 +118,7 @@ export function KinGuidesPage(props: KinSettingsTarget) {
       </div>
 
       {topic.id === "getting-started" && ownerLevel ? (
-        <KinOwnerSetupChecklist target={props} inGuides />
+        <KinOwnerSetupChecklist target={props} />
       ) : null}
 
       <KinSettingsSection title={m(topic.title)} description={m(topic.summary)}>

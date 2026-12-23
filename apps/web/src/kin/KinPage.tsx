@@ -17,6 +17,7 @@ import { kinClient } from "./kinClient";
 import { KinDesktopAlerts } from "./KinDesktopAlerts";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinFilePreviewHost } from "./KinFilePreview";
+import { KinFirstAgentLine, useKinFirstAgent } from "./KinFirstAgent";
 import { KinFirstSpaceCard } from "./KinFirstSpaceCard";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { KinLazy, kinLazy } from "./KinLazy";
@@ -190,22 +191,31 @@ const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
 function KinHomeLanding(props: KinWorkTarget) {
   const gt = useGT();
   const hasRecentChats = useKinHasRecentChats(props);
+  const first = useKinFirstAgent(props);
+  if (first !== null)
+    return (
+      <div data-kin-first-agent="" className="flex flex-1 flex-col">
+        <KinFirstAgentLine environmentId={props.environmentId} first={first} />
+      </div>
+    );
   return (
-    <KinWaitingBody
-      {...props}
-      showHeading
-      showCaughtUpLine
-      hideEmptyOnNarrow
-      above={
-        <div className="flex flex-col gap-4 empty:hidden">
-          <KinOnboardingCard {...props} />
-          <KinFirstSpaceCard {...props} />
-        </div>
-      }
-      emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
-      hasBelowItems={hasRecentChats}
-      below={<KinRecentChats {...props} />}
-    />
+    // An unfinished set-up list and "All caught up" never stand together.
+    <div className="contents has-[[data-kin-setup]]:[&_[data-kin-caught-up]]:hidden">
+      <KinWaitingBody
+        {...props}
+        showHeading
+        hideEmptyOnNarrow
+        above={
+          <div className="flex flex-col gap-4 empty:hidden">
+            <KinOnboardingCard {...props} />
+            <KinFirstSpaceCard {...props} />
+          </div>
+        }
+        emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
+        hasBelowItems={hasRecentChats}
+        below={<KinRecentChats {...props} />}
+      />
+    </div>
   );
 }
 
@@ -252,7 +262,10 @@ export function KinNoChat() {
         ) : (
           <KinHomeLanding environmentId={target.environmentId} orgId={target.orgId} />
         )}
-        <nav aria-label="Avalon Flow chats" className="px-2 pb-2 md:hidden">
+        <nav
+          aria-label="Avalon Flow chats"
+          className="px-2 pb-2 md:hidden [[data-kin-first-agent]~&]:hidden"
+        >
           <KinChatList />
         </nav>
       </div>

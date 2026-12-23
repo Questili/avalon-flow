@@ -27,6 +27,7 @@ import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { kinClient } from "./kinClient";
 import { engineNavStorageKey, getEngineNavPrefs, orderEngineSpaces } from "./kinEngineNavPrefs";
 import { hasSavedKinHost, kinHostAtom, kinHostKeptTarget } from "./useKinHost";
+import { kinCodingLanding } from "./kinRootLanding";
 import { startKinStrayThreadLanding } from "./kinStrayThread";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 
@@ -35,6 +36,9 @@ export function kinListAt(pathname: string): KinList {
 }
 
 let lastKinHref: string | null = null;
+let codingOpen = false;
+/** Whether the page last open in this tab was a coding one, so `/` leads back to coding. */
+export const kinCodingOpen = () => codingOpen;
 // Kept for the tab, so Settings or Usage reloaded over Kin doesn't swap the thread list in behind.
 const BEHIND_MODAL_KEY = "t3code:kin:list-behind-modal";
 const readListBehindModal = (): KinList => {
@@ -86,7 +90,7 @@ const CODING_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
 
 // Before environments connect and answer, the resolver reads `none` or a host it hasn't probed; only a
 // connected environment can say whether Kin still runs.
-const settledKinHostAtom = Atom.make((get): KinHost => {
+export const settledKinHostAtom = Atom.make((get): KinHost => {
   const host = get(kinHostAtom);
   if (host._tag === "host") {
     return host.connected && host.probe._tag !== "pending" ? host : { _tag: "searching" };
@@ -99,8 +103,8 @@ const settledKinHostAtom = Atom.make((get): KinHost => {
 }).pipe(Atom.withLabel("kin:host-settled"));
 
 /**
- * Remembers the last Kin page, and always opens a fresh launch to Kin while a host runs it.
- * Only a launch at `/` is redirected; a deep link or a reload keeps its page.
+ * Remembers the last Kin page, and opens a launch at `/` straight to Kin in a browser that has
+ * used it. A first sign-in, and `/` later on, are `KinHomeGate`'s.
  */
 export function startKinListTracking(
   router: AnyRouter,
@@ -116,6 +120,7 @@ export function startKinListTracking(
       } catch {}
     listBehindModal = list;
     if (pathname === "/") return;
+    codingOpen = kinCodingLanding(pathname) !== null;
     if (list === "kin") lastKinHref = href;
   };
   record();
@@ -149,16 +154,7 @@ export function startKinListTracking(
       }
     });
   };
-  if (router.state.location.pathname === "/") {
-    if (hasSavedKinHost()) void openStartList();
-    // A host first found during this launch still opens it to Kin.
-    else
-      whenSettled((host) => {
-        if (host._tag === "host" && router.state.location.pathname === "/") {
-          void router.navigate({ to: "/kin", replace: true });
-        }
-      });
-  }
+  if (hasSavedKinHost()) void openStartList();
 
   const stopStrayLanding = startKinStrayThreadLanding(router, registry);
 
