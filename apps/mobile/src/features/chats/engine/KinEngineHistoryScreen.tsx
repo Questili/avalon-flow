@@ -22,17 +22,15 @@ import { View } from "react-native";
 
 import { AppBar } from "../components/KinAppBar";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
-import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { GroupSlice } from "../../../components/ui/RecordRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { SymbolView } from "../../../components/ui/AppSymbol";
+import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
@@ -46,6 +44,7 @@ import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { engineLocale } from "./enginePage";
 import {
+  dismissKinEngineDone,
   sayKinEngineDone,
   useKinEngineAct,
   useKinEnginePage,
@@ -138,6 +137,8 @@ function History(props: {
       return;
     }
     kinHaptics.success();
+    // The record's page may still offer the same way back, and it has now been taken.
+    dismissKinEngineDone();
     if (undone?.op !== "add") return;
     // Taking back an add leaves no record here to look at, nor its page underneath.
     sayKinEngineDone(target, outcome.say, null);
@@ -235,6 +236,7 @@ function History(props: {
                 now={now}
                 zone={zone}
                 locale={locale}
+                separated={index > 0}
                 onOpen={() =>
                   navigation.dispatch(
                     StackActions.push("KinEngineRecord", {
@@ -284,6 +286,7 @@ function Entry(props: {
   readonly now: number;
   readonly zone: string | null;
   readonly locale: string | undefined;
+  readonly separated: boolean;
   readonly onOpen: () => void;
 }) {
   const { entry } = props;
@@ -304,56 +307,80 @@ function Entry(props: {
   const changes = kinEngineHistoryChanges(entry);
   const folds = entry.op === "add" && changes.length > KIN_ENGINE_HISTORY_STARTED_WITH;
   const shown = folds && !all ? [] : changes;
-  const words = {
-    icon: entry.via?.kind === "undo" ? ("arrow.uturn.backward" as const) : ICONS[entry.op],
-    label: entry.summary,
-    description: by,
-    ...(shown.length === 0
-      ? {}
-      : {
-          meta: (
-            <View className="gap-1 pt-1">
-              {shown.map((change) => (
-                <Change key={change.field} change={change} />
-              ))}
-            </View>
-          ),
-        }),
-  };
+  const cut = !folds && changes.some(isCut);
+  const spoken = [
+    entry.summary,
+    by,
+    ...shown.map(({ label, from, to }) =>
+      to === null
+        ? gt`Cleared ${{ field: label }}`
+        : from === null
+          ? `${label}: ${to}`
+          : `${label}: ${from} ${gt`to`} ${to}`,
+    ),
+  ].join(", ");
+  const body = (
+    <View className="flex-row items-start gap-3 px-4 py-3">
+      <View className="min-h-6 w-6 items-center justify-center">
+        <SymbolView
+          name={entry.via?.kind === "undo" ? "arrow.uturn.backward" : ICONS[entry.op]}
+          size={16}
+          tintColorClassName="accent-icon-muted"
+          type="monochrome"
+        />
+      </View>
+      <View className="min-w-0 flex-1 gap-1">
+        <Text textRole="body" className="text-foreground">
+          {entry.summary}
+        </Text>
+        <Text textRole="footnote" className="text-foreground-muted">
+          {by}
+        </Text>
+        {shown.map((change) => (
+          <Change key={change.field} change={change} whole={all} />
+        ))}
+      </View>
+      {entry.record.own ? null : (
+        <View className="min-h-6 justify-center">
+          <SymbolView
+            name="chevron.right"
+            size={16}
+            tintColorClassName="accent-chevron"
+            type="monochrome"
+            weight="semibold"
+          />
+        </View>
+      )}
+    </View>
+  );
   return (
     <>
+      {props.separated ? <View className="ms-13 border-t border-border-subtle" /> : null}
       {entry.record.own ? (
-        <ListRowLayout {...words} />
+        <View accessible accessibilityLabel={spoken}>
+          {body}
+        </View>
       ) : (
         <RowPressable
           accessibilityRole="button"
-          accessibilityLabel={[
-            entry.summary,
-            by,
-            ...shown.map((one) => `${one.label}: ${one.to ?? one.from ?? ""}`),
-          ].join(", ")}
+          accessibilityLabel={spoken}
           accessibilityHint={gt`Open ${{ record: entry.record.title || entry.record.one }}`}
           onPress={props.onOpen}
         >
-          <ListRowLayout
-            {...words}
-            accessory={
-              <SymbolView
-                name="chevron.right"
-                size={16}
-                tintColorClassName="accent-chevron"
-                type="monochrome"
-                weight="semibold"
-              />
-            }
-          />
+          {body}
         </RowPressable>
       )}
-      {folds ? (
+      {folds || cut ? (
         <ListActionRow
           icon={all ? "chevron.up" : "chevron.down"}
           tone="accent"
-          label={all ? gt`Show less` : gt`What it started with (${{ count: changes.length }})`}
+          label={
+            all
+              ? gt`Show less`
+              : folds
+                ? gt`What it started with (${{ count: changes.length }})`
+                : gt`Show all of it`
+          }
           onPress={() => setAll(!all)}
         />
       ) : null}
@@ -361,8 +388,17 @@ function Entry(props: {
   );
 }
 
+const LINES = 3;
+/** Whether long words are likely to run past the lines shown at first. */
+const isCut = ({ from, to, long }: KinEngineHistoryFieldChange) =>
+  long === true &&
+  [from, to].some(
+    (text) => text !== null && (text.length > 100 || text.split("\n").length > LINES),
+  );
+
 /** One field, from what to what. Long words stand one over the other. */
-function Change(props: { readonly change: KinEngineHistoryFieldChange }) {
+function Change(props: { readonly change: KinEngineHistoryFieldChange; readonly whole: boolean }) {
+  const lines = props.whole ? {} : { numberOfLines: LINES };
   const { label, from, to, long } = props.change;
   const gt = useGT();
   const quiet = "text-foreground-muted";
@@ -373,22 +409,12 @@ function Change(props: { readonly change: KinEngineHistoryFieldChange }) {
           {label}
         </Text>
         {from === null ? null : (
-          <Text
-            textRole="footnote"
-            numberOfLines={3}
-            className="text-foreground-muted line-through"
-            accessibilityLabel={gt`Before: ${{ text: from }}`}
-          >
+          <Text textRole="footnote" {...lines} className="text-foreground-muted line-through">
             {from}
           </Text>
         )}
         {to === null ? null : (
-          <Text
-            textRole="footnote"
-            numberOfLines={3}
-            className="text-foreground"
-            accessibilityLabel={gt`After: ${{ text: to }}`}
-          >
+          <Text textRole="footnote" numberOfLines={3} className="text-foreground">
             {to}
           </Text>
         )}
