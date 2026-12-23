@@ -18,18 +18,8 @@ import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { turnChat } from "../lead/Audience.ts";
 import * as Reach from "../lead/Reach.ts";
 import type { AvalonPushSender } from "../push/AvalonPushSender.ts";
-import { aboutOf, noteAbout } from "../push/pushAbout.ts";
-import { factsStand } from "../pulse/factState.ts";
 import { reservedByCheckIn } from "../pulse/leftForCheckIn.ts";
 import { settleStranded } from "../pulse/told.ts";
-import {
-  isRowDone,
-  primaryHolder,
-  recordParticipantIds,
-  recordTitle,
-  resolveRecordForViewer,
-  whoFor,
-} from "../spaceEngine/service/chatRefs.ts";
 import { makeTriggerPipeline, type SourceEvent } from "../runtime/TriggerPipeline.ts";
 import {
   ANSWERS_WITHIN_MS,
@@ -48,76 +38,12 @@ export const HELD_ID = STORED_ID.held;
  * follows. Posted already, so it is never a chat line; their banner waits for the hours' end.
  */
 export const DM_NEWS = STORED_ID.dmNews;
-const GIVEN_HELD = "avalon-given:";
-const PARTICIPANT_HELD = "avalon-part:";
-const isGivenHeld = (kind: string) =>
-  kind.startsWith(GIVEN_HELD) || kind.startsWith(PARTICIPANT_HELD);
 const decodeRelay = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonMessageRelay));
-
-/** Parses `<prefix><recordId>:<rev>:<rest>` safely when `<recordId>` itself contains `:` (e.g. `tasks:1`). */
-const parseHeldRecordKind = (kind: string, prefix: string) => {
-  const rest = kind.slice(prefix.length);
-  const spaceMatch = /^([a-z][a-z0-9_]*:[1-9]\d*):(\d+):(.*)$/.exec(rest);
-  if (spaceMatch !== null) {
-    return { recordId: spaceMatch[1]!, tail: spaceMatch[3]! };
-  }
-  const [recordId = "", , ...tail] = rest.split(":");
-  return { recordId, tail: tail.join(":") };
-};
-
-/**
- * Renders held record-assignment lines for `personId` as one message from the live Space engine,
- * omitting any record that is now closed, hidden from them, or no longer theirs.
- */
-const heldGivenBody = Effect.fn("AvalonQuiet.heldGivenBody")(function* (
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-  kinds: ReadonlyArray<string>,
-) {
-  const who = yield* whoFor(orgId, personId);
-  const byGiver = new Map<string, Array<string>>();
-  const seen = new Set<string>();
-  for (const kind of kinds) {
-    if (kind.startsWith(PARTICIPANT_HELD)) {
-      const { recordId, tail } = parseHeldRecordKind(kind, PARTICIPANT_HELD);
-      const [change = "", ...nameParts] = tail.split(":");
-      const by = nameParts.join(":") || "Someone";
-      const dedupe = `${recordId}:${change}`;
-      if (seen.has(dedupe)) continue;
-      const rec = yield* resolveRecordForViewer(orgId, who, recordId);
-      if (rec === undefined || isRowDone(rec.cKind, rec.row)) continue;
-      const participants = recordParticipantIds(rec.cKind, rec.row);
-      if (change === "putOn" && !participants.includes(personId)) continue;
-      seen.add(dedupe);
-      const title = recordTitle(rec.cKind, rec.row);
-      const line =
-        change === "putOn"
-          ? `${by} added you to ${title}.`
-          : change === "tookOff"
-            ? `${by} removed you from ${title}.`
-            : `${by} left ${title}.`;
-      byGiver.set(by, [...(byGiver.get(by) ?? []), line]);
-      continue;
-    }
-    const { recordId, tail: by } = parseHeldRecordKind(kind, GIVEN_HELD);
-    if (seen.has(recordId)) continue;
-    seen.add(recordId);
-    const rec = yield* resolveRecordForViewer(orgId, who, recordId);
-    if (rec === undefined || isRowDone(rec.cKind, rec.row)) continue;
-    if (primaryHolder(rec.cKind, rec.row) !== personId) continue;
-    const title = recordTitle(rec.cKind, rec.row);
-    const giver = by || "Someone";
-    byGiver.set(giver, [...(byGiver.get(giver) ?? []), `${giver} gave you ${title}.`]);
-  }
-  if (byGiver.size === 0) return undefined;
-  return [...byGiver.values()].flat().join("\n");
-});
 
 /**
  * Posts every held line now due, oldest first, one message per chat and kind. The message id
- * comes from the first line held, so a run repeated after a crash finds its own post. Task news
- * due goes as one banner per person and mover, and a direct message's waited ring as one per
- * sender's chat; neither posts anything.
+ * comes from the first line held, so a run repeated after a crash finds its own post. A direct
+ * message's waited ring goes as one banner per sender's chat and posts nothing.
  */
 export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
   orgId: AvalonOrgId,
@@ -152,8 +78,7 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
     ORDER BY held_at, rowid`;
   const groups = new Map<string, Array<(typeof rows)[number]>>();
   for (const row of rows) {
-    // Tasks given while they waited post as one message, whoever gave them.
-    const key = `${row.chatId}\0${row.personId}\0${isGivenHeld(row.kind) ? "given" : row.kind}`;
+    const key = `${row.chatId}\0${row.personId}\0${row.kind}`;
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
   const dedupeStore = makeSqlTriggerDedupeStore(sql);
@@ -161,7 +86,6 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
     readonly first: (typeof rows)[number];
     readonly ids: ReadonlyArray<string>;
     readonly body: string;
-    readonly about: ReadonlyArray<string>;
     readonly composer: {
       readonly composedIn?: { readonly agentId: AvalonAgentId; readonly wakeupId: string };
     };
@@ -191,7 +115,7 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
       deliver: Effect.fn("AvalonQuiet.deliverHeldGroup")(function* (
         event: SourceEvent<HeldGroupPayload>,
       ) {
-        const { first, ids, body, about, composer } = event.payload;
+        const { first, ids, body, composer } = event.payload;
         yield* chat.notice({
           orgId,
           chatId: AvalonChatId.make(first.chatId),
@@ -208,8 +132,6 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
         });
         yield* sql`UPDATE avalon_held_posts SET delivered_at = ${now}
             WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}`;
-        // Its push is about what the held line was.
-        yield* noteAbout(orgId, `${HELD_ID}${first.holdId}`, about);
       }),
     },
   });
@@ -224,24 +146,7 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
       continue;
     }
     const ids = group.map((row) => row.holdId);
-    const body = isGivenHeld(first.kind)
-      ? yield* heldGivenBody(
-          orgId,
-          first.personId,
-          group.map((row) => row.kind),
-        )
-      : [...new Set(group.map((row) => row.body))].join("\n\n");
-    if (body === undefined) {
-      yield* cancelHeld(orgId, ids, chat);
-      continue;
-    }
-    // Avalon's notice of facts that all settled while it waited says nothing true any more.
-    const about = yield* aboutOf(orgId, first.kind, "");
-    const facts = about.flatMap((key) => (key.startsWith("fact:") ? [key.slice(5)] : []));
-    if (facts.length > 0 && !(yield* factsStand(orgId, first.personId, facts, now))) {
-      yield* cancelHeld(orgId, ids, chat);
-      continue;
-    }
+    const body = [...new Set(group.map((row) => row.body))].join("\n\n");
     if (yield* urgentSince(orgId, first)) {
       yield* cancelHeld(orgId, ids, chat);
       continue;
@@ -274,7 +179,6 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
             first,
             ids,
             body,
-            about,
             composer,
           },
         }),

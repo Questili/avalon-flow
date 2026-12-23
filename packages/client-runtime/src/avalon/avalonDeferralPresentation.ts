@@ -173,8 +173,8 @@ export const AVALON_DEFERRAL_ACTIONS: Record<AvalonDeferralActionId, AvalonDefer
   },
   resume: {
     id: "resume",
-    label: "Resume",
-    accessibilityLabel: "Resume this scheduled task",
+    label: "Start",
+    accessibilityLabel: "Start this scheduled task",
     tone: "secondary",
   },
   edit: {
@@ -295,8 +295,8 @@ function span(ms: number): string {
   return days === 1 ? "1 day" : `${days} days`;
 }
 
-/** "due" counts down to the due time; "start" to when a heads-up card starts the work; "run" to a scheduled task's next run. */
-export type AvalonCountdownKind = "due" | "start" | "run";
+/** "due" counts down to the due time; "start" to when a heads-up card starts the work. */
+export type AvalonCountdownKind = "due" | "start";
 
 /** The countdown line. `nowMs` comes from the minute tick, so this changes at most once a minute. */
 export function avalonDeferralCountdown(
@@ -305,7 +305,6 @@ export function avalonDeferralCountdown(
   kind: AvalonCountdownKind = "due",
 ): string {
   const remaining = targetMs - nowMs;
-  if (kind === "run") return remaining <= 0 ? "Running soon" : `Next run in ${span(remaining)}`;
   const verb = kind === "due" ? "Due" : "Starting";
   return remaining <= 0 ? `${verb} now` : `${verb} in ${span(remaining)}`;
 }
@@ -667,7 +666,7 @@ const SERVER_DONE: Partial<Record<AvalonDeferralActionId, string>> = {
     return mSource(msg("Started again."));
   },
   pause: "Paused.",
-  resume: "Resumed.",
+  resume: "Started.",
   delete: "Deleted.",
 };
 

@@ -864,6 +864,15 @@ ${body}`;
             const { definition } = yield* store.company(from);
             const sources = [
               { space: "shop", version, body },
+              // Asleep from its first day, so nobody has met it.
+              {
+                space: "loft",
+                version: 1,
+                body: SHOP.replaceAll("shop", "loft")
+                  .replaceAll("buyers", "tenants")
+                  .replaceAll("orders", "stays")
+                  .replace("Shop / floor", "Loft"),
+              },
               {
                 space: "attic",
                 version,
@@ -874,11 +883,13 @@ ${body}`;
               },
             ];
             const out = yield* store.publish(from, {
-              sources: checkId === "away" ? sources.slice(0, 1) : sources,
+              sources: checkId === "away" ? sources.slice(0, 2) : sources,
               over: definition,
               checkId,
               by: owner,
-              ...(checkId === "away" ? { why: "Attic isn't used" } : {}),
+              ...(checkId === "away"
+                ? { why: "Attic isn't used" }
+                : { notes: [{ did: "asleep", space: "loft" }] }),
             });
             assert.isTrue(out.ok, JSON.stringify(out));
           });
@@ -1018,6 +1029,7 @@ ${body}`;
         assert.include(zip.get("README.txt")!.toString(), "An archived Space is only here");
         for (const [path, body] of zip) {
           assert.notInclude(path + body.toString(), CANARY);
+          assert.notMatch(path + body.toString(), /\bloft\b/i);
           assert.notInclude(body.toString(), "ghp_");
         }
       }).pipe(Effect.provide(layer)),
@@ -1197,22 +1209,8 @@ ${body}`;
         assert.include(zip.get("README.txt")!.toString(), words);
         assert.include(guide, words);
       }
-      // Each section the zip holds is named in its README and in the app's short form.
-      const shortForm = NodeFS.readFileSync(
-        NodePath.resolve(
-          import.meta.dirname,
-          "../../../../../packages/client-runtime/src/avalon/avalonCompanyProfile.ts",
-        ),
-        "utf8",
-      );
-      for (const [file, said] of [
-        ["memory.jsonl", "company memory"],
-        ["Spaces/", "your Spaces and their records"],
-      ] as const) {
+      for (const file of ["memory.jsonl", "Spaces/"])
         assert.include(zip.get("README.txt")!.toString(), file);
-        assert.include(shortForm, said);
-      }
-      assert.include(shortForm, "standing rules");
       // No rules saved here, so no file and no line for one.
       assert.notInclude(zip.get("README.txt")!.toString(), "standing-rules.md");
 

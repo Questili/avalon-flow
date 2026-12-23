@@ -8,6 +8,7 @@ import type { Automation } from "../automations.ts";
 import type { C } from "../lang.ts";
 import { figureLabel, labelOf, readable } from "../service/words.ts";
 import { figureKeyOf, formatFigureValue, kindOneWord, stageWord } from "./evaluate.ts";
+import { isLateAgent } from "./lateAgent.ts";
 
 const listed = (words: ReadonlyArray<string>) =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
@@ -130,6 +131,8 @@ export const automationSays = (
 ) => {
   const { space, when, does } = automation;
   const s = about ? "s" : "";
+  if (isLateAgent({ part: automation.name }))
+    return `Ask${s} the agent that has it ${whenSays(c, space, wireWhen(c, automation, home), home)}`;
   if (when.on === "given" && "tell" in does && does.tell.every((who) => who === when.field)) {
     const { fields } = c.kinds[when.kind]!;
     const one = an(kindOneWord(c, when.kind).toLowerCase());

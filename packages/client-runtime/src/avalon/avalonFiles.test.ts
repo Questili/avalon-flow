@@ -14,7 +14,6 @@ import {
   AVALON_FILES_MAX_BYTES,
   avalonFileActionLabel,
   avalonFileAuthor,
-  avalonFileViewerSearch,
   avalonFileViewerTarget,
   avalonFileVersions,
   avalonFileActions,
@@ -72,12 +71,6 @@ describe("avalonFileViewerTarget", () => {
     });
     expect(avalonFileViewerTarget({ doc: "not a key" })).toBeNull();
     expect(avalonFileViewerTarget({})).toBeNull();
-    expect(
-      avalonFileViewerSearch({ _tag: "doc", key: "D-4" as never, section: "pricing" }),
-    ).toEqual({
-      doc: "D-4",
-      section: "pricing",
-    });
   });
 });
 

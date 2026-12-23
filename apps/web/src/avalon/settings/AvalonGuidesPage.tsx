@@ -64,8 +64,11 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
       case "settings:rules":
         openAvalonSettings(router.history, "rules");
         return;
-      case "settings:check-ins":
-        openAvalonSettings(router.history, "check-ins");
+      case "scheduled":
+        void navigate({
+          to: "/avalon/$environmentId/$orgId/scheduled",
+          params: { environmentId: props.environmentId, orgId: props.orgId },
+        });
         return;
       case "settings:connections":
         openAvalonSettings(router.history, "connections");
@@ -122,7 +125,7 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
       </div>
 
       {topic.id === "getting-started" && ownerLevel ? (
-        <AvalonOwnerSetupChecklist target={props} inGuides />
+        <AvalonOwnerSetupChecklist target={props} />
       ) : null}
 
       <AvalonSettingsSection title={m(topic.title)} description={m(topic.summary)}>

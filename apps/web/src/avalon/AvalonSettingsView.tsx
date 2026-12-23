@@ -54,7 +54,6 @@ import {
 } from "../components/ui/sidebar";
 import { isChatOnlySession } from "./avalonChatOnlySession";
 import { cn } from "../lib/utils";
-import { AvalonCheckInsPage } from "./AvalonCheckIns";
 import { AvalonConnectServer } from "./AvalonConnectServer";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsNotifications } from "./settings/AvalonNotificationsPage";
@@ -486,8 +485,6 @@ function AvalonSettingsPageBody(props: {
       return <AvalonTeamView key={target.orgId} {...target} />;
     case "agents":
       return <AvalonAgentsPage {...target} />;
-    case "check-ins":
-      return <AvalonCheckInsPage {...target} />;
     case "connections":
       return <AvalonConnectionsPage />;
     case "memory":

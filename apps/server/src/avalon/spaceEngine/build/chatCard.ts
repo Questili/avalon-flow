@@ -7,11 +7,14 @@ import {
   AvalonWakeupId,
   AvalonWidgetId,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { turnChat } from "../../lead/Audience.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
@@ -20,9 +23,8 @@ import { sealPlans, type SpaceActFile } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
 import type { Cmd } from "../types.ts";
 import { prepareActCard } from "./actCard.ts";
-import { canText } from "./can.ts";
-import { DIFFERENT_ANSWER, SpaceBuildHost } from "./build.ts";
-import type { ManageChange } from "./govern.ts";
+import { SpaceBuildHost } from "./build.ts";
+import type { ManageChange, Proposed } from "./govern.ts";
 
 /** Publish cards of one draft nobody has answered yet: a new ask replaces them. */
 const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
@@ -39,77 +41,57 @@ const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
   return rows.map((row) => row.id);
 });
 
-/** Puts each publish card in the chat that asked, its buttons sealed to this draft and this check. */
-export const postCards = Effect.fn("SpacePublishCard.post")(function* (
+/** Puts the publish card in the chat that asked, its button sealed to this draft and this check. */
+export const postCard = Effect.fn("SpacePublishCard.post")(function* (
   lead: Lead,
   orgId: AvalonOrgId,
-  cards: ReadonlyArray<AvalonEnginePublishCard>,
+  { draftId, checkId, name, backTo, isNew }: AvalonEnginePublishCard,
+  detail: string,
+  more = false,
 ) {
   const chat = yield* turnChat(lead);
   if (chat === undefined) return;
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* AvalonLevelGate;
   const chatId = AvalonChatId.make(chat.chatId);
-  const [first] = cards;
-  if (first === undefined) return;
-  const older = yield* unanswered(orgId, chatId, first.draftId);
-  const posted = yield* sql.withTransaction(
-    Effect.forEach(cards, (card, at) =>
-      Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        const { draftId, checkId, question, backTo, can } = card;
-        const what =
-          backTo === undefined
-            ? `Publish ${card.name}?`
-            : `Go back to version ${backTo} of ${card.name}?`;
-        const answers = question?.answers ?? [];
-        const more = at < cards.length - 1;
-        return yield* gate.ask(
-          { ...lead, wakeupId: AvalonWakeupId.make(lead.wakeupId) },
-          {
-            chatId,
-            spaceDraft: draftId,
-            clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
-            question: !more
-              ? what
-              : question !== undefined || can !== undefined
-                ? `${card.name}: is this right?`
-                : `${card.name}: is this who should see it?`,
-            // The question comes last, right above its answers.
-            detail: [
-              card.lines.join("\n"),
-              ...(can === undefined ? [] : [canText(can)]),
-              ...(question === undefined ? [] : [question.ask]),
-            ].join("\n\n"),
-            options: [
-              ...(answers.length
-                ? answers.map((label) => ({ label }))
-                : [{ label: more ? "Right" : "Publish", kind: "yes" as const }]),
-              { label: "Not now", kind: "no" as const },
-            ],
-          },
-          (widget) =>
-            sealPlans({
-              orgId,
-              chatId,
-              widgetId: AvalonWidgetId.make(widget.widgetId),
-              now,
-              plans: (answers.length ? answers : [undefined]).map((answer, index) => ({
-                optionId: `option-${index + 1}`,
-                plan: {
-                  kind: "space_publish" as const,
-                  draftId,
-                  checkId,
-                  ...(answer === undefined ? {} : { answer }),
-                },
-              })),
-            }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-        );
-      }),
-    ),
+  const older = yield* unanswered(orgId, chatId, draftId);
+  const posted = yield* gate.ask(
+    { ...lead, wakeupId: AvalonWakeupId.make(lead.wakeupId) },
+    {
+      chatId,
+      spaceDraft: draftId,
+      clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
+      question:
+        backTo !== undefined
+          ? `Go back to version ${backTo} of ${name}?`
+          : `${isNew ? "Publish" : "Update"} ${name}?`,
+      detail,
+      options: [
+        {
+          label: backTo !== undefined ? "Go back" : isNew ? "Publish" : "Update",
+          kind: "yes" as const,
+        },
+        { label: "Not now", kind: "no" as const },
+      ],
+    },
+    (widget) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        sealPlans({
+          orgId,
+          chatId,
+          widgetId: AvalonWidgetId.make(widget.widgetId),
+          now,
+          plans: [
+            {
+              optionId: "option-1",
+              plan: { kind: "space_publish", draftId, checkId, ...(more ? { more } : {}) },
+            },
+          ],
+        }),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
   );
-  const replaced = older.filter((id) => !posted.some((widget) => widget.widgetId === id));
-  if (replaced.length) yield* gate.closeReplaced(lead, replaced, posted[0]?.widgetId);
+  const replaced = older.filter((id) => id !== posted.widgetId);
+  if (replaced.length) yield* gate.closeReplaced(lead, replaced, posted.widgetId);
 });
 
 /** Puts a change to a live Space in front of an owner: who may open it, or whether it runs. */
@@ -118,20 +100,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   orgId: AvalonOrgId,
   space: string,
   change: ManageChange,
-  shown: {
-    readonly version: number;
-    readonly question: string;
-    readonly detail: string;
-    readonly yes: string;
-    /** Roles of other Spaces it can give in the same tap, or leave out. */
-    readonly beside?:
-      | {
-          readonly yes: string;
-          readonly only: string;
-          readonly roles: NonNullable<Extract<ManageChange, { readonly role: string }>["beside"]>;
-        }
-      | undefined;
-  },
+  shown: Proposed,
 ) {
   const chat = yield* turnChat(lead);
   if (chat === undefined)
@@ -142,13 +111,15 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* AvalonLevelGate;
   const chatId = AvalonChatId.make(chat.chatId);
-  const { version, question, detail, yes, beside } = shown;
+  const { version, question, detail, yes, beside, also = [] } = shown;
+  const giving = (roles: NonNullable<Proposed["also"]>) =>
+    "role" in change && roles.length > 0 ? { ...change, beside: roles } : change;
   const taps =
-    beside === undefined || !("role" in change)
-      ? [{ label: yes, change }]
+    beside === undefined
+      ? [{ label: yes, change: giving(also) }]
       : [
-          { label: beside.yes, change: { ...change, beside: beside.roles } },
-          { label: beside.only, change },
+          { label: beside.yes, change: giving([...also, ...beside.roles]) },
+          { label: beside.only, change: giving(also) },
         ];
   const which = "person" in change ? `${change.role}:${change.person}` : "";
   yield* gate.ask(
@@ -179,6 +150,58 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   );
 });
 
+/** Closes every publish card whose tap would now publish nothing: its draft moved on, is live or is gone. */
+export const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
+  orgId: AvalonOrgId,
+  chat: Pick<AvalonChatService["Service"], "closeReplaced">,
+) {
+  const build = yield* SpaceBuildHost;
+  if (build === undefined) return;
+  const sql = yield* SqlClient.SqlClient;
+  const open = yield* sql<{ id: string; draftId: string; checkId: string }>`SELECT DISTINCT
+      p.widget_id AS id, json_extract(p.plan_json, '$.draftId') AS "draftId",
+      json_extract(p.plan_json, '$.checkId') AS "checkId"
+    FROM avalon_card_plans p JOIN avalon_widgets w USING (org_id, chat_id, widget_id)
+    WHERE p.org_id = ${orgId} AND w.closed_at IS NULL
+      AND json_extract(p.plan_json, '$.kind') = 'space_publish'`;
+  for (const card of open) {
+    const stands = yield* build.cardStands(orgId, card.draftId, card.checkId);
+    if (stands === "open") continue;
+    yield* chat.closeReplaced({
+      orgId,
+      widgetId: AvalonWidgetId.make(card.id),
+      outcome:
+        stands === "live"
+          ? { title: "Published", text: "Published from its draft." }
+          : stands === "gone"
+            ? { title: "Discarded", text: "The draft was discarded." }
+            : { title: "Out of date", text: "The draft changed after this card." },
+    });
+  }
+});
+
+/** Runs it once now, then after every draft saved or discarded and every change to a Space. */
+export const followPublishCards = Effect.fn("SpacePublishCard.follow")(function* (
+  orgId: AvalonOrgId,
+  chat: Pick<AvalonChatService["Service"], "closeReplaced">,
+) {
+  const build = yield* SpaceBuildHost;
+  if (build === undefined) return;
+  const { seq } = yield* build.store.company(orgId);
+  yield* Stream.succeed(undefined).pipe(
+    Stream.concat(Stream.merge(build.store.changes(orgId, seq ?? 0), build.draftsMoved)),
+    // While one pass runs, any number of changes ask for one more.
+    Stream.buffer({ capacity: 1, strategy: "sliding" }),
+    Stream.runForEach(() =>
+      closeUnfitCards(orgId, chat).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Avalon could not close old publish cards", Cause.pretty(cause)),
+        ),
+      ),
+    ),
+  );
+});
+
 const offNow = new AvalonChatError({
   reason: "unavailable",
   message: "Spaces are unavailable right now.",
@@ -203,43 +226,30 @@ export const manageFromCard = Effect.fn("SpaceManageCard.manage")(function* (
 /** An owner's tap on a publish card. A tap that no longer fits publishes nothing and says why. */
 export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
   tap: { readonly orgId: AvalonOrgId; readonly personId: AvalonPersonId },
-  plan: {
-    readonly draftId: string;
-    readonly checkId: string;
-    readonly answer?: string | undefined;
-  },
+  plan: { readonly draftId: string; readonly checkId: string; readonly more?: boolean | undefined },
 ) {
   const build = yield* SpaceBuildHost;
   if (build === undefined) return yield* offNow;
   const { orgId, personId } = tap;
   const asker = { orgId, personId, owner: yield* ownerLevel(orgId, personId) };
-  return yield* Effect.gen(function* () {
-    const card = yield* build.publish(asker, {
-      draftId: plan.draftId,
-      checkId: plan.checkId,
-      ...(plan.answer === undefined ? {} : { answer: plan.answer }),
-    });
-    const draft = yield* build.draft(asker, plan.draftId);
-    return draft.card === null
-      ? {
-          title: `${card.name} is live`,
-          text:
-            card.asks === undefined
-              ? "Open it from Spaces."
-              : "Only owners can open it now. To give it to people, open it, then Who can open it.",
-        }
-      : { title: "Noted", text: "One more card to read, then it goes live." };
-  }).pipe(
+  return yield* build.publish(asker, { draftId: plan.draftId, checkId: plan.checkId }).pipe(
+    Effect.map((card) => ({
+      title: card.version === 1 ? `${card.name} is live` : `${card.name} is updated`,
+      text:
+        card.asks === undefined
+          ? "It is under Spaces."
+          : "Only owners can open it until you share it.",
+      // While its agent carries on here, whoever tapped stays to see it finish.
+      ...(plan.more === true
+        ? {}
+        : {
+            space: card.space,
+            ...(card.asks === undefined ? {} : { unheld: card.asks }),
+          }),
+    })),
     Effect.catchTags({
       AvalonChatError: (error) =>
-        Effect.succeed({
-          title:
-            error.message === DIFFERENT_ANSWER
-              ? "Not published: it gives a different answer"
-              : "Not published",
-          text: error.message,
-          refused: true as const,
-        }),
+        Effect.succeed({ title: "Not published", text: error.message, refused: true as const }),
     }),
   );
 });
@@ -257,9 +267,10 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     readonly askerId: AvalonPersonId;
     readonly commands: ReadonlyArray<Cmd>;
     readonly files?: ReadonlyArray<SpaceActFile>;
+    readonly more?: true | undefined;
   },
 ) {
-  const { askerId, commands, files = [] } = input;
+  const { askerId, commands, files = [], more } = input;
   const chat = yield* turnChat(lead);
   if (chat === undefined)
     return yield* new AvalonChatError({
@@ -281,7 +292,8 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     commands,
     files,
   });
-  const { plan, question, detail, button, line } = prepared;
+  const { question, detail, button, line } = prepared;
+  const plan = more === true ? { ...prepared.plan, more } : prepared.plan;
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* AvalonLevelGate;
   const chatId = AvalonChatId.make(chat.chatId);
@@ -314,6 +326,7 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
           widgetId: AvalonWidgetId.make(posted.widgetId),
           now,
           plans: [{ optionId: "option-1", plan }],
+          ...(more === true ? { again: true as const } : {}),
         }),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
   );

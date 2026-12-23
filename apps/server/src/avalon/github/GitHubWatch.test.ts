@@ -68,6 +68,9 @@ import {
 } from "./githubWatchStore.ts";
 import { WRITE_BRANCH_PREFIX } from "../memory/MemoryConfig.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { EVERYTHING } from "../spaceEngine/waits/query.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 
 const orgId = AvalonOrgId.make(STORED_ID.defaultOrg);
@@ -398,6 +401,66 @@ describe("AvalonGitHubWatch", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("a linked record follows its pull request, once for each thing it does", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const pull = (title: string) =>
+        github.openItem({
+          repo: REPO,
+          pull: true,
+          author: "teammate-a",
+          association: "COLLABORATOR",
+          title,
+        });
+      const [rates, footer, first, second] = ["Rates", "Footer", "Try one", "Try two"].map(pull);
+      const task = (title: string, ...pulls: ReadonlyArray<number>) =>
+        addTask(orgId, ownerId, {
+          title,
+          also: { web_links: pulls.map((n) => `https://github.com/${REPO}/pull/${n}`) },
+        });
+      const freight = yield* task("Freight rates", rates!);
+      const invoice = yield* task("Invoice footer", footer!);
+      const retried = yield* task("Tried twice", first!, second!);
+      const move = (id: string, by: string) =>
+        writeAs(orgId, ownerId, [{ do: "move", id, by, with: {} }]);
+      yield* move(freight, "start");
+      yield* move(invoice, "start");
+      yield* move(retried, "start");
+      const stage = (id: string) =>
+        Effect.flatMap(spaceStore(), (store) => store.record(orgId, EVERYTHING, id)).pipe(
+          Effect.map((row) => row?.stage),
+        );
+      const act = (what: "requestReview" | "merge" | "close", number: number) =>
+        github[what]({ repo: REPO, number, actor: "teammate-a" });
+
+      act("requestReview", rates!);
+      act("requestReview", footer!);
+      yield* look(github);
+      assert.strictEqual(yield* stage(freight), "waiting");
+      assert.strictEqual(yield* stage(invoice), "waiting");
+      // What a person does with it after is left alone until something new happens there.
+      yield* move(freight, "start");
+      act("requestReview", rates!);
+      yield* look(github);
+      assert.strictEqual(yield* stage(freight), "doing");
+
+      act("merge", rates!);
+      act("close", footer!);
+      act("close", first!);
+      yield* look(github);
+      assert.strictEqual(yield* stage(freight), "done");
+      assert.strictEqual(yield* stage(invoice), "open");
+      // Its other pull request is still open, so the work goes on there.
+      assert.strictEqual(yield* stage(retried), "doing");
+
+      yield* move(freight, "reopen");
+      act("merge", rates!);
+      yield* look(github);
+      assert.strictEqual(yield* stage(freight), "open");
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("a teammate's PR is reviewed once; an unchanged look reads nothing more", () => {
     const { github, layer } = setup();

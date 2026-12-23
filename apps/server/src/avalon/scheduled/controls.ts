@@ -75,10 +75,10 @@ export const resumeSchedule = Effect.fn("AvalonScheduled.resumeSchedule")(functi
   return nextAt;
 });
 
-/** Shown on the card of a schedule set after outside text, until its person taps Resume. */
-const AFTER_OUTSIDE = "Set after reading outside text, so it starts only when you tap Resume.";
+/** Shown on the card of a schedule set after outside text, until its person taps Start. */
+const AFTER_OUTSIDE = "Set after reading outside text, so it starts only when you tap Start.";
 
-/** Held for outside text: only Resume starts it, not even one Run now. */
+/** Held for outside text: only Start starts it, not even one Run now. */
 export const heldAfterOutside = (row: Pick<SourceRow, "pausedAt" | "note">) =>
   row.pausedAt !== null && row.note === AFTER_OUTSIDE;
 

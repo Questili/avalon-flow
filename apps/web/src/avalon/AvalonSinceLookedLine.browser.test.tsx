@@ -91,40 +91,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonDocPage } from "./AvalonDocPage";
-import { scrollIntoViewRespectingMotion } from "./AvalonSinceLookedLine";
 import { avalonFiles } from "./useAvalonFiles";
-
-const box = (tag: string, css: string) => {
-  const element = document.createElement(tag);
-  element.style.cssText = css;
-  return element;
-};
-
-const mounted = (element: HTMLElement) => {
-  document.body.append(element);
-  return { [Symbol.dispose]: () => element.remove() };
-};
-
-describe("scrollIntoViewRespectingMotion", () => {
-  it("moves only the section's own scroller, never the clipped page around it", () => {
-    using _reduced = vi
-      .spyOn(window, "matchMedia")
-      .mockReturnValue({ matches: true } as MediaQueryList);
-    // The app shell: a clipped frame whose content runs past it, holding the sheet's scroller.
-    const frame = box("main", "height: 300px; overflow: hidden");
-    const scroller = box("div", "height: 300px; overflow-y: auto");
-    // The section sits near the scroller's end, so the scroller alone can't bring it to the top.
-    const section = box("section", "height: 100px");
-    scroller.append(box("div", "height: 500px"), section);
-    frame.append(scroller, box("div", "height: 200px"));
-    using _frame = mounted(frame);
-
-    scrollIntoViewRespectingMotion(section);
-
-    expect(scroller.scrollTop).toBe(300);
-    expect(frame.scrollTop).toBe(0);
-  });
-});
 
 describe("AvalonDocPage since-looked line", () => {
   it("does not draw the since-looked line when the single change is the version Updated already names", async () => {
@@ -192,7 +159,7 @@ describe("AvalonDocPage since-looked line", () => {
     expect(document.querySelector('[data-slot="avalon-since-looked"]')).toBeNull();
   });
 
-  it("hides Restore, Export, and See changes on generated PDF docs and confirms Delete on deletable docs", async () => {
+  it("hides Restore, Export, and See changes on generated PDF docs and deletes a deletable doc with Undo", async () => {
     const rheaId = AvalonPersonId.make("rhea");
     const rhea = { _tag: "person", personId: rheaId } as const;
     const pdfV1 = {
@@ -324,21 +291,12 @@ describe("AvalonDocPage since-looked line", () => {
     expect(page.getByRole("button", { name: "See changes" }).query()).toBeNull();
     await expect.element(page.getByRole("button", { name: "Open PDF" }).first()).toBeVisible();
 
-    // Close History sheet and check Doc actions menu hides Export and confirms Delete.
+    // Close History sheet and check Doc actions menu hides Export and deletes with Undo.
     await screen.rerender(renderDoc(false));
     await userEvent.click(page.getByRole("button", { name: "Doc actions" }));
     expect(page.getByRole("menuitem", { name: /Export/ }).query()).toBeNull();
     await userEvent.click(page.getByRole("menuitem", { name: "Delete" }));
 
-    const confirm = page.getByRole("alertdialog");
-    await expect.element(confirm.getByText("Delete this document?")).toBeVisible();
-    await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
-    await expect.element(confirm).not.toBeInTheDocument();
-    expect(state.trashed).toEqual([]);
-
-    await userEvent.click(page.getByRole("button", { name: "Doc actions" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Delete" }));
-    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
     await vi.waitFor(() => expect(state.trashed).toEqual([["F-99"]]));
     expect(onGo).toHaveBeenCalledWith(null);
   });

@@ -1,12 +1,9 @@
 import type { AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { noticeHolder } from "../../pulse/holderNotice.ts";
-import { AvalonPushSender } from "../../push/AvalonPushSenderService.ts";
-import { shortHash } from "../../shortHash.ts";
+import { tell, type News } from "../../bell/bell.ts";
 import { heardStep } from "../triggers/them.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import {
@@ -16,16 +13,8 @@ import {
   readOpenRecords,
   type OpenRecord,
 } from "./query.ts";
-import { overReminders } from "./reminded.ts";
 import { peopleNames } from "../store/titles.ts";
-import {
-  mayTellNow,
-  namesOfTold,
-  oneOrSeveral,
-  type carrier,
-  type Reachable,
-  type Told,
-} from "./tell.ts";
+import { mayTellNow, type Reachable } from "./tell.ts";
 
 const encodeRows = Schema.encodeSync(
   Schema.fromJsonString(
@@ -70,13 +59,15 @@ const finisher = Effect.fn("SpaceWaits.finisher")(function* (
  * it themselves, not when the Space tells them of that step, and not when they can no longer open it. What was finished before the first sweep
  * is never told, and neither is what an import brought in.
  */
-export const sweepDone = Effect.fn("SpaceWaits.sweepDone")(function* (input: {
-  readonly orgId: AvalonOrgId;
-  readonly at: number;
-  readonly companyMoment: string;
-  readonly people: ReadonlyMap<string, Reachable>;
-  readonly by: Effect.Success<ReturnType<typeof carrier>>;
-}) {
+export const sweepDone = Effect.fn("SpaceWaits.sweepDone")(function* (
+  input: {
+    readonly orgId: AvalonOrgId;
+    readonly at: number;
+    readonly companyMoment: string;
+    readonly people: ReadonlyMap<string, Reachable>;
+  },
+  telling = true,
+) {
   const { orgId } = input;
   const moment = input.companyMoment;
   const sql = yield* SqlClient.SqlClient;
@@ -177,23 +168,16 @@ export const sweepDone = Effect.fn("SpaceWaits.sweepDone")(function* (input: {
           ON CONFLICT (org_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq)`;
       }),
     );
-  // A reminder leaves their phone once it is answered, passed on, finished or gone.
-  const push = yield* Effect.serviceOption(AvalonPushSender);
-  if (Option.isSome(push)) {
-    const keys = yield* overReminders(orgId, moment);
-    if (keys.length > 0) yield* push.value.settle(orgId, { keys });
-  }
-  if (input.by === undefined) return 0;
-  return yield* tellAskers({ ...input, by: input.by, looked });
+  if (!telling) return 0;
+  return yield* tellAskers({ ...input, looked });
 });
 
-/** What is finished and not yet told, each person's in one message, when they may be written to. */
+/** What is finished and not yet told, when each person may be written to. */
 const tellAskers = Effect.fn("SpaceWaits.tellAskers")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly at: number;
   readonly companyMoment: string;
   readonly people: ReadonlyMap<string, Reachable>;
-  readonly by: NonNullable<Effect.Success<ReturnType<typeof carrier>>>;
   readonly looked: ReadonlyMap<string, ReadonlyArray<string>>;
 }) {
   const { orgId } = input;
@@ -207,7 +191,7 @@ const tellAskers = Effect.fn("SpaceWaits.tellAskers")(function* (input: {
   for (const [id, all] of Map.groupBy(waiting, (one) => one.addedBy)) {
     const person = input.people.get(id);
     if (person !== undefined && !(yield* mayTellNow(orgId, person, input.at))) continue;
-    const lines: Array<Told> = [];
+    const news: Array<News> = [];
     if (person !== undefined) {
       const who = yield* store.who(orgId, { id, owner: person.owner });
       const names = yield* peopleNames(orgId, [...new Set(all.flatMap((one) => one.doneBy ?? []))]);
@@ -224,42 +208,25 @@ const tellAskers = Effect.fn("SpaceWaits.tellAskers")(function* (input: {
           const record = seen.get(one.id);
           if (record === undefined) continue;
           const by = one.doneBy === null ? undefined : names.get(one.doneBy);
-          const place = `${record.title} (${record.spaceName})`;
-          const as = (what: string) =>
-            by === undefined ? `Done: ${what}.` : `${by} finished ${what}.`;
-          const line = by === undefined ? `${place} is done.` : as(place);
-          lines.push({ line, as, title: record.title, id: one.id, group: one.doneBy ?? "" });
+          news.push({
+            id: `done:${one.id}@${one.doneSeq}`,
+            about: `${one.id}:done`,
+            title: record.title,
+            line: by === undefined ? "Done" : `${by} finished it`,
+            records: [one.id],
+          });
         }
       }
     }
     // Said and forgotten together, or neither.
-    const sent = yield* sql.withTransaction(
+    yield* sql.withTransaction(
       Effect.gen(function* () {
-        if (person !== undefined && lines.length > 0) {
-          const messageId = yield* noticeHolder({
-            orgId,
-            personId: person.personId,
-            agentId: input.by.agentId,
-            body: oneOrSeveral(
-              lines,
-              (count) => `${count} more you asked for ${count === 1 ? "is" : "are"} done.`,
-            ),
-            names: namesOfTold(lines),
-            key: shortHash(
-              ["engine-done", orgId, id, ...all.map((one) => `${one.id}@${one.doneSeq}`)].join(
-                "\0",
-              ),
-              32,
-            ),
-          });
-          if (messageId === undefined) return 0;
-        }
+        yield* tell({ orgId, personId: id, news });
         yield* sql`DELETE FROM avalon_engine_wait_open WHERE org_id = ${orgId}
           AND record_id IN (SELECT value FROM json_each(${encodeIds(all.map((one) => one.id))}))`;
-        return lines.length;
       }),
     );
-    told += sent;
+    told += news.length;
   }
   return told;
 });

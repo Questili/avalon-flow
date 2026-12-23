@@ -234,7 +234,7 @@ export const runAgentCreation = Effect.fn("AvalonAgentUpdate.create")(function* 
           }
         : { title: "Not changed", text: `${plan.name} stays on its model.` }
       : plan.create
-        ? { title: "Created", text: `${plan.name} is ready.` }
+        ? { title: `Created ${plan.name}`, text: `${plan.name} is ready.` }
         : { title: "Not created", text: "The agents stayed as they were." };
   for (const { widgetId } of others) yield* chat.closeReplaced({ orgId, widgetId, outcome });
   return outcome;

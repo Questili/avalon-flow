@@ -28,6 +28,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import { tellOwners } from "../bell/bell.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import type { AgentIdentity } from "../chat/AvalonIdentity.ts";
@@ -395,24 +396,27 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  // Said once per wake-up in the lead's owner chat, so a routine's lost post isn't silent.
+  // Told once per wake-up, so a routine's lost post isn't silent.
   const tellOwner = Effect.fn("AvalonLevelGate.tellOwner")(
     function* (turn: Turn, chatId: AvalonChatId) {
-      const [row] = yield* sql<{ ownerChatId: string; name: string; title: string | null }>`
-        SELECT l.owner_chat_id AS "ownerChatId", l.name, c.title FROM avalon_leads l
+      const [row] = yield* sql<{ name: string; title: string | null }>`
+        SELECT l.name, c.title FROM avalon_leads l
         JOIN avalon_chats c ON c.org_id = l.org_id AND c.chat_id = ${chatId}
         WHERE l.org_id = ${turn.orgId} AND l.agent_id = ${turn.agentId}
         ORDER BY l.agent_id`;
       if (row === undefined) return false;
-      yield* chat.notice({
+      yield* tellOwners({
         orgId: turn.orgId,
-        chatId: AvalonChatId.make(row.ownerChatId),
-        messageId: AvalonMessageId.make(`${STORED_ID.privateDestination}${turn.wakeupId}`),
-        audience: "owner",
-        body: `${row.name} couldn't post in ${row.title ?? "a group"}: other people are in it.`,
+        news: {
+          id: `${STORED_ID.privateDestination}${turn.wakeupId}`,
+          title: row.title ?? "A group",
+          line: `${row.name} couldn't post here: other people are in it`,
+          to: { _tag: "chat", chatId },
+        },
       });
       return true;
     },
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.catchCause((cause) =>
       Effect.logWarning("Avalon could not tell the owner about a withheld post", { cause }).pipe(
         Effect.as(true),

@@ -17,13 +17,13 @@ import {
   avalonAskView,
   avalonAskWidgetView,
   avalonChatDirect,
-  makeAvalonAskCards,
   type AvalonAskCard,
   type AvalonAsksGetResult,
   type AvalonAskView,
   type AvalonAskViewer,
   avalonAskWordsTooLong,
 } from "./avalonAskBlocks.ts";
+import { readAvalonAskInPlace } from "./avalonAskRead.ts";
 
 import {
   clearAvalonAsk,
@@ -107,7 +107,7 @@ describe("avalonAskView", () => {
       rows: [{ label: "Received", value: "25,000", was: "20,000" }],
     });
 
-    // Unmarked, the first answer or submit is the main one.
+    // Unmarked, the only answer is the main one, and of several none is.
     const unmarked = {
       ...payment,
       buttons: payment.buttons.map(({ main: _main, ...button }) => button),
@@ -115,6 +115,9 @@ describe("avalonAskView", () => {
     expect(blocksOf(avalonAskView(card(unmarked), rhea, to("rhea"))).buttons[0]?.id).toBe(
       "not-now",
     );
+    const days = ["Monday", "Wednesday"].map((label) => ({ id: label, label, does: "answer" }));
+    const level = blocksOf(avalonAskView(card({ ...payment, buttons: days }), rhea, to("rhea")));
+    expect(level.buttons.map((button) => button.main)).toEqual([false, false]);
   });
 
   it("offers a personal ask to its person only, and an owner-level ask to any owner or co-owner", () => {
@@ -204,7 +207,7 @@ describe("avalonAskView", () => {
     const chose = (viewer: AvalonAskViewer) =>
       avalonAskEnded(blocksOf(avalonAskView(tapped, viewer, toOwners)), viewer.personId, {
         answer: { label: "Record it", personId: "meera" as AvalonPersonId },
-        outcome: { text: "Record it", refused: false },
+        outcome: { text: "Record it" },
         closedLine: "Expired",
       });
     expect(chose(rhea)).toEqual({
@@ -213,13 +216,13 @@ describe("avalonAskView", () => {
     });
     expect(chose(meera).outcome).toBe("You chose “Record it”.");
 
-    // A plan's own outcome follows the choice; words are the person's own, as Avalon took them.
+    // A plan's own outcome says it all; words are the person's own, as Avalon took them.
     const ran = avalonAskEnded(blocksOf(avalonAskView(tapped, rhea, toOwners)), rhea.personId, {
       answer: { label: "Record it", personId: "meera" as AvalonPersonId },
-      outcome: { text: "Recorded 25,000 against INV-7.", refused: false },
+      outcome: { text: "Recorded 25,000 against INV-7." },
       closedLine: "Expired",
     });
-    expect(ran.outcome).toBe("Meera chose “Record it”. Recorded 25,000 against INV-7.");
+    expect(ran.outcome).toBe("Recorded 25,000 against INV-7.");
     const words = card(payment, {
       decidedBy: { personId: "rhea", name: "Rhea" },
       answerWords: "Friday works, after the audit.",
@@ -249,7 +252,7 @@ describe("avalonAskView", () => {
     const said = (state: AvalonChoiceCardState, label: string, viewer: AvalonAskViewer) =>
       avalonAskEnded(blocksOf(avalonAskView(state, viewer, to("rhea"))), viewer.personId, {
         answer: { label, personId: "rhea" as AvalonPersonId },
-        outcome: { text: state.outcome?.text ?? label, refused: false },
+        outcome: { text: state.outcome?.text ?? label },
         closedLine: "Expired",
       }).outcome;
     const dismissed = by(AVALON_CHOICE_DISMISS_ACTION, {
@@ -417,39 +420,18 @@ describe("an ask line in a group chat", () => {
         expect(avalonAskInPlace(line, arjun)).toEqual({ kind: "line" });
         expect(avalonAskInPlace({}, zoya)).toEqual({ kind: "line" });
         expect(avalonAskInPlace(line, zoya)).toEqual({ kind: "card", askId: "ask-14" });
-        // An owner-level ask's personId is its home, not a reader: it is read from Waiting on you.
+        // An owner-level ask's personId is its home, not a reader: it is read from Home.
         const owners = { askRef: { ...line.askRef, ownerLevel: true } } as typeof line;
         expect(avalonAskInPlace(owners, zoya)).toEqual({ kind: "line" });
 
-        const reads: Array<string> = [];
-        let revision = 1;
-        const cards = makeAvalonAskCards((askId) =>
-          Effect.sync(() => {
-            reads.push(askId);
-            return found(revision);
-          }),
-        );
-        expect(yield* cards.get("ask-14")).toEqual({ kind: "card", ask: found(1) });
-        yield* cards.get("ask-14");
-        expect(reads).toEqual(["ask-14"]);
-        cards.seen(widget(1));
-        expect(cards.peek("ask-14")).toBeDefined();
-        revision = 2;
-        cards.seen(widget(2));
-        expect(cards.peek("ask-14")).toBeUndefined();
-        expect(yield* cards.get("ask-14")).toEqual({ kind: "card", ask: found(2) });
-        cards.seen(widget(2, "2026-11-30T09:00:00.000Z"));
-        expect(cards.peek("ask-14")).toBeUndefined();
-
-        const gone = makeAvalonAskCards(() =>
-          Effect.fail(new AvalonChatError({ reason: "not_found", message: "No such ask." })),
-        );
-        expect(yield* gone.get("ask-14")).toEqual({ kind: "line" });
-        const down = makeAvalonAskCards(() =>
-          Effect.fail(new AvalonChatError({ reason: "unavailable", message: "Host is busy." })),
-        );
-        expect((yield* Effect.flip(down.get("ask-14"))).reason).toBe("unavailable");
-        expect(down.peek("ask-14")).toBeUndefined();
+        expect(yield* readAvalonAskInPlace(Effect.succeed(found(1)))).toEqual({
+          kind: "card",
+          ask: found(1),
+        });
+        const failing = (reason: "not_found" | "unavailable") =>
+          readAvalonAskInPlace(Effect.fail(new AvalonChatError({ reason, message: "Not now." })));
+        expect(yield* failing("not_found")).toEqual({ kind: "line" });
+        expect((yield* Effect.flip(failing("unavailable"))).reason).toBe("unavailable");
 
         expect(avalonAskWidgetView(widget(1), zoya)?.kind).toBe("blocks");
         // The host's addressee wins over whom the card awaits.

@@ -27,10 +27,17 @@ import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
-import { avalonFormGiven, type AvalonEngineDraft } from "./forms.ts";
+import {
+  avalonFormBegun,
+  avalonFormGiven,
+  avalonFormTells,
+  avalonFormTold,
+  type AvalonEngineDraft,
+} from "./forms.ts";
 import { makeAvalonEngineTaps, type AvalonEngineAnswer } from "./act.ts";
 import { makeAvalonEngineClient } from "./engineClient.ts";
 import { makeAvalonEngineLiveHooks } from "./live.ts";
+import { avalonPickRead, type AvalonPickNear } from "./picks.ts";
 import { useAvalonPicks } from "./pickHooks.ts";
 import {
   avalonHoldList,
@@ -278,25 +285,31 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     space: string,
     kind: string,
     saves = 0,
+    near: AvalonPickNear = [],
   ) {
     const { environmentId, orgId } = target;
     return useAvalonPicks(
       (search) =>
-        avalonListSend({
-          online: () => app.avalonHostConnected(environmentId),
-          send: () =>
-            runAvalonCommand(app.registry, client.engineList, {
-              environmentId,
-              input: {
-                orgId,
-                space,
-                screen: "home",
-                block: `pick.${kind}`,
-                ...(search === "" ? {} : { search }),
-              },
+        avalonPickRead(
+          (more) =>
+            avalonListSend({
+              online: () => app.avalonHostConnected(environmentId),
+              send: () =>
+                runAvalonCommand(app.registry, client.engineList, {
+                  environmentId,
+                  input: {
+                    orgId,
+                    space,
+                    screen: "home",
+                    block: `pick.${kind}`,
+                    ...(search === "" ? {} : { search }),
+                    ...more,
+                  },
+                }),
             }),
-        }),
-      JSON.stringify([environmentId, orgId, space, kind, saves]),
+          near,
+        ),
+      JSON.stringify([environmentId, orgId, space, kind, saves, near]),
     );
   }
 
@@ -331,6 +344,54 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       );
       return lines.length === 0 ? null : lines.join(" ");
     };
+  }
+
+  /**
+   * What a form's fields start as from the records picked on it, such as the price of the item. A
+   * step's form starts from what its own record already says.
+   */
+  function useAvalonEngineTold(
+    target: AvalonScreenTarget,
+    can: AvalonEngineDoable,
+    draft: AvalonEngineDraft,
+    row?: AvalonEngineRow,
+  ): AvalonEngineDraft {
+    const { environmentId, orgId } = target;
+    const { viewer } = useAvalonLiveScope(target);
+    const { kind, id } = can;
+    const step = ["add", "edit", "reverse"].includes(id) ? undefined : id;
+    const picked = JSON.stringify(
+      step === undefined
+        ? [...avalonFormTells(can, draft)]
+        : row === undefined || can.asks.length === 0
+          ? []
+          : [["", row.id]],
+    );
+    const atom = useMemo(
+      () =>
+        Atom.make((get) =>
+          (JSON.parse(picked) as ReadonlyArray<readonly [string, string | null]>).map(
+            ([link, record]) => {
+              if (viewer === null || record === null) return [link, undefined] as const;
+              const input = {
+                orgId,
+                viewer,
+                kind,
+                record,
+                ...(step === undefined ? {} : { step }),
+              };
+              const read = avalonWorkReadState(get(client.engineFormOn({ environmentId, input })));
+              return [
+                link,
+                read._tag === "ready" ? read.value.options[0]?.doable : undefined,
+              ] as const;
+            },
+          ),
+        ),
+      [environmentId, orgId, viewer, kind, picked, step],
+    );
+    const forms = new Map(useAtomValue(atom));
+    return step === undefined ? avalonFormTold(can, forms) : avalonFormBegun(forms.get(""));
   }
 
   /** Sends what a person does. `busy` while one is on its way; a second tap then does nothing new. */
@@ -383,6 +444,11 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         : client.engineDraft({ environmentId, input: { orgId, draftId, viewer } });
     const draft = avalonWorkReadState(useAtomValue(draftAtom));
     const refresh = useAtomRefresh(draftAtom);
+    const shownRead: Read<unknown> =
+      viewer === null ? scope.atom : live.spaces({ environmentId, input: { orgId, viewer } });
+    const refreshShown = useAtomRefresh(shownRead);
+    const mayDiscard = useAtomValue(client.engineDraftDiscard.permissionAtom(environmentId));
+    const [discarding, setDiscarding] = useState(false);
     const view = draft._tag === "ready" ? draft.value : null;
     const wanted = asked !== null && asked.rev === view?.rev ? asked.ask : 0;
     const listens = viewer !== null && view !== null && (wanted > 0 || view.checking === true);
@@ -410,6 +476,30 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       checking: listens && !failed && progress?._tag !== "finished",
       problem: failure,
       check: () => setAsked({ rev: view?.rev ?? 0, ask: (asked?.ask ?? 0) + 1 }),
+      /** Reads again which Spaces and drafts there are. */
+      refreshShown,
+      mayDiscard,
+      /** Stays true once it is gone: whoever discarded it is on their way out. */
+      discarding,
+      /** Resolves to why it is still there, or null once it is gone. */
+      discard: async (rev: number) => {
+        setDiscarding(true);
+        const result = await avalonListSend({
+          online: () => app.avalonHostConnected(environmentId),
+          send: () =>
+            runAvalonCommand(app.registry, client.engineDraftDiscard, {
+              environmentId,
+              input: { orgId, draftId, rev },
+            }),
+        });
+        if (result.ok) {
+          refreshShown();
+          return null;
+        }
+        setDiscarding(false);
+        refresh();
+        return result.problem;
+      },
     };
   }
 
@@ -424,6 +514,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     useAvalonEngineOptions,
     useAvalonEngineAct,
     useAvalonEngineUnseen,
+    useAvalonEngineTold,
     useAvalonEngineLook,
     useAvalonEngineSinceLooked,
     useAvalonEngineRecordSight,

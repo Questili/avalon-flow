@@ -1,4 +1,5 @@
 import { AvalonChatError, AvalonOrgId, type AvalonPersonId } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -6,11 +7,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { figuresIn } from "../../work/figuresInText.ts";
+import { timeIn } from "../../work/money.ts";
+import { ownerZone } from "../../work/recordRows.ts";
 import { kindOfId } from "../engine.ts";
 import { fieldNode, type C, type CKind, type Field, type Node, walk } from "../lang.ts";
 import { movedRecord } from "../movein/keep.ts";
 import { hasKeysTable, normalizeKey } from "../search/keys.ts";
-import { columnOf, readCatalog, tableOf, titleColumns } from "../store/catalog.ts";
+import { columnOf, firstWord, readCatalog, tableOf, titleColumns } from "../store/catalog.ts";
+import { peopleNames } from "../store/titles.ts";
+import { openViewer } from "../store/viewer.ts";
 import type { Company, ListAsk, Raw, RawRow, Who } from "../types.ts";
 import { rightsOf } from "./rights.ts";
 import { spaceStore } from "./SpaceRecords.ts";
@@ -142,7 +147,8 @@ export const resolveRecordRef = Effect.fn("SpaceChatRefs.resolveRef")(function* 
     return { space: cKind.space, kind, id: raw, cKind };
   }
 
-  // Serial field lookup across every live kind that defines a serial field.
+  // Serial field lookup across every live kind that defines a serial field. Here and below, CROSS
+  // JOIN starts from the kind's own table: left to choose, SQLite walks every record of the company.
   const sql = yield* SqlClient.SqlClient;
   const catalog = yield* readCatalog(orgId);
   const needle = raw.toLowerCase();
@@ -155,7 +161,7 @@ export const resolveRecordRef = Effect.fn("SpaceChatRefs.resolveRef")(function* 
       if (col === undefined) continue;
       const [found] = yield* sql.unsafe<{ id: string }>(
         `SELECT i.id AS id FROM ${tableOf(table.kind)} t
-         JOIN avalon_engine_ids i ON i.rid = t.rid
+         CROSS JOIN avalon_engine_ids i ON i.rid = t.rid
          WHERE i.org_id = ? AND t.gone_at IS NULL AND lower(t.${columnOf(col.field)}) = ?
          LIMIT 1`,
         [orgId, needle],
@@ -493,7 +499,7 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
   for (const cKind of Object.values(c.kinds)) {
     const table = catalog.get(cKind.name);
     if (table === undefined) continue;
-    const from = `FROM ${tableOf(table.kind)} t JOIN avalon_engine_ids i ON i.rid = t.rid
+    const from = `FROM ${tableOf(table.kind)} t CROSS JOIN avalon_engine_ids i ON i.rid = t.rid
       WHERE i.org_id = ? AND t.gone_at IS NULL`;
     const titled = titleColumns(cKind, table);
     if (titled.length > 0 && opens(cKind.name)) {
@@ -712,7 +718,7 @@ export const recordsNamed = Effect.fn("SpaceChatRefs.recordsNamed")(function* (
       if (col === undefined) continue;
       const rows = yield* sql.unsafe<{ id: string; name: string }>(
         `SELECT i.id, lower(t.${columnOf(col.field)}) AS name FROM ${tableOf(table.kind)} t
-         JOIN avalon_engine_ids i ON i.rid = t.rid
+         CROSS JOIN avalon_engine_ids i ON i.rid = t.rid
          WHERE i.org_id = ? AND t.gone_at IS NULL
            AND lower(t.${columnOf(col.field)}) IN (SELECT value FROM json_each(?))`,
         [orgId, written],
@@ -776,17 +782,27 @@ export const recordsNamed = Effect.fn("SpaceChatRefs.recordsNamed")(function* (
   return out;
 });
 
-/** A record whose title a text writes, whoever may see it. */
+/** A record whose main name a text writes, whoever may see it. */
 export type TitledRecord = {
   readonly id: string;
-  /** In a stage that ends it. */
-  readonly finished: boolean;
   /** How many other kinds are filed under its own, as invoices and tasks are under a client. */
   readonly under: number;
 };
 
+/** What a title written in `text` as whole words can have before its first space. */
+const firstWordsIn = (text: string) => {
+  const words = new Set<string>();
+  for (const { index } of text.matchAll(/(?<![\p{L}\p{N}])\S/gu)) {
+    const space = text.indexOf(" ", index);
+    const run = text.slice(index, space === -1 ? undefined : space);
+    for (const end of run.matchAll(/(?<=\S)(?![\p{L}\p{N}])/gu)) words.add(run.slice(0, end.index));
+    words.add(run);
+  }
+  return [...words];
+};
+
 /**
- * The records whose titles this text writes, in any case. A title of one word counts only where
+ * The records whose titles this text writes as whole words, in any case. A title of one word counts only where
  * other kinds are filed under it, or every task called "Logo" would be a link. Never shown as it
  * is: `titlesFor` says which of them a reader may open.
  */
@@ -812,46 +828,66 @@ export const recordsTitledIn = Effect.fn("SpaceChatRefs.recordsTitledIn")(functi
     ).length;
   // SQLite lowers only plain letters, so the text must be lowered the same way.
   const folded = text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  const first = encodeStrings(firstWordsIn(folded));
   for (const kind of kinds) {
     const table = catalog.get(kind.name);
     const titled = table === undefined ? [] : titleColumns(kind, table);
     if (table === undefined || titled.length === 0) continue;
-    const all = titled.map((column) => `trim(${column})`);
-    const words = all[0]!;
+    // The rest of a title is only for readers who are shown it, so it decides nothing here.
+    const words = `trim(${titled[0]})`;
     const under = filed(kind.name);
-    const rows = yield* sql.unsafe<{ id: string; stage: string | null }>(
-      `SELECT i.id, t.stage FROM ${tableOf(table.kind)} t JOIN avalon_engine_ids i ON i.rid = t.rid
+    const rows = yield* sql.unsafe<{ id: string }>(
+      `SELECT i.id FROM ${tableOf(table.kind)} t CROSS JOIN avalon_engine_ids i ON i.rid = t.rid
        WHERE i.org_id = ? AND t.gone_at IS NULL AND length(${words}) > 2
+         AND ${firstWord(titled[0]!)} IN (SELECT value FROM json_each(?))
          ${under > 0 ? "" : `AND instr(${words}, ' ') > 0`}
-         ${all.map((one) => `AND instr(?, lower(${one})) > 0`).join(" ")}
+         AND instr(?, lower(${words})) > 0
        ORDER BY t.rid`,
-      [orgId, ...all.map(() => folded)],
+      [orgId, first, folded],
     );
-    for (const { id, stage } of rows)
-      found.push({ id, under, finished: stage !== null && stageFinishes(kind, stage) });
+    for (const { id } of rows) found.push({ id, under });
   }
   return found;
 });
 
-/** Of those, the ones this reader may open, by a title that is one record's to them. */
+/** Of those, the ones whose name this reader is shown, by a title that is one record's to them. */
 export const titlesFor = Effect.fn("SpaceChatRefs.titlesFor")(function* (
   orgId: AvalonOrgId,
   who: Who,
   records: ReadonlyArray<TitledRecord>,
 ) {
   if (records.length === 0) return [];
-  const store = yield* spaceStore();
-  const { c } = yield* store.company(orgId);
-  const titles = yield* store.titles(
-    orgId,
-    who,
-    records.map((one) => one.id),
+  const sql = yield* SqlClient.SqlClient;
+  const company = yield* (yield* spaceStore()).company(orgId);
+  const { c } = company;
+  const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
+  const people = (ids: ReadonlyArray<string>) =>
+    Effect.provideService(peopleNames(orgId, ids), SqlClient.SqlClient, sql);
+  const viewer = yield* openViewer(
+    { org: orgId, who, today: now.slice(0, 10), now, people },
+    company,
   );
-  const seen = records.filter((one) => (titles.get(one.id) ?? "").trim() !== "");
-  const byTitle = Map.groupBy(seen, (one) => titles.get(one.id)!.trim().toLowerCase());
+  const seen = new Map<string, RawRow>();
+  for (const [name, some] of Map.groupBy(records, (one) => kindOfId(one.id))) {
+    const main = c.kinds[name]?.title[0];
+    if (main === undefined) continue;
+    const ids = some.map((one) => one.id);
+    for (const { row } of yield* viewer.rows(name, { ids }, [main, "stage"]))
+      if ((row.cells[main] ?? null) !== null) seen.set(row.id, row);
+  }
+  const titles = yield* viewer.titles(seen.keys());
+  const isOver = ({ id }: TitledRecord) => {
+    const { kind, stage } = seen.get(id)!;
+    return stage !== null && stageFinishes(c.kinds[kind]!, stage);
+  };
+  const byTitle = Map.groupBy(
+    records.filter((one) => (titles.get(one.id) ?? "").trim() !== ""),
+    (one) => titles.get(one.id)!.trim().toLowerCase(),
+  );
   return [...byTitle.values()].flatMap((same) => {
     // Among records of one title, the one still going, then the one most is filed under.
-    const going = same.some((one) => !one.finished) ? same.filter((one) => !one.finished) : same;
+    const open = same.filter((one) => !isOver(one));
+    const going = open.length > 0 ? open : same;
     const most = Math.max(...going.map((one) => one.under));
     const best = going.filter((one) => one.under === most);
     const kind = c.kinds[kindOfId(best[0]!.id)];
@@ -863,11 +899,3 @@ export const titlesFor = Effect.fn("SpaceChatRefs.titlesFor")(function* (
     ] satisfies ReadonlyArray<NamedRecord>;
   });
 });
-
-/** Plain label for a kind in counts: `3 tasks`, `1 booking`, using the definition's `words`. */
-export const kindCountLabel = (c: C, kind: string, count: number): string => {
-  const cKind = c.kinds[kind];
-  const words = kindWords(kind, cKind?.d);
-  const noun = (count === 1 ? words.one : words.many).toLowerCase();
-  return `${count} ${noun}`;
-};

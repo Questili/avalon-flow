@@ -3,7 +3,6 @@ import {
   type AvalonEngineWaitItem,
   type AvalonEngineWaitsResult,
 } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -11,6 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { DAY_MS } from "../../durations.ts";
 import { holdsFor, type Hold } from "../../pulse/holds.ts";
 import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
+import { kindOfId } from "../engine.ts";
 import { ANY, asksWho, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
@@ -19,14 +19,13 @@ import { PRIVATE } from "../service/shapes.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
-import { Query, type Statement } from "../sql.ts";
+import { Query, SHOWN, type Lens, type Statement } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
 import { holding } from "../store/held.ts";
+import { onceInSession, withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
 import type { Company, SpaceStore, Who } from "../types.ts";
 
-type Lens = { readonly id: string; readonly only: Sight.Lens };
-const SHOWN: Lens = { id: "shown", only: new Map() };
 /** The company's own truth, for deciding whether something is so. Never for words a person reads. */
 export const EVERYTHING: Who = { id: "", owner: true, roles: [] };
 
@@ -61,7 +60,7 @@ const decodeAbout = Schema.decodeSync(
 
 const catalogs = new WeakMap<C, Catalog>();
 /** What every statement here needs, read in one picture of the database. */
-const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: SpaceStore) {
+const readRoom = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: SpaceStore) {
   const sql = yield* SqlClient.SqlClient;
   const company = yield* store.company(orgId);
   let catalog = catalogs.get(company.c);
@@ -99,12 +98,12 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
       ),
   };
 });
+const roomFor = (orgId: string, store: SpaceStore) =>
+  onceInSession(`waits:${orgId}`, readRoom(orgId, store));
 type Room = Effect.Success<ReturnType<typeof roomFor>>;
 
-const inOnePicture = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) =>
-    NodeSqliteClient.readOnly(sql.withTransaction(effect)),
-  );
+export const inOnePicture = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) => withReadSession(sql, effect, true));
 
 /** The live kinds whose records can wait on someone, leaving out paused Spaces. */
 const waitingKinds = (company: Company, catalog: Catalog) => {
@@ -126,24 +125,6 @@ const waitingKinds = (company: Company, catalog: Catalog) => {
   );
 };
 
-const lensFor = (
-  c: C,
-  who: Who,
-  node: Node,
-  kind: string,
-): { readonly lens: Lens | undefined } | undefined => {
-  if (who.owner) return { lens: undefined };
-  const only = Sight.lensOf(c, who, node, kind);
-  if (!only) return undefined;
-  const narrowed = [...only].flatMap(([top, grants]) => {
-    const every = Sight.grantsOf(c, who, top);
-    return grants.length < every.length
-      ? [`${top}:${grants.map((g) => every.indexOf(g)).join()}`]
-      : [];
-  });
-  return { lens: narrowed.length === 0 ? SHOWN : { id: narrowed.join(";"), only } };
-};
-
 /**
  * Starts a statement over one kind's records that `who` can open, with `needs` readable on each.
  * Undefined when they may not read one of them. `may` reads what they might not be shown: null.
@@ -156,33 +137,44 @@ const over = (
   needs: ReadonlyArray<Node | undefined>,
   may: ReadonlyArray<Node | undefined>,
   ids: ReadonlyArray<string> | undefined,
+  /** What `needs` come to on every record asked for, to leave the others out early. */
+  known: { readonly holds: ReadonlyArray<Node | undefined>; readonly over?: Node | undefined } = {
+    holds: [],
+  },
 ) => {
   const { c, names } = room;
   if (!who.owner && Sight.grantsOf(c, who, kind.name).length === 0) return undefined;
   const mine = who.owner ? undefined : SHOWN;
   const lenses = new Map<Node, Lens | undefined>();
+  const q = new Query(c, names, who, moment, room.currencies, room.facts);
   for (const node of needs) {
-    const have = node && lensFor(c, who, node, kind.name);
+    const have = node && q.lensFor(node, kind.name);
     if (node && !have) return undefined;
     if (node && have) lenses.set(node, have.lens);
   }
   for (const node of may) {
-    const have = node && lensFor(c, who, node, kind.name);
+    const have = node && q.lensFor(node, kind.name);
     if (node && have) lenses.set(node, have.lens);
   }
-  const q = new Query(c, names, who, moment, room.currencies, room.facts);
+  const many = ids === undefined;
   const src = q.from(
     kind.name,
     (a) => [
-      q.live(kind.name, a, mine),
+      ...q.narrowed(kind.name, a, {
+        holds: known.holds.flatMap((node) => (node ? [{ node, lens: lenses.get(node) }] : [])),
+        ...(known.over ? { over: { node: known.over, lens: lenses.get(known.over) } } : {}),
+        many,
+      }),
       ...needs.map((node) => {
         const lens = node && lenses.get(node);
-        return lens && lens !== mine && q.live(kind.name, a, lens);
+        return lens && lens !== mine && q.live(kind.name, a, lens, many);
       }),
       ids !== undefined &&
         `${a}.rid IN (SELECT rid FROM avalon_engine_ids WHERE kind = ${q.bind(names.kind(kind.name))} AND id IN (SELECT value FROM json_each(${q.bind(encodeIds(ids))})))`,
     ],
     [...lenses].map(([node, lens]) => ({ node, lens })),
+    // Sums are worked out for the records these leave, never for the whole kind.
+    { filtered: true, picked: !many, baseLens: { live: true, lens: mine } },
   );
   const at = src.place;
   const shownIf = (node: Node, text: (lens: Lens | undefined) => string) => {
@@ -232,15 +224,22 @@ const waitingOver = (
   ids?: ReadonlyArray<string>,
   /** Leaves `while` to `askedOver`, which asks it of each person in turn. */
   asked = false,
+  /** Only what waits on one of these. */
+  on?: ReadonlyArray<string>,
 ) => {
+  const heldBy: Node | undefined =
+    on &&
+    wait.who &&
+    ({ op: "in", not: false, a: wait.who, of: [...on], ty: { t: "bool" } } satisfies Node);
   const src = over(
     room,
     who,
     moment,
     kind,
-    [kind.done, wait.who, wait.while],
+    [kind.done, wait.who, wait.while, heldBy],
     [wait.until, ...told],
     ids,
+    { holds: asked ? [heldBy] : [wait.while, heldBy], over: kind.done },
   );
   if (src === undefined) return undefined;
   const holder = wait.who && src.is(wait.who);
@@ -251,6 +250,7 @@ const waitingOver = (
       `COALESCE(${src.is(kind.done!)}, 0) <> 1`,
       !asked && wait.while !== undefined && `COALESCE(${src.is(wait.while)}, 0) = 1`,
       holder !== undefined && `${holder} IS NOT NULL`,
+      heldBy !== undefined && src.is(heldBy),
     ],
   };
 };
@@ -304,6 +304,25 @@ const askedOver = Effect.fn("SpaceWaits.asked")(function* (
   return asked;
 });
 
+/** Repeating records whose `when` is so now and whose next one hasn't been made. */
+export const readRounds = Effect.fn("SpaceWaits.rounds")(function* (
+  orgId: string,
+  moment: string,
+  kind: CKind,
+) {
+  const room = yield* roomFor(orgId, yield* spaceStore());
+  const { when } = kind.repeat ?? {};
+  if (when === undefined || !room.catalog.has(kind.name)) return [];
+  const src = over(room, EVERYTHING, moment, kind, [when], [], undefined, { holds: [when] });
+  if (src === undefined) return [];
+  return yield* run<{ id: string; rev: number }>(
+    src.select(`${idOf(src.a)} AS id, ${src.a}.rev AS rev`, [
+      `COALESCE(${src.is(when)}, 0) = 1`,
+      `${src.a}.repeated IS NULL`,
+    ]),
+  );
+}, inOnePicture);
+
 type WaitRow = {
   readonly id: string;
   readonly holders: ReadonlyArray<string>;
@@ -338,6 +357,7 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   const none = { rows: [] as ReadonlyArray<WaitRow>, mayHaveDay: false };
   if (asked !== undefined && ids!.length === 0) return none;
   const isAsked = wait.while !== undefined && asked !== undefined && asksWho(room.c, wait.while);
+  const shutOut = room.shutOut(kind.name);
   const src = waitingOver(
     room,
     who,
@@ -347,26 +367,16 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
     [input.title, ...(input.about ?? [])],
     ids,
     isAsked,
+    on === undefined ? undefined : [on, ...(room.owners.has(on) ? shutOut : [])],
   );
   if (src === undefined) return none;
   const by = src.maybe(wait.until);
-  const shutOut = room.shutOut(kind.name);
-  const isOn = (person: string) => {
-    const itself = `${src.holder} = ${src.q.bind(person)}`;
-    return shutOut.size > 0 && room.owners.has(person)
-      ? `(${itself} OR ${src.holder} IN (SELECT value FROM json_each(${src.q.bind(encodeIds([...shutOut]))})))`
-      : itself;
-  };
   const rows = yield* run<
     Omit<WaitRow, "holders" | "about"> & { readonly holder: string | null; readonly about: string }
   >(
     src.select(
       `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${by} AS due, ${src.words(input.title)} AS title, json_array(${(input.about ?? []).map(src.words).join(", ")}) AS about`,
-      [
-        ...src.open,
-        on !== undefined && src.holder !== undefined && isOn(on),
-        dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`,
-      ],
+      [...src.open, dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`],
     ),
   );
   return {
@@ -486,6 +496,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
 }) {
   const { orgId, who, moment } = input;
   const store = yield* spaceStore();
+  const asked = input.ids && new Set(input.ids.map(kindOfId));
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -497,6 +508,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
       > = [];
       for (const { kind, spaceName, kindLabel } of waitingKinds(room.company, room.catalog)) {
         if (input.kinds !== undefined && !input.kinds.has(kind.name)) continue;
+        if (asked !== undefined && !asked.has(kind.name)) continue;
         for (const wait of kind.waits) {
           if (input.dueBy !== undefined && wait.until === undefined) continue;
           const nodeOf = (field: string) =>
@@ -650,7 +662,14 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
   } satisfies AvalonEngineWaitsResult;
 });
 
-/** Who anything with a date waits on, and in which kinds, in the company's own truth. */
+/** What has a date and truly waits on someone. */
+export type Waiting = {
+  readonly kinds: Set<string>;
+  readonly ids: Set<string>;
+  /** Each record with the name of what it waits for: `tasks:4\0due`. */
+  readonly waits: Set<string>;
+};
+/** What has a date and waits on each person, in the company's own truth. */
 export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
   orgId: string,
   moment: string,
@@ -659,25 +678,34 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
-      const holders = new Map<string, Set<string>>();
+      const holders = new Map<string, Waiting>();
       for (const { kind } of waitingKinds(room.company, room.catalog))
         for (const wait of kind.waits) {
           if (wait.until === undefined) continue;
-          const add = (holder: string) =>
-            holders.set(holder, (holders.get(holder) ?? new Set()).add(kind.name));
+          const add = (holder: string, id: string) => {
+            const theirs = holders.get(holder) ?? {
+              kinds: new Set(),
+              ids: new Set(),
+              waits: new Set(),
+            };
+            holders.set(holder, theirs);
+            theirs.kinds.add(kind.name);
+            theirs.ids.add(id);
+            theirs.waits.add(`${id}\0${wait.name}`);
+          };
           if (wait.who === undefined) {
             const asked = yield* askedOver(room, moment, kind, wait, { truly: true });
-            for (const holder of new Set([...asked.values()].flat())) add(holder);
+            for (const [id, some] of asked) for (const holder of some) add(holder, id);
             continue;
           }
           const src = waitingOver(room, EVERYTHING, moment, kind, wait, []);
           if (src === undefined) continue;
-          const rows = yield* run<{ holder: string }>(
-            src.select(`DISTINCT ${src.holder} AS holder`, src.open),
+          const rows = yield* run<{ id: string; holder: string }>(
+            src.select(`${idOf(src.a)} AS id, ${src.holder} AS holder`, src.open),
           );
           const shutOut = room.shutOut(kind.name);
-          for (const { holder } of rows)
-            for (const one of shutOut.has(holder) ? room.owners : [holder]) add(one);
+          for (const { id, holder } of rows)
+            for (const one of shutOut.has(holder) ? room.owners : [holder]) add(one, id);
         }
       return holders;
     }),
@@ -748,7 +776,10 @@ export const readOpenRecords = Effect.fn("SpaceWaits.open")(function* (
       const open = new Map<string, OpenRecord>();
       const looked = new Map<string, ReadonlyArray<string>>();
       for (const { kind, done } of waitingKinds(room.company, room.catalog)) {
-        const src = over(room, EVERYTHING, moment, kind, [done], [], undefined);
+        const src = over(room, EVERYTHING, moment, kind, [done], [], undefined, {
+          holds: [],
+          over: done,
+        });
         if (src === undefined) continue;
         looked.set(
           kind.name,
@@ -808,6 +839,95 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
           spaceName: asked.spaceName,
         });
       return done;
+    }),
+  );
+});
+
+export interface RecordWords {
+  readonly title: string;
+  readonly space: string;
+  readonly spaceName: string;
+  /** What it is for or part of, when its reader may know. */
+  readonly of?: string;
+  readonly done: boolean;
+}
+/** What each of `ids` is called, what it is for and whether it is done, for those `who` can open. */
+export const readRecordWords = Effect.fn("SpaceWaits.recordWords")(function* (input: {
+  readonly orgId: string;
+  readonly who: Who;
+  readonly moment: string;
+  readonly ids: ReadonlyArray<string>;
+}) {
+  const { orgId, who, moment } = input;
+  const found = new Map<string, RecordWords>();
+  if (input.ids.length === 0) return found;
+  const store = yield* spaceStore();
+  const sql = yield* SqlClient.SqlClient;
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const room = yield* roomFor(orgId, store);
+      const spaces = new Map(
+        outlinesFor(room.company).map((outline) => [outline.space, outline.name]),
+      );
+      const kinds = yield* sql<{ name: string }>`SELECT DISTINCT k.name FROM avalon_engine_ids i
+        JOIN avalon_engine_kinds k ON k.org_id = i.org_id AND k.kind = i.kind
+        WHERE i.org_id = ${orgId}
+          AND i.id IN (SELECT value FROM json_each(${encodeIds(input.ids)}))`;
+      const read: Array<{
+        readonly id: string;
+        readonly kind: CKind;
+        readonly titled: Titled;
+        readonly about: ReadonlyArray<Titled>;
+        readonly done: boolean;
+      }> = [];
+      for (const { name } of kinds) {
+        const kind = room.c.kinds[name];
+        if (kind === undefined || !room.catalog.has(name)) continue;
+        const nodeOf = (field: string) =>
+          new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(name, field);
+        const title = wordsOf(kind, nodeOf);
+        const about = aboutFields(kind).map(nodeOf);
+        const src = over(room, who, moment, kind, [], [title, kind.done, ...about], input.ids);
+        if (src === undefined) continue;
+        const rows = yield* run<{
+          id: string;
+          title: string | number | null;
+          about: string;
+          done: number | null;
+        }>(
+          src.select(
+            `${idOf(src.a)} AS id, ${src.words(title)} AS title, json_array(${about.map(src.words).join(", ")}) AS about, ${src.maybe(kind.done)} AS done`,
+            [],
+          ),
+        );
+        for (const row of rows)
+          read.push({
+            id: row.id,
+            kind,
+            titled: titledBy(kind, title, row),
+            about: decodeAbout(row.about).map((raw): Titled => ({ raw, holds: "link" })),
+            done: row.done === 1,
+          });
+      }
+      const words = yield* readTitles(
+        store,
+        orgId,
+        who,
+        read.flatMap((row) => [row.titled, ...row.about]),
+      );
+      for (const { id, kind, titled, about, done } of read) {
+        const of = about
+          .map((one) => words(one, ""))
+          .find((said) => said !== "" && said !== PRIVATE);
+        found.set(id, {
+          title: words(titled, kindWords(kind.name, kind.d as never).one),
+          space: kind.space,
+          spaceName: spaces.get(kind.space) ?? kind.space,
+          ...(of === undefined ? {} : { of }),
+          done,
+        });
+      }
+      return found;
     }),
   );
 });

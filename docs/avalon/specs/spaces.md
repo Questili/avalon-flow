@@ -21,10 +21,12 @@ client or a task is. If one ever has to, the design has failed.
 | Posted          | Can be added and reversed, never edited. For things that happened: money, stock, attendance.                                                                                               |
 | Removed         | One added by mistake can go: by an owner, or by whoever added it while nobody has changed it. Refused while it is locked or anything links to it. Its parts go too, and its history stays. |
 | Rule, `only_if` | A rule holds after every save on every record touched; `only_if` is asked once when adding or making a move.                                                                               |
+| `closes`        | A stage that shuts records of other kinds: those dated within its own days, or that link to it. They can't be added, changed or removed until a move opens it again.                       |
 | `waits`         | Who a record waits on, until when, and while what holds. Ranked first on pages, reminded about, and checked so nothing waits on nobody.                                                    |
 | Automation      | Something the Space does by itself: `when` a thing happens, `tell` people or ask the `agent`.                                                                                              |
 | Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                                                             |
 | `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                                                                     |
+| Asleep          | Live and checked with the rest, but met by nobody until an owner wants it. It has no records.                                                                                              |
 | Example         | A short story with the answers the owner expects.                                                                                                                                          |
 
 ## Decisions, and why
@@ -46,6 +48,18 @@ with columns named by field number. The database itself then refuses a wrong typ
 nothing, and no word from a definition ever becomes part of a query. In testing, records held as
 JSON gave a wrong total without any error.
 
+**A closed total is kept by its formula, not by a copy.** While a record is at a stage that `closes`
+others, what it adds up must not move. Totals are never stored, so the definition is refused unless
+everything such a total reads is shut with it: the closed records' own fields, their parts and its own.
+A rate on another record is not, which is why a rate that matters later is kept on the record itself,
+by `start` or a move's `sets`. The checker then does everything anybody could do while it is closed and
+compares. A value that is meant to go on changing is named in `live`, and a move that may still happen
+in `still`. Only a move opens it again, given to a role like any other.
+
+**A kept value belongs to the record its link leads to.** It stays as it was when that record changes,
+and is taken again when the link itself does. That is what lets a role be shown a kept rate exactly
+where it is shown the rate it came from, while whoever recorded it is shown neither.
+
 **Rules may not read today's date.** Such a rule would start failing at midnight with nobody doing
 anything. "Late" is a value. A condition that matters only at the moment of an add or move is
 `only_if`, which may read `today` or `now`.
@@ -57,6 +71,18 @@ an id alone shows that two tasks share a client.
 **The apps draw with their own components.** A definition can't choose a colour, a size or a layout.
 `spaceLook` turns a page into roles such as "main button" and "late", and each app maps those to the
 components it already has, so a Space looks like the rest of the app on iPhone, Android and web.
+
+**An imported number is given at the step where the app would give one.** A company's old invoices keep
+their numbers. No command can carry a number: an import sends them beside its commands
+(`numbers` in `types.ts`), and `decide` puts each in at the add or the move that gives that field, for
+a record the same request adds, to someone who may make that move. So a row with a number goes through
+its "Issue" and is no draft, that move's rules and questions apply, and nothing the checker showed of a
+numbered record stops being true. Each count is moved past the numbers that come in before the app
+gives one beside them, and again at every publish, since a new pattern may read an old number as its own.
+Undoing the import takes back what it brought in locked, as long as nobody touched it since, and leaves
+the counts where they are.
+A number already on a record the importer can't open stops the whole import and names no row. The check
+before it only warns that this can happen, so numbers can't be tried there for free.
 
 **A Space inside another is only a place to find it.** `holds` groups whole Spaces under one row with
 tabs. It changes no record, role or rule, so an owner moves one without a check. Where a part is
@@ -87,23 +113,40 @@ What an agent wants to change or send waits for a tap, and is then done by whoev
 ## What a Space does by itself
 
 `automations` are part of the definition, so a Space arrives with them working. They are compiled,
-checked and versioned with everything else, and written out in words on the publish card.
+checked and versioned with everything else, and written out in words on the draft. A chat's card has
+one line for what only tells their own people something, and names what an agent does or what
+changes records.
 
 - **Each can be switched off** under Manage, without a new version. Off stays off when the Space is
   published again: only a person switches it back on.
 - **Starting is quiet.** What was already late or already past a limit when one is switched on is
-  not announced. Neither are records moved in from the app's older lists.
+  not announced. Neither are records moved in from the app's older lists or from a file: nothing
+  about them happened now, so no automation starts on them and what is late among them reminds
+  nobody. What becomes due after that reminds as usual.
 - **Many at once are one notice** with the count, and each person's count holds only what they can
-  open. An import is told this way too. Past its limit for the hour an automation waits and tells the
+  open. Past its limit for the hour an automation waits and tells the
   rest together; how much people record never switches it off.
 - **Who did it isn't told**, except an owner who asked to hear of all of it. What one save gave a
   person is one message, and an asker told of a step isn't told again that the record is finished.
 - **`needs`** names the kind of connected app an agent can't do without. Until that person or the
   company has it, the automation waits; it doesn't fail or pile up work. What happened while it
   waited is counted in its history and not replayed.
+- **A waiting agent holds no words from the Space.** Between queueing and its turn a chat can gain
+  a reader and a record can change hands, so what happened is read when the turn starts, for whoever
+  is in the chat then (`triggers/wakeNow.ts`). If someone there can't read it, or the record was
+  taken back, there is no turn and the history says why.
+- **Giving an agent a record opens that record, not the giver.** The agent works in Spaces with the
+  giver's rights, but their own mailbox, connections and keys stay closed: they asked for none of
+  those. These turns count towards the hour like any the automation starts.
+- **A repeating record is the one thing it adds by itself.** The next comes once, when `repeats.when`
+  comes to be so: in the save that made it so, whichever record that was, or by the day when it reads
+  `today`. The day is looked at by the same sweep that reminds people (`waits/rounds.ts`), and it is
+  done by the owner who published the Space. Of old ones brought in together only the last goes on,
+  and one somebody added already counts as the next.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
-  (`triggers/deliver.ts`). That can't be read off a definition, because it depends on what the agent
+  (`triggers/deliver.ts`). Agents may pass work on to one another; it stops where it comes back to
+  one it already woke. That can't be read off a definition, because it depends on what the agent
   asks for, so the compiler refuses only what is certain: two that do the same, one that repeats the
   app's own reminder, one that watches the parts of a record.
 
@@ -121,9 +164,19 @@ checked and versioned with everything else, and written out in words on the publ
 5. Publishing compiles and checks the draft alongside every live Space, so a change that breaks
    another Space is refused. When a draft uses a kind from another unpublished draft, both are
    checked and published together as one.
-6. An agent that drafts a second kind for something the company already has is stopped and shown the
-   first. Only a person can keep both.
-7. Several records in several Spaces are saved together or not at all. Rules are checked once, at
+6. A ready-made Space brings what it can't do without: what its records must link to or are made as,
+   and what it `holds`. The rest of what it names goes live **asleep** (`asleep.ts`). Nothing is cut
+   from a definition for it, since a rule such as "hidden if its project is hidden" has to stay true.
+   The company is read through a view that lists only what is awake, so pages, forms, search, files,
+   automations and agents leave the rest out without knowing. A name someone sends is asked of
+   `isListed`, because looking one up still finds it for the rules.
+7. A company's own Space may bring a kind only a sleeping one has. It takes that one's place when
+   everything else still fits it; otherwise the sleeping one goes by another name from then on
+   (`build/together.ts`), and isn't offered again.
+8. An agent that drafts a second kind for something the company already has is stopped and shown the
+   first. It may say they are different things; the card then tells the owner there will be both, and
+   only their tap keeps them.
+9. Several records in several Spaces are saved together or not at all. Rules are checked once, at
    the end.
 
 ## Before a Space goes live
@@ -206,6 +259,8 @@ sampled, and the report discloses this under `unchecked` (`checker/full.ts`, `ch
   overflow, the checker splits into worlds with several of one kind at a time and one of each other;
   if rules tell apart several of two kinds at once (`tellsApart`), that split is reported and counts
   as `unfinished`.
+- **Numbers** are tried as the app writes them, not as an import may bring them. Which step has one and
+  that no two are the same holds for both, so this is reported only when a formula compares a number.
 - **Look-alike states** that agree on every comparison (differing only in amounts, days or words)
   are collapsed by `likeness`; skipped look-alikes are counted and reported.
 - **Repeated finishing searches** on the same outline are trusted once a fixed number of states of
@@ -215,24 +270,32 @@ sampled, and the report discloses this under `unchecked` (`checker/full.ts`, `ch
   each run on a bounded sample of reached states rather than every state explored.
 
 No check can know whether a formula matches the owner's business intent (such as whether a tax rate
-should be 5% or 18%, or a rule nobody mentioned). Two safeguards narrow that gap: every new money
-figure must be pinned by an example, and the publish card asks the owner one example question
-(preferring money) without showing the draft's answer.
+should be 5% or 18%, or a rule nobody mentioned). One safeguard narrows that gap: every new money
+figure must be pinned by an example, which the owner can look at in the draft.
 
 ## Publishing and managing
 
 An agent can draft, check and ask. Only an owner can publish, give or take roles, pause, resume,
 archive or bring a Space back. The publish card (`build/card.ts`) is written by the host from the
-definition and the check, never by the model: who can newly see what, what it adds or stops, what it
-reminds people of, which totals change, and which live records need a look. Five lines at most; when
-there is more to say, who sees it comes first on its own card. The last card ends with what the
-whole Space can do: who sees it, what it does by itself, and what it connects to, with Connect for
-an app that is missing.
+definition and the check, never by the model. It is one card. For a change it says only what people
+will notice, worst first; what doesn't fit is on the draft, and the card says so. Who sees or does
+more is never what is left out, and whatever a role isn't shown on a kind it opens is named or
+counted, never passed over: an owner can't otherwise tell a good draft from one that forgot to hide
+something.
+
+A publish can give roles too, when the owner has said who should have the Space. They are part of
+what the card is sealed to (`sealOf` in `build/drafts.ts`), so a card asked for without them can't
+stand in for one with them, and both are saved in one transaction or neither is. A card closes when
+its draft or anything it was checked against moves on.
 
 The tap publishes only the exact draft rev that passed, by the engine that checked it, over the live
 company definition it was compared with. Going back to an earlier version drafts that version,
 checks live records against it (`store/fits.ts`), runs the check, and publishes it as a new version
-number. Archiving is blocked while another live Space uses its kinds; bringing an archived Space
+number. Which Spaces sleep is read from the history alone, so it goes wherever the history goes. Only
+an owner's tap wakes one, on the usual card; it needs no new check while the engine that last passed
+it is the same. Archiving is blocked while another live Space uses its kinds, unless it is empty and
+none needs it: then it goes to sleep. What sleeps goes and comes back with what it stands on.
+Bringing an archived Space
 back goes straight live only if the engine and every Space beside it are unchanged, otherwise it
 opens as a draft to check first.
 

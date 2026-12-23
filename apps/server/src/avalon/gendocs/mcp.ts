@@ -60,21 +60,21 @@ export const AvalonDocumentToolkit = turnEventToolkit(
   Tool.make("avalon_document", {
     ...shared,
     description:
-      "Make or file a file the owner keeps or sends: a PDF, spreadsheet, deck, image or CSV (a doc you keep current is doc_create; a chart in chat is avalon_chart; a record's own document, such as an invoice, is printed from its Space). With recipe (from avalon_recipes), Avalon Flow makes it now, in this call: it reads the company's details, works out every sum itself, files the result as a doc and shows its card in the chat. Pass in inputs only the recipe inputs that are yours, and never work out a figure yourself. A refusal made nothing and says why. A doc becomes a PDF with the report recipe and doc. When no recipe fits, make the file with your shell (typst is on your PATH) and pass its full path in file. To change how a document looks or what it shows, change its recipe with writeRecipe: the first call gives you a folder to edit, the next keeps it once its sample renders; references copies the look of a file the owner sent, never its data (sent with this message, it only prepares the folder: their next message, without a file, edits and keeps it); avalon_recipe_undo puts the old look back. Only when only the owner is in the turn. Identical retries return the same result.",
+      "Make or file a file someone keeps or sends: a PDF, spreadsheet, deck, image or CSV. Not for a doc you keep current (doc_create) or a chart in chat (avalon_chart). Pass record alone for a record's own PDF, whatever it is, made as it is now and shown as a card. With recipe (from avalon_recipes), Avalon Flow reads the company's details, works out every sum, files it and shows its card; inputs holds only what is yours, never a figure you worked out. A doc becomes a PDF with the report recipe and doc. When neither fits, make the file with your shell (typst is on your PATH) and pass its full path in file. To change how a recipe's documents look, use writeRecipe: the first call gives a folder to edit, the next keeps it once its sample renders; references copies the look of a file the owner sent, never its data (sent with this message, it only prepares the folder: their next message, without a file, edits and keeps it). Only when only the owner is in the turn.",
     parameters: Documents.DocumentInput,
     success: Documents.DocumentResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("avalon_recipes", {
     ...shared,
     description:
-      "List the recipes this company's files are made from: each one's name, what it makes, whether it is confidential, and the inputs you give (agentInputs: each one's type, whether it is required, its rules and a table's columns). Pass recipe to read one in full: adds the inputs Avalon Flow reads itself (storedInputs), the fields it computes and its output files. Read-only.",
+      "List the recipes files are made from: name, what it makes, whether it is confidential, and the inputs you give (agentInputs).",
     parameters: Documents.RecipesInput,
     success: Documents.RecipesResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("avalon_recipe_undo", {
     ...shared,
     description:
-      "Undo the last change to a recipe, such as a new look the owner doesn't like: Avalon Flow puts it back as it was before, as a new change, so undoing again redoes it. Only when the owner asked, in a turn only the owner is in.",
+      "Undo the last change to a recipe, such as a new look the owner doesn't like; undoing again redoes it. Only when the owner asked, in a turn only the owner is in.",
     parameters: Documents.UndoInput,
     success: Documents.UndoResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -94,10 +94,18 @@ export const handlers = McpToolAccess.toLayer(AvalonDocumentToolkit, {
   avalon_document: McpToolAccess.actsAsCaller(
     Effect.fn("AvalonDocumentToolkit.document")(function* (input) {
       const scope = yield* McpInvocationContext;
-      if (input.writeRecipe === true) return yield* writeRecipe(scope, input);
+      if (input.record !== undefined) return yield* Documents.ofRecord(scope, input);
+      const { title } = input;
+      if (title === undefined)
+        return yield* new AvalonChatError({
+          reason: "invalid_state",
+          message: "Give it a title, or name a record. Nothing was made.",
+        });
+      const named = { ...input, title };
+      if (input.writeRecipe === true) return yield* writeRecipe(scope, named);
       return input.recipe === undefined
-        ? yield* fileDocument(scope, input)
-        : yield* Documents.make(scope, input);
+        ? yield* fileDocument(scope, named)
+        : yield* Documents.make(scope, named);
     }, Effect.mapError(failure)),
   ),
   avalon_recipes: McpToolAccess.reads(

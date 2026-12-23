@@ -46,10 +46,12 @@ import { isOwnerLevelSql, ownerLevel } from "../../people/AvalonAccess.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
-import type { Cmd } from "../types.ts";
+import type { Cmd, SpaceStore } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
+import { beaten } from "../history/beaten.ts";
 import { makeSpaceHistory } from "../history/service.ts";
+import { countryBeforeAmounts } from "./companyFacts.ts";
 import { isPausedFor, type Drawing } from "./lists.ts";
 import { drawList, drawPage, drawRows, drawSpaces } from "./pageBuilder.ts";
 import { fieldWord } from "../build/words.ts";
@@ -81,12 +83,12 @@ export class SpaceBuilding extends Context.Service<
       asker: SpaceAsker,
       input: { readonly space: string; readonly body: string; readonly rev?: number | undefined },
     ) => Answer<AvalonEngineDraftView>;
+    readonly draftDiscard: (
+      asker: SpaceAsker,
+      input: Draft & { readonly rev: number },
+    ) => Answer<void>;
     readonly drafts: (asker: SpaceAsker) => Answer<ReadonlyArray<AvalonEngineDraftCard>>;
     readonly draft: (asker: SpaceAsker, input: Draft) => Answer<AvalonEngineDraftView>;
-    readonly draftPage: (
-      asker: SpaceAsker,
-      input: Draft & { readonly screen?: string | undefined; readonly record?: string | undefined },
-    ) => Answer<AvalonEnginePageView>;
     readonly check: (
       asker: SpaceAsker,
       input: Draft,
@@ -95,7 +97,6 @@ export class SpaceBuilding extends Context.Service<
       asker: SpaceAsker,
       input: Draft & {
         readonly checkId: string;
-        readonly answer?: string | undefined;
         readonly why?: string | undefined;
       },
     ) => Answer<AvalonEnginePublished>;
@@ -244,47 +245,44 @@ const ownersOnly = new AvalonChatError({
 });
 const settled = settledAs("Space engine read or write failed");
 
+/** Who asks and what they may do, read now: from a screen, a tap on a card or an agent's turn for them. */
+export const askerIn = Effect.fn("SpaceEngine.askerIn")(function* (
+  store: SpaceStore,
+  people: People,
+  orgId: AvalonOrgId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const person = yield* activePersonIn(people, orgId);
+  const owner = yield* ownerLevel(orgId, person.personId);
+  const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
+  return {
+    orgId,
+    person,
+    store,
+    org: orgId,
+    who: yield* store.who(orgId, { id: person.personId, owner }),
+    today: now.slice(0, 10),
+    now,
+    home: yield* homeCurrency(orgId),
+    people: (ids) => peopleNames(orgId, ids).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    staff: sql<{ id: string; name: string; owner: number }>`
+      SELECT p.person_id AS id, p.display_name AS name,
+        ${sql.literal(isOwnerLevelSql("p"))} AS owner
+      FROM avalon_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      ORDER BY p.display_name, p.person_id`.pipe(
+      Effect.map((rows) => rows.map((row) => ({ ...row, owner: row.owner === 1 }))),
+    ),
+  } satisfies SpaceAsker;
+});
+
 const make = Effect.gen(function* () {
   const store = yield* SpaceRecords;
   const sql = yield* SqlClient.SqlClient;
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
   const recordHistory = makeSpaceHistory();
 
-  const namesIn =
-    (orgId: AvalonOrgId): Drawing["people"] =>
-    (ids) =>
-      withSql(peopleNames(orgId, ids));
-
-  const staffIn = (orgId: AvalonOrgId): NonNullable<Drawing["staff"]> =>
-    sql<{ id: string; name: string; owner: number }>`
-      SELECT p.person_id AS id, p.display_name AS name,
-        ${sql.literal(isOwnerLevelSql("p"))} AS owner
-      FROM avalon_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
-      ORDER BY p.display_name, p.person_id`.pipe(
-      Effect.map((rows) => rows.map((row) => ({ ...row, owner: row.owner === 1 }))),
-    );
-
   const asker = Effect.fn("SpaceEngine.asker")(
-    function* (people: People, orgId: AvalonOrgId) {
-      const person = yield* activePersonIn(people, orgId);
-      const owner = yield* ownerLevel(orgId, person.personId);
-      const who = yield* store.who(orgId, { id: person.personId, owner });
-      const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
-      const today = now.slice(0, 10);
-      const home = yield* homeCurrency(orgId);
-      return {
-        orgId,
-        person,
-        store,
-        org: orgId,
-        who,
-        today,
-        now,
-        home,
-        people: namesIn(orgId),
-        staff: staffIn(orgId),
-      };
-    },
+    (people: People, orgId: AvalonOrgId) => askerIn(store, people, orgId),
     settled,
     withSql,
   );
@@ -343,7 +341,7 @@ const make = Effect.gen(function* () {
         command.do === "add"
           ? command.kind
           : (yield* store.record(one.org, one.who, command.id))?.kind;
-      const name = kind === undefined ? undefined : isPausedFor(company, kind);
+      const name = kind === undefined ? undefined : isPausedFor(company, one.who, kind);
       if (name !== undefined) return { name, step };
     }
     return;
@@ -357,6 +355,7 @@ const make = Effect.gen(function* () {
     ): Effect.fn.Return<AvalonEngineActResult, unknown, SqlClient.SqlClient> {
       const one = yield* asker(people, input.orgId);
       const commands = input.commands as ReadonlyArray<Cmd>;
+      yield* countryBeforeAmounts(one.orgId, (yield* store.company(one.org)).c, commands);
       const outcome = yield* store.act(one.org, one.who, {
         requestId: input.requestId,
         via,
@@ -378,9 +377,10 @@ const make = Effect.gen(function* () {
           fix: [],
         };
       }
+      const { c } = yield* store.company(one.org);
       return {
         _tag: "refused",
-        say: outcome.no,
+        say: yield* beaten({ orgId: one.orgId, store, who: one.who, c, commands, outcome }),
         step: outcome.step,
         ...(outcome.field === undefined ? {} : { field: outcome.field }),
         fix: yield* drawRows(one, outcome.fix ?? []),

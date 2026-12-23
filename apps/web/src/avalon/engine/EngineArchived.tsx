@@ -82,7 +82,7 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
             >
               <SpaceHeading title={gt`${{ name }} is archived`} />
               <p className="text-sm text-muted-foreground">
-                {gt`${{ by: away.by.name }} archived it on ${{ when }}. Nobody can open it until it is back. Its records, versions and roles are kept.`}
+                {gt`${{ by: away.by.name }} archived it on ${{ when }}.`}
               </p>
               <Button
                 size="sm"

@@ -104,13 +104,7 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
         )
       : null;
     return (
-      <AvalonSettingsPage
-        purpose={
-          <>
-            {AVALON_RULES_COPY.purpose} <AvalonGuideLink context="rules" />
-          </>
-        }
-      >
+      <AvalonSettingsPage purpose={<AvalonGuideLink context="rules" />}>
         <AvalonSettingsSection>
           {problem === null ? (
             <AvalonSettingsLoading rows={4} />
@@ -141,13 +135,7 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
   };
   return (
     <div className="contents" onKeyDown={onKeyDown}>
-      <AvalonSettingsPage
-        purpose={
-          <>
-            {AVALON_RULES_COPY.purpose} <AvalonGuideLink context="rules" />
-          </>
-        }
-      >
+      <AvalonSettingsPage purpose={<AvalonGuideLink context="rules" />}>
         {view.changed === null ? null : (
           <AvalonRulesCurrent
             changed={view.changed}

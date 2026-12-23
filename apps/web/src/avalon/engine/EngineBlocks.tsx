@@ -5,7 +5,11 @@ import type {
   AvalonFiguresLook,
   AvalonPageLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { avalonActEnds } from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  avalonActEnds,
+  avalonActIdle,
+  avalonActLabel,
+} from "@t3tools/client-runtime/avalon/engine/act";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
 import {
   avalonChartProblem,
@@ -73,6 +77,9 @@ export function EngineBars(props: {
   const m = useMessages();
   const { block } = props;
   const keys = [...new Set(block.series.flatMap((one) => (one.parts ?? []).map(({ key }) => key)))];
+  const names = new Map(
+    block.series.flatMap((one) => (one.parts ?? []).map(({ key, label }) => [key, label] as const)),
+  );
   const currencies = new Set<string | null>();
   for (const { value } of block.series.flatMap((one) => one.parts ?? []))
     if (typeof value === "number") currencies.add(null);
@@ -89,7 +96,7 @@ export function EngineBars(props: {
         : keys.every((key) => DAY.test(key))
           ? "day"
           : "category",
-      labels: keys,
+      labels: keys.map((key) => names.get(key) ?? key),
       series: block.series.map((one) => ({
         name:
           one.from === undefined || one.from === one.label
@@ -192,6 +199,8 @@ export function EngineMore(props: {
   readonly title: string;
   readonly can: ReadonlyArray<AvalonEngineDoable>;
   readonly row: AvalonEngineRow | null;
+  /** Where the record stands, when its row doesn't say. */
+  readonly stage?: string | undefined;
   readonly disabled: boolean;
   readonly size?: "icon-xs" | "icon-sm";
   readonly onRun: (can: AvalonEngineDoable) => void;
@@ -230,10 +239,10 @@ export function EngineMore(props: {
         {calm.map((one) => (
           <MenuItem
             key={`${one.kind}:${one.id}`}
-            disabled={props.disabled}
+            disabled={props.disabled || avalonActIdle(one, props.stage)}
             onClick={() => props.onRun(one)}
           >
-            {one.label}
+            {avalonActLabel(one, m)}
           </MenuItem>
         ))}
         {calm.length > 0 && reads ? <MenuSeparator /> : null}
@@ -254,10 +263,10 @@ export function EngineMore(props: {
           <MenuItem
             key={`${one.kind}:${one.id}`}
             variant="destructive"
-            disabled={props.disabled}
+            disabled={props.disabled || avalonActIdle(one, props.stage)}
             onClick={() => props.onRun(one)}
           >
-            {one.label}
+            {avalonActLabel(one, m)}
           </MenuItem>
         ))}
       </MenuPopup>

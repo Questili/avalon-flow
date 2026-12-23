@@ -35,6 +35,7 @@ export const AVALON_REFRESH_TOPICS = [
   "shell",
   "numbers",
   "scheduled",
+  "bell",
 ] as const;
 export const AvalonRefreshTopic = Schema.Literals(AVALON_REFRESH_TOPICS);
 export type AvalonRefreshTopic = typeof AvalonRefreshTopic.Type;
@@ -70,6 +71,8 @@ export const AvalonRefreshes = Schema.Struct({
   numbers: Schema.optional(NonNegativeInt),
   /** Scheduled items and their runs (`avalon.scheduled.*`). Absent from older hosts. */
   scheduled: Schema.optional(NonNegativeInt),
+  /** What bells hold (`avalon.bell.list`): the read shows each person only their own. */
+  bell: Schema.optional(NonNegativeInt),
   /**
    * The host run these revisions count in. Unchanged across a reconnect, an unchanged revision
    * means nothing moved; a new one means anything may have. Absent from older hosts.

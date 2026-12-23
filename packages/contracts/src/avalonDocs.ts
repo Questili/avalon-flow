@@ -403,13 +403,9 @@ export const AvalonDocReadersInput = Schema.Struct({
 });
 export type AvalonDocReadersInput = typeof AvalonDocReadersInput.Type;
 
-/** The longest answer to "What does your company sell, and to whom?". */
-export const AVALON_SELLS_MAX = 300;
 /** The owner level starts What we sell: Avalon writes its outline once, or brings an archived one back. */
 export const AvalonDocStartWhatWeSellInput = Schema.Struct({
   orgId: AvalonOrgId,
-  /** A new company's answer to what it sells and to whom, written first; older hosts ignore it. */
-  sells: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(AVALON_SELLS_MAX))),
 });
 export type AvalonDocStartWhatWeSellInput = typeof AvalonDocStartWhatWeSellInput.Type;
 

@@ -1,8 +1,11 @@
+import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { avalonMadeBy } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import {
   avalonPickAdded,
   avalonPickAddForm,
+  avalonPickAddNow,
   type AvalonPickAdd,
 } from "@t3tools/client-runtime/avalon/engine/picks";
 import type { AvalonEngineDoable, AvalonEngineRow } from "@t3tools/contracts";
@@ -19,6 +22,7 @@ import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork
 import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";
 import { EngineForm } from "./EngineForm";
 import { engineLocale } from "./enginePage";
+import { avalonStepBecame } from "./engineUndo";
 import {
   avalonEngineFileChoices,
   useAvalonEngineChoices,
@@ -33,6 +37,8 @@ type Params = {
   readonly space: string;
   readonly doable: AvalonEngineDoable;
   readonly row: AvalonEngineRow | null;
+  /** The company's day, as the page that opened this was told it. */
+  readonly today?: string | undefined;
   /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
   readonly about?: AvalonEngineRow;
   /** Of the record this is about: a payment on a dollar invoice is typed in dollars. */
@@ -55,11 +61,12 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   const navigation = useNavigation();
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
   const [typed, setTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const leave = useAvalonAskBeforeDiscard(typed && !busy);
   const saved = useRef(false);
+  /** What was made, when its own page is what comes next: that page takes this form's place. */
+  const made = useRef<{ readonly id: string; readonly kind: string }>(undefined);
   // A save is only known to be over at the next render, after the form asks to close.
   useAvalonPreventRemove(busy, ({ data }) => {
     if (saved.current) navigation.dispatch(data.action);
@@ -68,7 +75,8 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   const home = useAvalonHomeCurrency(target);
   const country = useAvalonCompanyCountry(target);
   const { zone } = useAvalonWorkZone(target);
-  const { send, sayAdded } = useAvalonEngineSend(target, params.space);
+  const now = avalonEngineNow(params.today, useNowMinuteMs(), zone ?? undefined);
+  const { send, sendStep, sayAdded } = useAvalonEngineSend(target, params.space);
   const spaceOf = useAvalonEngineSpaceOf(target, params.space);
   const choices = useAvalonEngineChoices(target, params.space);
   const uploads = useAvalonEngineUploads(target);
@@ -92,15 +100,29 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
       files={avalonEngineFileChoices(target)}
       uploadFile={uploads.upload}
       send={async (commands, before, files) => {
-        const said = await send(commands, before, files);
         const [added, another] = commands;
-        if (into === undefined && added?.do === "add" && another === undefined)
-          sayAdded(added, said);
+        if (params.doable.adds !== undefined && added?.do === "move")
+          return sendStep(added, avalonStepBecame(params.doable, before));
+        const said = await send(commands, before, files);
+        const by = avalonMadeBy(params.doable, said, params.stage);
+        made.current = by?.alone === true ? by : undefined;
+        if (into === undefined && added?.do === "add" && another === undefined) {
+          const row =
+            said._tag === "done" ? said.wrote.find((one) => one.kind === added.kind) : undefined;
+          if (params.doable.holds !== undefined) made.current = row;
+          else if (row !== undefined) sayAdded(row);
+        }
         if (said._tag === "done" && into !== undefined)
           give(avalonPickAdded(into.add, said, commands, m));
         return said;
       }}
-      onAdd={(add, words, picked) => {
+      onAdd={async (add, words, picked) => {
+        const now = avalonPickAddNow(add, words);
+        if (now !== null) {
+          const said = await send([now]);
+          const part = said._tag === "done" ? avalonPickAdded(add, said, [now], m) : null;
+          if (part !== null) return picked(part);
+        }
         awaitEngineAdd(key, picked);
         navigation.dispatch(
           StackActions.push("AvalonEngineForm", {
@@ -108,6 +130,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
             space: params.space,
             doable: avalonPickAddForm(add, words),
             row: null,
+            today: params.today,
             into: { key, add },
           }),
         );
@@ -129,7 +152,15 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
         uploads.saved();
         saved.current = true;
         leave();
-        navigation.goBack();
+        if (made.current === undefined) return navigation.goBack();
+        const { id, kind } = made.current;
+        navigation.dispatch(
+          StackActions.replace("AvalonEngineRecord", {
+            ...target,
+            space: spaceOf(kind),
+            record: id,
+          }),
+        );
       }}
       onOpen={(row) =>
         navigation.dispatch(

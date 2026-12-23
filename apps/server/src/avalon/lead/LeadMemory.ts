@@ -12,7 +12,6 @@ import {
   AvalonEvent,
   AvalonEventId,
   AvalonMemoryItemId,
-  AvalonMessageId,
   AvalonPersonId,
   MemoryItemEvery,
   MemoryItemFrontMatter,
@@ -29,11 +28,10 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import { tell } from "../bell/bell.ts";
 import { stringify } from "yaml";
 import { isSqlError } from "effect/sql/SqlError";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
-import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
-import * as AvalonChatRepository from "../chat/AvalonChatRepository.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
@@ -149,9 +147,7 @@ export const personTrust = (
       : ("member" as const);
 
 export const SearchInput = Schema.Struct({
-  text: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description: "Words to find in an item's title or body, any case.",
-  }),
+  text: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
   kind: Schema.optional(MemoryItemFrontMatter.fields.kind),
   status: Schema.optional(MemoryItemFrontMatter.fields.status),
   dueBefore: Schema.optional(date),
@@ -188,7 +184,7 @@ const WriteItem = Schema.Struct({
   links: Schema.optional(writableFields.links),
   sender_mail_voice: writableFields.sender_mail_voice.annotate({
     description:
-      "true only when the person telling you describes their own mail style (greeting, sign-off, tone); drafts in their name follow it. Not for anyone else's, such as a client's.",
+      "true only when they describe their own mail style (greeting, sign-off, tone); drafts in their name follow it.",
   }),
   id: Schema.optional(itemId),
   chat: Schema.optional(AvalonChatId),
@@ -217,18 +213,17 @@ export const WriteInput = Schema.Struct({
   supersedes: Schema.optional(AvalonMemoryItemId),
 });
 const ALONE =
-  'In a chat with other people it fires there; true sends it to the asker\'s own chat with you ("remind me").';
+  'true: fires in the asker\'s own chat with you ("remind me"), not in this shared one.';
 export const DeferInput = Schema.Struct({
   itemId: Schema.optional(itemId),
   what: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
   due: deferDue,
   onDue: Schema.Literals(["remind", "start", "ask", "chase"]).annotate({
     description:
-      "What happens when it comes due. remind: posts a person's reminder without an agent run. start: Avalon Flow asks on a card whether to start it, move it or cancel it; nothing starts on its own. Work meant to begin then is start, never remind.",
+      "remind: posts a person's reminder without an agent run. start: asks on a card whether to start it, move it or cancel it; nothing starts on its own. Work meant to begin then is start, never remind.",
   }),
   ask: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description:
-      "With onDue ask or chase: the person you will ask or chase when it comes due, by name; omit it when that is whoever asked you.",
+    description: "With ask or chase: who, by name; omit for whoever asked you.",
   }),
   chatId: AvalonChatId,
   alone: Schema.optional(Schema.Boolean).annotate({ description: ALONE }),
@@ -247,11 +242,11 @@ export const ScheduleInput = Schema.Struct({
   replaces: Schema.optional(AvalonMemoryItemId),
   around: Schema.optional(Schema.Boolean).annotate({
     description:
-      'Loose: fires once somewhere from 5 minutes before to 20 after at, a different minute each day. For "around", "-ish" or a check-in; a plain time stays exact. A replacement keeps what it replaces unless set.',
+      'Fires within 5 minutes before to 20 after at. For "around", "-ish" or a check-in; a plain time stays exact.',
   }),
   checkIn: Schema.optional(Schema.Boolean).annotate({
     description:
-      "A check-in: each run wakes you with what needs attention and what is new on connected sources, and is skipped when nothing is. A replacement keeps what it replaces unless set.",
+      "Each run wakes you with what needs attention and is new, and is skipped when nothing is.",
   }),
 });
 export const CancelInput = Schema.Struct({
@@ -272,9 +267,9 @@ export const ItemResult = Schema.Struct({
   itemId: AvalonMemoryItemId,
   note: Schema.optional(Schema.String),
 });
-/** What `avalon_schedule` adds when its idea came from outside text: paused until its person's Resume. */
+/** What `avalon_schedule` adds when its idea came from outside text: paused until its person's tap. */
 const SCHEDULE_WAITS =
-  "Saved paused: its wording came from outside text, not the person's own words, so it starts only when the person it is for taps Resume on its card. Say it waits for their tap, not that it is set.";
+  "Saved paused: its wording came from outside text, not the person's own words, so it starts only when the person it is for taps Start on its card. Say it waits for their tap, not that it is set.";
 /** Told to the agent when a note it offered as a person's words was kept as its own. */
 export const SAVED_AS_OWN =
   "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, save it again as a new item with their exact words as the quote; otherwise say it is your note.";
@@ -602,8 +597,6 @@ const make = Effect.gen(function* () {
   const writerAuthority = yield* Writer.MemoryWriterAuthority;
   const sql = yield* SqlClient.SqlClient;
   const schedules = yield* AvalonSchedules.AvalonSchedules;
-  const chats = yield* AvalonChatRepository.AvalonChatRepository;
-  const hub = yield* Effect.serviceOption(AvalonChatHub);
   // A lead runs one wake-up at a time, so the lock that orders its receipts is per lead:
   // keyed per wake-up, these maps would grow with every wake-up ever run.
   const locks = new Map<string, Semaphore.Semaphore>();
@@ -969,43 +962,25 @@ const make = Effect.gen(function* () {
       : done.outcome === "not_armed"
         ? "Cancelled: nothing had been armed yet."
         : `Not stopped: its due run already handed off ${HANDED_OFF[done.handedOff ?? "start"]}.`;
-  /** Once, in the reminder's own chat: which lead cancelled or replaced it, and on whose word. */
-  const tellMaker = Effect.fn("LeadMemory.tellMaker")(function* (
+  /** Once: which lead cancelled or replaced their reminder, on their own word. */
+  const tellMaker = (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
-    other: { readonly chatId: AvalonChatId; readonly by: string; readonly asker: string },
+    other: { readonly personId: string; readonly by: string },
     head: MemoryItemHead,
     replacing: boolean,
-  ) {
-    const now = yield* Clock.currentTimeMillis;
-    const messageId = AvalonMessageId.make(`${STORED_ID.reminderChanged}${head.id}`);
-    const [told] = yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${ctx.orgId}
-      AND message_id = ${messageId}`;
-    if (told !== undefined) return;
-    const message = yield* chats.insertMessage({
+  ) =>
+    tell({
       orgId: ctx.orgId,
-      chatId: other.chatId,
-      audience: "owner",
-      messageId,
-      author: { _tag: "system" },
-      kind: "text",
-      body: `${other.by} ${replacing ? "replaced" : "cancelled"} the reminder "${clipTitle(head.title)}" on ${other.asker}'s word.`,
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      clientMessageId: null,
-      createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-      editedAt: null,
-      silent: true,
-    });
-    if (Option.isSome(hub))
-      yield* sql.afterCommit(
-        hub.value.publish({ type: "message.posted", orgId: ctx.orgId, message }),
-      );
-  });
+      personId: other.personId,
+      news: [
+        {
+          id: `${STORED_ID.reminderChanged}${head.id}`,
+          title: clipTitle(head.title),
+          line: `${other.by} ${replacing ? "replaced" : "cancelled"} this reminder`,
+          loud: "silent",
+        },
+      ],
+    }).pipe(provideSql);
   /**
    * Another lead's one-time reminder, set in an owner-level person's direct chat with it by them or
    * no one, changed on their own typed word in their direct chat with this lead, no outside read.
@@ -1055,7 +1030,7 @@ const make = Effect.gen(function* () {
       return undefined;
     const setter = yield* askerOf(sql, ctx.orgId, head.said_by);
     if (setter !== undefined && setter.personId !== asker.person) return undefined;
-    return { chatId: AvalonChatId.make(head.chat), by: maker.by, asker: asker.name };
+    return { personId: asker.person, by: maker.by };
   });
   /** The stamp a schedule or deferral was made under, with the instruction text it holds now. */
   const markedItem = Effect.fn("LeadMemory.markedItem")(function* (

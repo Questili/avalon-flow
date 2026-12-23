@@ -9,6 +9,8 @@ import type { CompanyDetails } from "./companyDetails.ts";
 import {
   byField,
   byMonth,
+  closedFor,
+  find,
   empty,
   eyes,
   homeOf,
@@ -33,7 +35,7 @@ import {
   type Statement,
 } from "./sql.ts";
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
-import { pageAndSums, tallied } from "./store/answers.ts";
+import { pageAndSums, tallied, toRow } from "./store/answers.ts";
 import { sharedPassPlans } from "./store/readSession.ts";
 import { withAlso } from "./roles.ts";
 import type { Raw } from "./types.ts";
@@ -47,7 +49,6 @@ export type Parity = {
   readonly ms: number;
   readonly differ?: string;
 };
-const MOST_RECORDS = 200;
 /** How many states are made up for a definition besides those it is given. */
 const MADE_UP = 6;
 /** A stretch of days with records on both its ends, to ask every dated figure about. */
@@ -93,6 +94,12 @@ export function madeUp(c: C, seed: number, today: string): State {
             year_start_month: 4,
             days_off: one<ReadonlyArray<Weekday>>([["sat", "sun"], ["sun"], ["fri", "sat"], []]),
             holidays: several(DAYS),
+            hours: one([
+              undefined,
+              ["09:30", "18:00"],
+              ["00:00", "23:59"],
+              ["10:30", "10:31"],
+            ] as const),
           },
         }),
   };
@@ -152,8 +159,6 @@ export function madeUp(c: C, seed: number, today: string): State {
     for (const f of Object.values(c.kinds[r.kind]!.fields)) r.f[f.name] = value(r, f);
   return s;
 }
-const RIDS = Array.from({ length: MOST_RECORDS }, (_, i) => i + 1);
-
 const numbersFor = (c: C): Names => {
   const kinds = Object.keys(c.kinds);
   const kind = (name: string) => kinds.indexOf(name) + 1;
@@ -240,7 +245,9 @@ function questions(
   moment: string,
   currencies: ReadonlyArray<string>,
   company: CompanyDetails,
+  most: number,
 ) {
+  const rids = Array.from({ length: most }, (_, i) => i + 1);
   const passes = new Map<string, PreparedPass>();
   const made = [...sharedPassPlans(c)].flatMap(([kind, plan], i) => {
     const table = `pass_${i}`;
@@ -273,7 +280,7 @@ function questions(
       }),
     );
     const lists = c.lists.flatMap((l) => {
-      const plan = query().list({ kind: l.kind, list: l.id }, undefined, MOST_RECORDS);
+      const plan = query().list({ kind: l.kind, list: l.id }, undefined, most);
       return plan ? [{ id: l.id, plan }] : [];
     });
     return { figures, lists };
@@ -282,7 +289,7 @@ function questions(
     .filter((kind) => who.owner || who.roles.some((role) => grantsKind(c, role, kind)))
     .map((kind) => ({
       kind,
-      asked: new Query(c, names, who, moment, currencies, company).records(kind, { rids: RIDS }),
+      asked: new Query(c, names, who, moment, currencies, company).records(kind, { rids }),
     }));
   return { plain: asking(), shared: passes.size > 0 ? asking(passes) : undefined, made, records };
 }
@@ -329,9 +336,12 @@ function fromMemory(c: C, s: State, who: Who): Answers {
     out[`screens.${id} rows`] = l.rows.map((r) => r.id);
   }
   for (const [kind, rows] of Object.entries(v.records))
-    for (const row of rows)
+    for (const row of rows) {
+      const shut = closedFor(eye, find(s, row.id as string)!);
+      if (shut.length) out[`${kind} ${row.id as string} closed`] = shut;
       for (const [name, value] of Object.entries(row))
         out[`${kind} ${row.id as string}.${name}`] = answer(value);
+    }
   return out;
 }
 const isRecord = (name: string) => !name.startsWith("figures.") && !name.startsWith("screens.");
@@ -359,6 +369,8 @@ function fromDatabase(
   return out;
 }
 function recordsFromDatabase(
+  c: C,
+  who: Who,
   asked: ReturnType<typeof questions>["records"],
   all: (q: Statement) => Row[],
 ): Answers {
@@ -366,6 +378,8 @@ function recordsFromDatabase(
   for (const { kind, asked: q } of asked)
     for (const row of all(q)) {
       out[`${kind} ${row.id as string}.id`] = row.id;
+      const { closed } = toRow(c, who, kind, q, row).row;
+      if (closed) out[`${kind} ${row.id as string} closed`] = closed;
       for (const { name, ty, at } of q.columns)
         if (!(`g${at}` in row) || row[`g${at}`] === 1)
           out[`${kind} ${row.id as string}.${name}`] = answer(fromSql(ty, row[`c${at}`]));
@@ -400,6 +414,8 @@ export function parity(
   const currencies = [
     ...new Set([...states, ...made].flatMap((s) => Object.values(s.by).flat()).map((r) => r.cur)),
   ];
+  // Every record of the fullest state is asked for: a company with many Spaces makes up hundreds.
+  const most = Math.max(1, ...[...states, ...made].map((s) => Object.values(s.by).flat().length));
   const asked = new Map<string, ReturnType<typeof questions>>();
   let screens = 0;
   let answers = 0;
@@ -422,7 +438,8 @@ export function parity(
       };
       const key = `${i} ${momentOf(s)} ${JSON.stringify(company)}`;
       let ask = asked.get(key);
-      if (!ask) asked.set(key, (ask = questions(c, names, who, momentOf(s), currencies, company)));
+      if (!ask)
+        asked.set(key, (ask = questions(c, names, who, momentOf(s), currencies, company, most)));
       const { plain, shared, records, made } = ask;
       const memory = fromMemory(c, s, who);
       const differs = (database: Answers, how = "") => {
@@ -438,7 +455,7 @@ export function parity(
       const compared = () => {
         const first = differs({
           ...fromDatabase(plain, all, idOf),
-          ...recordsFromDatabase(records, all),
+          ...recordsFromDatabase(c, who, records, all),
         });
         if (first || !shared) return first;
         for (const one of made) store.all(one.make);

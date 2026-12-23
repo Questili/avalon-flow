@@ -1,5 +1,6 @@
 import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 
+import { isListed } from "./asleep.ts";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import { FIRST_SECOND, LAST_SECOND, UNIT, whole } from "./reader.ts";
 import { FROM_1970, MOST_STEPS, workWeekOf } from "./workdays.ts";
@@ -15,8 +16,21 @@ import {
   type Node,
   type T,
 } from "./lang.ts";
+import { phoneTyped, ringsIn } from "./search/phones.ts";
+import { matchedWordsForPerson, normalizeSearch } from "./search/rank.ts";
+import { titleFields } from "./service/shapes.ts";
 import * as Sight from "./sight.ts";
 import { stateBookOf } from "./textShapes.ts";
+import {
+  all as allOf,
+  ALWAYS,
+  any,
+  implies,
+  knowing,
+  spelled,
+  truthOf,
+  type Truth,
+} from "./truth.ts";
 import type { ListAsk, Raw, Who } from "./types.ts";
 
 /**
@@ -25,6 +39,8 @@ import type { ListAsk, Raw, Who } from "./types.ts";
  * text. Numbers are whole at a fixed count of decimal places, so every step stays exact.
  */
 export type Bound = string | number | bigint | null;
+/** Someone a record may be called by. */
+export type Called = { readonly id: string; readonly name: string };
 export type Names = {
   readonly table: (kind: string) => string;
   readonly column: (kind: string, field: string) => string;
@@ -72,7 +88,7 @@ type ReadyAgg =
  * What a formula is worked out over. Absent, everything. Else the records this person may open, seen
  * through these grants for each kind; `named` is over all of those, for a value a role's card names.
  */
-type Lens = { readonly id: string; readonly only: Sight.Lens; readonly named?: true };
+export type Lens = { readonly id: string; readonly only: Sight.Lens; readonly named?: true };
 type How = {
   readonly lens?: Lens | undefined;
   /** The one currency being worked out, as SQL, while an amount in several is taken apart. */
@@ -91,12 +107,23 @@ type Place = {
   readonly outer?: Place | undefined;
   /** The alias of one group, while `by ... as ...` is worked out for it. */
   readonly group?: string | undefined;
+  /** The lens its row is known to be seen through. */
+  readonly seen?: string | undefined;
+  readonly up?: Up | undefined;
 };
+/** The row a linked sum stands on: what this link of each record it reads leads back to. */
+type Up = { readonly link: string; readonly at: Place };
 type Want = { readonly name: string; readonly lens: Lens | undefined };
 type FromOptions = {
   readonly few?: boolean;
+  /** Reads records already chosen, not a kind through, so what they link to is asked for each. */
+  readonly picked?: boolean;
   readonly filtered?: boolean;
   readonly usePass?: boolean;
+  readonly known?: { readonly link: string; readonly truth: Truth };
+  readonly up?: Up | undefined;
+  /** What is asked of them keeps to steps at which none is finished. */
+  readonly going?: boolean | undefined;
   readonly passCheck?: ReadonlyArray<Node>;
 };
 /** One way to be given a value: on records seen through `grants`, worked out over `lens`. */
@@ -113,12 +140,16 @@ export type After = { readonly v: Bound; readonly rid: number };
 const LISTS: ReadonlySet<string> = new Set(["people", "texts", "links", "files"]);
 const ALL: Sight.Lens = new Map();
 export const SHOWN: Lens = { id: "shown", only: ALL };
+/** Beside a kind, who may see its unfinished records alone. */
+export const GOING = "going";
 const NAMED: Lens = { id: "named", only: ALL, named: true };
 const NOWHERE: Place = { a: "", kind: "", ready: new Map() };
 const OWN_COLUMN =
   /\b(x\d+)\.(f_\d+|v_\d+|rid|rev|stage|cur|gone_at|added_by|added_at|changed_at|stage_since)\b/g;
 /** Making a table for a few records costs about as much as this much reading. */
 const A_SMALL_TABLE = 80;
+/** Up to a page of records, asking for each what its links lead to beats asking for all there are. */
+const A_FEW = 200;
 const FACTS = {
   added_by: "added_by",
   added_at: "added_at",
@@ -139,6 +170,8 @@ const inside = (n: Node): ReadonlyArray<Node> => {
     case "days":
     case "workdays":
     case "add_workdays":
+    case "workhours":
+    case "add_workhours":
       return [n.a, n.b];
     case "not":
     case "round":
@@ -218,7 +251,7 @@ const childAggsIn = (nodes: ReadonlyArray<Node>, out: Array<Agg> = []): Array<Ag
  * True when a formula reads only plain columns on its own row, so it can sit in the base WHERE. What
  * it reads through `this.` is fixed for all of them.
  */
-const isSimple = (n: Node): boolean => {
+const isSimple = (n: Node, value?: (n: Value) => boolean): boolean => {
   switch (n.op) {
     case "lit":
     case "today":
@@ -233,18 +266,31 @@ const isSimple = (n: Node): boolean => {
     case "currency":
       return !n.cur.startsWith("@") || n.cur.length === 1;
     case "value":
+      return value?.(n) ?? false;
     case "via":
     case "group":
     case "agg":
     case "has":
       return false;
     default:
-      return inside(n).every(isSimple);
+      return inside(n).every((m) => isSimple(m, value));
   }
 };
+/** The same for every row a statement reads. */
+const STEADY: ReadonlySet<Node["op"]> = new Set(["lit", "me", "today", "now", "company"]);
+/** A test of one thing a link leads to, against what no row changes. */
+const isBeyond = (
+  n: Node,
+): n is Extract<Node, { op: "cmp" | "in" }> & { readonly a: Extract<Node, { op: "via" }> } =>
+  (n.op === "in" || (n.op === "cmp" && STEADY.has(n.b.op))) && n.a.op === "via";
+/** Every formula a condition tests. */
+const testsOf = (truth: Truth): ReadonlyArray<Node> =>
+  truth.t === "test" ? [truth.node] : truth.of.flatMap(testsOf);
 const isPick = (n: Agg) => n.fn === "first" || n.fn === "last";
 const conjuncts = (n: Node): ReadonlyArray<Node> =>
   n.op === "and" ? [...conjuncts(n.a), ...conjuncts(n.b)] : [n];
+/** A grant's rule belongs to one compiled company, so what it asks is worked out once. */
+const sights = new WeakMap<Node, Truth>();
 const aggIds = new WeakMap<Agg, number>();
 let nextAggId = 0;
 const aggId = (n: Agg): number => {
@@ -309,6 +355,9 @@ const filled = (pre: Extract<ReadyAgg, { kind: "grouped" }>, bag = true) =>
   `COALESCE(SUM(${pre.n}), 0) = COALESCE(SUM(${pre.f!})${bag ? ` FILTER (WHERE k IS NOT NULL)` : ""}, 0)`;
 /** A date's day, counted as `workdays.ts` counts them. */
 const dayNumber = (date: string) => `(unixepoch(substr(${date}, 1, 10)) / 86400 + ${FROM_1970})`;
+/** The minute of the day a moment says, as `minuteOf` reads it. */
+const minuteIn = (moment: string) =>
+  `(CASE WHEN length(${moment}) > 10 THEN CAST(substr(${moment}, 12, 2) AS INTEGER) * 60 + CAST(substr(${moment}, 15, 2) AS INTEGER) ELSE 0 END)`;
 /** Works a text out once under a short name, unless repeating it costs nothing. */
 const once = (
   parts: Readonly<Record<string, string>>,
@@ -353,6 +402,7 @@ export class Query {
   /** For each alias of a layer, the table row it began as. */
   readonly #layered = new Map<string, string>();
   readonly #worked = new Map<Node, number>();
+  readonly #same = new Map<string, boolean>();
   readonly #passes: ReadonlyMap<string, PreparedPass> | undefined;
   #aliases = 0;
   #depth = 0;
@@ -438,13 +488,13 @@ export class Query {
     if (!only) return undefined;
     const narrowed = [...only].flatMap(([top, grants]) => {
       const every = Sight.grantsOf(this.c, this.who, top);
-      return grants.length < every.length
+      return !this.showsAll(top, grants)
         ? [`${top}:${grants.map((g) => every.indexOf(g)).join()}`]
         : [];
     });
     return { lens: narrowed.length === 0 ? this.#mine : { id: narrowed.join(";"), only } };
   }
-  #lensFor(node: Node, kind: string): { readonly lens: Lens | undefined } | undefined {
+  lensFor(node: Node, kind: string): { readonly lens: Lens | undefined } | undefined {
     return this.#lensOf(this.who.owner ? undefined : Sight.lensOf(this.c, this.who, node, kind));
   }
   #lensForSplit(node: Node, field: string): { readonly lens: Lens | undefined } | undefined {
@@ -468,43 +518,68 @@ export class Query {
       const named = by("named");
       if (named.length > 0) asked.push({ grants: named, lens: NAMED });
       const worked = by("worked");
-      const own = worked.length > 0 && this.#lensFor(this.c.kinds[kind]!.values[name]!.node, kind);
+      const own = worked.length > 0 && this.lensFor(this.c.kinds[kind]!.values[name]!.node, kind);
       if (own) asked.push({ grants: worked, lens: own.lens });
     }
     const opened = lens.only.get(Sight.topKind(this.c, kind)) ?? every;
-    const enough = asked.findIndex((way) => opened.every((g) => way.grants!.includes(g)));
+    const enough = asked.findIndex((way) =>
+      this.showsAll(Sight.topKind(this.c, kind), way.grants!, opened),
+    );
     return enough < 0 ? asked : asked.slice(0, enough + 1);
   }
-  /** Whether a record is seen through any of these grants; undefined when it always is. */
-  through(grants: Grants, kind: string, a: string): string | undefined {
+  /**
+   * Whether a record is seen through any of these grants; undefined when it always is. Over many
+   * rows, what a link leads to is asked once for all of them and not again for each row.
+   */
+  through(
+    grants: Grants,
+    kind: string,
+    a: string,
+    many = false,
+    /** What already holds for the record this link of theirs leads to. */
+    known?: { readonly link: string; readonly truth: Truth },
+  ): string | undefined {
     const k = this.c.kinds[kind]!;
     const blocked = (k.follows ?? []).map((field) => {
       const ty = k.fields[field]!.ty;
       if (ty.t !== "link") return undefined;
       const p = this.alias();
-      const seen = this.through(Sight.grantsOf(this.c, this.who, ty.to), ty.to, p);
+      const seen = this.through(Sight.grantsOf(this.c, this.who, ty.to), ty.to, p, many);
       if (seen === undefined) return undefined;
-      return `NOT EXISTS (SELECT 1 FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, field)} AND NOT ${seen})`;
+      const [table, at] = [this.names.table(ty.to), `${a}.${this.names.column(kind, field)}`];
+      return many
+        ? `(${at} IS NULL OR ${at} IN (SELECT ${p}.rid FROM ${table} ${p} WHERE ${seen}))`
+        : `NOT EXISTS (SELECT 1 FROM ${table} ${p} WHERE ${p}.rid = ${at} AND NOT ${seen})`;
     });
     const own = () => {
       if (k.part) {
+        if (known?.link === k.part.field && implies(known.truth, this.#shown(grants)))
+          return undefined;
         const p = this.alias();
-        const up = this.through(grants, k.part.to, p);
-        return `EXISTS (SELECT 1 FROM ${this.names.table(k.part.to)} ${p} WHERE ${joined([
-          `${p}.rid = ${a}.${this.names.column(kind, k.part.field)}`,
-          up,
-        ])})`;
+        const up = this.through(grants, k.part.to, p, many);
+        const [table, at] = [
+          this.names.table(k.part.to),
+          `${a}.${this.names.column(kind, k.part.field)}`,
+        ];
+        return many
+          ? `${at} IN (SELECT ${p}.rid FROM ${table} ${p} WHERE ${joined([up])})`
+          : `EXISTS (SELECT 1 FROM ${table} ${p} WHERE ${joined([`${p}.rid = ${at}`, up])})`;
       }
       if (grants.length === 0) return "0";
       if (grants.some((g) => !g.see)) return undefined;
-      const at = { a, kind, ready: new Map() };
       const prev = this.#depth;
       this.#depth += 2;
       try {
-        const seen = [...new Set(grants.map((g) => g.see!))].map(
-          (see) => `COALESCE(${this.expr(see, at, {})}, 0)`,
+        // Taken together, so what one role shows is not asked again for the next.
+        const seen = knowing(
+          this.#shown(grants),
+          (test) =>
+            known !== undefined &&
+            isBeyond(test) &&
+            test.a.link === known.link &&
+            implies(known.truth, this.#truth({ ...test, a: test.a.x }, {})),
         );
-        return `(${[...new Set(seen)].join(" OR ")})`;
+        return `COALESCE(${this.#holds(seen, this.#plain(kind, a), {}, many)}, 0)`;
       } finally {
         this.#depth = prev;
       }
@@ -512,14 +587,225 @@ export class Query {
     const parts = [...blocked, own()].filter((part) => part !== undefined);
     return parts.length === 0 ? undefined : `(${parts.join(" AND ")})`;
   }
-  #seen(lens: Lens | undefined, kind: string, a: string): string | undefined {
-    if (lens === undefined) return undefined;
-    const top = Sight.topKind(this.c, kind);
-    const grants = lens.only.get(top) ?? Sight.grantsOf(this.c, this.who, top);
-    return this.through(grants, kind, a);
+  /** What makes some of these grants show a record. Roles often overlap, and then it is said once. */
+  #shown(grants: Grants): Truth {
+    return any(
+      grants.map(({ see }) => {
+        if (see === undefined) return ALWAYS;
+        let truth = sights.get(see);
+        if (truth === undefined) sights.set(see, (truth = this.#truth(see, {})));
+        return truth;
+      }),
+    );
   }
-  live(kind: string, a: string, lens: Lens | undefined): string {
-    return joined([`${a}.gone_at IS NULL`, this.#seen(lens, kind, a)]);
+  /** Whether these grants show every record that `opened` do, all of the asker's when it isn't said. */
+  showsAll(
+    top: string,
+    grants: Grants,
+    opened: Grants = Sight.grantsOf(this.c, this.who, top),
+  ): boolean {
+    if (opened.every((grant) => grants.includes(grant))) return true;
+    const every = Sight.grantsOf(this.c, this.who, top);
+    const named = (some: Grants) => some.map((grant) => every.indexOf(grant)).join();
+    const which = `${top}:${named(opened)}:${named(grants)}`;
+    let same = this.#same.get(which);
+    if (same === undefined)
+      this.#same.set(which, (same = implies(this.#shown(opened), this.#shown(grants))));
+    return same;
+  }
+  /** What makes a formula true, with each value it reads opened up when that reads the same. */
+  #truth(node: Node, how: How): Truth {
+    return truthOf(node, (value) => {
+      const ways = this.#ways(how.lens, value.kind, value.name);
+      const behind = this.#behind(value);
+      if (ways.length === 1 && lensKey(ways[0]!.lens) === lensKey(how.lens)) return behind;
+      return this.#isOwn(value, how.lens)
+        ? spelled(value, (inner) => this.#behind(inner))
+        : undefined;
+    });
+  }
+  #behind(value: Value): Node {
+    return this.c.kinds[value.kind]!.values[value.name]!.node;
+  }
+  /** Whether a formula reads only the record itself, which is the same whoever it is worked out for. */
+  #isOwn(node: Node, lens: Lens | undefined): boolean {
+    return isSimple(node, (value) => {
+      const ways = this.#ways(lens, value.kind, value.name);
+      return ways.length > 0 && ways.every((way) => this.#isOwn(this.#behind(value), way.lens));
+    });
+  }
+  /** A condition as SQL, 1 only when it holds: the tests that cost least are asked first. */
+  #holds(truth: Truth, at: Place, how: How, many: boolean): string {
+    if (truth.t !== "test") {
+      if (truth.of.length === 0) return truth.t === "all" ? "1" : "0";
+      const some = truth.of
+        .map((one) => [this.#cost(one), one] as const)
+        .toSorted(([a], [b]) => a - b);
+      const parts = some.map(([, one]) => this.#holds(one, at, how, many));
+      return `(${parts.join(truth.t === "all" ? " AND " : " OR ")})`;
+    }
+    const { node } = truth;
+    if (many) {
+      const far = this.#beyond(node, at, how);
+      if (far !== undefined) return far;
+    }
+    const text = this.expr(node, at, how);
+    // Unasked, SQLite takes a step to hold some ten records, and joins thousands by reading them over.
+    return (node.op === "in" || node.op === "cmp") && node.a.op === "stage"
+      ? `likelihood(${text}, 0.25)`
+      : text;
+  }
+  /**
+   * What has to hold, split in two: what a row's own columns and links answer, for the statement to
+   * leave rows out by before anything is worked out on them, and the rest.
+   */
+  #sifted(kind: string, where: Node, how: How) {
+    const first = (one: Truth): boolean =>
+      one.t === "test"
+        ? this.#isOwn(one.node, how.lens) || isBeyond(one.node)
+        : one.of.every(first);
+    const whole = this.#truth(where, how);
+    const parts = whole.t === "all" ? whole.of : [whole];
+    return {
+      first: parts.filter(first).map((part) => this.#atSteps(kind, part)),
+      rest: parts.filter((part) => !first(part)),
+    };
+  }
+  /**
+   * What a record has to pass before these are worth working out on it: `holds` can only be true
+   * where these are, and `over` can only be other than true. The formulas themselves still decide.
+   */
+  narrowed(
+    kind: string,
+    a: string,
+    asked: {
+      readonly holds: ReadonlyArray<{ readonly node: Node; readonly lens: Lens | undefined }>;
+      readonly over?: { readonly node: Node; readonly lens: Lens | undefined };
+      readonly many: boolean;
+    },
+  ): ReadonlyArray<string> {
+    const at = this.#plain(kind, a);
+    const { over, many } = asked;
+    const out = asked.holds.flatMap(({ node, lens }) =>
+      this.#sifted(kind, node, { lens }).first.map((one) => this.#holds(one, at, { lens }, many)),
+    );
+    if (over === undefined) return out;
+    const { lens } = over;
+    const whole = this.#truth(over.node, { lens });
+    for (const one of whole.t === "any" ? whole.of : [whole]) {
+      const tests = testsOf(one);
+      if (tests.length === 0 || !tests.every((test) => this.#isOwn(test, lens))) continue;
+      // A step is never blank, so not being at the last ones is being at the others.
+      const [test] = tests;
+      const left =
+        one.t === "test" && (test!.op === "in" || test!.op === "cmp") && test!.a.op === "stage"
+          ? this.#atSteps(
+              kind,
+              truthOf({ op: "not", a: test!, ty: test!.ty }, () => undefined),
+            )
+          : undefined;
+      out.push(
+        left
+          ? this.#holds(left, at, { lens }, many)
+          : `NOT COALESCE(${this.#holds(one, at, { lens }, many)}, 0)`,
+      );
+    }
+    return out;
+  }
+  /**
+   * Whether a condition keeps to steps that no finished record is at. Those stay few however long a
+   * company keeps records, so what is worked out on them needs no preparing.
+   */
+  staysFew(kind: string, where: Node | undefined): boolean {
+    if (where === undefined || this.c.kinds[kind]!.done === undefined) return false;
+    const have = this.lensFor(where, kind);
+    if (!have) return false;
+    const going = new Set(this.#going(kind));
+    return this.#sifted(kind, where, have).first.some((one) => {
+      const steps = one.t === "test" ? this.#steps(kind, one.node) : undefined;
+      return steps !== undefined && steps.every((stage) => going.has(stage));
+    });
+  }
+  /** The steps at which no record of a kind can be finished. */
+  #going(kind: string): ReadonlyArray<string> {
+    const { done, stages } = this.c.kinds[kind]!;
+    if (done === undefined) return [];
+    const last = new Set(
+      testsOf(this.#truth(done, {})).flatMap((one) => this.#steps(kind, one) ?? []),
+    );
+    return stages.filter((stage) => !last.has(stage));
+  }
+  /** The steps a test of a record's step lets through; undefined when it tests something else. */
+  #steps(kind: string, n: Node): ReadonlyArray<string> | undefined {
+    const { stages } = this.c.kinds[kind]!;
+    if (n.op === "in" && n.a.op === "stage")
+      return stages.filter((stage) => n.of.includes(stage) !== n.not);
+    if (n.op !== "cmp" || n.a.op !== "stage" || n.b.op !== "lit") return undefined;
+    const { v } = n.b;
+    if (n.o !== "=" && n.o !== "!=") return undefined;
+    return stages.filter((stage) => (stage === v) === (n.o === "="));
+  }
+  /**
+   * "Not one of the last steps" as the steps that leaves, which an index finds. What is unfinished
+   * stays few however long a company keeps records; what is finished doesn't, so it is left alone.
+   */
+  #atSteps(kind: string, truth: Truth): Truth {
+    if (truth.t !== "test") return truth;
+    const { node } = truth;
+    const k = this.c.kinds[kind]!;
+    const steps = this.#steps(kind, node);
+    if (steps === undefined || k.done === undefined) return truth;
+    const whole = this.#truth(k.done, {});
+    const over = (whole.t === "any" ? whole.of : [whole]).flatMap((one) =>
+      one.t === "test" ? (this.#steps(kind, one.node) ?? []) : [],
+    );
+    if (over.length === 0 || steps.some((stage) => over.includes(stage))) return truth;
+    return {
+      ...truth,
+      node: { op: "in", not: false, a: this.node(kind, "stage"), of: [...steps], ty: node.ty },
+    };
+  }
+  #cost(truth: Truth): number {
+    return truth.t === "test"
+      ? this.#work(truth.node, true)
+      : truth.of.reduce((all, one) => all + this.#cost(one), 0);
+  }
+  /**
+   * A test of what a link leads to, as the set of records that pass it: SQLite works such a set out
+   * once, where the same test written for one row is worked out again on each.
+   */
+  #beyond(node: Node, at: Place, how: How): string | undefined {
+    if (!isBeyond(node)) return undefined;
+    const via = node.a;
+    const p = this.alias();
+    const there = this.#truth({ ...node, a: via.x }, how);
+    const passes = this.#holds(there, this.#plain(via.to, p), how, true);
+    return `${at.a}.${this.names.column(at.kind, via.link)} IN (SELECT ${p}.rid FROM ${this.names.table(via.to)} ${p} WHERE ${this.live(via.to, p, how.lens, true)} AND ${passes})`;
+  }
+  #grantsIn(lens: Lens, kind: string): Grants {
+    const top = Sight.topKind(this.c, kind);
+    return lens.only.get(top) ?? Sight.grantsOf(this.c, this.who, top);
+  }
+  live(
+    kind: string,
+    a: string,
+    lens: Lens | undefined,
+    many = false,
+    known?: { readonly link: string; readonly truth: Truth },
+    /** Asked only of records at a step where none is finished. */
+    going = false,
+  ): string {
+    // Whoever may see what was worked out once for this whole read.
+    const seen =
+      many && lens?.id === SHOWN.id
+        ? (this.#passes?.get(`${kind}:${SHOWN.id}`) ??
+          (going ? this.#passes?.get(`${kind}:${GOING}`) : undefined))
+        : undefined;
+    if (seen) return `${a}.gone_at IS NULL AND ${a}.rid IN (SELECT rid FROM ${seen.table})`;
+    return joined([
+      `${a}.gone_at IS NULL`,
+      lens && this.through(this.#grantsIn(lens, kind), kind, a, many, known),
+    ]);
   }
 
   #plain(kind: string, a: string): Place {
@@ -560,6 +846,7 @@ export class Query {
   } {
     const few = opts.few === true;
     const filtered = opts.filtered === true;
+    const picked = opts.picked ?? few;
     const candidate =
       opts.usePass !== false && opts.baseLens !== undefined
         ? this.#passes?.get(`${kind}:${lensKey(opts.baseLens.lens)}`)
@@ -585,6 +872,11 @@ export class Query {
       );
     })();
     const pass = passFits ? candidate : undefined;
+    const row = {
+      kind,
+      up: opts.up,
+      ...(opts.baseLens ? { seen: lensKey(opts.baseLens.lens) } : {}),
+    };
     const table = pass ? pass.table : this.names.table(kind);
     const layerOf = new Map<string, number>();
     const layers: Array<Array<Want>> = [];
@@ -632,7 +924,9 @@ export class Query {
     for (const want of layers.flat()) collect(values[want.name]!.node, want.lens);
 
     const baseConds = (a: string) => [
-      opts.baseLens && !pass && this.live(kind, a, opts.baseLens.lens),
+      opts.baseLens &&
+        !pass &&
+        this.live(kind, a, opts.baseLens.lens, !picked, opts.known, opts.going),
       ...where(a),
     ];
     const conditions = joined(baseConds(base));
@@ -653,14 +947,14 @@ export class Query {
         ctes: [],
         with: "",
         from: `FROM ${table} ${base} WHERE ${conditions}`,
-        place: { a: base, kind, ready: readyInit },
+        place: { ...row, a: base, ready: readyInit },
       };
     if (totalHoisted === 0 && few && inPlace <= onceWork + layers.length * A_SMALL_TABLE)
       return {
         ctes: [],
         with: "",
         from: `FROM ${table} ${base} WHERE ${conditions}`,
-        place: { a: base, kind, ready: readyInit },
+        place: { ...row, a: base, ready: readyInit },
       };
 
     const ctes: Array<string> = [];
@@ -686,6 +980,11 @@ export class Query {
           [...group.aggs.entries()].map(([k, agg]) => ({ key: k, agg })),
           baseCte,
           ctes,
+          picked,
+          opts.baseLens?.lens && {
+            link: group.linkField,
+            truth: this.#shown(this.#grantsIn(opts.baseLens.lens, kind)),
+          },
         );
         for (const one of built) {
           const j = this.alias();
@@ -718,13 +1017,13 @@ export class Query {
 
     const ready = new Map(readyInit);
     for (const [idx, layer] of layers.entries()) {
-      const row = this.alias();
+      const from = this.alias();
       const next = this.alias();
-      this.#layered.set(row, base);
+      this.#layered.set(from, base);
       const made = layer.map((want) => {
         const how = { lens: want.lens };
         const { node } = values[want.name]!;
-        const place: Place = { a: row, kind, ready, aggs: aggsMap };
+        const place: Place = { ...row, a: from, ready, aggs: aggsMap };
         // A number is checked where it is read, which is cheaper than here.
         const text = isBag(node.ty) ? this.answer(node, place, how) : this.expr(node, place, how);
         return { want, column: this.alias(), text };
@@ -735,8 +1034,8 @@ export class Query {
         idx === 0 && made.every((m) => !m.text.includes("SELECT")) && columns.length < 2000;
       ctes.push(
         inline
-          ? `${next} AS NOT MATERIALIZED (SELECT ${row}.*, ${columns} FROM ${at} ${row})`
-          : `${next} AS (SELECT ${row}.*, ${columns} FROM ${at} ${row} LIMIT -1)`,
+          ? `${next} AS NOT MATERIALIZED (SELECT ${from}.*, ${columns} FROM ${at} ${from})`
+          : `${next} AS (SELECT ${from}.*, ${columns} FROM ${at} ${from} LIMIT -1)`,
       );
       for (const m of made) ready.set(key(m.want), m.column);
       at = next;
@@ -747,7 +1046,7 @@ export class Query {
       ctes,
       with: `WITH ${ctes.join(", ")} `,
       from: `FROM ${at} ${last} WHERE 1`,
-      place: { a: last, kind, ready, aggs: aggsMap },
+      place: { ...row, a: last, ready, aggs: aggsMap },
     };
   }
   /** Groups child aggregates over one single-link column into materialized CTEs. */
@@ -758,10 +1057,19 @@ export class Query {
     aggs: ReadonlyArray<{ readonly key: string; readonly agg: Agg }>,
     baseCte: string | undefined,
     ctes: Array<string>,
+    picked: boolean,
+    known: { readonly link: string; readonly truth: Truth } | undefined,
   ) {
     const linkCol = this.names.column(childKind, linkField);
     const childNeeds = aggs.flatMap(({ agg }) =>
       [agg.item, agg.where].flatMap((node) => (node ? [{ node, lens }] : [])),
+    );
+    // Each sum counts only some of them, so whatever none of them counts is never read.
+    const counted = any(
+      aggs.map(({ agg }) => {
+        if (!agg.where) return ALWAYS;
+        return allOf(this.#sifted(childKind, agg.where, { lens }).first);
+      }),
     );
     this.#depth += 1;
     let childSrc: ReturnType<Query["from"]>;
@@ -772,9 +1080,16 @@ export class Query {
           baseCte !== undefined
             ? `${p}.${linkCol} IN (SELECT rid FROM ${baseCte})`
             : `${p}.${linkCol} IS NOT NULL`,
+          counted !== ALWAYS && this.#holds(counted, this.#plain(childKind, p), { lens }, !picked),
         ],
         childNeeds,
-        { filtered: baseCte !== undefined, usePass: false, baseLens: { live: true, lens } },
+        {
+          picked,
+          filtered: baseCte !== undefined,
+          usePass: false,
+          baseLens: { live: true, lens },
+          ...(known ? { known } : {}),
+        },
       );
     } finally {
       this.#depth -= 1;
@@ -1007,6 +1322,8 @@ export class Query {
         return cases.length === 0 ? rest : `(CASE ${cases.join(" ")} ELSE ${rest} END)`;
       }
       case "via": {
+        if (at.up?.link === n.link && at.up.at.seen === lensKey(how.lens))
+          return this.expr(n.x, at.up.at, how);
         const src = this.from(
           n.to,
           (p) => [`${p}.rid = ${at.a}.${this.names.column(at.kind, n.link)}`],
@@ -1063,6 +1380,13 @@ export class Query {
         });
       case "add_workdays":
         return this.#afterWorkdays(go(n.a), go(n.b));
+      case "workhours":
+        return once({ a: go(n.a), b: go(n.b) }, ({ a, b }) => {
+          const minutes = `MAX(0, ${this.#openBy(b!)} - ${this.#openBy(a!)})`;
+          return `((10 * ${minutes} + 3) / 6)`;
+        });
+      case "add_workhours":
+        return this.#afterWorkhours(go(n.a), go(n.b), placesOf(n.b.ty));
       case "in":
         return `(${go(n.a)} ${n.not ? "NOT IN" : "IN"} (${n.of.map((v) => this.bind(v)).join(", ")}))`;
       case "has": {
@@ -1071,9 +1395,14 @@ export class Query {
           n.b.ty.t === "link"
             ? `(SELECT id FROM avalon_engine_ids WHERE rid = ${go(n.b)})`
             : go(n.b);
-        return `EXISTS (SELECT 1 FROM json_each(COALESCE(${go(n.a)}, '[]')) ${p} WHERE ${p}.value = ${one})`;
+        const list = go(n.a);
+        const held = `EXISTS (SELECT 1 FROM json_each(COALESCE(${list}, '[]')) ${p} WHERE ${p}.value = ${one})`;
+        // Most lists are blank, and reading a list costs far more than seeing that.
+        return n.a.op === "field" ? `(${list} IS NOT NULL AND ${held})` : held;
       }
       case "cmp": {
+        const some = this.#anyOf(n, at, how);
+        if (some !== undefined) return some;
         const places = Math.max(placesOf(n.a.ty), placesOf(n.b.ty));
         const side = (m: Node) => {
           if (n.day) return `substr(${go(m)}, 1, 10)`;
@@ -1128,6 +1457,40 @@ export class Query {
     );
     return `(SELECT ${text} FROM ${inner})`;
   }
+  /** Days worked up to one, that day counted. */
+  #workedBy(day: string): string {
+    const { holidays } = workWeekOf(this.company);
+    return `(${this.#passed(day)}${this.#counted(holidays, (one) => `${one} <= ${day}`)})`;
+  }
+  /** `openBy` in SQL, of a day `t` and a minute `c` that are columns. */
+  #openAt(): string {
+    const { opens, open } = workWeekOf(this.company);
+    const before = this.#workedBy("(t - 1)");
+    return `(${before} * ${open} + (${this.#workedBy("t")} - ${before}) * MIN(MAX(c - ${opens}, 0), ${open}))`;
+  }
+  #openBy(moment: string): string {
+    return `(SELECT ${this.#openAt()} FROM (SELECT ${dayNumber(moment)} AS t, ${minuteIn(moment)} AS c LIMIT -1))`;
+  }
+  /** `momentAfter` in SQL, step by step. */
+  #afterWorkhours(from: string, hours: string, places: number): string {
+    const { worked, on, before, opens, open } = workWeekOf(this.company);
+    const most = MOST_STEPS * 60;
+    const at = `nth${this.#counted(before, (one) => `${one} < nth`, "+")} - 1`;
+    const day = `(i / ${worked} * 7 + CAST(substr('${on.join("")}', i % ${worked} + 1, 1) AS INTEGER) - ${FROM_1970}) * 86400`;
+    const layers = [
+      `d, m, ${day} + (${opens} + x - (nth - 1) * ${open}) * 60 AS s`,
+      `d, m, x, nth, ${at} AS i`,
+      `d, m, x, CASE WHEN x >= 0 AND m BETWEEN -${most} AND ${most} THEN (CASE WHEN m > 0 THEN x - 1 ELSE x END) / ${open} + 1 END AS nth`,
+      `d, m, ${this.#openAt()} + m AS x`,
+      `d, m, ${dayNumber("d")} AS t, ${minuteIn("d")} AS c`,
+    ];
+    const start = `(SELECT ${from} AS d, ${hours} * 60 / ${10 ** places} AS m LIMIT -1)`;
+    const inner = layers.reduceRight(
+      (of, columns) => `(SELECT ${columns} FROM ${of} LIMIT -1)`,
+      start,
+    );
+    return `(SELECT CASE WHEN m = 0 THEN d WHEN s BETWEEN ${FIRST_SECOND} AND ${LAST_SECOND} THEN strftime('%Y-%m-%dT%H:%M', s, 'unixepoch') END FROM ${inner})`;
+  }
   /** A value worked out over one lens: already there on the row, or written out in place. */
   #worth(n: Value, at: Place, how: How, lens: Lens | undefined): string {
     const ready = at.ready.get(key({ name: n.name, lens }));
@@ -1173,8 +1536,8 @@ export class Query {
     if (!on || !period) return [];
     const { from, before } = period;
     const raw =
-      on.op === "field" && on.ty.t === "date"
-        ? `${at.a}.${this.names.column(on.kind, on.name)}`
+      (on.op === "field" || on.op === "fact") && on.ty.t === "date"
+        ? this.expr(on, at, { lens })
         : undefined;
     const day = `substr(${this.expr(on, at, { lens })}, 1, 10)`;
     return [
@@ -1194,11 +1557,13 @@ export class Query {
    */
   #spanBounds(n: Agg, at: Place, row: Place, lens: Lens | undefined): ReadonlyArray<string> {
     if (!n.on || !n.from || !n.to) return [];
-    const day = `substr(${this.expr(n.on, row, { lens })}, 1, 10)`;
-    const plain = n.on.op === "field" && n.on.ty.t === "date";
+    const on = this.expr(n.on, row, { lens });
     const first = `substr(${this.expr(n.from, at, { lens })}, 1, 10)`;
     const last = `substr(${this.expr(n.to, at, { lens })}, 1, 10)`;
-    return [`${plain ? this.expr(n.on, row, { lens }) : day} >= ${first}`, `${day} <= ${last}`];
+    // A moment on the last day sorts after the day itself and before the day with a "U" behind it.
+    if (n.on.op === "field" || n.on.op === "fact")
+      return [`${on} >= ${first}`, `${on} < ${last} || 'U'`];
+    return [`substr(${on}, 1, 10) >= ${first}`, `substr(${on}, 1, 10) <= ${last}`];
   }
   /**
    * The rows an aggregate reads: `v` the amount, `k` its currency where that matters, `m` its bucket,
@@ -1209,8 +1574,14 @@ export class Query {
     const cur = how.cur && !split ? { cur: how.cur } : {};
     const bucket = typeof split === "object" ? fieldNode(this.c, n.kind, split.field) : undefined;
     const whereParts = n.where ? conjuncts(n.where) : [];
-    const pushedWhere = whereParts.filter(isSimple);
-    const restWhere = whereParts.filter((p) => !isSimple(p));
+    const isPassed =
+      n.link === undefined && this.#passes?.has(`${n.kind}:${lensKey(lens)}`) === true;
+    const sifted = n.where && !isPassed ? this.#sifted(n.kind, n.where, { lens }) : undefined;
+    const pushedWhere = sifted ? [] : whereParts.filter((part) => isSimple(part));
+    const restWhere = sifted
+      ? sifted.rest.flatMap(testsOf)
+      : whereParts.filter((part) => !isSimple(part));
+    const many = n.link === undefined;
     const ordered = isPick(n);
     const period = n.from ? undefined : how.period;
     const bounded = n.from || period?.from !== undefined || period?.before !== undefined;
@@ -1219,16 +1590,25 @@ export class Query {
       ...this.#spanBounds(n, at ?? NOWHERE, row, lens),
       ...this.#periodBounds(n.on, row, lens, period),
     ];
-    const filtered = n.link !== undefined || pushedWhere.length > 0 || pushOn || lens !== undefined;
+    const filtered =
+      n.link !== undefined ||
+      pushedWhere.length + (sifted?.first.length ?? 0) > 0 ||
+      pushOn ||
+      lens !== undefined;
     const mixed = !!n.item && isBag(n.ty) && !isBag(n.item.ty);
     const readsOn = !pushOn || split === "month" || ordered;
+    const up =
+      n.link !== undefined && at && !this.c.kinds[n.kind]!.fields[n.link]!.d.many
+        ? { link: n.link, at }
+        : undefined;
     const src = this.from(
       n.kind,
       (p) => {
-        const plain: Place = { ...this.#plain(n.kind, p), outer: at };
+        const plain: Place = { ...this.#plain(n.kind, p), outer: at, up };
         return [
           n.link !== undefined && at && this.linksTo(n.kind, n.link, p, `${at.a}.rid`),
           ...pushedWhere.map((part) => this.expr(part, plain, { lens })),
+          ...(sifted?.first ?? []).map((part) => this.#holds(part, plain, { lens }, many)),
           ...(pushOn ? bounds(plain) : []),
         ];
       },
@@ -1236,7 +1616,9 @@ export class Query {
         node ? [{ node, lens }] : [],
       ),
       {
-        few: n.link !== undefined,
+        // Worked out again for each row it stands on, so nothing is grouped ahead for it.
+        few: !many || onItsRow(n).length > 0,
+        picked: !many,
         filtered,
         usePass: n.link === undefined,
         passCheck: [
@@ -1245,12 +1627,16 @@ export class Query {
           ...(mixed ? currencyLink(n.kind, n.item!.ty) : []),
         ],
         baseLens: { live: true, lens },
+        up,
+        going: many && this.staysFew(n.kind, n.where),
       },
     );
     const row: Place = { ...src.place, outer: at };
     const on = readsOn && n.on ? this.expr(n.on, row, { lens }) : undefined;
     const conditions = joined([
-      ...restWhere.map((part) => this.expr(part, row, { lens })),
+      ...(sifted
+        ? sifted.rest.map((part) => this.#holds(part, row, { lens }, many))
+        : restWhere.map((part) => this.expr(part, row, { lens }))),
       ordered && `${on} IS NOT NULL`,
       ...(!pushOn ? bounds(row) : []),
     ]);
@@ -1270,6 +1656,15 @@ export class Query {
     else if (bucket) columns.push(`${this.#groupKeyExpr(bucket, row, lens)} AS m`);
     const select = `SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`;
     return { mixed, with: src.with, ctes: src.ctes, select, text: `${src.with}${select}` };
+  }
+  /** `count(…) > 0` and `count(…) = 0` need only the first record, not how many there are. */
+  #anyOf(n: Extract<Node, { op: "cmp" }>, at: Place, how: How): string | undefined {
+    const { a: agg, b: none } = n;
+    if (agg.op !== "agg" || agg.fn !== "count" || none.op !== "lit" || none.v !== 0)
+      return undefined;
+    if ((n.o !== ">" && n.o !== "=") || how.period || how.pre) return undefined;
+    if (at.aggs?.has(aggKey(agg, how.lens))) return undefined;
+    return `${n.o === "=" ? "NOT " : ""}EXISTS (${this.#rows(agg, at, how).text})`;
   }
   #aggregate(n: Agg, at: Place, how: How): string {
     if (!how.period && !how.pre) {
@@ -1452,7 +1847,7 @@ export class Query {
 
   /** Undefined when some of what the figure reads is closed to this asker. */
   figure(n: Node, period: Period): Statement | undefined {
-    const have = this.#lensFor(n, "");
+    const have = this.lensFor(n, "");
     if (!have) return undefined;
     const aggs = topAggs(n) as ReadonlyArray<Agg>;
     if (aggs.length > 1) {
@@ -1466,7 +1861,7 @@ export class Query {
   }
   /** One row for each month with a dated record the asker can open, and one for those with no date. */
   months(n: Node, period: Period): Statement | undefined {
-    const have = this.#lensFor(n, "");
+    const have = this.lensFor(n, "");
     return have && this.#parts(n, have.lens, period, "month");
   }
   /** One row for each value of `field` on visible records, plus NULL when any record has none. */
@@ -1509,17 +1904,12 @@ export class Query {
       k.values[name] ||
       k.facts?.[name] ||
       (name === "stage" && k.stages.length > 0);
-    if (!known) return undefined;
+    if (!known || !isListed(this.c, kind, name)) return undefined;
     const node = this.node(kind, name);
     if (this.who.owner) return { node, grants: [], lens: undefined, all: true };
-    const every = Sight.grantsOf(this.c, this.who, kind);
-    const grants = every.filter(
-      (g) =>
-        Sight.shows(this.c, g, kind, name) &&
-        (!k.values[name] || Sight.wayOf(this.c, this.who, g, kind, name) !== undefined),
-    );
+    const grants = Sight.givers(this.c, this.who, kind, name);
     if (grants.length === 0) return undefined;
-    return { node, grants, lens: SHOWN, all: grants.length === every.length };
+    return { node, grants, lens: SHOWN, all: this.showsAll(Sight.topKind(this.c, kind), grants) };
   }
   #needs(cols: ReadonlyArray<Col | undefined>) {
     return cols.flatMap((col) => (col ? [{ node: col.node, lens: col.lens }] : []));
@@ -1558,7 +1948,12 @@ export class Query {
           : `${a}.rid IN (SELECT rid FROM avalon_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`,
       ],
       this.#needs(cols.map((one) => one.col)),
-      { filtered: true, usePass: false, baseLens: { live: true, lens: this.#mine } },
+      {
+        picked: ("rids" in pick ? pick.rids : pick.ids).length <= A_FEW,
+        filtered: true,
+        usePass: false,
+        baseLens: { live: true, lens: this.#mine },
+      },
     );
     const a = src.place.a;
     const grants = this.who.owner ? [] : Sight.grantsOf(this.c, this.who, kind);
@@ -1571,6 +1966,13 @@ export class Query {
         ? []
         : [`(${a}.rev = 1 AND ${a}.added_by = ${this.bind(this.who.id)}) AS as_added`]),
       ...grants.map((grant, at) => `${this.through([grant], kind, a) ?? "1"} AS r${at}`),
+      ...k.closings.flatMap(({ rule }, at) => {
+        const have = this.lensFor(rule.node, kind);
+        if (!have) return [];
+        const seen = have.lens && this.through(this.#grantsIn(have.lens, kind), kind, a);
+        const isShut = `COALESCE(NOT ${this.expr(rule.node, src.place, have)}, 0)`;
+        return [`${joined([seen, isShut])} AS x${at}`];
+      }),
     ];
     for (const [at, { col }] of cols.entries()) {
       parts.push(`${this.given(col, src.place)} AS c${at}`);
@@ -1588,15 +1990,22 @@ export class Query {
     return { ...this.done(`${src.with}SELECT ${parts.join(", ")} ${src.from}`), columns, grants };
   }
 
+  /** Whether who sees a record of a kind has to be asked of each: an owner sees them all. */
+  asksSight(kind: string): boolean {
+    if (this.#mine === undefined) return false;
+    return this.through(this.#grantsIn(this.#mine, kind), kind, "x", true) !== undefined;
+  }
   /**
    * Materializes `valueNames` and `fieldNames` once for every live record of `kind` visible under
    * this asker's default sight, so repeated reads in the same read-only transaction reuse them.
+   * With no values it still says which records those are.
    */
   materialize(
     kind: string,
     valueNames: ReadonlyArray<string>,
     fieldNames: ReadonlyArray<string>,
     tempTable: string,
+    going = false,
   ): { readonly statement: Statement; readonly pass: PreparedPass } | undefined {
     const k = this.c.kinds[kind];
     if (!k) return undefined;
@@ -1604,9 +2013,16 @@ export class Query {
     const readable = valueNames.filter(
       (name) => k.values[name] !== undefined && Sight.canHave(this.c, this.who, kind, name),
     );
-    if (readable.length === 0) return undefined;
+    if (readable.length === 0 && !this.asksSight(kind)) return undefined;
     const needs = readable.map((name) => ({ node: this.node(kind, name), lens }));
-    const src = this.from(kind, () => [], needs, {
+    const steps = going
+      ? `stage IN (${this.#going(kind)
+          .map((stage) => this.bind(stage))
+          .join(", ")})`
+      : undefined;
+    const src = this.from(kind, (a) => [steps && `${a}.${steps}`], needs, {
+      // Whoever sees only some records needs only those records' own sums.
+      filtered: lens !== undefined,
       usePass: false,
       baseLens: { live: true, lens },
     });
@@ -1631,7 +2047,6 @@ export class Query {
       valueCols.push(`${a}.${col} AS ${out}`);
       ready.set(wantKey, out);
     }
-    if (ready.size === 0) return undefined;
     const select = `SELECT ${[...baseCols.map((col) => `${a}.${col}`), ...valueCols].join(", ")} ${src.from}`;
     return {
       statement: this.done(`CREATE TEMP TABLE ${tempTable} AS ${src.with}${select}`),
@@ -1646,7 +2061,7 @@ export class Query {
   }
 
   /** Undefined when a name in the ask isn't this asker's to use. */
-  list(ask: ListAsk, after: After | undefined, size: number) {
+  list(ask: ListAsk, after: After | undefined, size: number, people?: ReadonlyArray<Called>) {
     const { kind } = ask;
     const def =
       ask.list === undefined
@@ -1657,11 +2072,12 @@ export class Query {
     if (def && !listed) return undefined;
     const col = (name: string) => this.column(kind, name);
     const sortName = ask.sort?.name ?? (def && Sight.usualSort(this.c, this.who, def));
-    const sort = sortName === undefined ? undefined : col(sortName);
+    const sorted = sortName === undefined ? undefined : col(sortName);
+    const sort = size === 0 ? undefined : sorted;
     const group = ask.group === undefined ? undefined : col(ask.group);
     const total = def?.total === undefined ? undefined : col(def.total);
     const filters = (ask.filters ?? []).map((filter) => ({ filter, col: col(filter.name) }));
-    if (sortName !== undefined && !sort) return undefined;
+    if (sortName !== undefined && !sorted) return undefined;
     if (ask.group !== undefined && !group) return undefined;
     if (filters.some((f) => !f.col)) return undefined;
     const linked = ask.linked && this.c.kinds[kind]!.fields[ask.linked.field]?.ty;
@@ -1672,24 +2088,31 @@ export class Query {
     if (from !== undefined && !this.c.kinds[from]) return undefined;
     const whereParts = def?.where && listed ? conjuncts(def.where) : [];
     const canPushWhere = listed !== undefined && listed.grants === undefined;
-    const pushedWhere = canPushWhere ? whereParts.filter(isSimple) : [];
-    const restWhere = canPushWhere ? whereParts.filter((p) => !isSimple(p)) : whereParts;
     const canPushFilter = (col: Col) =>
       col.all && isSimple(col.node) && col.node.ty.t !== "link" && !LISTS.has(col.node.ty.t);
     const pushedFilters = filters.filter((f) => canPushFilter(f.col!));
     const restFilters = filters.filter((f) => !canPushFilter(f.col!));
-    const filtered =
-      Boolean(ask.linked) ||
-      Boolean(ask.search?.trim()) ||
-      pushedWhere.length > 0 ||
-      pushedFilters.length > 0 ||
-      this.#mine !== undefined;
     const usePass =
       !ask.linked &&
       !ask.search?.trim() &&
       (this.who.owner ||
         (!listed?.grants &&
           [sort, group, total, ...filters.map((f) => f.col)].every((c) => !c || c.all)));
+    // Values already worked out for this page are read as they are; else the condition is opened up.
+    const isPassed = usePass && this.#passes?.has(`${kind}:${lensKey(this.#mine)}`) === true;
+    const whereHow = { lens: listed?.lens };
+    const sifted =
+      def?.where && canPushWhere && !isPassed ? this.#sifted(kind, def.where, whereHow) : undefined;
+    const pushedWhere = canPushWhere && !sifted ? whereParts.filter((part) => isSimple(part)) : [];
+    const restWhere = sifted
+      ? sifted.rest.flatMap(testsOf)
+      : whereParts.filter((part) => !pushedWhere.includes(part));
+    const filtered =
+      Boolean(ask.linked) ||
+      Boolean(ask.search?.trim()) ||
+      pushedWhere.length + (sifted?.first.length ?? 0) > 0 ||
+      pushedFilters.length > 0 ||
+      this.#mine !== undefined;
     const passCheck = [
       ...pushedWhere,
       ...pushedFilters.map((f) => f.col!.node),
@@ -1709,8 +2132,9 @@ export class Query {
               `(SELECT rid FROM avalon_engine_ids WHERE id = ${this.bind(ask.linked.to)} AND kind = ${this.bind(this.names.kind(from))})`,
             ),
           link && this.open(link, plain),
-          ...this.searched(kind, a, ask.search),
-          ...pushedWhere.map((part) => this.expr(part, plain, { lens: listed!.lens })),
+          ...this.searched(kind, a, ask.search, people),
+          ...pushedWhere.map((part) => this.expr(part, plain, whereHow)),
+          ...(sifted?.first ?? []).map((part) => this.#holds(part, plain, whereHow, !ask.linked)),
           ...pushedFilters.map((f) => this.#filter(f.filter, f.col!, plain)),
         ];
       },
@@ -1718,12 +2142,21 @@ export class Query {
         ...restWhere.map((node) => ({ node, lens: listed!.lens })),
         ...this.#needs([sort, group, total, ...restFilters.map((f) => f.col)]),
       ],
-      { filtered, usePass, passCheck, baseLens: { live: true, lens: this.#mine } },
+      {
+        picked: ask.linked !== undefined,
+        filtered,
+        usePass,
+        passCheck,
+        baseLens: { live: true, lens: this.#mine },
+        going: canPushWhere && !ask.linked && this.staysFew(kind, def?.where),
+      },
     );
     const at = src.place;
     const conditions = joined([
       listed?.grants && this.through(listed.grants, kind, at.a),
-      ...restWhere.map((part) => `COALESCE(${this.expr(part, at, { lens: listed!.lens })}, 0)`),
+      ...(sifted
+        ? sifted.rest.map((part) => this.#holds(part, at, whereHow, !ask.linked))
+        : restWhere.map((part) => `COALESCE(${this.expr(part, at, whereHow)}, 0)`)),
       ...restFilters.map((f) => this.#filter(f.filter, f.col!, at)),
     ]);
     const rows = (columns: ReadonlyArray<string>) =>
@@ -1740,7 +2173,7 @@ export class Query {
       `${(total && this.open(total, at)) ?? "1"} AS o`,
     ]);
     const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;
-    const page = `SELECT rid, s FROM matches WHERE ${this.after(after, down)} ${order} LIMIT ${this.bind(size + 1)}`;
+    const page = `SELECT rid, s FROM matches WHERE ${this.after(after, down)} ${order} LIMIT ${this.bind(size === 0 ? 0 : size + 1)}`;
     const withMatches = [...src.ctes, `matches AS MATERIALIZED (${found})`].join(", ");
     return {
       // One statement, so what every match needs is worked out once: a page's rows have a place.
@@ -1754,7 +2187,7 @@ export class Query {
   /** What a list's test stands on for this asker, and the grants that open its records to it. */
   listed(def: CList): Way | undefined {
     if (!Sight.listOpen(this.c, this.who, def)) return undefined;
-    const have = def.where && this.#lensFor(def.where, def.kind);
+    const have = def.where && this.lensFor(def.where, def.kind);
     const top = Sight.topKind(this.c, def.kind);
     return { grants: have?.lens?.only.get(top), lens: have?.lens };
   }
@@ -1796,8 +2229,17 @@ export class Query {
       );
     return ways.length === 0 ? "0" : joined([`(${ways.join(" OR ")})`, open]);
   }
-  /** Every word must begin a word in some text field the asker may read on that record. */
-  searched(kind: string, a: string, search: string | undefined): ReadonlyArray<string> {
+  /**
+   * Every word must begin a word in some text field the asker may read on that record, or in the
+   * name of a person or a record it is called by.
+   */
+  searched(
+    kind: string,
+    a: string,
+    search: string | undefined,
+    people: ReadonlyArray<Called> = [],
+    above: ReadonlyArray<string> = [],
+  ): ReadonlyArray<string> {
     const words = (search ?? "").normalize("NFC").match(/[\p{L}\p{N}\p{M}\p{Co}]+/gu) ?? [];
     if (words.length === 0) return search?.trim() ? ["0"] : [];
     const fields = Object.values(this.c.kinds[kind]!.fields)
@@ -1806,11 +2248,23 @@ export class Query {
         const have = this.column(kind, f.name);
         if (!have) return [];
         return [
-          { number: this.names.field(kind, f.name), gate: this.open(have, this.#plain(kind, a)) },
+          {
+            number: this.names.field(kind, f.name),
+            gate: this.open(have, this.#plain(kind, a)),
+            phone: f.d.as === "phone" ? `${a}.${this.names.column(kind, f.name)}` : undefined,
+          },
         ];
       });
-    if (fields.length === 0) return ["0"];
-    return words.map((word) => {
+    const called = this.#calledBy(kind, a, people, [...above, kind]);
+    if (fields.length === 0 && called.length === 0) return ["0"];
+    const digits = phoneTyped(search ?? "");
+    const rings =
+      digits === undefined
+        ? []
+        : fields.flatMap(({ phone, gate }) =>
+            phone === undefined ? [] : [`(${joined([ringsIn(phone, this.bind(digits)), gate])})`],
+          );
+    const written = (word: string) => {
       const w = this.alias();
       const open = fields.map(({ number, gate }) =>
         gate === undefined
@@ -1820,6 +2274,52 @@ export class Query {
       const correlated = fields.some((f) => f.gate !== undefined);
       const hits = `SELECT ${w}.rid FROM avalon_engine_words f JOIN avalon_engine_words_of ${w} ON ${w}.word_id = f.rowid WHERE avalon_engine_words MATCH ${this.bind(`"${word}"*`)} AND ${w}.kind = ${this.bind(this.names.kind(kind))} AND (${open.join(" OR ")})`;
       return correlated ? `EXISTS (${hits} AND ${w}.rid = ${a}.rid)` : `${a}.rid IN (${hits})`;
+    };
+    const worded = words.map((word) => {
+      const ways = [
+        ...(fields.length === 0 ? [] : [written(word)]),
+        ...called.map((named) => named(word)),
+      ];
+      return ways.length === 1 ? ways[0]! : `(${ways.join(" OR ")})`;
+    });
+    return rings.length === 0 ? worded : [`((${joined(worded)}) OR ${rings.join(" OR ")})`];
+  }
+  /** For each person or record this kind is called by, how a word is looked for in that one's name. */
+  #calledBy(
+    kind: string,
+    a: string,
+    people: ReadonlyArray<Called>,
+    above: ReadonlyArray<string>,
+  ): ReadonlyArray<(word: string) => string> {
+    return titleFields(this.c.kinds[kind]!).flatMap((name) => {
+      const ty = this.c.kinds[kind]!.fields[name]?.ty;
+      const col = ty && this.column(kind, name);
+      if (!col) return [];
+      const at = this.#plain(kind, a);
+      const gate = this.open(col, at);
+      const held = `${a}.${this.names.column(kind, name)}`;
+      if (ty.t === "person")
+        return [
+          (word: string) => {
+            const ids = people.filter(
+              (one) =>
+                matchedWordsForPerson({ ...one, handle: "" }, [normalizeSearch(word)]).length > 0,
+            );
+            const list = this.bind(JSON.stringify(ids.map(({ id }) => id)));
+            return `(${joined([`COALESCE(${held} IN (SELECT value FROM json_each(${list})), 0)`, gate])})`;
+          },
+        ];
+      if (ty.t !== "link" || ty.to === ANY || above.includes(ty.to)) return [];
+      return [
+        (word: string) => {
+          const l = this.alias();
+          const those = joined([
+            this.live(ty.to, l, this.who.owner ? undefined : SHOWN, true),
+            ...this.searched(ty.to, l, word, people, above),
+          ]);
+          return `(${joined([`COALESCE(${held} IN (SELECT ${l}.rid FROM ${this.names.table(ty.to)} ${l} WHERE ${those}), 0)`, gate])})`;
+        },
+      ];
     });
   }
 }

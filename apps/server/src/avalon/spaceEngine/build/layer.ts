@@ -1,10 +1,12 @@
-import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId, AvalonSpaceRefId } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { tell } from "../../bell/bell.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { isOwnerLevelSql } from "../../people/AvalonAccess.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
@@ -17,7 +19,9 @@ import { ensureTriggerTables } from "../triggers/schema.ts";
 import { makeSpaceBuild, SpaceBuildHost, type Asker } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
 import { sqlDrafts } from "./drafts.ts";
+import type { TellOpened } from "./govern.ts";
 import { makeJoinedChecks } from "./joinedChecks.ts";
+import { listed } from "./words.ts";
 
 const askerOf = (one: SpaceAsker): Asker => ({
   orgId: one.orgId,
@@ -61,8 +65,29 @@ export const layer = Layer.effectContext(
     yield* ensureTriggerTables();
     const makers = (orgId: string, spaces: ReadonlyArray<string>) =>
       makersOf(orgId, spaces).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const opened: TellOpened = Effect.fn("SpaceBuilding.opened")(
+      function* ({ orgId, person, by, spaces }) {
+        const about = `space-opened:${spaces.map((one) => one.space).join("+")}`;
+        yield* tell({
+          orgId: AvalonOrgId.make(orgId),
+          personId: person,
+          news: [
+            {
+              id: `${about}:${yield* Clock.currentTimeMillis}`,
+              about,
+              title: listed(spaces.map((one) => one.name)),
+              line: `${by} gave you access`,
+              to: { _tag: "space", space: AvalonSpaceRefId.make(spaces[0]!.space) },
+            },
+          ],
+        });
+      },
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.ignore({ log: true }),
+    );
     const build = makeSpaceBuild({
       people,
+      opened,
       makers,
       powers,
       store,
@@ -87,11 +112,14 @@ export const layer = Layer.effectContext(
             .draftSave(askerOf(asker), input)
             .pipe(Effect.tap(() => studio.notify(asker.orgId, input.space))),
       ),
+      draftDiscard: Effect.fn("SpaceBuilding.draftDiscard")(
+        (asker: SpaceAsker, input: Input<"draftDiscard">) =>
+          build
+            .discard(askerOf(asker), { space: input.draftId, rev: input.rev })
+            .pipe(Effect.tap(() => studio.notify(asker.orgId, input.draftId))),
+      ),
       draft: Effect.fn("SpaceBuilding.draft")((asker: SpaceAsker, input: Input<"draft">) =>
         build.draft(askerOf(asker), input.draftId),
-      ),
-      draftPage: Effect.fn("SpaceBuilding.draftPage")(
-        (asker: SpaceAsker, input: Input<"draftPage">) => build.draftPage(askerOf(asker), input),
       ),
       drafts: Effect.fn("SpaceBuilding.drafts")((asker: SpaceAsker) =>
         build.draftCards(askerOf(asker)),

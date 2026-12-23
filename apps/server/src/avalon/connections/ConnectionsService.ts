@@ -1,3 +1,4 @@
+import { tellOwners } from "../bell/bell.ts";
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
@@ -71,7 +72,6 @@ import {
   type AvalonConnectionsInput,
   type AvalonConnectionsView,
   type AvalonConnectionToolMode,
-  AvalonMessageId,
   type AvalonMineCalendarInput,
   type AvalonMineCalendarResult,
   type AvalonMyMailbox,
@@ -144,7 +144,6 @@ import {
   turnHolds,
   turnHeldAskers,
 } from "../lead/Audience.ts";
-import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { personOfChat } from "../questions/openQuestions.ts";
@@ -2714,8 +2713,6 @@ const make = Effect.gen(function* () {
       readonly lapsedAudience: boolean;
       readonly replacedTool: boolean;
     }) {
-      const lead = yield* liveLead(sql, input.orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-      if (lead === undefined) return;
       const label =
         input.toolTitle !== null && input.toolTitle !== input.toolName
           ? `${input.toolTitle} (${input.toolName})`
@@ -2724,10 +2721,10 @@ const make = Effect.gen(function* () {
       const waits = input.mail ? "Ask me first" : "Waits for your tap";
       const whatChanged =
         input.lapsedMode && input.lapsedAudience
-          ? `was set back to ${waits} and Owner level only`
+          ? `${waits} and Owner level only`
           : input.lapsedAudience
-            ? "was set back to Owner level only"
-            : `was set back to ${waits}`;
+            ? "Owner level only"
+            : waits;
       const why = input.replacedTool
         ? "the service replaced it with a different tool under the same name"
         : input.reasons.length > 0
@@ -2735,29 +2732,15 @@ const make = Effect.gen(function* () {
           : input.isAlwaysAsk
             ? "it sends out of the company"
             : "its description changed in a riskier way";
-      const body = `${label} on ${input.connectionLabel} ${whatChanged} because ${why}. You can review it in Settings › Connections.`;
-      const messageId = AvalonMessageId.make(
-        `${STORED_ID.toolLapsed}${shortHash(`${input.orgId}\0${input.connectionId}\0${input.toolName}\0${input.digest}`, 24)}`,
-      );
-      const toolLapsed = {
-        tool: capText(label, 400),
-        connection: capText(input.connectionLabel, 200),
-        mail: input.mail,
-        mode: input.lapsedMode || !input.lapsedAudience,
-        ownerOnly: input.lapsedAudience,
-        why: input.replacedTool
-          ? ("replaced" as const)
-          : (input.reasons[0] ??
-            (input.isAlwaysAsk ? ("sendsOut" as const) : ("riskier" as const))),
-      };
-      yield* chatService.notice({
+      yield* tellOwners({
         orgId: input.orgId,
-        chatId: lead.ownerChatId,
-        messageId,
-        audience: "owner",
-        body,
-        toolLapsed,
-      });
+        news: {
+          id: `${STORED_ID.toolLapsed}${shortHash(`${input.orgId}\0${input.connectionId}\0${input.toolName}\0${input.digest}`, 24)}`,
+          title: `${label} on ${input.connectionLabel}`,
+          line: `Set back to ${whatChanged}: ${why}`,
+          to: { _tag: "settings" },
+        },
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Avalon couldn't notify the owner that a tool choice lapsed", {
@@ -6564,6 +6547,14 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** A mail's attached records as PDFs of what they say now. */
+  const recordsPrinted = (turn: Turn, args: Readonly<Record<string, unknown>>) =>
+    // Loaded here: printing a record draws its own send card with this module.
+    Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts")).pipe(
+      Effect.flatMap(({ freshPdfs }) => freshPdfs(turn, args)),
+      provideSql,
+    );
+
   /**
    * An "Ask me" call runs nothing: what it would send is fixed, stored and shown whole on a card
    * in the owner's chat. Only the owner's tap on that card sends it (`answerAsk`, `sendAsk`).
@@ -6612,7 +6603,7 @@ const make = Effect.gen(function* () {
               account: row.accountLabel,
               sendAs: sendAsOf(row),
               tool: tool.name,
-              args,
+              args: yield* recordsPrinted(turn, args),
               fileOf: (id) =>
                 mailFiles === undefined
                   ? Effect.fail(noFiles)

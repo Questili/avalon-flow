@@ -52,21 +52,13 @@ describe("Avalon phone chrome", () => {
     expect(folded).toEqual([]);
   });
 
-  it("puts Settings on every tab's bar", () => {
-    // Settings itself, and Chats, which Home hands Settings directly.
-    const exempt = new Set(["AvalonSettings.tsx", "AvalonChatsScreen.tsx"]);
-    const missing = sources
-      .filter(({ text }) => text.includes("useAvalonTab()") && text.includes("<AppBar"))
-      .filter(({ name, text }) => !exempt.has(name) && !text.includes("avalonTabActions("))
-      .map(({ name }) => name);
-    expect(missing).toEqual([]);
+  it("keeps Settings and the bell on Chats' bar alone", () => {
     const home = sources.find(({ name }) => name === "AvalonHomeScreen.tsx")?.text ?? "";
-    expect(home).toContain("value={docked ? { bottomClearance, settings, holdDraft } : null}");
-    expect(home).not.toContain('navigate("AvalonBarPlaces"');
-    // All spaces lives in Settings only, not on Chats' bar.
-    const chats = sources.find(({ name }) => name === "AvalonChatsScreen.tsx")?.text ?? "";
-    expect(chats).not.toContain('navigate("AvalonBarPlaces"');
+    expect(home).toContain("value={docked ? { bottomClearance, holdDraft } : null}");
     expect(home).toContain("actions={[settings]}");
+    // All spaces lives in Settings only.
+    const chats = sources.find(({ name }) => name === "AvalonChatsScreen.tsx")?.text ?? "";
+    expect(home + chats).not.toContain('navigate("AvalonBarPlaces"');
   });
 
   it("clears Android's gesture bar under every page's last row", () => {

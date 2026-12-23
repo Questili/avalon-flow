@@ -838,9 +838,14 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
       [],
     );
     assert.deepStrictEqual(
-      yield* sql`SELECT body FROM avalon_messages WHERE chat_id = ${direct.chatId}
-        AND author_kind = 'system' ORDER BY seq`,
-      [{ body: "Lead couldn't post in Launch: other people are in it." }],
+      yield* sql`SELECT person_id AS who, title, line FROM avalon_bell ORDER BY seq`,
+      [
+        {
+          who: person.personId,
+          title: "Launch",
+          line: "Lead couldn't post here: other people are in it",
+        },
+      ],
     );
     // Its own direct chat with the owner still gets the post.
     assert.isFalse(

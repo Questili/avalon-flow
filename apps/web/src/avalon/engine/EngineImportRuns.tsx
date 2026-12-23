@@ -14,7 +14,7 @@ import { RotateCcwIcon } from "lucide-react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
-import { SpaceHeading, SpaceNote, SpaceRowSkeletons, SpaceSurface } from "../space/surfaces";
+import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 
 const SHOWN = 10;
@@ -27,6 +27,7 @@ export function EngineImportRuns(props: {
   readonly calls: Pick<AvalonImportCalls, "runs">;
   /** Goes up after each import or undo here. */
   readonly changes: number;
+  readonly besides: string | undefined;
   readonly online: boolean;
   readonly zone: string | undefined;
   readonly disabled: boolean;
@@ -38,7 +39,7 @@ export function EngineImportRuns(props: {
   const { online } = props;
   const { earlier, problem, reading, retry, runs } = useAvalonImportRuns(props);
 
-  if (runs === null && problem === null && !online) return null;
+  if (problem === null && (runs === null || (runs.length === 0 && earlier === null))) return null;
   return (
     <div className="flex flex-col gap-3" data-engine-import-runs>
       <SpaceHeading title={gt`Earlier imports`} />
@@ -54,13 +55,7 @@ export function EngineImportRuns(props: {
           </AlertDescription>
         </Alert>
       )}
-      {runs === null ? (
-        problem === null ? (
-          <SpaceRowSkeletons rows={2} />
-        ) : null
-      ) : runs.length === 0 ? (
-        <SpaceNote>{gt`Nothing imported here yet.`}</SpaceNote>
-      ) : (
+      {runs === null ? null : (
         <ul className="flex flex-col gap-2">
           {runs.map((run) => (
             <li key={run.batch}>

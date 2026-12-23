@@ -29,7 +29,7 @@ export function AvalonAppearancePage(props: AvalonSettingsTarget) {
   const gt = useGT();
   const { appearanceMode, setAppearanceMode } = useTheme();
   return (
-    <AvalonSettingsPage purpose={gt`Choose a theme and where details open.`}>
+    <AvalonSettingsPage>
       <AvalonSettingsSection>
         <AvalonSettingsRow
           title="Theme"

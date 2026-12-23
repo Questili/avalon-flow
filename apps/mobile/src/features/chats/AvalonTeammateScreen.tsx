@@ -13,6 +13,7 @@ import {
   AVALON_TEAMMATE_PAGE,
   avalonFoldCount,
   avalonTeamView,
+  avalonTeammateAt,
   avalonTeammateActions,
   avalonTeammateAgentsLine,
   avalonTeammateKind,
@@ -161,9 +162,10 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
   const teammate =
     team.list === null
       ? null
-      : (avalonTeamView(team.list, team.edits, team.ownerPersonId, m).find(
-          (row) => row.key === props.rowKey,
-        ) ?? null);
+      : avalonTeammateAt(
+          avalonTeamView(team.list, team.edits, team.ownerPersonId, m),
+          props.rowKey,
+        );
   if (team.list === null || teammate === null) {
     return (
       <Frame title="Teammate" onBack={back}>

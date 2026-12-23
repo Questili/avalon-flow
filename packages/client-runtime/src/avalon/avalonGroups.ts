@@ -16,7 +16,6 @@ import { mSource, msg, type M } from "gt-i18n";
 import { AVALON_ACCESS_LABELS, avalonNamesakeHandle } from "./avalonTeam.ts";
 import { AVALON_RETIRED_LABEL } from "./avalonAgentRetire.ts";
 import { avalonAskRefAskedLine, avalonAskRefStatus } from "./avalonAskBlocks.ts";
-import { avalonToolLapsedLine } from "./avalonConnections.ts";
 import { avalonAgentAvatar, type AvalonAvatarView } from "./avalonScreenState.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 
@@ -33,7 +32,7 @@ type GroupMember = AvalonChatMembersResult["members"][number];
 /** A system line as its reader reads it: Avalon's "now manages this group" line in their language. */
 export function avalonSystemLineText(
   row: {
-    readonly message: Pick<AvalonMessage, "groupManager" | "askRef" | "toolLapsed">;
+    readonly message: Pick<AvalonMessage, "groupManager" | "askRef">;
     readonly text: string;
   },
   resolve: M = mSource,
@@ -43,8 +42,6 @@ export function avalonSystemLineText(
     const { name } = manager;
     return resolve(msg`${{ name }} now manages this group.`);
   }
-  if (row.message.toolLapsed !== undefined)
-    return avalonToolLapsedLine(row.message.toolLapsed, resolve);
   const asked =
     row.message.askRef !== undefined && "asked" in row.message.askRef
       ? row.message.askRef.asked

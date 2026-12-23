@@ -743,7 +743,6 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
         Effect.catchDefect(defect),
       ),
     "avalon.lead.instructions.set": saveInstructions,
-    "avalon.lead.instructions.appendLine": saveInstructions,
     "avalon.lead.pause": (input) => setLeadPaused(input, true),
     "avalon.lead.resume": (input) => setLeadPaused(input, false),
     "avalon.agents.defaults": (input) =>

@@ -324,6 +324,7 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
   [/(?:^|__|\.)space_publish_ask$/, "Preparing the publish card"],
   [/(?:^|__|\.)space_manage_ask$/, "Preparing a card for an owner"],
   [/(?:^|__|\.)space_do$/, "Updating a Space"],
+  [/(?:^|__|\.)space_import$/, "Checking the rows to add"],
   [/(?:^|__|\.)space_trigger$/, "Managing Space triggers"],
   [/(?:^|__|\.)company_\w+$/, "Reading the company profile"],
   [/(?:^|__|\.)(?:doc_create|avalon_document)$/, "Making a doc"],

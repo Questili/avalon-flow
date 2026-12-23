@@ -29,6 +29,13 @@ export interface AvalonPreviewFile {
   readonly base64: string;
 }
 
+export interface AvalonCountryFirst {
+  /** Null for someone who can't choose it: they read who can. */
+  readonly choose: ((country: string) => Promise<void>) | null;
+  readonly busy: boolean;
+  readonly problem: string | null;
+}
+
 /** The company's details, currency, bill senders and document templates, on one app's client. */
 export function makeAvalonCompanyHooks<R, ER>(
   app: AvalonHookApp<R, ER>,
@@ -102,6 +109,45 @@ export function makeAvalonCompanyHooks<R, ER>(
     return useAtomValue(avalonAccessMeAtom(runtime, target.environmentId))?.countryNeeded === true;
   }
 
+  /**
+   * The one question an amount waits on in a new company, or null once its country is chosen.
+   * Saving it moves the company's currency too, so the amount is then read in that.
+   */
+  function useAvalonCountryFirst(target: AvalonScreenTarget): AvalonCountryFirst | null {
+    const { environmentId, orgId } = target;
+    const needed = useAvalonCountryNeeded(target);
+    const mayChoose = useAtomValue(avalonClient.companyProfileSet.permissionAtom(environmentId));
+    const { state, refresh } = useAvalonCompanyProfile(target, needed && mayChoose);
+    const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    if (!needed) return null;
+    return {
+      choose:
+        !mayChoose || state._tag === "refused"
+          ? null
+          : async (country) => {
+              if (busy) return;
+              setBusy(true);
+              setProblem(null);
+              const outcome = await avalonListSend({
+                online: () => avalonHostConnected(environmentId),
+                send: () =>
+                  set({
+                    environmentId,
+                    input: { orgId, country, rev: state._tag === "ready" ? state.value.rev : 0 },
+                  }),
+              });
+              setBusy(false);
+              if (outcome.ok) return;
+              refresh();
+              setProblem(outcome.problem);
+            },
+      busy,
+      problem,
+    };
+  }
+
   /** The company's country, which decides whether forms ask for India's tax fields. */
   function useAvalonCompanyCountry(target: AvalonScreenTarget) {
     return useAtomValue(avalonAccessMeAtom(runtime, target.environmentId))?.country;
@@ -154,6 +200,7 @@ export function makeAvalonCompanyHooks<R, ER>(
     useAvalonBillSenders,
     useAvalonHomeCurrency,
     useAvalonCountryNeeded,
+    useAvalonCountryFirst,
     useAvalonCompanyCountry,
     useAvalonRecipes,
     useAvalonTemplatePreview,

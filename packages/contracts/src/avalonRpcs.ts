@@ -37,7 +37,6 @@ import {
   AvalonAgentCharacterSetInput,
   AvalonAgentInstructions,
   AvalonAgentInstructionsSetInput,
-  AvalonAgentInstructionsAppendLineInput,
   AvalonAgentDefaults,
   AvalonAgentDefaultsInput,
   AvalonAgentDefaultsSetInput,
@@ -70,6 +69,7 @@ import { AvalonMemoryRpcs, AVALON_MEMORY_RPC_SCOPES } from "./avalonMemory.ts";
 import { AvalonWorkRpcs, AVALON_WORK_RPC_SCOPES } from "./avalonWork.ts";
 import { AvalonDocsRpcs, AVALON_DOCS_RPC_SCOPES } from "./avalonDocs.ts";
 import { AvalonScheduledRpcs } from "./avalonScheduled.ts";
+import { AVALON_BELL_RPC_SCOPES, AvalonBellRpcs } from "./avalonBell.ts";
 import { AvalonFilesRpcs, AVALON_FILES_RPC_SCOPES } from "./avalonFiles.ts";
 import { AvalonFinanceRpcs, AVALON_FINANCE_RPC_SCOPES } from "./avalonFinance.ts";
 import { AvalonRefreshRpcs, AVALON_REFRESH_RPC_SCOPES } from "./avalonRefresh.ts";
@@ -220,11 +220,6 @@ const AvalonLeadRpcs = [
     success: AvalonAgentInstructions,
     error: AvalonError,
   }),
-  Rpc.make("avalon.lead.instructions.appendLine", {
-    payload: AvalonAgentInstructionsAppendLineInput,
-    success: AvalonAgentInstructions,
-    error: AvalonError,
-  }),
   Rpc.make("avalon.lead.pause", {
     payload: AvalonLeadRetireInput,
     success: AvalonLeadProfile,
@@ -299,6 +294,7 @@ export const AvalonRpcs = [
   ...AvalonDocsRpcs,
   ...AvalonFilesRpcs,
   ...AvalonScheduledRpcs,
+  ...AvalonBellRpcs,
   ...AvalonFinanceRpcs,
   ...AvalonPushRpcs,
   ...AvalonPeopleRpcs,
@@ -356,6 +352,7 @@ export const AVALON_RPC_SCOPES = {
   ...AVALON_MAIL_RULE_RPC_SCOPES,
   ...AVALON_OUTSIDE_MEDIA_RPC_SCOPES,
   ...AVALON_REFRESH_RPC_SCOPES,
+  ...AVALON_BELL_RPC_SCOPES,
   ...AVALON_PULSE_RPC_SCOPES,
   ...AVALON_OPEN_RPC_SCOPES,
   ...AVALON_HOST_RPC_SCOPES,
@@ -388,7 +385,6 @@ export const AVALON_RPC_SCOPES = {
   "avalon.lead.character.set": AuthAvalonChatScope,
   "avalon.lead.instructions": AuthAvalonChatScope,
   "avalon.lead.instructions.set": AuthAvalonChatScope,
-  "avalon.lead.instructions.appendLine": AuthAvalonChatScope,
   "avalon.lead.pause": AuthAvalonChatScope,
   "avalon.lead.resume": AuthAvalonChatScope,
   "avalon.agents.defaults": AuthAvalonChatScope,
@@ -459,6 +455,8 @@ const AVALON_RPC_ACCESS = {
   "avalon.groups.setLead": "person",
   "avalon.groups.rename": "person",
   "avalon.groups.delete": "person",
+  "avalon.bell.list": "person",
+  "avalon.bell.read": "person",
   "avalon.scheduled.list": "person",
   "avalon.scheduled.get": "person",
   "avalon.scheduled.pause": "person",
@@ -485,7 +483,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.lead.character.set": avalonHandoverAccess("agents"),
   "avalon.lead.instructions": "person",
   "avalon.lead.instructions.set": "person",
-  "avalon.lead.instructions.appendLine": "person",
   "avalon.lead.pause": avalonHandoverAccess("agents"),
   "avalon.lead.resume": avalonHandoverAccess("agents"),
   "avalon.agents.defaults": avalonHandoverAccess("agents"),
@@ -584,8 +581,8 @@ const AVALON_RPC_ACCESS = {
   "avalon.engine.resolveKey": "person",
   ...AVALON_ENGINE_LIVE_RPC_ACCESS,
   "avalon.engine.draftSave": "owner_level",
+  "avalon.engine.draftDiscard": "owner_level",
   "avalon.engine.draft": "owner_level",
-  "avalon.engine.draftPage": "owner_level",
   "avalon.engine.check": "owner_level",
   "avalon.engine.publish": "owner_level",
   "avalon.engine.pause": "owner_level",
@@ -827,6 +824,8 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.checkIns.act": "avalon-pulse",
   "avalon.briefs.list": "avalon-pulse",
   "avalon.briefs.save": "avalon-pulse",
+  "avalon.bell.list": "avalon-bell",
+  "avalon.bell.read": "avalon-bell",
   "avalon.scheduled.list": "avalon-scheduled",
   "avalon.scheduled.get": "avalon-scheduled",
   "avalon.scheduled.pause": "avalon-scheduled",
@@ -852,7 +851,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.lead.character.set": "avalon-chat",
   "avalon.lead.instructions": "avalon-chat",
   "avalon.lead.instructions.set": "avalon-chat",
-  "avalon.lead.instructions.appendLine": "avalon-chat",
   "avalon.lead.pause": "avalon-chat",
   "avalon.lead.resume": "avalon-chat",
   "avalon.agents.defaults": "avalon-chat",
@@ -975,8 +973,8 @@ export const AVALON_RPC_AGGREGATES = {
   ...AVALON_ENGINE_LIVE_RPC_AGGREGATES,
   ...AVALON_ENGINE_VIEW_RPC_AGGREGATES,
   "avalon.engine.draftSave": "avalon-spaces",
+  "avalon.engine.draftDiscard": "avalon-spaces",
   "avalon.engine.draft": "avalon-spaces",
-  "avalon.engine.draftPage": "avalon-spaces",
   "avalon.engine.check": "avalon-spaces",
   "avalon.engine.publish": "avalon-spaces",
   "avalon.engine.pause": "avalon-spaces",

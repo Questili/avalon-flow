@@ -2,30 +2,18 @@ import type { AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { tell } from "../../bell/bell.ts";
 import { handledOf, storedRows } from "../../pulse/factState.ts";
 import { asideOf, factSnoozes, liveHolds } from "../../pulse/holds.ts";
-import { noticeHolder } from "../../pulse/holderNotice.ts";
 import { pageComing } from "../../pulse/personMorning.ts";
-import { markCounted, markTold, toldKeys } from "../../pulse/told.ts";
-import { noteAbout } from "../../push/pushAbout.ts";
-import { shortHash } from "../../shortHash.ts";
+import { markTold, toldKeys } from "../../pulse/told.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { addDate } from "../reader.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { waitFact } from "./facts.ts";
-import { EVERYTHING, readSpaceWaits, readWaitHolders, type SpaceWaitItem } from "./query.ts";
-import {
-  formatDueDay,
-  mayTellNow,
-  namesOfTold,
-  oneOrSeveral,
-  type Told,
-  SHOWN,
-  waitAboutKey,
-  type carrier,
-  type Reachable,
-} from "./tell.ts";
+import { readSpaceWaits, readWaitHolders, type SpaceWaitItem, type Waiting } from "./query.ts";
+import { formatDueDay, mayTellNow, type Reachable } from "./tell.ts";
 
 /** "Asha (Clinic) is due tomorrow at 09:30." for an item that has a date. */
 export const reminderLine = (
@@ -40,10 +28,6 @@ export const reminderLine = (
   return `${place} is due ${item.state === "today" ? "today" : "tomorrow"}${time}.`;
 };
 
-const GROUPS = { late: "Past due", today: "Due today", soon: "Due tomorrow" } as const;
-
-const ended = (text: string) => (/[.!?…]["”’)]?$/.test(text) ? text : `${text}.`);
-
 /**
  * What this person would be reminded of now, told or not: due by tomorrow in their own day, as they
  * may see it, each with the fact that says so in `avalon_pulse_told`.
@@ -51,12 +35,12 @@ const ended = (text: string) => (/[.!?…]["”’)]?$/.test(text) ? text : `${t
 export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly at: number;
-  readonly companyMoment: string;
   readonly person: Reachable;
-  readonly kinds: ReadonlySet<string>;
+  /** What truly waits on them: no more is looked at. */
+  readonly waiting: Waiting;
   readonly locale: string;
 }) {
-  const { orgId, at, person, kinds } = input;
+  const { orgId, at, person, waiting } = input;
   const id = person.personId;
   const store = yield* spaceStore();
   const moment = timeIn(at, person.zone).slice(0, 16);
@@ -68,22 +52,12 @@ export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
     moment,
     on: id,
     dueBy: addDate(today, 1, "days") ?? today,
-    kinds,
+    kinds: waiting.kinds,
+    ids: [...waiting.ids],
   });
-  if (seen.length === 0) return [];
-  // Something finished by a record they can't open still looks open to them. Don't ask for it.
-  const truly = new Set(
-    (yield* readSpaceWaits({
-      orgId,
-      who: EVERYTHING,
-      moment: input.companyMoment,
-      on: id,
-      ids: seen.map((item) => item.id),
-      kinds,
-    })).map((item) => `${item.id}\0${item.wait}`),
-  );
   return seen.flatMap((item) => {
-    if (item.by === null || !truly.has(`${item.id}\0${item.wait}`)) return [];
+    // Something finished by a record they can't open still looks open to them. Don't ask for it.
+    if (item.by === null || !waiting.waits.has(`${item.id}\0${item.wait}`)) return [];
     const line = reminderLine({ ...item, by: item.by }, today, input.locale);
     return [{ item, line, fact: waitFact(item, at, person.zone, line) }];
   });
@@ -91,7 +65,7 @@ export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
 
 /**
  * Tells each person what waits on them the day before, on the day and once late: once each, one
- * message for all of it, in their own day and never in quiet hours. This is the only reminder of
+ * row for each record's wait, in their own day and never in quiet hours. This is the only reminder of
  * what waits in Spaces; `avalon_pulse_told` is where it, the morning page and check-ins agree on what
  * someone already heard.
  */
@@ -100,18 +74,19 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
   readonly at: number;
   readonly companyMoment: string;
   readonly people: ReadonlyMap<string, Reachable>;
-  readonly by: NonNullable<Effect.Success<ReturnType<typeof carrier>>>;
+  /** Whether anyone sends morning pages here, which tell the same things. */
+  readonly pages: boolean;
 }) {
   const { orgId, at } = input;
   const sql = yield* SqlClient.SqlClient;
   const holds = yield* liveHolds(orgId, at);
   const locale = yield* textLocale(orgId);
   let reminded = 0;
-  for (const [id, kinds] of yield* readWaitHolders(orgId, input.companyMoment)) {
+  for (const [id, waiting] of yield* readWaitHolders(orgId, input.companyMoment)) {
     const person = input.people.get(id);
     if (person === undefined || !(yield* mayTellNow(orgId, person, at))) continue;
-    if (input.by.sendsPages && (yield* pageComing(orgId, id, person.zone, at))) continue;
-    const due = yield* dueFor({ ...input, person, kinds, locale });
+    if (input.pages && (yield* pageComing(orgId, id, person.zone, at))) continue;
+    const due = yield* dueFor({ ...input, person, waiting, locale });
     if (due.length === 0) continue;
     const keys = due.map(({ fact }) => fact.key);
     const told = yield* toldKeys({ orgId, personId: id, keys, at, zone: person.zone });
@@ -127,47 +102,29 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
       )
       .toSorted((a, b) => (a.item.by! < b.item.by! ? -1 : a.item.by! > b.item.by! ? 1 : 0));
     if (fresh.length === 0) continue;
-    const say = fresh.length === 1 ? fresh[0]!.item.say : undefined;
-    const lines = fresh.map(({ item, line }): Told => {
-      const group = item.state === "late" || item.state === "today" ? item.state : "soon";
-      return {
-        line,
-        group,
-        title: item.title,
-        id: item.id,
-        as: (titles) => ended(`${GROUPS[group]}: ${titles}`),
-      };
-    });
-    const body = oneOrSeveral(lines, (count) => `${count} more in Waiting on you.`);
     // Said and noted as said together, or neither.
-    const sent = yield* sql.withTransaction(
+    yield* sql.withTransaction(
       Effect.gen(function* () {
-        const messageId = yield* noticeHolder({
+        const news = fresh.map(({ item, line, fact }) => ({
+          id: `wait:${fact.key}`,
+          about: `${item.id}:${item.wait}`,
+          title: item.title,
+          line,
+          records: [item.id],
+          wait: item.wait,
+        }));
+        yield* tell({ orgId, personId: id, news });
+        yield* markTold({
           orgId,
-          personId: person.personId,
-          agentId: input.by.agentId,
-          body: say === undefined ? body : `${body} ${ended(say)}`,
-          names: namesOfTold(lines),
-          key: shortHash(
-            ["engine-wait", orgId, id, at, ...fresh.map(({ fact }) => fact.key)].join("\0"),
-            32,
-          ),
+          personId: id,
+          eventId: news[0]!.id,
+          at,
+          zone: person.zone,
+          facts: fresh.map(({ fact }) => ({ ...fact, handled: null })),
         });
-        if (messageId === undefined) return false;
-        yield* noteAbout(
-          orgId,
-          messageId,
-          fresh.map(({ item }) => waitAboutKey(item.id, item.wait)),
-        );
-        const mark = { orgId, personId: id, eventId: messageId, at, zone: person.zone };
-        const facts = fresh.map(({ fact }) => ({ ...fact, handled: null }));
-        yield* markTold({ ...mark, facts: facts.slice(0, SHOWN) });
-        // Only counted, so one of the next days names them.
-        yield* markCounted({ ...mark, facts: facts.slice(SHOWN) });
-        return true;
       }),
     );
-    if (sent) reminded += fresh.length;
+    reminded += fresh.length;
   }
   return reminded;
 });

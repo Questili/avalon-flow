@@ -34,3 +34,15 @@ export function closeSettledAvalonAlerts(
     shown.delete(keyOf(settled.environmentId, settled.chatId));
   }
 }
+
+const bellAlerts = new Map<string, Notification>();
+
+/** The bell's alert on this window; a newer one replaces it by its tag. */
+export function keepAvalonBellAlert(environmentId: string, alert: Notification): void {
+  bellAlerts.set(environmentId, alert);
+}
+
+export function closeAvalonBellAlert(environmentId: string): void {
+  bellAlerts.get(environmentId)?.close();
+  bellAlerts.delete(environmentId);
+}

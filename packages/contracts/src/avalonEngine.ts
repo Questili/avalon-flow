@@ -133,6 +133,8 @@ export const AvalonEngineFormField = Schema.Struct({
   signed: Schema.optional(Schema.Boolean),
   /** The form asks for this under More, not at first. */
   more: Schema.optional(Schema.Boolean),
+  /** The link on this form whose record says what this starts as, such as an item's price. */
+  from: Schema.optional(Name),
   applies: Applies,
 });
 export type AvalonEngineFormField = typeof AvalonEngineFormField.Type;
@@ -144,10 +146,24 @@ export const AvalonEngineDoable = Schema.Struct({
   kind: Name,
   label: Words,
   asks: Schema.Array(AvalonEngineFormField),
-  /** Can't be undone by the same person, so the app asks first. */
+  /** The app asks first. */
   confirm: Schema.Boolean,
+  /** Nothing this person may do takes it back, so the question says so. */
+  final: Schema.optional(Schema.Boolean),
+  /**
+   * On an add, when a new one is made up of rows added on its own page, so that page is what comes
+   * next: the kinds those rows need there first.
+   */
+  holds: Schema.optional(Schema.Array(Name)),
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
+  /** The kind a move also adds one of, when this person may open it. */
+  makes: Schema.optional(Name),
+  /**
+   * It adds one for each of a list: "fees". On the record's own page also how many it would add now
+   * for this person, and then `what` is "95 fees".
+   */
+  adds: Schema.optional(Schema.Struct({ what: Words, count: Schema.optional(NonNegativeInt) })),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
@@ -200,7 +216,14 @@ export const AvalonEngineFigure = Schema.Struct({
   value: AvalonEngineCell,
   period: Schema.optional(Words),
   parts: Schema.optional(
-    Schema.Array(Schema.Struct({ key: Schema.String, value: AvalonEngineCell })),
+    Schema.Array(
+      Schema.Struct({
+        key: Schema.String,
+        /** What a choice, a person or a record is called. A month, a day and a text say themselves. */
+        label: Schema.optional(Words),
+        value: AvalonEngineCell,
+      }),
+    ),
   ),
   /** It counts something late, and there is some now. */
   late: Schema.optional(Schema.Boolean),
@@ -248,6 +271,8 @@ export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
    * search, in the order they arrive. When that block isn't on the page, the first of these leads.
    */
   insteadOf: Schema.optional(BlockId),
+  /** It stands behind another tab, so only its count was read: ask for its rows when it is opened. */
+  later: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonEngineListBlock = typeof AvalonEngineListBlock.Type;
 export const AvalonEngineBlockView = Schema.Union([
@@ -282,7 +307,7 @@ export const AvalonEngineCard = Schema.Struct({
       one: Words,
       many: Words,
       stages: Schema.Array(Step),
-      /** This person may add records of it. */
+      /** This person may bring rows of it into this Space. */
       add: Schema.optional(Schema.Boolean),
     }),
   ),
@@ -306,6 +331,8 @@ export type AvalonEnginePublished = typeof AvalonEnginePublished.Type;
 export const AvalonEnginePageView = Schema.Struct({
   space: AvalonEngineCard,
   screen: Schema.Struct({ id: Name, title: Schema.String }),
+  /** The company's day when this was drawn, or its story's on a draft: dates are read against it. */
+  today: Schema.optional(Schema.String),
   /** The newest change this page has seen. */
   seq: NonNegativeInt,
   /** The record this page is about, with everything this person may do to it. */
@@ -329,6 +356,8 @@ export const AvalonEnginePageInput = Schema.Struct({
   space: Name,
   screen: Schema.optional(Name),
   record: Schema.optional(RecordId),
+  /** Asks for the rows of a tab when it is opened, so the others come with their count (`later`). */
+  oneTab: Schema.optional(Schema.Boolean),
 });
 export type AvalonEnginePageInput = typeof AvalonEnginePageInput.Type;
 
@@ -377,7 +406,7 @@ export type AvalonEngineUnseen = typeof AvalonEngineUnseen.Type;
  * What an app sends for a field: text, number, yes/no, or several texts or ids. An amount goes with
  * the currency the person saw, and is refused if the record keeps another.
  */
-const Sent = Schema.NullOr(
+export const AvalonEngineSentField = Schema.NullOr(
   Schema.Union([
     Schema.String,
     Schema.Number,
@@ -386,7 +415,7 @@ const Sent = Schema.NullOr(
     Schema.Struct({ minor: Schema.Int, currency: Schema.String }),
   ]),
 );
-export const AvalonEngineSentFields = Schema.Record(Schema.String, Sent);
+export const AvalonEngineSentFields = Schema.Record(Schema.String, AvalonEngineSentField);
 export const AvalonEngineCommand = Schema.Union([
   Schema.Struct({
     do: Schema.Literal("add"),
@@ -462,16 +491,6 @@ export const AvalonEngineCheckProgress = Schema.Union([
 ]);
 export type AvalonEngineCheckProgress = typeof AvalonEngineCheckProgress.Type;
 
-/** What a Space can do once it is live, in plain lines. */
-export const AvalonEngineCan = Schema.Struct({
-  sees: Words,
-  /** What it does by itself, one line each. */
-  itself: Schema.Array(Words),
-  /** Outside apps it works with. Empty when it connects to nothing. */
-  connects: Schema.Array(AvalonEngineNeed),
-});
-export type AvalonEngineCan = typeof AvalonEngineCan.Type;
-
 /** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
 export const AvalonEnginePublishCard = Schema.Struct({
   draftId: Schema.String,
@@ -479,13 +498,14 @@ export const AvalonEnginePublishCard = Schema.Struct({
   name: Words,
   /** It puts this earlier version back, as a new one. What people added since stays. */
   backTo: Schema.optional(NonNegativeInt),
-  /** Access first, at most five lines. */
-  lines: Schema.Array(Words).check(Schema.isMaxLength(5)),
-  /** On the last card: all this Space can do, with nothing left out. */
-  can: Schema.optional(AvalonEngineCan),
-  question: Schema.optional(Schema.Struct({ ask: Words, answers: Schema.Array(Words) })),
-  /** When there is more than fits one card: a tap on any but the last only says it was read. */
-  part: Schema.optional(Schema.Struct({ at: NonNegativeInt, of: NonNegativeInt })),
+  /** Nobody uses this Space yet. */
+  isNew: Schema.Boolean,
+  /** What people will notice, worst first: who sees or does more, then the rest. */
+  lines: Schema.Array(Words),
+  /** All a new Space does by itself, one line each. */
+  itself: Schema.Array(Words),
+  /** Outside apps it needs. */
+  connects: Schema.Array(AvalonEngineNeed),
 });
 export type AvalonEnginePublishCard = typeof AvalonEnginePublishCard.Type;
 export const AvalonEngineDraftView = Schema.Struct({
@@ -540,8 +560,8 @@ const Someone = Schema.Struct({ id: Schema.String, name: Words });
 /** When, in milliseconds. */
 const When = NonNegativeInt;
 /**
- * Records a role can't show by itself: they follow others, such as visits their project, and who
- * can't open those isn't shown these.
+ * What a role can't do by itself: records that follow others, such as visits their project, aren't
+ * shown to who can't open those, and one that must be linked to another can't be added by them.
  */
 export const AvalonEngineRoleNeed = Schema.Struct({
   /** What they follow, said in the middle of a sentence: "projects". */
@@ -550,6 +570,8 @@ export const AvalonEngineRoleNeed = Schema.Struct({
   none: Schema.optional(Words),
   /** What they see only when it is linked to none of those. */
   some: Schema.optional(Words),
+  /** What they may add, and can't: each has to be linked to one of those. */
+  add: Schema.optional(Words),
   /** The Space that keeps what they follow. */
   space: Name,
   name: Words,
@@ -708,17 +730,13 @@ export const AvalonEngineRpcs = [
     success: AvalonEngineDraftView,
     error,
   }),
-  Rpc.make("avalon.engine.draft", { payload: Draft, success: AvalonEngineDraftView, error }),
-  /** The draft's own page over made-up records. Nothing real is read or written. */
-  Rpc.make("avalon.engine.draftPage", {
-    payload: Schema.Struct({
-      ...Draft.fields,
-      screen: Schema.optional(Name),
-      record: Schema.optional(RecordId),
-    }),
-    success: AvalonEnginePageView,
+  /** For good. `rev` is the one they looked at: a newer one stays. */
+  Rpc.make("avalon.engine.draftDiscard", {
+    payload: Schema.Struct({ ...Draft.fields, rev: NonNegativeInt }),
+    success: Schema.Void,
     error,
   }),
+  Rpc.make("avalon.engine.draft", { payload: Draft, success: AvalonEngineDraftView, error }),
   Rpc.make("avalon.engine.check", {
     payload: Draft,
     success: AvalonEngineCheckProgress,
@@ -729,7 +747,6 @@ export const AvalonEngineRpcs = [
     payload: Schema.Struct({
       ...Draft.fields,
       checkId: Schema.String,
-      answer: Schema.optional(Words),
       /** Why, in the owner's own words. Kept with the version. */
       why: Schema.optional(Words.check(Schema.isMaxLength(200))),
     }),
@@ -835,8 +852,8 @@ export const AVALON_ENGINE_RPC_SCOPES = {
   "avalon.engine.unseen": AuthAvalonChatScope,
   "avalon.engine.act": AuthAvalonChatScope,
   "avalon.engine.draftSave": AuthAvalonChatScope,
+  "avalon.engine.draftDiscard": AuthAvalonChatScope,
   "avalon.engine.draft": AuthAvalonChatScope,
-  "avalon.engine.draftPage": AuthAvalonChatScope,
   "avalon.engine.check": AuthAvalonChatScope,
   "avalon.engine.publish": AuthAvalonChatScope,
   "avalon.engine.pause": AuthAvalonChatScope,

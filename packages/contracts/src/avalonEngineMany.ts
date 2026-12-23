@@ -4,7 +4,11 @@ import * as Schema from "effect/Schema";
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { AvalonChatError, AvalonOrgId } from "./avalonChat.ts";
-import { AvalonEngineDoable, AvalonEngineSentFields } from "./avalonEngine.ts";
+import {
+  AvalonEngineDoable,
+  AvalonEngineSentField,
+  AvalonEngineSentFields,
+} from "./avalonEngine.ts";
 import { AvalonEngineViewFilter } from "./avalonEngineViews.ts";
 import { AvalonRequestId } from "./avalonSchemas.ts";
 
@@ -44,6 +48,14 @@ export type AvalonEngineManyPick = typeof AvalonEngineManyPick.Type;
 export const AvalonEngineManyChange = Schema.Union([
   /** One field, the same on each. */
   Schema.TaggedStruct("set", { with: AvalonEngineSentFields }),
+  /** One field, and what it is on each: marks for a class, typed down the list. Goes with `some`. */
+  Schema.TaggedStruct("column", {
+    field: Name,
+    values: Schema.Array(Schema.Struct({ id: RecordId, value: AvalonEngineSentField })).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(AVALON_ENGINE_MANY_MAX),
+    ),
+  }),
   Schema.TaggedStruct("move", { by: Name, with: Schema.optional(AvalonEngineSentFields) }),
   Schema.TaggedStruct("remove", {}),
   /** Someone else looks after them from now on. Only for what a person looks after. */

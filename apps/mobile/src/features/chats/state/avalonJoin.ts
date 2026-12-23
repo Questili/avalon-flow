@@ -2,6 +2,7 @@ import { connectionRoutes } from "@t3tools/client-runtime/connection";
 import {
   avalonJoinFailureMessage,
   avalonJoinStanding,
+  avalonSignInRefused,
   type AvalonJoinStanding,
   type AvalonJoinTarget,
 } from "@t3tools/client-runtime/avalon/avalonJoin";
@@ -30,6 +31,25 @@ export const avalonJoinedNameAtom = Atom.make<EnvironmentId | null>(null).pipe(A
 // A join that connected but whose session never answered still lands; the app corrects itself.
 const SESSION_WAIT_MS = 8_000;
 
+const connectionStateAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    AsyncResult.getOrElse(get(environmentCatalog.stateAtom(environmentId)), () => null),
+  ),
+);
+
+/**
+ * How a saved sign-in is doing, so a claim made from it is dropped once its host refuses it.
+ * `asking` until the host has first answered or failed to.
+ */
+export const avalonSavedSignInAtom = Atom.family((environmentId: EnvironmentId | null) =>
+  Atom.make((get): "asking" | "refused" | "kept" => {
+    if (environmentId === null) return "kept";
+    if (avalonSignInRefused(get(connectionStateAtom(environmentId)))) return "refused";
+    const shown = get(environmentPresentations.presentationAtom(environmentId))?.connection.phase;
+    return shown === "connecting" ? "asking" : "kept";
+  }),
+);
+
 /** Where this phone already stands with the Avalon a link points at; read before the link is spent. */
 export function readAvalonJoinStanding(target: AvalonJoinTarget): AvalonJoinStanding {
   const presentations = appAtomRegistry.get(environmentPresentations.presentationsAtom);
@@ -44,6 +64,7 @@ export function readAvalonJoinStanding(target: AvalonJoinTarget): AvalonJoinStan
       }),
       chatOnly: readEnvironmentChatOnly(environmentId),
       connected: presentations.get(environmentId)?.connection.phase === "connected",
+      refused: avalonSignInRefused(appAtomRegistry.get(connectionStateAtom(environmentId))),
     })),
   );
 }

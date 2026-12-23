@@ -1,10 +1,14 @@
+import { AvalonChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import {
+  nextNumber,
+  addsNow,
   byField,
   byMonth,
+  closedFor,
   curAt,
   decide,
   empty,
@@ -15,6 +19,7 @@ import {
   homeOf,
   isAsAdded,
   kindOfId,
+  knows,
   listOpen,
   usualSort,
   run,
@@ -22,6 +27,7 @@ import {
   type Rec,
   type State,
 } from "../engine.ts";
+import { asleepBy, isListed, withAsleep } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
@@ -29,6 +35,8 @@ import { keepPrint } from "../keepPrint.ts";
 import { putBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import { takeBack } from "../takeBack.ts";
+import { atOnce } from "../turns.ts";
+import { digitsOf, phoneTyped } from "../search/phones.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
@@ -113,6 +121,7 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     if (value !== undefined) cells[name] = value;
   }
   const grants = at.through(record);
+  const closed = closedFor(at, record);
   return {
     id: record.id,
     kind: record.kind,
@@ -120,6 +129,7 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     stage: "stage" in cells ? record.stage || null : null,
     currency: c.kinds[record.kind]!.cur === "home" ? null : record.cur,
     cells,
+    ...(closed.length > 0 ? { closed } : {}),
     ...(at.who.owner
       ? {}
       : {
@@ -172,7 +182,7 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
   const { c } = room.company;
   const at = eyes(c, room.state, who);
   const list = ask.list === undefined ? undefined : c.lists.find((one) => one.id === ask.list);
-  if (c.kinds[ask.kind] === undefined || (ask.list !== undefined && list === undefined)) return;
+  if (!isListed(c, ask.kind) || (ask.list !== undefined && list === undefined)) return;
   if (list !== undefined && !listOpen(c, who, list)) return;
   if (!who.owner && grantsOf(c, who, ask.kind).length === 0) return;
   const where = list?.where;
@@ -184,6 +194,11 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
     return !!mine && (!mine.see || mine.see(record)) && run(mine, where, record) === true;
   };
   const search = ask.search?.trim().toLowerCase();
+  const phone = phoneTyped(search ?? "");
+  const rings = (name: string, value: string) =>
+    phone !== undefined &&
+    c.kinds[ask.kind]!.fields[name]?.d.as === "phone" &&
+    digitsOf(value).includes(phone);
   let rows = room.state.by[ask.kind]!.filter(kept).map((record) => rowOf(room, at, record));
   if (ask.linked) rows = rows.filter((row) => row.cells[ask.linked!.field] !== undefined);
   if (search)
@@ -191,11 +206,10 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
       Object.entries(row.cells).some(
         ([name, value]) =>
           (typeOf(c, ask.kind, name)?.t ?? "").startsWith("text") &&
-          [value].flat().some((one) =>
-            String(one ?? "")
-              .toLowerCase()
-              .includes(search),
-          ),
+          [value].flat().some((one) => {
+            const text = String(one ?? "");
+            return text.toLowerCase().includes(search) || rings(name, text);
+          }),
       ),
     );
   for (const filter of ask.filters ?? []) rows = rows.filter((row) => fitsFilter(row, filter));
@@ -227,7 +241,7 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
           })),
         }
       : {}),
-    ...(rows.length > start + size ? { next: String(start + size) } : {}),
+    ...(size > 0 && rows.length > start + size ? { next: String(start + size) } : {}),
   };
 };
 const linksTo = (value: Raw, id: string) =>
@@ -256,6 +270,17 @@ const diff = (was: Rec | undefined, now: Rec) => {
   return { was: before, became: after };
 };
 
+/**
+ * Formula steps one question may take where anyone's definition is tried: a few hundredths of a
+ * second. The ready-made Spaces take under a twentieth of this.
+ */
+export const TRIED = 2_000_000;
+const tooMuch = new AvalonChatError({
+  reason: "limit",
+  message:
+    "This works through too much to try here. Use fewer records in the examples, or simpler sums.",
+});
+
 /** `SpaceStore` over the engine's own `decide` and reader. Draws drafts and stands in for tables in tests. */
 export const makeMemoryStore = (options: {
   readonly sources: ReadonlyArray<Source>;
@@ -264,15 +289,22 @@ export const makeMemoryStore = (options: {
   /** The currency the company keeps its books in. */
   readonly home?: string;
   readonly company?: () => CompanyDetails;
+  /** The same sources, where they are compiled already. */
+  readonly c?: C | undefined;
+  /** Those of them nobody meets. */
+  readonly asleep?: ReadonlySet<string> | undefined;
+  /** The most formula steps one question may take. With it, other work gets a turn before each. */
+  readonly most?: number;
 }): SpaceStore => {
   const rooms = new Map<string, Room>();
   const roomOf = (org: string): Room => {
     let room = rooms.get(org);
     if (room === undefined) {
-      const c = withHeldRoles(compileSources(options.sources).c);
+      const asleep = options.asleep ?? new Set<string>();
+      const c = withAsleep(withHeldRoles(options.c ?? compileSources(options.sources).c), asleep);
       const paused = new Set<string>();
       room = {
-        company: { c, sources: options.sources, definition: 0, paused },
+        company: { c, sources: options.sources, definition: 0, paused, asleep },
         state: empty(c, options.today()),
         seq: 0,
         paused,
@@ -286,18 +318,29 @@ export const makeMemoryStore = (options: {
             [{ version, body, by: "", at: 0, why: null, said: [] }],
           ]),
         ),
-        notes: [],
+        notes: [...asleep].map((space) => ({
+          seq: 0,
+          at: 0,
+          by: "",
+          note: { did: "asleep" as const, space },
+        })),
       };
       rooms.set(org, room);
     }
     const day = options.today();
     const { now: _was, ...rest } = room.state;
+    let left = options.most ?? Infinity;
+    const spend = (steps: number) => {
+      left -= steps;
+      if (left < 0) throw tooMuch;
+    };
     room.state = {
       ...rest,
       today: day.slice(0, 10),
       ...(day.length > 10 ? { now: day } : {}),
       ...(options.home === undefined ? {} : { home: options.home }),
       ...(options.company === undefined ? {} : { company: options.company() }),
+      ...(options.most === undefined ? {} : { spend }),
     };
     return room;
   };
@@ -317,6 +360,7 @@ export const makeMemoryStore = (options: {
     room.seq += 1;
     for (const now of after.wrote) {
       const was = find(before, now.id);
+      if (was?.rev === now.rev) continue;
       room.log.push({
         seq: room.seq,
         id: now.id,
@@ -355,7 +399,7 @@ export const makeMemoryStore = (options: {
     if (ask.records.some(({ id }) => room.paused.has(c.kinds[kindOfId(id)]?.space ?? "")))
       return { no: "This Space is paused." };
     const answer = put(c, room.state, who, ask.records);
-    if (answer.wrote.length > 0) yield* write(room, answer, who, ask.via);
+    if (answer.wrote.length > 0 && ask.dry !== true) yield* write(room, answer, who, ask.via);
     return {
       gone: answer.wrote.map((rec) => rec.id),
       stayed: answer.stayed,
@@ -467,6 +511,9 @@ export const makeMemoryStore = (options: {
           ids,
         );
       }),
+    // Nobody waits for this store, so nothing is decided before it is asked.
+    ahead: (_org, who, commands, numbers) =>
+      Effect.succeed({ on: "", who, commands, numbers, decided: undefined }),
     act: (org, who, ask) =>
       Effect.suspend(() => {
         const room = roomOf(org);
@@ -478,8 +525,8 @@ export const makeMemoryStore = (options: {
         }
         for (const [step, cmd] of ask.commands.entries()) {
           const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
-          const k = room.company.c.kinds[kind];
-          if (k && room.paused.has(k.space)) {
+          const { c } = room.company;
+          if (knows(c, who, kind) && room.paused.has(c.kinds[kind]!.space)) {
             const paused: Outcome = {
               no: "This Space is paused.",
               rule: "paused",
@@ -488,13 +535,14 @@ export const makeMemoryStore = (options: {
             return Effect.succeed(paused);
           }
         }
-        const answer = decide(room.company.c, room.state, who, ask.commands);
+        const answer = decide(room.company.c, room.state, who, ask.commands, ask.numbers);
         if (!("ok" in answer)) {
           const { at: _, ...said } = { at: undefined, ...answer };
           return Effect.succeed(said as Outcome);
         }
         const names = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
-        const wrote: Array<Written> = answer.wrote.map(({ id, kind, rev }) => {
+        const changed = answer.wrote.filter((rec) => find(room.state, rec.id)?.rev !== rec.rev);
+        const wrote: Array<Written> = changed.map(({ id, kind, rev }) => {
           const as = names.get(id);
           return { id, kind, rev, ...(as === undefined ? {} : { as }) };
         });
@@ -502,7 +550,7 @@ export const makeMemoryStore = (options: {
         if (ask.dry)
           return Effect.succeed({
             ...outcome,
-            would: wouldSave(room.company.c, answer.state, who, answer.wrote),
+            would: wouldSave(room.company.c, answer.state, who, changed, ask.shown),
           });
         room.answered.set(key, outcome);
         return Effect.as(write(room, answer, who, ask.via), outcome);
@@ -510,11 +558,16 @@ export const makeMemoryStore = (options: {
     sift: (org, who, { units, reader }) =>
       Effect.sync(() => {
         const room = roomOf(org);
-        const sifted = siftFor(room.company.c, room.state, who, units);
+        const sifted = atOnce(siftFor(room.company.c, room.state, who, units));
         return {
           ...sifted.outcome,
-          unseen: reader === undefined ? 0 : sifted.unseenBy(room.state, reader),
+          unseen: reader === undefined ? 0 : atOnce(sifted.unseenBy(room.state, reader)),
         };
+      }),
+    adds: (org, who, id) =>
+      Effect.sync(() => {
+        const { company, state } = roomOf(org);
+        return addsNow(company.c, state, who, id);
       }),
     takeBack: (org, who, ask) => returning(takeBack, org, who, ask),
     putBack: (org, who, ask) => returning(putBack, org, who, ask),
@@ -526,6 +579,17 @@ export const makeMemoryStore = (options: {
       if (answer === undefined) return false;
       if (answer.wrote.length > 0) yield* write(room, answer, who, via);
       return true;
+    }),
+    rounds: Effect.fn("MemoryStore.rounds")(function* (org, who, { via, ids, since }) {
+      const room = roomOf(org);
+      const made: Array<string> = [];
+      for (const id of ids) {
+        const answer = decide(room.company.c, room.state, who, [], undefined, { id, since });
+        if (!("ok" in answer) || answer.wrote.length === 0) continue;
+        yield* write(room, answer, who, via);
+        made.push(...answer.wrote.flatMap((rec) => (rec.id === id ? [] : [rec.id])));
+      }
+      return made;
     }),
     history: (org, who, id) =>
       Effect.sync(() => {
@@ -562,7 +626,7 @@ export const makeMemoryStore = (options: {
           by: ask.by,
           at: options.now?.() ?? 0,
           why: ask.why ?? null,
-          said: note?.did === "published" ? note.said : [],
+          said: note?.did === "published" || note?.did === "woken" ? note.said : [],
         };
         room.versions.set(space, [made, ...had]);
       }
@@ -571,12 +635,15 @@ export const makeMemoryStore = (options: {
       for (const space of ask.paused ?? []) room.paused.add(space);
       const by = { ...empty(c, room.state.today).by, ...room.state.by };
       room.state = { ...room.state, by };
+      const said = [...(ask.notes ?? []), ...room.notes.map((one) => one.note)];
+      const asleep = asleepBy(said.toReversed());
       yield* definitionMoved(
         room,
-        { c: withHeldRoles(c), sources: ask.sources },
+        { c: withAsleep(withHeldRoles(c), asleep), sources: ask.sources, asleep },
         ask.by,
         ask.notes ?? [],
       );
+      if (ask.gives?.length) yield* store.setRoles(org, ask.gives);
       return { ok: true as const, definition: room.company.definition };
     }),
     // Drafts are drawn over made-up records, which nothing has to fit.
@@ -587,6 +654,11 @@ export const makeMemoryStore = (options: {
         const answer = decide(company.c, state, moving.who, moving.commands);
         return "no" in answer ? [{ place: "the records", say: answer.no }] : [];
       }),
+    numberUnder: (org, c, kind, field) =>
+      Effect.sync(() => {
+        const held = c.kinds[kind]!;
+        return nextNumber(held, held.fields[field]!, roomOf(org).state).text;
+      }),
     kept: (org) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -595,6 +667,7 @@ export const makeMemoryStore = (options: {
           version: last!.version,
           body: last!.body,
           live: room.company.sources.some((one) => one.space === space),
+          asleep: asleepBy(room.notes.map((one) => one.note).toReversed()).has(space),
         }));
       }),
     versions: (org, space) => Effect.sync(() => roomOf(org).versions.get(space) ?? []),
@@ -643,5 +716,17 @@ export const makeMemoryStore = (options: {
         }),
       ),
   };
-  return store;
+  if (options.most === undefined) return store;
+  const next =
+    <A extends ReadonlyArray<unknown>, B, E>(ask: (...given: A) => Effect.Effect<B, E>) =>
+    (...given: A) =>
+      Effect.andThen(Effect.yieldNow, ask(...given));
+  return {
+    ...store,
+    record: next(store.record),
+    list: next(store.list),
+    figure: next(store.figure),
+    titles: next(store.titles),
+    act: next(store.act),
+  };
 };

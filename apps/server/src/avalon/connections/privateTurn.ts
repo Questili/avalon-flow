@@ -7,7 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { aborted, chatAsker, scheduleSetter, turnAsker, turnChat } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
-import { mailboxPerson } from "./turnMailbox.ts";
+import { aloneWith, mailboxPerson } from "./turnMailbox.ts";
 import { typedBy } from "../chat/keySent.ts";
 
 type Turn = {
@@ -111,7 +111,7 @@ export const memoryPrivateTo = Effect.fn("AvalonPrivateTurn.memoryPrivateTo")(fu
 export const callPrivacy = Effect.fn("AvalonPrivateTurn.callPrivacy")(function* (turn: Turn) {
   const marked = yield* privateTo(turn);
   if (marked !== null) return marked;
-  const person = yield* mailboxPerson(turn);
+  const person = yield* aloneWith(turn);
   if (person === null) return null;
   return (yield* ownerLevel(turn.orgId, person)) ? null : person;
 });

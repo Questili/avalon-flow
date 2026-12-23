@@ -181,7 +181,7 @@ function NameForm(props: {
     >
       <DialogHeader>
         <DialogTitle>{AVALON_TEAM_ADD_COPY.title}</DialogTitle>
-        <DialogDescription>{AVALON_TEAM_ADD_COPY.detail(false)}</DialogDescription>
+        <DialogDescription>{AVALON_TEAM_ADD_COPY.detail}</DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col gap-4">
@@ -198,7 +198,6 @@ function NameForm(props: {
                 props.onTyped(avalonInviteTyped({ name: event.target.value, sees }));
               }}
             />
-            <p className="text-xs text-muted-foreground">{AVALON_TEAM_ADD_COPY.nameHint}</p>
           </div>
           {match === null ? null : (
             <Alert variant="warning">

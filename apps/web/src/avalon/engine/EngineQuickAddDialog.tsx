@@ -85,7 +85,14 @@ function EngineQuickAddDialog(props: { readonly request: AvalonEngineQuickAddReq
           ? `${option.spaceName} · ${option.prefilled.join(", ")}`
           : option.spaceName
       }
-      onDone={() => toastAvalonDone(option.one, gt`Added.`)}
+      onDone={(answer) => {
+        const made =
+          can.holds !== undefined && answer._tag === "done"
+            ? answer.wrote.find((one) => one.kind === can.kind)
+            : undefined;
+        if (made === undefined) toastAvalonDone(option.one, gt`Added.`);
+        else host.open(made);
+      }}
       onClose={closeAvalonEngineQuickAdd}
     />
   );

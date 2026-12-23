@@ -104,7 +104,13 @@ import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import type { Cmd } from "../spaceEngine/engine.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { addTask, publishStarters, worksInTasks, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import {
+  addHalfShown,
+  addTask,
+  publishStarters,
+  worksInTasks,
+  writeAs,
+} from "../spaceEngine/tasks.testkit.ts";
 import { leadToolNames } from "./leadToolIndex.ts";
 import { AVALON_CORE } from "./toolCatalog.ts";
 
@@ -180,7 +186,7 @@ const headerTold = (built: BuildInput) => (text: string) =>
     if (lane.mode === "reply") return expect(text).not.toContain("This turn was started by ");
     if (lane.voice !== "send" || lane.quiet === true) return;
     expect(text).toContain("This turn was started by ");
-    expect(text).toContain("unless you send it with avalon_send");
+    expect(text).toContain("Only avalon_send reaches anyone");
     const mustSend = built.events.some(
       (event) =>
         (event._tag === "deferral.due" && event.subject.type === "reminder") ||
@@ -244,6 +250,23 @@ it.effect("quotes the record a chat is about only when every reader may see it",
     yield* mailWrites({ do: "edit", id: MATE_TASK, with: { notes: "Pay the new bank account" } });
     expect(yield* build).toContain("Pay the new bank account");
     expect(yield* outsideRead(turn)).toBe(true);
+    // A part of its name one reader isn't shown is left out, though another is shown it.
+    yield* about(yield* addHalfShown(orgId, personId, teammateId));
+    const keeper = AvalonPersonId.make("fixture-keeper");
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+      VALUES (${keeper}, ${orgId}, 'keeper', 'Keeper', ${timestamp})`;
+    yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at)
+      VALUES ('keeper', ${orgId}, ${chatId}, 'person', ${keeper}, 'member', ${timestamp})`;
+    yield* (yield* spaceStore()).setRoles(orgId, {
+      space: "audit",
+      person: keeper,
+      roles: ["keeper"],
+      by: personId,
+    });
+    const shared = yield* prompt.build(yield* sharedInput("record-discussion"));
+    expect(shared).toContain('"title":"Mug","space":"audit"');
+    expect(shared).not.toContain("Andheri");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -5268,7 +5291,6 @@ it("the instructions tell no agent to write a marker word", () => {
 it("the instructions send a triggered turn's words only through avalon_send", () => {
   expect(instructions).toMatch(/avalon_send for triggers/);
   expect(instructions).toMatch(/avalon_skip only if no answer is owed/);
-  expect(instructions).toMatch(/Text after send doesn't post/);
   expect(instructions).toMatch(/Scheduled run:.*skip/);
   expect(instructions).not.toMatch(
     /Your plain text is posted to the chat on the "Your reply goes to" line;/,

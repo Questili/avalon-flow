@@ -13,7 +13,6 @@ import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { AvalonPushSender } from "../../push/AvalonPushSenderService.ts";
-import { validZone } from "../../triggers/quietHold.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
@@ -64,14 +63,11 @@ const make = Effect.gen(function* () {
       const person = yield* activePersonIn(people, orgId);
       const owner = yield* ownerLevel(orgId, person.personId);
       const who = yield* store.who(orgId, { id: person.personId, owner });
-      const [row] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM avalon_people
-        WHERE org_id = ${orgId} AND person_id = ${person.personId} LIMIT 1`;
-      const zone = validZone(row?.zone) ?? (yield* ownerZone(orgId));
       const now = yield* Clock.currentTimeMillis;
       return yield* readMySpaceWaits({
         orgId,
         who,
-        moment: timeIn(now, zone).slice(0, 16),
+        moment: timeIn(now, yield* ownerZone(orgId)).slice(0, 16),
         holds: yield* liveHolds(orgId, now),
       });
     },

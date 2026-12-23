@@ -13,7 +13,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { eyes, find, kindOfId } from "../engine.ts";
+import { eyes, find, kindOfId, nextDay, nextTo } from "../engine.ts";
+import type { Rec } from "../reader.ts";
+import type { Change, Cmd, Outcome, RawRow } from "../types.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { loadSightRecords, stateFromLoader } from "../live/sight.ts";
 import { isPausedFor } from "../service/lists.ts";
@@ -21,7 +23,6 @@ import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { readCatalog } from "../store/catalog.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
-import type { Cmd } from "../types.ts";
 import { seenChanges, underOf, type SeenChange } from "./changes.ts";
 import { requestKey } from "../store/requestKey.ts";
 import {
@@ -31,7 +32,8 @@ import {
   type HistoryLookup,
   type UndoPlan,
 } from "./describe.ts";
-import { whoMay, whyNot } from "./whyNot.ts";
+import { ownersOf } from "../service/pickNone.ts";
+import { staysWords, whyNot } from "./whyNot.ts";
 
 const WrittenJson = Schema.fromJsonString(
   Schema.Array(
@@ -67,21 +69,20 @@ const refusalReasonOf = (rule: string): UndoRefusalReason => {
   }
 };
 
-/** What an Undo's commands do, as rights name it. */
-const actsOf = (commands: ReadonlyArray<Cmd>) =>
-  commands.slice(0, 1).map((command) => (command.do === "move" ? command.by : command.do));
-
-/** A plan's own reason, with who may do it when this person may not. */
+/** A plan's own reason, with who can when this person may not. */
 const refusedWords = Effect.fnUntraced(function* (
   one: SpaceAsker,
-  viewer: Viewer,
-  about: Held["row"],
   plan: Extract<UndoPlan, { readonly ok: false }>,
 ) {
-  return plan.acts === undefined
-    ? plan.say
-    : `${plan.say} ${yield* whoMay(one, viewer.c, about.id, plan.acts)} can.`;
+  return plan.ownerCan ? `${plan.say} ${yield* ownersOf(one)} can.` : plan.say;
 });
+
+/** What a step added by itself, and how much of it can still go with the step. */
+interface Brought {
+  readonly goes: ReadonlyArray<Cmd>;
+  readonly stays: ReadonlyArray<string>;
+}
+const ALONE: Brought = { goes: [], stays: [] };
 
 type Line = SeenChange & { readonly entry: AvalonEngineHistoryEntry };
 
@@ -150,7 +151,13 @@ export const makeSpaceHistory = () => {
         home: viewer.home,
       };
       for (const item of found.items) {
-        const entry = buildHistoryEntry({ c: viewer.c, who: one.who, ...item, lookup });
+        const entry = buildHistoryEntry({
+          c: viewer.c,
+          who: one.who,
+          about: about.row.id,
+          ...item,
+          lookup,
+        });
         // A blank that became another kind of blank reads as no change, so the next one takes its place.
         if (entry !== undefined) lines.push({ ...item, entry });
       }
@@ -160,6 +167,70 @@ export const makeSpaceHistory = () => {
     } while (some && lines.length < ask.limit && left > 0);
     return { lines, left, before };
   });
+
+  /**
+   * What the move behind this change added by itself, of what else its request wrote. A record this
+   * person can't open is left out: that it is there isn't theirs to know.
+   */
+  const broughtBy = Effect.fn("SpaceHistory.broughtBy")(function* (
+    viewer: Viewer,
+    one: SpaceAsker,
+    about: RawRow,
+    latest: Change | undefined,
+  ) {
+    const kind = viewer.c.kinds[about.kind];
+    if (latest?.op !== "move" || kind === undefined) return ALONE;
+    const sql = yield* SqlClient.SqlClient;
+    const asks = yield* sql<{ wrote: string }>`SELECT wrote FROM avalon_engine_requests
+      WHERE at = ${latest.at} AND org_id = ${one.org} AND seq >= ${latest.seq} ORDER BY seq LIMIT 1`;
+    const wrote = asks[0] === undefined ? [] : yield* decodeWritten(asks[0].wrote);
+    if (!wrote.some((item) => item.id === about.id)) return ALONE;
+    const links = Object.values(kind.makes);
+    const as = { f: about.cells as Rec["f"] };
+    const repeats = kind.repeat?.every !== undefined;
+    const isNext = repeats ? nextTo(kind, as) : () => false;
+    const goes: Array<Cmd> = [];
+    const stays: Array<string> = [];
+    for (const [name, some] of Map.groupBy(
+      wrote.filter((item) => item.id !== about.id),
+      (item) => item.kind,
+    )) {
+      if (name !== about.kind && !links.some((made) => made.kind === name)) continue;
+      const added = new Map(some.map((item) => [item.id, item.rev]));
+      for (const { row } of yield* viewer.rows(name, { ids: [...added.keys()] })) {
+        const isAsAdded = row.rev === added.get(row.id);
+        const isMade =
+          links.some(
+            ({ kind: to, link }) =>
+              to === name && link !== undefined && row.cells[link] === about.id,
+          ) ||
+          (name === about.kind &&
+            repeats &&
+            // Changed since, only its day still tells that it is the next one.
+            (isAsAdded
+              ? isNext({ f: row.cells as Rec["f"] })
+              : row.cells[kind.repeat!.on] === nextDay(kind, as)));
+        if (!isMade) continue;
+        if (isAsAdded) goes.push({ do: "reverse", id: row.id });
+        else stays.push(row.id);
+      }
+    }
+    return { goes, stays } satisfies Brought;
+  });
+
+  /** The commands to try in turn: with all the step added, then the step alone, and what that leaves. */
+  const triesOf = (plan: Extract<UndoPlan, { readonly ok: true }>, brought: Brought) => [
+    ...(brought.goes.length === 0
+      ? []
+      : [{ commands: [...plan.commands, ...brought.goes], stays: brought.stays }]),
+    {
+      commands: plan.commands,
+      stays: [
+        ...brought.stays,
+        ...brought.goes.flatMap((cmd) => (cmd.do === "reverse" ? [cmd.id] : [])),
+      ],
+    },
+  ];
 
   /** A record as this person sees it with what they can read of its past, in one picture of the tables. */
   const reading = Effect.fn("SpaceHistory.reading")(function* (
@@ -184,7 +255,8 @@ export const makeSpaceHistory = () => {
             ask.before === undefined
               ? (yield* linesOf(viewer, one, about, { under: false, limit: 1 })).lines[0]?.change
               : undefined;
-          return { company, viewer, about: about.row, latest, ...page };
+          const brought = yield* broughtBy(viewer, one, about.row, latest);
+          return { company, viewer, about: about.row, latest, brought, ...page };
         }),
       ),
     );
@@ -201,13 +273,13 @@ export const makeSpaceHistory = () => {
       limit: Math.min(MAX_LIMIT, Math.max(1, Math.trunc(input.limit ?? DEFAULT_LIMIT))),
     });
     if (found === undefined) return yield* notTheirs;
-    const { company, viewer, about, latest, lines, left, before } = found;
+    const { company, viewer, about, latest, brought, lines, left, before } = found;
 
     let undo: AvalonEngineUndoOffer | undefined;
     if (input.before === undefined) {
       const nowMs = yield* Clock.currentTimeMillis;
       const plan = planUndo({ c: company.c, who: one.who, row: about, latest, nowMs });
-      const paused = isPausedFor(company, about.kind);
+      const paused = isPausedFor(company, one.who, about.kind);
       if (plan.ok) {
         if (paused !== undefined) {
           undo = {
@@ -217,20 +289,24 @@ export const makeSpaceHistory = () => {
             why: `${paused} is paused, so nothing in it changes until an owner turns it back on.`,
           };
         } else {
-          const dry = yield* one.store.act(one.org, one.who, {
-            requestId: `dry-undo:${about.id}:${plan.seq}`,
-            via: `undo:${plan.seq}`,
-            commands: plan.commands,
-            dry: true,
-          });
+          let dry: Outcome | undefined;
+          for (const { commands } of triesOf(plan, brought)) {
+            dry = yield* one.store.act(one.org, one.who, {
+              requestId: `dry-undo:${about.id}:${plan.seq}`,
+              via: `undo:${plan.seq}`,
+              commands,
+              dry: true,
+            });
+            if ("ok" in dry) break;
+          }
           undo =
-            "ok" in dry
+            dry === undefined || "ok" in dry
               ? { seq: plan.seq, until: plan.until, allowed: true }
               : {
                   seq: plan.seq,
                   until: plan.until,
                   allowed: false,
-                  why: yield* whyNot(one, viewer, about, actsOf(plan.commands), dry),
+                  why: yield* whyNot(one, viewer, about, dry),
                 };
         }
       } else if (plan.isMine && plan.withinWindow) {
@@ -238,7 +314,7 @@ export const makeSpaceHistory = () => {
           seq: plan.seq,
           until: plan.until,
           allowed: false,
-          why: yield* refusedWords(one, viewer, about, plan),
+          why: yield* refusedWords(one, plan),
         };
       }
     }
@@ -297,8 +373,8 @@ export const makeSpaceHistory = () => {
         : yield* notTheirs;
     if (before !== undefined) return before;
 
-    const { company, viewer, about, latest } = found;
-    const paused = isPausedFor(company, about.kind);
+    const { company, viewer, about, latest, brought } = found;
+    const paused = isPausedFor(company, one.who, about.kind);
     if (paused !== undefined) {
       return {
         _tag: "refused",
@@ -320,25 +396,30 @@ export const makeSpaceHistory = () => {
       return {
         _tag: "refused",
         reason: plan.reason,
-        say: yield* refusedWords(one, viewer, about, plan),
+        say: yield* refusedWords(one, plan),
       } satisfies AvalonEngineUndoResult;
 
-    const outcome = yield* one.store.act(one.org, one.who, {
-      requestId: input.requestId,
-      via: `undo:${plan.seq}`,
-      commands: plan.commands,
-    });
-    if ("ok" in outcome)
-      return {
-        _tag: "undone",
-        seq: outcome.seq,
-        wrote: outcome.wrote.map(({ id, kind, rev }) => ({ id, kind, rev })),
-        say: plan.say,
-      } satisfies AvalonEngineUndoResult;
+    let refused: Exclude<Outcome, { readonly ok: true }> | undefined;
+    for (const { commands, stays } of triesOf(plan, brought)) {
+      const outcome = yield* one.store.act(one.org, one.who, {
+        requestId: input.requestId,
+        via: `undo:${plan.seq}`,
+        commands,
+      });
+      if ("ok" in outcome)
+        return {
+          _tag: "undone",
+          seq: outcome.seq,
+          wrote: outcome.wrote.map(({ id, kind, rev }) => ({ id, kind, rev })),
+          say: plan.say,
+          ...(stays.length === 0 ? {} : { stays: yield* staysWords(viewer, stays) }),
+        } satisfies AvalonEngineUndoResult;
+      refused = outcome;
+    }
     return {
       _tag: "refused",
-      reason: "ask" in outcome ? "rule" : refusalReasonOf(outcome.rule),
-      say: yield* whyNot(one, viewer, about, actsOf(plan.commands), outcome),
+      reason: "no" in refused! ? refusalReasonOf(refused.rule) : "rule",
+      say: yield* whyNot(one, viewer, about, refused!),
     } satisfies AvalonEngineUndoResult;
   });
 

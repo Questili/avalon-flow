@@ -1,4 +1,5 @@
 import {
+  AVALON_OWNER_NAME_UNSET,
   AVALON_PROFILE_NAME_MAX,
   AVALON_PROFILE_SKILLS_MAX,
   AVALON_PROFILE_TALK_MAX,
@@ -6,6 +7,7 @@ import {
   AvalonGithubLogin,
   type AvalonAgentId,
   type AvalonLeadProfile,
+  type AvalonPeopleProfilesResult,
   type AvalonPersonProfile,
   type AvalonPersonQuietHours,
   type AvalonWorkHours,
@@ -30,8 +32,6 @@ export const AVALON_PROFILE_COPY = {
   title: "Profile",
   mine: "Your profile",
   edit: "Edit profile",
-  /** Settings → Profile's one sentence. */
-  purpose: "How your teammates and agents see you, and when Avalon Flow can reach you.",
   editOf: (what: string) => `Edit ${what.toLowerCase()}`,
   saveProfile: "Save profile",
   pictureLabel: "Picture",
@@ -59,8 +59,6 @@ export const AVALON_PROFILE_COPY = {
   noTags: "No roles yet",
   /** Web's profile rows: one word for every empty value. */
   rowEmpty: "Not set",
-  /** An empty value the reader can fill, in the value's place: "Add skills". */
-  addOf: (what: string) => `Add ${what.toLowerCase()}`,
   pictureAdd: "Add picture",
   pictureChange: "Change picture",
   pictureRemove: "Remove picture",
@@ -186,6 +184,28 @@ export function avalonMayEditProfile(input: {
     input.viewerPersonId !== null &&
     (input.viewerPersonId === input.personId || input.viewerPersonId === input.ownerPersonId)
   );
+}
+
+/**
+ * The viewer's own profile while they own the company and nobody has said their name, so everyone
+ * reads "Owner" for them; else null. They are asked for it once, on web and phone.
+ */
+export function avalonOwnerToName(
+  held: Pick<AvalonPeopleProfilesResult, "profiles" | "ownerPersonId"> | null,
+  viewerPersonId: string | null,
+): AvalonPersonProfile | null {
+  if (held === null || held.ownerPersonId !== viewerPersonId) return null;
+  const mine = held.profiles.find((profile) => profile.personId === viewerPersonId);
+  return mine !== undefined &&
+    mine.displayName === AVALON_OWNER_NAME_UNSET &&
+    avalonMayEditProfile({
+      ...held,
+      viewerPersonId,
+      personId: mine.personId,
+      canEdit: mine.canEdit,
+    })
+    ? mine
+    : null;
 }
 
 /** A teammate's profile offers Message while they're on the team; never on your own. */

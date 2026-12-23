@@ -1,5 +1,15 @@
 // world.ts: builds small worlds from any definition: which records, values, people, days and edges to try.
-import { ANY, reads, takenBy, walk, type C, type CKind, type Field, type Node } from "./lang.ts";
+import {
+  ANY,
+  reads,
+  takenBy,
+  walk,
+  type C,
+  type CKind,
+  type Field,
+  type Makes,
+  type Node,
+} from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -76,6 +86,7 @@ export function atomsOf(c: C): Record<string, Atom[]> {
     if (k.done) go(k.done, k.name);
     for (const r of Object.values(k.only).flat()) go(r.node, k.name);
     for (const w of k.waits) if (w.while) go(w.while, k.name);
+    for (const one of k.closings) go(one.rule.node, k.name);
     if (k.unique?.where) go(k.unique.where, k.name);
   }
   for (const f of Object.values(c.figures)) go(f.node, "");
@@ -86,6 +97,7 @@ export function atomsOf(c: C): Record<string, Atom[]> {
 const governing = (k: CKind): Node[] => [
   ...k.rules.map((r) => r.node),
   ...(k.done ? [k.done] : []),
+  ...k.closings.map((one) => one.rule.node),
   ...Object.values(k.only).flatMap((rs) => rs.map((r) => r.node)),
   ...k.waits.flatMap((w) => [...(w.who ? [w.who] : []), ...(w.while ? [w.while] : [])]),
   ...(k.unique?.where ? [k.unique.where] : []),
@@ -93,15 +105,21 @@ const governing = (k: CKind): Node[] => [
   ...(k.same?.where ? [k.same.where] : []),
   ...(k.apart ? [k.apart.from, k.apart.to] : []),
   ...Object.values(k.fields).flatMap((f) => (f.start ? [f.start] : [])),
-  ...Object.values(k.makes).flatMap((m) => m.with.map((w) => w.node)),
+  ...Object.values(k.makes).flatMap((m) => (m.each ? [] : m.with.map((w) => w.node))),
   ...(k.repeat?.when ? [k.repeat.when] : []),
+];
+/** What a step reads on each of the records it makes one for. */
+const eachReads = (mk: Makes) => [
+  ...(mk.each?.where ? [mk.each.where] : []),
+  ...mk.with.map((one) => one.node),
 ];
 const formulasOf = (k: CKind): Node[] => [
   ...Object.values(k.values).map((v) => v.node),
   ...governing(k),
 ];
 /** Whether its answer turns on which days the company works. */
-export const restsOn = (n: Node) => n.op === "workdays" || n.op === "add_workdays";
+export const restsOn = (n: Node) =>
+  ["workdays", "add_workdays", "workhours", "add_workhours"].includes(n.op);
 const resting = new WeakMap<
   C,
   { readonly of: ReadonlyMap<string, ReadonlySet<string>> | undefined }
@@ -146,6 +164,12 @@ export function closure(c: C, from: string[]): string[] {
       if (f.ty.t === "link" && (f.d.need || f.d.part)) out.add(linkedKind(c, f.ty.to).name);
     for (const mk of Object.values(ck!.makes)) {
       out.add(mk.kind);
+      if (mk.each) {
+        out.add(mk.each.kind);
+        for (const n of eachReads(mk))
+          for (const r of reads(c, n, mk.each.kind, [], [], true, { kind: k, steps: [] }))
+            if (r.kind) out.add(r.kind);
+      }
       if (mk.parts) {
         out.add(mk.parts.from);
         out.add(mk.parts.to);
@@ -176,11 +200,19 @@ export function slice(
   for (const k of kinds) {
     const ck = c.kinds[k];
     for (const n of formulasOf(ck!)) touch(n, k);
+    if (ck!.repeat?.every) for (const name of [ck!.repeat.on, ck!.repeat.every]) live[k]!.add(name);
     for (const mk of Object.values(ck!.makes)) {
       if (mk.link) live[mk.kind]?.add(mk.link);
+      if (mk.each)
+        for (const n of eachReads(mk))
+          for (const r of reads(c, n, mk.each.kind, [], [], true, { kind: k, steps: [] })) {
+            if (r.name === "today") ticks = true;
+            live[r.kind]?.add(r.name);
+          }
       if (mk.parts) {
         live[mk.parts.from]?.add(mk.parts.fromField);
         for (const { node } of mk.parts.with) touch(node, mk.parts.from);
+        if (mk.parts.where) touch(mk.parts.where, mk.parts.from);
       }
     }
     // Two of a kind that another kind's rules add up; more of what is posted, so there can be a first, an opposite and a last.

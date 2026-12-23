@@ -29,7 +29,7 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { AvalonScrollView } from "./AvalonScrollView";
-import { avalonTabActions, useAvalonTab } from "./AvalonTab";
+import { useAvalonTab } from "./AvalonTab";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { cn } from "../../../lib/cn";
 import { retryAvalonAccess } from "../state/avalonClient";
@@ -51,7 +51,7 @@ export const AvalonWorkAboveKeyboard = createContext<
  * Android's Back; an untouched one closes at once. Call the returned `leave` before closing it
  * after a save, so the save itself is never asked about.
  */
-export function useAvalonAskBeforeDiscard(typed: boolean) {
+export function useAvalonAskBeforeDiscard(typed: boolean, onDiscard?: () => void) {
   const navigation = useNavigation();
   const left = useRef(false);
   useAvalonPreventRemove(typed, ({ data }) => {
@@ -64,7 +64,10 @@ export function useAvalonAskBeforeDiscard(typed: boolean) {
         {
           text: AVALON_FORM_DISCARD.discard,
           style: "destructive",
-          onPress: () => navigation.dispatch(data.action),
+          onPress: () => {
+            onDiscard?.();
+            navigation.dispatch(data.action);
+          },
         },
       ],
       { cancelable: true },
@@ -167,10 +170,7 @@ export function AvalonWorkFrame(
   }, [showTop]);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
-        {...bar}
-        {...(tab === null ? {} : { actions: avalonTabActions(tab, bar.actions ?? []) })}
-      />
+      <AppBar {...bar} />
       <ScreenContent surface="screen">
         <AvalonScrollView
           underFooter={footer !== undefined}

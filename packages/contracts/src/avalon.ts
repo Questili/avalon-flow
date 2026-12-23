@@ -14,6 +14,7 @@ export * from "./avalonHost.ts";
 export * from "./avalonHostCare.ts";
 export * from "./avalonTriggers.ts";
 export * from "./avalonScheduled.ts";
+export * from "./avalonBell.ts";
 export * from "./avalonApprovals.ts";
 export * from "./avalonLevels.ts";
 export * from "./avalonMemory.ts";

@@ -2,13 +2,29 @@ import {
   avalonImportKinds,
   type AvalonExportList,
 } from "@t3tools/client-runtime/avalon/engine/transfer";
+import { AVALON_COLUMN_COPY } from "@t3tools/client-runtime/avalon/engine/column";
 import { AVALON_MANY_COPY } from "@t3tools/client-runtime/avalon/engine/many";
+import type { AvalonEngineColumn } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { DownloadIcon, EllipsisIcon, ListChecksIcon, UploadIcon } from "lucide-react";
+import {
+  DownloadIcon,
+  EllipsisIcon,
+  ListChecksIcon,
+  TextCursorInputIcon,
+  UploadIcon,
+} from "lucide-react";
 import { useRef, useState, type RefObject } from "react";
 
 import { Button } from "../../components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../../components/ui/menu";
 import {
   Sheet,
   SheetDescription,
@@ -118,6 +134,9 @@ export function EngineListMenu(
     readonly exportOnly: boolean;
     /** Chooses several of its records, to change them together. */
     readonly onSelect: (() => void) | undefined;
+    /** What of it this reader can type down the list, a value on each record. */
+    readonly fields: ReadonlyArray<AvalonEngineColumn>;
+    readonly onFill: (field: string) => void;
   },
 ) {
   const gt = useGT();
@@ -146,6 +165,7 @@ export function EngineListMenu(
               {m(AVALON_MANY_COPY.selectSeveral)}
             </MenuItem>
           )}
+          <FillItems {...props} />
           <EngineTransferItems {...props} onOpen={setOpen} />
         </MenuPopup>
       </Menu>
@@ -156,5 +176,41 @@ export function EngineListMenu(
         trigger={trigger}
       />
     </>
+  );
+}
+
+/** One field is named right in the menu; several wait behind one item. */
+function FillItems(props: {
+  readonly fields: ReadonlyArray<AvalonEngineColumn>;
+  readonly online: boolean;
+  readonly may: boolean;
+  readonly onFill: (field: string) => void;
+}) {
+  const m = useMessages();
+  const { fields, onFill } = props;
+  const [only, another] = fields;
+  const disabled = !props.online || !props.may;
+  if (only === undefined) return null;
+  if (another === undefined)
+    return (
+      <MenuItem disabled={disabled} onClick={() => onFill(only.name)}>
+        <TextCursorInputIcon />
+        {m(AVALON_COLUMN_COPY.fillInOne(only.label))}
+      </MenuItem>
+    );
+  return (
+    <MenuSub>
+      <MenuSubTrigger disabled={disabled}>
+        <TextCursorInputIcon />
+        {m(AVALON_COLUMN_COPY.fillIn)}
+      </MenuSubTrigger>
+      <MenuSubPopup>
+        {fields.map((one) => (
+          <MenuItem key={one.name} onClick={() => onFill(one.name)}>
+            {one.label}
+          </MenuItem>
+        ))}
+      </MenuSubPopup>
+    </MenuSub>
   );
 }

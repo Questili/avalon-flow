@@ -27,6 +27,18 @@ const TEST: Shape = {
   need: ["say", "is"],
 };
 const ONLY_IF: Shape = { either: [TEST, { map: TEST }], say: "`say` and `is`, or named ones" };
+const CLOSES: Shape = {
+  keys: {
+    of: { map: "text" },
+    from: "text",
+    to: "text",
+    say: "text",
+    tell: "flag",
+    still: { map: "names" },
+    live: "names",
+  },
+  need: ["of", "say"],
+};
 const WAIT: Shape = {
   keys: { on: "text", by: "text", while: "formula", say: "text" },
   need: ["on"],
@@ -69,8 +81,10 @@ const MAKES: Shape = {
     link: "text",
     once: "flag",
     with: { map: "formula" },
+    each: { map: "text" },
+    where: "formula",
     parts: {
-      keys: { from: "text", to: "text", with: { map: "formula" } },
+      keys: { from: "text", to: "text", where: "formula", with: { map: "formula" } },
       need: ["from", "to", "with"],
     },
   },
@@ -158,7 +172,7 @@ const KIND: { keys: Record<string, Shape> } = {
     currency: "text",
     follows: { either: ["text", "names"], say: "a link, or a list of them" },
     fields: { map: FIELD },
-    stages: { map: { keys: { locks: "flag", words: WORDS, always: ONLY_IF } } },
+    stages: { map: { keys: { locks: "flag", words: WORDS, always: ONLY_IF, closes: CLOSES } } },
     moves: { map: MOVE },
     asks: "names",
     tick: "text",
@@ -302,7 +316,7 @@ const DEF: Shape = {
     name: "text",
     icon: { oneOf: AVALON_ENGINE_ICONS },
     holds: "names",
-    uses: { map: { keys: { ...KIND.keys, values: { map: "formula" } } } }, // What it may not add is refused by name in company.ts.
+    uses: { map: KIND }, // What it may not add is refused by name in company.ts.
     kinds: { map: KIND },
     figures: { map: WORKED },
     roles: {
@@ -389,9 +403,22 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
   }
   const known = Object.keys(shape.keys);
   if (!known.length) return; // Anything goes: names are looked up when the story is played.
-  for (const [k, v] of Object.entries(x)) {
+  const written = Object.entries(x);
+  const isStray = (at: number) =>
+    written[at]?.[1] === null && !Object.hasOwn(shape.keys, written[at][0]);
+  for (const [i, [k, v]] of written.entries()) {
     const inner = shape.keys[k];
-    if (!Object.hasOwn(shape.keys, k) || !inner)
+    const [before, words] = written[i - 1] ?? [];
+    if (isStray(i) && isStray(i - 1)) continue;
+    // In {...} a comma ends the words, and what follows it is read as a name of its own.
+    if (isStray(i) && typeof words === "string") {
+      let end = i;
+      while (isStray(end)) end++;
+      const whole = [words, ...written.slice(i, end).map(([name]) => name)].join(", ");
+      say(
+        `"${k}" stands alone here, because a comma ended the words of \`${before}\` before it. Put them in quotes: ${before}: "${whole}".`,
+      );
+    } else if (!Object.hasOwn(shape.keys, k) || !inner)
       say(`There is nothing called "${k}" here.`, near(k, known));
     else look(v, inner, under(k), out);
   }

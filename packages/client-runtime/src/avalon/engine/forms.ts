@@ -13,6 +13,7 @@ import {
 import { mSource, type M } from "gt-i18n";
 
 import { avalonMoneyDraft } from "../avalonLists.ts";
+import type { AvalonEngineAnswer } from "./act.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
 import { avalonDraftUploads, avalonFilePart } from "./files.ts";
 import type { AvalonCellPart, AvalonLaneLook, AvalonListLook, AvalonRowLook } from "./lookTypes.ts";
@@ -135,13 +136,57 @@ const blank = (value: AvalonDraftValue | undefined) => {
   return typeof value === "string" ? value.trim() === "" : value.length === 0;
 };
 
-/** Needed fields still blank, in the form's order, so an app can go to the first. */
-export const avalonFormMissing = (
+/** The first amount somebody filled in, which a company without a currency has to ask about. */
+export const avalonFormAmount = (
   doable: AvalonEngineDoable,
   draft: AvalonEngineDraft,
-): ReadonlyArray<string> =>
-  doable.asks.filter((field) => field.need && blank(draft[field.name])).map((field) => field.name);
+): string | null =>
+  doable.asks.find((field) => field.type._tag === "money" && !blank(draft[field.name]))?.name ??
+  null;
 
+const pickedOn = (draft: AvalonEngineDraft, link: string) => {
+  const held = draft[link];
+  return typeof held === "object" ? (held[0]?.id ?? null) : null;
+};
+/** The records picked on a new one's form that others of its fields start from, by the link's name. */
+export const avalonFormTells = (
+  doable: AvalonEngineDoable,
+  draft: AvalonEngineDraft,
+): ReadonlyMap<string, string | null> => {
+  const start = avalonFormStart(doable);
+  return new Map(
+    doable.asks.flatMap(({ from }) => {
+      if (doable.id !== "add" || from === undefined) return [];
+      const id = pickedOn(draft, from);
+      return id === pickedOn(start, from) ? [] : [[from, id] as const];
+    }),
+  );
+};
+/** What those fields start as now. `forms` is this form as it opens on each record picked. */
+export const avalonFormTold = (
+  doable: AvalonEngineDoable,
+  forms: ReadonlyMap<string, AvalonEngineDoable | undefined>,
+): AvalonEngineDraft =>
+  Object.fromEntries(
+    doable.asks.flatMap(({ name, from }) =>
+      from === undefined || !forms.has(from)
+        ? []
+        : [
+            [
+              name,
+              avalonDraftValue(forms.get(from)?.asks.find((field) => field.name === name)?.start),
+            ],
+          ],
+    ),
+  );
+
+/** What a step's form starts as once the record says: `form` is the same step as that record begins it. */
+export const avalonFormBegun = (form: AvalonEngineDoable | undefined): AvalonEngineDraft =>
+  Object.fromEntries(
+    (form?.asks ?? []).flatMap(({ name, start }) =>
+      start === undefined ? [] : [[name, avalonDraftValue(start)]],
+    ),
+  );
 /** The word on a form's button: its title already says what is being done. */
 export const avalonFormSave = (doable: AvalonEngineDoable, m: M = mSource): string =>
   doable.confirm || doable.asks.length === 0
@@ -211,6 +256,23 @@ export function avalonFormParts(
     later: asks.filter(waits),
     settled: settled !== undefined,
   };
+}
+
+/**
+ * What a field's name says beside it: whichever is the smaller group, those that must be filled in
+ * or those that may be left. Nothing when they are all the same.
+ */
+export function avalonFormMark(fields: ReadonlyArray<AvalonEngineFormField>, m: M) {
+  const asked = fields.filter((one) => one.type._tag !== "yesno");
+  const needed = asked.filter((one) => one.need).length;
+  const marksNeeded = needed <= asked.length - needed;
+  return (field: AvalonEngineFormField) =>
+    needed === 0 ||
+    needed === asked.length ||
+    field.type._tag === "yesno" ||
+    field.need !== marksNeeded
+      ? null
+      : m(marksNeeded ? COPY.mustFill : COPY.mayLeave);
 }
 
 type Read =
@@ -394,7 +456,8 @@ export function avalonLaneDrop(
   if (row.row.cells[by] === lane.value) return { _tag: "no" };
   const move = row.can.find((one) => one.to !== undefined && one.to === lane.value);
   if (move !== undefined) {
-    if (move.confirm || move.asks.length > 0) return { _tag: "ask", doable: move };
+    if (move.confirm || move.asks.length > 0 || move.adds !== undefined)
+      return { _tag: "ask", doable: move };
     return {
       _tag: "send",
       command: { do: "move", id: row.id, rev: row.row.rev, by: move.id },
@@ -453,6 +516,20 @@ function backPath(
   }
   return null;
 }
+
+/**
+ * What a step added beside changing its record. When the record stayed at the stage it was in,
+ * adding it is all the step did, so the app opens it.
+ */
+export const avalonMadeBy = (
+  ran: AvalonEngineDoable | undefined,
+  answer: AvalonEngineAnswer,
+  stage: string | undefined,
+): { readonly id: string; readonly kind: string; readonly alone: boolean } | undefined => {
+  if (ran?.makes === undefined || answer._tag !== "done") return undefined;
+  const made = answer.wrote.find((one) => one.kind === ran.makes);
+  return made && { id: made.id, kind: made.kind, alone: ran.to === stage };
+};
 
 /** How a saved move or change is taken back, or null when this person has no way to. */
 export function avalonUndo(input: {
@@ -543,6 +620,18 @@ export interface AvalonRefusal {
   }>;
 }
 
+/** A receipt called what its bill is called says nothing beside that bill. */
+const namedByOther = (row: AvalonEngineRow, rows: ReadonlyArray<AvalonEngineRow>) =>
+  Object.values(row.cells).some(
+    (cell) =>
+      cell !== null &&
+      typeof cell === "object" &&
+      "to" in cell &&
+      cell.to.some(({ id }) =>
+        rows.some((one) => one !== row && one.id === id && one.title === row.title),
+      ),
+  );
+
 export const avalonRefusal = (
   answer: Extract<AvalonEngineActResult, { readonly _tag: "refused" }>,
   doable?: AvalonEngineDoable,
@@ -556,6 +645,6 @@ export const avalonRefusal = (
       ? null
       : (answer.field ?? null),
   fix: answer.fix
-    .filter((row) => row.id !== about)
+    .filter((row) => row.id !== about && !namedByOther(row, answer.fix))
     .map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),
 });

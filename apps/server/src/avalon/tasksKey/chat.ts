@@ -12,6 +12,7 @@ import {
   type AvalonChatId,
   type AvalonMessage,
   AvalonMessageId,
+  type AvalonPersonId,
   type AvalonTasksKeyReach,
   type AvalonChatSummary,
   type AvalonChatHistoryResult,
@@ -36,8 +37,8 @@ import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { openWaiting } from "../open/AvalonOpen.ts";
 import * as Operations from "../operations/Operations.ts";
+import { plainQuestion } from "../questions/dismissed.ts";
 import { sha256Hex } from "../shortHash.ts";
-import { plansOf } from "../widgets/cardPlans.ts";
 import { CodingAgentTap } from "../work/keyCall.ts";
 import { workFailure } from "../work/recordRows.ts";
 import { MATERIAL } from "../you/projection.ts";
@@ -601,9 +602,11 @@ const refused = new AvalonChatError({
   message: "This key can't answer that card. Open Needs You in Avalon Flow.",
 });
 
-// Inspect the stored card, not an action supplied by the key. Company details and Space governance stay in the app.
-const answerable = Effect.fn("AvalonTasksKeyChat.answerable")(function* (widget: AvalonWidget) {
-  if (widget.type !== "choice" || widget.closedAt !== null) return refused;
+// Inspect the stored card, not an action supplied by the key: only a plain question passes.
+const answerable = Effect.fn("AvalonTasksKeyChat.answerable")(function* (
+  widget: AvalonWidget,
+  personId: AvalonPersonId,
+) {
   const sql = yield* SqlClient.SqlClient;
   const [profile] = yield* sql`SELECT 1 FROM avalon_profile_changes
     WHERE org_id = ${widget.orgId} AND widget_id = ${widget.widgetId}`;
@@ -613,18 +616,7 @@ const answerable = Effect.fn("AvalonTasksKeyChat.answerable")(function* (widget:
       message:
         "Changing company details is a tap in Avalon Flow, under Settings → Company details.",
     });
-  const plans = yield* plansOf(widget.orgId, widget.widgetId);
-  return [...plans.values()].some(
-    (plan) =>
-      plan.kind === "handover" ||
-      plan.kind === "mail_read" ||
-      plan.kind === "let_talk" ||
-      plan.kind === "leaver" ||
-      plan.kind === "space_publish" ||
-      plan.kind === "space_manage",
-  )
-    ? refused
-    : (true as const);
+  return (yield* plainQuestion(widget, personId)) === "plain" ? (true as const) : refused;
 });
 
 export const answerCard = Effect.fn("AvalonTasksKeyChat.answerCard")(function* (
@@ -642,7 +634,7 @@ export const answerCard = Effect.fn("AvalonTasksKeyChat.answerCard")(function* (
     Effect.gen(function* () {
       const found = yield* repo.getWidget({ orgId: holder.orgId, widgetId: input.card });
       if (Option.isNone(found)) return yield* refused;
-      const allowed = yield* answerable(found.value);
+      const allowed = yield* answerable(found.value, holder.personId);
       if (allowed !== true) return yield* allowed;
       const card = yield* decodeChoice(found.value.state);
       const blocks = decodeAvalonAskBlocks(card.blocks);
@@ -736,7 +728,7 @@ export const listCards = Effect.fn("AvalonTasksKeyChat.listCards")(function* (
           const card = cardText(widget);
           const chat = byChat.get(item.chatId);
           return {
-            ...(holder.answerCards && (yield* answerable(widget)) === true
+            ...(holder.answerCards && (yield* answerable(widget, holder.personId)) === true
               ? { card: widget.widgetId, revision: widget.revision }
               : {}),
             chat: item.chatId,

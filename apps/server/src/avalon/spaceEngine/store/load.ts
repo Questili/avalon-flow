@@ -9,11 +9,25 @@ import {
   grantsOf,
   isKept,
   kindOfId,
+  nextLike,
   whole,
+  eachSteps,
   type Rec,
 } from "../engine.ts";
-import { ANY, type C, type Field, type Node, type Read, type Step, whoSet } from "../lang.ts";
-import type { Cmd, Raw, Who } from "../types.ts";
+import {
+  ANY,
+  type C,
+  type CKind,
+  type Field,
+  type Makes,
+  type Node,
+  type Read,
+  type Step,
+  takenAgain,
+  walk,
+  whoSet,
+} from "../lang.ts";
+import type { Cmd, Numbers, Raw, Shown, Who } from "../types.ts";
 import {
   alikeColumn,
   alikeFields,
@@ -30,12 +44,20 @@ type Fresh = { readonly kind: string; readonly values: Values };
 type Judge = (check: number, ids: Ids) => void;
 
 const BLANK = JSON.stringify(null);
+/** Records looked at before the server's other work gets a turn. */
+const TURN = 200;
 const isSaid = (value: unknown): value is { readonly minor: number; readonly currency: string } =>
   typeof value === "object" &&
   value !== null &&
   !Array.isArray(value) &&
   "minor" in value &&
   "currency" in value;
+const linksIn = (value: unknown): ReadonlyArray<string> =>
+  typeof value === "string"
+    ? [value]
+    : Array.isArray(value)
+      ? value.filter((one) => typeof one === "string")
+      : [];
 const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
 
 export const columnsOf = (table: KindTable) =>
@@ -74,6 +96,11 @@ export class Loader {
   readonly #given = new Map<string, Values>();
   readonly #fresh = new Map<string, Fresh>();
   readonly #unknown = new Set<string>();
+  /** What is loaded, by kind, in the order it came. */
+  readonly #kinds = new Map<string, Array<Loaded>>();
+  /** For each link, who holds it to what, as far into its kind's records as was looked. */
+  readonly #holders = new Map<string, { seen: number; readonly to: Map<string, Array<string>> }>();
+  #steps = 0;
 
   readonly sql: SqlClient.SqlClient;
   readonly org: string;
@@ -92,6 +119,13 @@ export class Loader {
   #table(kind: string): KindTable {
     return this.catalog.get(kind)!;
   }
+  /** A place to wait, for a request with thousands of records to look through. */
+  *#rest(records = 1): Reads<void> {
+    this.#steps += records;
+    if (this.#steps <= TURN) return;
+    this.#steps = 0;
+    yield Effect.yieldNow;
+  }
   *#fetch(
     kind: string,
     where: string,
@@ -108,8 +142,8 @@ export class Loader {
     );
     return rows.map((row) => {
       const id = row.id as string;
-      if (!this.recs.has(id))
-        this.recs.set(id, {
+      if (!this.recs.has(id)) {
+        const loaded: Loaded = {
           rid: row.rid as number,
           rec: {
             id,
@@ -127,7 +161,12 @@ export class Loader {
             ...(row.repeated ? { repeated: true } : {}),
             ...(row.gone_at === null ? {} : { undone: String(row.gone_at) }),
           },
-        });
+        };
+        this.recs.set(id, loaded);
+        const all = this.#kinds.get(kind);
+        if (all) all.push(loaded);
+        else this.#kinds.set(kind, [loaded]);
+      }
       return id;
     });
   }
@@ -174,10 +213,11 @@ export class Loader {
     yield* this.#fetch(kind, "1", []);
   }
 
-  *everything(): Reads<void> {
+  /** Every record of these kinds. */
+  *whole(kinds: ReadonlySet<string>): Reads<void> {
     // A kind that is only about to be published has no table yet.
-    for (const kind of Object.keys(this.c.kinds))
-      if (this.catalog.has(kind)) yield* this.#all(kind);
+    for (const kind of kinds)
+      if (this.c.kinds[kind] && this.catalog.has(kind)) yield* this.#all(kind);
   }
 
   /** What a field holds or is about to hold, as JSON, so blank and text stay apart. */
@@ -188,23 +228,38 @@ export class Loader {
     return out;
   }
   #links(id: string, field: string): ReadonlyArray<string> {
-    return [...this.#holds(id, field)].flatMap((text) => {
-      const value = JSON.parse(text) as unknown;
-      return (Array.isArray(value) ? value : [value]).filter((one) => typeof one === "string");
-    });
+    const said = this.#fresh.get(id)?.values.get(field) ?? this.#given.get(id)?.get(field);
+    const loaded = this.recs.get(id);
+    return [
+      ...(loaded ? linksIn(loaded.rec.f[field]) : []),
+      ...[...(said ?? [])].flatMap((text) => linksIn(JSON.parse(text) as unknown)),
+    ];
   }
   #linking(kind: string, link: string, ids: Ids): Set<string> {
+    const at = `${kind}.${link}`;
+    let holders = this.#holders.get(at);
+    if (!holders) this.#holders.set(at, (holders = { seen: 0, to: new Map() }));
+    const all = this.#kinds.get(kind) ?? [];
+    for (; holders.seen < all.length; holders.seen++) {
+      const { rec } = all[holders.seen]!;
+      for (const to of linksIn(rec.f[link])) {
+        const had = holders.to.get(to);
+        if (had) had.push(rec.id);
+        else holders.to.set(to, [rec.id]);
+      }
+    }
     const out = new Set<string>();
+    for (const to of ids) for (const id of holders.to.get(to) ?? []) out.add(id);
+    // What is about to be written isn't in that list yet.
     const look = (id: string) => {
-      if (this.#links(id, link).some((to) => ids.has(to))) out.add(id);
+      if (!out.has(id) && this.#links(id, link).some((to) => ids.has(to))) out.add(id);
     };
-    for (const [id, { rec }] of this.recs) if (rec.kind === kind) look(id);
+    for (const id of this.#given.keys()) if (kindOf(id) === kind) look(id);
     for (const [id, one] of this.#fresh) if (one.kind === kind) look(id);
     return out;
   }
   #of(kind: string): Set<string> {
-    const out = new Set<string>();
-    for (const [id, { rec }] of this.recs) if (rec.kind === kind) out.add(id);
+    const out = new Set((this.#kinds.get(kind) ?? []).map(({ rec }) => rec.id));
     for (const [id, one] of this.#fresh) if (one.kind === kind) out.add(id);
     return out;
   }
@@ -216,6 +271,7 @@ export class Loader {
   *#forward(ids: Ids, steps: ReadonlyArray<Step>): Reads<Ids> {
     let now = ids;
     for (const step of steps) {
+      yield* this.#rest(1 + now.size);
       if (now.size === 0) return now;
       if ("up" in step) now = yield* this.#up(now, step.up);
       else if ("down" in step) {
@@ -315,6 +371,23 @@ export class Loader {
     else yield* this.#fetch(kind, conditions.join(" AND "), values);
   }
 
+  /** Every record here with one of these numbers. They are compared here, as SQLite can't. */
+  *numbered(kind: string, field: string, texts: Iterable<string>): Reads<void> {
+    const wanted = new Set([...texts].map(alikeText));
+    const table = this.catalog.get(kind);
+    const column = table?.live.get(field);
+    if (!table || !column || wanted.size === 0 || this.#whole.has(kind)) return;
+    const at = columnOf(column.field);
+    const rows = yield* this.sql.unsafe<Record<string, unknown>>(
+      `SELECT rid, ${at} AS text FROM ${tableOf(table.kind)} WHERE ${at} IS NOT NULL AND gone_at IS NULL`,
+    );
+    const rids = rows.flatMap(({ rid, text }) =>
+      wanted.has(alikeText(String(text))) ? [rid as number] : [],
+    );
+    if (rids.length > 0)
+      yield* this.#fetch(kind, "t.rid IN (SELECT value FROM json_each(?))", [JSON.stringify(rids)]);
+  }
+
   /** What a formula could put in this link. */
   *#fills(ids: Ids, node: Node, kind: string, field: Field): Reads<Set<string>> {
     const out = new Set<string>();
@@ -358,6 +431,46 @@ export class Loader {
     }
     return values;
   }
+  /** What a formula asked of other records reads of this one. */
+  *#outside(ids: Ids, kind: string, node: Node): Reads<void> {
+    const own: Array<Node> = [];
+    walk(node, (one) => {
+      if (one.op === "this") own.push(one.x);
+    });
+    for (const one of own) yield* this.#formula(ids, one, kind);
+  }
+  /** What says whether these, or what they are part of, are closed. */
+  *#shut(ids: Ids, kind: string): Reads<void> {
+    let now = ids;
+    let k = this.c.kinds[kind];
+    while (k) {
+      for (const { rule } of k.closings) yield* this.#follow(now, rule.reads);
+      if (!k.part) return;
+      now = yield* this.#up(now, k.part.field);
+      k = this.c.kinds[k.part.to];
+    }
+  }
+  /** Every record a step may make one for, with what says whether it does. */
+  *#each(ids: Ids, kind: string, each: NonNullable<Makes["each"]>): Reads<Ids> {
+    yield* this.#all(each.kind);
+    const rows = this.#of(each.kind);
+    yield* this.#sight(rows);
+    if (each.where) {
+      yield* this.#formula(rows, each.where, each.kind);
+      yield* this.#outside(ids, kind, each.where);
+    }
+    return rows;
+  }
+  /** What says how many records each step of this one that makes many would add. */
+  *adds(id: string): Reads<void> {
+    const kind = kindOf(id);
+    const self = new Set([id]);
+    yield* this.ensure(self);
+    for (const { mk } of eachSteps(this.c.kinds[kind])) {
+      yield* this.#each(self, kind, mk.each!);
+      if (mk.link) yield* this.#childrenOf(mk.kind, mk.link, self);
+    }
+  }
   /** A record the app adds by itself: the links it will hold, then every check that notices it. */
   *#added(id: string, kind: string, values: Values, judge: Judge): Reads<void> {
     const k = this.c.kinds[kind]!;
@@ -379,6 +492,7 @@ export class Loader {
         judge(all.indexOf(check), yield* this.#back(self, steps, from));
       }
     for (const rule of k.only.add ?? []) yield* this.#follow(self, rule.reads);
+    yield* this.#shut(self, kind);
     if (k.unique || k.apart) yield* this.#all(kind);
   }
 
@@ -415,7 +529,45 @@ export class Loader {
     return [...commands, ...parts];
   }
 
-  *load(asked: ReadonlyArray<Cmd>): Reads<void> {
+  /** The next one of each repeating record among `own`, and of those whose `when` goes by one that is written. */
+  *#comingAgain(own: ReadonlyArray<string>, written: Ids, judge: Judge): Reads<void> {
+    const kindNow = (id: string) => this.#fresh.get(id)?.kind ?? kindOf(id);
+    for (const k of Object.values(this.c.kinds)) {
+      const { every, when, reads } = k.repeat ?? { reads: [] };
+      if (!every || !when) continue;
+      const again = new Set(own.filter((id) => kindNow(id) === k.name));
+      for (const { kind, steps } of reads) {
+        if (steps.length === 0) continue;
+        const some = new Set([...written].filter((id) => kindNow(id) === kind));
+        for (const id of yield* this.#back(some, steps, k.name)) again.add(id);
+      }
+      yield* this.#formula(again, when, k.name);
+      for (const id of again) {
+        const kept: Values = new Map();
+        for (const field of Object.values(k.fields))
+          if (isKept(k, field)) kept.set(field.name, new Set(this.#holds(id, field.name)));
+        yield* this.#added(`${k.name}:rep ${id}`, k.name, kept, judge);
+      }
+    }
+  }
+  /** One repeating record, and any that may be its next one already. */
+  *round(id: string): Reads<void> {
+    const k = this.c.kinds[kindOf(id)];
+    if (!k?.repeat?.every) return;
+    yield* this.load([{ do: "edit", id, with: {} }]);
+    yield* this.#alike(new Set([id]), k.name, nextLike(k));
+  }
+
+  /** What these values of the records about to be added read, so they can be worked out unsaved. */
+  *shown(values: Shown): Reads<void> {
+    for (const [name, names] of Object.entries(values)) {
+      const kind = this.c.kinds[name];
+      const ids = new Set([...this.#fresh].flatMap(([id, one]) => (one.kind === name ? [id] : [])));
+      for (const value of names) yield* this.#formula(ids, kind?.values[value]?.node, name);
+    }
+  }
+
+  *load(asked: ReadonlyArray<Cmd>, numbers: Numbers = {}): Reads<void> {
     const { c } = this;
     const commands = yield* this.#removed(asked);
     const as = new Map<string, string>();
@@ -435,7 +587,17 @@ export class Loader {
       const kind = this.#fresh.get(idOf[at]!)?.kind ?? this.recs.get(idOf[at]!)?.rec.kind;
       return kind === undefined ? undefined : c.kinds[kind];
     };
+    /** What each of these fills in again, by the links it is given. */
+    const again = (k: CKind, cmd: Cmd) =>
+      cmd.do === "edit" || cmd.do === "move"
+        ? takenAgain(k, [
+            ...Object.keys(cmd.with ?? {}),
+            ...(cmd.do === "move" ? (k.d.moves?.[cmd.by]?.clears ?? []) : []),
+            ...(cmd.do === "move" ? (k.sets[cmd.by] ?? []).map((one) => one.name) : []),
+          ])
+        : [];
     for (const [at, cmd] of commands.entries()) {
+      yield* this.#rest();
       const k = kindAt(at);
       if (!k) continue;
       const id = idOf[at]!;
@@ -451,6 +613,7 @@ export class Loader {
         for (const field of Object.values(k.fields))
           if (!field.start && !values.has(field.name) && field.d.type !== "serial")
             values.set(field.name, new Set([BLANK]));
+      for (const { name } of again(k, cmd)) this.#unknown.add(`${id}\0${name}`);
       if (cmd.do === "move") {
         const step = k.d.moves?.[cmd.by];
         for (const name of [
@@ -464,12 +627,14 @@ export class Loader {
     }
     const touched = new Set(idOf.filter((_, at) => kindAt(at)));
     for (const [at, cmd] of commands.entries()) {
+      yield* this.#rest();
       const k = kindAt(at);
       if (!k) continue;
       const id = idOf[at]!;
       if (cmd.do === "add") yield* this.#started(id, new Set(Object.keys(cmd.with ?? {})));
-      if (cmd.do !== "move") continue;
-      const sets = yield* this.#copied(new Set([id]), k.name, k.name, k.sets[cmd.by] ?? []);
+      const fills = [...(cmd.do === "move" ? (k.sets[cmd.by] ?? []) : []), ...again(k, cmd)];
+      if (fills.length === 0) continue;
+      const sets = yield* this.#copied(new Set([id]), k.name, k.name, fills);
       const values = this.#given.get(id)!;
       for (const [name, held] of sets)
         values.set(name, new Set([...(values.get(name) ?? []), ...held]));
@@ -477,6 +642,7 @@ export class Loader {
 
     const linked = new Set<string>();
     for (const id of touched) {
+      yield* this.#rest();
       const kind = this.#fresh.get(id)?.kind ?? kindOf(id);
       for (const field of Object.values(c.kinds[kind]!.fields))
         if (field.ty.t === "link" || field.ty.t === "links")
@@ -513,7 +679,7 @@ export class Loader {
     for (const some of sorts.values()) {
       const { cmd, k } = some[0]!;
       const ids = new Set(some.map((one) => one.id));
-      const sets = cmd.do === "move" ? (k.sets[cmd.by] ?? []) : [];
+      const sets = [...(cmd.do === "move" ? (k.sets[cmd.by] ?? []) : []), ...again(k, cmd)];
       for (const one of sets) yield* this.#formula(ids, one.node, k.name);
       const changed =
         cmd.do === "add" || cmd.do === "reverse"
@@ -532,10 +698,12 @@ export class Loader {
       for (const name of [...changed, ...whoSet(k, changed)])
         for (const { check, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
           if (c.kinds[check.kind]!.d.posted && check.kind !== k.name) continue;
+          yield* this.#rest(ids.size);
           judge(all.indexOf(check), yield* this.#back(ids, steps, from));
         }
       const step = cmd.do === "move" ? cmd.by : cmd.do;
       for (const rule of k.only[step] ?? []) yield* this.#follow(ids, rule.reads);
+      yield* this.#shut(ids, k.name);
       if (cmd.do === "add" && k.same) {
         for (const id of ids) yield* this.#alike(new Set([id]), k.name, k.same.fields);
         if (k.same.where) {
@@ -546,12 +714,18 @@ export class Loader {
       }
     }
     for (const [at, cmd] of commands.entries()) {
+      yield* this.#rest();
       const k = kindAt(at);
       if (!k) continue;
       const self = new Set([idOf[at]!]);
       if (cmd.do === "move" && k.makes[cmd.by]) {
         const mk = k.makes[cmd.by]!;
-        const values = yield* this.#copied(self, k.name, mk.kind, mk.with);
+        const rows = mk.each ? yield* this.#each(self, k.name, mk.each) : undefined;
+        const values = yield* this.#copied(rows ?? self, mk.each?.kind ?? k.name, mk.kind, mk.with);
+        if (mk.each && rows) {
+          values.set(mk.each.field, new Set([...rows].map((id) => JSON.stringify(id))));
+          for (const { node } of mk.with) yield* this.#outside(self, k.name, node);
+        }
         if (mk.link) {
           yield* this.#childrenOf(mk.kind, mk.link, self);
           yield* this.#sight(this.#linking(mk.kind, mk.link, self));
@@ -564,25 +738,27 @@ export class Loader {
           const { from, fromField, to, toField } = mk.parts;
           yield* this.#childrenOf(from, fromField, self);
           const parts = this.#linking(from, fromField, self);
+          yield* this.#formula(parts, mk.parts.where, from);
           const copied = yield* this.#copied(parts, from, to, mk.parts.with);
           copied.set(toField, new Set([JSON.stringify(madeId)]));
           yield* this.#added(`${to}:made ${at}`, to, copied, judge);
         }
       }
-      if (k.repeat?.every && (cmd.do === "move" || cmd.do === "edit")) {
-        if (k.repeat.when) yield* this.#formula(self, k.repeat.when, k.name);
-        const repId = `${k.name}:rep ${at}`;
-        if (cmd.do === "move" && cmd.as !== undefined && !k.makes[cmd.by])
-          as.set(`$${cmd.as}`, repId);
-        const kept: Values = new Map();
-        for (const field of Object.values(k.fields))
-          if (isKept(k, field)) kept.set(field.name, new Set(this.#holds(idOf[at]!, field.name)));
-        yield* this.#added(repId, k.name, kept, judge);
-      }
+      if (k.repeat?.every && cmd.do === "move" && cmd.as !== undefined && !k.makes[cmd.by])
+        as.set(`$${cmd.as}`, `${k.name}:rep ${idOf[at]}`);
     }
+    yield* this.#comingAgain(
+      // A new one alone never brings its next: what is written beside it is looked at from there.
+      commands.flatMap((cmd, at) =>
+        (cmd.do === "edit" || cmd.do === "move") && kindAt(at) ? [idOf[at]!] : [],
+      ),
+      new Set([...touched, ...this.#fresh.keys()]),
+      judge,
+    );
     for (const [n, ids] of judged) {
       const check = all[Number(n)]!;
       if (ids.size === 0) continue;
+      yield* this.#rest(ids.size);
       const k = c.kinds[check.kind]!;
       if (check.compares) {
         for (const fields of check.name === "apart" ? k.apart!.by : [k.unique!.fields])
@@ -597,15 +773,27 @@ export class Loader {
               yield* this.#follow(hit, wCheck.reads);
             }
           yield* this.#sight(allOf);
+          yield* this.#shut(allOf, k.name);
         }
       } else yield* this.#follow(ids, check.reads);
+    }
+    const brought = new Map<string, Array<string>>();
+    for (const cmd of asked)
+      if (cmd.do === "add")
+        for (const [field, text] of Object.entries(numbers[cmd.as ?? ""] ?? {})) {
+          const key = `${cmd.kind}.${field}`;
+          brought.set(key, [...(brought.get(key) ?? []), text]);
+        }
+    for (const [key, texts] of brought) {
+      const [kind, field] = key.split(".") as [string, string];
+      yield* this.numbered(kind, field, texts);
     }
     // A refusal names only records the asker can open, so that has to be known for each of them.
     if (!this.who.owner) yield* this.#sight([...this.recs.keys()]);
   }
 }
 type Reads<A> = Generator<
-  Effect.Effect<ReadonlyArray<Record<string, unknown>>, SqlError>,
+  Effect.Effect<ReadonlyArray<Record<string, unknown>> | void, SqlError>,
   A,
   never
 >;

@@ -72,7 +72,7 @@ const hold = Effect.fn("AvalonFiles.hold")(function* (
       };
       const choices = [true, false].map((apply) => ({
         plan: { ...plan, apply },
-        label: apply ? "Apply" : "Leave as is",
+        label: apply ? "Apply" : "Not now",
         line: apply ? "Make the changes shown in Files" : "Keep the files where they are",
       }));
       const render = () => ({

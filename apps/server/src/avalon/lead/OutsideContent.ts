@@ -10,6 +10,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as NodeURL from "node:url";
@@ -140,15 +141,17 @@ const field = (args: unknown, name: string) =>
   Predicate.hasProperty(args, name) ? args[name] : undefined;
 
 /**
- * A recipe's file is made by Avalon in the call; a file the agent made, or a recipe it writes, is not.
+ * A record's PDF and a recipe's file are made by Avalon in the call; a file the agent made, or a
+ * recipe it writes, is not.
  * With `references` a recipe may only be started: `writeRecipe` checks whose they are and keeps none.
  */
-const recipeOnly: Condition = (_turn, args) => {
+const madeByAvalon: Condition = (_turn, args) => {
   const references = field(args, "references");
   return Effect.succeed(
-    typeof field(args, "recipe") === "string" &&
-      (field(args, "writeRecipe") === undefined ||
-        (Array.isArray(references) && references.length > 0)),
+    typeof field(args, "record") === "string" ||
+      (typeof field(args, "recipe") === "string" &&
+        (field(args, "writeRecipe") === undefined ||
+          (Array.isArray(references) && references.length > 0))),
   );
 };
 
@@ -276,7 +279,7 @@ export const OUTSIDE_TOOLS = {
   doc_restore: "allowed",
   company_profile: "allowed",
   handover: "allowed",
-  // A draft is never live, and building needs a turn with nothing from outside (`chiefRequest`).
+  // A draft is never live, and building needs a turn with nothing from outside (`ownRequest`).
   space_map: "allowed",
   space_guide: "allowed",
   space_draft: "allowed",
@@ -286,6 +289,8 @@ export const OUTSIDE_TOOLS = {
   // What a turn saves here keeps its stamp, and marks whoever reads it later (`outside.ts`).
   space_find: "allowed",
   space_do: "allowed",
+  // Only a card, which a person's tap adds and marks as from a file.
+  space_import: "allowed",
   space_trigger: "allowed",
   bills_add: "allowed",
   bills_list: "allowed",
@@ -293,7 +298,7 @@ export const OUTSIDE_TOOLS = {
   bill_recut: "allowed",
   bill_cut: "allowed",
   bill_read: "allowed",
-  avalon_document: recipeOnly,
+  avalon_document: madeByAvalon,
   avalon_recipes: "allowed",
   avalon_recipe_undo: "allowed",
   avalon_connection_tools: "allowed",
@@ -814,6 +819,19 @@ export const stampEvent = Effect.fn("AvalonOutsideContent.stampEvent")(function*
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO avalon_event_outside (org_id, event_id, outside_from)
     VALUES (${orgId}, ${eventId}, ${source}) ON CONFLICT (org_id, event_id) DO NOTHING`;
+});
+
+const eventIdsJson = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+/** `stampEvent` for many events that came the same way, such as every row of an import. */
+export const stampEvents = Effect.fn("AvalonOutsideContent.stampEvents")(function* (
+  orgId: AvalonOrgId,
+  eventIds: ReadonlyArray<string>,
+  source: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_event_outside (org_id, event_id, outside_from)
+    SELECT ${orgId}, value, ${source} FROM json_each(${eventIdsJson(eventIds)}) WHERE true
+    ON CONFLICT (org_id, event_id) DO NOTHING`;
 });
 
 /** Where an entry's change stores its turn's stamp (`AvalonRecords.logChange`). */
@@ -2338,6 +2356,35 @@ export const turnAllTypedByPerson = Effect.fn("AvalonOutsideContent.turnAllTyped
     );
   },
 );
+
+/**
+ * Whether this person asked in this turn, in their own words: they typed, and whatever else woke
+ * the agent with it is a tap or an answered card of theirs. Never a hand-off, rule or reminder.
+ */
+export const turnAskedBy = Effect.fn("AvalonOutsideContent.turnAskedBy")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  personId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* sql<{ typed: number; theirs: number }>`SELECT
+      e.tag = 'chat.message' AND m.kind = 'text' AS typed,
+      (e.tag IN ('chat.message', 'widget.action') AND m.message_id IS NOT NULL)
+        OR (e.tag = 'deferral.due' AND EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = e.org_id
+          AND a.agent_id = e.agent_id AND a.ask_id = json_extract(e.json, '$.subject.askId')
+          AND a.ending = 'answered' AND json_extract(a.answer_json, '$.personId') = ${personId}))
+        AS theirs
+    FROM avalon_events e
+    LEFT JOIN avalon_messages m ON m.org_id = e.org_id
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.author_person_id = ${personId} AND m.status = 'posted' AND m.relay_json IS NULL
+      AND (m.kind = 'widget_action') = (e.tag = 'widget.action') AND ${sql.literal(typedSql("m"))}
+    WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId}
+      AND json_extract(e.json, '$.origin') IS NULL
+    UNION ALL SELECT 0, 0 FROM avalon_events e WHERE e.org_id = ${turn.orgId}
+      AND e.wakeup_id = ${turn.wakeupId} AND json_extract(e.json, '$.origin') IS NOT NULL`;
+  return events.some((one) => one.typed === 1) && events.every((one) => one.theirs === 1);
+});
 
 /**
  * The stamp a replacement of marked text is saved under (a schedule, a deferral, a numbers feed):

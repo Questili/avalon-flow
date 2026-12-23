@@ -15,7 +15,7 @@ import { ListSection } from "../../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
-import { EngineNeedRow } from "../EngineCan";
+import { EngineNeedRow } from "../EngineNeedRow";
 import { engineLocale } from "../enginePage";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { governBlocked } from "./governState";

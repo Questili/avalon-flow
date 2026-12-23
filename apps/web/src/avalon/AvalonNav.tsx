@@ -5,20 +5,19 @@ import {
   avalonSpacePlaces,
   type AvalonSpacePlace,
 } from "@t3tools/client-runtime/avalon/engine/places";
-import { AVALON_WAITING_TITLE } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { AVALON_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/avalon/avalonNavCopy";
 import { AVALON_SCHEDULED } from "@t3tools/client-runtime/avalon/avalonScheduled";
 import type { AvalonScreenTarget as AvalonWorkTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
-  BellIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
+  HouseIcon,
   type LucideIcon,
-  MessagesSquareIcon,
   PlusIcon,
   SearchIcon,
 } from "lucide-react";
@@ -44,14 +43,14 @@ import { engineIcon } from "./engine/engineIcon";
 import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { AvalonEngineSpaceMenu, AvalonEngineSpacesArrangeMenu } from "./AvalonEngineNavMenu";
 import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
-import { avalonInboxUnreadAtom, avalonInboxWaitingCountAtom } from "./avalonListSwitch";
 import { useAvalonNewSpaceAsk } from "./avalonNavSpaces";
+import { useAvalonHomeMark } from "./useAvalonHomeMark";
 import { useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { avalonScheduled } from "./useAvalonScheduled";
 
-// The row says which one is current; the router's own match would also mark `/avalon` (Chats) on
+// The row says which one is current; the router's own match would also mark `/avalon` (Home) on
 // every page under it.
 const ONLY_HERE = { exact: true, includeSearch: false } as const;
 const DIRECT_SPACES_LIMIT = 6;
@@ -64,6 +63,8 @@ interface AvalonNavRow {
   readonly link: ReactElement;
   readonly data: Readonly<Record<`data-${string}`, string | undefined>>;
   readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
+  /** A dot: something is new, and nothing here waits. */
+  readonly news?: boolean;
   /** Quiet status pill beside the row name, such as Paused. */
   readonly mark?: string;
   readonly quiet?: boolean;
@@ -72,8 +73,8 @@ interface AvalonNavRow {
 }
 
 /**
- * Avalon Flow's sidebar navigation: Search, Chats, Files, Waiting on you, then the company's own Spaces in
- * the person's order with "+", followed by utilities. T3's coding threads are not offered here.
+ * Avalon Flow's sidebar navigation: Home, Search, Files, then the company's own Spaces in the
+ * person's order with "+", followed by utilities. T3's coding threads are not offered here.
  */
 export function AvalonNav() {
   const target = avalonHostKeptTarget(useAvalonHost());
@@ -85,8 +86,7 @@ function AvalonNavList(props: AvalonWorkTarget) {
   const { environmentId, orgId } = props;
   const gt = useGT();
   const m = useMessages();
-  const unreadCount = useAtomValue(avalonInboxUnreadAtom(environmentId));
-  const waitingCount = useAtomValue(avalonInboxWaitingCountAtom(environmentId));
+  const mark = useAvalonHomeMark(props);
   const spaceWaits = useAvalonOpenSpaceWaits(props);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
@@ -100,14 +100,12 @@ function AvalonNavList(props: AvalonWorkTarget) {
     pathname === "/avalon/" ||
     /^\/avalon\/[^/]+\/[^/]+\/?$/.test(pathname);
   const isFiles = /^\/avalon\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
-  const isWaiting = /^\/avalon\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
   const engineAt = /^\/avalon\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
 
-  const unreadBadge = avalonAttentionBadge(unreadCount);
-  const chatsRow: AvalonNavRow = {
-    id: "chats",
-    icon: MessagesSquareIcon,
-    name: gt`Chats`,
+  const homeRow: AvalonNavRow = {
+    id: "home",
+    icon: HouseIcon,
+    name: m(AVALON_HOME.title),
     active: isHome,
     link: (
       <Link
@@ -116,14 +114,15 @@ function AvalonNavList(props: AvalonWorkTarget) {
         params={{ environmentId, orgId }}
       />
     ),
-    data: { "data-avalon-page": "chats", "data-avalon-destination": "chats" },
-    ...(unreadBadge === null
+    data: { "data-avalon-page": "home", "data-avalon-destination": "home" },
+    news: mark.news,
+    ...(mark.count === null
       ? {}
       : {
           badge: {
-            text: unreadBadge,
-            label: gt`${{ count: unreadBadge }} unread`,
-            urgent: false,
+            text: mark.count,
+            label: gt`${{ count: mark.count }} waiting on you`,
+            urgent: true,
           },
         }),
   };
@@ -143,31 +142,6 @@ function AvalonNavList(props: AvalonWorkTarget) {
     data: { "data-avalon-page": "files", "data-avalon-destination": "files" },
   };
 
-  const waitingBadge = avalonAttentionBadge(waitingCount + spaceWaits.total);
-  const waitingRow: AvalonNavRow = {
-    id: "waiting",
-    icon: BellIcon,
-    name: AVALON_WAITING_TITLE,
-    active: isWaiting,
-    link: (
-      <Link
-        activeOptions={ONLY_HERE}
-        to="/avalon/$environmentId/$orgId/waiting"
-        params={{ environmentId, orgId }}
-      />
-    ),
-    data: { "data-avalon-page": "waiting", "data-avalon-destination": "waiting" },
-    ...(waitingBadge === null
-      ? {}
-      : {
-          badge: {
-            text: waitingBadge,
-            label: gt`${{ count: waitingBadge }} waiting on you`,
-            urgent: true,
-          },
-        }),
-  };
-
   const searchRow: AvalonNavRow = {
     id: "search",
     icon: SearchIcon,
@@ -177,7 +151,7 @@ function AvalonNavList(props: AvalonWorkTarget) {
     data: { "data-avalon-search": "" },
   };
 
-  const top: ReadonlyArray<AvalonNavRow> = [searchRow, chatsRow, filesRow, waitingRow];
+  const top: ReadonlyArray<AvalonNavRow> = [homeRow, searchRow, filesRow];
 
   const ordered = orderEngineSpaces(avalonSpacePlaces(engine.spaces), navPrefs.prefs);
 
@@ -455,6 +429,7 @@ function AvalonNavFold(props: {
 
 function AvalonNavLink(props: { readonly row: AvalonNavRow; readonly onClick: () => void }) {
   const { row } = props;
+  const gt = useGT();
   const Icon = row.icon;
   return (
     <SidebarMenuItem>
@@ -483,6 +458,13 @@ function AvalonNavLink(props: { readonly row: AvalonNavRow; readonly onClick: ()
             </Badge>
           </span>
         )}
+        {row.news === true ? (
+          <span
+            role="img"
+            aria-label={gt`New`}
+            className="me-1.5 size-2 shrink-0 rounded-full bg-primary"
+          />
+        ) : null}
         {row.badge === undefined ? null : (
           <span
             className={cn(

@@ -117,3 +117,57 @@ export const addClients = Effect.fn("tasksTestkit.clients")(function* (
     })),
   );
 });
+
+const AUDIT = `space: audit
+name: Audit
+kinds:
+  things:
+    title: [name, branch]
+    words: { one: Thing, many: Things, add: Add thing }
+    fields:
+      name: { type: text, need: true }
+      branch: { type: text }
+      holder: { type: person }
+      due: { type: date }
+    stages: { counting: {}, counted: {} }
+    moves: { finish: { from: [counting], to: counted } }
+    done: stage = 'counted'
+    waits: { on: holder, by: due }
+roles:
+  viewer:
+    things: { see: all, show: [name] }
+  keeper:
+    things: { see: all, show: all }
+screens:
+  home:
+    all: { list: things, show: [name] }
+`;
+
+/**
+ * One record called "Mug · Andheri", late, on a step and held by `by`, of which `reader` is shown
+ * only the name: whatever else reaches them of it leaked.
+ */
+export const addHalfShown = Effect.fn("tasksTestkit.addHalfShown")(function* (
+  orgId: AvalonOrgId,
+  by: AvalonPersonId,
+  reader: AvalonPersonId,
+) {
+  const store = yield* spaceStore();
+  const { sources, definition } = yield* store.company(orgId);
+  const out = yield* store.publish(orgId, {
+    sources: [...sources, { space: "audit", version: 1, body: AUDIT }],
+    over: definition,
+    checkId: "check-audit",
+    by,
+  });
+  if (!out.ok) return yield* Effect.die(out);
+  yield* store.setRoles(orgId, { space: "audit", person: reader, roles: ["viewer"], by });
+  const [id] = yield* writeAs(orgId, by, [
+    {
+      do: "add",
+      kind: "things",
+      with: { name: "Mug", branch: "Andheri", holder: by, due: "1969-12-30" },
+    },
+  ]);
+  return id!;
+});

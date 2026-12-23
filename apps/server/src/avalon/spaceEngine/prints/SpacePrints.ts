@@ -16,6 +16,7 @@ import {
   AVALON_DEFAULT_HOME_CURRENCY,
   STORED_ID,
 } from "@t3tools/contracts";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -47,6 +48,7 @@ import { logoFile } from "../../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { AvalonAsks } from "../../questions/AvalonAsks.ts";
+import { sha256Hex } from "../../shortHash.ts";
 import { companyName, readProfile, textLocale } from "../../work/companyProfile.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import * as SpaceFiles from "../files/SpaceFiles.ts";
@@ -65,6 +67,20 @@ import { printOptionsOf, printsOf } from "./words.ts";
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, AvalonChatError>;
 
+export type StoredPrint = {
+  /** The page printed, by its name in the definition. */
+  readonly variant: string;
+  readonly name: string;
+  readonly title: string;
+  /** Of all the page says, so a page that would read the same is known as the same. */
+  readonly saysHash: string;
+  readonly attachmentId: string;
+  readonly mimeType: string;
+  readonly bytes: number;
+  readonly sha256: string;
+  readonly pages: number | null;
+};
+
 export class SpacePrints extends Context.Service<
   SpacePrints,
   {
@@ -76,10 +92,11 @@ export class SpacePrints extends Context.Service<
       people: People,
       input: AvalonEnginePrintMailInput,
     ) => Answer<AvalonEnginePrintMailResult>;
+    /** The same PDF `print` gives this person, stored to be filed. */
+    readonly stored: (people: People, input: AvalonEnginePrintInput) => Answer<StoredPrint>;
   }
 >()("t3/avalon/spaceEngine/prints/SpacePrints") {}
 
-const asJson = (value: unknown) => JSON.stringify(value);
 const encodePrepared = Schema.encodeEffect(PreparedJson);
 const decodeSendAs = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -182,7 +199,7 @@ const make = Effect.gen(function* () {
           ? "This kind isn't set up to print."
           : input.variant === undefined || kept.includes(input.variant)
             ? "This page holds things you can't open, so only someone who can may print it."
-            : `No print layout "${input.variant}" exists here.`,
+            : `No print layout "${input.variant}" exists here.${options.length === 0 ? "" : ` There is: ${options.map((one) => one.id).join(", ")}.`}`,
       );
     }
 
@@ -273,8 +290,8 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Saves the PDF into the record's field that asks for this print. Only from someone who may fill
-   * that field and reads all an owner would find in it, so half a document never replaces a whole.
+   * Saves an owner's PDF into the record's field that asks for this print. Anyone else's may lack
+   * something, and even saying which do would tell them there is more.
    */
   const keep = Effect.fn("SpacePrints.keep")(function* (
     asker: SpaceAsker,
@@ -284,10 +301,7 @@ const make = Effect.gen(function* () {
   ) {
     const field = Object.values(kind.fields).find((one) => one.d.print === variant.id);
     if (field === undefined || !rightsOf(company.c, asker.who).mayWith(row, "edit")) return;
-    if (!asker.who.owner) {
-      const whole = yield* documentFor(asker, { ...asker.who, owner: true }, input);
-      if (asJson(whole.built.data) !== asJson(built.data)) return;
-    }
+    if (!asker.who.owner) return false;
     return yield* spaceFiles.keepPrint(asker, company, {
       id: row.id,
       field: field.name,
@@ -302,7 +316,7 @@ const make = Effect.gen(function* () {
   ) {
     const asker = yield* engine.asker(people, input.orgId);
     const sheet = yield* documentFor(asker, asker.who, input);
-    const { built, logo, logoFileName, locale, zone } = sheet;
+    const { built, logo, logoFileName, locale, zone, variant } = sheet;
     const rendered = yield* renderer.sheet({
       template: PRINT_TEMPLATE,
       data: built.data,
@@ -332,7 +346,15 @@ const make = Effect.gen(function* () {
 
     return {
       asker,
+      variant: variant.id,
       built,
+      saysHash: sha256Hex(
+        stableStringify({
+          name: built.fileName,
+          data: built.data,
+          logo: logo === null ? null : sha256Hex(logo.bytes),
+        }),
+      ),
       pdf,
       saved,
       page: rendered.page,
@@ -359,6 +381,25 @@ const make = Effect.gen(function* () {
           : { previewBase64: Buffer.from(page.bytes).toString("base64") }),
         ...(saved === undefined ? {} : { saved }),
         mail: { ...built.mail, canSend },
+      };
+    },
+    settled,
+    withEnv,
+  );
+
+  const stored: SpacePrints["Service"]["stored"] = Effect.fn("SpacePrints.stored")(
+    function* (people, input) {
+      const { variant, built, saysHash, pdf } = yield* renderFor(people, input);
+      return {
+        variant,
+        name: built.fileName,
+        title: built.mail.subject,
+        saysHash,
+        attachmentId: yield* renderer.store(input.orgId, `print-${saysHash.slice(0, 32)}`, pdf),
+        mimeType: pdf.mimeType,
+        bytes: pdf.bytes.length,
+        sha256: pdf.sha256,
+        pages: pdf.pages,
       };
     },
     settled,
@@ -580,7 +621,7 @@ const make = Effect.gen(function* () {
     withEnv,
   );
 
-  return SpacePrints.of({ print, mail });
+  return SpacePrints.of({ print, stored, mail });
 });
 
 export const layer = Layer.effect(SpacePrints, make).pipe(Layer.provide(SpaceFiles.layer));

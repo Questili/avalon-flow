@@ -1,13 +1,21 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { type AvalonEngineCheckProgress, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import {
+  AvalonChatId,
+  type AvalonEngineCheckProgress,
+  AvalonOrgId,
+  AvalonPersonId,
+  AvalonWidgetId,
+} from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
@@ -17,7 +25,11 @@ import { fullCheck } from "../checker/full.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { CheckAsk, Cmd } from "../types.ts";
-import { makeSpaceBuild } from "./build.ts";
+import { sealPlans } from "../../widgets/cardPlans.ts";
+import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
+import { starterSources } from "../starters/starters.ts";
+import * as Tools from "./tools.ts";
+import { followPublishCards } from "./chatCard.ts";
 import { sqlDrafts } from "./drafts.ts";
 import { makeJoinedChecks } from "./joinedChecks.ts";
 import { peopleIn } from "./layer.ts";
@@ -229,6 +241,12 @@ const setup = (
           if (between !== undefined) yield* between;
           return yield* drafts.save(draft, was);
         }),
+        drop: Effect.fnUntraced(function* (draft) {
+          const { between } = race;
+          delete race.between;
+          if (between !== undefined) yield* between;
+          return yield* drafts.drop(draft);
+        }),
       },
       engine: ENGINE_ID,
       people: (org) => peopleIn(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
@@ -254,11 +272,9 @@ const setup = (
       assert.deepEqual(saved.problems, []);
       const checked = yield* runCheck(space, who);
       assert.strictEqual(checked.report.result, "passed", JSON.stringify(checked.report.problems));
-      const { draft, cards } = yield* build.askToPublish(who, space);
-      for (const card of cards) {
-        const answer = card.question === undefined ? {} : { answer: draft.asked?.answer };
-        yield* build.publish(who, { draftId: space, checkId: card.checkId, ...answer });
-      }
+      const { card } = yield* build.askToPublish(who, space);
+      yield* build.publish(who, { draftId: space, checkId: card.checkId });
+      return card;
     });
     const seedLive = Effect.fnUntraced(function* (
       sources: ReadonlyArray<{
@@ -305,13 +321,9 @@ it.effect("upgrade to a stricter rule refuses when a live record breaks it", () 
     const checked = yield* runCheck("orders");
     // Even if check passes (or if it refuses early), publishing MUST NOT put v2 live over "Unpaid".
     if (checked.report.result === "passed") {
-      const { draft, cards } = yield* build.askToPublish(rhea, "orders");
-      const lastCard = cards.at(-1)!;
-      const answer = lastCard.question === undefined ? {} : { answer: draft.asked?.answer };
-      for (const card of cards.slice(0, -1))
-        yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
+      const { card } = yield* build.askToPublish(rhea, "orders");
       const err = yield* Effect.flip(
-        build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
+        build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
       );
       assert.include(err.message, "Unpaid");
       assert.include(err.message, "paid in full");
@@ -333,7 +345,7 @@ it.effect("upgrade tap refuses when a record written after check breaks v2's rul
     assert.deepEqual(saved.problems, []);
     const checked = yield* runCheck("orders");
     assert.strictEqual(checked.report.result, "passed", JSON.stringify(checked.report.problems));
-    const { draft, cards } = yield* build.askToPublish(rhea, "orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
 
     // Meanwhile, under v1, someone closes an unpaid order (legal in v1, breaks v2).
     const meanwhile = yield* act("rhea", [
@@ -342,12 +354,8 @@ it.effect("upgrade tap refuses when a record written after check breaks v2's rul
     ]);
     assert.strictEqual(meanwhile._tag, "done");
 
-    for (const card of cards.slice(0, -1))
-      yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
-    const lastCard = cards.at(-1)!;
-    const answer = lastCard.question === undefined ? {} : { answer: draft.asked?.answer };
     const err = yield* Effect.flip(
-      build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
+      build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
     );
     assert.include(err.message, "Meanwhile");
     assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
@@ -405,10 +413,7 @@ it.effect(
 
       yield* build.goBack(rhea, { space: "orders", version: 1 });
       assert.strictEqual((yield* runCheck("orders")).report.result, "passed");
-      const { cards } = yield* build.askToPublish(rhea, "orders");
-      const lastCard = cards.at(-1)!;
-      for (const card of cards.slice(0, -1))
-        yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
+      const { card } = yield* build.askToPublish(rhea, "orders");
 
       // Meanwhile someone packs Menus, so going back to v1 fails at tap time.
       assert.strictEqual(
@@ -416,21 +421,21 @@ it.effect(
         "done",
       );
       const failed = yield* Effect.flip(
-        build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId }),
+        build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
       );
       assert.include(failed.message, "Menus");
 
       // The draft is NOT live, so its card must still be shown (not hidden as already tapped).
       const afterFail = yield* build.draft(rhea, "orders");
       assert.isNotNull(afterFail.card, "publish card disappeared after a refused publish");
-      assert.strictEqual(afterFail.card?.checkId, lastCard.checkId);
+      assert.strictEqual(afterFail.card?.checkId, card.checkId);
 
       // Once Menus is closed, tapping the same card succeeds.
       assert.strictEqual(
         (yield* act("rhea", [{ do: "move", id: menusId, by: "close" }]))._tag,
         "done",
       );
-      const live = yield* build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId });
+      const live = yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
       assert.strictEqual(live.version, 3);
     }).pipe(Effect.provide(layer)),
 );
@@ -479,7 +484,7 @@ it.effect("a slow stale check does not overwrite a newer check or wipe its publi
     // Run fresh check #2 on orders (rev=1, def=1) and ask to publish.
     const fresh = yield* runCheck("orders");
     assert.strictEqual(fresh.report.result, "passed");
-    const { draft, cards } = yield* build.askToPublish(rhea, "orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
     assert.isNotNull((yield* build.draft(rhea, "orders")).card);
 
     // Now slow check #1 (def=0) finishes!
@@ -490,10 +495,7 @@ it.effect("a slow stale check does not overwrite a newer check or wipe its publi
     const view = yield* build.draft(rhea, "orders");
     assert.isDefined(view.report, "stale check wiped the newer passing report");
     assert.isNotNull(view.card, "stale check wiped the active publish card");
-    for (const card of cards) {
-      const answer = card.question === undefined ? {} : { answer: draft.asked?.answer };
-      yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId, ...answer });
-    }
+    yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
     assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
   }).pipe(Effect.provide(layer)),
 );
@@ -618,19 +620,17 @@ it.effect("two offline devices clash on stale rev and a stale publish tap change
       "dev-2",
     );
     if (d2._tag !== "refused") throw new Error(`expected refused, got ${d2._tag}`);
-    assert.include(d2.say, "changed since");
+    assert.include(d2.say, "changed this since you opened it");
     const row = yield* store.record(orgId, { id: "rhea", owner: true, roles: [] }, orderId);
     assert.strictEqual(row?.cells.name, "Device 1");
 
     // Rhea checks & asks to publish PACKED; Meera publishes Clients first -> Rhea's tap is stale.
     yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PACKED });
     assert.strictEqual((yield* runCheck("orders")).report.result, "passed");
-    const { draft, cards } = yield* build.askToPublish(rhea, "orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
     yield* publishBody("clients", CLIENTS, meera);
-    const lastCard = cards.at(-1)!;
-    const answer = lastCard.question === undefined ? {} : { answer: draft.asked?.answer };
     const stale = yield* Effect.flip(
-      build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
+      build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
     );
     assert.include(stale.message, "out of date");
     assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
@@ -645,21 +645,13 @@ it.effect(
       const { store, engine, build, publishBody, runCheck, act } = yield* setup(passCheck);
       yield* build.draftSave(rhea, { space: "orders", body: ORDERS_V1 });
       assert.strictEqual((yield* runCheck("orders")).report.result, "passed");
-      const { draft, cards } = yield* build.askToPublish(rhea, "orders");
-      for (const card of cards.slice(0, -1))
-        yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId });
-      const lastCard = cards.at(-1)!;
-      const answer = lastCard.question === undefined ? {} : { answer: draft.asked?.answer };
+      const { card } = yield* build.askToPublish(rhea, "orders");
 
       // Rhea and Meera tap the final publish card concurrently -> strictly one version 1.
       const [a, b] = yield* Effect.all(
         [
-          Effect.exit(
-            build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
-          ),
-          Effect.exit(
-            build.publish(meera, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
-          ),
+          Effect.exit(build.publish(rhea, { draftId: "orders", checkId: card.checkId })),
+          Effect.exit(build.publish(meera, { draftId: "orders", checkId: card.checkId })),
         ],
         { concurrency: "unbounded" },
       );
@@ -698,28 +690,9 @@ it.effect(
 
 it.effect("what two people save on one draft at the same moment is all kept, or refused", () =>
   Effect.gen(function* () {
-    const { drafts, race, build, runCheck } = yield* setup(passCheck);
+    const { race, build, runCheck } = yield* setup(passCheck);
     yield* build.draftSave(rhea, { space: "orders", body: ORDERS_V1 });
     yield* runCheck("orders");
-    const { draft, cards } = yield* build.askToPublish(rhea, "orders");
-    const three = ["one", "two", "three"].map((checkId) => {
-      const { question: _, ...card } = cards[0]!;
-      return { ...card, checkId };
-    });
-    yield* drafts.save({ ...draft, asked: { ...draft.asked!, cards: three } }, draft);
-    const tap = (who: typeof rhea, checkId: string) =>
-      build.publish(who, { draftId: "orders", checkId });
-
-    // Meera reads and taps two cards between Rhea's look and Rhea's save.
-    race.between = tap(meera, "one").pipe(
-      Effect.andThen(tap(meera, "two")),
-      Effect.asVoid,
-      Effect.orDie,
-    );
-    yield* tap(rhea, "one");
-    assert.strictEqual((yield* build.draft(rhea, "orders")).card?.checkId, "three");
-    assert.deepEqual((yield* drafts.get(orgId, "orders"))?.asked?.tapped, ["one", "two"]);
-
     // A change of words made meanwhile is never written over.
     race.between = build
       .patch(meera, { space: "orders", set: { name: "Meera's orders" } })
@@ -738,13 +711,405 @@ it.effect("what two people save on one draft at the same moment is all kept, or 
     const first = yield* build.draftSave(rhea, mine);
     assert.strictEqual((yield* build.draftSave(rhea, mine)).rev, first.rev);
 
-    // Two owners tap the last card together: one version, and both are told it is live.
+    // Two owners tap the card together: one version, and both are told it is live.
     yield* runCheck("orders");
-    const last = (yield* build.askToPublish(rhea, "orders")).cards.at(-1)!;
-    const answer = (yield* drafts.get(orgId, "orders"))?.asked?.answer;
+    const { card } = yield* build.askToPublish(rhea, "orders");
     const tapLast = (who: typeof rhea) =>
-      build.publish(who, { draftId: "orders", checkId: last.checkId, answer });
+      build.publish(who, { draftId: "orders", checkId: card.checkId });
     race.publishing = tapLast(meera).pipe(Effect.asVoid, Effect.orDie);
     assert.strictEqual((yield* tapLast(rhea)).version, 1);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an open publish card closes by itself however its draft moves on or goes live", () =>
+  Effect.gen(function* () {
+    const { build, sql, runCheck, seedLive } = yield* setup();
+    const closed = yield* Queue.unbounded<readonly [string, string | undefined]>();
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    const post = Effect.fnUntraced(function* (id: string) {
+      yield* runCheck("orders");
+      const { card } = yield* build.askToPublish(rhea, "orders");
+      const chatId = AvalonChatId.make("chat");
+      yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+          revision, state_json, awaiting_json, updated_at)
+        VALUES (${id}, ${orgId}, ${chatId}, ${id}, 'native', 'choice', 1, '{}', '[]', ${at})`;
+      const plan = { kind: "space_publish" as const, draftId: "orders", checkId: card.checkId };
+      yield* sealPlans({
+        orgId,
+        chatId,
+        widgetId: AvalonWidgetId.make(id),
+        now: 0,
+        plans: [{ optionId: "option-1", plan }],
+      });
+      return card;
+    });
+    yield* build.draftSave(rhea, { space: "orders", body: ORDERS_V1 });
+    yield* post("edited");
+    yield* followPublishCards(orgId, {
+      closeReplaced: ({ widgetId, outcome }) =>
+        sql`UPDATE avalon_widgets SET closed_at = ${at} WHERE widget_id = ${widgetId}`.pipe(
+          Effect.andThen(Queue.offer(closed, [widgetId, outcome?.title] as const)),
+          Effect.orDie,
+        ),
+    }).pipe(Effect.provideService(SpaceBuildHost, build), Effect.forkChild);
+
+    yield* build.draftSave(rhea, { space: "orders", body: `${ORDERS_V1}# Again.\n` });
+    assert.deepEqual(yield* Queue.take(closed), ["edited", "Out of date"]);
+
+    // Something else goes live, so what was checked is no longer what would be published.
+    yield* post("behind");
+    yield* seedLive([{ space: "clients", version: 1, body: CLIENTS }]);
+    assert.deepEqual(yield* Queue.take(closed), ["behind", "Out of date"]);
+
+    // Published from its own page, not from this card.
+    const { checkId } = yield* post("live");
+    yield* build.publish(rhea, { draftId: "orders", checkId });
+    assert.deepEqual(yield* Queue.take(closed), ["live", "Published"]);
+
+    yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PACKED });
+    yield* post("dropped");
+    yield* build.discard(rhea, { space: "orders" });
+    assert.deepEqual(yield* Queue.take(closed), ["dropped", "Discarded"]);
+    assert.strictEqual(yield* Queue.size(closed), 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a discarded draft is gone for good, and only that", () =>
+  Effect.gen(function* () {
+    const release = yield* Deferred.make<void>();
+    const started = yield* Deferred.make<void>();
+    let isSlow = false;
+    const { act, build, drafts, publishBody, race, runCheck, store } = yield* setup((ask, n) =>
+      isSlow
+        ? Stream.unwrap(
+            Effect.as(
+              Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)),
+              passCheck(ask, n),
+            ),
+          )
+        : passCheck(ask, n),
+    );
+    yield* publishBody("orders", ORDERS_V1);
+    yield* act("rhea", [{ do: "add", kind: "orders", with: { name: "Signs", total: 100 } }]);
+    const before = yield* store.company(orgId);
+
+    // Nobody loses words they saved meanwhile, or a draft that isn't theirs, unread.
+    yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PACKED });
+    const mine = yield* build.draft(rhea, "orders");
+    race.between = build
+      .patch(meera, { space: "orders", set: { name: "Meera's orders" } })
+      .pipe(Effect.asVoid, Effect.orDie);
+    yield* Effect.flip(build.discard(rhea, { space: "orders", rev: mine.rev }));
+    yield* Effect.flip(build.discard(rhea, { space: "orders" }));
+    const theirs = yield* build.draft(rhea, "orders");
+    assert.include(theirs.body, "Meera's orders");
+    yield* Effect.flip(build.discard(by("dev", false), { space: "orders", rev: theirs.rev }));
+
+    // Another made while its check still runs is not what that check passed.
+    isSlow = true;
+    const slow = yield* runCheck("orders").pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+    yield* build.discard(rhea, { space: "orders", rev: theirs.rev });
+    assert.strictEqual((yield* Effect.flip(build.draft(rhea, "orders"))).reason, "not_found");
+    const after = yield* store.company(orgId);
+    assert.deepEqual([after.definition, after.sources], [before.definition, before.sources]);
+    assert.strictEqual(
+      yield* build.store
+        .list(orgId, { id: "rhea", owner: true, roles: [] }, { kind: "orders", size: 1 })
+        .pipe(Effect.map((one) => one?.count)),
+      1,
+    );
+    yield* TestClock.adjust("1 second");
+    while ((yield* drafts.get(orgId, "orders"))?.rev !== theirs.rev)
+      yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PAID_TO_CLOSE });
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(slow);
+    assert.isUndefined((yield* build.draft(rhea, "orders")).report);
+    // What is live already is no draft.
+    yield* build.discard(rhea, { space: "orders" });
+    yield* Effect.flip(build.discard(rhea, { space: "orders" }));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("what came along with a ready-made Space goes when nothing left needs it", () =>
+  Effect.gen(function* () {
+    const { build, drafts } = yield* setup(passCheck);
+    const left = Effect.map(drafts.all(orgId), (all) => all.map((one) => one.space));
+    yield* build.startReady(rhea, "invoices");
+    const alone = yield* left;
+    assert.include(alone, "clients");
+    yield* build.startReady(rhea, "projects");
+    // Invoices can't be read without it, so it only stops being anyone's own.
+    yield* build.discard(rhea, { space: "projects" });
+    assert.sameMembers(yield* left, alone);
+    assert.isEmpty((yield* build.draft(rhea, "invoices")).problems);
+    assert.deepEqual(
+      (yield* build.drafts(rhea)).map((one) => one.space),
+      ["invoices"],
+    );
+    yield* build.discard(rhea, { space: "invoices" });
+    assert.isEmpty(yield* left);
+  }).pipe(Effect.provide(layer)),
+);
+
+const HIRING = `space: hiring
+name: Hiring
+kinds:
+  roles:
+    fields: {name: {type: text, need: true}}
+  candidates:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      pay: {type: money, words: Pay offered}
+      notes: {type: text}
+    stages: {applied: {}, hired: {}}
+    moves:
+      hire: {from: [applied], to: hired}
+roles:
+  viewer:
+    roles: {see: all, do: []}
+    candidates: {see: all, show: [name, stage], do: []}
+  manager:
+    roles: {see: all, do: [add, edit]}
+    candidates: {see: all, do: [add, edit, hire]}
+`;
+
+it.effect("one owner's tap publishes a Space and gives its roles, together or not at all", () =>
+  Effect.gen(function* () {
+    const { sql, store, build, runCheck, race } = yield* setup(passCheck);
+    const opens = (person: string) =>
+      Effect.map(store.who(orgId, { id: person, owner: false }), ({ roles }) =>
+        roles.some((role) => role.startsWith("hiring/")),
+      );
+    yield* build.draftSave(rhea, { space: "hiring", body: HIRING });
+    yield* runCheck("hiring");
+    const { card: alone } = yield* build.askToPublish(rhea, "hiring");
+    assert.deepStrictEqual(alone.lines, ["Only owners can open it until you share it."]);
+    const gives = [
+      { role: "viewer", person: null },
+      { role: "manager", person: "dev" },
+    ];
+    const { card } = yield* build.askToPublish(rhea, "hiring", gives);
+    assert.deepStrictEqual(card.lines, [
+      "Everyone, now and later, will see all roles and candidates. Can't see pay offered and notes on candidates.",
+      "Dev will see all roles and candidates and can add and edit roles and add, edit and use “hire” on candidates.",
+    ]);
+    // Asked again from the draft's page, it is the same card.
+    assert.strictEqual((yield* build.askToPublish(rhea, "hiring")).card.checkId, card.checkId);
+
+    // The card that gave nobody anything can't stand in for the one that does.
+    const tap = (who: typeof rhea, checkId = card.checkId) =>
+      build.publish(who, { draftId: "hiring", checkId });
+    yield* Effect.flip(tap(rhea, alone.checkId));
+    yield* Effect.flip(tap(by("dev", false)));
+    assert.lengthOf((yield* store.company(orgId)).sources, 0);
+
+    // Dev leaves just before the tap: nothing goes live and nobody was given anything.
+    const leaves = (removed: string | null) =>
+      sql`UPDATE avalon_people SET removed_at = ${removed} WHERE person_id = 'dev'`;
+    race.publishing = leaves(at).pipe(Effect.asVoid, Effect.orDie);
+    const gone = yield* Effect.flip(tap(rhea));
+    assert.include(gone.message, "has left");
+    assert.lengthOf((yield* store.company(orgId)).sources, 0);
+    assert.lengthOf(yield* store.held(orgId), 0);
+    yield* leaves(null);
+
+    const live = yield* tap(rhea);
+    assert.isUndefined(live.asks, "who should have it was answered already");
+    assert.isTrue(yield* opens("dev"));
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+    assert.isTrue(yield* opens("zoya"), "whoever joins later has it too");
+  }).pipe(Effect.provide(layer)),
+);
+
+/** Tasks a company wrote itself: nothing ours reads is in it. */
+const OWN_TASKS = `space: tasks
+name: Our jobs
+kinds:
+  tasks:
+    title: name
+    words: {one: Job, many: Jobs}
+    fields:
+      name: {type: text, need: true}
+    stages: {open: {}, done: {}}
+    moves:
+      finish: {from: [open], to: done}
+    done: "stage = 'done'"
+roles:
+  crew:
+    tasks: {see: all, do: [add, edit, finish]}
+screens:
+  home:
+    all: {list: tasks, show: [name]}
+`;
+
+/** Ours, changed: everything the others read of it is still there. */
+const OWN_DEALS = starterSources()
+  .find((one) => one.space === "deals")!
+  .body.replace("name: Deals\n", "name: Our bids\n");
+
+/** Invoices asked for alone, over a company with nothing in it. */
+const invoicesAlone = Effect.gen(function* () {
+  const all = yield* setup(passCheck);
+  const { build, runCheck, store } = all;
+  const turn = {
+    build,
+    orgId,
+    asker: { ...rhea, home: "INR" },
+    own: true,
+    wakeupId: "w",
+    woken: false,
+  };
+  const askFor = Effect.fnUntraced(function* (space: string) {
+    const drafted = yield* Tools.draftSpace(turn, { space, ready: true });
+    assert.deepEqual(drafted.problems, []);
+    const { checkId } = yield* runCheck(space);
+    // One that sleeps was proven with the rest, so its card is there at once.
+    const isAsleep = (yield* store.company(orgId)).asleep.has(space);
+    assert.strictEqual(checkId.startsWith("asleep-"), isAsleep);
+    return (yield* build.askToPublish(rhea, space)).card;
+  });
+  const tap = (space: string, checkId: string) => build.publish(rhea, { draftId: space, checkId });
+  const asleep = Effect.map(store.kept(orgId), (kept) =>
+    kept.flatMap((one) => (one.asleep ? [one.space] : [])).toSorted(),
+  );
+  const map = Effect.map(Tools.mapSpaces(turn, {}), (one): typeof Tools.SpaceMapResult.Type => one);
+  const card = yield* askFor("invoices");
+  yield* tap("invoices", card.checkId);
+  return { ...all, askFor, tap, asleep, map, card };
+});
+
+it.effect("asking for one Space gives that and what it can't do without; the rest sleeps", () =>
+  Effect.gen(function* () {
+    const { act, asleep, askFor, build, card, engine, map, store, tap } = yield* invoicesAlone;
+    assert.strictEqual(card.name, "Invoices and Clients");
+    assert.deepEqual(yield* asleep, ["deals", "projects", "tasks"]);
+
+    // Nobody is told of the rest: not by the app, an agent, a list's columns or a form.
+    const unmet = /project|deal|milestone|\btask/i;
+    const people = as("rhea");
+    const { spaces } = yield* engine.spaces(people, orgId);
+    assert.deepEqual(
+      spaces.map((one) => one.space),
+      ["clients", "invoices"],
+    );
+    assert.notMatch(JSON.stringify(spaces), unmet);
+    const seen = yield* map;
+    assert.notMatch(JSON.stringify([seen.spaces, seen.links]), unmet);
+    assert.include(seen.ready?.join("\n") ?? "", "projects:");
+    assert.isEmpty((yield* build.archived(rhea)).spaces);
+    const added = yield* act("rhea", [
+      { do: "add", kind: "clients", as: "lumen", with: { name: "Lumen" } },
+      { do: "add", kind: "invoices", as: "one", with: { what: "Signs", client: "$lumen" } },
+    ]);
+    assert.strictEqual(added._tag, "done");
+    for (const record of ["clients:1", "invoices:1"])
+      assert.notMatch(
+        JSON.stringify(yield* engine.page(people, { orgId, space: record.split(":")[0]!, record })),
+        unmet,
+      );
+    const home = yield* engine.page(people, { orgId, space: "invoices" });
+    assert.notMatch(JSON.stringify(home), unmet);
+
+    // A role that only opens a project's invoices has nothing to give yet.
+    const offered = Effect.map(build.people(rhea, { space: "invoices" }), ({ roles }) =>
+      roles.map((one) => one.role),
+    );
+    assert.deepEqual(yield* offered, ["bookkeeper"]);
+
+    // Named all the same, it is as if there were none.
+    const refused = [
+      [{ do: "add", kind: "projects", with: { name: "Signs" } }],
+      [{ do: "edit", id: "invoices:1", with: { project: "projects:1" } }],
+      [{ do: "move", id: "invoices:1", by: "file_under", with: {} }],
+    ] as ReadonlyArray<ReadonlyArray<Cmd>>;
+    for (const commands of refused)
+      assert.strictEqual((yield* act("rhea", commands))._tag, "refused", JSON.stringify(commands));
+    const page = engine.page(people, { orgId, space: "projects" });
+    assert.isTrue(yield* Effect.isFailure(page));
+
+    // Wanted, it asks like any other, and its links come with it.
+    const stale = yield* askFor("projects");
+    assert.strictEqual(stale.name, "Projects");
+    assert.isTrue(stale.isNew);
+    const { definition, sources, c } = yield* store.company(orgId);
+    assert.notProperty({ ...c.kinds.invoices!.fields }, "project");
+    yield* store.publish(orgId, { sources, over: definition, checkId: "else", by: "meera" });
+    assert.isTrue(yield* Effect.isFailure(tap("projects", stale.checkId)));
+    assert.deepEqual(yield* asleep, ["deals", "projects", "tasks"]);
+    yield* tap("projects", (yield* askFor("projects")).checkId);
+    assert.deepEqual(yield* asleep, ["deals", "tasks"]);
+    const woken = yield* store.company(orgId);
+    assert.property({ ...woken.c.kinds.invoices!.fields }, "project");
+    assert.deepEqual(yield* offered, ["project_lead", "bookkeeper"]);
+    assert.isTrue(woken.sources.every((one) => one.version === 1));
+    const [first] = (yield* build.versions(rhea, "projects")).versions;
+    assert.isNotEmpty(first!.says);
+
+    // Empty, it can go again. With a record in it, it stays.
+    yield* build.archive(rhea, "projects");
+    assert.deepEqual(yield* asleep, ["deals", "projects", "tasks"]);
+    assert.deepEqual(
+      (yield* build.archived(rhea)).spaces.map((one) => one.space),
+      ["projects"],
+    );
+    yield* build.bringBack(rhea, { space: "projects" });
+    assert.deepEqual(yield* asleep, ["deals", "tasks"]);
+    yield* act("rhea", [{ do: "add", kind: "projects", with: { name: "Signs" } }]);
+    assert.isTrue(yield* Effect.isFailure(build.archive(rhea, "projects")));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a company's own takes the place of a sleeping one, or has it step aside", () =>
+  Effect.gen(function* () {
+    const { act, asleep, build, engine, map, publishBody, store } = yield* invoicesAlone;
+    const names = Effect.map(engine.spaces(as("rhea"), orgId), ({ spaces }) =>
+      spaces.map((one) => one.name),
+    );
+    // Everything that reads a deal still fits this one, so it just takes that one's place.
+    yield* publishBody("deals", OWN_DEALS);
+    assert.sameMembers(yield* names, ["Clients", "Invoices", "Our bids"]);
+    assert.deepEqual(yield* asleep, ["projects", "tasks"]);
+
+    // Projects reads more of a task than this one has, so the sleeping one goes by another name.
+    const { lines } = yield* publishBody("tasks", OWN_TASKS);
+    assert.deepEqual(lines, ["Only owners can open it until you share it."]);
+    assert.sameMembers(yield* names, ["Clients", "Invoices", "Our bids", "Our jobs"]);
+    assert.deepEqual(yield* asleep, ["projects", "tasks_2"]);
+    const { c } = yield* store.company(orgId);
+    assert.strictEqual(c.kinds.tasks!.space, "tasks");
+    assert.isEmpty((yield* build.archived(rhea)).spaces);
+    // Two of one kind would only be a riddle, so that one isn't offered any more.
+    assert.notInclude((yield* map).ready?.join("\n") ?? "", "tasks");
+    const added = yield* act("rhea", [{ do: "add", kind: "tasks", with: { name: "Paint" } }]);
+    assert.strictEqual(added._tag, "done");
+    // Bids named the tasks that moved over: it says so in its history, and works as it did.
+    const [bids] = (yield* build.versions(rhea, "deals")).versions;
+    assert.include(bids!.says.join(), "made room");
+    assert.isTrue(bids!.live);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("what sleeps goes with what it stands on, and comes back asleep", () =>
+  Effect.gen(function* () {
+    const { asleep, build, engine, store } = yield* invoicesAlone;
+    const names = Effect.map(engine.spaces(as("rhea"), orgId), ({ spaces }) =>
+      spaces.map((one) => one.name),
+    );
+    const { sources } = yield* store.company(orgId);
+    // An invoice needs a client, so Clients can't go first. Clients only names invoices.
+    assert.isTrue(yield* Effect.isFailure(build.archive(rhea, "clients")));
+    yield* build.archive(rhea, "invoices");
+    assert.deepEqual(yield* names, ["Clients"]);
+    yield* build.archive(rhea, "clients");
+    assert.isEmpty((yield* store.company(orgId)).sources);
+    yield* build.bringBack(rhea, { space: "clients" });
+    assert.deepEqual(yield* names, ["Clients"]);
+    assert.deepEqual(yield* asleep, ["deals", "invoices", "projects", "tasks"]);
+    yield* build.bringBack(rhea, { space: "invoices" });
+    assert.deepEqual(yield* names, ["Clients", "Invoices"]);
+    assert.sameDeepMembers([...(yield* store.company(orgId)).sources], [...sources]);
   }).pipe(Effect.provide(layer)),
 );

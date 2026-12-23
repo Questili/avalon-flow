@@ -1,10 +1,14 @@
+// oxlint-disable effecttsgo/node-builtin-import -- names what a card gives by its content.
+import * as NodeCrypto from "node:crypto";
+
 import type { AvalonEngineCheckReport, AvalonEnginePublishCard } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import type { AdjustPlan } from "../adjust/migrate.ts";
-import type { CountInChoice } from "./countIn.ts";
 
 /** The check a draft last had, and exactly what it was a check of. */
 export type DraftCheck = {
@@ -13,10 +17,21 @@ export type DraftCheck = {
   /** `Company.definition` underneath when it ran. */
   readonly definition: number;
   readonly engine: string;
-  /** The drafts checked with it, as they were: `space@rev`. */
+  /** The drafts checked with it, as they were: `markOf` each. */
   readonly beside: ReadonlyArray<string>;
   readonly report: AvalonEngineCheckReport;
 };
+
+export type GivenRole = {
+  readonly role: string;
+  /** Null for everyone on the team. */
+  readonly person: string | null;
+};
+/** What a card's tap answers to: a card that gave other people other roles is another card. */
+export const sealOf = (checkId: string, gives: ReadonlyArray<GivenRole> = []) =>
+  gives.length === 0
+    ? checkId
+    : `${checkId}-${NodeCrypto.createHash("sha256").update(JSON.stringify(gives)).digest("hex").slice(0, 16)}`;
 
 /** One working draft for each Space, live or not. */
 export type SpaceDraft = {
@@ -26,36 +41,49 @@ export type SpaceDraft = {
   readonly body: string;
   readonly by: string;
   readonly at: number;
-  /** Kinds a person chose to have beside a similar one. */
+  /** Kinds said to be something else than a similar one there is. The card tells the owner. */
   readonly keepBoth: ReadonlyArray<string>;
   /** It is this earlier version again, word for word. Any edit makes it an ordinary draft. */
   readonly back?: number;
+  /** Nobody asked for it: another draft can't be read without it. Any edit makes it someone's own. */
+  readonly brought?: true;
   /** Record moves planned by Settings for removed steps or choices. Cleared by any other edit. */
   readonly adjust?: AdjustPlan;
   readonly check?: DraftCheck;
   readonly asked?: {
+    /** The check and what it gives, as `sealOf` makes them one. */
     readonly checkId: string;
     readonly by: string;
-    readonly cards: ReadonlyArray<AvalonEnginePublishCard>;
-    readonly answer?: string;
-    /** Composite Spaces the owner was asked whether to include this draft in. */
-    readonly countIn?: ReadonlyArray<CountInChoice>;
-    /** Cards tapped so far, by their own ids. */
-    readonly tapped: ReadonlyArray<string>;
+    /** Roles the same tap gives in this Space. */
+    readonly gives?: ReadonlyArray<GivenRole>;
+    readonly card: AvalonEnginePublishCard;
   };
 };
+
+/** One save of a draft. Its rev alone won't do: a draft made after one was discarded counts from 1. */
+export const markOf = ({ space, rev, at }: SpaceDraft) => `${space}@${rev}@${at}`;
+/** What a check that is running is a check of. */
+export const checkKeyOf = (
+  definition: number,
+  draft: SpaceDraft,
+  beside: ReadonlyArray<SpaceDraft>,
+) => JSON.stringify([draft.orgId, definition, markOf(draft), ...beside.map(markOf)]);
 
 export interface DraftStore {
   readonly get: (orgId: string, space: string) => Effect.Effect<SpaceDraft | undefined, SqlError>;
   readonly all: (orgId: string) => Effect.Effect<ReadonlyArray<SpaceDraft>, SqlError>;
   /**
-   * Saves over the draft exactly as it was read, its check and its taps too; false when anyone
+   * Saves over the draft exactly as it was read, its check and its card too; false when anyone
    * saved anything in between.
    */
   readonly save: (
     draft: SpaceDraft,
     was: SpaceDraft | undefined,
   ) => Effect.Effect<boolean, SqlError>;
+  /** Deletes the draft exactly as it was read; false when anyone saved anything in between. */
+  readonly drop: (draft: SpaceDraft) => Effect.Effect<boolean, SqlError>;
+  /** The company of each draft as it is saved or dropped. */
+  readonly moved?: Stream.Stream<string>;
 }
 
 const written = (draft: SpaceDraft) => JSON.stringify(draft);
@@ -74,6 +102,12 @@ export const memoryDrafts = (): DraftStore => {
         kept.set(at, draft);
         return true;
       }),
+    drop: (draft) =>
+      Effect.sync(() => {
+        const at = key(draft.orgId, draft.space);
+        const now = kept.get(at);
+        return now !== undefined && written(now) === written(draft) && kept.delete(at);
+      }),
   };
 };
 
@@ -81,9 +115,10 @@ type DraftRow = { readonly json: string };
 const read = (row: DraftRow) => JSON.parse(row.json) as SpaceDraft;
 
 /** Over `avalon_engine_drafts (org_id, space, rev, json, saved_at, PRIMARY KEY (org_id, space))`. */
-export const sqlDrafts: Effect.Effect<DraftStore, never, SqlClient.SqlClient> = Effect.map(
-  SqlClient.SqlClient,
-  (sql): DraftStore => ({
+export const sqlDrafts = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const moved = yield* PubSub.unbounded<string>();
+  return {
     get: (orgId, space) =>
       Effect.map(
         sql<DraftRow>`SELECT json FROM avalon_engine_drafts
@@ -95,17 +130,27 @@ export const sqlDrafts: Effect.Effect<DraftStore, never, SqlClient.SqlClient> = 
         sql<DraftRow>`SELECT json FROM avalon_engine_drafts WHERE org_id = ${orgId} ORDER BY space`,
         (rows) => rows.map(read),
       ),
-    save: (draft, was) =>
-      Effect.map(
-        was === undefined
-          ? sql`INSERT INTO avalon_engine_drafts (org_id, space, rev, json, saved_at)
-              VALUES (${draft.orgId}, ${draft.space}, ${draft.rev}, ${written(draft)}, ${draft.at})
-              ON CONFLICT (org_id, space) DO NOTHING RETURNING rev`
-          : sql`UPDATE avalon_engine_drafts
-              SET rev = ${draft.rev}, json = ${written(draft)}, saved_at = ${draft.at}
-              WHERE org_id = ${draft.orgId} AND space = ${draft.space} AND json = ${written(was)}
-              RETURNING rev`,
-        (rows) => rows.length > 0,
-      ),
-  }),
-);
+    save: Effect.fn("SpaceDrafts.save")(function* (draft, was) {
+      const rows = yield* was === undefined
+        ? sql`INSERT INTO avalon_engine_drafts (org_id, space, rev, json, saved_at)
+            VALUES (${draft.orgId}, ${draft.space}, ${draft.rev}, ${written(draft)}, ${draft.at})
+            ON CONFLICT (org_id, space) DO NOTHING RETURNING rev`
+        : sql`UPDATE avalon_engine_drafts
+            SET rev = ${draft.rev}, json = ${written(draft)}, saved_at = ${draft.at}
+            WHERE org_id = ${draft.orgId} AND space = ${draft.space} AND json = ${written(was)}
+            RETURNING rev`;
+      if (rows.length === 0) return false;
+      yield* sql.afterCommit(Effect.asVoid(PubSub.publish(moved, draft.orgId)));
+      return true;
+    }),
+    drop: Effect.fn("SpaceDrafts.drop")(function* (draft) {
+      const rows = yield* sql`DELETE FROM avalon_engine_drafts
+        WHERE org_id = ${draft.orgId} AND space = ${draft.space} AND json = ${written(draft)}
+        RETURNING rev`;
+      if (rows.length === 0) return false;
+      yield* sql.afterCommit(Effect.asVoid(PubSub.publish(moved, draft.orgId)));
+      return true;
+    }),
+    moved: Stream.fromPubSub(moved),
+  } satisfies DraftStore;
+});

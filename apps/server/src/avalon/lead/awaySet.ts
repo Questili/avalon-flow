@@ -27,8 +27,7 @@ import { typedSql } from "../chat/keySent.ts";
 
 export const AwaySetInput = Schema.Struct({
   until: Schema.optional(Schema.NullOr(AvalonDay)).annotate({
-    description:
-      "The last day they are away, YYYY-MM-DD on their own calendar; today is allowed. Left out, they are back.",
+    description: "Their last day away, YYYY-MM-DD; today is allowed.",
   }),
 });
 export type AwaySetInput = typeof AwaySetInput.Type;

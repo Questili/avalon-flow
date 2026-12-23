@@ -282,9 +282,9 @@ export function makeAvalonEngineHistoryHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         if (result.retry === false) setAttempt((n) => n + 1);
         return { _tag: "unsent", say: result.problem, retry: result.retry !== false };
       }
-      if (result.value._tag === "refused") {
-        setUndoProblem(result.value.say);
-      }
+      setUndoProblem(
+        (result.value._tag === "refused" ? result.value.say : result.value.stays) ?? null,
+      );
       setAttempt((n) => n + 1);
       return result.value;
     };

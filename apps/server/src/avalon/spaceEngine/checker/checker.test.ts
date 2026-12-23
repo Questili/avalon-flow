@@ -9,6 +9,7 @@ import { compile, type Def } from "../lang.ts";
 import { unnoticed } from "../mutate.ts";
 import { parity } from "../parity.ts";
 import { compileSources } from "../company.ts";
+import * as FIRST_MONTHS from "../fixtures/firstMonths.ts";
 import { load, PLANTS } from "../plants.ts";
 import { starterSources } from "../starters/starters.ts";
 import { waysOut } from "./wayOut.ts";
@@ -399,6 +400,83 @@ examples:
       "hand will see rooms and not what each is called, so every one reads the same. Unless that is meant, add name to roles.hand.rooms.show",
     ]);
   });
+  it("says a field another Space adds is shown to nobody, and where its example belongs", () => {
+    const shop = (show: ReadonlyArray<string>) =>
+      ({
+        space: "shop",
+        name: "Shop",
+        kinds: {
+          visits: {
+            title: "why",
+            fields: { why: { type: "text", need: true } },
+            stages: { booked: {}, done: {} },
+            moves: { finish: { from: ["booked"], to: "done" } },
+          },
+        },
+        roles: { desk: { visits: { see: "all", show, do: ["add"] } } },
+        examples: [
+          { say: "One.", today: "2026-12-22", steps: [{ add: "visits", with: { why: "Cut" } }] },
+        ],
+      }) as unknown as Def;
+    const passes = {
+      space: "passes",
+      name: "Passes",
+      uses: { visits: { fields: { pass: { type: "link", to: "passes" } } } },
+      kinds: {
+        passes: {
+          title: "name",
+          fields: { name: { type: "text", need: true } },
+          values: { used: "count(visits where stage = 'done')" },
+          rules: { few: { say: "Used up.", is: "used <= 1" } },
+        },
+      },
+    } as unknown as Def;
+    const said = (show: ReadonlyArray<string>) =>
+      check([shop(show), passes], { limits: SMALL }).notices.filter((one) =>
+        one.startsWith("Only owners"),
+      );
+    expect(said(["why", "stage"])).toEqual([
+      "Only owners will see or fill in visits.pass, which passes adds: no role in shop shows it. Unless that is meant, draft shop again with pass in roles.desk.visits.show",
+    ]);
+    expect(said(["why", "stage", "pass"])).toEqual([]);
+    const report = fullCheck({
+      sources: [shop(["why", "stage", "pass"]), passes].map((def) => ({
+        space: def.space!,
+        version: 1,
+        body: JSON.stringify(def),
+      })),
+      before: [],
+      depth: "full",
+    });
+    const used = report.problems.find((one) => one.place === "passes: kinds.passes.values.used");
+    expect(used?.say).toContain("Paste under examples of passes (");
+  });
+  it("says when everything a role sees is called by records it can't open", () => {
+    const def = (opens: boolean) =>
+      ({
+        space: "gate",
+        name: "Gate",
+        kinds: {
+          homes: { title: "name", fields: { name: { type: "text", need: true } } },
+          reads: {
+            title: "home",
+            fields: { home: { type: "link", to: "homes", need: true }, at: { type: "date" } },
+          },
+        },
+        roles: {
+          desk: {
+            reads: { see: "all", do: ["add"] },
+            ...(opens ? { homes: { see: "all", do: [] } } : {}),
+          },
+        },
+      }) as unknown as Def;
+    const said = (opens: boolean) =>
+      check(def(opens), { limits: SMALL }).notices.filter((line) => line.includes("Private"));
+    expect(said(true)).toEqual([]);
+    expect(said(false)).toEqual([
+      "desk will see every one of the reads called “Private” until they also hold a role that opens homes. Tell the owner to give both, or add something they can read to kinds.reads.title",
+    ]);
+  });
   it("says a role shows nothing by itself, with a fix that works as pasted", () => {
     const flats = {
       space: "flats",
@@ -436,6 +514,31 @@ examples:
     expect(said(site({}))).toEqual([]);
     expect(said(follows, follows)).toEqual([]);
   });
+  it("takes one answer each on a posted kind as meant, and still asks about a plain double", () => {
+    const poll = (unique: ReadonlyArray<string>) =>
+      ({
+        space: "polls",
+        name: "Polls",
+        kinds: {
+          questions: { title: "what", fields: { what: { type: "text", need: true } } },
+          answers: {
+            title: "who",
+            posted: true,
+            fields: {
+              question: { type: "link", to: "questions", need: true },
+              who: { type: "person", need: true, start: "me" },
+              said: { type: "choice", of: ["for", "against"], need: true },
+            },
+            unique: { fields: unique, say: "Already answered." },
+          },
+        },
+        roles: {},
+      }) as unknown as Def;
+    const alike = (unique: ReadonlyArray<string>) =>
+      check(poll(unique), { limits: SMALL }).found.filter((one) => one.law === "alike");
+    expect(alike(["question", "who"])).toEqual([]);
+    expect(alike(["question", "who", "said"])).toHaveLength(1);
+  });
   it("does not pass while a rule never refused anything", () => {
     const def = kennel();
     def.kinds.payments!.fields = {
@@ -455,6 +558,88 @@ examples:
     const report = fullCheck(askAbout("kennel", def, "full"));
     expect(report.problems.map((one) => one.place)).toContain("kennel: kinds.payments.rules.odd");
     expect(report.result).toBe("failed");
+  });
+});
+
+describe("what a company asks for in its first months", () => {
+  const { STUDIO, SALON, BILLS, SOCIETY, FACTORY } = FIRST_MONTHS;
+  const named = Object.entries({ SOCIETY, STUDIO, SALON, FACTORY });
+  const full = (body: string) =>
+    fullCheck({
+      sources: [{ space: /space: (\w+)/.exec(body)![1]!, version: 1, body }],
+      before: [],
+      depth: "full",
+    });
+  it.each(named)("%s can be written, used over two months and published", (_, body) => {
+    const report = full(body);
+    expect(report.problems).toEqual([]);
+    expect(report.result).toBe("passed");
+  });
+
+  const wrongs = (body: string, swap: ReadonlyArray<readonly [string, string]>) => {
+    const written = swap.reduce((text, [from, to]) => {
+      expect(text).toContain(from);
+      return text.replace(from, to);
+    }, body);
+    return compile(yaml(written) as unknown as Def).problems.map((p) => `${p.place}: ${p.message}`);
+  };
+  it.each([
+    [STUDIO, "spent * rate", "spent * who.rate", "it goes by people.rate"],
+    [
+      STUDIO,
+      "reopen: {from: [closed], to: open}",
+      "reopen: {from: [open], to: open}",
+      "Nothing opens one again",
+    ],
+    [STUDIO, "sum(hours.spent on day from starts to ends)", "sum(hours.spent)", "has no link"],
+    [
+      STUDIO,
+      "hours.spent on day from starts to ends",
+      "hours.spent on day from starts to ends + 1",
+      "hours outside the days it closes",
+    ],
+    [STUDIO, "locks: true, ", "", "Add `locks: true`"],
+    [STUDIO, "still: {hours: [bill]}", "still: {hours: [pay]}", 'has no move "pay"'],
+    [
+      STUDIO,
+      'on day from starts to ends)"\n      worth',
+      "on day from starts to ends where stage = 'logged')\"\n      worth",
+      '"bill" changes stage',
+    ],
+    [BILLS, "round(spent * rate)", "round(spent * who.rate)", "it goes by people.rate"],
+    [FACTORY, "of: {output: counts_on}", "of: {output: item}", "Name a day on output"],
+  ])("refuses at drafting a closing that couldn't keep its word %#", (body, from, to, says) => {
+    const [first = "", ...more] = wrongs(body, [[from, to]]);
+    expect([first, ...more].join(" | ")).toContain(says);
+  });
+
+  it("sees a closed total move when the engine lets it", () => {
+    const def = yaml(STUDIO) as unknown as Def;
+    expect(check(def, { limits: SMALL }).exercised.closed).toBeGreaterThan(0);
+    const found = check(def, { limits: SMALL, faults: ["closed can change"] }).found;
+    expect(found.some((one) => one.law === "closed")).toBe(true);
+  });
+
+  it("shows a kept share only to whoever is shown where it came from", () => {
+    const holes = (...swap: ReadonlyArray<readonly [string, string]>) => {
+      const body = swap.reduce((text, [from, to]) => text.replace(from, to), SALON);
+      return full(body).problems.filter((one) => one.place.includes("share_then"));
+    };
+    expect(holes()).toEqual([]);
+    // Every visit, or somebody else's share: then what the desk fills in would tell them.
+    expect(holes(['visits: {see: "stylist.person = me"}', "visits: {see: all}"])).not.toEqual([]);
+    expect(holes(['{see: "person = me"}', '{see: "person = me", show: [name]}'])).not.toEqual([]);
+  });
+
+  it("points whoever looks for the ones missing at a row for each", () => {
+    const missing = wrongs(SOCIETY, [
+      ["count(receipts where stage = 'unread')", "count(flats) - count(receipts)"],
+    ]);
+    expect(missing.join()).toContain("give each a row of its own first");
+    const figure = "flats_not_paid: \"count(flats where unpaid = 'yes')\"";
+    const by = SOCIETY.replace(figure, 'flats_not_paid: "count(flats) - count(receipts)"');
+    const { notices } = check(yaml(by) as unknown as Def, { limits: SMALL });
+    expect(notices.join()).toContain("not which");
   });
 });
 
@@ -482,6 +667,17 @@ describe("a law", () => {
     expect(parity(c, states).differ).toBeUndefined();
     const twist = (text: string) => text.replaceAll(/COUNT\(\*\)(?! FILTER)/g, "(COUNT(*) + 1)");
     expect(parity(c, states, { twist }).differ).toBeDefined();
+  });
+
+  it("asks the database for every record of a company with many kinds", () => {
+    const thing = { title: "name", fields: { name: { type: "text", need: true } } };
+    const { c, problems } = compile({
+      space: "big",
+      name: "Big",
+      kinds: Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`things_${i}`, thing])),
+    } as Def);
+    expect(problems).toEqual([]);
+    expect(parity(c, []).differ).toBeUndefined();
   });
 });
 

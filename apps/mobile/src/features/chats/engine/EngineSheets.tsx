@@ -3,6 +3,7 @@ import type {
   AvalonListLook,
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonRowBeside } from "@t3tools/client-runtime/avalon/engine/picks";
 import type { AvalonEngineRow } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import type { ComponentProps } from "react";
@@ -57,11 +58,12 @@ export function EngineAnswerBody(props: {
           {rows.map((row) =>
             // Opening one from here would throw away the form underneath.
             refused && onChoose !== undefined ? (
-              <ListRowLayout key={row.id} label={row.title} />
+              <ListRowLayout key={row.id} label={row.title} description={avalonRowBeside(row)} />
             ) : (
               <ListRow
                 key={row.id}
                 label={row.title}
+                description={avalonRowBeside(row)}
                 onPress={() => (choosing ? onChoose(row) : props.onOpen(row))}
               />
             ),

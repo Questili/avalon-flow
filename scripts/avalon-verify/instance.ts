@@ -186,27 +186,46 @@ export function scriptedSettings(settings: Record<string, unknown>, realModels: 
   };
 }
 
+const noModelsDir = (instance: Instance) => NodePath.join(instance.meta, "no-models");
+
 function writeScriptProvider(instance: Instance) {
   const path = NodePath.join(instance.userdata, "settings.json");
-  writeJson(
-    path,
-    scriptedSettings(
-      readJson<Record<string, unknown>>(path) ?? {},
-      process.env.AVALON_VERIFY_REAL_MODELS === "1",
-    ),
-  );
+  const realModels = process.env.AVALON_VERIFY_REAL_MODELS === "1";
+  const settings = scriptedSettings(readJson<Record<string, unknown>>(path) ?? {}, realModels);
+  const stubs = process.env.AVALON_VERIFY_NO_MODELS || noModelsDir(instance);
+  writeJson(path, realModels ? settings : stubbedProviders(settings, stubs));
 }
 
-const PROVIDER_CLIS = [
-  "claude",
-  "codex",
-  "cursor-agent",
-  "opencode",
-  "grok",
-  "kiro-cli",
-  "gemini",
-  "agy",
-];
+const PROVIDER_CLIS = {
+  claudeAgent: "claude",
+  codex: "codex",
+  cursor: "cursor-agent",
+  opencode: "opencode",
+  grok: "grok",
+  kiro: "kiro-cli",
+  gemini: "gemini",
+  antigravity: "agy",
+} as const;
+
+/**
+ * Each provider named by its stub's own path. PATH alone is not enough: the server puts the login
+ * shell's folders ahead of it, finds the real CLI signed in, and an agent then answers for real.
+ */
+export function stubbedProviders(settings: Record<string, unknown>, stubs: string) {
+  const providers = (settings.providers ?? {}) as Record<string, object>;
+  return {
+    ...settings,
+    providers: {
+      ...providers,
+      ...Object.fromEntries(
+        Object.entries(PROVIDER_CLIS).map(([driver, cli]) => [
+          driver,
+          { ...providers[driver], binaryPath: NodePath.join(stubs, cli) },
+        ]),
+      ),
+    },
+  };
+}
 
 /**
  * The server's environment with every provider CLI failing first on PATH and no provider keys, so
@@ -230,7 +249,7 @@ export function withoutRealModels(base: NodeJS.ProcessEnv, own: string): NodeJS.
 export function writeProviderStubs(stubs: string, extra: ReadonlyArray<string> = []) {
   NodeFS.mkdirSync(stubs, { recursive: true });
   const calls = NodePath.join(stubs, "calls.log");
-  for (const cli of new Set([...PROVIDER_CLIS, ...extra]))
+  for (const cli of new Set([...Object.values(PROVIDER_CLIS), ...extra]))
     NodeFS.writeFileSync(
       NodePath.join(stubs, cli),
       `#!/bin/sh\necho "${cli} $*" >> ${JSON.stringify(calls)}\necho 'avalon-verify: real models are off (AVALON_VERIFY_REAL_MODELS=1 allows them)' >&2\nexit 1\n`,
@@ -254,7 +273,10 @@ export function tailLog(instance: Instance, lines = 15): string {
 }
 
 /** Starts the dev runner on the instance's home: Avalon on, fake mail, no copy of live data. */
-export async function startServer(instance: Instance): Promise<InstanceState> {
+export async function startServer(
+  instance: Instance,
+  seedName = readSeed(instance)?.name,
+): Promise<InstanceState> {
   NodeFS.mkdirSync(instance.meta, { recursive: true });
   NodeFS.mkdirSync(instance.userdata, { recursive: true });
   writeScriptProvider(instance);
@@ -273,13 +295,15 @@ export async function startServer(instance: Instance): Promise<InstanceState> {
   );
   const log = NodeFS.openSync(logPath(instance), "a");
   const env: NodeJS.ProcessEnv = {
-    ...withoutRealModels(process.env, NodePath.join(instance.meta, "no-models")),
+    ...withoutRealModels(process.env, noModelsDir(instance)),
     AVALON_ENABLED: "true",
     T3CODE_DEV_SEED: "0",
     // The rig's own server entry adds the fakes below; the shipped server has no way to.
     AVALON_VERIFY_SERVER_ENTRY: VERIFY_SERVER_ENTRY,
     // `AVALON_VERIFY_FAKE_MAIL` connects other invented accounts instead, in the same form.
-    AVALON_VERIFY_FAKE_MAIL: process.env.AVALON_VERIFY_FAKE_MAIL ?? FAKE_MAIL,
+    // An empty company has connected nothing.
+    AVALON_VERIFY_FAKE_MAIL:
+      process.env.AVALON_VERIFY_FAKE_MAIL ?? (seedName === "empty" ? undefined : FAKE_MAIL),
     AVALON_DEV_PUSH_CAPTURE: "1",
     AVALON_VERIFY_DIR: instance.meta,
     AVALON_DEV_FAKE_GITHUB: fakeGitHub,

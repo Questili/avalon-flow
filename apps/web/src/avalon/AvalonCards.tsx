@@ -41,7 +41,6 @@ import {
   avalonChoiceInlineView,
   avalonChoiceInlineDirty,
   AVALON_CHOICE_INLINE_COPY,
-  avalonChoiceLessonLine,
   avalonChoicePhase,
   avalonChoiceUndoneLine,
   avalonChoiceUndoOffer,
@@ -142,6 +141,7 @@ import {
   AvalonRecordKey,
   type AvalonSendTry,
   type AvalonWidget,
+  formatAvalonWhen,
 } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AvalonMarkdown } from "./AvalonMarkdown";
@@ -189,6 +189,7 @@ import {
 } from "./AvalonAskBlocks";
 import { useAvalonOwnerLevelKnown } from "./useAvalonOwnerLevel";
 import { useAvalonBillCardKeep } from "./useAvalonBills";
+import { useOpenPublished } from "./engine/engineSettingsDraft";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { cn, randomUUID } from "../lib/utils";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -215,6 +216,10 @@ const CANT_ACT_TEXT = AVALON_DEVICE_COPY.cantAct("browser", "answer");
 
 // A settled card's buttons go; focus stays on the card, whose name says what became of it.
 const keepCardFocus = avalonKeepFocus();
+
+/** A document card's face is what opens it. */
+const DOC_FACE =
+  "flex flex-col gap-1 rounded-md text-start outline-none ring-ring hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset";
 
 export function CardFrame(props: {
   readonly eyebrow?: string;
@@ -758,27 +763,49 @@ function AvalonDocCard(props: {
   return (
     <CardFrame eyebrow={eyebrow} label={`${eyebrow}: ${doc.title}. ${line.text}`}>
       {file !== null ? (
-        <button
-          type="button"
-          onClick={openPinnedFile}
-          className="flex flex-col gap-1 rounded-md text-start outline-none ring-ring hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset"
-        >
+        <button type="button" onClick={openPinnedFile} className={DOC_FACE}>
           <span className="font-medium text-foreground">{doc.title}</span>
           <span className="text-xs text-muted-foreground">{line.text}</span>
           {fileFacts === null ? null : (
             <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
               <span>{fileFacts.facts}</span>
-              <span className="rounded-full border border-border/60 bg-muted/40 px-1.5 py-px font-medium text-foreground/80">
-                {fileFacts.badge}
-              </span>
+              {fileFacts.badge === null ? null : (
+                <span className="rounded-full border border-border/60 bg-muted/40 px-1.5 py-px font-medium text-foreground/80">
+                  {fileFacts.badge}
+                </span>
+              )}
             </span>
           )}
         </button>
       ) : (
-        <>
-          <p className="font-medium text-foreground">{doc.title}</p>
-          <p className="text-xs text-muted-foreground">{line.text}</p>
-        </>
+        <Link
+          to="/avalon/$environmentId/$orgId/files"
+          params={params}
+          search={
+            draft?.long === undefined
+              ? { doc: doc.key }
+              : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
+          }
+          onClick={(event) => {
+            // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
+            if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
+            event.preventDefault();
+            void openAvalonDoc(
+              props,
+              AvalonRecordKey.make(doc.key),
+              () =>
+                void navigate({
+                  to: "/avalon/$environmentId/$orgId/files",
+                  params,
+                  search: { doc: doc.key },
+                }),
+            );
+          }}
+          className={DOC_FACE}
+        >
+          <span className="font-medium text-foreground">{doc.title}</span>
+          <span className="text-xs text-muted-foreground">{line.text}</span>
+        </Link>
       )}
       {draft?.noAccount == null ? null : (
         <p className="text-xs text-muted-foreground">{draft.noAccount}</p>
@@ -803,7 +830,7 @@ function AvalonDocCard(props: {
           {problem}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {draft === null ? null : (
           <Button size="xs" variant="outline" disabled={copying} onClick={() => copyDraft(draft)}>
             {copying ? AVALON_DOCS.copying : AVALON_DOCS.copyText}
@@ -816,11 +843,6 @@ function AvalonDocCard(props: {
         )}
         {file !== null ? (
           <>
-            <Button size="xs" variant="outline" onClick={openPinnedFile}>
-              {isPdf
-                ? gt({ context: "verb, opens a PDF file" })`Open PDF`
-                : gt({ context: "verb, opens a file" })`Open file`}
-            </Button>
             <Button
               size="xs"
               variant="ghost"
@@ -839,40 +861,7 @@ function AvalonDocCard(props: {
               {m(AVALON_DOC_FILE_COPY.download)}
             </Button>
           </>
-        ) : (
-          <Button
-            size="xs"
-            variant="outline"
-            render={
-              <Link
-                to="/avalon/$environmentId/$orgId/files"
-                params={params}
-                search={
-                  draft?.long === undefined
-                    ? { doc: doc.key }
-                    : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
-                }
-                onClick={(event) => {
-                  // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
-                  if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
-                  event.preventDefault();
-                  void openAvalonDoc(
-                    props,
-                    AvalonRecordKey.make(doc.key),
-                    () =>
-                      void navigate({
-                        to: "/avalon/$environmentId/$orgId/files",
-                        params,
-                        search: { doc: doc.key },
-                      }),
-                  );
-                }}
-              />
-            }
-          >
-            Open
-          </Button>
-        )}
+        ) : null}
         {doc.previousVersion === null || file !== null ? null : (
           <Button
             size="xs"
@@ -1016,16 +1005,12 @@ const reviewState = Atom.family((key: string) =>
     editing: AvalonSendEditing | null;
     busy: AvalonSendEditBusy;
     ack: AvalonSendEditAck | null;
-    lesson: string | null;
-    why: string | null;
     feedback: string;
     sentRevision: number | null;
   }>({
     editing: avalonSendEditHeld(key),
     busy: null,
     ack: null,
-    lesson: null,
-    why: null,
     feedback: "",
     sentRevision: null,
   }),
@@ -1086,44 +1071,11 @@ function AvalonChoiceCard(props: {
   const sendEdited = useAtomCommand(avalonClient.connectionSendEdited, { reportFailure: false });
   const saveEdited = useAtomCommand(avalonClient.connectionSaveEdited, { reportFailure: false });
   const atom = reviewState(heldKey);
-  const { editing, busy: editBusy, ack, lesson, why, sentRevision } = useAtomValue(atom);
+  const { editing, busy: editBusy, ack, sentRevision } = useAtomValue(atom);
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
     appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
   const setEditing = (next: AvalonSendEditing | null) => updateReview({ editing: next });
-  const setWhy = (text: string | null) => updateReview({ why: text });
-  const saveInstructions = useAtomCommand(avalonClient.instructionsAppendLine, {
-    reportFailure: false,
-  });
   const inline = avalonChoiceInlineView(choice);
-  const decline = inline.actions.decline;
-  const saveLesson = async (reason: string) => {
-    const failed = m(AVALON_CHOICE_INLINE_COPY.lessonFailed);
-    const chat = appAtomRegistry.get(
-      avalonClient.chat({ environmentId, input: { chatId: choice.chatId } }),
-    );
-    const author = Option.getOrNull(AsyncResult.value(chat))?.value.messages.find(
-      (message) => message.messageId === choice.messageId,
-    )?.author;
-    if (
-      author?._tag !== "agent" ||
-      !appAtomRegistry.get(avalonClient.instructionsAppendLine.permissionAtom(environmentId))
-    )
-      return updateReview({ lesson: failed });
-    const input = { orgId: choice.orgId, agentId: author.agentId };
-    const note = avalonChoiceLessonLine(reason);
-    if (note === null) return updateReview({ lesson: failed });
-    updateReview({ lesson: m(AVALON_CHOICE_INLINE_COPY.lessonSaving) });
-    const result = await saveInstructions({
-      environmentId,
-      input: { ...input, line: note },
-    });
-    updateReview({
-      lesson:
-        AsyncResult.isSuccess(result) && result.value.body.split("\n").includes(note)
-          ? m(AVALON_CHOICE_INLINE_COPY.lessonSaved)
-          : failed,
-    });
-  };
   const [lastStatus, setLastStatus] = useState<AvalonChoiceCardStatus>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`avalonSendTicked`).
@@ -1172,7 +1124,6 @@ function AvalonChoiceCard(props: {
   const busy = switching || pending !== null || editBusy !== null;
   const choose = (id: string) => {
     if (busy) return;
-    if (id === decline?.id && choice.send !== null && why === null) return setWhy("");
     if (id === inline.actions.confirm?.id && dirty) return void sendEdit();
     void press(id);
   };
@@ -1204,10 +1155,9 @@ function AvalonChoiceCard(props: {
           setLastStatus(next);
           if (next?.behind) props.onTapped?.();
           if (!next?.holding) return;
-          if (next.optionId === decline?.id && why?.trim()) void saveLesson(why.trim());
           if (choice.send !== null) {
             avalonSendEditHold(heldKey, null);
-            updateReview({ why: null, editing: null, feedback: "" });
+            updateReview({ editing: null, feedback: "" });
           }
           props.onTapped?.();
         },
@@ -1219,6 +1169,15 @@ function AvalonChoiceCard(props: {
         ticked: setTicked,
       },
     });
+  const openPublished = useOpenPublished({ environmentId, orgId: choice.orgId });
+  const published = lastStatus?.holding === true ? choice.outcome?.space : null;
+  const goThere = useEffectEvent((space: string) =>
+    openPublished(space, choice.outcome?.unheld ?? []),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- what this reader's tap put live arrives with the chat, not with the tap's own answer
+  useEffect(() => {
+    if (published != null) goThere(published);
+  }, [published]);
   const leave = useEffectEvent(() => {
     if (appAtomRegistry.get(atom).busy !== null) return;
     if (avalonSendEditLeaveSaves(shownEdit, editBusy, editable)) void saveEdit(true);
@@ -1337,339 +1296,293 @@ function AvalonChoiceCard(props: {
                 : sentLabel !== null && props.viewerPersonId !== null
                   ? { label: sentLabel, personId: props.viewerPersonId }
                   : null,
-            outcome:
-              choice.outcome === null
-                ? null
-                : { text: choice.outcome.text, refused: choice.outcome.refused },
+            outcome: choice.outcome,
             closedLine: avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs)),
           },
           m,
         )
       : null;
   const question = blocks?.question ?? choice.question;
-  const openForViewer =
-    phase === "open" &&
-    answered === null &&
-    canAct &&
-    sendTapOwner === null &&
-    status?.behind !== true;
-  const declining = why !== null && decline !== null;
-  const prompt = m(AVALON_CHOICE_INLINE_COPY.why);
-  const submit = () => {
-    if (declining) choose(decline.id);
-  };
   return (
-    <AvalonReviewStatusLine
-      choice={choice}
-      viewerPersonId={props.viewerPersonId}
-      now={new Date(nowMs)}
-      question={question}
-      outcome={undone ?? ended?.outcome ?? null}
-      undo={undoButton}
-      lesson={lesson}
-      notice={phase === "open" ? null : <CardNotice notice={undoOffer?.notice ?? status?.notice} />}
-    >
-      <CardFrame
-        borderless
-        label={avalonChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}
+    <>
+      <AvalonReviewStatusLine
+        choice={choice}
+        viewerPersonId={props.viewerPersonId}
+        now={new Date(nowMs)}
+        question={question}
+        ended={ended?.outcome ?? null}
+        undone={undone ?? null}
+        undo={undoButton}
+        notice={
+          phase === "open" ? null : <CardNotice notice={undoOffer?.notice ?? status?.notice} />
+        }
       >
-        <div className="contents">
-          {blocks === null ||
-          !avalonAskForShown(
-            blocks.addressedTo,
-            props.viewerPersonId,
-            props.direct === true,
-          ) ? null : (
-            <AvalonAskFor
-              addressedTo={blocks.addressedTo}
+        <CardFrame
+          borderless
+          label={avalonChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}
+        >
+          <div className="contents">
+            {blocks === null ||
+            !avalonAskForShown(
+              blocks.addressedTo,
+              props.viewerPersonId,
+              props.direct === true,
+            ) ? null : (
+              <AvalonAskFor
+                addressedTo={blocks.addressedTo}
+                environmentId={environmentId}
+                orgId={choice.orgId}
+                viewerPersonId={props.viewerPersonId}
+              />
+            )}
+            {choice.askedBy === null ? null : (
+              <p className="text-xs text-muted-foreground">{choice.askedBy}</p>
+            )}
+            <p className="font-medium text-foreground">{question}</p>
+            {blocks !== null ? (
+              <AvalonAskShows show={blocks.show} environmentId={environmentId} fold={cardFold} />
+            ) : choice.send !== null ? (
+              <AvalonSendDetail
+                send={choice.send}
+                edited={edited}
+                editor={
+                  shownEdit === null ? null : (
+                    <AvalonSendEditor
+                      draft={shownEdit.draft}
+                      busy={busy}
+                      problem={shownEdit.problem}
+                      onChange={(draft) => setEditing({ ...shownEdit, draft })}
+                    />
+                  )
+                }
+                pickFrom={
+                  sendTapOwner === null &&
+                  phase === "open" &&
+                  canAct &&
+                  answered === null &&
+                  choice.send.fromChoices.length > 1
+                    ? { busy, problem: switchProblem, pick: (id) => void pickFrom(id) }
+                    : null
+                }
+              />
+            ) : choice.draft !== null ? (
+              <AvalonChoiceDraft
+                draft={choice.draft}
+                environmentId={environmentId}
+                choice={choice}
+              />
+            ) : choice.detail === null ? null : (
+              <AvalonFoldText text={choice.detail} fold={cardFold}>
+                {(shown) => (
+                  <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>
+                )}
+              </AvalonFoldText>
+            )}
+            {choice.image === null ? null : (
+              <AvalonChoiceImage environmentId={environmentId} image={choice.image} />
+            )}
+          </div>
+          {sendTapOwner !== null ||
+          warnedView.send?.mayHaveGone == null ||
+          answered !== null ||
+          phase !== "open" ? null : (
+            <AvalonSendMayHaveGone
+              line={warnedView.send.mayHaveGone.line}
+              checked={checked}
+              disabled={!canAct || pending !== null || editBusy !== null}
+              onChange={tick}
+            />
+          )}
+          {ended !== null || answered !== null || phase !== "open" ? (
+            <>
+              {phase === "open" ? <CardNotice notice={status?.notice} /> : null}
+              <p className="whitespace-pre-wrap text-xs font-medium wrap-anywhere text-muted-foreground">
+                {ended?.outcome ??
+                  answered?.text ??
+                  dismissed?.text ??
+                  (phase === "expired"
+                    ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
+                    : null)}
+              </p>
+              {phase === "open" || props.closedAt === null ? null : (
+                <time className="text-xs text-muted-foreground" dateTime={props.closedAt}>
+                  {formatAvalonWhen(new Date(props.closedAt), "dayTime")}
+                </time>
+              )}
+            </>
+          ) : sendTapOwner !== null ? (
+            <AvalonSendTapOwnerLine
+              personId={sendTapOwner}
               environmentId={environmentId}
               orgId={choice.orgId}
-              viewerPersonId={props.viewerPersonId}
             />
-          )}
-          {choice.askedBy === null ? null : (
-            <p className="text-xs text-muted-foreground">{choice.askedBy}</p>
-          )}
-          <p className="font-medium text-foreground">{question}</p>
-          {blocks !== null ? (
-            <AvalonAskShows show={blocks.show} environmentId={environmentId} fold={cardFold} />
-          ) : choice.send !== null ? (
-            <AvalonSendDetail
-              send={choice.send}
-              edited={edited}
-              editor={
-                shownEdit === null ? null : (
-                  <AvalonSendEditor
-                    draft={shownEdit.draft}
-                    busy={busy}
-                    problem={shownEdit.problem}
-                    onChange={(draft) => setEditing({ ...shownEdit, draft })}
+          ) : !canAct ? (
+            <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
+          ) : blocks !== null ? (
+            <>
+              <CardNotice notice={status?.notice} />
+              {status?.behind === true ? null : (
+                <>
+                  <AvalonAskInputs
+                    ask={wordsOnTap === null ? blocks.ask : []}
+                    filled={filled}
+                    disabled={pending !== null || !blocks.mayTap}
+                    environmentId={environmentId}
+                    onFill={fill}
+                    onAttach={(id, attachmentId) =>
+                      setAttached((current) => {
+                        const next = { ...current };
+                        if (attachmentId === undefined) delete next[id];
+                        else next[id] = attachmentId;
+                        return next;
+                      })
+                    }
+                    onUploading={(id, busy) =>
+                      setUploading((current) => {
+                        const next = new Set(current);
+                        if (busy) next.add(id);
+                        else next.delete(id);
+                        return next;
+                      })
+                    }
                   />
-                )
-              }
-              pickFrom={
-                sendTapOwner === null &&
-                phase === "open" &&
-                canAct &&
-                answered === null &&
-                choice.send.fromChoices.length > 1
-                  ? { busy, problem: switchProblem, pick: (id) => void pickFrom(id) }
-                  : null
-              }
-            />
-          ) : choice.draft !== null ? (
-            <AvalonChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
-          ) : choice.detail === null ? null : (
-            <AvalonFoldText text={choice.detail} fold={cardFold}>
-              {(shown) => (
-                <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>
+                  <AvalonAskButtons
+                    buttons={blocks.buttons}
+                    pending={pending}
+                    disabled={uploading.size > 0}
+                    opens={
+                      wordsOnTap === null
+                        ? null
+                        : { buttonId: wordsOnTap.button.id, open: wordsOpen }
+                    }
+                    onTap={(button) =>
+                      button.id === wordsOnTap?.button.id
+                        ? setWordsOpen((open) => !open)
+                        : void tapAsk(blocks, button)
+                    }
+                    dismiss={
+                      dismissible ? (
+                        <Button
+                          variant="ghost-muted"
+                          size="xs"
+                          aria-label={AVALON_CHOICE_DISMISS_COPY.dismissName}
+                          disabled={pending !== null}
+                          onClick={() => void dismiss()}
+                        >
+                          {AVALON_CHOICE_DISMISS_COPY.dismiss}
+                        </Button>
+                      ) : null
+                    }
+                  >
+                    {wordsOnTap === null || !wordsOpen ? null : (
+                      <AvalonAskWordsBox
+                        label={wordsOnTap.input.label}
+                        value={filled[wordsOnTap.input.id] ?? ""}
+                        sending={pending === wordsOnTap.button.id}
+                        onChange={(value) => fill(wordsOnTap.input.id, value)}
+                        onCancel={() => setWordsOpen(false)}
+                        onSend={() => void tapAsk(blocks, wordsOnTap.button)}
+                      />
+                    )}
+                  </AvalonAskButtons>
+                </>
               )}
-            </AvalonFoldText>
-          )}
-          {choice.image === null ? null : (
-            <AvalonChoiceImage environmentId={environmentId} image={choice.image} />
-          )}
-          {choice.spaceDraft === null || !openForViewer ? null : (
-            <Button
-              size="xs"
-              variant="outline"
-              className="self-start"
-              render={
-                <Link
-                  to="/avalon/$environmentId/$orgId/engine/$space/draft"
-                  params={{ environmentId, orgId: choice.orgId, space: choice.spaceDraft }}
-                />
-              }
-            >
-              {gt`Look at it first`}
-            </Button>
-          )}
-        </div>
-        {sendTapOwner !== null ||
-        warnedView.send?.mayHaveGone == null ||
-        answered !== null ||
-        phase !== "open" ? null : (
-          <AvalonSendMayHaveGone
-            line={warnedView.send.mayHaveGone.line}
-            checked={checked}
-            disabled={!canAct || pending !== null || editBusy !== null}
-            onChange={tick}
-          />
-        )}
-        {ended !== null || answered !== null || phase !== "open" ? (
-          <>
-            {phase === "open" ? <CardNotice notice={status?.notice} /> : null}
-            <p className="whitespace-pre-wrap text-xs font-medium wrap-anywhere text-muted-foreground">
-              {ended?.outcome ??
-                answered?.text ??
-                dismissed?.text ??
-                (phase === "expired"
-                  ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
-                  : null)}
-            </p>
-            {phase === "open" || props.closedAt === null ? null : (
-              <time className="text-xs text-muted-foreground" dateTime={props.closedAt}>
-                {new Date(props.closedAt).toLocaleString()}
-              </time>
-            )}
-          </>
-        ) : sendTapOwner !== null ? (
-          <AvalonSendTapOwnerLine
-            personId={sendTapOwner}
-            environmentId={environmentId}
-            orgId={choice.orgId}
-          />
-        ) : !canAct ? (
-          <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
-        ) : blocks !== null ? (
-          <>
-            <CardNotice notice={status?.notice} />
-            {status?.behind === true ? null : (
-              <>
-                <AvalonAskInputs
-                  ask={wordsOnTap === null ? blocks.ask : []}
-                  filled={filled}
-                  disabled={pending !== null || !blocks.mayTap}
-                  environmentId={environmentId}
-                  onFill={fill}
-                  onAttach={(id, attachmentId) =>
-                    setAttached((current) => {
-                      const next = { ...current };
-                      if (attachmentId === undefined) delete next[id];
-                      else next[id] = attachmentId;
-                      return next;
-                    })
-                  }
-                  onUploading={(id, busy) =>
-                    setUploading((current) => {
-                      const next = new Set(current);
-                      if (busy) next.add(id);
-                      else next.delete(id);
-                      return next;
-                    })
-                  }
-                />
-                <AvalonAskButtons
-                  buttons={blocks.buttons}
-                  pending={pending}
-                  disabled={uploading.size > 0}
-                  opens={
-                    wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id, open: wordsOpen }
-                  }
-                  onTap={(button) =>
-                    button.id === wordsOnTap?.button.id
-                      ? setWordsOpen((open) => !open)
-                      : void tapAsk(blocks, button)
-                  }
-                  dismiss={
-                    dismissible ? (
+              {blocks.status === null ? null : (
+                <p className="text-xs text-muted-foreground">{blocks.status}</p>
+              )}
+              {status?.behind === true ||
+              !avalonAskSharedShown(props.direct, blocks.mayTap) ? null : (
+                <p className="text-xs text-muted-foreground">{m(AVALON_ASK_SHARED_COPY)}</p>
+              )}
+            </>
+          ) : (
+            <>
+              <CardNotice notice={status?.notice} />
+              {status?.behind ? null : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {stopOptions.map((option) => {
+                    const confirm = option.id === inline.actions.confirm?.id;
+                    return (
+                      <Button
+                        key={option.id}
+                        variant={confirm ? "default" : "outline"}
+                        size="sm-multiline"
+                        title={option.action ?? undefined}
+                        aria-busy={pending === option.id || (confirm && editBusy === "sending")}
+                        disabled={
+                          busy ||
+                          (confirm && dirty
+                            ? controls?.send.disabled
+                            : avalonSendCheckPending(choice, ticked, option.id))
+                        }
+                        onClick={() => choose(option.id)}
+                      >
+                        {confirm && dirty ? m(AVALON_CHOICE_INLINE_COPY.sendEdits) : option.label}
+                      </Button>
+                    );
+                  })}
+                  {dirty && controls !== null ? (
+                    <>
                       <Button
                         variant="ghost-muted"
                         size="xs"
-                        aria-label={AVALON_CHOICE_DISMISS_COPY.dismissName}
-                        disabled={pending !== null}
-                        onClick={() => void dismiss()}
+                        disabled={busy || controls.save.disabled}
+                        onClick={() => void saveEdit(true)}
                       >
-                        {AVALON_CHOICE_DISMISS_COPY.dismiss}
+                        {controls.save.label}
                       </Button>
-                    ) : null
-                  }
-                >
-                  {wordsOnTap === null || !wordsOpen ? null : (
-                    <AvalonAskWordsBox
-                      label={wordsOnTap.input.label}
-                      value={filled[wordsOnTap.input.id] ?? ""}
-                      sending={pending === wordsOnTap.button.id}
-                      onChange={(value) => fill(wordsOnTap.input.id, value)}
-                      onCancel={() => setWordsOpen(false)}
-                      onSend={() => void tapAsk(blocks, wordsOnTap.button)}
-                    />
-                  )}
-                </AvalonAskButtons>
-              </>
-            )}
-            {blocks.status === null ? null : (
-              <p className="text-xs text-muted-foreground">{blocks.status}</p>
-            )}
-            {status?.behind === true ||
-            !avalonAskSharedShown(props.direct, blocks.mayTap) ? null : (
-              <p className="text-xs text-muted-foreground">{m(AVALON_ASK_SHARED_COPY)}</p>
-            )}
-          </>
-        ) : (
-          <>
-            <CardNotice notice={status?.notice} />
-            {status?.behind ? null : (
-              <div className="flex flex-wrap items-center gap-2">
-                {stopOptions.map((option) => {
-                  const confirm = option.id === inline.actions.confirm?.id;
-                  const negative = choice.send !== null && option.id === decline?.id;
-                  if (declining && negative) return null;
-                  return (
+                      <Button
+                        variant="ghost-muted"
+                        size="xs"
+                        disabled={busy}
+                        onClick={() => void discardEdit()}
+                      >
+                        {controls.discard.label}
+                      </Button>
+                    </>
+                  ) : null}
+                  {choice.spaceDraft === null ? null : (
                     <Button
-                      key={option.id}
-                      variant={confirm ? "default" : "outline"}
-                      size="sm-multiline"
-                      title={option.action ?? undefined}
-                      aria-busy={pending === option.id || (confirm && editBusy === "sending")}
-                      disabled={
-                        busy ||
-                        declining ||
-                        (confirm && dirty
-                          ? controls?.send.disabled
-                          : avalonSendCheckPending(choice, ticked, option.id))
+                      size="xs"
+                      variant="ghost-muted"
+                      render={
+                        <Link
+                          to="/avalon/$environmentId/$orgId/engine/$space/draft"
+                          params={{ environmentId, orgId: choice.orgId, space: choice.spaceDraft }}
+                        />
                       }
-                      onClick={() => choose(option.id)}
                     >
-                      {confirm && dirty ? m(AVALON_CHOICE_INLINE_COPY.sendEdits) : option.label}
+                      {gt`Look at it first`}
                     </Button>
-                  );
-                })}
-                {dirty && controls !== null && !declining ? (
-                  <>
+                  )}
+                  {dismissible ? (
                     <Button
                       variant="ghost-muted"
                       size="xs"
-                      disabled={busy || controls.save.disabled}
-                      onClick={() => void saveEdit(true)}
-                    >
-                      {controls.save.label}
-                    </Button>
-                    <Button
-                      variant="ghost-muted"
-                      size="xs"
+                      aria-label={AVALON_CHOICE_DISMISS_COPY.dismissName}
                       disabled={busy}
-                      onClick={() => void discardEdit()}
+                      onClick={() => void dismiss()}
                     >
-                      {controls.discard.label}
+                      {AVALON_CHOICE_DISMISS_COPY.dismiss}
                     </Button>
-                  </>
-                ) : null}
-                {dismissible ? (
-                  <Button
-                    variant="ghost-muted"
-                    size="xs"
-                    aria-label={AVALON_CHOICE_DISMISS_COPY.dismissName}
-                    disabled={busy}
-                    onClick={() => void dismiss()}
-                  >
-                    {AVALON_CHOICE_DISMISS_COPY.dismiss}
-                  </Button>
-                ) : null}
-              </div>
-            )}
-          </>
-        )}
-        {openForViewer && declining ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">{prompt}</span>
-            <div className="min-w-24 flex-1">
-              <Input
-                aria-label={prompt}
-                size="sm"
-                value={why ?? ""}
-                disabled={busy}
-                maxLength={240}
-                placeholder={m(AVALON_CHOICE_INLINE_COPY.whyHint)}
-                onChange={(event) => setWhy(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    submit();
-                  }
-                  if (event.key === "Escape") setWhy(null);
-                }}
-              />
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-busy={pending === decline.id}
-              disabled={busy}
-              onClick={submit}
-            >
-              {decline.label}
-            </Button>
-            <Button
-              variant="ghost-muted"
-              size="xs"
-              disabled={busy}
-              onClick={() => setWhy(null)}
-            >{gt`Back`}</Button>
-          </div>
-        ) : null}
-        {decided === null ? null : <p className="text-xs text-muted-foreground">{decided}</p>}
-        {props.ask?.told == null ? null : (
-          <p className="text-xs text-muted-foreground">{props.ask.told}</p>
-        )}
-        {blocks?.status == null || openAsk ? null : (
-          <p className="text-xs text-muted-foreground">{blocks.status}</p>
-        )}
-        {undone === null && undoOffer === null ? null : (
-          <p className="text-xs text-muted-foreground">{undone ?? undoOffer?.line}</p>
-        )}
-      </CardFrame>
-    </AvalonReviewStatusLine>
+                  ) : null}
+                </div>
+              )}
+            </>
+          )}
+          {decided === null ? null : <p className="text-xs text-muted-foreground">{decided}</p>}
+          {props.ask?.told == null ? null : (
+            <p className="text-xs text-muted-foreground">{props.ask.told}</p>
+          )}
+          {blocks?.status == null || openAsk ? null : (
+            <p className="text-xs text-muted-foreground">{blocks.status}</p>
+          )}
+          {undone === null && undoOffer === null ? null : (
+            <p className="text-xs text-muted-foreground">{undone ?? undoOffer?.line}</p>
+          )}
+        </CardFrame>
+      </AvalonReviewStatusLine>
+    </>
   );
 }
 

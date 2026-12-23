@@ -19,6 +19,7 @@ import { AvalonChatRepository } from "./AvalonChatRepository.ts";
 import { AvalonChatService } from "./AvalonChatServiceKey.ts";
 import type { PersonIdentity } from "./AvalonIdentity.ts";
 import { visibleChatsForPerson } from "./memberAccess.ts";
+import { chatsShownTo } from "./recordChat.ts";
 import { personReads } from "./sharing.ts";
 
 type Candidate = { chatId: string; messageId: string; seq: number; at: string };
@@ -156,11 +157,11 @@ export const searchMessages = Effect.fn("AvalonChatSearch.messages")(function* (
     after = { at: last.at, id: last.messageId };
   }
   const names = new Map<string, string>();
-  for (const chatId of new Set(found.map((one) => one.chatId))) {
-    const chat = Option.getOrUndefined(yield* repo.getChat({ orgId: input.orgId, chatId }));
-    if (chat === undefined) continue;
-    const members = yield* repo.listMembers({ orgId: input.orgId, chatId });
-    names.set(chatId, yield* chatName(reader, { ...chat, members }));
+  const chatIds = [...new Set(found.map((one) => one.chatId))];
+  const stored = chatIds.length === 0 ? [] : yield* repo.listChats({ orgId: input.orgId, chatIds });
+  for (const chat of yield* chatsShownTo(input.orgId, reader.personId, stored)) {
+    const members = yield* repo.listMembers(chat);
+    names.set(chat.chatId, yield* chatName(reader, { ...chat, members }));
   }
   const authors = new Map<string, string>();
   const personIds = [

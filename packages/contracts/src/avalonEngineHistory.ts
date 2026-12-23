@@ -103,6 +103,8 @@ export const AvalonEngineUndoResult = Schema.Union([
     seq: NonNegativeInt,
     wrote: Schema.Array(Schema.Struct({ id: RecordId, kind: Name, rev: NonNegativeInt })),
     say: Words,
+    /** What the step had added that is still there, by name. */
+    stays: Schema.optional(Words),
   }),
   Schema.TaggedStruct("refused", {
     say: Words,

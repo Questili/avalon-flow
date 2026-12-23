@@ -1,7 +1,18 @@
 // mutate.ts: breaks a definition one small way at a time and asks whether its own examples notice.
 // A break nobody could ever meet is left out: only one that changes an answer in a situation the explorer reached counts.
 import { compile, type C, type Def, type Node } from "./lang.ts";
-import { checksOf, cx, DECIMALS, homeOf, isDone, run, type Rec, type State } from "./engine.ts";
+import { CLOSED } from "./closes.ts";
+import {
+  checksOf,
+  closedBy,
+  cx,
+  DECIMALS,
+  homeOf,
+  isDone,
+  run,
+  type Rec,
+  type State,
+} from "./engine.ts";
 import { major, playExamples } from "./examples.ts";
 import { print } from "./formula.ts";
 import { allReads } from "./sight.ts";
@@ -82,6 +93,12 @@ function changes(n: Node): Array<{ now: Node; say: string }> {
     }
     case "add_workdays":
       return [became({ ...n, op: "bin", o: "+" })];
+    case "add_workhours": {
+      const hours = { ...n.b, ty: { ...n.b.ty, unit: "hours" } } as Node;
+      return [became({ ...n, op: "bin", o: "+", b: hours })];
+    }
+    case "workhours":
+      return [became({ ...n, a: n.b, b: n.a })];
     case "agg": {
       const out = n.where && !accepts(n.where) ? [became({ ...n, where: undefined })] : [];
       if (n.from && n.to) out.push(became({ ...n, from: undefined, to: undefined }));
@@ -175,6 +192,11 @@ export function breaks(c: C): Break[] {
           node,
         });
       }
+    for (const one of k.closings) {
+      const at = `kinds.${one.by}.stages.${one.stage}.closes`;
+      const place = { at, path: [one.by, one.stage], kind, rule: CLOSED };
+      out.push({ at, say: `it didn't close ${kind}`, place });
+    }
     for (const rule of ["unique", "apart"] as const)
       if (k[rule])
         out.push({
@@ -190,6 +212,10 @@ const broken = (def: Def | ReadonlyArray<Def>, b: Break): C => {
   if (b.node) {
     const owner = at(c, b.node.path.slice(0, -1));
     owner[b.node.path.at(-1)!] = b.node.now;
+  } else if (b.place.rule === CLOSED) {
+    const k = c.kinds[b.place.kind!]!;
+    const [by, stage] = b.place.path;
+    k.closings = k.closings.filter((one) => one.by !== by || one.stage !== stage);
   } else if (b.place.rule === "unique" || b.place.rule === "apart") {
     delete c.kinds[b.place.kind!]![b.place.rule];
   } else {
@@ -220,6 +246,8 @@ function differs(c: C, d: C, b: Break, s: State): Rec | "figure" | undefined {
     return s.by[kind]!.find(
       (r) => !r.undone && (run(x, at(c, path), r) === true) !== (run(y, at(d, path), r) === true),
     );
+  if (rule === CLOSED)
+    return s.by[kind]!.find((r) => !r.undone && !!closedBy(c, s, r) !== !!closedBy(d, s, r));
   if (rule) {
     const bad = (of: C) => checksOf(of).all.find((q) => q.kind === kind && q.name === rule)?.bad;
     const [p, q] = [bad(c), bad(d)];
@@ -231,7 +259,7 @@ function differs(c: C, d: C, b: Break, s: State): Rec | "figure" | undefined {
 }
 /** The records a break turns on, with only the facts its formula reads. */
 const describe = (c: C, s: State, only: Rec | "figure", place: Place): string => {
-  const from = at(c, place.path);
+  const from = place.rule === CLOSED ? undefined : at(c, place.path);
   const reads = from?.op ? allReads(c, from, place.kind ?? "") : [];
   const read = new Map<string, Set<string>>();
   for (const r of reads) {
@@ -283,6 +311,18 @@ export const formatExampleYaml = (ex: Example): string =>
     `  steps:`,
     ...ex.steps.map((step) => `    - ${yamlFlow(step)}`),
   ].join("\n");
+
+/** A Space can't play a story that fills in a field another one adds to its kinds, so that one keeps it. */
+const examplesOf = (c: C, examples: ReadonlyArray<Example>) => {
+  const [adder] = examples.flatMap(({ steps }) =>
+    steps.flatMap((step) =>
+      Object.keys((step.add && step.with) || {}).flatMap(
+        (field) => c.kinds[step.add!]?.fields[field]?.from ?? [],
+      ),
+    ),
+  );
+  return adder === undefined ? "examples" : `examples of ${adder}`;
+};
 
 const asId = (id: string) => id.replace(":", "_");
 const pathSteps = (c: C, seen: Seen): Array<Record<string, unknown>> | undefined => {
@@ -390,7 +430,7 @@ function unshownStages(c: C, reached: ReadonlyArray<Seen>): Unnoticed[] {
               }
             }
             const snippet = ready
-              ? `\nPaste under examples (check the expected answer):\n${formatExampleYaml(ready)}`
+              ? `\nPaste under ${examplesOf(c, [ready])} (check the expected answer):\n${formatExampleYaml(ready)}`
               : `\nAdd an expect step once a record reaches "${stage}"${done === undefined ? ", saying whether its `done` is true or false." : `, such as this (check the answer):\n  - {expect: {${k.name}_1.done: ${done}}}`}`;
             return {
               at: `kinds.${k.name}.stages.${stage}`,
@@ -406,6 +446,10 @@ const reader = (c: C, x: ReturnType<typeof cx>) => {
   const words = (kind: string, name: string, r: Rec) => {
     const value = c.kinds[kind]!.values[name];
     const ty = (value?.node ?? c.kinds[kind]!.fields[name])!.ty;
+    if (value && ty.t === "link") {
+      const to = run(x, value.node, r);
+      return to === null ? null : asId(String(to));
+    }
     return major(ty, value ? run(x, value.node, r) : (r.f[name] ?? null), r.cur);
   };
   return {
@@ -550,7 +594,7 @@ export function unnoticed(
             ? `No example would notice if ${says.join("; or if ")}.`
             : `No example would notice any of these ${says.length} slips:\n${says.map((one) => `  - if ${one}`).join("\n")}`;
       const tail = examples.length
-        ? `\nPaste under examples (check the expected answers):\n${examples.map(formatExampleYaml).join("\n")}`
+        ? `\nPaste under ${examplesOf(c, examples)} (check the expected answers):\n${examples.map(formatExampleYaml).join("\n")}`
         : ` ${fallback}`;
       return { at: place, say: `${lead}${tail}`, steps };
     }),

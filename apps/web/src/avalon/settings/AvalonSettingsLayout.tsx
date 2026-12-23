@@ -30,8 +30,12 @@ export function AvalonSettingsPage(props: {
       {props.purpose === undefined && props.action === undefined ? null : (
         // On a narrow screen the action goes under the purpose, so it never squeezes the sentence.
         <div className="flex min-h-8 flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
-          <p className="text-pretty pt-1 text-sm text-muted-foreground">{props.purpose}</p>
-          {props.action === undefined ? null : <div className="shrink-0">{props.action}</div>}
+          {props.purpose === undefined ? null : (
+            <p className="text-pretty pt-1 text-sm text-muted-foreground">{props.purpose}</p>
+          )}
+          {props.action === undefined ? null : (
+            <div className="ms-auto shrink-0">{props.action}</div>
+          )}
         </div>
       )}
       {props.children}

@@ -51,12 +51,13 @@ export const wakeupOfRuns = (
             AND json_extract(first.payload_json, '$.userMessageId') = ${STORED_ID.wakeupMsg} || w.wakeup_id
           ORDER BY first.ordinal LIMIT 1
         )))
-        -- A late steer or follow-up, sent after this wake-up's own run (AvalonIdentity).
+        -- A late steer or follow-up, in this wake-up's own run (a provider that takes none
+        -- mid-prompt starts that run again on it) or a later one (AvalonIdentity).
         OR ((json_extract(root.payload_json, '$.userMessageId') IN (
               ${STORED_ID.rescueMsg} || w.wakeup_id, ${AVALON_NUDGE_MESSAGE_PREFIX} || w.wakeup_id)
             OR substr(json_extract(root.payload_json, '$.userMessageId'), 1, length(w.wakeup_id) + 15)
               = ${STORED_ID.steerMsg} || w.wakeup_id || ':')
-          AND root.ordinal > (SELECT own.ordinal FROM orchestration_v2_projection_runs own
+          AND root.ordinal >= (SELECT own.ordinal FROM orchestration_v2_projection_runs own
             WHERE own.thread_id = w.thread_id AND own.run_id = w.run_id))))
         -- T3's notice that a delegated task finished, in the run this wake-up took over: only
         -- Avalon Flow sets run_id, and only to such a run (TaskWake).

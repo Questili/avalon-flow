@@ -161,7 +161,8 @@ kinds:
       first_half: "tax - second_half - whole_tax"
       second_half: "if(in_halves = 'yes', round(tax / 2), 0)"
       whole_tax: "if(in_halves = 'yes', 0, tax)"
-      whole_tax_name: "if(blank(company.state_tax_name), company.tax_name, 'IGST')"
+      # Without both places nobody knows which tax it is, also where they were filled in after it was issued.
+      whole_tax_name: "if(blank(company.state_tax_name) or blank(company.state) or blank(billed_place) or splits_here = 'yes', company.tax_name, 'IGST')"
       one_rate:
         {
           is: "if(if(count(lines) = 0, not blank(typed_tax) and typed_tax != tax_at_rate, count(lines where not blank(tax_percent)) > 0), 0, tax_percent)",
@@ -685,7 +686,7 @@ kinds:
       first_half: "tax - second_half - whole_tax"
       second_half: "if(in_halves = 'yes', round(tax / 2), 0)"
       whole_tax: "if(in_halves = 'yes', 0, tax)"
-      whole_tax_name: "if(blank(company.state_tax_name), company.tax_name, 'IGST')"
+      whole_tax_name: "if(blank(company.state_tax_name) or blank(company.state) or blank(billed_place), company.tax_name, 'IGST')"
       one_rate:
         {
           is: "if(if(count(quote_lines) = 0, not blank(typed_tax) and typed_tax != tax_at_rate, count(quote_lines where not blank(tax_percent)) > 0), 0, tax_percent)",
@@ -2212,6 +2213,29 @@ examples:
       - { expect: { card.total: 1180, card.tax: 180 } }
       - { add: quotes, as: later, with: { what: Price to come, tax_percent: 18 } }
       - { expect: { later.total: 0, later.tax: 0 } }
+  - say: Nobody has said which state the company is in. An invoice and a quote with tax say GST, and never guess that it is IGST.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: IN,
+        state_tax_name: SGST,
+        tax_name: GST,
+        tax_id_name: GSTIN,
+        tax_registered: "yes",
+        tax_number: 29AABCT1234F1Z5,
+        tax_rate: 18,
+      }
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods, place_of_supply: Karnataka } }
+      - {
+          add: invoices,
+          as: bill,
+          with: { what: Labels, client: kaveri, typed_total: 1180, due: 2027-01-05 },
+        }
+      - { expect: { bill.whole_tax_name: GST, bill.whole_tax: 180 } }
+      - { add: quotes, as: q, with: { what: Labels, client: kaveri, typed_total: 1180 } }
+      - { expect: { q.whole_tax_name: GST, q.whole_tax: 180 } }
   - say: Tidewater is in Karnataka. A sale to Kaveri in the same state is taxed half as CGST and half as SGST, to the paisa. A sale to Deccan in Maharashtra has one IGST. Both say who they bill and carry the company's SAC code.
     today: 2026-12-22
     me: rhea
@@ -2256,7 +2280,7 @@ examples:
               near.first_half: 1080.38,
               near.second_half: 1080.38,
               near.whole_tax: 0,
-              near.whole_tax_name: IGST,
+              near.whole_tax_name: GST,
               near.one_rate: 18,
               near.half_rate: 9,
               near.in_halves: "yes",
@@ -2289,7 +2313,7 @@ examples:
               art.part_rate: 5,
               art.at_rate: 10204.2,
               art.half_rate: 2.5,
-              art.whole_tax_name: IGST,
+              art.whole_tax_name: GST,
               art.rate_tax: 510.21,
               art.rate_first: 255.1,
               art.rate_second: 255.11,

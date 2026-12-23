@@ -103,7 +103,6 @@ describe("avalonSettingsGroups", () => {
     expect(groups("coOwner")[1]?.pages).toEqual([
       "team",
       "agents",
-      "check-ins",
       "memory",
       "company",
       "connections",
@@ -118,7 +117,7 @@ describe("avalonSettingsGroups", () => {
       notifications: false,
       rules: true,
     });
-    expect(owner[1]?.pages.slice(4, 6)).toEqual(["company", "rules"]);
+    expect(owner[1]?.pages.slice(3, 5)).toEqual(["company", "rules"]);
     expect(avalonSettingsPageOf("rules", owner)).toBe("rules");
     expect(avalonSettingsPageOf("rules", groups("coOwner"))).toBe("profile");
     expect(avalonSettingsPageOf("rules", groups("member"))).toBe("profile");

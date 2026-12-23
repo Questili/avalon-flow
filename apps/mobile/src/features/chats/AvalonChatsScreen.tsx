@@ -1,15 +1,11 @@
-import { avalonReachableMainAgent } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
-import { AVALON_MONEY } from "@t3tools/client-runtime/avalon/avalonMoney";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_CHIEF_OF_STAFF } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
-import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import {
-  formatCompactRelativeTime,
-  msUntilRelativeTimeChange,
-} from "@t3tools/client-runtime/relative-time";
 import type { AvalonNewChatAgent } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -20,18 +16,18 @@ import {
   type AvalonChatsSettleAfterHours,
   type AvalonLeadsListResult,
   type AvalonOrgId,
+  type AvalonPeopleProfilesResult,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Pressable, View, type ScrollViewProps } from "react-native";
 
 import { AppBar } from "./components/AvalonAppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
-import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RowPressable } from "../../components/ui/RowPressable";
@@ -48,6 +44,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AvalonMemoryEntry } from "./AvalonMemoryScreen";
 import { AvalonOnboardingCard } from "./AvalonOnboardingCard";
 import { AvalonTeamEntry } from "./AvalonTeamScreen";
+import { AvalonConnectAi } from "./components/AvalonIntro";
 import { AvalonPlaceEntries } from "./components/AvalonPlaceEntries";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import {
@@ -60,7 +57,6 @@ import {
   AvalonChatSwipeGroupContext,
 } from "./components/AvalonChatSwipe";
 import { AvalonInboxNotice, AvalonScreenState } from "./components/AvalonScreenState";
-import { AvalonWaitingBanner } from "./components/AvalonWaitingBanner";
 import {
   avalonChatWaitingMessage,
   selectAvalonInboxView,
@@ -83,7 +79,6 @@ import {
   avalonChatsSettleAfterHours,
   avalonRoomLine,
   AVALON_CHATS_PIN,
-  AVALON_CHATS_SECTIONS,
   AVALON_CHATS_UNREAD,
   avalonChatListRowMarksUnread,
   avalonChatsSettledLine,
@@ -93,15 +88,17 @@ import {
   AVALON_CHATS_EMPTY,
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
+import { avalonOwnerNameAskedKey } from "@t3tools/client-runtime/avalon/avalonOnboarding";
+import { avalonOwnerToName } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import {
   avalonDirectory,
-  avalonWaitingBannerView,
   type AvalonChatRowView,
   type AvalonDirectory,
   type AvalonInboxScreenState,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { useNowMinuteMs } from "../../lib/clock";
 import { avalonClient } from "./state/avalonClient";
+import { useAvalonRowTime } from "./state/useAvalonRowTime";
 import { avalonWaiting } from "./state/avalonWaiting";
 import { useAvalonWaitingCount } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
 import {
@@ -110,9 +107,11 @@ import {
 } from "./state/avalonChatsSettledOpen";
 import { avalonJoinedNameAtom } from "./state/avalonJoin";
 import {
-  avalonOpenSpaceWaitCount,
-  avalonWaitingBannerWithSpaces,
-} from "@t3tools/client-runtime/avalon/engine/waits";
+  dismissAvalonOnboardingAtom,
+  avalonOnboardingDismissedAtom,
+} from "./state/avalonOnboardingDismissed";
+import { avalonOpenSpaceWaitCount } from "@t3tools/client-runtime/avalon/engine/waits";
+import { useAvalonFirstAgent } from "./state/useAvalonFirstAgent";
 import { useAvalonOpenAgentChat } from "./state/useAvalonOpenChat";
 import { useAvalonInboxShown, useAvalonOpen } from "./state/useAvalonAttention";
 import { useAvalonInboxAt } from "./state/useAvalonInbox";
@@ -228,7 +227,9 @@ function AvalonChatsForHost({
   const jumpedWaiting = useRef(new Map<string, string>());
   const openTarget =
     host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
-  const spaceWaitsCount = avalonOpenSpaceWaitCount(useAvalonOpen(openTarget));
+  const waiting =
+    avalonOpenSpaceWaitCount(useAvalonOpen(openTarget)) +
+    (state._tag === "ready" ? selectAvalonInboxView(state.inbox.value).waiting.length : 0);
   const header = useAvalonChatsBar(newLeadAt, bar, canAddLead);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -239,7 +240,6 @@ function AvalonChatsForHost({
             : "no-search"
         }
         header={header}
-        spaceWaitsCount={spaceWaitsCount}
         onRefresh={reread}
         searchOrg={canSearch ? orgId : null}
         state={state}
@@ -248,7 +248,6 @@ function AvalonChatsForHost({
         bottomClearance={bottomClearance}
         {...(empty === undefined ? {} : { empty })}
         mainAgentId={leads?.teamAgentId ?? null}
-        mainAgentReachable={avalonReachableMainAgent(leads) !== null}
         settleAfterHours={settleAfterHours}
         paused={leads === null ? null : avalonPausedAgents(leads.leads)}
         agents={agents}
@@ -267,7 +266,10 @@ function AvalonChatsForHost({
                 personId={myPersonId}
               />
             ) : null}
-            {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
+            {state._tag === "ready" &&
+            orgId !== null &&
+            myPersonId !== null &&
+            leads?.leads.length !== 0 ? (
               <AvalonOnboardingCard
                 environmentId={state.environmentId}
                 orgId={orgId}
@@ -289,6 +291,7 @@ function AvalonChatsForHost({
                   <AvalonPlaceEntries
                     environmentId={newLeadAt.environmentId}
                     orgId={newLeadAt.orgId}
+                    waiting={waiting}
                   />
                   <AvalonMemoryEntry
                     environmentId={newLeadAt.environmentId}
@@ -306,13 +309,9 @@ function AvalonChatsForHost({
         {...(newLeadAt === null
           ? {}
           : { onNewChat: () => navigation.navigate("AvalonPeoplePick", newLeadAt) })}
-        {...(newLeadAt === null || !canAddLead
+        {...(newLeadAt === null
           ? {}
-          : {
-              onCreateFirstAgent: () =>
-                navigation.navigate("AvalonLeadForm", { ...newLeadAt, suggest: "chief" }),
-            })}
-        onOpenWaiting={() => navigation.navigate("AvalonWaiting")}
+          : { firstAgentAt: { environmentId: newLeadAt.environmentId, orgId: newLeadAt.orgId } })}
         onOpenChat={(chatId) => {
           if (state._tag !== "ready") return;
           const chat = state.inbox.value.chats.find((held) => held.chatId === chatId);
@@ -334,6 +333,9 @@ function AvalonChatsForHost({
           });
         }}
       />
+      {openTarget === null || myPersonId === null ? null : (
+        <AvalonOwnerName {...openTarget} personId={myPersonId} profiles={profiles} />
+      )}
     </View>
   );
 }
@@ -351,6 +353,7 @@ function AvalonJoinedName(props: {
   const canEdit = useAtomValue(avalonClient.profileUpdate.permissionAtom(props.environmentId));
   const { held } = useAvalonProfiles(joined ? props.environmentId : null, props.orgId);
   const mine = held?.profiles.find((profile) => profile.personId === props.personId) ?? null;
+  const asked = useAtomSet(dismissAvalonOnboardingAtom);
   if (!joined || mine === null) return null;
   if (canEdit && mine.canEdit !== false) {
     return (
@@ -358,7 +361,11 @@ function AvalonJoinedName(props: {
         environmentId={props.environmentId}
         orgId={props.orgId}
         profile={mine}
-        onDone={() => setJoined(null)}
+        onDone={() => {
+          if (avalonOwnerToName(held, props.personId) !== null)
+            asked(avalonOwnerNameAskedKey(props.environmentId, props.orgId, props.personId));
+          setJoined(null);
+        }}
       />
     );
   }
@@ -373,6 +380,44 @@ function AvalonJoinedName(props: {
           orgId: props.orgId,
           personId: mine.personId,
         });
+      }}
+    />
+  );
+}
+
+/** Asks an owner still called "Owner" for their name, once on this phone. */
+function AvalonOwnerName(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
+  readonly personId: string;
+  readonly profiles: AvalonPeopleProfilesResult | null;
+}) {
+  const { environmentId, orgId, personId } = props;
+  const joined = useAtomValue(avalonJoinedNameAtom) === environmentId;
+  const canEdit = useAtomValue(avalonClient.profileUpdate.permissionAtom(environmentId));
+  const dismissed = useAtomValue(avalonOnboardingDismissedAtom);
+  const dismiss = useAtomSet(dismissAvalonOnboardingAtom);
+  const focused = useIsFocused();
+  // Opens only over this screen, and stays up when the first agent's chat opens under it.
+  const [step, setStep] = useState<"waiting" | "asking" | "asked">("waiting");
+  const key = avalonOwnerNameAskedKey(environmentId, orgId, personId);
+  const profile = avalonOwnerToName(props.profiles, personId);
+  const due =
+    profile !== null &&
+    canEdit &&
+    !joined &&
+    AsyncResult.isSuccess(dismissed) &&
+    !dismissed.value.has(key);
+  if (step === "waiting" && due && focused) setStep("asking");
+  if (step !== "asking" || profile === null) return null;
+  return (
+    <AvalonJoinSetupSheet
+      environmentId={environmentId}
+      orgId={orgId}
+      profile={profile}
+      onDone={() => {
+        setStep("asked");
+        dismiss(key);
       }}
     />
   );
@@ -455,22 +500,18 @@ export function AvalonChatsView(props: {
   readonly empty?: { readonly title: string; readonly detail: string };
   /** Room under the last row for a tab dock drawn over the list. */
   readonly bottomClearance?: number;
-  readonly onOpenWaiting: () => void;
   readonly onOpenChat: (chatId: AvalonChatRowView["chatId"]) => void;
-  /** A company with no chats yet starts here: its first agent, the Chief of staff suggested. */
-  readonly onCreateFirstAgent?: () => void;
+  /** Where a company with no agent yet gets its first one, in place of an empty list. */
+  readonly firstAgentAt?: AvalonScreenTarget;
   /** Agents the viewer may message and has no chat with yet, under the chats. */
   readonly agents?: ReadonlyArray<AvalonNewChatAgent>;
   readonly onOpenAgent?: (agentId: AvalonAgentId) => void;
   /** The host's team agent, whose chat stays on top; null when off or not read yet. */
   readonly mainAgentId?: AvalonAgentId | null;
-  /** The viewer may message the team agent, so Quick drop can start that chat. */
-  readonly mainAgentReachable?: boolean;
   /** Hours after a chat's newest message before a read chat settles; defaults to 12. */
   readonly settleAfterHours?: AvalonChatsSettleAfterHours;
   /** Which agents are paused; null until the agents list is read. */
   readonly paused?: AvalonPausedAgents | null;
-  readonly spaceWaitsCount?: number;
 }) {
   const gt = useGT();
   const { state, onOpenChat } = props;
@@ -490,10 +531,6 @@ export function AvalonChatsView(props: {
   };
   const inbox = state._tag === "ready" ? state.inbox.value : null;
   const view = inbox === null ? null : selectAvalonInboxView(inbox);
-  const banner = avalonWaitingBannerWithSpaces(
-    view === null ? null : avalonWaitingBannerView(view.waiting, view.waitsFor, inbox?.chats),
-    props.spaceWaitsCount ?? 0,
-  );
   const rows = view === null ? [] : avalonChatListRows(view, props.directory, props.paused ?? null);
   const agents =
     props.agents === undefined ||
@@ -505,6 +542,18 @@ export function AvalonChatsView(props: {
         onOpen={props.onOpenAgent}
       />
     );
+  const nothing = (
+    <EmptyState
+      title={props.empty?.title ?? AVALON_CHATS_EMPTY.title}
+      {...(props.onNewChat === undefined
+        ? { detail: props.empty?.detail ?? AVALON_CHATS_EMPTY.none }
+        : {
+            detail: gt`Start a chat with a teammate or an agent.`,
+            actionLabel: AVALON_PEOPLE_CHAT.newChat,
+            onAction: props.onNewChat,
+          })}
+    />
+  );
   const list =
     state._tag !== "ready" || view === null || (!words && view.rows.length === 0) ? (
       <AvalonScrollView
@@ -524,35 +573,11 @@ export function AvalonChatsView(props: {
         >
           {() => (
             <>
-              {banner === null ? null : (
-                <View className="-mx-4">
-                  <AvalonWaitingBanner view={banner} onPress={props.onOpenWaiting} />
-                </View>
-              )}
               {props.memory == null ? null : <View className="-mx-4">{props.memory}</View>}
-              {props.onCreateFirstAgent === undefined ? (
-                <EmptyState
-                  title={props.empty?.title ?? AVALON_CHATS_EMPTY.title}
-                  {...(props.onNewChat === undefined
-                    ? { detail: props.empty?.detail ?? AVALON_CHATS_EMPTY.none }
-                    : {
-                        detail: gt`Start a chat with a teammate or an agent.`,
-                        actionLabel: AVALON_PEOPLE_CHAT.newChat,
-                        onAction: props.onNewChat,
-                      })}
-                />
+              {props.firstAgentAt === undefined ? (
+                nothing
               ) : (
-                <EmptyState
-                  title={AVALON_CHATS_EMPTY.firstAgent}
-                  detail={AVALON_CHATS_EMPTY.chiefPitch}
-                  action={
-                    <Button
-                      tone="primary"
-                      label={AVALON_MONEY.createChief}
-                      onPress={props.onCreateFirstAgent}
-                    />
-                  }
-                />
+                <AvalonFirstAgentOr target={props.firstAgentAt}>{nothing}</AvalonFirstAgentOr>
               )}
               {agents === null ? null : <View className="-mx-4">{agents}</View>}
             </>
@@ -568,14 +593,10 @@ export function AvalonChatsView(props: {
         filter={words && canSearch ? { words, orgId: searchOrg } : null}
         directory={props.directory}
         mainAgentId={props.mainAgentId ?? null}
-        mainAgentReachable={props.mainAgentReachable ?? false}
         settleAfterHours={props.settleAfterHours ?? AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
         bottomClearance={props.bottomClearance ?? 0}
-        banner={words ? null : banner}
         memory={words ? null : props.memory}
         agents={words ? null : agents}
-        {...(props.onOpenAgent === undefined ? {} : { onOpenAgent: props.onOpenAgent })}
-        onOpenWaiting={props.onOpenWaiting}
         onOpenChat={onOpenChat}
       />
     );
@@ -601,13 +622,33 @@ export function AvalonChatsView(props: {
   );
 }
 
+/** A company with no agent yet: its Chief of staff is made and its chat opens. */
+function AvalonFirstAgentOr(props: {
+  readonly target: AvalonScreenTarget;
+  readonly children: ReactElement;
+}) {
+  const m = useMessages();
+  const first = useAvalonFirstAgent(props.target);
+  if (first === null) return props.children;
+  if (first._tag === "making") return <AvalonChatRowSkeletons />;
+  if (first._tag === "account")
+    return (
+      <AvalonConnectAi
+        environmentId={props.target.environmentId}
+        agentName={AVALON_CHIEF_OF_STAFF.name}
+      />
+    );
+  return (
+    <EmptyState
+      title={AVALON_CHIEF_OF_STAFF.name}
+      detail={first.problem}
+      actionLabel={m(AVALON_RETRY)}
+      onAction={first.retry}
+    />
+  );
+}
+
 type AvalonChatsItem =
-  | {
-      readonly type: "section";
-      readonly id: "main-desk" | "active-breakouts" | "team-chats";
-      readonly title: string;
-      readonly quickDrop?: boolean;
-    }
   | {
       readonly type: "chat";
       readonly row: AvalonChatListRow;
@@ -631,18 +672,14 @@ function AvalonChatsFoldedList(props: {
   readonly rows: ReadonlyArray<AvalonChatListRow>;
   readonly directory: AvalonDirectory;
   readonly mainAgentId: AvalonAgentId | null;
-  readonly mainAgentReachable: boolean;
   readonly settleAfterHours: AvalonChatsSettleAfterHours;
   readonly bottomClearance: number;
-  readonly banner: ReturnType<typeof avalonWaitingBannerView>;
   readonly memory: ReactNode;
   readonly agents: ReactElement | null;
-  readonly onOpenAgent?: (agentId: AvalonAgentId) => void;
-  readonly onOpenWaiting: () => void;
   readonly onOpenChat: (chatId: AvalonChatRowView["chatId"]) => void;
 }) {
   const bottomInset = useAvalonBottomInset();
-  const { state, onOpenChat, banner, filter } = props;
+  const { state, onOpenChat, filter } = props;
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
@@ -680,17 +717,6 @@ function AvalonChatsFoldedList(props: {
   const saveOpen = useAtomSet(setAvalonChatsSettledOpenAtom);
   const [openNow, setOpenNow] = useState<boolean | null>(null);
   const open = openNow ?? (AsyncResult.isSuccess(saved) && saved.value);
-  const chiefRow = sections.mainDesk[0] ?? null;
-  const { mainAgentId, onOpenAgent } = props;
-  const onQuickDrop =
-    chiefRow !== null
-      ? () => onOpenChat(chiefRow.chat.chatId)
-      : mainAgentId !== null && props.mainAgentReachable && onOpenAgent !== undefined
-        ? () => onOpenAgent(mainAgentId)
-        : null;
-  // Before the first message to the Chief of staff, the desk holds only Quick drop.
-  const showMainDesk = sections.mainDesk.length > 0 || onQuickDrop !== null;
-  const showSectionHeaders = showMainDesk || sections.activeBreakouts.length > 0;
   const canPin = useAtomValue(avalonClient.pin.permissionAtom(state.environmentId));
   const runPin = useAtomCommand(avalonClient.pin, AVALON_CHATS_PIN.failed);
   const pinOf = (row: AvalonChatListRow) =>
@@ -742,41 +768,9 @@ function AvalonChatsFoldedList(props: {
         chat(row, groups.statuses.get(row)),
       )
     : [
-        ...(showMainDesk
-          ? [
-              {
-                type: "section" as const,
-                id: "main-desk" as const,
-                title: m(AVALON_CHATS_SECTIONS.mainDesk),
-                quickDrop: onQuickDrop !== null,
-              },
-              ...sections.mainDesk.map((row) => chat(row, groups.statuses.get(row))),
-            ]
-          : []),
-        ...(sections.activeBreakouts.length === 0
-          ? []
-          : [
-              {
-                type: "section" as const,
-                id: "active-breakouts" as const,
-                title: m(AVALON_CHATS_SECTIONS.activeBreakouts),
-              },
-              ...sections.activeBreakouts.map((row) => chat(row, groups.statuses.get(row))),
-            ]),
-        ...(sections.teamChats.length === 0
-          ? []
-          : [
-              ...(showSectionHeaders
-                ? [
-                    {
-                      type: "section" as const,
-                      id: "team-chats" as const,
-                      title: m(AVALON_CHATS_SECTIONS.teamChats),
-                    },
-                  ]
-                : []),
-              ...sections.teamChats.map((row) => chat(row, groups.statuses.get(row))),
-            ]),
+        ...[...sections.mainDesk, ...sections.activeBreakouts, ...sections.teamChats].map((row) =>
+          chat(row, groups.statuses.get(row)),
+        ),
         ...(sections.settled.length === 0
           ? []
           : [
@@ -798,13 +792,7 @@ function AvalonChatsFoldedList(props: {
         }}
         data={items}
         ListEmptyComponent={
-          filter ? (
-            <EmptyState
-              variant="plain"
-              title={gt`No matching chats`}
-              detail={gt`Try another name.`}
-            />
-          ) : null
+          filter ? <EmptyState variant="plain" title={gt`No matching chats`} detail="" /> : null
         }
         ListFooterComponent={
           filter ? (
@@ -823,51 +811,18 @@ function AvalonChatsFoldedList(props: {
             props.agents
           )
         }
-        keyExtractor={(item) =>
-          item.type === "chat"
-            ? item.row.chat.chatId
-            : item.type === "section"
-              ? `section:${item.id}`
-              : "settled"
-        }
+        keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
         getItemType={(item) => item.type}
         estimatedItemSize={64}
         recycleItems
         renderItem={({ item, index }) => {
-          if (item.type === "section")
-            return (
-              <View className="flex-row items-center justify-between gap-2 px-5 pb-0.5 pt-2">
-                <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-                  {item.title}
-                </Text>
-                {item.quickDrop && onQuickDrop !== null ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={m(AVALON_CHATS_SECTIONS.quickDropLabel)}
-                    onPress={onQuickDrop}
-                    className="min-h-[44px] justify-center px-1 active:opacity-60"
-                  >
-                    <View className="flex-row items-center gap-1 rounded-full bg-subtle px-2.5 py-1">
-                      <SymbolView
-                        name="tray.and.arrow.down"
-                        size={12}
-                        tintColorClassName="accent-icon-muted"
-                        type="monochrome"
-                      />
-                      <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-                        {m(AVALON_CHATS_SECTIONS.quickDrop)}
-                      </Text>
-                    </View>
-                  </Pressable>
-                ) : null}
-              </View>
-            );
           if (item.type === "settled")
             return (
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded: open }}
-                className="min-h-[48px] justify-center gap-1 px-5 py-2 active:opacity-60"
+                accessibilityHint={m(avalonChatsSettledLine(props.settleAfterHours))}
+                className="min-h-[48px] justify-center px-5 py-2 active:opacity-60"
                 onPress={() => {
                   setOpenNow(!open);
                   saveOpen(!open);
@@ -882,9 +837,6 @@ function AvalonChatsFoldedList(props: {
                     tintColorClassName="accent-icon-muted"
                   />
                 </View>
-                <Text textRole="caption" className="text-foreground-muted">
-                  {m(avalonChatsSettledLine(props.settleAfterHours))}
-                </Text>
               </Pressable>
             );
           const pin = item.pinnable ? pinOf(item.row) : undefined;
@@ -921,12 +873,6 @@ function AvalonChatsFoldedList(props: {
         ListHeaderComponent={
           <>
             <AvalonInboxNotice state={state} className="px-4 pb-2 pt-2" />
-            {banner === null ? null : (
-              <>
-                <AvalonWaitingBanner view={banner} onPress={props.onOpenWaiting} />
-                <View className="ml-5 h-px bg-border-subtle" />
-              </>
-            )}
             {props.memory}
           </>
         }
@@ -997,26 +943,6 @@ function AvalonAgentsToMessage(props: {
       ) : null}
     </View>
   );
-}
-
-/** A row's time as T3's RelativeTime words it ("5m"), shown and spoken; one timer per row. */
-function useAvalonRowTime(sentAt: string | null): string | null {
-  const messages = useMessages();
-  const subscribe = (onChange: () => void) => {
-    let cancel: (() => void) | undefined;
-    const schedule = () => {
-      const delayMs = sentAt === null ? null : msUntilRelativeTimeChange(sentAt);
-      if (delayMs === null) return;
-      cancel = scheduleAvalonBounded({ delayMs, maxRuns: 1 }, () => {
-        onChange();
-        schedule();
-      });
-    };
-    schedule();
-    return () => cancel?.();
-  };
-  const read = () => (sentAt === null ? null : formatCompactRelativeTime(sentAt, messages));
-  return useSyncExternalStore(subscribe, read, read);
 }
 
 /**

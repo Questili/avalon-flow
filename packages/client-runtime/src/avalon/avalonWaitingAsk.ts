@@ -31,7 +31,7 @@ function avalonAskDay(atMs: number, nowMs: number): string {
 }
 
 /**
- * An agent's open question in Waiting on you: what it does on which day unless answered, and its
+ * An agent's open question on Home: what it does on which day unless answered, and its
  * answers to tap in place. Null for any other waiting item, or one from a host without it.
  */
 export function avalonWaitingAskView(
@@ -57,7 +57,7 @@ export function avalonWaitingAskView(
   };
 }
 
-/** A tap in Waiting on you: one of the question's answers, or its Dismiss. */
+/** A tap on Home: one of the question's answers, or its Dismiss. */
 export const avalonWaitingAskInput = (
   target: AvalonWaitingAskView["target"],
   optionId: string,

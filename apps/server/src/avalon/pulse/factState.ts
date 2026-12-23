@@ -1,7 +1,6 @@
 import {
   AvalonAgentId,
   AvalonPersonId,
-  AvalonRecordId,
   type AvalonOrgId,
   type AvalonPulseHandled,
 } from "@t3tools/contracts";
@@ -10,7 +9,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ownerLevelPeople } from "../people/AvalonAccess.ts";
-import { asideOf, liveHolds } from "./holds.ts";
 import type { Viewer } from "./AvalonPulse.ts";
 import { iso } from "./senses/shared.ts";
 
@@ -103,33 +101,4 @@ export const personHandledRecords = Effect.fn("AvalonPulse.personHandledRecords"
   for (const fact of facts)
     if (handledOf(stored.get(fact.key), at, reader) !== null) handled.add(fact.recordId);
   return handled;
-});
-
-/**
- * Whether any of `keys` still needs its holder `personId` at `at`, as the pulse tells holders: last
- * sensed and not cleared, in no one's hands, and set aside neither for the company nor by them.
- */
-export const factsStand = Effect.fn("AvalonPulse.factsStand")(function* (
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-  keys: ReadonlyArray<string>,
-  at: number,
-) {
-  if (keys.length === 0) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const stored = yield* storedRows(orgId, keys);
-  const open = yield* sql<{ key: string; recordId: string | null }>`SELECT
-      fact_key AS key, subject_record_id AS "recordId" FROM avalon_pulse_facts
-    WHERE org_id = ${orgId} AND fact_key IN ${sql.in(keys)} AND cleared_at IS NULL
-    ORDER BY fact_key`;
-  const holds = open.length === 0 ? [] : yield* liveHolds(orgId, at);
-  return open.some(
-    (fact) =>
-      handledOf(stored.get(fact.key), at) === null &&
-      asideOf(
-        { subject: fact.recordId === null ? {} : { recordId: AvalonRecordId.make(fact.recordId) } },
-        holds,
-        { _tag: "people", people: [personId] },
-      ) === undefined,
-  );
 });

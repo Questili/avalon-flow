@@ -18,14 +18,8 @@ import {
   type AvalonWidget,
   type AvalonWidgetsActInput,
 } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
 import { mSource, msg, type M } from "gt-i18n";
 
-import {
-  readAvalonAskInPlace,
-  type AvalonAskInPlaceCard,
-  type AvalonAsksGetResult,
-} from "./avalonAskRead.ts";
 import { avalonChoiceActInput, avalonChoiceCardState } from "./avalonChoicePresentation.ts";
 
 export type { AvalonAskInPlaceCard, AvalonAsksGetResult } from "./avalonAskRead.ts";
@@ -337,9 +331,19 @@ export function avalonAskView(
   const asked = who(state, viewer, card);
   const blocks = state.blocks === undefined ? null : decodeAvalonAskBlocks(state.blocks);
   if (blocks === null || blocks.v > AVALON_ASK_BLOCKS_VERSION) return { ...asked, kind: "legacy" };
+  const indexOf = (does: AvalonAskButtonView["does"]) =>
+    blocks.buttons.findIndex((button) => doesOf(button) === does);
   const marked = blocks.buttons.findIndex((button) => button.main === true);
+  // Several answers stand level: the first is no better than the rest unless the ask says so.
+  const isChoice = blocks.buttons.filter((button) => doesOf(button) === "answer").length > 1;
   const main =
-    marked !== -1 ? marked : blocks.buttons.findIndex((button) => doesOf(button) !== "action");
+    marked !== -1
+      ? marked
+      : indexOf("submit") !== -1
+        ? indexOf("submit")
+        : isChoice
+          ? -1
+          : indexOf("answer");
   const ownerLevel = avalonOwnerLevel(viewer.access ?? undefined);
   const buttons = blocks.buttons.map((button, index): AvalonAskButtonView => ({
     id: button.id,
@@ -405,7 +409,7 @@ export function avalonAskEnded(
   viewerPersonId: AvalonPersonId | null,
   settled: {
     readonly answer: { readonly label: string; readonly personId: AvalonPersonId } | null;
-    readonly outcome: { readonly text: string; readonly refused: boolean } | null;
+    readonly outcome: { readonly text: string } | null;
     readonly closedLine: string;
   },
   resolve: M = mSource,
@@ -427,16 +431,10 @@ export function avalonAskEnded(
           )
         : view.answerWords !== null && who !== null
           ? `${who} replied: “${view.answerWords}”`
-          : settled.outcome?.refused === true
-            ? settled.outcome.text
+          : settled.outcome !== null && settled.outcome.text.trim() !== settled.answer?.label
+            ? settled.outcome.text.trim()
             : settled.answer !== null && who !== null
-              ? [
-                  `${who} chose “${oneLine(settled.answer.label)}”.`,
-                  ...(settled.outcome === null ||
-                  settled.outcome.text.trim() === settled.answer.label
-                    ? []
-                    : [settled.outcome.text.trim()]),
-                ].join(" ")
+              ? `${who} chose “${oneLine(settled.answer.label)}”.`
               : settled.closedLine;
   return { question: view.question, outcome };
 }
@@ -518,7 +516,7 @@ export function avalonAskInPlace(
   viewer: Pick<AvalonAskViewer, "personId">,
 ): AvalonAskInPlace {
   const ref = message.askRef;
-  // An owner-level ask is read from Waiting on you; its `personId` is only the card's home.
+  // An owner-level ask is read from Home; its `personId` is only the card's home.
   if (
     ref === undefined ||
     "ownerLevel" in ref ||
@@ -528,37 +526,6 @@ export function avalonAskInPlace(
     return { kind: "line" };
   }
   return { kind: "card", askId: ref.askId };
-}
-
-/**
- * The in-place cards read so far, by ask id: each read when its line is drawn, then kept. A newer
- * revision or a close of its card drops it (`seen`), so the next draw reads it again.
- */
-export function makeAvalonAskCards<E, R>(
-  read: (askId: string) => Effect.Effect<AvalonAsksGetResult, E, R>,
-) {
-  const cards = new Map<string, AvalonAskInPlaceCard>();
-  return {
-    /** The card already read for this ask, if any: drawn without a read. */
-    peek: (askId: string): AvalonAskInPlaceCard | undefined => cards.get(askId),
-    get: (askId: string): Effect.Effect<AvalonAskInPlaceCard, E, R> =>
-      Effect.suspend(() => {
-        const known = cards.get(askId);
-        if (known !== undefined) return Effect.succeed(known);
-        return readAvalonAskInPlace(read(askId)).pipe(
-          Effect.tap((card) => Effect.sync(() => cards.set(askId, card))),
-        );
-      }),
-    /** A card event from any chat: a newer revision or a close of a read card drops it. */
-    seen(widget: Pick<AvalonWidget, "widgetId" | "revision" | "closedAt">) {
-      for (const [askId, card] of cards) {
-        if (card.kind !== "card" || card.ask.widget.widgetId !== widget.widgetId) continue;
-        if (widget.revision !== card.ask.widget.revision || widget.closedAt !== null) {
-          cards.delete(askId);
-        }
-      }
-    },
-  };
 }
 
 const answerLengthFormat = new Intl.NumberFormat();

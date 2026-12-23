@@ -296,7 +296,6 @@ export function AvalonChatsCatalog() {
               />
             </>
           }
-          onOpenWaiting={() => setNote("Opens Waiting on you")}
           onOpenChat={(chatId) => setNote(`Opens chat ${chatId}`)}
         />
       </View>

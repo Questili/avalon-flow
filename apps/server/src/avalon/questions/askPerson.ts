@@ -37,7 +37,7 @@ import { holdFor } from "../triggers/quietHold.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import type { AvalonLevelGate } from "../lead/LevelGate.ts";
-import { OUTSIDE_ASK, outsideStamp } from "../lead/OutsideContent.ts";
+import { OUTSIDE_ASK, outsideStamp, stampEvent } from "../lead/OutsideContent.ts";
 import { OUTSIDE_WORDS_REFUSAL } from "./answerFromWords.ts";
 import * as Reach from "../lead/Reach.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
@@ -493,10 +493,13 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
       const turn = from._tag === "press" ? null : { orgId, agentId, wakeupId: from.lead.wakeupId };
       const press = from._tag === "press" ? from : null;
       const redone = from._tag === "redo" ? { ...from.of, wakeupId: from.lead.wakeupId } : null;
-      // Someone else in another chat never hears what a turn read outside, nor a card it wrote.
-      const wrote =
-        turn ?? (press?.madeIn === undefined ? null : { orgId, wakeupId: press.madeIn });
-      if (wrote !== null && (yield* outsideStamp(wrote)) !== undefined) return yield* outsideAsk;
+      // An agent tells no one in another chat what its turn read outside. A person may: they read
+      // the card before sending it up, and the ask keeps the mark for whatever answers it.
+      if (turn !== null && (yield* outsideStamp(turn)) !== undefined) return yield* outsideAsk;
+      const cardStamp =
+        press?.madeIn === undefined
+          ? undefined
+          : yield* outsideStamp({ orgId, wakeupId: press.madeIn });
       if (press !== null) yield* press.mayPost;
       // A redraft goes to her chat only while she is still a member who may write there.
       if (redone !== null) {
@@ -852,6 +855,7 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
         },
         (widget) => store(widget === null ? null : widget.widgetId),
       );
+      yield* stampEvent(orgId, questionId, cardStamp);
       // Her card that sent the first one up reads sent again.
       const herCards =
         redone === null ? [] : yield* draftCardsAbout(orgId, here.chatId, about, "changesFirst");

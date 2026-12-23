@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
+  AvalonEngineCommand,
   AvalonEngineDoable,
   AvalonEngineManyApplied,
   AvalonEngineManyApplyInput,
@@ -14,14 +15,17 @@ import type {
   AvalonEngineManyPick,
   AvalonEngineManyUndoInput,
   AvalonEngineManyUndone,
+  AvalonEnginePageInput,
   AvalonOrgId,
 } from "@t3tools/contracts";
-import { msg, part, plural, type M } from "gt-i18n";
+import { msg, mSource, part, plural, type M } from "gt-i18n";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import type { AvalonHookApp } from "../react/avalonHookApp.ts";
+import type { AvalonEngineAnswer } from "./act.ts";
+import { AVALON_ENGINE_COPY } from "./copy.ts";
 import {
   avalonFieldSent,
   avalonFormStart,
@@ -283,7 +287,34 @@ export function makeAvalonEngineMany<R, ER>(app: AvalonHookApp<R, ER>) {
       },
     ),
   };
+  const readPage = createAvalonRpcCommand<R, ER, "avalon.engine.page", AvalonEnginePageInput>(
+    runtime,
+    {
+      label: "avalon:engine:step",
+      tag: "avalon.engine.page",
+    },
+  );
   return {
+    /**
+     * A step from a list as the record's own page has it now, with how many it would add. Working
+     * that out for every row of a list nobody asked about would make each of them slow.
+     */
+    stepNow: async (
+      environmentId: EnvironmentId,
+      ask: { readonly orgId: AvalonOrgId; readonly space: string; readonly record: string },
+      step: string,
+      m: M,
+    ): Promise<
+      | { readonly ok: true; readonly can: AvalonEngineDoable }
+      | { readonly ok: false; readonly problem: string }
+    > => {
+      const page = await avalonCaller(app, environmentId)(readPage, "Couldn't read this.")(ask);
+      if (!page.ok) return { ok: false, problem: page.problem };
+      const can = page.value.about?.can.find((one) => one.id === step);
+      return can === undefined
+        ? { ok: false, problem: m(AVALON_ENGINE_COPY.notNow) }
+        : { ok: true, can };
+    },
     useMayChangeMany: (environmentId: EnvironmentId): boolean =>
       useAtomValue(client.apply.permissionAtom(environmentId)),
     manyCalls: (environmentId: EnvironmentId): AvalonManyCalls => {
@@ -296,6 +327,127 @@ export function makeAvalonEngineMany<R, ER>(app: AvalonHookApp<R, ER>) {
         held: call(client.held, "Couldn't read what they look after."),
       };
     },
+  };
+}
+
+type SendAnswer =
+  | {
+      readonly ok: true;
+      readonly check: AvalonEngineManyCheck;
+      /** Null when there was nothing to save: `check` says why. */
+      readonly saved: AvalonManySaved | null;
+    }
+  | { readonly ok: false; readonly problem: string; readonly unanswered: boolean };
+/** Records move while a change is looked at, so it is looked at again this often before giving up. */
+const LOOKS = 3;
+
+/**
+ * Looks at one change and saves what of it can be, for a screen that already showed what it does.
+ * The same change sent again after no answer came is the same save to the host.
+ */
+export function makeAvalonManySend(input: {
+  readonly calls: Pick<AvalonManyCalls, "check" | "apply" | "undo">;
+  readonly orgId: AvalonOrgId;
+  readonly newId: () => string;
+}) {
+  const { calls, orgId } = input;
+  let unanswered: {
+    readonly key: string;
+    readonly check: AvalonEngineManyCheck;
+    readonly requestId: string;
+  } | null = null;
+  return async (
+    pick: AvalonEngineManyPick,
+    change: AvalonEngineManyChange,
+  ): Promise<SendAnswer> => {
+    const key = JSON.stringify([pick, change]);
+    const failed = (answer: { readonly problem: string; readonly unanswered?: boolean }) =>
+      ({ ok: false, problem: answer.problem, unanswered: answer.unanswered === true }) as const;
+    for (let look = 1; ; look += 1) {
+      let held = unanswered?.key === key ? unanswered : null;
+      unanswered = null;
+      if (held === null) {
+        const seen = await calls.check({ orgId, pick, change });
+        if (!seen.ok) return failed(seen);
+        if (seen.value.changes === 0) return { ok: true, check: seen.value, saved: null };
+        held = { key, check: seen.value, requestId: input.newId() };
+      }
+      const { check, requestId } = held;
+      const answer = await calls.apply({
+        orgId,
+        pick,
+        change,
+        requestId,
+        fingerprint: check.fingerprint,
+      });
+      if (answer.ok)
+        return { ok: true, check, saved: avalonManySavedAs(calls, orgId, answer.value) };
+      if (answer.unanswered === true) unanswered = held;
+      if (answer.unanswered === true || look === LOOKS) return failed(answer);
+    }
+  };
+}
+
+const avalonManySavedAs = (
+  calls: Pick<AvalonManyCalls, "undo">,
+  orgId: AvalonOrgId,
+  { batch, changes, undo }: AvalonEngineManyApplied,
+): AvalonManySaved => ({
+  changes,
+  undo: undo
+    ? async () => {
+        const back = await calls.undo({ orgId, batch });
+        return back.ok ? { ok: true, undone: back.value } : back;
+      }
+    : null,
+});
+
+/** Takes all a step added back, and says why when it can't. */
+export type AvalonStepUndo = () => Promise<string | null>;
+/**
+ * Takes a step that adds one for each of a list. The host keeps all it added as one change, so one
+ * Undo takes all of it back.
+ */
+export function makeAvalonStepSend(input: Parameters<typeof makeAvalonManySend>[0]) {
+  const send = makeAvalonManySend(input);
+  return async (
+    command: Extract<AvalonEngineCommand, { readonly do: "move" }>,
+  ): Promise<{ readonly answer: AvalonEngineAnswer; readonly undo: AvalonStepUndo | null }> => {
+    const said = await send(
+      { _tag: "some", ids: [command.id] },
+      {
+        _tag: "move",
+        by: command.by,
+        ...(command.with === undefined ? {} : { with: command.with }),
+      },
+    );
+    if (!said.ok)
+      return {
+        answer: { _tag: "unsent", say: said.problem, retry: said.unanswered },
+        undo: null,
+      };
+    if (said.saved !== null) {
+      const { undo } = said.saved;
+      return {
+        answer: { _tag: "done", seq: 0, wrote: [] },
+        undo:
+          undo &&
+          (async () => {
+            const back = await undo();
+            return back.ok ? (back.undone.stays[0]?.say ?? null) : back.problem;
+          }),
+      };
+    }
+    const [stay] = said.check.stays;
+    return {
+      answer: {
+        _tag: "refused",
+        say: stay?.say ?? mSource(AVALON_ENGINE_COPY.nothingToAdd),
+        step: 0,
+        fix: [],
+      },
+      undo: null,
+    };
   };
 }
 
@@ -394,16 +546,7 @@ export function useAvalonMany(input: {
         setAttempt((n) => n + 1);
         return;
       }
-      const { batch, changes, undo } = answer.value;
-      input.onSaved({
-        changes,
-        undo: undo
-          ? async () => {
-              const back = await calls.undo({ orgId, batch });
-              return back.ok ? { ok: true, undone: back.value } : back;
-            }
-          : null,
-      });
+      input.onSaved(avalonManySavedAs(calls, orgId, answer.value));
     },
   };
 }

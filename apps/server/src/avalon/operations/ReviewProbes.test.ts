@@ -1,4 +1,5 @@
 // Loaded first: the chat and trigger modules import each other.
+import { allTold } from "../bell/bell.testkit.ts";
 import "../chat/AvalonChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1862,13 +1863,10 @@ describe("Review probes: spaces backbone step 1", () => {
           assert.deepStrictEqual(lapsedTools, ["clean_helper"]);
 
           // Owner was told once, in plain words, which tool and why.
-          const notices = yield* sql<{ body: string; messageId: string }>`
-            SELECT body, message_id AS "messageId" FROM avalon_messages
-            WHERE org_id = ${orgId} AND message_id LIKE ${`${STORED_ID.toolLapsed}%`}
-            ORDER BY seq`;
+          const notices = yield* allTold;
           assert.lengthOf(notices, 1);
-          assert.include(notices[0]!.body, "clean_helper");
-          assert.include(notices[0]!.body, "deletes data permanently");
+          assert.include(notices[0], "clean_helper");
+          assert.include(notices[0], "deletes data permanently");
 
           // An outage keeps the choice on file while the tool waits.
           yield* fakeMcp.setTools([
@@ -1896,9 +1894,7 @@ describe("Review probes: spaces backbone step 1", () => {
           // Unjudged wording may change access or delete, so until judged it waits for a tap.
           assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 1);
           // Still only that one lapse notice (no duplicate on re-refresh).
-          const noticesAfter = yield* sql`SELECT 1 FROM avalon_messages
-            WHERE org_id = ${orgId} AND message_id LIKE ${`${STORED_ID.toolLapsed}%`}`;
-          assert.lengthOf(noticesAfter, 1);
+          assert.lengthOf(yield* allTold, 1);
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
       }).pipe(Effect.scoped),
   );

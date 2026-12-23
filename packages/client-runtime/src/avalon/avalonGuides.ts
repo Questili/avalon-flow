@@ -11,7 +11,7 @@ export type AvalonGuideActionTarget =
   | "settings:company"
   | "settings:agents"
   | "settings:rules"
-  | "settings:check-ins"
+  | "scheduled"
   | "settings:connections"
   | "settings:team"
   | "settings:notifications"
@@ -190,7 +190,7 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
     ],
     actions: [
       { label: msg("Connections"), target: "settings:connections" },
-      { label: msg("Check-ins"), target: "settings:check-ins", ownerOnly: true },
+      { label: msg("Scheduled"), target: "scheduled" },
     ],
     prompts: [
       {

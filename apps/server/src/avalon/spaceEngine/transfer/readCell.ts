@@ -2,6 +2,7 @@ import type { AvalonEngineTransferField, AvalonImportDateFormat } from "@t3tools
 
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
+import { patternOf, readNumber } from "../serials.ts";
 import { readText } from "../textShapes.ts";
 import {
   isTooLong,
@@ -100,6 +101,7 @@ export const readCell = (
     readonly guessing?: boolean;
   },
 ): CellRead => {
+  if (def.d.type === "serial") return readNumber(patternOf(def.d), raw);
   switch (field.kind) {
     case "texts": {
       const items: Array<string> = [];

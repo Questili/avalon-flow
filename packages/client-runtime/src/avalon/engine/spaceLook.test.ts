@@ -57,6 +57,34 @@ describe("spaceLook", () => {
     expect(draft!.lead).toEqual({ _tag: "none" });
   });
 
+  it("urges the step on, wherever the page lists the way out and the step back", () => {
+    const { invoiceRecord } = AVALON_ENGINE_SAMPLES;
+    const about = invoiceRecord.about!;
+    const pay = about.can.find((one) => one.id === "add")!;
+    const move = (id: string, to: string) => ({ ...pay, id, asks: [], to });
+    const kinds = invoiceRecord.space.kinds.map((kind) =>
+      kind.kind === about.row.kind
+        ? {
+            ...kind,
+            stages: ["sent", "accepted", "billed", "lost"].map((id) => ({ id, label: id })),
+          }
+        : kind,
+    );
+    const can = [move("refuse", "lost"), move("back", "sent"), pay];
+    const page = {
+      ...invoiceRecord,
+      space: { ...invoiceRecord.space, kinds },
+      about: { ...about, stage: "accepted", can },
+      blocks: [{ _tag: "buttons" as const, id: "do", can }],
+    };
+    expect(spaceLook(page, context).can.main).toBe(pay);
+    // An accepted quote is done, and its invoice is still to be made.
+    const make = { ...move("bill", "accepted"), makes: "bills" };
+    const row = { ...about.row, done: true };
+    const made = { ...page, blocks: [], about: { ...page.about, row, can: [...can, make] } };
+    expect(spaceLook(made, context).can.main).toBe(make);
+  });
+
   it("leads an unused Space to the record that needs no other first", () => {
     const { emptySpace } = AVALON_ENGINE_SAMPLES;
     const buttons = emptySpace.blocks.find((one) => one._tag === "buttons")!;
@@ -89,22 +117,66 @@ describe("spaceLook", () => {
     expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["shop", "shops"]))).toBe(
       "shelves",
     );
+    // What is made up of rows waits for what those rows name.
+    expect(first({ ...add("hires"), holds: ["items"] }, add("items"))).toBe("items");
     // Two that ask for each other still leave one to start with.
     expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["item", "items"]))).toBe(
       "shelves",
     );
   });
 
+  it("says a page holds nothing for its reader yet rather than standing blank", () => {
+    const page = { ...AVALON_ENGINE_SAMPLES.invoiceList, unused: false };
+    expect(avalonUnused(page, context)).toBeNull();
+    const closed = page.blocks.filter((one) => one._tag === "buttons");
+    expect(avalonUnused({ ...page, blocks: closed }, context)?.title).toBe(
+      "Nothing here for you yet",
+    );
+  });
+
   it("doesn't repeat the page's own record or a value every row shares", () => {
     const [packages, visits] = listsOf("clinicPatient");
     expect(rowsOf(packages)).toEqual([
-      "Physiotherapy | 3 of 6 sessions left | 1 Mar 2027 | ₹4,500",
-      "Speech | 0 of 10 sessions left | 30 Sept | ₹0",
+      "Physiotherapy | 3 of 6 sessions left | Ends 1 Mar 2027 | ₹4,500",
+      "Speech | 0 of 10 sessions left | Ends 30 Sept | ₹0",
     ]);
     expect(rowsOf(visits)?.[0]).toBe("Today, 11:00 | Dr Asha Rao");
     const [day] = listsOf("clinicDay");
     expect(day!.same.map((one) => one.text)).toEqual(["Booked"]);
     expect(day!.columns.map((one) => one.name)).not.toContain("stage");
+  });
+
+  it("says what a row's day is, drops the day it began, and draws no bar while nothing is used", () => {
+    const [packages] = listsOf("clinicPatient");
+    const { block } = packages!;
+    const [first] = block.rows;
+    const rowWith = (cells: object) =>
+      avalonListLook(
+        {
+          ...block,
+          facts: { ...block.facts, due: "expires" },
+          columns: [
+            ...block.columns.filter((one) => one.name !== "owed"),
+            {
+              ...block.columns.find((one) => one.name === "expires")!,
+              name: "began",
+              label: "Began",
+            },
+          ],
+          rows: [{ ...first!, cells: { ...first!.cells, ...cells } }],
+          count: 1,
+        },
+        context,
+      );
+    const whole = rowWith({
+      left: 6,
+      began: AVALON_ENGINE_SAMPLE_TODAY,
+      expires: AVALON_ENGINE_SAMPLE_TODAY,
+    });
+    expect(rowsOf(whole)?.[0]).toContain("Ends today");
+    expect(rowsOf(whole)?.[0]).not.toContain("Began");
+    expect(whole.rows[0]!.lead).toEqual({ _tag: "none" });
+    expect(rowsOf(rowWith({ left: 1, sessions: 1 }))?.[0]).not.toContain("1 session");
   });
 
   it("finishes a task with its circle and folds the finished stages", () => {
@@ -198,6 +270,41 @@ describe("spaceLook", () => {
     expect(late("behind")).toBeNull();
   });
 
+  it("leaves out of a record's fields what only says late again", () => {
+    const page = AVALON_ENGINE_SAMPLES.invoiceRecord;
+    const yesNo = ["yes", "no"].map((id) => ({ id, label: id }));
+    const worked = {
+      type: { _tag: "choice" as const, of: yesNo },
+      worked: true,
+      editable: false,
+    };
+    const look = spaceLook(
+      {
+        ...page,
+        blocks: page.blocks.map((one) =>
+          one._tag === "record"
+            ? {
+                ...one,
+                columns: [
+                  ...one.columns,
+                  { ...worked, name: "overdue", label: "Overdue", late: true as const },
+                  { ...worked, name: "large", label: "Large" },
+                ],
+                row: { ...one.row, cells: { ...one.row.cells, overdue: "yes", large: "yes" } },
+              }
+            : one,
+        ),
+      },
+      context,
+    );
+    const names = look.blocks.flatMap((one) =>
+      one._tag === "record" ? [...one.fields, ...one.folded].map(({ name }) => name) : [],
+    );
+    expect(look.head?.late).toBe("7 days late");
+    expect(names).toContain("large");
+    expect(names).not.toContain("overdue");
+  });
+
   it("warns in the definition's own word, and says when none are left", () => {
     const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const worked = { worked: true, editable: false } as const;
@@ -223,6 +330,72 @@ describe("spaceLook", () => {
       ["Left 0"],
       ["Left 3"],
     ]);
+  });
+
+  it("calls a count that is marked by its own name, never Late", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const over = {
+      name: "over",
+      label: "Over estimate",
+      type: { _tag: "number" as const },
+      worked: true,
+      editable: false,
+      late: true as const,
+    };
+    const name = { ...over, name: "name", label: "Name", type: { _tag: "text" as const } };
+    const { late: _, ...plain } = name;
+    const { done: __, late: ___, ...row } = list!.rows[0]!;
+    const rows = [{ ...row, id: "a", title: "Hill", cells: { name: "Hill", over: 2 } }];
+    const look = avalonListLook(
+      { ...list!, columns: [plain, over], rows, count: 1, facts: {} },
+      context,
+    );
+    expect([look.rows[0]?.late, look.rows[0]?.second]).toEqual(["Over estimate 2", []]);
+  });
+
+  it("names a row known by a record and a day by the record, with the day beside it", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const { done: _, late: __, ...row } = list!.rows[0]!;
+    const plain = { worked: false, editable: false };
+    const columns = [
+      { ...plain, name: "item", label: "Item", type: { _tag: "text" as const } },
+      { ...plain, name: "day", label: "Day", type: { _tag: "date" as const, time: false } },
+    ];
+    const rows = [20, 21].map((day) => ({
+      ...row,
+      id: `runs:${day}`,
+      title: `Lamp · ${day} Nov 2026`,
+      cells: { item: "Lamp", day: `2026-11-${day}` },
+    }));
+    const titles = (shown: typeof columns) =>
+      avalonListLook({ ...list!, columns: shown, rows, count: 2, facts: {} }, context).rows.map(
+        (one) => one.title,
+      );
+    expect(titles(columns)).toEqual(["Lamp", "Lamp"]);
+    // What no column shows stays in the name.
+    expect(titles(columns.slice(1))).toEqual(rows.map((one) => one.title));
+  });
+
+  it("says which is which when a row holds two numbers counted in the same unit", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const { done: _, late: __, ...row } = list!.rows[0]!;
+    const hours = (name: string, label: string) => ({
+      name,
+      label,
+      worked: false,
+      editable: false,
+      type: { _tag: "number" as const, places: 1, unit: "hrs" },
+    });
+    const said = (columns: ReadonlyArray<ReturnType<typeof hours>>) => {
+      const rows = [{ ...row, title: "Site", cells: { used: 7.5, budget: 40 } }];
+      const [one] = avalonListLook({ ...list!, columns, rows, count: 1, facts: {} }, context).rows;
+      return [...one!.second.map(({ text }) => text), one!.trailing?.text];
+    };
+    expect(said([hours("used", "Used"), hours("budget", "Budget")])).toEqual([
+      "Used 7.5 hrs",
+      "Budget 40 hrs",
+    ]);
+    expect(said([hours("budget", "Budget")])).toEqual(["40 hrs"]);
   });
 
   it("heads a late record with what is late, never with Yes", () => {

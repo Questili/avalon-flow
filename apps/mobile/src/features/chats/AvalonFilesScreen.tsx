@@ -62,7 +62,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import { AvalonFilesUndoToast } from "./components/AvalonFilesUndoToast";
+import { AvalonUndoToast } from "./components/AvalonUndoToast";
 import { AvalonFilesPath } from "./components/AvalonFilesPath";
 import { AvalonLoading } from "./components/AvalonScreenState";
 import { AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
@@ -86,12 +86,7 @@ import { useAvalonRetry } from "./state/useAvalonReconnect";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "./state/useAvalonWork";
 import { useAvalonBottomInset } from "./components/AvalonScrollView";
 import { useAvalonListPull } from "./components/useAvalonListPull";
-import {
-  avalonTabActions,
-  avalonTabBar,
-  avalonTabFoot,
-  useAvalonTab,
-} from "./components/AvalonTab";
+import { avalonTabBar, avalonTabFoot, useAvalonTab } from "./components/AvalonTab";
 import { useAvalonWhatWeSellStart } from "./state/useAvalonDocs";
 
 const AvalonFileSendSheet = lazy(() =>
@@ -629,8 +624,7 @@ export function AvalonFilesPage(
         title={title}
         subtitle={above.length === 0 ? null : avalonFilesTrail(above)}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
-        actions={avalonTabActions(
-          atTop ? tab : null,
+        actions={
           trash || (recent && (searching || entries.length === 0))
             ? []
             : recent
@@ -648,8 +642,8 @@ export function AvalonFilesPage(
                     icon: "trash",
                     onPress: () => push({ trash: "1" }),
                   },
-                ],
-        )}
+                ]
+        }
         menus={
           canAdd
             ? [
@@ -809,7 +803,7 @@ export function AvalonFilesPage(
         </Suspense>
       )}
       {toast === null ? null : (
-        <AvalonFilesUndoToast
+        <AvalonUndoToast
           key={toast.at}
           paused={undoing === toast}
           text={toast.text}

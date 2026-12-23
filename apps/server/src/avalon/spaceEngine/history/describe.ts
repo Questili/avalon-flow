@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 
 import type { C, CKind, T } from "../lang.ts";
+import { WITH_NUMBER } from "../serials.ts";
 import { rightsOf } from "../service/rights.ts";
 import {
   isLong,
@@ -21,7 +22,7 @@ import {
   typeIn,
   UNNAMED_FILE,
 } from "../service/shapes.ts";
-import { kindWords, partLabel, optionLabel, readable } from "../service/words.ts";
+import { kindWords, labelOf, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
 
 /** How long a person's own last act can be undone on the server. */
@@ -53,6 +54,7 @@ const SOURCES = new Map([
   ["feed", "Feed"],
   ["mail", "Mail"],
   ["adjust", "Settings"],
+  ["repeats", "Repeats"],
   ["bill", "Bills"],
   ["bills.check", "Bills"],
 ]);
@@ -299,11 +301,13 @@ export const buildHistoryEntry = (input: {
   readonly c: C;
   readonly who: Who;
   readonly row: RawRow;
-  readonly own: boolean;
+  /** The record whose page this is read on; none for a list of what happened anywhere. */
+  readonly about?: string;
   readonly change: Change;
   readonly lookup: HistoryLookup;
 }): AvalonEngineHistoryEntry | undefined => {
-  const { c, who, row, own, change, lookup } = input;
+  const { c, who, row, about, change, lookup } = input;
+  const own = row.id === about;
   const kind = c.kinds[row.kind];
   const words = kind
     ? kindWords(kind.name, kind.d as never)
@@ -336,6 +340,10 @@ export const buildHistoryEntry = (input: {
     (one) => !kind?.fields[one.field]?.d.auto || drawnWords(c).has(one.field),
   );
   const changes = told.length > 0 ? told : all;
+
+  /** Its page and the line itself already say what was added, and to what. */
+  const isRepeated = ({ field, to }: AvalonEngineHistoryFieldChange) =>
+    about !== undefined && change.op === "add" && (to === title || change.became[field] === about);
 
   // Hidden-field-only edits and moves leave no visible diff, so they must disappear completely.
   if ((change.op === "edit" || change.op === "move") && changes.length === 0 && !isPutBack(change))
@@ -406,7 +414,12 @@ export const buildHistoryEntry = (input: {
         : `Undid move on ${targetRef}, back to ${stageChange.to}`;
     else summary = own ? "Undid last change" : `Undid a change on ${targetRef}`;
   } else if (change.op === "add") {
-    summary = own ? `Added this ${oneLower}` : `Added ${targetRef}`;
+    const number = change.via.endsWith(WITH_NUMBER)
+      ? changes.find((one) => kind?.fields[one.field]?.d.type === "serial")?.to
+      : undefined;
+    summary =
+      (own ? `Added this ${oneLower}` : `Added ${targetRef}`) +
+      (number ? ` with its old number${own ? ` ${number}` : ""}` : "");
   } else if (change.op === "reverse") {
     summary = own ? `Removed this ${oneLower}` : `Removed ${targetRef}`;
   } else if (change.op === "move" && stageChange?.to) {
@@ -417,7 +430,9 @@ export const buildHistoryEntry = (input: {
     summary = own ? `Moved ${moved}` : `Moved ${targetRef} ${moved}`;
   } else {
     const what = joinLabels(changes.map((one) => one.label));
-    summary = own ? `Changed ${what}` : `Changed ${what} on ${targetRef}`;
+    const step = stepTaken(kind, all);
+    if (step !== undefined) summary = own ? step : `${step} on ${targetRef}`;
+    else summary = own ? `Changed ${what}` : `Changed ${what} on ${targetRef}`;
   }
 
   return {
@@ -429,8 +444,37 @@ export const buildHistoryEntry = (input: {
     ...(forWhom === undefined ? {} : { forWhom }),
     ...(via === undefined ? {} : { via }),
     summary,
-    changes: change.op === "reverse" ? [] : changes,
+    changes: change.op === "reverse" ? [] : changes.filter((one) => !isRepeated(one)),
   };
+};
+
+/**
+ * The step's own words when it left the stage alone and only one step could have changed just this.
+ * Known by a field only the app fills in, which no edit of a person's can change.
+ */
+const stepTaken = (
+  kind: CKind | undefined,
+  changes: ReadonlyArray<AvalonEngineHistoryFieldChange>,
+): string | undefined => {
+  const changed = new Set(changes.map((one) => one.field));
+  const fits = Object.entries(kind?.d.moves ?? {}).filter(([id, move]) => {
+    const sets = (kind?.sets[id] ?? []).map((one) => one.name);
+    const may = new Set([
+      ...sets,
+      ...(move.asks ?? []),
+      ...(move.offers ?? []),
+      ...(move.clears ?? []),
+    ]);
+    return (
+      sets.some((name) => kind?.fields[name]?.d.auto) &&
+      sets.every((name) => changed.has(name)) &&
+      [...changed].every((name) => may.has(name))
+    );
+  });
+  const [only, another] = fits;
+  return only === undefined || another !== undefined
+    ? undefined
+    : labelOf(only[0], only[1] as never);
 };
 
 type UndoRefusalReason = Extract<AvalonEngineUndoResult, { readonly _tag: "refused" }>["reason"];
@@ -451,8 +495,8 @@ export type UndoPlan =
       readonly withinWindow: boolean;
       readonly seq: number;
       readonly until: number;
-      /** What it would have taken and this person may not do, so whoever may can be named. */
-      readonly acts?: ReadonlyArray<string>;
+      /** Whether it is only this person who may not, so the owners can be named. */
+      readonly ownerCan?: true;
     };
 
 /**
@@ -477,7 +521,7 @@ export const planUndo = (input: {
       withinWindow?: boolean;
       seq?: number;
       until?: number;
-      acts?: ReadonlyArray<string>;
+      ownerCan?: true;
     } = {},
   ): UndoPlan => ({
     ok: false,
@@ -487,7 +531,7 @@ export const planUndo = (input: {
     withinWindow: opts.withinWindow ?? false,
     seq: opts.seq ?? 0,
     until: opts.until ?? 0,
-    ...(opts.acts === undefined ? {} : { acts: opts.acts }),
+    ...(opts.ownerCan ? { ownerCan: true } : {}),
   });
 
   if (latest === undefined) return none("nothing", "There is nothing to undo.");
@@ -561,7 +605,7 @@ export const planUndo = (input: {
   if (latest.op === "add") {
     if (!rights.mayWith(row, "reverse"))
       return none("not_allowed", `You don't have permission to remove this ${oneLower}.`, {
-        acts: ["reverse"],
+        ownerCan: true,
         isMine: true,
         withinWindow: true,
         seq: latest.seq,
@@ -666,7 +710,7 @@ export const planUndo = (input: {
   );
   if (permitted.length === 0)
     return none("not_allowed", `You don't have permission to move this back to ${fromLabel}.`, {
-      acts: candidates.map(([move]) => move),
+      ownerCan: true,
       isMine: true,
       withinWindow: true,
       seq: latest.seq,

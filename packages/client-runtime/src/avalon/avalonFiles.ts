@@ -142,7 +142,6 @@ export const AVALON_FILES = {
   keepNarrow: msg("Keep it owners only"),
   avalon: msg("Avalon Flow"),
   you: msg("You"),
-  entryLine: msg("The company's folders and files"),
   loading: msg("Loading Files"),
   searching: msg("Searching Files"),
   offline: {
@@ -822,12 +821,6 @@ export function avalonFileViewerTarget(search: {
     typeof search.section === "string" && search.section !== "" ? search.section : null;
   return { _tag: "doc", key: search.doc, ...(section === null ? {} : { section }) };
 }
-
-/** The address' search for a target, the inverse of `avalonFileViewerTarget`. */
-export const avalonFileViewerSearch = (target: AvalonFileViewerTarget) =>
-  target._tag === "file"
-    ? { file: target.id }
-    : { doc: target.key, ...(target.section === undefined ? {} : { section: target.section }) };
 
 export interface AvalonFileVersionView {
   readonly id: string;

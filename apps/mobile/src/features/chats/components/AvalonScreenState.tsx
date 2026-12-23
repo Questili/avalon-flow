@@ -10,6 +10,7 @@ import {
 } from "../avalonOnlyCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import { useAvalonSlowRefresh } from "@t3tools/client-runtime/avalon/react/useAvalonSlowRefresh";
 import { useGT, useMessages, type M } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -402,7 +403,8 @@ export function AvalonInboxNotice(props: {
   readonly className?: string;
 }) {
   const { status, reconnect } = useAvalonReconnect(props.state.environmentId);
-  const notice = avalonInboxNotice(props.state, status, (date) => formatAvalonTime(date));
+  const slow = useAvalonSlowRefresh(props.state.connected && !props.state.inbox.live);
+  const notice = avalonInboxNotice(props.state, slow, status, (date) => formatAvalonTime(date));
   if (notice === null) return <AvalonStandInNotice className={props.className} />;
   return (
     <View className={props.className}>

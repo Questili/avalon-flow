@@ -3,7 +3,7 @@ import { mSource, msg, type M } from "gt-react-native";
 import { avalonPhoneDockSymbol } from "../avalonBar";
 import type { AvalonPhoneDockIcons } from "../avalonPhoneDock";
 
-const PLACES = { chats: msg("Chats"), files: msg("Files"), waiting: msg("Waiting") };
+const PLACES = { chats: msg("Chats"), files: msg("Files") };
 
 /** Installed bars know Chats and Files by their workspace IDs. */
 export function avalonDockNativeTab(tab: string) {

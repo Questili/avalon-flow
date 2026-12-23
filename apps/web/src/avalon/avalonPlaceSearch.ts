@@ -129,8 +129,9 @@ export function avalonFilesSearchOf(open: AvalonFilesOpen | null): AvalonFilesSe
   };
 }
 
-/** Pages under a company from before Spaces. A bookmark or a sent link may still name one. */
+/** Pages under a company that are gone. A bookmark or a sent link may still name one. */
 export const AVALON_OLD_PAGES: ReadonlySet<string> = new Set([
+  "bell",
   "clients",
   "list",
   "lists",
@@ -138,10 +139,11 @@ export const AVALON_OLD_PAGES: ReadonlySet<string> = new Set([
   "numbers",
   "space",
   "tasks",
+  "waiting",
   "work",
 ]);
 
-/** Where an address from before Spaces goes: the doc or record it named, else the company's home. */
+/** Where an address of a page that is gone goes: the doc or record it named, else the company's home. */
 export function avalonOldAddress(
   raw: Record<string, unknown>,
   params: { readonly environmentId: string; readonly orgId: string },

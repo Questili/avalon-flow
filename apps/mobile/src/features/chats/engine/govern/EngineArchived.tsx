@@ -134,24 +134,7 @@ export function EngineArchivedBody(props: {
           : {})}
       />
       <ListSection title={gt`${{ name: away.name }} is archived`}>
-        <ListRowLayout
-          label={gt`Archived by ${{ by: away.by.name }}`}
-          description={gt`Archived on ${{ when }}. Nobody can open it until it is back. Its records, versions and roles are kept.`}
-        />
-        {away.everyone.map((role) => (
-          <ListRowLayout
-            key={role}
-            label={gt`Everyone`}
-            description={gt`Gets ${{ role }} back when restored`}
-          />
-        ))}
-        {away.people.map((one) => (
-          <ListRowLayout
-            key={`${one.id}:${one.role}`}
-            label={one.name}
-            description={gt`Gets ${{ role: one.role }} back when restored`}
-          />
-        ))}
+        <ListRowLayout label={gt`Archived by ${{ by: away.by.name }}`} description={when} />
       </ListSection>
       <Button
         fullWidth

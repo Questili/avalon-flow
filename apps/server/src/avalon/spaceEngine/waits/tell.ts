@@ -1,13 +1,7 @@
-import {
-  formatAvalonWhen,
-  AvalonAgentId,
-  AvalonPersonId,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import { formatAvalonWhen, AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
 import { personHoldNow, validZone } from "../../triggers/quietHold.ts";
 import { storedWorkHours } from "../../triggers/quietHours.ts";
@@ -28,9 +22,6 @@ export const formatDueDay = (by: string, today: string, locale: string) => {
   }).replace(/,/g, "");
   return by.length > 10 ? `${words} at ${by.slice(11, 16)}` : words;
 };
-
-/** How many a message names before it says how many more there are. */
-export const SHOWN = 5;
 
 export interface Reachable {
   readonly personId: AvalonPersonId;
@@ -72,44 +63,3 @@ export const mayTellNow = Effect.fn("SpaceWaits.mayTellNow")(function* (
   if (person.keepsHours) return true;
   return inTheDay(timeIn(at, person.zone).slice(11, 16));
 });
-
-/** Whose direct chat it comes in: the Chief of staff's, else any lead's, else any agent's. */
-export const carrier = Effect.fn("SpaceWaits.carrier")(function* (orgId: AvalonOrgId) {
-  const sql = yield* SqlClient.SqlClient;
-  const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-  if (lead !== undefined) return { agentId: lead.agentId, sendsPages: true };
-  const [agent] = yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId" FROM avalon_agents
-    WHERE org_id = ${orgId} AND retired_at IS NULL ORDER BY created_at, agent_id LIMIT 1`;
-  return agent === undefined
-    ? undefined
-    : { agentId: AvalonAgentId.make(agent.agentId), sendsPages: false };
-});
-
-const names = new Intl.ListFormat("en");
-
-export interface Told {
-  /** The whole sentence, for when it is the only thing to say. */
-  readonly line: string;
-  readonly title: string;
-  readonly id: string;
-  /** What is said of this one and its like: "Past due: Rent and Hall." */
-  readonly as: (titles: string) => string;
-  /** Those with the same one are said together. */
-  readonly group: string;
-}
-
-/** The one sentence, or a sentence for each group, then how many it leaves out. */
-export const oneOrSeveral = (all: ReadonlyArray<Told>, rest: (count: number) => string) =>
-  all.length === 1
-    ? all[0]!.line
-    : [
-        ...[...Map.groupBy(all.slice(0, SHOWN), (one) => one.group).values()].map((some) =>
-          some[0]!.as(names.format(some.map((one) => one.title))),
-        ),
-        ...(all.length > SHOWN ? [rest(all.length - SHOWN)] : []),
-      ].join(" ");
-
-export const namesOfTold = (all: ReadonlyArray<Told>) =>
-  all.slice(0, SHOWN).map(({ title, id }) => ({ text: title, key: id }));
-
-export const waitAboutKey = (recordId: string, wait: string) => `engine-wait:${recordId}:${wait}`;

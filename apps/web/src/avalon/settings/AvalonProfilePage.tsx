@@ -1,6 +1,5 @@
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { AVALON_PROFILE_COPY } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -33,7 +32,7 @@ export function AvalonProfilePage(props: AvalonSettingsTarget) {
   // "This browser" is the session this page was served with; the desktop app owns sign-out in its menu.
   const here = usePrimaryEnvironmentId() === props.environmentId && !hasDesktopWindowChrome;
   return (
-    <AvalonSettingsPage purpose={AVALON_PROFILE_COPY.purpose}>
+    <AvalonSettingsPage>
       {me === null ? (
         <AvalonSettingsSection>
           <AvalonSettingsLoading rows={6} />

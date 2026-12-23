@@ -1,8 +1,11 @@
-import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
+import { avalonEngineToday } from "@t3tools/client-runtime/avalon/engine/cells";
+import { avalonActSays, type AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
+  avalonFormAmount,
   avalonFormCommand,
+  avalonFormMark,
   avalonFormParts,
   avalonFormSave,
   avalonFormStart,
@@ -15,6 +18,9 @@ import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookT
 import {
   avalonPickAdded,
   avalonPickAddForm,
+  avalonPickAddNow,
+  avalonPickNear,
+  avalonRowBeside,
   type AvalonPickAdd,
 } from "@t3tools/client-runtime/avalon/engine/picks";
 import type {
@@ -32,11 +38,13 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { AvalonSettingsFormDialog } from "../settings/AvalonSettingsControls";
+import { useAvalonCountryFirst } from "../useAvalonCompany";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
+import { EngineCountryFirst } from "./EngineCountryFirst";
 import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import { EngineField } from "./EngineForm";
 import type { EngineHost } from "./engineHost";
-import { useAvalonEngineUnseen } from "./avalonEngineHooks";
+import { useAvalonEngineTold, useAvalonEngineUnseen } from "./avalonEngineHooks";
 
 /** What an amount is counted in stands right after the first amount, not at the form's end. */
 const besideAmount = (fields: AvalonEngineDoable["asks"]): AvalonEngineDoable["asks"] => {
@@ -62,6 +70,8 @@ export function EngineFormDialog(props: {
   /** The record whose page this was opened from. */
   readonly about: AvalonEngineRow | undefined;
   readonly currency: string | undefined;
+  /** Taking this step would change nothing now. */
+  readonly idle?: boolean;
   /** Said under the title, when the act and its record don't say enough. */
   readonly description?: string | undefined;
   /** It was opened to choose a record, so one that is already here is chosen, not opened. */
@@ -77,7 +87,8 @@ export function EngineFormDialog(props: {
   const m = useMessages();
   const start = avalonFormStart(can, row);
   const [typed, setTyped] = useState<AvalonEngineDraft>({});
-  const draft = { ...start, ...typed };
+  const told = useAvalonEngineTold(host.target, can, { ...start, ...typed }, row);
+  const draft = { ...start, ...told, ...typed };
   const parts = avalonFormParts(can, start, props.about, draft);
   const isBlank = (field: AvalonEngineDoable["asks"][number]) => start[field.name] === "";
   // What still has to be said, else the first thing there is to type over.
@@ -94,11 +105,18 @@ export function EngineFormDialog(props: {
   const [sent, setSent] = useState<ReadonlyArray<AvalonEngineCommand>>([]);
   const [adding, setAdding] = useState<Adding | null>(null);
   const { uploading, onUploading } = useEngineUploading();
+  const country = useAvalonCountryFirst(host.target);
+  const amount = country === null ? null : avalonFormAmount(can, draft);
   const body = useRef<HTMLDivElement>(null);
+  /** Rows of an open record come one after another: the form stays for the next. */
+  const again = useRef(false);
+  const [count, setCount] = useState(0);
+  const rows = can.id === "add" && onChoose === undefined && props.about !== undefined;
   const made = avalonFormCommand(can, draft, row, { currency: props.currency, m });
   const unseen = useAvalonEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
+  const markOf = avalonFormMark(shown, m);
   const fileFields = shown.filter((one) => one.type._tag === "file");
   const refusal =
     answer?._tag === "refused" ? avalonRefusal(answer, can, m, props.about?.id) : null;
@@ -121,15 +139,25 @@ export function EngineFormDialog(props: {
     const next = await host.act(commands, made.ok ? made.uploads : []);
     setBusy(false);
     if (next._tag === "done") {
-      props.onDone(next, commands);
-      return props.onClose();
+      if (!again.current) {
+        props.onDone(next, commands);
+        return props.onClose();
+      }
+      // The form says so itself: a toast would lie over its buttons on a phone.
+      setCount((held) => held + 1);
+      setTyped({});
+      setTried(false);
+      setAnswer(null);
+      return requestAnimationFrame(() => focus(begin?.name ?? can.asks[0]?.name ?? ""));
     }
     setAnswer(next);
     const field = next._tag === "refused" ? avalonRefusal(next, can, m).field : null;
     // The control was off while it was sent; it takes the keyboard once it is back.
     if (field !== null) requestAnimationFrame(() => focus(field));
   };
-  const submit = () => {
+  const submit = (more = false) => {
+    // Saving what looks the same is still the save that was asked for.
+    if (same === null) again.current = more;
     setTried(true);
     if (!made.ok) {
       const wrong = can.asks.find((field) => made.problems[field.name] !== undefined);
@@ -155,21 +183,42 @@ export function EngineFormDialog(props: {
     setTyped((held) => ({ ...held, [name]: next }));
     if (answer !== null) setAnswer(null);
   };
-  const link = ({ field }: Adding, made: AvalonCellPart) => {
+  const link = ({ field }: Pick<Adding, "field">, made: AvalonCellPart) => {
     const held = draft[field.name];
     const many = "many" in field.type && field.type.many && typeof held === "object";
     put(field.name, many ? [...held.filter((one) => one.id !== made.id), made] : [made]);
     setAdding(null);
   };
+  const addTo = async (field: Adding["field"], add: Adding["add"], words: string) => {
+    const now = avalonPickAddNow(add, words);
+    if (now !== null) {
+      setBusy(true);
+      const next = await host.act([now], []);
+      setBusy(false);
+      const made = next._tag === "done" ? avalonPickAdded(add, next, [now], m) : null;
+      if (made !== null) {
+        link({ field }, made);
+        return requestAnimationFrame(() => focus(field.name));
+      }
+    }
+    // Its own form says what stood in the way.
+    setAdding({ field, add, can: avalonPickAddForm(add, words) });
+  };
   return (
     <AvalonSettingsFormDialog
       title={can.label}
       description={
-        !can.confirm
-          ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
-          : row === undefined
-            ? gt`This can't be undone.`
-            : gt`${row.title}. This can't be undone.`
+        can.adds !== undefined && row !== undefined
+          ? [
+              `${row.title}.`,
+              avalonActSays(can, m),
+              ...(can.final === true && props.idle !== true ? [gt`This can't be undone.`] : []),
+            ].join(" ")
+          : can.final !== true
+            ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
+            : row === undefined
+              ? gt`This can't be undone.`
+              : gt`${row.title}. This can't be undone.`
       }
       submitLabel={
         same === null ? avalonFormSave(can, m) : avalonSameChoices(same, sent, m).bothLabel
@@ -182,11 +231,25 @@ export function EngineFormDialog(props: {
             ? gt`You can't change this from this device.`
             : uploading
               ? m(AVALON_ENGINE_FILES.waits)
-              : null
+              : props.idle === true || amount !== null
+                ? ""
+                : null
       }
       problem={answer?._tag === "unsent" ? answer.say : null}
       typed={Object.keys(typed).length > 0}
-      onSubmit={submit}
+      onSubmit={() => submit()}
+      secondary={
+        !rows || same !== null ? undefined : (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || uploading || !host.online || !host.may}
+            onClick={() => submit(true)}
+          >
+            {m(AVALON_ENGINE_COPY.addAnother)}
+          </Button>
+        )
+      }
       onClose={props.onClose}
       over={
         adding === null ? null : (
@@ -208,16 +271,25 @@ export function EngineFormDialog(props: {
         )
       }
     >
+      {count === 0 ? null : (
+        <p role="status" className="text-xs text-muted-foreground">{gt`Added so far: ${count}`}</p>
+      )}
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
         {shown.map((field, at) => (
           <EngineField
             key={field.name}
+            {...(country !== null && amount === field.name
+              ? { ask: <EngineCountryFirst country={country} /> }
+              : {})}
             field={field}
             draft={draft[field.name]}
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
             note={field.type._tag === "person" ? unseen(field.name, m) : null}
-            currency={amountCurrency(field)}
+            mark={markOf(field)}
+            // Until the country is chosen nobody knows what the amount is in.
+            currency={country === null ? amountCurrency(field) : undefined}
             country={host.country}
+            today={avalonEngineToday(host)}
             busy={busy}
             first={can.id === "add" && begin !== undefined ? field === begin : at === 0}
             stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}
@@ -226,7 +298,8 @@ export function EngineFormDialog(props: {
             target={host.target}
             space={props.space}
             saves={host.saves}
-            onAdd={(add, words) => setAdding({ field, add, can: avalonPickAddForm(add, words) })}
+            near={avalonPickNear(can.asks, draft, field.name)}
+            onAdd={(add, words) => void addTo(field, add, words)}
             onChange={(next) => put(field.name, next)}
           />
         ))}
@@ -249,7 +322,11 @@ export function EngineFormDialog(props: {
       </div>
       {refusal === null || named !== null ? null : (
         // Opening one from here would throw away the form underneath.
-        <Refusal answer={refusal} onOpen={onChoose === undefined ? open : undefined} />
+        <Refusal
+          answer={refusal}
+          said={shown.some((field) => field.name === refusal.field)}
+          onOpen={onChoose === undefined ? open : undefined}
+        />
       )}
       {same === null ? null : <LooksTheSame answer={same} onOpen={open} onChoose={onChoose} />}
     </AvalonSettingsFormDialog>
@@ -259,14 +336,18 @@ export function EngineFormDialog(props: {
 /** Why it wasn't done, and the records that would let it through. */
 export function Refusal(props: {
   readonly answer: AvalonRefusal;
+  /** The field it is about already says why, so only what would let it through is left to say. */
+  readonly said?: boolean;
   readonly onOpen: ((row: AvalonEngineRow) => void) | undefined;
 }) {
   const gt = useGT();
   return (
     <div className="flex flex-col gap-3" data-engine-refusal>
-      <Alert variant="warning">
-        <AlertDescription>{props.answer.say}</AlertDescription>
-      </Alert>
+      {props.said === true ? null : (
+        <Alert variant="warning">
+          <AlertDescription>{props.answer.say}</AlertDescription>
+        </Alert>
+      )}
       {props.answer.fix.length === 0 ? null : (
         <FixRows
           label={gt`Change one of these first`}
@@ -316,7 +397,9 @@ function FixRows(props: {
           {props.rows.map((row) => (
             <li key={row.id}>
               {onOpen === undefined ? (
-                <p className="px-4 py-3 text-sm font-medium wrap-anywhere">{row.title}</p>
+                <p className="px-4 py-3 text-sm font-medium wrap-anywhere">
+                  <Named row={row} />
+                </p>
               ) : (
                 <button
                   type="button"
@@ -326,7 +409,9 @@ function FixRows(props: {
                   )}
                   onClick={() => onOpen(row)}
                 >
-                  <span className="line-clamp-2 min-w-0 flex-1">{row.title}</span>
+                  <span className="min-w-0 flex-1">
+                    <Named row={row} />
+                  </span>
                   <ChevronRightIcon
                     aria-hidden
                     className="size-4 shrink-0 text-muted-foreground/60 rtl:rotate-180"
@@ -338,5 +423,17 @@ function FixRows(props: {
         </ul>
       </SpaceSurface>
     </section>
+  );
+}
+
+function Named({ row }: { readonly row: AvalonEngineRow }) {
+  const beside = avalonRowBeside(row);
+  return (
+    <>
+      <span className="line-clamp-2">{row.title}</span>
+      {beside === "" ? null : (
+        <span className="line-clamp-1 text-xs font-normal text-muted-foreground">{beside}</span>
+      )}
+    </>
   );
 }

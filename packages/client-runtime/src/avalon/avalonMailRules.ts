@@ -83,19 +83,19 @@ export const AVALON_MAIL_RULES = {
   removeConfirm: "Remove rule",
   resumeTitle: "Resume this mail rule?",
   resumeChoose:
-    "Choose the lead that runs it from now on. Its runs post in your chat with that lead.",
-  resumeNoLeads: "There's no active lead to run it. Add or restore a lead first.",
-  leadLabel: "Lead",
-  leadChoose: "Choose a lead",
+    "Choose the agent that runs it from now on. Its runs post in your chat with that agent.",
+  resumeNoLeads: "There's no active agent to run it. Add or restore one first.",
+  leadLabel: "Agent",
+  leadChoose: "Choose an agent",
   changedTitle: "Changed outside Avalon Flow",
-  pageWhat: "What the lead is asked to do",
+  pageWhat: "What the agent is asked to do",
   facts: {
     mailbox: "Mailbox",
     from: "From",
     subjectHas: "Subject has",
     withFile: "With a file",
     kinds: "Kinds of mail",
-    lead: "Lead",
+    lead: "Agent",
     setBy: "Set by",
     created: "Created",
     limit: "Monthly limit",
@@ -105,7 +105,7 @@ export const AVALON_MAIL_RULES = {
   fileNeeded: "Yes",
   fileNotNeeded: "Not needed",
   anyKind: "Any kind",
-  goneLead: "A lead no longer here",
+  goneLead: "An agent no longer here",
   goneSetter: "Someone no longer on the team",
   retired: (name: string) => `${name} (retired)`,
   capLine: (cap: number) =>
@@ -139,7 +139,7 @@ export const AVALON_MAIL_RULES = {
         : `Paused because ${setter} left the team.`,
     mailbox: "Paused because this mailbox was disconnected.",
     agent: (lead: string | null) =>
-      `Paused because ${lead ?? "its lead"} was retired. Choose a lead to resume it.`,
+      `Paused because ${lead ?? "its agent"} was retired. Choose an agent to resume it.`,
     unknown: "Paused.",
   },
   changed:
@@ -171,7 +171,7 @@ export const AVALON_MAIL_RULES = {
     setter_left: "Held: the person who set it up left the team",
     setter_demoted: "Held: the person who set it up couldn't read this mailbox",
     mailbox_unavailable: "Held: the mailbox was no longer connected",
-    destination_unavailable: "Held: its lead or chat was no longer available",
+    destination_unavailable: "Held: its agent or chat was no longer available",
     wording_changed: "Held: the rule was changed outside Avalon Flow",
     monthly_limit: "Held: limit reached",
     sender_unverified: "Held: sender not verified",
@@ -179,7 +179,7 @@ export const AVALON_MAIL_RULES = {
   heldRetired: "Held: its condition isn't supported anymore",
   /** What a run did, from what Avalon saw it post. */
   ranAnd: {
-    posted_message: "Ran: the lead answered in the rule's chat",
+    posted_message: "Ran: the agent answered in the rule's chat",
     raised_card: "Ran: a card waits for a tap",
     nothing: "Nothing needed doing",
   },
@@ -204,7 +204,7 @@ export const AVALON_MAIL_RULES = {
   runNow: "Run now",
   running: "Looking for mail",
   runNowFailed: "Couldn't run it.",
-  runNowDone: "Queued. The lead answers in the chat where this rule's runs post.",
+  runNowDone: "Queued. The agent answers in the chat where this rule's runs post.",
   runNowNothing: "Nothing ran.",
   actionsTitle: "Pause or remove",
   pageTitle: "Mail rule",
@@ -509,11 +509,8 @@ export function avalonMailRulePageView(
     readonly mailbox: string;
     readonly now: number;
     readonly words?: AvalonMailRuleWords | undefined;
-    /**
-     * Given while the host switches limits off: this month's count, then these lines
-     * (from `avalonLimitsOffLines`) in place of the limit.
-     */
-    readonly limitsOff?: ReadonlyArray<string> | undefined;
+    /** False while the host switches limits off: a limit holds nothing, so none is said. */
+    readonly limitsOn?: boolean | undefined;
     readonly resolve?: M | undefined;
   },
 ): AvalonMailRulePageView {
@@ -555,13 +552,9 @@ export function avalonMailRulePageView(
     },
     { label: copy.facts.setBy, value: rule.setterName.trim() || copy.goneSetter },
     { label: copy.facts.created, value: day(rule.createdAt, options.now, words) },
-    {
-      label: copy.facts.limit,
-      value:
-        options.limitsOff === undefined
-          ? copy.limitLine(rule.monthlyCap, rule.fired)
-          : [copy.firedThisMonth(rule.fired), ...options.limitsOff].join("\n"),
-    },
+    ...(options.limitsOn === false
+      ? []
+      : [{ label: copy.facts.limit, value: copy.limitLine(rule.monthlyCap, rule.fired) }]),
   ];
   return {
     title: avalonMailRuleMatchLine(match),
@@ -949,7 +942,7 @@ const AVALON_MAIL_RULE_CARD = {
   removed: (at: string | null) =>
     at === null ? "Removed, so it no longer runs." : `Removed ${at}, so it no longer runs.`,
   dismissed: (at: string) => `Not now was tapped ${at}, so nothing was turned on.`,
-  expired: "This card expired, so nothing was turned on. Ask the lead for a new one.",
+  expired: "This card expired, so nothing was turned on. Ask the agent for a new one.",
   closed: "This card closed, so nothing was turned on.",
   replaced: "A newer card replaced this one, so nothing was turned on.",
 } as const;

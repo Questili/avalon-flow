@@ -238,11 +238,11 @@ export interface CountryAsk {
 export const countryFirstMessage = (owner: string, ask: CountryAsk = {}) =>
   `Nothing was ${ask.saved === true ? "saved" : "created"}: ${NOT_CHOSEN}, ${
     ask.forTeammate === true
-      ? "and Avalon Flow records no money until an owner chooses it in Settings, Company details."
+      ? "and Avalon Flow records no money until an owner chooses it."
       : `so Avalon Flow can't tell its currency or tax. ${
           ask.answeringChooser === true
-            ? "The person you're answering chooses it themselves, in Settings, Company details: tell them so in your reply, naming no currency for the amount. Avalon Flow wakes you here once it is chosen, so they needn't tell you. No question or tool of yours can set it."
-            : `Ask ${owner} to choose it in Settings, Company details.`
+            ? "A card in this chat asks the person you're answering, in one tap: say so in your reply, naming no currency for the amount. Avalon Flow wakes you here once it is chosen, so don't ask for it yourself."
+            : `Only ${owner} can choose it: a card asks them once they want this themselves, in their own chat.`
         }`
   }`;
 /** A refusal no fix to the call itself answers: the company's country comes first. */
@@ -361,7 +361,7 @@ export const typedRates = Effect.fn("AvalonCompanyProfile.typedRates")(function*
 
 /** What an agent reads instead of a currency, country, year or tax while the country waits. */
 export const COUNTRY_NEEDED =
-  "This company's country isn't chosen yet, so Avalon Flow knows no currency or tax for it. An owner chooses it in Settings, Company details.";
+  "This company's country isn't chosen yet, so Avalon Flow knows no currency or tax for it. A card asks an owner once money needs it: don't ask for it yourself.";
 
 /**
  * The profile as an agent reads it: `shown` drops what only Avalon's default says (a currency, a year,
@@ -613,6 +613,7 @@ const LABELS: Record<
     | "taxRegistered"
     | "daysOff"
     | "holidays"
+    | "openHours"
   >,
   string
 > = {
@@ -731,6 +732,28 @@ export const replaceOlderChanges = Effect.fn("AvalonCompanyProfile.replaceOlderC
   yield* sql`UPDATE avalon_profile_changes SET declined_at = ${now}
     WHERE org_id = ${orgId} AND change_id IN ${sql.in(older.map((row) => row.changeId))}`;
   return older.map((row) => row.widgetId);
+});
+
+/** What this agent already asked for on a card that can still be confirmed, for its newer card to carry along. */
+export const waitingPatch = Effect.fn("AvalonCompanyProfile.waitingPatch")(function* (
+  orgId: AvalonOrgId,
+  agentId: string,
+  rev: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ patch: string }>`SELECT patch_json AS patch FROM avalon_profile_changes
+    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND base_rev = ${rev} AND widget_id IS NOT NULL
+      AND applied_at IS NULL AND declined_at IS NULL AND substr(change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')
+    ORDER BY proposed_at DESC, change_id LIMIT 1`;
+  return row === undefined ? undefined : yield* decodePatch(row.patch);
+});
+
+/** The older ask with the newer over it, field by field. */
+export const patchOver = (older: ProfilePatch, newer: ProfilePatch): ProfilePatch => ({
+  ...older,
+  ...newer,
+  ...(older.bank === undefined ? {} : { bank: { ...older.bank, ...newer.bank } }),
+  ...(older.brand === undefined ? {} : { brand: { ...older.brand, ...newer.brand } }),
 });
 
 export const attachChangeCard = Effect.fn("AvalonCompanyProfile.attachChangeCard")(function* (

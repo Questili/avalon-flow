@@ -1,5 +1,6 @@
 import type {
   AvalonEngineListInput,
+  AvalonEngineQuickAddInput,
   AvalonEngineUnseenInput,
   AvalonOrgId,
 } from "@t3tools/contracts";
@@ -22,7 +23,7 @@ interface AvalonEngineDraftAsk {
   readonly draftId: string;
   readonly viewer: string;
 }
-/** The engine's reads and its one write, for both apps. */
+/** The engine's reads and writes, for both apps. */
 export function makeAvalonEngineClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
@@ -36,6 +37,12 @@ export function makeAvalonEngineClient<R, ER>(
     createAvalonRpcCommand(runtime, {
       label: "avalon:engine:unseen:read",
       tag: "avalon.engine.unseen",
+    }),
+  );
+  const readForm = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:form:read",
+      tag: "avalon.engine.quickAdd",
     }),
   );
 
@@ -76,6 +83,20 @@ export function makeAvalonEngineClient<R, ER>(
       }: AvalonEngineUnseenInput & { readonly viewer: AvalonEngineDraftAsk["viewer"] }) =>
         readUnseen(input),
       staleTimeMs: FRESH_MS,
+    }),
+    /** One kind's form as it opens on a record. */
+    engineFormOn: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:engine:form",
+      execute: ({
+        viewer: _viewer,
+        ...input
+      }: AvalonEngineQuickAddInput & { readonly viewer: AvalonEngineDraftAsk["viewer"] }) =>
+        readForm(input),
+      staleTimeMs: FRESH_MS,
+    }),
+    engineDraftDiscard: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:draft:discard",
+      tag: "avalon.engine.draftDiscard",
     }),
     /** Never sent twice by itself: `makeAvalonEngineTap` keeps one `requestId` for a retry. */
     engineAct: createAvalonRpcCommand(runtime, {

@@ -101,7 +101,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
 
   if (status === null)
     return (
-      <AvalonSettingsPage purpose={AVALON_HOST_COPY.purpose}>
+      <AvalonSettingsPage>
         <AvalonHostStatusPart {...props} can={null} taps={null} />
         <AvalonSettingsSection title={AVALON_HOST_COPY.space}>
           {AsyncResult.isFailure(result) ? (
@@ -117,10 +117,11 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
 
   const view = avalonHostPageView(status, now);
   return (
-    <AvalonSettingsPage purpose={AVALON_HOST_COPY.purpose}>
+    <AvalonSettingsPage>
       <AvalonHostStatusPart
         {...props}
         notices={status.notices ?? []}
+        spaceShown={view.space !== null && view.space.level !== "ok"}
         can={
           !canAct
             ? null
@@ -215,14 +216,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
         }
         problem={again.tap.failed}
       >
-        <AvalonSettingsRow
-          title={view.running}
-          detail={
-            again.tap.done ??
-            view.waiting ??
-            (view.failing.length === 0 ? AVALON_HOST_COPY.nothingFailing : null)
-          }
-        />
+        <AvalonSettingsRow title={view.running} detail={again.tap.done ?? view.waiting} />
       </AvalonSettingsSection>
 
       <AvalonPhoneAppsSection environmentId={props.environmentId} now={now} />

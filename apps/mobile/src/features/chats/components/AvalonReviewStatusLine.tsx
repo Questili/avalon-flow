@@ -1,5 +1,6 @@
 import {
   avalonReviewStatusLine,
+  avalonReviewStatusSaid,
   type AvalonChoiceCardView,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { avalonReviewReceiptTone } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
@@ -14,8 +15,9 @@ export interface AvalonReviewStatusLineProps {
   readonly viewerPersonId: AvalonPersonId | null;
   readonly now: Date;
   readonly question: string;
-  readonly outcome: string | null;
-  readonly lesson: string | null;
+  /** How a card made of blocks ended. */
+  readonly ended: string | null;
+  readonly undone: string | null;
   readonly undo: ReactNode;
   readonly notice: ReactNode;
   readonly children: ReactNode;
@@ -25,16 +27,17 @@ export function AvalonReviewStatusLine(props: AvalonReviewStatusLineProps) {
   const gt = useGT();
   const line = avalonReviewStatusLine(props.choice, props.viewerPersonId, props.now);
   if (line === null) return props.children;
-  const warning = props.choice.send?.answer?.warn === true ? props.choice.send.answer.text : null;
   const to = props.choice.send?.edit?.to;
-  const summary = to ? gt`Email to ${{ to }}` : props.question;
-  const status = warning ?? props.outcome ?? line.text;
+  const { status, summary } = avalonReviewStatusSaid(props.choice, line, {
+    question: to ? gt`Email to ${{ to }}` : props.question,
+    ended: props.ended,
+    undone: props.undone,
+  });
   return (
     <AvalonReceiptLine
-      tone={avalonReviewReceiptTone(line.tone, warning !== null)}
+      tone={avalonReviewReceiptTone(line.tone, props.choice.send?.answer?.warn === true)}
       status={status}
       summary={summary}
-      lesson={props.lesson}
       action={props.undo}
       notice={props.notice}
     >

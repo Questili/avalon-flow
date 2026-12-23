@@ -161,11 +161,7 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
           </ScrollView>
 
           {topic.id === "getting-started" && ownerLevel && target !== null ? (
-            <AvalonOwnerSetupChecklist
-              environmentId={target.environmentId}
-              orgId={target.orgId}
-              inGuides
-            />
+            <AvalonOwnerSetupChecklist environmentId={target.environmentId} orgId={target.orgId} />
           ) : null}
 
           <View className="gap-3 rounded-2xl border border-border-subtle bg-grouped-card p-4">

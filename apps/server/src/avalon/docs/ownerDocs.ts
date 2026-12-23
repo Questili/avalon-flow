@@ -67,12 +67,7 @@ import {
 import { docLinkedFromOf, docLinksOf, docSeq, docsSeq, selectDocs, updateDoc } from "./store.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import { fieldText, parseFields } from "../work/lists.ts";
-import {
-  OFFERINGS_ORIGIN,
-  offeringsWithAnswer,
-  startOfferings,
-  withOfferings,
-} from "../work/offerings.ts";
+import { OFFERINGS_ORIGIN, startOfferings, withOfferings } from "../work/offerings.ts";
 import {
   asViewer,
   millis,
@@ -758,14 +753,7 @@ const filesAtSave = Effect.fn("AvalonDocs.filesAtSave")(function* (
 export const startWhatWeSell = Effect.fn("AvalonDocs.startWhatWeSell")(
   function* (people: ReadonlyArray<PersonIdentity>, input: AvalonDocStartWhatWeSellInput) {
     const person = yield* theOwner(people, input.orgId);
-    const write = startOfferings(
-      input.orgId,
-      ownerWriter(person),
-      person.personId,
-      input.sells === undefined
-        ? {}
-        : { body: offeringsWithAnswer(input.sells), summary: "Started from the set-up question" },
-    );
+    const write = startOfferings(input.orgId, ownerWriter(person), person.personId);
     const { row } = yield* asViewer(person, write);
     return yield* detailOf(
       input.orgId,

@@ -159,7 +159,7 @@ function Profile(
     <>
       <AvalonSettingsSection
         title={AVALON_COMPANY_SETTINGS.company}
-        description={`${AVALON_COMPANY_SETTINGS.companyDetail} ${m(AVALON_COMPANY.templateOptional)}`}
+        description={AVALON_COMPANY_SETTINGS.companyDetail}
         searchId={searchableSetting("company-details").id}
         action={
           canEdit ? (
@@ -192,7 +192,9 @@ function Profile(
                   {
                     label: AVALON_COMPANY_SETTINGS.bank,
                     value: (
-                      <span className="text-muted-foreground">{m(AVALON_COMPANY.optional)}</span>
+                      <span className="text-muted-foreground">
+                        {AVALON_COMPANY_SETTINGS.notSet}
+                      </span>
                     ),
                   },
                 ]
@@ -251,7 +253,6 @@ function ProfileDialog(
   return (
     <AvalonSettingsFormDialog
       title={AVALON_COMPANY_SETTINGS.editTitle}
-      description={m(AVALON_COMPANY.templateOptional)}
       submitLabel={AVALON_COMPANY_SETTINGS.save}
       busy={saving}
       problem={problem}
@@ -386,7 +387,6 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
   const { environmentId, orgId } = props;
   const allowed = useAtomValue(avalonClient.exportLink.permissionAtom(environmentId));
   const link = useAtomCommand(avalonClient.exportLink, { reportFailure: false });
-  const [open, setOpen] = useState(false);
   const [state, setState] = useState<"idle" | "preparing" | "started">("idle");
   const [problem, setProblem] = useState<string | null>(null);
   if (!allowed) return null;
@@ -408,38 +408,30 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
     anchor.rel = "noreferrer";
     anchor.click();
     setState("started");
-    setOpen(false);
   };
   return (
-    <AvalonSettingsSection title={AVALON_COMPANY.export.title}>
+    <AvalonSettingsSection title={AVALON_COMPANY.export.title} problem={problem}>
       <AvalonSettingsRow
         title={AVALON_COMPANY_SETTINGS.exportRow}
         wrap
         detail={
-          state === "started" ? AVALON_COMPANY.export.started : AVALON_COMPANY_SETTINGS.exportDetail
+          state === "started" ? (
+            <span role="status">{AVALON_COMPANY.export.started}</span>
+          ) : (
+            `${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}`
+          )
         }
-        onOpen={() => {
-          setProblem(null);
-          setOpen(true);
-        }}
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={state === "preparing"}
+            onClick={() => void download()}
+          >
+            {state === "preparing" ? AVALON_COMPANY.export.preparing : AVALON_COMPANY.export.action}
+          </Button>
+        }
       />
-      {open ? (
-        <AvalonSettingsFormDialog
-          title={AVALON_COMPANY_SETTINGS.exportRow}
-          description={m(AVALON_COMPANY.export.detail)}
-          submitLabel={AVALON_COMPANY_SETTINGS.exportSubmit}
-          busy={false}
-          notReady={state === "preparing" ? AVALON_COMPANY.export.preparing : null}
-          problem={problem}
-          typed={false}
-          onSubmit={() => void download()}
-          onClose={() => setOpen(false)}
-        >
-          <p className="text-pretty text-xs text-muted-foreground">
-            {m(AVALON_COMPANY.export.leaves)}
-          </p>
-        </AvalonSettingsFormDialog>
-      ) : null}
     </AvalonSettingsSection>
   );
 }

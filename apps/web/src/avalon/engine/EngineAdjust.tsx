@@ -47,6 +47,7 @@ import { useState } from "react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Input } from "../../components/ui/input";
 import {
   Select,
@@ -55,7 +56,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { toastManager } from "../../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { avalonHookApp } from "../avalonHookApp";
@@ -71,7 +71,6 @@ const { useAvalonEngineAdjust } = makeAvalonEngineAdjustHooks(avalonHookApp, ava
 /** Hand-editing a Space's words, steps, choices, rule numbers, and fields shown. */
 export function EngineAdjust(props: EngineManagePartProps) {
   const { target, space, online } = props;
-  const gt = useGT();
   const adjust = useAvalonEngineAdjust(target, space.space);
   const openDraft = useOpenSettingsDraft(target);
   const [lastUndo, setLastUndo] = useState<{
@@ -97,10 +96,7 @@ export function EngineAdjust(props: EngineManagePartProps) {
       onClearUndo={() => setLastUndo(null)}
       onUndo={async (version, backTo) => {
         const done = await adjust.undo(version, backTo);
-        if (done !== null) {
-          setLastUndo(null);
-          toastManager.add({ type: "success", title: gt`Undid display changes` });
-        }
+        if (done !== null) setLastUndo(null);
       }}
       onOpenDraft={() => openDraft(space.space, 0)}
       onPreview={adjust.preview}
@@ -203,7 +199,6 @@ export function EngineAdjustEditor(props: {
       <section className="flex flex-col gap-2">
         <SpaceHeading title={gt`Name and icon`} />
         <SpaceSurface className="flex flex-col gap-2 px-4 py-3.5">
-          <span className="text-xs text-muted-foreground">{gt`Shown wherever people find this Space.`}</span>
           <div className="flex items-center gap-2">
             <EngineIconPick
               icon={draft.icon}
@@ -247,9 +242,6 @@ export function EngineAdjustEditor(props: {
       {view.screens.length > 0 ? (
         <section className="flex flex-col gap-2.5">
           <SpaceHeading title={gt`Fields shown`} />
-          <p className="text-xs text-muted-foreground">
-            {gt`Pick which details appear on each list or page, and in what order.`}
-          </p>
           {view.screens.map((screen) =>
             screen.blocks.map((block) => {
               const key = avalonAdjustBlockKey(screen.screen, block.id);
@@ -835,74 +827,91 @@ function BlockSection(props: {
   const hidden = block.available.filter((item) => !draft.shown.includes(item.name));
 
   return (
-    <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5" data-engine-adjust-block={block.id}>
-      <div className="flex flex-col gap-1">
-        <span className="text-xs text-muted-foreground">
-          {block.mode === "list" ? gt`${screenLabel} · list` : gt`${screenLabel} · details`}
-        </span>
-        <Input
-          value={draft.label}
-          disabled={disabled}
-          maxLength={80}
-          aria-label={gt`Section title`}
-          onChange={(e) => onChange({ label: e.target.value })}
-        />
-      </div>
-
-      <ol className="flex flex-col gap-1">
-        {draft.shown.map((fieldName, index) => {
-          const label = labels.get(fieldName) ?? fieldName;
-          return (
-            <li key={fieldName} className="flex items-center gap-1.5">
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                disabled={disabled || index === 0}
-                aria-label={gt`Move ${label} up`}
-                onClick={() => onChange({ shown: avalonMoved(draft.shown, index, index - 1) })}
-              >
-                <ArrowUpIcon />
-              </Button>
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                disabled={disabled || index === draft.shown.length - 1}
-                aria-label={gt`Move ${label} down`}
-                onClick={() => onChange({ shown: avalonMoved(draft.shown, index, index + 1) })}
-              >
-                <ArrowDownIcon />
-              </Button>
-              <span className="min-w-0 flex-1 truncate text-sm text-foreground">{label}</span>
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                disabled={disabled || draft.shown.length <= 1}
-                aria-label={gt`Hide ${label}`}
-                onClick={() => onChange({ shown: draft.shown.filter((one) => one !== fieldName) })}
-              >
-                <XIcon />
-              </Button>
-            </li>
-          );
-        })}
-      </ol>
-
-      {hidden.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5 border-t border-border/50 pt-2.5">
-          {hidden.map((item) => (
-            <Button
-              key={item.name}
-              size="xs"
-              variant="outline"
+    <SpaceSurface className="flex flex-col px-4 py-2" data-engine-adjust-block={block.id}>
+      <Collapsible>
+        <CollapsibleTrigger className="group flex min-h-8 w-full items-center gap-2 rounded-md text-start text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          <ChevronRightIcon
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
+          />
+          <span className="min-w-0 truncate">{draft.label.trim() || block.label}</span>
+          <span className="ms-auto min-w-0 truncate text-xs font-normal text-muted-foreground">
+            {block.mode === "list" ? gt`${screenLabel} · list` : gt`${screenLabel} · details`}
+          </span>
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="flex flex-col gap-3 pt-2 pb-1.5">
+            <Input
+              value={draft.label}
               disabled={disabled}
-              onClick={() => onChange({ shown: [...draft.shown, item.name] })}
-            >
-              <PlusIcon />
-              {item.label}
-            </Button>
-          ))}
-        </div>
-      ) : null}
+              maxLength={80}
+              aria-label={gt`Section title`}
+              onChange={(e) => onChange({ label: e.target.value })}
+            />
+
+            <ol className="flex flex-col gap-1">
+              {draft.shown.map((fieldName, index) => {
+                const label = labels.get(fieldName) ?? fieldName;
+                return (
+                  <li key={fieldName} className="flex items-center gap-1.5">
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      disabled={disabled || index === 0}
+                      aria-label={gt`Move ${label} up`}
+                      onClick={() =>
+                        onChange({ shown: avalonMoved(draft.shown, index, index - 1) })
+                      }
+                    >
+                      <ArrowUpIcon />
+                    </Button>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      disabled={disabled || index === draft.shown.length - 1}
+                      aria-label={gt`Move ${label} down`}
+                      onClick={() =>
+                        onChange({ shown: avalonMoved(draft.shown, index, index + 1) })
+                      }
+                    >
+                      <ArrowDownIcon />
+                    </Button>
+                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">{label}</span>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      disabled={disabled || draft.shown.length <= 1}
+                      aria-label={gt`Hide ${label}`}
+                      onClick={() =>
+                        onChange({ shown: draft.shown.filter((one) => one !== fieldName) })
+                      }
+                    >
+                      <XIcon />
+                    </Button>
+                  </li>
+                );
+              })}
+            </ol>
+
+            {hidden.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 border-t border-border/50 pt-2.5">
+                {hidden.map((item) => (
+                  <Button
+                    key={item.name}
+                    size="xs"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={() => onChange({ shown: [...draft.shown, item.name] })}
+                  >
+                    <PlusIcon />
+                    {item.label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
     </SpaceSurface>
   );
 }

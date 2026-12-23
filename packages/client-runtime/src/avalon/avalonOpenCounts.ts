@@ -19,7 +19,7 @@ const avalonOpenWaitingItems = (read: AvalonOpenRead): ReadonlyArray<AvalonWaiti
 const inboxCache = new WeakMap<AvalonInboxState, WeakMap<AvalonOpenRead, AvalonInboxState>>();
 
 /**
- * The inbox with this org's waiting rows taken from the list, so Waiting on you, its banner and
+ * The inbox with this org's waiting rows taken from the list, so Home and
  * the chats it marks Needs you show the list's. Unchanged while there is no list (an older host),
  * or when the host's row cap cut some of the viewer's cards: the inbox holds every one.
  */

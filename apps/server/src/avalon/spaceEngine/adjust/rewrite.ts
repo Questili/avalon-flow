@@ -5,7 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import { isMap, isSeq, Pair, parseDocument } from "yaml";
 
-import { problem, readBody, type ProblemLine } from "../build/body.ts";
+import { isTree, problem, readBody, treeOf, type ProblemLine } from "../build/body.ts";
 import { manyOf } from "../build/words.ts";
 import { compileSources } from "../company.ts";
 import { formulaOf, type C, type Def, type OnlyIf } from "../lang.ts";
@@ -61,97 +61,42 @@ const slugOf = (label: string, taken: ReadonlySet<string>): string => {
   }
 };
 
-/**
- * Strips labels, display-only screen columns, and display-only option order to prove whether a
- * change alters any meaning, rule, formula, access, or initial stage.
- */
-const semanticFingerprint = (def: Def): string => {
-  const kinds = Object.fromEntries(
-    Object.entries(def.kinds)
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(([kindName, kind]) => {
-        const stages = Object.keys(kind.stages ?? {});
-        const stageLocks = Object.fromEntries(
-          stages.toSorted().map((id) => [id, kind.stages?.[id]?.locks === true]),
-        );
-        const fields = Object.fromEntries(
-          Object.entries(kind.fields)
-            .toSorted(([a], [b]) => a.localeCompare(b))
-            .map(([fName, field]) => {
-              const { words: _w, ...rest } = field;
-              return [
-                fName,
-                {
-                  ...rest,
-                  ...(rest.of === undefined ? {} : { of: [...rest.of].toSorted() }),
-                },
-              ];
-            }),
-        );
-        const moves = Object.fromEntries(
-          Object.entries(kind.moves ?? {})
-            .toSorted(([a], [b]) => a.localeCompare(b))
-            .map(([mName, move]) => {
-              const { words: _w, ...rest } = move;
-              return [mName, { ...rest, from: [...rest.from].toSorted() }];
-            }),
-        );
-        const { words: _kw, asks: _asks, stages: _st, fields: _f, moves: _m, ...kindRest } = kind;
-        return [
-          kindName,
-          {
-            ...kindRest,
-            firstStage: stages[0] ?? null,
-            stageLocks,
-            fields,
-            moves,
-          },
-        ];
-      }),
-  );
-  const screens = Object.fromEntries(
-    Object.entries(def.screens ?? {})
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(([scrName, screen]) => {
-        const blocks = Object.fromEntries(
-          Object.entries(screen ?? {})
-            .filter(([key]) => key !== "words")
-            .toSorted(([a], [b]) => a.localeCompare(b))
-            .map(([bName, block]) => {
-              if (typeof block !== "object" || block === null || Array.isArray(block))
-                return [bName, block];
-              const {
-                words: _bw,
-                show: _show,
-                record: _record,
-                ...rest
-              } = block as Record<string, unknown>;
-              return [bName, rest];
-            }),
-        );
-        return [scrName, blocks];
-      }),
-  );
-  return JSON.stringify(
-    {
-      space: def.space,
-      uses: def.uses ?? null,
-      kinds,
-      figures: def.figures ?? null,
-      roles: def.roles ?? null,
-      screens,
-    },
-    (_key, value: unknown) =>
-      typeof value === "object" && value !== null && !Array.isArray(value)
-        ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b)))
-        : value,
-  );
-};
+const each = <X>(parts: Readonly<Record<string, X>> | undefined, say: (part: X) => unknown) =>
+  Object.fromEntries(Object.entries(parts ?? {}).map(([name, part]) => [name, say(part)]));
+/** A part without what is only a look in it. */
+const less = (part: unknown, ...looks: ReadonlyArray<string>): unknown =>
+  part === null || part === undefined
+    ? {}
+    : isTree(part)
+      ? Object.fromEntries(Object.entries(part).filter(([key]) => !looks.includes(key)))
+      : part;
 
-/** True only when nothing in meaning, rules, roles, initial stage, or choice sets changed. */
-export function isLooksOnly(before: Def, after: Def): boolean {
-  return semanticFingerprint(before) === semanticFingerprint(after);
-}
+/**
+ * A definition without its looks, named here one by one: labels, the icon, what a form asks first,
+ * what a list or a record's page shows, and the order of steps, choices and parts. All else is
+ * meaning, so a word the language gains later is too until it is named here.
+ */
+const meaningOf = ({ name: _name, icon: _icon, kinds, screens, ...rest }: Def) => ({
+  rest,
+  kinds: each(kinds, ({ fields, stages, moves, ...kind }) => ({
+    kind: less(kind, "words", "asks"),
+    fields: each(fields, (field) => [less(field, "words", "of"), field.of?.toSorted()]),
+    startsAt: Object.keys(stages ?? {})[0],
+    stages: each(stages, (stage) => less(stage, "words")),
+    moves: each(moves, (move) => [less(move, "words", "from"), move.from.toSorted()]),
+  })),
+  screens: each(screens, (screen) =>
+    each(treeOf(less(screen, "words")), (block) => less(block, "words", "show", "record")),
+  ),
+});
+const inOneOrder = (_key: string, value: unknown) =>
+  isTree(value)
+    ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
+
+/** Whether going from one to the other changes nothing but looks. */
+export const isLooksOnly = (before: Def, after: Def): boolean =>
+  JSON.stringify(meaningOf(before), inOneOrder) === JSON.stringify(meaningOf(after), inOneOrder);
 
 /** Applies a structured owner adjustment patch to a live Space's YAML body, preserving comments. */
 export function rewriteSpaceBody(input: {

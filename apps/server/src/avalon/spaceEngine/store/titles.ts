@@ -32,6 +32,15 @@ export const peopleNames = Effect.fn("SpaceStore.peopleNames")(function* (
   return new Map(rows.map(({ id, name }) => [id, name]));
 });
 
+/** Everyone and every agent of a company by name, for a search through what records are called. */
+export const everyoneNamed = Effect.fn("SpaceStore.everyoneNamed")(function* (org: string) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ readonly id: string; readonly name: string }>`
+    SELECT person_id AS id, display_name AS name FROM avalon_people WHERE org_id = ${org}
+    UNION ALL
+    SELECT agent_id AS id, display_name AS name FROM avalon_agents WHERE org_id = ${org}`;
+});
+
 /** What these records are called, for those that can be opened. A record named by its link has that one's name. */
 export const titlesOf = Effect.fnUntraced(function* (
   one: {

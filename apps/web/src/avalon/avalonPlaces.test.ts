@@ -53,9 +53,9 @@ describe("avalonOldAddress", () => {
   );
 
   it("knows every page that is gone, and none that is still here", () => {
-    for (const gone of ["tasks", "money", "clients", "numbers", "work", "lists"])
+    for (const gone of ["waiting", "bell", "tasks", "money", "clients", "numbers", "work", "lists"])
       expect(AVALON_OLD_PAGES.has(gone)).toBe(true);
-    for (const kept of ["files", "docs", "bills", "waiting", "scheduled", "engine", "record"])
+    for (const kept of ["files", "docs", "bills", "chats", "scheduled", "engine", "record"])
       expect(AVALON_OLD_PAGES.has(kept)).toBe(false);
   });
 });

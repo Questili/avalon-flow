@@ -31,9 +31,11 @@ import {
   attachChangeCard,
   changeLines,
   changesInvoiceFacts,
+  patchOver,
   proposeChange,
   replaceOlderChanges,
   notRegisteredFact,
+  waitingPatch,
 } from "./companyProfile.ts";
 import { admitted, type Lead, leadTool, retryKey, sourceOf, writerFor } from "./leadWork.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
@@ -187,10 +189,13 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       return yield* invalid(
         `That logo can't be used: it didn't draw (${undrawable}). Send it again or as a PNG. Nothing changed.`,
       );
-    const patch = {
+    const asked = {
       ...fields,
       ...(logoId === undefined ? {} : { logo: taken?.logo ?? null }),
     };
+    // Its newer card closes the older one, so what that one asked for comes along.
+    const waiting = yield* waitingPatch(lead.orgId, lead.agentId, before.rev);
+    const patch = waiting === undefined ? asked : patchOver(waiting, asked);
     const rev = before.rev;
     const lines = changeLines(current, patch);
     const changeId = `pc_${retryKey(`${lead.orgId}|${lead.agentId}|${lead.wakeupId}|${rev}|${stableStringify(patch)}`)}`;
@@ -205,7 +210,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       now,
     });
     const typist =
-      lines.length > 0 && !changesInvoiceFacts(current, patch)
+      waiting === undefined && lines.length > 0 && !changesInvoiceFacts(current, patch)
         ? yield* ownerTypedAsk(lead)
         : undefined;
     if (typist !== undefined) {

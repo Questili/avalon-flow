@@ -371,13 +371,7 @@ function ConnectionsBody(
           </ToggleGroup>
         </div>
       </div>
-      <AvalonSettingsPage
-        purpose={
-          <>
-            {m(COPY.purpose)} <AvalonGuideLink context="connections" />
-          </>
-        }
-      >
+      <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
         {activeTab === "company" ? (
           <>
             {props.staleSince === null ? null : (

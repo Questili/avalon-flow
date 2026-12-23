@@ -31,11 +31,17 @@ export const sayOf = (error: unknown, otherwise: string) => {
 export const NOT_LOADED = "This didn't load. Try again.";
 export const NO_SPACES = "Spaces are unavailable right now.";
 
-/** Logs what broke as `what`, and passes on only what a person can use. */
+/**
+ * Logs what broke as `what`, and passes on only what a person can use. A limit met deep inside plain
+ * code is thrown, and is told like any other.
+ */
 export const settledAs =
   (what: string, otherwise = NOT_LOADED) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
+      Effect.catchDefect((defect) =>
+        isChatError(defect) ? Effect.fail(defect) : Effect.die(defect),
+      ),
       Effect.tapError((error) => {
         if (isChatError(error)) return Effect.void;
         const log = isDiskFull(error) ? Effect.logError : Effect.logWarning;

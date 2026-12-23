@@ -12,7 +12,7 @@ export function avalonGuideTeamRoute(target: AvalonGuideActionTarget, companyCon
       return "AvalonAgents" as const;
     case "settings:rules":
       return "AvalonRules" as const;
-    case "settings:check-ins":
+    case "scheduled":
       return "AvalonScheduled" as const;
     case "settings:connections":
       return companyConnections ? ("AvalonConnections" as const) : ("AvalonMyMailbox" as const);

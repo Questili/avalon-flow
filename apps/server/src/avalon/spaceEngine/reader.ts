@@ -6,12 +6,30 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { everyName } from "./asleep.ts";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
-import { fieldNode, largest, placesOf, type C, type CKind, type Node, type T } from "./lang.ts";
+import {
+  fieldNode,
+  inside,
+  largest,
+  placesOf,
+  type C,
+  type CKind,
+  type Node,
+  type T,
+} from "./lang.ts";
 import { holding, recIn } from "./recList.ts";
 import { stateOf } from "./textShapes.ts";
 import type { Raw } from "./types.ts";
-import { FROM_1970, workdayAfter, workdaysIn, workWeekOf } from "./workdays.ts";
+import {
+  FROM_1970,
+  minuteOf,
+  minutesOpen,
+  momentAfter,
+  workdayAfter,
+  workdaysIn,
+  workWeekOf,
+} from "./workdays.ts";
 
 export { largest, placesOf } from "./lang.ts";
 
@@ -45,6 +63,8 @@ export type State = {
   company?: CompanyDetails;
   by: Record<string, Rec[]>;
   n: Record<string, number>;
+  /** Told how much each reading takes, and throws once that is too much. */
+  spend?: ((steps: number) => void) | undefined;
 };
 export const momentOf = (s: State) => s.now ?? `${s.today}T00:00`;
 /** The currency the company keeps its books in. */
@@ -55,7 +75,7 @@ export const DECIMALS: Readonly<Record<string, number>> = Object.fromEntries(
 
 export const empty = (c: C, today: string): State => ({
   today,
-  by: Object.fromEntries(Object.keys(c.kinds).map((k) => [k, []])),
+  by: Object.fromEntries(everyName(c.kinds).map((k) => [k, []])),
   n: {},
 });
 export const kindOfId = (id: string) => id.slice(0, id.lastIndexOf(":"));
@@ -173,6 +193,7 @@ const moved = (d: string, seconds: bigint) => {
   return DateTime.formatIso(DateTime.makeUnsafe(to * 1000)).slice(0, d.length > 10 ? 16 : 10);
 };
 export const addDate = (d: string, n: number, unit: string) => moved(d, BigInt(n * UNIT[unit]!));
+const openAt = (d: string) => ({ day: dayNumber(d) + FROM_1970, minute: minuteOf(d) });
 const dayNumber = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / 864e5;
 
 /**
@@ -225,9 +246,24 @@ const merge = (a: Bag, pa: number, b: Bag, pb: number, sign: number, p: number):
   return out;
 };
 
+const sizes = new WeakMap<Node, number>();
+/** The steps of a formula. What is inside an aggregate counts again for each record it reads. */
+const sizeOf = (n: Node | undefined): number => {
+  if (n === undefined) return 0;
+  let size = sizes.get(n);
+  if (size === undefined) {
+    size = 1;
+    if (n.op !== "agg") for (const part of inside(n)) size += sizeOf(part);
+    sizes.set(n, size);
+  }
+  return size;
+};
 const fns = new WeakMap<Node, Fn>();
 const NOBODY = {} as Rec;
-export const run = (x: Cx, n: Node, r: Rec = NOBODY): Cell => fn(n)(x, r);
+export const run = (x: Cx, n: Node, r: Rec = NOBODY): Cell => {
+  x.s.spend?.(sizeOf(n));
+  return fn(n)(x, r);
+};
 const fn = (n: Node): Fn => {
   let f = fns.get(n);
   if (!f) fns.set(n, (f = build(n)));
@@ -299,6 +335,7 @@ function build(n: Node): Fn {
         if (had !== undefined) return had;
         const at = x.at ? x.at(r, name) : x;
         if (!at) return (m[i] = null);
+        x.s.spend?.(sizeOf(x.c.kinds[kind]!.values[name]!.node));
         return (m[i] = at === x ? f(x, r) : run(at, n, r));
       };
     }
@@ -415,6 +452,34 @@ function build(n: Node): Fn {
         return to === null ? null : moved(d, BigInt(to - FROM_1970 - from) * 86400n);
       };
     }
+    case "workhours": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      return (x, r) => {
+        const p = a(x, r) as string | null;
+        const q = b(x, r) as string | null;
+        if (p === null || q === null) return null;
+        // In hundredths of an hour, half of one going up.
+        const minutes = minutesOpen(workWeekOf(x.s.company), openAt(p), openAt(q));
+        return Math.floor((10 * minutes + 3) / 6) / 100;
+      };
+    }
+    case "add_workhours": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      const places = placesOf(n.b.ty);
+      return (x, r) => {
+        const d = a(x, r) as string | null;
+        const q = b(x, r) as number | null;
+        if (d === null || q === null) return null;
+        const minutes = Math.trunc((whole(q, places) * 60) / scale(places));
+        if (minutes === 0) return d;
+        const to = momentAfter(workWeekOf(x.s.company), openAt(d), minutes);
+        return (
+          to && moved("1970-01-01T00:00", BigInt((to.day - FROM_1970) * 1440 + to.minute) * 60n)
+        );
+      };
+    }
     case "in": {
       const a = fn(n.a);
       const of = new Set(n.of);
@@ -524,7 +589,10 @@ export function* counted(x: Cx, n: Extract<Node, { op: "agg" }>, r: Rec): Genera
   if (n.from && (!spanFrom || !spanTo)) return;
   const sub = within(x, r);
   const list = x.s.by[n.kind]!;
+  const { spend } = x.s;
+  const each = spend && 1 + inside(n).reduce((all, part) => all + sizeOf(part), 0);
   for (const c of n.link ? holding(list, n.link, r.id) : list) {
+    if (each !== undefined) spend!(each);
     if (c.undone || (x.see && !x.see(c))) continue;
     if (where && where(sub, c) !== true) continue;
     if (on) {
@@ -575,9 +643,9 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
     const first = n.fn === "earliest";
     return (x, r) => {
       const sub = within(x, r);
-      let best: string | null = null;
+      let best: string | number | null = null;
       for (const c of counted(x, n, r)) {
-        const v = it(sub, c) as string | null;
+        const v = it(sub, c) as string | number | null;
         if (v !== null && (best === null || (first ? v < best : v > best))) best = v;
       }
       return best;

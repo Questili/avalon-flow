@@ -40,7 +40,6 @@ import {
   avalonUseRow,
   avalonToolCopy,
   avalonToolHoldCopy,
-  avalonToolModeLabel,
   avalonToolModeOptionLabel,
   avalonToolAudienceOptionLabel,
   avalonToolOwnerOnlyCopy,
@@ -583,7 +582,6 @@ describe("one account's mail permissions", () => {
   it("labels Allowed consistently on web and phone (never Read) and states main-calendar scope in plain words", () => {
     expect(avalonToolModeOptionLabel("read", true)).toBe("Allowed");
     expect(avalonToolModeOptionLabel("read", false)).toBe("Allowed");
-    expect(avalonToolModeLabel("read")).toBe("Allowed");
     expect(avalonToolModeOptionLabel("ask", true)).toBe("Ask me first");
     expect(avalonToolModeOptionLabel("ask", false)).toBe("Waits for your tap");
     expect(avalonToolModeOptionLabel("off", true)).toBe("Off");

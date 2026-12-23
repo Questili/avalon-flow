@@ -143,11 +143,14 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   avalon_pulse_seeds: { is: "stays", names: { seed: "inside" } },
   avalon_pulse_snoozes: { is: "stays", names: { fact_key: "inside" } },
   avalon_pulse_told: { is: "stays", names: { fact_key: "inside" } },
+  avalon_bell: {
+    is: "stays",
+    names: { news_id: "inside", about: "inside", records_json: "inside" },
+  },
   avalon_held_posts: { is: "stays", names: { kind: "inside", body: "inside" } },
   avalon_kept_file_readers: { is: "stays", names: { task_record_id: "id", team_id: "word:id" } },
   avalon_messages: { is: "stays", names: { client_message_id: "inside", refs_json: "inside" } },
   avalon_picture_images: { is: "stays", names: { record_id: "id" } },
-  avalon_push_about: { is: "stays", names: { ref: "inside", key: "inside" } },
   // Its keys, which open what they name.
   avalon_questions: { is: "stays", names: { about: "inside" } },
   avalon_scopes: { is: "stays", names: { ref_id: "id" } },
@@ -196,7 +199,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      avalon_memory_reads avalon_memory_shared_writes avalon_memory_slot_versions avalon_memory_slots
      avalon_message_attachments avalon_message_names avalon_message_outside_media avalon_offline_skips
      avalon_operations avalon_org_state avalon_orgs avalon_outside_reads avalon_pending_actions avalon_people
-     avalon_people_invites avalon_picture_counts avalon_picture_settings avalon_ping_deliveries
+     avalon_people_invites avalon_picture_counts avalon_picture_settings
      avalon_ping_escalations avalon_ping_items avalon_ping_ledger avalon_pr_review_posts avalon_private_events
      avalon_private_turns avalon_profile_changes avalon_provider_plan_notices avalon_pull_requests
      avalon_push_devices avalon_push_outcomes avalon_push_rings avalon_push_sent avalon_quality_events

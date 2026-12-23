@@ -36,9 +36,8 @@ import { avalonBriefHead } from "./avalonMessagePage.ts";
 import { AVALON_TYPING_TTL_MS } from "./avalonSeenBy.ts";
 
 export const AVALON_CACHED_MESSAGE_LIMIT = 50;
-export const AVALON_WAITING_TITLE = "Waiting on you";
 
-// Chat list + Waiting on you
+// Chat list + Home
 
 export const AvalonInboxState = Schema.Struct({
   chats: Schema.Array(AvalonChatSummary),
@@ -282,7 +281,7 @@ export interface AvalonInboxView {
   readonly rows: ReadonlyArray<AvalonInboxRow>;
   /** Chats per fold. */
   readonly folds: Readonly<Record<AvalonInboxFold, number>>;
-  /** Waiting on you, oldest first: the viewer's own, never someone else's. */
+  /** What needs the viewer on Home, oldest first: the viewer's own, never someone else's. */
   readonly waiting: ReadonlyArray<AvalonWaitingItem>;
   /** What waits on others the viewer may see, one group per person (`waitsFor`). */
   readonly waitsFor: ReadonlyArray<AvalonWaitsForGroup>;
@@ -811,14 +810,6 @@ export function applyAvalonChatEvent(
     case "task":
       return { ...state, task: event.task };
   }
-}
-
-/** A message from outside the stream, such as a send reply. It never advances `contiguousSeq`. */
-export function addAvalonChatMessage(
-  state: AvalonChatState,
-  message: AvalonMessage,
-): AvalonChatState {
-  return { ...state, messages: mergeMessages(state.messages, [message]) };
 }
 
 /** An older page from `avalon.chat.history`. */

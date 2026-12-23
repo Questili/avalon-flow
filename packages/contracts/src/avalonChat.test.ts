@@ -256,6 +256,7 @@ const samples = {
   AvalonPersonId: ["person-1"],
   AvalonAgentId: ["agent-1"],
   AvalonAskId: ["ASK-1"],
+  AvalonSpaceRefId: ["tasks"],
   AvalonAskRefEnded: [
     { ending: "answered", at: "2026-12-01T09:00:00.000Z" },
     { ending: "expired", at: "2026-12-09T00:00:00.000Z" },
@@ -263,24 +264,6 @@ const samples = {
   AvalonAskRefAsked: [
     { agent: "Chief", what: "payment" },
     { agent: "Chief", what: "action" },
-  ],
-  AvalonToolLapsed: [
-    {
-      tool: "refund_payment",
-      connection: "Payments",
-      mail: false,
-      mode: true,
-      ownerOnly: false,
-      why: "sendsMoney",
-    },
-    {
-      tool: "Archive (archive_record)",
-      connection: "Records",
-      mail: false,
-      mode: false,
-      ownerOnly: true,
-      why: "replaced",
-    },
   ],
   AvalonChatId: ["chat-1"],
   AvalonMemberId: ["member-1"],

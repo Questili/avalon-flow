@@ -387,17 +387,6 @@ export const AvalonAgentInstructionsSetInput = Schema.Struct({
   body: TrimmedString.check(Schema.isMaxLength(20_000)),
 });
 export type AvalonAgentInstructionsSetInput = typeof AvalonAgentInstructionsSetInput.Type;
-export const AvalonAgentInstructionsAppendLineInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  agentId: AvalonAgentId,
-  line: TrimmedString.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(AVALON_AGENT_INSTRUCTIONS_MAX),
-    Schema.isPattern(/^[^\r\n]+$/),
-  ),
-});
-export type AvalonAgentInstructionsAppendLineInput =
-  typeof AvalonAgentInstructionsAppendLineInput.Type;
 export const AvalonAgentDefaultsInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonAgentDefaultsInput = typeof AvalonAgentDefaultsInput.Type;
 /**

@@ -1,7 +1,8 @@
 // Runs a definition's own stories through decide() and the formula reader.
 import type { CompanyDetails } from "./companyDetails.ts";
 import type { C, Def, Node, T } from "./lang.ts";
-import { WEEK } from "./workdays.ts";
+import { rounds } from "./rounds.ts";
+import { areHours, WEEK } from "./workdays.ts";
 import {
   curAt,
   cx,
@@ -16,6 +17,7 @@ import {
   byMonth,
   nextMonth,
   kindOfId,
+  momentOf,
   run,
   type Answer,
   type Bag,
@@ -76,11 +78,11 @@ type Example = NonNullable<Def["examples"]>[number];
 /** Told of each rule a story shows refusing, by the kind it sits on and its name, and of all it shows happening. */
 type Seen = {
   refused?: (rule: string) => void;
-  done?: (cmds: ReadonlyArray<Cmd>, wrote: ReadonlyArray<Rec>) => void;
+  done?: (cmds: ReadonlyArray<Cmd>, wrote: ReadonlyArray<Rec>, s: State) => void;
 };
 /** What is wrong with the days off and holidays a story gives its company. */
 const restProblem = (given: Given): string | undefined => {
-  const { days_off: off, holidays } = given;
+  const { days_off: off, holidays, hours } = given;
   if (off !== undefined) {
     if (!Array.isArray(off)) return "days_off needs a list, such as [sat, sun].";
     const odd = off.find((day) => !WEEK.includes(day));
@@ -88,6 +90,8 @@ const restProblem = (given: Given): string | undefined => {
       return `there is no day "${String(odd)}". days_off takes ${WEEK.join(", ")}.`;
     if (new Set(off).size === WEEK.length) return "days_off leaves no day to work.";
   }
+  if (hours !== undefined && !areHours(hours))
+    return 'hours needs when it opens and shuts, such as ["09:00", "18:00"].';
   if (holidays !== undefined) {
     if (!Array.isArray(holidays)) return "holidays needs a list of days, such as [2026-12-25].";
     const isDay = (day: unknown) => /^\d{4}-\d\d-\d\d$/.test(String(day));
@@ -168,6 +172,21 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
       return { do: "reverse", id };
     });
   };
+  const began = momentOf(s);
+  /** What the day itself then brings. */
+  const live = () => {
+    const next = rounds(c, s, who, began);
+    if (next === s) return;
+    const had = new Set(Object.values(s.by).flat());
+    s = next;
+    seen?.done?.(
+      [],
+      Object.values(s.by)
+        .flat()
+        .filter((rec) => !had.has(rec)),
+      s,
+    );
+  };
   const answer = (st: Step): Answer => decide(c, s, who, request(st.together ?? [st]));
   const read = (name: string, want: unknown): Cell | undefined => {
     const told = (ty: T, v: Cell, currency: string) =>
@@ -205,6 +224,11 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
     const node: Node | undefined = k.values[field]?.node ?? k.facts[field];
     const ty = (node ?? k.fields[field])?.ty;
     if (!ty) return undefined;
+    if (ty.t === "link") {
+      const to = node ? run(x, node, r) : (r.f[field] ?? null);
+      // A story knows a record by the name it gave it.
+      return to === want ? to : (Object.keys(ids).find((name) => ids[name] === to) ?? to);
+    }
     const currency = ty.t === "money" && ty.cur !== "each" ? curAt(s, r, ty.cur) : null;
     const cents = ty.t === "money" && ty.cur === "home" ? home : (currency ?? home);
     return told(ty, node ? run(x, node, r) : (r.f[field] ?? null), cents);
@@ -221,6 +245,7 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
           return [...wrong, `${at}: "${later}" isn't a later day than ${s.now ?? s.today}.`];
         const { now: _was, ...rest } = s;
         s = { ...rest, today: day, ...(later.length > 10 ? { now: later } : {}) };
+        live();
         continue;
       }
       if (st.expect) {
@@ -259,8 +284,9 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
         else if (a.at) seen?.refused?.(`${a.at}.${a.rule}`);
       } else if ("ok" in a) {
         s = a.state;
-        seen?.done?.(cmds, a.wrote);
+        seen?.done?.(cmds, a.wrote, s);
         Object.assign(ids, a.names);
+        live();
       } else {
         const why = "no" in a ? `refused (${a.rule}: ${a.no})` : "asked if it is the same one";
         return [...wrong, `${at}: ${why}`];

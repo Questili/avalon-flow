@@ -39,6 +39,7 @@ import {
   avalonDayLabel,
   avalonBodyMarkdown,
   avalonDocMarkdown,
+  avalonEmptyChat,
   avalonImageSource,
   avalonImageText,
   avalonLinkToOpen,
@@ -212,6 +213,21 @@ describe("rows", () => {
     const after = buildAvalonFeedRows([...messages, all[20]!], viewer);
     expect(after).toHaveLength(before.length + 1);
     before.forEach((row, index) => expect(after[index]).toBe(row));
+  });
+
+  it("shows a withdrawn reply of several messages as its one line", () => {
+    const turn = { sourceWakeupId: "w-gone" as never, status: "deleted" as const, body: "" };
+    const why = { why: "The client paid", at: "2026-11-08T11:00:00.000Z" };
+    const rows = messageRows(
+      [
+        agentMessage(901, { ...turn, withdrawn: why }),
+        agentMessage(902, turn),
+        agentMessage(903, turn),
+        agentMessage(904, { ...turn, sourceWakeupId: "w-other" as never }),
+      ],
+      viewer,
+    );
+    expect(rows.map((row) => row.key)).toEqual(["m901", "m904"]);
   });
 
   it("does not fold parallel named agent replies on the same group floor run", () => {
@@ -1869,5 +1885,17 @@ describe("a code block or table that starts mid-line", () => {
     const body = "Message 169: | Piece | Owner |\n|---|---|\n| Logo | Zoya |\nSee: ```ts\nx\n```";
     expect(avalonBodyMarkdown(body)).not.toBe(body);
     expect(avalonMessageCopyText({ body, embeds: [] } as never)).toBe(body);
+  });
+});
+
+describe("avalonEmptyChat", () => {
+  it("says who reads it only where the header doesn't: never between two people", () => {
+    const chat = { direct: true, agentName: null, about: null };
+    expect(avalonEmptyChat(chat)).toEqual({ title: "Say hello to get started", detail: null });
+    expect(avalonEmptyChat({ ...chat, agentName: "Mira" })).toEqual({
+      title: "Say hello to Mira",
+      detail: "It reads every message here.",
+    });
+    expect(avalonEmptyChat({ ...chat, direct: false }).detail).toMatch(/^Everyone in this chat/);
   });
 });

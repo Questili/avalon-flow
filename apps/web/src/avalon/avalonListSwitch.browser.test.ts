@@ -19,7 +19,11 @@ import {
   engineNavStorageKey,
   setEngineNavPrefs,
 } from "./avalonEngineNavPrefs";
-import { registerAvalonListCommands, startAvalonListTracking } from "./avalonListSwitch";
+import {
+  avalonCodingOpen,
+  registerAvalonListCommands,
+  startAvalonListTracking,
+} from "./avalonListSwitch";
 import { avalonHostAtom } from "./useAvalonHost";
 
 const AVALON_HOST: AvalonHost = {
@@ -306,7 +310,7 @@ describe("registerAvalonListCommands", () => {
     expect(events.every((event) => event.defaultPrevented)).toBe(true);
   });
 
-  it("routes ⌘1..⌘9 to Chats, Files, Waiting on you, and visible engine Spaces in personal order", () => {
+  it("routes ⌘1..⌘9 to Home, Files, and visible engine Spaces in personal order", () => {
     using sw = renderSwitch({
       spaces: [
         { id: "bookings", name: "Bookings" },
@@ -326,22 +330,17 @@ describe("registerAvalonListCommands", () => {
     });
     digit(3);
     expect(sw.navigate).toHaveBeenLastCalledWith({
-      to: "/avalon/$environmentId/$orgId/waiting",
-      params: AVALON_TARGET,
-    });
-    digit(4);
-    expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/avalon/$environmentId/$orgId/engine/$space",
       params: { ...AVALON_TARGET, space: "bookings" },
     });
-    digit(5);
+    digit(4);
     expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/avalon/$environmentId/$orgId/engine/$space",
       params: { ...AVALON_TARGET, space: "stock" },
     });
 
     sw.navigate.mockClear();
-    digit(6);
+    digit(5);
     expect(sw.navigate).not.toHaveBeenCalled();
   });
 
@@ -360,15 +359,10 @@ describe("registerAvalonListCommands", () => {
 
     digit(3);
     expect(sw.navigate).toHaveBeenLastCalledWith({
-      to: "/avalon/$environmentId/$orgId/waiting",
-      params: AVALON_TARGET,
-    });
-    digit(4);
-    expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/avalon/$environmentId/$orgId/engine/$space",
       params: { ...AVALON_TARGET, space: "clinic" },
     });
-    digit(5);
+    digit(4);
     expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/avalon/$environmentId/$orgId/engine/$space",
       params: { ...AVALON_TARGET, space: "stock" },
@@ -400,19 +394,18 @@ describe("registerAvalonListCommands", () => {
 });
 
 describe("startAvalonListTracking", () => {
-  it.each([
-    { host: AVALON_HOST, opens: "/avalon" },
-    { host: { _tag: "none" } as const, opens: "/" },
-  ])("a launch at / with host $host._tag and none saved opens $opens", (row) => {
+  it("holds `/` for coding only while a coding page was the last one open", () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(
-      AtomRegistry.make({ initialValues: [[avalonHostAtom, row.host]] }),
+      AtomRegistry.make({ initialValues: [[avalonHostAtom, AVALON_HOST]] }),
       (made) => made.dispose(),
     );
-    const { router, location } = fakeRouter("/");
-    stack.defer(startAvalonListTracking(router, registry));
-
-    expect(location.pathname).toBe(row.opens);
+    stack.defer(startAvalonListTracking(fakeRouter("/draft/d-1").router, registry));
+    expect(avalonCodingOpen()).toBe(true);
+    stack.defer(
+      startAvalonListTracking(fakeRouter("/avalon/avalon-host/org-ambermill").router, registry),
+    );
+    expect(avalonCodingOpen()).toBe(false);
   });
 
   it("keeps Avalon behind Settings when the tab reloads onto Settings", async () => {

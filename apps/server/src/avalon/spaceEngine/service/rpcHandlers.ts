@@ -112,13 +112,13 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       const { build, asker } = yield* building(input.orgId);
       return yield* build.draftSave(asker, input);
     }),
+    "avalon.engine.draftDiscard": Effect.fn("SpaceEngine.rpc.draftDiscard")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.draftDiscard(asker, input);
+    }),
     "avalon.engine.draft": Effect.fn("SpaceEngine.rpc.draft")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.draft(asker, input);
-    }),
-    "avalon.engine.draftPage": Effect.fn("SpaceEngine.rpc.draftPage")(function* (input) {
-      const { build, asker } = yield* building(input.orgId);
-      return yield* build.draftPage(asker, input);
     }),
     "avalon.engine.check": (input) =>
       Stream.unwrap(

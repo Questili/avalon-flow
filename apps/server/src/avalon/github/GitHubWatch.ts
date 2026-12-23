@@ -38,7 +38,7 @@ import { AvalonServer } from "../AvalonServer.ts";
 import { turnChat } from "../lead/Audience.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { githubClosed } from "../work/githubEntries.ts";
+import { followPull, type PullEvent } from "../work/githubEntries.ts";
 import { agentPostLines, signed } from "./agentMark.ts";
 import { headKey, receiptOf } from "./boundReview.ts";
 import { notice, postedLine, UNFINISHED } from "./askedFor.ts";
@@ -328,11 +328,14 @@ const Issue = Schema.Struct({
   labels: Schema.Array(Schema.Struct({ name: Schema.String })),
   created_at: Schema.String,
   html_url: Schema.String,
+  closed_at: Schema.optional(Schema.NullOr(Schema.String)),
   pull_request: Schema.optional(Schema.Unknown),
 });
 const Pull = Schema.Struct({
   draft: Schema.optional(Schema.Boolean),
   merged: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  requested_reviewers: Schema.optional(Schema.Array(Schema.Unknown)),
+  requested_teams: Schema.optional(Schema.Array(Schema.Unknown)),
   head: Schema.Struct({
     ref: Schema.String,
     sha: Schema.String,
@@ -712,6 +715,15 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
   return { comments: collected, incomplete };
 });
 
+const pullEvent = (issue: typeof Issue.Type, pull: typeof Pull.Type): PullEvent | undefined => {
+  if (pull.merged === true) return { did: "merged", at: "" };
+  if (issue.state !== "open") return { did: "closed", at: issue.closed_at ?? "" };
+  const asked = [...(pull.requested_reviewers ?? []), ...(pull.requested_teams ?? [])];
+  return asked.length > 0 && pull.draft !== true
+    ? { did: "review_asked", at: pull.head.sha }
+    : undefined;
+};
+
 /** Reads one issue or PR and what is new on it since `since`; `refused` when GitHub refused it. */
 export const readThread = Effect.fn("AvalonGitHubWatch.snapshot")(function* (
   get: (path: string) => Effect.Effect<ApiAnswer>,
@@ -759,6 +771,7 @@ export const readThread = Effect.fn("AvalonGitHubWatch.snapshot")(function* (
   const facts = Option.getOrUndefined(pullFacts);
   return {
     merged: facts?.merged === true,
+    event: facts === undefined ? undefined : pullEvent(issue.value, facts),
     pullTag,
     commentsIncomplete,
     thread: {
@@ -1978,16 +1991,16 @@ export const make = Effect.gen(function* () {
     if (read.commentsIncomplete) tally.later = true;
     let current: ThreadSnapshot = read.thread;
     const at = `${current.repo.toLowerCase()}#${current.number}`;
-    if (current.item === "pull" && read.merged)
-      yield* githubClosed({
+    if (read.event !== undefined)
+      yield* followPull({
         orgId,
         repo: current.repo,
         number: current.number,
-        item: "pull_request",
+        event: read.event,
       }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.catchCause((cause) =>
-          Effect.logWarning("Avalon couldn't close Space records for a merge", { cause }),
+          Effect.logWarning("Avalon couldn't move Space records for a pull request", { cause }),
         ),
       );
     // A question about it stops waiting; its asker learns as of any closed question, unwoken.

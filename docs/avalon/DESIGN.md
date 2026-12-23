@@ -89,7 +89,7 @@ We considered GBrain (MIT, the same Markdown-first design, with vector search an
 4. **Prepare the morning brief.**
 5. **Deliver it through the scoped writer, one dream per night**:
    - Housekeeping (journal folding, index rebuild, evidence-backed status changes) merges automatically.
-   - Changes to decisions, people or objectives, contradictions, and anything from `trust: member` or lower go to **Waiting on you** as one card.
+   - Changes to decisions, people or objectives, contradictions, and anything from `trust: member` or lower go to **Home** as one card.
    - `rules.md` is never changed by a dream.
 6. **Once a week, do a full rebuild** from all items, to catch slow drift.
 
@@ -161,7 +161,7 @@ A click posts a structured message, which the lead acts on under its permissions
 
 ## 8. Interface rules
 
-1. One chat list for people and agents. Only **Waiting on you** is highlighted.
+1. One chat list for people and agents. **Home** holds what needs you, then what is new.
 2. Agents post only decisions, evidence and questions. Status lives in widgets that update in place.
 3. Agent-to-agent talk folds into one line.
 4. Every request for your input carries its buttons: in the chat, the notification and the lock screen.
@@ -279,7 +279,7 @@ Each Avalon Flow setup belongs to one **organization**: a company, or one person
 
 **One person in many organizations** (for example, a consultant added by several clients):
 
-- **One app, one switcher.** Each organization is a separate space, like a Slack workspace. **Waiting on you** gathers items from all of them, each labelled with its organization.
+- **One app, one switcher.** Each organization is a separate space, like a Slack workspace. **Home** gathers items from all of them, each labelled with its organization.
 - **Walls between organizations.** Memory, files, credentials and agents never cross from one organization to another. A client's emails never reach the consultant's own memory or another client's.
 - **What the person's own lead may see** is set by each client's policy: nothing, titles and due dates only (so the personal agenda knows Friday is busy), or full content. The default is titles and due dates only.
 - **Bringing your own agent** into a client's chat needs the client's permission. It then runs under the client's data rules and the person's own permission ceiling there.

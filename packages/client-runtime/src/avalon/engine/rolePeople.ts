@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import type { M } from "gt-i18n";
 
+import { formatConjunctionList } from "../../listFormat.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
 
 /** The versions whose words were on screen, sent back so nobody gives what they didn't read. */
@@ -56,7 +57,9 @@ export const avalonRoleNeeds = (
     ),
   );
 export const avalonNeedSays = (need: AvalonEngineRoleNeed, name: string | null, m: M) => {
-  const { follow, none, some = "" } = need;
+  const { follow, none, some = "", add } = need;
+  if (none === undefined && some === "" && add !== undefined)
+    return m(name === null ? COPY.needsAddAll(follow, add) : COPY.needsAdd(name, follow, add));
   if (none === undefined)
     return m(name === null ? COPY.needsSomeAll(follow, some) : COPY.needsSome(name, follow, some));
   if (some === "")
@@ -146,3 +149,18 @@ export const avalonRolePickChanges = (
       ),
     ];
   });
+
+/** Whoever was picked, by name: "Dev and Zoya"; null for everyone. */
+export const avalonPickedNames = (
+  read: AvalonEnginePeople,
+  who: ReadonlyArray<string | null>,
+  locale: string,
+  resolve: M,
+) =>
+  who.includes(null)
+    ? null
+    : formatConjunctionList(
+        read.team.filter((one) => who.includes(one.id)).map((one) => one.name),
+        locale,
+        resolve,
+      );

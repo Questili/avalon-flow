@@ -1,8 +1,10 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
+  AVALON_DRAFT_DISCARD,
   AVALON_DRAFT_OWNER,
   avalonDraftChanged,
+  useAvalonDraftGone,
   useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
@@ -11,6 +13,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
+import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
@@ -20,10 +23,9 @@ import { useAvalonListPull } from "../components/useAvalonListPull";
 import { avalonHaptics } from "../avalonHaptics";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
-import { EngineDraft, type EngineCardSaid } from "./EngineDraft";
+import { EngineDraft } from "./EngineDraft";
 import { EngineTryAs } from "./EngineTryAs";
 import { EngineWaiting } from "./EngineWaiting";
-import { EngineAskPeople } from "./govern/EngineAskPeople";
 import { useAvalonEngineOwner } from "./govern/useAvalonEngineGovern";
 import { AvalonEnginePage } from "./AvalonEnginePage";
 import {
@@ -60,9 +62,6 @@ export function AvalonEngineDraftPage(props: {
   /** Goes up when someone else saves the draft, whose made-up records then start again. */
   const [version, setVersion] = useState(0);
   const [changed, setChanged] = useState<string | null>(null);
-  /** What just went live with nobody but owners in it. */
-  const [asks, setAsks] = useState<ReadonlyArray<string>>([]);
-  const [said, setSaid] = useState<EngineCardSaid | null>(null);
 
   const held = useAvalonEngineDraft(target, draftId);
   const { draft } = held;
@@ -70,7 +69,10 @@ export function AvalonEngineDraftPage(props: {
   const rev = view?.rev ?? null;
   const { refresh: refreshStudio, ...read } = useAvalonEngineDraftStudio(target, { draftId, rev });
   const studio = read._tag === "ready" ? read.value : null;
-  const pulse = useAvalonEngineDraftWatch(target, draftId, owner && draft._tag !== "refused");
+  const watch = useAvalonEngineDraftWatch(target, draftId, owner && draft._tag !== "refused");
+  const pulse = watch._tag === "ready" ? watch.value : null;
+  const gone = !held.discarding && (draft._tag === "gone" || watch._tag === "gone");
+  useAvalonDraftGone(gone, held.refreshShown);
   const page = useAvalonEngineDraftTryPage(target, {
     draftId,
     rev,
@@ -109,6 +111,8 @@ export function AvalonEngineDraftPage(props: {
   });
 
   const back = () => navigation.goBack();
+  const openLive = (space: string, asks?: ReadonlyArray<string>) =>
+    navigation.dispatch(StackActions.replace("AvalonEngine", { ...target, space, asks }));
   if (draft._tag === "refused")
     return (
       <AvalonWorkFrame title={gt`Draft`} onBack={back}>
@@ -117,6 +121,12 @@ export function AvalonEngineDraftPage(props: {
           title={gt`Only an owner can build Spaces`}
           detail={gt`Ask an owner to look at this draft and publish it.`}
         />
+      </AvalonWorkFrame>
+    );
+  if (gone)
+    return (
+      <AvalonWorkFrame title={gt`Draft`} onBack={back}>
+        <Notice icon="trash" message={m(AVALON_DRAFT_DISCARD.gone)} />
       </AvalonWorkFrame>
     );
   if (draft._tag !== "ready")
@@ -139,39 +149,40 @@ export function AvalonEngineDraftPage(props: {
           onChangedRead={() => setChanged(null)}
           progress={held.progress}
           checking={held.checking || pulse?.checking === true}
-          busy={publish.busy}
+          busy={publish.busy || held.discarding}
           online={online}
           mayPublish={publish.may}
           problem={publish.problem ?? held.problem}
           chief={chief}
           zone={zone}
-          said={said}
-          onSaid={setSaid}
           onCheck={check}
-          onPublish={(card, answer, why) =>
-            void publish.publish(card, answer, why).then((result) => {
-              if (result.ok) {
-                avalonHaptics.success();
-                setAsks(result.asks ?? []);
-              } else avalonHaptics.error();
-              again();
+          onPublish={(card, why) =>
+            void publish.publish(card, why).then((result) => {
+              if (!result.ok) {
+                avalonHaptics.error();
+                return again();
+              }
+              avalonHaptics.success();
+              openLive(value.space, result.asks);
             })
           }
           onConnect={() => navigation.navigate("AvalonConnections", { ...target })}
-          onOpenLive={() =>
-            navigation.dispatch(
-              StackActions.replace("AvalonEngine", { ...target, space: value.space }),
-            )
+          onOpenLive={() => openLive(value.space)}
+          onDiscard={
+            held.mayDiscard
+              ? () =>
+                  void held.discard(value.rev).then((problem) => {
+                    if (problem !== null) {
+                      avalonHaptics.error();
+                      return Dialog.alert(problem);
+                    }
+                    avalonHaptics.success();
+                    if (value.over !== null) return openLive(value.space);
+                    navigation.dispatch(StackActions.popTo("AvalonAllSpaces", target));
+                  })
+              : null
           }
         />
-        {asks.length === 0 ? null : (
-          <EngineAskPeople
-            target={target}
-            spaces={asks}
-            online={online}
-            onDone={() => setAsks([])}
-          />
-        )}
         {value.live === true || value.problems.length > 0 || studio === null ? null : (
           <>
             <EngineTryAs roles={studio.roles} role={role} onRole={setRole} />

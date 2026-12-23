@@ -46,6 +46,7 @@ import {
 } from "@t3tools/contracts";
 import { mailRuleContentHash } from "../arrivals/ruleContent.ts";
 import * as OwnerCheck from "../triggers/ownerCheck.ts";
+import { allTold } from "../bell/bell.testkit.ts";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import * as ChatHub from "../chat/AvalonChatHub.ts";
 import * as People from "../people/AvalonPeople.ts";
@@ -93,6 +94,7 @@ import { AvalonAgentSessions } from "../mcp/AvalonAgentSessions.ts";
 import * as AvalonLead from "./layer.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import * as AvalonLeadRegistry from "./AvalonLeadRegistry.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { ensureTriggerTables } from "../spaceEngine/triggers/schema.ts";
 import * as AvalonStop from "./AvalonStop.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX, abortChatTurns } from "./Audience.ts";
@@ -760,20 +762,14 @@ describe("WakeupRunner", () => {
           [{ fired: 0 }],
         );
         assert.deepStrictEqual(
-          yield* sql`SELECT chat_id, body FROM avalon_messages WHERE author_kind = 'system'`,
+          yield* allTold,
           scenario.changed
             ? [
-                {
-                  chat_id: chatId,
-                  body: "The mail rule on Accounts was changed outside Avalon Flow, so it won't run. Remove it in Settings → Connections, then ask here for it again.",
-                },
+                "meera: Mail rule on Accounts · Was changed outside Avalon Flow, so it won't run. Remove it, then ask for it again.",
               ]
             : extra === "retired"
               ? [
-                  {
-                    chat_id: chatId,
-                    body: "The mail rule on Accounts uses a condition that isn't supported anymore, so it won't run. Edit it in Settings → Connections to choose another filter, or remove it.",
-                  },
+                  "meera: Mail rule on Accounts · Uses a condition that isn't supported anymore, so it won't run. Edit or remove it.",
                 ]
               : [],
         );
@@ -1501,6 +1497,30 @@ describe("WakeupRunner", () => {
                 ${kind === "trigger-on" ? "active" : "paused"}, 0, 0, 0)`;
             yield* sql`INSERT INTO avalon_engine_trigger_fires (org_id, trigger_id, fire_key, status, summary, event_id, at)
               VALUES (${orgId}, 't1', 'added:x', 'ran', '', 'due', 0)`;
+            const store = yield* spaceStore();
+            const by = { id: AvalonPersonId.make("owner"), owner: true };
+            yield* store.publish(orgId, {
+              sources: [
+                {
+                  space: "invented",
+                  version: 1,
+                  body: "space: invented\nname: Invented\nkinds:\n  things:\n    title: what\n    fields: { what: { type: text } }\n",
+                },
+              ],
+              over: (yield* store.company(orgId)).definition,
+              checkId: "check",
+              by: by.id,
+            });
+            const wrote = yield* store.act(orgId, yield* store.who(orgId, by), {
+              requestId: "add",
+              via: "rpc",
+              commands: [{ do: "add", kind: "things", with: { what: "Blue ladder" } }],
+            });
+            assert.isTrue("ok" in wrote, JSON.stringify(wrote));
+            const recordId = "ok" in wrote ? wrote.wrote[0]!.id : "";
+            yield* sql`INSERT INTO avalon_engine_trigger_wakes (org_id, event_id, trigger_id, facts_json)
+              VALUES (${orgId}, 'due', 't1',
+                ${JSON.stringify([{ _tag: "record", recordId, when: { _tag: "added", kind: "things" } }])})`;
           }
           const startKind = kind === "start-gone" || kind === "start-edited";
           if (startKind)
@@ -1528,6 +1548,7 @@ describe("WakeupRunner", () => {
                     factKeys: ["space_trigger:t1:added:x"],
                     chatId: "owner-chat",
                     origin: { agentId, chatId: "owner-chat", personId: "owner" },
+                    checkIn: { scheduleId: "t1", title: "Invented", what: "Look.", slot: "x" },
                   }
                 : {
                     _tag: "deferral.due",
@@ -1543,6 +1564,13 @@ describe("WakeupRunner", () => {
           );
           yield* Fiber.join(yield* run());
           assert.lengthOf(prompts, turns);
+          if (kind === "trigger-on") {
+            // What it is told is read as the turn starts, not when it was queued.
+            const [event] = prompts[0]!.events;
+            const what = event?._tag === "pulse" ? event.checkIn?.what : undefined;
+            assert.include(what, "Look.");
+            assert.include(what, "Blue ladder");
+          }
           assert.deepEqual(yield* sql`SELECT state FROM avalon_events ORDER BY event_id`, [
             { state: "done" },
           ]);
@@ -2775,12 +2803,9 @@ describe("WakeupRunner", () => {
               [selection.model, "completed"],
             ],
           );
-          const notices = yield* sql<{
-            body: string;
-          }>`SELECT body FROM avalon_messages WHERE org_id = ${orgId}
-          AND chat_id = 'owner-chat' AND message_id LIKE ${`${STORED_ID.refusedModel}%`}`;
-          assert.lengthOf(notices, 1);
-          assert.include(notices[0]!.body, removed.model);
+          const told = yield* allTold;
+          assert.lengthOf(told, 1);
+          assert.include(told[0]!, removed.model);
         }).pipe(Effect.provide(harnessWith({}, Layer.mergeAll(registry, refusals))));
       }).pipe(provideDeterministicTestRuntime),
   );

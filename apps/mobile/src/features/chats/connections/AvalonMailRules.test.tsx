@@ -10,7 +10,6 @@ const { MAILBOX, RULE, state } = vi.hoisted(() => ({
   RULE: "rule_9b1c4e7a2d5f8c3b6e9a1d4f7c2b5e8a3d6f9c1b4e7a2d5f8c3b6e9a1d4f7c2b",
   state: {
     limitsOn: true,
-    viewer: "owner" as "owner" | "co_owner",
     paused: false,
     classes: null as ReadonlyArray<string> | null,
     leads: [{ agentId: "agt_finance", name: "Finance" }] as Array<Record<string, unknown>>,
@@ -131,14 +130,6 @@ vi.mock("@t3tools/client-runtime/avalon/react/avalonMailRulesHooks", async () =>
     }),
   };
 });
-vi.mock("@t3tools/client-runtime/avalon/react/avalonLimitsOffHooks", async () => {
-  const { avalonLimitsOffLines } = await import("@t3tools/client-runtime/avalon/avalonLimitsOff");
-  return {
-    makeAvalonLimitsOffHooks: () => ({
-      useAvalonLimitsOffLines: () => avalonLimitsOffLines(state.viewer),
-    }),
-  };
-});
 vi.mock("../../../components/ui/AppBar", () => ({ AppBar: () => null }));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
@@ -202,8 +193,6 @@ vi.mock("../components/AvalonWorkPieces", () => ({
 
 import { AvalonMailRuleScreen } from "./AvalonMailRules";
 
-const OFF = "Limits are switched off on Avalon Flow's computer.";
-const WHERE = "To turn them on, set AVALON_AGENT_WORK_LIMITS=true where Avalon Flow is installed.";
 const RUN_NOW_ON = "Runs it once on the newest mail it matches, even past its monthly limit.";
 const RUN_NOW_OFF = "Runs it once on the newest mail it matches.";
 
@@ -215,12 +204,10 @@ afterEach(async () => {
 
 async function render(
   limitsOn: boolean,
-  viewer: "owner" | "co_owner" = "owner",
   paused = false,
   leads: Array<Record<string, unknown>> = [{ agentId: "agt_finance", name: "Finance" }],
 ) {
   state.limitsOn = limitsOn;
-  state.viewer = viewer;
   state.paused = paused;
   state.classes = null;
   state.leads = leads;
@@ -255,22 +242,13 @@ const tap = (container: HTMLElement, label: string) =>
   );
 
 describe("a mail rule's page on the phone", () => {
-  it("while the host switches limits off, says so where the limit was, keeps the count and claims no limit", async () => {
+  it("while the host switches limits off, says nothing of a limit", async () => {
     const container = await render(false);
-    expect(seen(limitFact(container)?.querySelector("[data-value]"))).toBe(
-      ["12 this month", OFF, WHERE].join("\n"),
-    );
+    expect(limitFact(container)).toBeUndefined();
     expect(seen(runNowNote(container))).toBe(RUN_NOW_OFF);
     expect(seen(container)).not.toContain("Runs at most");
     expect(seen(container)).not.toContain("monthly limit");
     expect(buttons(container)).not.toContain("Change limit");
-  });
-
-  it("tells both owners where limits are switched on", async () => {
-    const container = await render(false, "co_owner");
-    expect(seen(limitFact(container)?.querySelector("[data-value]"))).toBe(
-      ["12 this month", OFF, WHERE].join("\n"),
-    );
   });
 
   it("with limits on, shows the limit, offers to change it, and Run now says it goes past it", async () => {
@@ -280,18 +258,17 @@ describe("a mail rule's page on the phone", () => {
     );
     expect(buttons(container)).toContain("Change limit");
     expect(seen(runNowNote(container))).toBe(RUN_NOW_ON);
-    expect(seen(container)).not.toContain(OFF);
   });
 
   it("resumes a paused rule on one tap while its own lead is still active", async () => {
-    const container = await render(true, "owner", true);
+    const container = await render(true, true);
     await tap(container, "Resume");
     expect(state.asked).toEqual([]);
     expect(state.resumed).toEqual(["agt_finance"]);
   });
 
   it("has a person pick a lead when the rule's own retired, then resumes on that tap", async () => {
-    const container = await render(true, "owner", true, [
+    const container = await render(true, true, [
       { agentId: "agt_finance", name: "Finance", retired: true },
       { agentId: "agt_ops", name: "Ops" },
     ]);

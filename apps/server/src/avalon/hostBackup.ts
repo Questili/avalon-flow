@@ -10,7 +10,6 @@ import {
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect has no free-space query.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -22,11 +21,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { ProcessRunError, ProcessRunOutput } from "../processRunner.ts";
+import { tellOwners } from "./bell/bell.ts";
 import { dreamRetryPending } from "./dreaming/retryWindow.ts";
 import { ownerPrivateChat } from "./chat/ownerPrivateChat.ts";
 import * as Repository from "./chat/AvalonChatRepository.ts";
 import * as Chat from "./chat/AvalonChatServiceKey.ts";
-import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./lead/orgLeads.ts";
 import { DAY_MS, HOUR_MS } from "./durations.ts";
 import * as Status from "./host/statusRows.ts";
 import { memoryAction, recordNightlyMemory } from "./host/memoryStatus.ts";
@@ -159,27 +158,6 @@ export const backupProblem = (statusFile: string | undefined, now: number) => {
 };
 
 /** Posts `body` to the owner level of a company's lead chat; a `messageId` already posted is a no-op. */
-const tellOwners = Effect.fn("AvalonHostBackup.tellOwners")(function* (
-  org: AvalonOrgId,
-  messageId: string,
-  body: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const chat = yield* Chat.AvalonChatService;
-  const lead = yield* liveLead(sql, org, { prefer: CHIEF_OF_STAFF_DOMAIN }).pipe(
-    NodeSqliteClient.readOnly,
-  );
-  if (lead === undefined) return false;
-  yield* chat.notice({
-    orgId: org,
-    chatId: lead.ownerChatId,
-    messageId: AvalonMessageId.make(messageId),
-    audience: "owner",
-    body,
-  });
-  return true;
-});
-
 const NO_LEAD_NOTICE =
   "No agent is running\n\nNobody is watching for you right now: Avalon Flow is stopped or every agent is paused or retired. Resume one, or add one, in Settings, Agents.";
 
@@ -452,7 +430,7 @@ export const checkLeadNoticeNow = Effect.fn("AvalonHostBackup.checkLeadNoticeNow
 });
 
 export const LOW_ON_SPACE =
-  "Avalon Flow's computer is running low on space, and agents will stop working if it runs out. Avalon Flow cleared out old temporary files, but it's still low. Settings › Avalon Flow's computer shows what's using the space, and Free up space now clears again.";
+  "Agents stop if Avalon Flow's computer runs out. Free up space in Settings › Avalon Flow's computer.";
 
 const LOW_SPACE_PERCENT = 20;
 
@@ -536,7 +514,17 @@ export const warnIfLowOnSpace = Effect.fn("AvalonHostBackup.warnIfLowOnSpace")(f
       if (
         managed &&
         observed?.toldAt === null &&
-        (yield* tellOwners(org, `${STORED_ID.host}low-space:${org}:${day}`, LOW_ON_SPACE).pipe(
+        (yield* tellOwners({
+          orgId: org,
+          news: {
+            id: `${STORED_ID.host}low-space:${day}`,
+            about: `${STORED_ID.host}low-space`,
+            title: "Low on space",
+            line: LOW_ON_SPACE,
+            to: { _tag: "settings" },
+          },
+        }).pipe(
+          Effect.as(true),
           Effect.catch((cause) =>
             Effect.logWarning("Avalon low-space notice could not be posted", {
               orgId: org,

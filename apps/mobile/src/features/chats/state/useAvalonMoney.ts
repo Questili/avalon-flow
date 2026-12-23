@@ -14,6 +14,7 @@ export const {
   useAvalonBillSenders,
   useAvalonHomeCurrency,
   useAvalonCountryNeeded,
+  useAvalonCountryFirst,
   useAvalonCompanyCountry,
 } = makeAvalonCompanyHooks(avalonHookApp, { useAvalonOpenChat });
 

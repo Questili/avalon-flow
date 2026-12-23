@@ -1,7 +1,9 @@
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   AvalonAgentId,
@@ -21,7 +23,9 @@ import {
   type AvalonWorkPrincipal,
   AvalonTrigger,
 } from "@t3tools/contracts";
+import { MINUTE_MS } from "../durations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { dayIn } from "./money.ts";
 import { fieldList, isBuiltIn, listNameOf, parseFields } from "./lists.ts";
 import { iso } from "../dayText.ts";
 export { iso } from "../dayText.ts";
@@ -502,6 +506,21 @@ const dayStart = (day: string, zone: string) => {
 /** A calendar day's last millisecond in `zone`: an all-day entry is late only once it is over. */
 export const endOfDay = (day: string, zone: string) =>
   DateTime.toEpochMillis(DateTime.add(dayStart(day, zone), { days: 1 })) - 1;
+
+/**
+ * Each time the day turns in this zone. A host that slept wakes its timers late, so the
+ * clock is looked at again every minute.
+ */
+export const dayTurns = <R>(zoneNow: Effect.Effect<string, never, R>) =>
+  Stream.fromEffectRepeat(
+    Effect.gen(function* () {
+      const from = yield* Clock.currentTimeMillis;
+      const zone = yield* zoneNow;
+      const turn = endOfDay(dayIn(from, zone), zone) + 1;
+      for (let now = from; now < turn; now = yield* Clock.currentTimeMillis)
+        yield* Effect.sleep(Math.min(turn - now, MINUTE_MS));
+    }),
+  );
 
 /** A date field's value as an instant: a day is its last millisecond, as an all-day entry's is. */
 export const fieldDateAt = (value: string, zone: string) => {

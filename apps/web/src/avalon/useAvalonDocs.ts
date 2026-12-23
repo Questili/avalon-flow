@@ -29,7 +29,6 @@ import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunComman
 export const {
   useAvalonDocLabelAction,
   useAvalonWhatWeSell,
-  useAvalonWhatWeSellAnswer,
   useAvalonWhatWeSellStart,
   useAvalonDoc,
   useAvalonDocHistory,

@@ -71,7 +71,7 @@ const asChatError = (error: unknown) =>
 
 type Viewer = { readonly personId: string; readonly access: AvalonPersonAccess };
 
-const CHECK_IN_CONTROLS = "Turn check-ins off or on, or run one now, in Settings → Check-ins.";
+const CHECK_IN_CONTROLS = "Turn check-ins off or on, or run one now, in Scheduled.";
 
 function permissions(viewer: Viewer, row: SourceRow) {
   if (row.checkIn === 1)
@@ -505,7 +505,7 @@ const make = Effect.gen(function* () {
                 : row.pausedByOwner === 1
                   ? "Only an owner can lift this pause before you can run it."
                   : paused(row)
-                    ? "Resume this item before running it now."
+                    ? "Start this item before running it now."
                     : "This item has already finished.",
         );
       const now = yield* Clock.currentTimeMillis;

@@ -319,6 +319,7 @@ it.effect(
         space_publish_ask: "write-only",
         space_manage_ask: "write-only",
         space_do: "write-only",
+        space_import: "write-only",
         space_trigger: "write-only",
       };
       const registered = [

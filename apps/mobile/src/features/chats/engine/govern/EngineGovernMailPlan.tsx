@@ -71,13 +71,21 @@ export function EngineGovernMailPlan(props: PlanProps) {
   const feed = first ?? found ?? null;
   if (feeds._tag !== "ready" && feed === null)
     return (
-      <GovernPage title={gt`Records from mail`} spaceName={props.spaceName} refresh={refresh}>
+      <GovernPage
+        title={gt({ context: "tab, mail that becomes records of a Space" })`From mail`}
+        spaceName={props.spaceName}
+        refresh={refresh}
+      >
         {() => <GovernGap target={target} state={feeds} online={online} onRetry={refresh} />}
       </GovernPage>
     );
   if (feed === null && props.feed !== "new")
     return (
-      <GovernPage title={gt`Records from mail`} spaceName={props.spaceName} refresh={refresh}>
+      <GovernPage
+        title={gt({ context: "tab, mail that becomes records of a Space" })`From mail`}
+        spaceName={props.spaceName}
+        refresh={refresh}
+      >
         {() => (
           <EmptyState
             variant="plain"

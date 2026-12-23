@@ -1,7 +1,10 @@
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import type { AvalonDraftValue } from "@t3tools/client-runtime/avalon/engine/forms";
-import type { AvalonPickAdd } from "@t3tools/client-runtime/avalon/engine/picks";
-import type { SpaceOption } from "@t3tools/client-runtime/avalon/avalonSpaceFields";
+import type { AvalonPickAdd, AvalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
+import {
+  avalonAmountTyped,
+  type SpaceOption,
+} from "@t3tools/client-runtime/avalon/avalonSpaceFields";
 import { avalonPlaces, type AvalonEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useId } from "react";
@@ -35,10 +38,16 @@ export function EngineField(props: {
   readonly problem: string | null;
   /** Worth knowing about what is picked, and no reason not to. */
   readonly note?: string | null;
+  /** Something to settle before what was typed here can be saved. */
+  readonly ask?: React.ReactNode;
+  /** That it must be filled in, or may be left. */
+  readonly mark?: string | null;
   /** What a bare amount is read in, shown beside its name. */
   readonly currency: string | undefined;
   /** The company's own, which says what places there are to pick. */
   readonly country: string | null | undefined;
+  /** The company's day, "2026-12-22". */
+  readonly today: string;
   readonly busy: boolean;
   readonly first: boolean;
   /** Where a file pasted or dropped beside the fields goes. */
@@ -50,6 +59,8 @@ export function EngineField(props: {
   /** The Space the form belongs to. */
   readonly space: string;
   readonly saves: number;
+  /** What the form's other fields point at: what goes with it is offered first. */
+  readonly near: AvalonPickNear;
   /** Adds a record to point at, for a field that links to a kind this person may add. */
   readonly onAdd: ((add: AvalonPickAdd, typed: string) => void) | undefined;
   readonly onChange: (draft: AvalonDraftValue) => void;
@@ -68,6 +79,8 @@ export function EngineField(props: {
       : [];
   const hold = (next: ReadonlyArray<SpaceOption>) =>
     onChange(next.map((one) => ({ id: one.id, text: one.name })));
+  const amount = type._tag === "money" ? avalonAmountTyped(text, props.currency) : null;
+  const hint = several ? m(AVALON_ENGINE_COPY.several) : amount;
   const control = {
     id,
     name: field.name,
@@ -75,7 +88,7 @@ export function EngineField(props: {
     autoFocus: props.first,
     "aria-invalid": said !== null || undefined,
     "aria-required": field.need || undefined,
-    "aria-describedby": said === null && !several ? undefined : why,
+    "aria-describedby": said === null && hint === null ? undefined : why,
   };
   let input: React.ReactNode;
   if (type._tag === "yesno")
@@ -107,6 +120,7 @@ export function EngineField(props: {
         many={type.many}
         control={control}
         saves={props.saves}
+        near={props.near}
         onAdd={props.onAdd}
         onChange={hold}
       />
@@ -163,7 +177,12 @@ export function EngineField(props: {
       );
     input = (
       <div className="grid grid-cols-2 gap-2">
-        <EngineDayField control={control} value={day} onChange={(next) => set(next, time)} />
+        <EngineDayField
+          control={control}
+          today={props.today}
+          value={day}
+          onChange={(next) => set(next, time)}
+        />
         <Input
           type="time"
           aria-label={gt`${field.label}, time if it matters`}
@@ -176,7 +195,7 @@ export function EngineField(props: {
   } else if (type._tag === "date")
     input = (
       <div className="grid">
-        <EngineDayField control={control} value={text} onChange={onChange} />
+        <EngineDayField control={control} today={props.today} value={text} onChange={onChange} />
       </div>
     );
   else if (
@@ -210,24 +229,28 @@ export function EngineField(props: {
   const unit = measure === undefined ? "" : ` (${measure})`;
   return (
     <div className="flex flex-col items-start gap-1.5" data-engine-field={field.name}>
-      <label
-        id={`${id}-label`}
-        htmlFor={type._tag === "file" ? undefined : id}
-        className="text-xs font-medium text-muted-foreground"
-      >
-        {field.label}
-        {unit}
-      </label>
+      <div className="flex w-full items-baseline justify-between gap-2 text-xs text-muted-foreground">
+        <label
+          id={`${id}-label`}
+          htmlFor={type._tag === "file" ? undefined : id}
+          className="font-medium"
+        >
+          {field.label}
+          {unit}
+        </label>
+        {props.mark == null ? null : <span className="shrink-0">{props.mark}</span>}
+      </div>
       {type._tag === "yesno" ? input : <div className="w-full">{input}</div>}
       {said !== null ? (
         <p id={why} className="text-xs text-destructive-foreground">
           {said}
         </p>
-      ) : several ? (
-        <p id={why} className="text-xs text-muted-foreground">
-          {m(AVALON_ENGINE_COPY.several)}
+      ) : hint !== null ? (
+        <p id={why} className="text-xs text-muted-foreground tabular-nums">
+          {hint}
         </p>
       ) : null}
+      {props.ask}
       {props.note == null ? null : (
         <p role="status" className="text-pretty text-xs text-warning-foreground">
           {props.note}

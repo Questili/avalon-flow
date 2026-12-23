@@ -1,5 +1,6 @@
 import {
   AvalonChatError,
+  type AvalonEngineCheckReport,
   AvalonEngineProblemLine,
   AvalonOrgId,
   NonNegativeInt,
@@ -10,16 +11,18 @@ import { McpSchema, Tool } from "effect/ai";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { ServerConfig } from "../../../config.ts";
 import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
-import { readingPerson } from "../../connections/turnMailbox.ts";
+import { workingFor } from "../../connections/turnMailbox.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
 import { chatAsker, turnChat } from "../../lead/Audience.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
@@ -27,15 +30,18 @@ import { outsideRead } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
-import { chiefRequest } from "../../work/chiefRequest.ts";
-import { homeCurrency } from "../../work/companyProfile.ts";
+import { ownRequest } from "../../work/ownRequest.ts";
+import { countryNeeded, countryRefusal, homeCurrency } from "../../work/companyProfile.ts";
+import { askCountryHere } from "../../work/countryAsk.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
+import { beaten } from "../history/beaten.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
-import { playExamples } from "../examples.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, Def, FieldDef } from "../lang.ts";
+import { awakeSources } from "../asleep.ts";
 import { near } from "../parse.ts";
+import { saysAmount } from "../service/companyFacts.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { givenTo } from "../service/unseen.ts";
@@ -52,13 +58,14 @@ import type {
   Who,
 } from "../types.ts";
 import { filesGiven, fromChat, resolveSpaceFiles } from "./agentFiles.ts";
-import { problem, treeOf } from "./body.ts";
+import { definitionRead, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
-import { canText } from "./can.ts";
+import { cardText } from "./can.ts";
 import { peopleIn } from "./layer.ts";
-import { postActCard, postCards, postManageCard } from "./chatCard.ts";
+import { postActCard, postCard, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
+import { runImport, SpaceImportInput, SpaceImportResult } from "./importTool.ts";
 import { markShown } from "./outside.ts";
 import { approvedFor, madeUnderApproval } from "../../questions/approval.ts";
 import {
@@ -71,7 +78,8 @@ import {
   namedIn,
   shownRows,
 } from "./records.ts";
-import { defsOf, neededDrafts, readWhole } from "./whole.ts";
+import { readyMade, starterWords } from "../starters/starters.ts";
+import { defsOf } from "./whole.ts";
 import { capital, listed as listedNames, manyOf } from "./words.ts";
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -80,17 +88,20 @@ const refuse = (message: string) => new AvalonChatError({ reason: "not_allowed",
 
 export const ENGINE_OFF = "Spaces built from a definition aren't on for this company yet.";
 export const ENGINE_BUILD_REFUSED =
-  "Only an owner or co-owner can have a Space built or changed, by asking the Chief of Staff themselves in their own chat.";
+  "Only an owner or co-owner can have a Space built or changed, by asking themselves in their own chat with an agent.";
 export const ENGINE_SHARED_REFUSED =
   "Others read this chat, and each person sees different records. Ask me again in your own chat with me.";
 
 const SpaceId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/)).annotate({
-  description: "The Space's id, such as loans. Small letters, digits and _.",
+  description: "Its id, such as loans: small letters, digits and _.",
 });
 
 export const SpaceMapInput = Schema.Struct({
   space: Schema.optional(SpaceId).annotate({
-    description: "Only this Space, with its definition in full. A draft's, when it has one.",
+    description: "Only this Space, with its definition (a draft's, when it has one).",
+  }),
+  at: Schema.optional(Schema.Array(Schema.String).check(Schema.isMaxLength(20))).annotate({
+    description: 'Only these parts: ["kinds.loans.fields"].',
   }),
 });
 const MapKind = Schema.Struct({
@@ -132,6 +143,8 @@ export const SpaceMapResult = Schema.Struct({
   /** "2 (live), 22 Dec 2026: New totals: hours spent." */
   versions: Schema.optional(Schema.Array(Schema.String)),
   archived: Schema.optional(Schema.Array(Schema.String)),
+  /** Ready-made ones not in use: "invoices: Quotes, invoices and payments, and what you are owed." */
+  ready: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.optional(Schema.String),
 });
 
@@ -140,21 +153,26 @@ export const SpaceGuideResult = Schema.Struct({ guide: Schema.String, example: S
 export const SpaceDraftInput = Schema.Struct({
   space: SpaceId,
   body: Schema.optional(Schema.String.check(Schema.isMaxLength(200_000))).annotate({
-    description: "The whole definition as YAML. For a new Space, or to replace the draft.",
+    description: "The whole definition as YAML.",
+  }),
+  ready: Schema.optional(Schema.Literal(true)).annotate({
+    description: "Alone: start from this ready-made one.",
   }),
   set: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
     description:
-      'Small changes by place: {"kinds.loans.fields.note": {"type": "text"}, "figures.late": "count(loans where late = \'yes\')"}. The place is what a problem names; lists count from 1.',
+      '{"kinds.loans.fields.note": {"type": "text"}}. The place is what a problem names; lists count from 1.',
   }),
   clear: Schema.optional(Schema.Array(Schema.String)).annotate({
-    description: 'Places to take away: ["kinds.loans.rules.enough"].',
+    description: '["kinds.loans.rules.enough"]',
+  }),
+  keep: Schema.optional(Schema.Array(Schema.String)).annotate({
+    description: "Kinds a problem says exist but really differ; the owner decides.",
   }),
   rev: Schema.optional(NonNegativeInt).annotate({
-    description: "The rev you last read; refused if someone changed the draft since.",
+    description: "The rev you last read.",
   }),
   version: Schema.optional(NonNegativeInt).annotate({
-    description:
-      "Alone: draft this earlier version again, from space_map. Records stay as they are.",
+    description: "Alone: draft this version again. 0: discard the draft.",
   }),
 });
 export const SpaceDraftResult = Schema.Struct({
@@ -168,19 +186,33 @@ export const SpaceDraftResult = Schema.Struct({
 export const SpaceCheckInput = Schema.Struct({ space: SpaceId });
 export const SpaceCheckResult = Schema.Struct({
   result: Schema.Literals(["passed", "failed", "unfinished", "checking"]),
-  problems: Schema.Array(AvalonEngineProblemLine),
-  notices: Schema.Array(Schema.String),
-  unchecked: Schema.Array(Schema.String),
+  problems: Schema.optional(Schema.Array(AvalonEngineProblemLine)),
+  notices: Schema.optional(Schema.Array(Schema.String)),
+  unchecked: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.String,
 });
 
-export const SpacePublishAskInput = Schema.Struct({ space: SpaceId });
+export const SpacePublishAskInput = Schema.Struct({
+  space: SpaceId,
+  give: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        person: Schema.String.annotate({ description: "By name, or everyone." }),
+      }),
+    ),
+  ).annotate({
+    description:
+      "Who gets which role in the same tap, when an owner said who. Else only owners open a new Space.",
+  }),
+  more: Schema.optional(Schema.Literal(true)).annotate({
+    description: "They asked for more that needs it live: the tap wakes you.",
+  }),
+});
 export const SpacePublishAskResult = Schema.Struct({
   asked: Schema.Literal(true),
   /** What the card says, written by the app. */
-  cards: Schema.Array(Schema.Array(Schema.String)),
-  /** What the last card ends with: who sees it, what it does by itself and what it needs connected. */
-  can: Schema.optional(Schema.Array(Schema.String)),
+  card: Schema.Array(Schema.String),
   next: Schema.String,
 });
 
@@ -197,15 +229,19 @@ export const SpaceManageAskInput = Schema.Struct({
     "bring_back",
   ]),
   into: Schema.optional(SpaceId).annotate({
-    description: "With move_into: the Space it becomes a tab of.",
+    description: "The Space it becomes a tab of.",
   }),
   role: Schema.optional(Schema.String).annotate({
-    description: "With give_role or take_role: a role from space_map, such as sales.",
+    description: "A role from space_map, such as sales.",
   }),
   person: Schema.optional(Schema.String).annotate({
-    description:
-      "With give_role or take_role: whose, by name, or everyone for the whole team now and later.",
+    description: "Whose, by name, or everyone for the whole team now and later.",
   }),
+  also: Schema.optional(
+    Schema.Array(Schema.Struct({ space: SpaceId, role: Schema.String })).check(
+      Schema.isMaxLength(10),
+    ),
+  ).annotate({ description: "give_role: other Spaces to give them on the same card." }),
 });
 export const SpaceManageAskResult = Schema.Struct({
   asked: Schema.Literal(true),
@@ -214,12 +250,12 @@ export const SpaceManageAskResult = Schema.Struct({
   next: Schema.String,
 });
 
-const FieldValue = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
+const FieldValue = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]);
 export const SpaceFindInput = Schema.Struct({
   kind: Schema.optional(Schema.String).annotate({ description: "Kind from space_map." }),
   id: Schema.optional(Schema.String).annotate({ description: "One record by id." }),
   history: Schema.optional(Schema.Boolean).annotate({
-    description: "With id: include change history.",
+    description: "With id.",
   }),
   search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
   is: Schema.optional(
@@ -234,7 +270,7 @@ export const SpaceFindInput = Schema.Struct({
   }),
   from: Schema.optional(Schema.String).annotate({ description: "From 2026-12-01." }),
   before: Schema.optional(Schema.String).annotate({ description: "Before 2027-01-01." }),
-  by: Schema.optional(Schema.Literal("month")).annotate({ description: 'Figure by "month".' }),
+  by: Schema.optional(Schema.Literal("month")),
 });
 const FoundRow = Schema.Struct({
   id: Schema.String,
@@ -283,7 +319,7 @@ const Given = Schema.Record(
   Schema.NullOr(Schema.Union([FieldValue, Schema.Array(Schema.String)])),
 ).annotate({
   description:
-    'Fields: amounts ("1,200.50"), days (2026-12-22), times (2026-12-22T10:00), links (id or "$name"), people (name or "me"), files (id from Files, or the name of one sent in this chat), null clears.',
+    'Amounts "1,200.50", days 2026-12-22, times 2026-12-22T10:00, links (id or "$name"), people (name or "me"), files (Files id or name sent here), null clears.',
 });
 export const SpaceDoInput = Schema.Struct({
   commands: Schema.Array(
@@ -291,10 +327,10 @@ export const SpaceDoInput = Schema.Struct({
       Schema.Struct({
         do: Schema.Literal("add"),
         kind: Schema.String,
-        as: Schema.optional(Schema.String).annotate({ description: 'Ref for "$name" links.' }),
+        as: Schema.optional(Schema.String).annotate({ description: 'For "$name".' }),
         with: Given,
         notSameAs: Schema.optional(Schema.Array(Schema.String)).annotate({
-          description: "Ids confirmed not duplicates.",
+          description: "Not duplicates.",
         }),
       }),
       Schema.Struct({
@@ -307,17 +343,20 @@ export const SpaceDoInput = Schema.Struct({
         do: Schema.Literal("move"),
         id: Schema.String,
         rev: Schema.optional(NonNegativeInt),
-        by: Schema.String.annotate({ description: "Move name from space_map." }),
+        by: Schema.String.annotate({ description: "From space_map." }),
         with: Schema.optional(Given),
       }),
       Schema.Struct({
         do: Schema.Literal("reverse").annotate({
-          description: "Removes a record and its parts. Refused while anything else links to it.",
+          description: "With parts, if unlinked.",
         }),
         id: Schema.String,
       }),
     ]),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  more: Schema.optional(Schema.Literal(true)).annotate({
+    description: "More to do: its tap wakes you.",
+  }),
 });
 export const SpaceDoResult = Schema.Union([
   Schema.Struct({
@@ -354,7 +393,7 @@ export type SpaceTurn = {
   readonly orgId: AvalonOrgId;
   readonly asker: Asker & { readonly home: string };
   /** May see drafts and definitions, when an owner. */
-  readonly chief: boolean;
+  readonly own: boolean;
   /** The agent turn to mark with outside words it reads and writes; null for a coding key. */
   readonly wakeupId: string | null;
   /** Nobody asked: a trigger, a check-in or a reminder woke the agent. */
@@ -375,7 +414,7 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   const build = yield* hostOf;
   if (build === undefined) return yield* refuse(ENGINE_OFF);
   const asked = yield* chatAsker(lead);
-  const personId = asked ?? (yield* triggerMaker(lead)) ?? (yield* readingPerson(lead));
+  const personId = asked ?? (yield* triggerMaker(lead)) ?? (yield* workingFor(lead));
   const orgId = AvalonOrgId.make(lead.orgId);
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");
@@ -387,7 +426,7 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
     build,
     orgId,
     asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
-    chief: asked !== null && (yield* chiefRequest(lead, personId)),
+    own: asked !== null && (yield* ownRequest(lead, personId)),
     wakeupId: lead.wakeupId,
     woken: asked === null,
   } satisfies SpaceTurn;
@@ -399,7 +438,7 @@ const builderOf = Effect.fn("SpaceEngineTools.builder")(function* (
   input: unknown,
 ) {
   const turn = yield* turnOf(lead, tool, input);
-  if (!turn.asker.owner || !turn.chief) return yield* refuse(ENGINE_BUILD_REFUSED);
+  if (!turn.asker.owner || !turn.own) return yield* refuse(ENGINE_BUILD_REFUSED);
   return turn;
 });
 
@@ -418,10 +457,11 @@ const fieldLine = (name: string, field: FieldDef) =>
 /** Pure, so the evals answer with it too. */
 export const mapOf = (company: Company, rights: Rights, only?: string) => {
   const { c } = company;
-  const defs = defsOf(company.sources);
+  const awake = awakeSources(company);
+  const defs = defsOf(awake);
   const links: string[] = [];
   const holders = holdersOf(outlinesFor(company), company.paused);
-  const spaces = company.sources.flatMap((source) => {
+  const spaces = awake.flatMap((source) => {
     const def: Def | undefined = defs.get(source.space);
     if (def === undefined || (only !== undefined && only !== source.space)) return [];
     const kinds = Object.keys(def.kinds).flatMap((kind) => {
@@ -496,14 +536,37 @@ export const mapOf = (company: Company, rights: Rights, only?: string) => {
   return { spaces, links };
 };
 
+/** What space_map adds for someone who may build. Pure, so the evals answer with it too. */
+export const readyOf = (company: Company, away: ReadonlyArray<string> = []) => {
+  const found = readyMade(company, away);
+  return found.length
+    ? { ready: found.map((one) => `${one.space}: ${starterWords(one.space)}`) }
+    : {};
+};
+export const mapNext = (live: boolean, ready: boolean) =>
+  [
+    ...(live
+      ? [
+          "A list or file of past records goes in with space_import.",
+          "Link to these kinds rather than making a second one.",
+        ]
+      : ["Nothing is built yet."]),
+    ...(ready
+      ? [
+          'When one of `ready` fits, start from it, space_draft({"space": "<name>", "ready": true}), then change only what they asked.',
+        ]
+      : []),
+    "Otherwise read space_guide, then space_draft.",
+  ].join(" ");
+
 export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
-  { build, orgId, asker, chief }: SpaceTurn,
+  { build, orgId, asker, own }: SpaceTurn,
   input: typeof SpaceMapInput.Type,
 ) {
   const company = yield* build.store.company(asker.orgId);
   const who = yield* build.store.who(asker.orgId, { id: asker.personId, owner: asker.owner });
   const map = mapOf(company, rightsOf(company.c, who), input.space);
-  if (!asker.owner || !chief) {
+  if (!asker.owner || !own) {
     if (input.space !== undefined && !map.spaces.length) {
       const open = mapOf(company, rightsOf(company.c, who)).spaces.map((one) => one.space);
       return yield* invalid(
@@ -516,29 +579,39 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
     }
     return map;
   }
-  const drafts = yield* build.drafts(asker);
+  const awake = awakeSources(company);
+  const drafts = (yield* build.drafts(asker)).filter(
+    (one) =>
+      !company.asleep.has(one.space) || !company.sources.some((had) => had.body === one.body),
+  );
   const away = (yield* build.archived(asker)).spaces;
   const archived = away.length ? { archived: away.map((one) => one.space) } : {};
   const listed = drafts
-    .filter((one) => !company.sources.some((live) => live.body === one.body))
+    .filter((one) => !awake.some((live) => live.body === one.body))
     .filter((one) => !away.some((put) => put.space === one.space))
     .map(({ space, rev }) => ({ space, rev }));
+  const ready = readyOf(
+    company,
+    [...away, ...drafts].map((one) => one.space),
+  );
   if (input.space === undefined)
     return {
       ...map,
       ...(listed.length ? { drafts: listed } : {}),
       ...archived,
+      ...ready,
       next: map.spaces.length
-        ? "Link to these kinds rather than making a second one. Read space_guide before you draft."
+        ? mapNext(true, ready.ready !== undefined)
         : listed.length
           ? `No Space is live yet; drafts in progress: ${listed.map((one) => one.space).join(", ")}. Call space_map({"space": "${listed[0]!.space}"}) to read one or space_check({"space": "${listed[0]!.space}"}) to check it.`
-          : "Nothing is built yet. Read space_guide, then space_draft.",
+          : mapNext(false, ready.ready !== undefined),
     };
   const draft = drafts.find((one) => one.space === input.space);
-  const live = company.sources.find((one) => one.space === input.space);
-  const definition = draft?.body ?? live?.body;
+  const live = awake.find((one) => one.space === input.space);
+  const starter = readyMade(company).find((one) => one.space === input.space);
+  const definition = draft?.body ?? live?.body ?? starter?.body;
   if (definition === undefined) {
-    const names = [...new Set([...company.sources, ...drafts].map((one) => one.space))];
+    const names = [...new Set([...awake, ...drafts].map((one) => one.space))];
     const pick = names[0];
     return yield* invalid(
       `There is no Space or draft "${input.space}". Available: ${names.join(", ") || "none yet"}.${
@@ -548,6 +621,15 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
       }`,
     );
   }
+  const read = definitionRead(definition, input.at);
+  if ("missing" in read) return yield* invalid(read.missing);
+  if (input.at !== undefined)
+    return {
+      spaces: [],
+      links: [],
+      definition: read.definition,
+      ...(draft === undefined ? {} : { rev: draft.rev }),
+    };
   const held = live === undefined ? undefined : yield* build.people(asker, { space: input.space });
   const roles = held?.roles
     .filter((one) => one.in.some((part) => part.space === input.space))
@@ -571,7 +653,7 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
     draftView?.checking === true ? ("checking" as const) : draftView?.report?.result;
   return {
     ...map,
-    definition,
+    definition: read.definition,
     ...(draft === undefined ? {} : { rev: draft.rev }),
     ...(checkStatus === undefined ? {} : { checkStatus }),
     ...(roles?.length ? { roles } : {}),
@@ -589,12 +671,36 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
   input: typeof SpaceDraftInput.Type,
 ) {
   const { space, body, set, clear, rev } = input;
-  const patching = set !== undefined || clear !== undefined;
+  const keepBoth = input.keep === undefined ? {} : { keepBoth: input.keep };
+  if (input.ready) {
+    if (
+      body !== undefined ||
+      set !== undefined ||
+      clear !== undefined ||
+      input.version !== undefined
+    )
+      return yield* invalid(
+        `Send ready alone: {"space": "${space}", "ready": true}. Change it with set and clear afterwards.`,
+      );
+    const state = yield* build.startReady(asker, space);
+    const answer = drafted(space, state.draft.rev, state.problems);
+    return {
+      ...answer,
+      next: `Change only what they asked, with set or clear; space_map({"space": "${space}"}) shows it all. Don't bring up other Spaces it names: they stay out of sight until wanted. ${answer.next}`,
+    };
+  }
+  const patching =
+    set !== undefined || clear !== undefined || (input.keep !== undefined && body === undefined);
   if (input.version !== undefined) {
     if (patching || body !== undefined)
       return yield* invalid(
         `Send version alone: {"space": "${space}", "version": ${input.version}}. Change it with set and clear afterwards.`,
       );
+    if (input.version === 0) {
+      yield* build.discard(asker, { space, rev });
+      const next = "The draft is discarded. Nothing live changed.";
+      return { ok: true, space, rev: 0, problems: [], next };
+    }
     const back = yield* build.goBack(asker, { space, version: input.version });
     return drafted(space, back.rev, back.problems);
   }
@@ -603,11 +709,17 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
       `Send either body or set/clear, never both. Example: {"space": "${space}", "body": "..."} or {"space": "${space}", "set": {"kinds.x.fields.note": {"type": "text"}}}.`,
     );
   if (body !== undefined) {
-    const state = yield* build.save(asker, { space, body, ...(rev === undefined ? {} : { rev }) });
+    const state = yield* build.save(asker, {
+      space,
+      body,
+      ...keepBoth,
+      ...(rev === undefined ? {} : { rev }),
+    });
     return drafted(space, state.draft.rev, state.problems);
   }
   const done = yield* build.patch(asker, {
     space,
+    ...keepBoth,
     ...(set === undefined ? {} : { set }),
     ...(clear === undefined ? {} : { clear }),
     ...(rev === undefined ? {} : { rev }),
@@ -662,7 +774,7 @@ export const drafted = (
     problems,
     next: problems.length
       ? `Saved as a draft. Fix every problem at its place with set and clear, in one call.${hint}`
-      : "Saved as a draft; nothing is live. Run space_check next.",
+      : "Saved as a draft. Run space_check next.",
   };
 };
 
@@ -708,27 +820,6 @@ export const checkSpace = Effect.fn("SpaceEngineTools.checkSpace")(function* (
   { build, asker }: SpaceTurn,
   input: typeof SpaceCheckInput.Type,
 ) {
-  // Fail fast in milliseconds on broken example steps instead of waiting minutes for model search.
-  const drafts = yield* build.drafts(asker);
-  const currentDraft = drafts.find((one) => one.space === input.space);
-  if (currentDraft !== undefined) {
-    const company = yield* build.store.company(asker.orgId);
-    const beside = neededDrafts(company.sources, currentDraft, drafts);
-    const whole = readWhole(company.sources, currentDraft, beside);
-    if (whole.c !== undefined && whole.problems.length === 0) {
-      const wrong = playExamples(whole.c);
-      if (wrong.length > 0) {
-        const plain = (text: string) => text.replace(/\b[a-z][a-z0-9_]*?__(?=[a-z])/g, "");
-        return {
-          result: "failed" as const,
-          problems: wrong.map((say) => enrichCheckProblem(problem("examples", plain(say)))),
-          notices: [],
-          unchecked: ["The full search waits until every example step passes."],
-          next: "Fix these failing example steps in one space_draft call, then run space_check again.",
-        };
-      }
-    }
-  }
   let progress: { readonly say: string; readonly done: number; readonly of: number } | undefined;
   const heard = yield* build.check(asker, input.space).pipe(
     Stream.tap((step) =>
@@ -743,31 +834,53 @@ export const checkSpace = Effect.fn("SpaceEngineTools.checkSpace")(function* (
     const at = progress ? ` (${progress.done}/${progress.of}: ${progress.say})` : "";
     return {
       result: "checking" as const,
-      problems: [],
-      notices: [],
-      unchecked: [],
       next: `Still checking${at}; it carries on by itself. Run space_check again for the answer. Changing the draft starts it over.`,
     };
   }
   const last = heard.value;
   if (Option.isNone(last) || last.value._tag !== "finished")
     return yield* invalid("The check stopped before it finished. Run it again.");
-  const { result, problems: rawProblems, notices, unchecked } = last.value.report;
-  const problems = rawProblems.map(enrichCheckProblem);
+  return checked(last.value.report);
+});
+
+/** What the check tells about itself, or about a rule the agent wrote: nothing to do next. */
+const TELLS_NOTHING_TO_DO =
+  /^(?:The check can't know |Only one of the |A refusal can tell |Tried with up to |What people could do was tried |A formula compares a number )|tried only together with what changed\.$| is told why by /;
+
+/** What space_check answers: what to do next, and what that rests on. Pure, so the evals answer with it too. */
+export const checked = ({
+  result,
+  problems,
+  notices,
+  unchecked,
+}: Pick<
+  AvalonEngineCheckReport,
+  "result" | "problems" | "notices" | "unchecked"
+>): typeof SpaceCheckResult.Type => {
+  const told = notices.filter((line) => !TELLS_NOTHING_TO_DO.test(line));
+  const left = unchecked.filter((line) => !TELLS_NOTHING_TO_DO.test(line));
   return {
     result,
-    problems,
-    notices,
-    unchecked,
+    ...(problems.length ? { problems: problems.map(enrichCheckProblem) } : {}),
+    ...(told.length ? { notices: told } : {}),
+    ...(result === "unfinished" && left.length ? { unchecked: left } : {}),
     next:
       result === "passed"
-        ? `Passed. Run space_publish_ask({"space": "${input.space}"}) to ask an owner.`
+        ? "Run space_publish_ask next."
         : result === "failed"
-          ? "Fix every problem and add any suggested examples (check the expected answers first) in one space_draft call, then run space_check again."
+          ? "Fix every problem and add the suggested examples (check their expected answers) in one space_draft call, then run space_check again."
           : unchecked.some((one) => /ran out of time/i.test(one))
-            ? `The check ran out of time before finishing, so it can't be published yet. Retry space_check({"space": "${input.space}"}) or split into smaller linked Spaces with uses:. Don't drop what the person asked for.`
-            : "No mistake was found, but there was too much to try, so it can't be published. unchecked says what was left out. Running space_check again gives the same answer: remove unused fields/dates or split into smaller linked Spaces with uses:, or tell the person it can't go live yet. Don't drop what they asked for to get a pass.",
+            ? "It ran out of time, so it can't be published yet. Run space_check again, or split it into smaller linked Spaces with uses:. Don't drop what the person asked for."
+            : "No mistake was found, but there was too much to try, so it can't be published, and running it again gives the same answer. Remove unused fields or dates, split it into smaller linked Spaces with uses:, or tell the person it can't go live yet. Don't drop what they asked for.",
   };
+};
+
+/** Someone here by name, or null for everyone on the team. */
+const whose = Effect.fnUntraced(function* (orgId: AvalonOrgId, person: string) {
+  const found = yield* personNamed(orgId, person);
+  if (found._tag === "found") return found.item.id;
+  if (person.trim().toLowerCase() === "everyone") return null;
+  return yield* invalid(personMiss(person, found));
 });
 
 const runPublishAsk = Effect.fnUntraced(function* (
@@ -780,41 +893,37 @@ const runPublishAsk = Effect.fnUntraced(function* (
     const { checking, report, problems } = view.value;
     if (problems.length)
       return yield* invalid(
-        `The draft still has problems. Fix them with space_draft({"space": "${input.space}", "set": {...}}), then run space_check({"space": "${input.space}"}).`,
+        `The draft still has problems. Fix them with space_draft, then run space_check.`,
       );
     if (checking)
-      return yield* invalid(
-        `The check is still running. Wait for it with space_check({"space": "${input.space}"}) before asking to publish.`,
-      );
+      return yield* invalid(`The check is still running. Run space_check for its answer first.`);
     if (report === undefined)
-      return yield* invalid(
-        `This draft hasn't been checked as it is now. Run space_check({"space": "${input.space}"}) first.`,
-      );
+      return yield* invalid(`This draft hasn't been checked as it is now. Run space_check first.`);
     if (report.result === "failed")
       return yield* invalid(
-        `The last check found problems. Fix them with space_draft({"space": "${input.space}", ...}), then run space_check({"space": "${input.space}"}).`,
+        `The last check found problems. Fix them with space_draft, then run space_check.`,
       );
     if (report.result === "unfinished") {
       const timedOut = report.unchecked.some((one) => /ran out of time/i.test(one));
       return yield* invalid(
         timedOut
-          ? `The last check ran out of time, so it hasn't passed. Retry space_check({"space": "${input.space}"}) or split into smaller linked Spaces with uses:.`
-          : "The last check hit its state-space limit, so it hasn't passed. Running space_check again gives the same answer: simplify unused fields/dates or split into smaller linked Spaces with uses:, or tell the person it can't go live yet.",
+          ? "The last check ran out of time, so it hasn't passed. Run space_check again, or split it into smaller linked Spaces with uses:."
+          : "The last check had too much to try, so it hasn't passed, and running it again gives the same answer. Remove unused fields or dates, split it into smaller linked Spaces with uses:, or tell the person it can't go live yet.",
       );
     }
   }
-  const { cards } = yield* build.askToPublish(asker, input.space);
-  yield* postCards(lead, orgId, cards);
-  const can = cards.find((card) => card.can !== undefined)?.can;
+  const gives = yield* Effect.forEach(input.give ?? [], ({ role, person }) =>
+    Effect.map(whose(orgId, person), (id) => ({ role, person: id })),
+  );
+  const { card, brief, itself, keepsMoney } = yield* build.askToPublish(asker, input.space, gives);
+  const detail = cardText(brief, itself, card);
+  yield* postCard(lead, orgId, card, detail, input.more);
+  const asksCountry =
+    keepsMoney && (yield* countryNeeded(orgId)) ? yield* askCountryHere(lead) : false;
   return {
     asked: true as const,
-    cards: cards.map((card) => card.lines),
-    ...(can === undefined ? {} : { can: canText(can).split("\n") }),
-    next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat, for an owner to tap. Nothing is live until then. ${
-      cards.some((card) => card.question !== undefined)
-        ? "It asks them one question; don't tell them the answer. "
-        : ""
-    }Don't repeat the card.`,
+    card: detail.split("\n"),
+    next: `The card is in this chat. Nothing is live until an owner taps it${input.more ? ", which wakes you to do the rest" : ""}. Don't repeat it.${asksCountry ? " Another beside it asks for the company's country: don't ask for it yourself." : ""}`,
   };
 });
 
@@ -838,19 +947,15 @@ const runManageAsk = Effect.fnUntraced(function* (
       return yield* invalid(
         `Say which role and whose: {"space": "${space}", "change": "${input.change}", "role": "sales", "person": "Zoya"}.`,
       );
-    const found = yield* personNamed(orgId, person);
-    if (found._tag !== "found" && person.trim().toLowerCase() === "everyone")
-      return { do: input.change, role, person: null } satisfies ManageChange;
-    if (found._tag !== "found") return yield* invalid(personMiss(person, found));
-    return { do: input.change, role, person: found.item.id } satisfies ManageChange;
+    return { do: input.change, role, person: yield* whose(orgId, person) } satisfies ManageChange;
   });
   const change: ManageChange = yield* changeOf();
-  const shown = yield* build.propose(asker, space, change);
+  const shown = yield* build.propose(asker, space, change, input.also);
   yield* postManageCard(lead, orgId, space, change, shown);
   return {
     asked: true as const,
     card: `${shown.question}\n${shown.detail}`,
-    next: "The card is in this chat, for an owner to tap. Nothing changes until then. Don't repeat the card.",
+    next: "The card is in this chat. Nothing changes until an owner taps. Don't repeat the card.",
   };
 });
 
@@ -1097,6 +1202,10 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     input.commands as ReadonlyArray<Cmd>,
   );
   const { files } = given;
+  if (saysAmount(c, given.commands) && (yield* countryNeeded(orgId))) {
+    const answeringChooser = call.lead !== null && (yield* askCountryHere(call.lead));
+    return yield* yield* countryRefusal(orgId, { saved: true, answeringChooser });
+  }
   const { commands, tap } = yield* commandsOf(
     store,
     orgId,
@@ -1152,6 +1261,8 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     let hint = "";
     if (done.rule === "rev" && failed && failed.do !== "add")
       hint = ` Read the latest rev with space_find({"id": "${failed.id}"}) and retry.`;
+    else if (done.rule === "serial" && call.lead !== null)
+      hint = " To bring in records that already have their numbers, use space_import.";
     else if (done.rule === "needs" && field) hint = ` Include "${field}" in \`with\`.`;
     else if (done.rule === "locked" && failed && failed.do !== "add") {
       const { moves } = yield* movesFrom(failed.id);
@@ -1169,7 +1280,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     return {
       ok: false as const,
       command: done.step + 1,
-      say: `Nothing was saved. ${done.no}${field === undefined ? "" : ` (${field})`}${hint}`,
+      say: `Nothing was saved. ${yield* beaten({ orgId, store, who, c, commands, outcome: done })}${field === undefined ? "" : ` (${field})`}${hint}`,
       ...(done.fix?.length ? { fix: yield* rows(done.fix) } : {}),
     };
   });
@@ -1280,7 +1391,7 @@ const unseenNote = Effect.fnUntraced(function* (
   const lines = [...new Set(shut.flat())];
   return lines.length === 0
     ? undefined
-    : `${lines.join(". ")}. It is saved, but they won't see it. Say so: an owner can give them a role that opens it, and what it is linked to.`;
+    : `${lines.join(". ")}. Say so: an owner can give them a role that opens it, and what it is linked to.`;
 });
 
 const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapInput.Type) {
@@ -1335,15 +1446,23 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
         askerId: asker.personId,
         commands,
         files,
+        more: input.more,
       });
       return {
         ok: false as const,
         waiting: true as const,
         card: `${prepared.question}\n${prepared.detail}`,
-        say: "Waiting for a tap on the card in this chat. Nothing was saved yet. Don't repeat the card.",
+        say: `Not saved yet: it waits for a tap on the card in this chat${input.more ? ", which wakes you to do the rest" : ". The tap doesn't wake you: with more to do after it, send this same call again with more, and never ask them to say it's done"}. Don't repeat the card.`,
       };
     }),
   });
+});
+
+const runImportRows = Effect.fnUntraced(function* (
+  lead: Lead,
+  input: typeof SpaceImportInput.Type,
+) {
+  return yield* runImport(lead, yield* turnOf(lead, "space_import", input), input);
 });
 
 const enabled = McpToolAccess.threadBoundGate(() => {
@@ -1379,57 +1498,65 @@ const shared = {
 export const spaceMapTool = Tool.make("space_map", {
   ...shared,
   description:
-    "What this company keeps in the Spaces built for it: each Space, its kinds and fields, links between them, and figures. Start here to find, change or build. With space, also its whole definition. Read-only.",
+    "What this company keeps in its Spaces: kinds, fields, links and figures. Start here to find, change or build.",
   parameters: SpaceMapInput,
   success: SpaceMapResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceGuideTool = Tool.make("space_guide", {
   ...shared,
   description:
-    "One page on how to write a Space, with a whole example. Read it once before your first space_draft. Read-only.",
+    "How to write a Space, with a whole example. Read it once before your first space_draft.",
   success: SpaceGuideResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceDraftTool = Tool.make("space_draft", {
   ...shared,
   description:
-    "Build or change a Space when someone wants to keep track of something. Saves a draft; the live Space and its records stay as they are. Send body for a whole one, or set and clear for parts. Answers with every problem at once: its place, what is wrong and what fits there.",
+    "Build or change a Space when someone wants to keep track of something: at once, without asking whether to. Saves a draft; nothing live changes. Send body for a whole one, or set and clear for parts. Answers with every problem, its place and what fits there.",
   parameters: SpaceDraftInput,
   success: SpaceDraftResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceCheckTool = Tool.make("space_check", {
   ...shared,
   description:
-    "Test a draft fully: its examples, and a search for ways it could go wrong. May take minutes: if it answers checking, run it again. Problems come as steps a person could follow.",
+    "Test a draft: its examples, and a search for ways it could go wrong. If it answers checking, run it again.",
   parameters: SpaceCheckInput,
   success: SpaceCheckResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spacePublishAskTool = Tool.make("space_publish_ask", {
   ...shared,
   description:
-    "After space_check passes, ask an owner to publish the draft. The app writes the card. You can't publish; only their tap does.",
+    "After space_check passes, ask an owner to publish the draft. The app writes the card; only their tap publishes.",
   parameters: SpacePublishAskInput,
   success: SpacePublishAskResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceManageAskTool = Tool.make("space_manage_ask", {
   ...shared,
   description:
-    "Ask an owner to give or take someone's role in a live Space, move it into another as a tab or take it out, pause or resume it, archive it or bring it back. The app writes the card. You can't do any of these; only their tap does.",
+    "Ask an owner to give or take a role in a live Space, move it into another as a tab or out, pause, resume, archive or bring it back. The app writes the card; only their tap does it.",
   parameters: SpaceManageAskInput,
   success: SpaceManageAskResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceFindTool = Tool.make("space_find", {
   ...shared,
   description:
-    "Find records, read one (with parts and history), or read a figure as the asker sees it. count covers all matches. Read-only.",
+    "Find records, read one with its parts and history, or read a figure, as the asker sees them. count covers all matches.",
   parameters: SpaceFindInput,
   success: SpaceFindResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceDoTool = Tool.make("space_do", {
   ...shared,
   description:
-    "Add (with parts via $name), edit, move or reverse records in a Space, all or none. Tap-marked fields, moves and posted money post a card for a person's tap. Pass refusals on.",
+    "Add, edit, move or reverse records in a Space, all or none, one card if it needs a tap: add ($name) and issue go together. Pass refusals on.",
   parameters: SpaceDoInput,
   success: SpaceDoResult,
+}).annotate(McpSchema.EnabledWhen, enabled);
+export const spaceImportTool = Tool.make("space_import", {
+  ...shared,
+  dependencies: [...shared.dependencies, FileSystem.FileSystem, ServerConfig],
+  description:
+    "Bring in a list or file they already keep, such as a register: many records at once, with the numbers, dates, steps and payments they already have. Checks every row, then posts one card for all of it.",
+  parameters: SpaceImportInput,
+  success: SpaceImportResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 
 const isChatError = Schema.is(AvalonChatError);
@@ -1450,6 +1577,7 @@ const publishAsk = leadTool("SpaceEngineTools.publishAsk", runPublishAsk);
 const manageAsk = leadTool("SpaceEngineTools.manageAsk", runManageAsk);
 const find = leadTool("SpaceEngineTools.find", runFind);
 const act = leadTool("SpaceEngineTools.do", runDo);
+const importRows = leadTool("SpaceEngineTools.import", runImportRows);
 
 export const spaceEngineHandlers = {
   space_map: McpToolAccess.reads(
@@ -1490,6 +1618,11 @@ export const spaceEngineHandlers = {
   space_do: McpToolAccess.actsAsCaller(
     Effect.fn("SpaceEngineToolkit.do")(function* (input: typeof SpaceDoInput.Type) {
       return yield* act(yield* McpInvocationContext, input);
+    }, kept),
+  ),
+  space_import: McpToolAccess.actsAsCaller(
+    Effect.fn("SpaceEngineToolkit.import")(function* (input: typeof SpaceImportInput.Type) {
+      return yield* importRows(yield* McpInvocationContext, input);
     }, kept),
   ),
 };

@@ -143,7 +143,7 @@ export function AvalonTasksKeysSection(
   return (
     <View className="gap-2">
       <ListSection
-        title={AVALON_TASKS_KEYS_COPY.title}
+        {...(folded ? {} : { title: AVALON_TASKS_KEYS_COPY.title })}
         footer={
           folded
             ? undefined
@@ -154,7 +154,7 @@ export function AvalonTasksKeysSection(
       >
         {folded ? (
           <ListActionRow
-            label={AVALON_TASKS_KEYS_COPY.foldedTitle}
+            label={AVALON_TASKS_KEYS_COPY.title}
             description={AVALON_TASKS_KEYS_COPY.foldedDetail}
             icon="terminal"
             onPress={() => setShown(true)}

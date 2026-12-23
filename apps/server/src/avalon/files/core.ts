@@ -85,6 +85,7 @@ import {
   readContents,
   type makeDocumentReader,
 } from "./readContents.ts";
+import { chatFiles } from "../gendocs/brand.ts";
 import { blobCopyId, docStored, isBlobCopy, type Stored } from "./stored.ts";
 import * as V from "./visibility.ts";
 import {
@@ -1869,6 +1870,45 @@ export function build(
       ...body,
       ...(sensitive ? { sensitive: true as const } : {}),
       ...(row.untrusted === 1 || upload !== undefined ? { untrusted: true as const } : {}),
+    };
+  });
+  /** A file sent in this chat, by its name. Whoever asks has checked that the turn answers there. */
+  const readSent = Effect.fn("AvalonFiles.readSent")(function* (
+    orgId: AvalonOrgId,
+    chatId: string,
+    name: string,
+    offset: number,
+  ) {
+    const [sent] = yield* chatFiles(orgId, chatId, [name]);
+    const [size] =
+      sent === undefined
+        ? []
+        : yield* sql<{ bytes: number }>`SELECT json_extract(j.value, '$.sizeBytes') AS bytes
+            FROM avalon_message_attachments a
+            JOIN avalon_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id,
+              json_each(COALESCE(m.attachments_json, '[]')) j
+            WHERE a.org_id = ${orgId} AND a.attachment_id = ${sent.attachmentId}
+              AND json_extract(j.value, '$.id') = a.attachment_id LIMIT 1`;
+    const path =
+      sent === undefined
+        ? null
+        : resolveAttachmentPathById({
+            attachmentsDir: roots.attachmentsDir,
+            attachmentId: sent.attachmentId,
+          });
+    if (sent === undefined || size === undefined || path === null)
+      return yield* invalid(`There is no file “${name}” in Files or this chat.`);
+    const stored = { bytes: size.bytes, path, root: roots.attachmentsDir };
+    return {
+      id: sent.attachmentId,
+      name: sent.name ?? name,
+      revision: sent.attachmentId,
+      untrusted: true as const,
+      ...(yield* readContents(
+        { ...stored, name: sent.name ?? name, mimeType: sent.mimeType },
+        offset,
+        extract,
+      )),
     };
   });
   const search = Effect.fn("AvalonFiles.search")(function* (
@@ -4211,6 +4251,7 @@ export function build(
     filing,
     newFolderId: (orgId: AvalonOrgId) => freshId(draftOf(orgId)),
     readForAgent,
+    readSent,
     saveForAgent,
     check,
     docHasOwnOwnersLabel,

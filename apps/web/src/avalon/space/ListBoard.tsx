@@ -137,7 +137,9 @@ export function ListBoard(props: Drawn) {
                 const said = props.slots?.said?.(row) ?? null;
                 const end = props.slots?.end?.(row) ?? null;
                 const personValue =
-                  person === undefined ? null : (
+                  person === undefined ||
+                  row.values[person] == null ||
+                  row.values[person] === "" ? null : (
                     <FieldValue
                       kit={kit}
                       field={fieldOf(props, person)}

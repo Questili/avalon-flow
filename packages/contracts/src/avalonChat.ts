@@ -77,7 +77,7 @@ export const AvalonDocSectionId = Schema.String.check(
 export type AvalonDocSectionId = typeof AvalonDocSectionId.Type;
 // Docs' and records' keys, such as `D-12` or `INV-16`; `AvalonRecordKey` lives in avalonWork, which imports this file.
 const AvalonRefKey = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}$/));
-const AvalonSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+export const AvalonSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
 /** A doc's key, or the id of a record in a Space, such as `task:12`. */
 export const AvalonRecordName = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
 /** What a person points at from the composer: a doc section, a record, or a Space. */
@@ -465,28 +465,6 @@ export const AvalonAskRefAsked = Schema.Struct({
   what: Schema.Literals(["payment", "email", "calendar", "delete", "access", "action"]),
 });
 export type AvalonAskRefAsked = typeof AvalonAskRefAsked.Type;
-/**
- * The owner's notice that a tool choice was set back, said in the reader's language: which
- * settings went back (`mode` to Ask me first or Waits for your tap, by `mail`; `ownerOnly` to
- * Owner level only) and why. Absent from older hosts, which say it in `body` only.
- */
-export const AvalonToolLapsed = Schema.Struct({
-  tool: AvalonTrimmedText.check(Schema.isMaxLength(400)),
-  connection: AvalonTrimmedText.check(Schema.isMaxLength(200)),
-  mail: Schema.Boolean,
-  mode: Schema.Boolean,
-  ownerOnly: Schema.Boolean,
-  why: Schema.Literals([
-    "replaced",
-    "sendsMoney",
-    "sendsMail",
-    "irreversibleDelete",
-    "changesAccess",
-    "sendsOut",
-    "riskier",
-  ]),
-});
-export type AvalonToolLapsed = typeof AvalonToolLapsed.Type;
 
 export const AvalonMessage = Schema.Struct({
   orgId: AvalonOrgId,
@@ -568,7 +546,6 @@ export const AvalonMessage = Schema.Struct({
   lapsedQuestion: Schema.optional(Schema.Struct({ question: Schema.String, at: IsoDateTime })),
   /** Avalon's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */
   groupManager: Schema.optional(Schema.Struct({ name: Schema.String })),
-  toolLapsed: Schema.optional(AvalonToolLapsed),
   /**
    * Sent through a person's coding agent key (`tasksKey/chat.ts`): the key's label, drawn as
    * `<label> via <personName>`. Absent on messages typed directly by a person or from older hosts.
@@ -912,6 +889,14 @@ export const AvalonChoiceCardState = Schema.Struct({
           /** Money's Subscriptions, which shows this list. */
           subscriptions: Schema.optionalKey(Schema.Literal(true)),
         }),
+      ),
+      /** The Space the tap put live, for the card to open. */
+      space: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(200))),
+      /** Spaces the tap put live with nobody but owners in them: whoever tapped is asked who gets them. */
+      unheld: Schema.optionalKey(
+        Schema.Array(AvalonTrimmedText.check(Schema.isMaxLength(200))).check(
+          Schema.isMaxLength(50),
+        ),
       ),
       /** The tap was refused and did nothing, as the text says: nobody chose anything. */
       refused: Schema.optionalKey(Schema.Literal(true)),

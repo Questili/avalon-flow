@@ -28,6 +28,18 @@ export const avalonEngineToday = (context: AvalonLookContext) =>
   // oxlint-disable-next-line effecttsgo/global-date -- A pure view helper, outside an Effect runtime.
   avalonLocalDay(new Date(context.now), context.zone ?? null);
 
+/**
+ * The reader's clock moved onto the day an answer is for, so every date on it is read against that
+ * day and not against what this device thinks today is.
+ */
+export function avalonEngineNow(today: string | undefined, now: number, zone?: string): number {
+  if (today === undefined) return now;
+  const off = (at: number) => avalonDaysFrom(avalonEngineToday({ now: at, zone }), today);
+  const moved = now + off(now) * AVALON_DAY_MS;
+  // Near midnight an hour gained or lost on the way lands on the day beside it.
+  return moved + off(moved) * 3_600_000;
+}
+
 export const avalonDaysFrom = (from: string, to: string) =>
   Math.round((Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10))) / AVALON_DAY_MS);
 

@@ -4,6 +4,7 @@ import {
   avalonImportRowsNamed,
   avalonImportWithCell,
   avalonImportWithColumn,
+  avalonImportWithNewLinks,
   avalonImportWithRows,
   type AvalonImportAnswers,
 } from "@t3tools/client-runtime/avalon/engine/importing";
@@ -62,6 +63,7 @@ export function EngineImportReview(props: AskProps) {
       ))}
       <Columns {...props} />
       <Formats {...props} />
+      <NewLinks {...props} />
       <Links {...props} onSkip={skip} />
       <LookAlikes {...props} onSkip={skip} />
       <Problems {...props} onSkip={skip} />
@@ -299,6 +301,34 @@ function Formats({ busy, check, onAnswer }: AskProps) {
       ) : null}
     </>
   );
+}
+
+/** Names a link's column holds that no record here has: each can come in with the rows. */
+function NewLinks({ busy, check, onAnswer }: AskProps) {
+  const m = useMessages();
+  return (check.asks.newLinks ?? []).map(({ adding, count, field, label, names }) => (
+    <ListSection
+      key={field}
+      title={m(AVALON_IMPORT_FILE.newLinks(label))}
+      {...(adding ? { footer: m(AVALON_IMPORT_FILE.linksAdded) } : {})}
+    >
+      <ListRowLayout
+        label={
+          count === names.length
+            ? names.join(", ")
+            : m(AVALON_IMPORT_FILE.moreNames(names.join(", "), count - names.length))
+        }
+      />
+      <ListActionRow
+        {...(adding ? {} : { tone: "accent" as const })}
+        label={m(adding ? AVALON_IMPORT_FILE.dropLinks : AVALON_IMPORT_FILE.addLinks(count))}
+        disabled={busy}
+        onPress={() =>
+          onAnswer({ mapping: avalonImportWithNewLinks(check.mapping, field, !adding) })
+        }
+      />
+    </ListSection>
+  ));
 }
 
 function Links({ answers, busy, check, onAnswer, onSkip }: SkipProps) {

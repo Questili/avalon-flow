@@ -28,17 +28,17 @@ describe("a turn's receipt", () => {
   it.each([
     ["an older host", undefined, null],
     ["nothing changed", turn([]), null],
-    ["one entry", turn([item("W-25", 1)]), "Changed Invented W-25"],
-    ["one entry twice", turn([item("W-25", 1), item("W-25", 2)]), "Changed Invented W-25"],
+    ["one entry", turn([item("W-25", 1)]), "Added Invented W-25"],
+    ["one entry twice", turn([item("W-25", 1), item("W-25", 2)]), "Added Invented W-25"],
     [
       "two entries",
       turn([item("W-25", 1), item("W-26", 2)]),
-      "Changed Invented W-25 and Invented W-26",
+      "Added Invented W-25 and Invented W-26",
     ],
     [
       "three entries",
       turn([item("W-25", 1), item("W-26", 2), item("W-27", 3)]),
-      "Changed Invented W-25, Invented W-26 and 1 more",
+      "Added Invented W-25, Invented W-26 and 1 more",
     ],
     [
       "more than it lists",
@@ -48,11 +48,7 @@ describe("a turn's receipt", () => {
       ),
       "Changed Invented W-1, Invented W-2 and 5 more",
     ],
-    [
-      "falls back to key when title is blank",
-      turn([item("W-9", 1, { title: "  " })]),
-      "Changed W-9",
-    ],
+    ["falls back to key when title is blank", turn([item("W-9", 1, { title: "  " })]), "Added W-9"],
   ])("%s", (_name, receipt, line) => {
     expect(avalonTurnReceiptLine(receipt)).toBe(line);
   });

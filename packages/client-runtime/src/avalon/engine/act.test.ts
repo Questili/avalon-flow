@@ -1,6 +1,7 @@
 import type {
   AvalonEngineActResult,
   AvalonEngineCommand,
+  AvalonEngineDoable,
   AvalonEngineListBlock,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -13,14 +14,24 @@ import {
   avalonDraftValue,
   avalonFieldSent,
   avalonFormCommand,
-  avalonFormMissing,
   avalonFormParts,
   avalonFormStart,
+  avalonFormTells,
+  avalonFormTold,
   avalonSameChoices,
   avalonUndo,
 } from "./forms.ts";
 import { avalonUploadPart } from "./files.ts";
-import { avalonPickAdded, avalonPickAddForm, avalonPickAddLabel, avalonPicked } from "./picks.ts";
+import { makeAvalonManySend, type AvalonManyCalls } from "./many.ts";
+import {
+  avalonPickAdded,
+  avalonPickAddForm,
+  avalonPickAddLabel,
+  avalonPickAddNow,
+  avalonPicked,
+  avalonPickNear,
+  avalonPickRead,
+} from "./picks.ts";
 import { AVALON_ENGINE_SAMPLES } from "./samples.ts";
 
 const pay: ReadonlyArray<AvalonEngineCommand> = [
@@ -30,12 +41,76 @@ type Sent = AtomCommandResult<AvalonEngineActResult, unknown>;
 const done: Sent = AsyncResult.success({ _tag: "done", seq: 419, wrote: [] });
 const lost: Sent = AsyncResult.failure(Cause.fail(new Error("The connection closed.")));
 
+it("saves a change to many once when its answer was lost, and looks again when records moved", async () => {
+  const sent: Array<string> = [];
+  const looked = { count: 1, changes: 1, same: 0, stays: [], what: "", undo: { can: true } };
+  const answers: Array<Awaited<ReturnType<AvalonManyCalls["apply"]>>> = [
+    { ok: false, problem: "Lost", unanswered: true },
+    { ok: false, problem: "Something moved" },
+    { ok: true, value: { batch: "many-1", seq: 1, changes: 1, undo: true } },
+  ];
+  let id = 0;
+  const send = makeAvalonManySend({
+    orgId: "org" as never,
+    newId: () => `request-${(id += 1)}`,
+    calls: {
+      check: async () => ({ ok: true, value: { ...looked, notices: [], fingerprint: `f${id}` } }),
+      apply: async ({ requestId, fingerprint }) => {
+        sent.push(`${requestId} ${fingerprint}`);
+        return answers[sent.length - 1]!;
+      },
+      undo: async () => ({ ok: true, value: { changes: 1, stays: [] } }),
+    },
+  });
+  const press = () => send({ _tag: "some", ids: ["months:1"] }, { _tag: "move", by: "bill" });
+  expect(await press()).toMatchObject({ ok: false, unanswered: true });
+  expect(await press()).toMatchObject({ ok: true, saved: { changes: 1 } });
+  expect(sent).toEqual(["request-1 f0", "request-1 f0", "request-2 f1"]);
+});
+
 it("leads with the next step, not with a way out that jumps past others", () => {
   const move = (to: string) => ({ id: "m", kind: "k", label: "M", asks: [], confirm: false, to });
   const stages = ["asked", "approved", "refused", "cancelled"];
   expect(avalonActLeads(move("approved"), stages, "asked")).toBe(true);
   expect(avalonActLeads(move("cancelled"), stages, "approved")).toBe(false);
   expect(avalonActLeads(move("done"), ["open", "doing", "done"], "doing")).toBe(true);
+});
+
+it("starts fields again from the record picked on a new one, and blank while nothing says", () => {
+  const sale = (item: string | null, price: number | null): AvalonEngineDoable => ({
+    id: "add",
+    kind: "sales",
+    label: "Add sale",
+    confirm: false,
+    asks: [
+      {
+        name: "item",
+        label: "Item",
+        type: { _tag: "link", kind: "items", many: false },
+        need: true,
+        ...(item === null ? {} : { start: { _tag: "links", to: [{ id: item, title: item }] } }),
+      },
+      {
+        name: "each",
+        label: "Each",
+        type: { _tag: "number", places: 0 },
+        need: true,
+        from: "item",
+        ...(price === null ? {} : { start: price }),
+      },
+    ],
+  });
+  const opened = sale("items:1", 450);
+  const start = avalonFormStart(opened);
+  expect(avalonFormTells(opened, start)).toEqual(new Map());
+  const tells = avalonFormTells(opened, { ...start, item: [{ id: "items:2", text: "Two" }] });
+  expect(tells).toEqual(new Map([["item", "items:2"]]));
+  expect(avalonFormTold(opened, new Map([["item", sale("items:2", 600)]]))).toEqual({
+    each: "600",
+  });
+  // Never the price of the one picked before.
+  expect(avalonFormTold(opened, new Map([["item", undefined]]))).toEqual({ each: "" });
+  expect(avalonFormTold(opened, new Map())).toEqual({});
 });
 
 describe("a tap", () => {
@@ -69,7 +144,6 @@ describe("a form", () => {
   it("opens at what is owed and sends minor units and ids", () => {
     const start = avalonFormStart(payment);
     expect(start.amount).toBe("24000");
-    expect(avalonFormMissing(payment, { ...start, amount: " " })).toEqual(["amount"]);
     const sent = avalonFormCommand(payment, { ...start, amount: "10,000.50" });
     expect(sent).toEqual({
       ok: true,
@@ -277,6 +351,12 @@ describe("adding what a field points at", () => {
     const form = avalonPickAddForm(picked.add!, " Heron ");
     const made = avalonFormCommand(form, avalonFormStart(form));
     if (!made.ok || made.command === null) throw new Error("not sent");
+    expect(avalonPickAddNow(picked.add!, " Heron ")).toEqual(made.command);
+    expect(avalonPickAddNow(picked.add!, " ")).toBeNull();
+    const [name] = picked.add!.can.asks;
+    const length = { ...name!, name: "length", need: true };
+    const more = { ...picked.add!.can, asks: [name!, length] };
+    expect(avalonPickAddNow({ ...picked.add!, can: more }, "Heron")).toBeNull();
     const wrote = [{ id: "boats:2", kind: "boats", rev: 1 }];
     expect(avalonPickAdded(picked.add!, { _tag: "done", seq: 2, wrote }, [made.command])).toEqual({
       id: "boats:2",
@@ -302,6 +382,31 @@ describe("adding what a field points at", () => {
       { id: "boats:1", name: "Marlin", beside: "Asha" },
       { id: "boats:2", name: "Marlin" },
     ]);
+  });
+
+  it("offers first what goes with the record picked in another field", async () => {
+    const link = { _tag: "link", kind: "people", many: false } as const;
+    const owner = { name: "owner", label: "Owner", type: link, worked: false, editable: true };
+    const [marlin] = boats.rows;
+    const all = {
+      ...boats,
+      columns: [...boats.columns, owner],
+      rows: [marlin!, { ...marlin!, id: "boats:2", title: "Heron" }],
+    };
+    const near = avalonPickNear(
+      [
+        { ...owner, need: true },
+        { ...name, name: "boat", type: { ...link, kind: "boats" } },
+      ],
+      { owner: [{ id: "people:7", text: "Asha" }], boat: [{ id: "boats:1", text: "Marlin" }] },
+      "boat",
+    );
+    const read = await avalonPickRead(async ({ filters }) => {
+      if (filters === undefined) return { ok: true, value: all };
+      expect(filters).toEqual([{ name: "owner", is: ["people:7"] }]);
+      return { ok: true, value: { ...all, rows: [all.rows[1]!] } };
+    }, near);
+    expect(read.ok && read.value.rows.map((one) => one.id)).toEqual(["boats:2", "boats:1"]);
   });
 
   it("offers nothing to someone who may not add one", () => {

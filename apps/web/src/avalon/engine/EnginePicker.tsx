@@ -4,6 +4,7 @@ import type { SpaceOption } from "@t3tools/client-runtime/avalon/avalonSpaceFiel
 import {
   avalonPickAddLabel,
   type AvalonPickAdd,
+  type AvalonPickNear,
 } from "@t3tools/client-runtime/avalon/engine/picks";
 import { AVALON_PICKER_COPY } from "@t3tools/client-runtime/avalon/avalonWorkList";
 import { avalonPlacesLike } from "@t3tools/contracts";
@@ -41,6 +42,7 @@ interface RecordPicks extends Picks {
   readonly target: AvalonWorkTarget;
   readonly space: string;
   readonly kind: string;
+  readonly near: AvalonPickNear;
   /** How often something was saved from here, so one just added is there to choose. */
   readonly saves: number;
   /** Opens the kind's own form, with what was typed as its name. */
@@ -58,12 +60,12 @@ export function RecordPicker(props: RecordPicks) {
 }
 
 function LiveRecordPicker(props: RecordPicks) {
-  const { target, space, kind, saves, ...picks } = props;
-  return <Picker {...picks} {...useAvalonEngineOptions(target, space, kind, saves)} />;
+  const { target, space, kind, saves, near, ...picks } = props;
+  return <Picker {...picks} {...useAvalonEngineOptions(target, space, kind, saves, near)} />;
 }
 
 function DraftRecordPicker(props: RecordPicks & { readonly scope: DraftPickerScope }) {
-  const { target, space, kind, saves: _saves, scope, ...picks } = props;
+  const { target, space, kind, saves: _saves, near: _near, scope, ...picks } = props;
   const found = useAvalonEngineDraftTryOptions(target, {
     draftId: scope.draftId,
     space,

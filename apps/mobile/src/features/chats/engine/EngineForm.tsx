@@ -1,12 +1,17 @@
+import { avalonActLabel, avalonActSays } from "@t3tools/client-runtime/avalon/engine/act";
 import { avalonAmountTexts } from "@t3tools/client-runtime/avalon/engine/cells";
+import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
   avalonFieldSent,
+  avalonFormAmount,
   avalonFormCommand,
+  avalonFormMark,
   avalonFormParts,
   avalonFormStart,
   avalonRefusal,
   type AvalonEngineDraft,
 } from "@t3tools/client-runtime/avalon/engine/forms";
+import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
 import type { AvalonLookContext } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import type {
   AvalonEngineDoable,
@@ -25,13 +30,15 @@ import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
 import { EngineFormField, type EngineChoices } from "./EngineFormFields";
+import { useAvalonCountryFirst } from "../state/useAvalonMoney";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
+import { EngineCountryFirst } from "./EngineCountryFirst";
 import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineCurrencyOf } from "./enginePage";
 import type { EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
-import { useAvalonEngineUnseen } from "./useAvalonEngine";
+import { useAvalonEngineTold, useAvalonEngineUnseen } from "./useAvalonEngine";
 
 /** Above what was typed there is room to name this many records. */
 const NAMED_AT_MOST = 3;
@@ -74,7 +81,9 @@ export function EngineForm(props: EngineFormProps) {
   const m = useMessages();
   const { doable, context } = props;
   const row = props.row ?? undefined;
-  const [draft, setDraft] = useState<AvalonEngineDraft>(() => avalonFormStart(doable, row));
+  const [typed, setTyped] = useState<AvalonEngineDraft>({});
+  const begun = { ...avalonFormStart(doable, row), ...typed };
+  const draft = { ...begun, ...useAvalonEngineTold(props.target, doable, begun, row), ...typed };
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
@@ -92,6 +101,8 @@ export function EngineForm(props: EngineFormProps) {
     m,
   };
   const sent = avalonFormCommand(doable, draft, row, typing);
+  const country = useAvalonCountryFirst(props.target);
+  const waits = country === null ? null : avalonFormAmount(doable, draft);
   const unseen = useAvalonEngineUnseen(props.target, doable, draft, row?.id);
   const { answer } = acts;
   const refusal =
@@ -163,8 +174,19 @@ export function EngineForm(props: EngineFormProps) {
       }),
     );
   }, [show, overlap]);
-  const save = () => {
-    if (busy || uploading > 0) return;
+  /** Rows of an open record come one after another: the form stays for the next. */
+  const again = useRef(false);
+  const rows = doable.id === "add" && props.onChoose === undefined && props.about !== undefined;
+  const saved = () => {
+    if (!again.current) return props.onSaved();
+    setTyped({});
+    setChecked(false);
+    props.onTyped(false);
+    setShow({ field: null });
+  };
+  const save = (more = false) => {
+    if (busy || uploading > 0 || waits !== null) return;
+    again.current = more;
     setChecked(true);
     if (!sent.ok) {
       const { problems } = sent;
@@ -176,16 +198,25 @@ export function EngineForm(props: EngineFormProps) {
     if (command === null) return props.onSaved();
     engineConfirmed(
       doable,
-      { title: saves, message: gt`You can't undo this yourself.` },
+      {
+        title: saves,
+        message: [
+          avalonActSays(doable, m),
+          doable.final === true ? gt`You can't undo this yourself.` : null,
+        ]
+          .filter((one) => one !== null)
+          .join(" "),
+      },
       () =>
         void acts.run(doable.label, [command], before, { uploads }).then((done) => {
-          if (done) props.onSaved();
+          if (done) saved();
           else setShow({ field: null });
         }),
     );
   };
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
+  const markOf = avalonFormMark(open ? [...first, ...rest] : first, m);
   const fields = (asks: ReadonlyArray<AvalonEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
@@ -195,10 +226,15 @@ export function EngineForm(props: EngineFormProps) {
           else boxes.current.set(field.name, node);
         }}
         field={field}
+        {...(country !== null && waits === field.name
+          ? { ask: <EngineCountryFirst country={country} /> }
+          : {})}
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
         note={field.type._tag === "person" ? unseen(field.name, m) : null}
-        currency={currency}
+        mark={markOf(field)}
+        // Until the country is chosen nobody knows what the amount is in.
+        currency={country === null ? currency : undefined}
         country={props.country}
         disabled={busy}
         // The first field to type in is the one people came for; picking fields wait for a tap.
@@ -206,14 +242,16 @@ export function EngineForm(props: EngineFormProps) {
           leads && index === 0 && (lead === "text" || lead === "number" || lead === "money")
         }
         context={context}
-        choices={props.choices}
+        choices={(asked, words) =>
+          props.choices(asked, words, avalonPickNear(doable.asks, draft, asked.name))
+        }
         files={props.files}
         uploadFile={props.uploadFile}
         alone={alone}
         onUploading={(on) => setUploading((count) => count + (on ? 1 : -1))}
         onAdd={props.onAdd}
         onChange={(value) => {
-          setDraft((held) => ({ ...held, [field.name]: value }));
+          setTyped((held) => ({ ...held, [field.name]: value }));
           if (answer?._tag === "same") acts.clear();
           props.onTyped(true);
         }}
@@ -231,7 +269,7 @@ export function EngineForm(props: EngineFormProps) {
       contentContainerClassName="gap-5 px-4 pt-4"
       header={
         <SheetHeader
-          title={doable.label}
+          title={avalonActLabel(doable, m)}
           dismissDisabled={busy}
           onCancel={props.onClose}
           {...(answer?._tag === "same"
@@ -239,9 +277,9 @@ export function EngineForm(props: EngineFormProps) {
             : {
                 confirm: {
                   label: saves,
-                  onPress: save,
+                  onPress: () => save(),
                   loading: busy,
-                  disabled: busy || uploading > 0,
+                  disabled: busy || uploading > 0 || waits !== null,
                 },
               })}
         />
@@ -265,7 +303,7 @@ export function EngineForm(props: EngineFormProps) {
           onKeepBoth={() => {
             if (answer._tag !== "same") return;
             void acts.keepBoth().then((done) => {
-              if (done) props.onSaved();
+              if (done) saved();
               else setShow({ field: null });
             });
           }}
@@ -283,6 +321,15 @@ export function EngineForm(props: EngineFormProps) {
           />
         )}
         {open ? fields(rest, false) : null}
+        {rows && answer?._tag !== "same" ? (
+          <ListActionRow
+            tone="accent"
+            label={m(AVALON_ENGINE_COPY.addAnother)}
+            icon="plus"
+            disabled={busy || uploading > 0 || waits !== null}
+            onPress={() => save(true)}
+          />
+        ) : null}
       </ListSection>
     </FitSheet>
   );

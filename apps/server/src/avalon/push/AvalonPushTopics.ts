@@ -19,14 +19,12 @@ import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { shortHash } from "../shortHash.ts";
 import { readableMemberForPerson } from "../chat/memberAccess.ts";
 import { memberReads, readableBy } from "../chat/sharing.ts";
-import { factsStand } from "../pulse/factState.ts";
-import { stillWaits } from "../spaceEngine/waits/reminded.ts";
-import { aboutOf } from "./pushAbout.ts";
+import { unreadBell } from "../bell/bell.ts";
 
 export const chatTopic = (chatId: AvalonChatId) => `c:${chatId}` as AvalonPushTopic;
 export const cardTopic = (widgetId: AvalonWidgetId) => `w:${widgetId}` as AvalonPushTopic;
 export const questionTopic = (questionId: string) => `q:${questionId}` as AvalonPushTopic;
-export const noticeTopic = (messageId: AvalonMessageId) => `f:${messageId}` as AvalonPushTopic;
+export const bellTopic = (ring: number) => `b:${ring}` as AvalonPushTopic;
 export const troubleTopic = (cause: string) => `t:${cause}` as AvalonPushTopic;
 export const uniqueTopic = (id: string) => `u:${id}` as AvalonPushTopic;
 
@@ -61,10 +59,8 @@ export type AvalonPushSettled = {
   readonly messageIds?: ReadonlyArray<AvalonMessageId>;
   /** Pushes that came from this chat. */
   readonly chatId?: AvalonChatId;
-  /** Topics of these kinds, such as `f`. */
+  /** Topics of these kinds, such as `b`. */
   readonly kinds?: ReadonlyArray<string>;
-  /** Notices about any of these (`engine-wait:<record id>:<wait>`, `fact:<fact key>`). */
-  readonly keys?: ReadonlyArray<string>;
   readonly personId?: AvalonPersonId;
 };
 
@@ -133,44 +129,9 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
     return row !== undefined && (yield* memberReads(sql, { orgId, memberId, messageId }));
   });
 
-  const keysOf = (orgId: AvalonOrgId, ref: string, prefix: string) =>
-    provide(aboutOf(orgId, ref, prefix));
-
-  /** A notice of pulse facts stands while one of them does, as the pulse tells holders. */
-  const factsOk = Effect.fn("AvalonPushTopics.factsOk")(function* (
-    orgId: AvalonOrgId,
-    row: AvalonPushSentRow,
-  ) {
-    if (row.messageId === null) return true;
-    const facts = yield* keysOf(orgId, row.messageId, "fact:");
-    return (
-      facts.length === 0 ||
-      (yield* provide(factsStand(orgId, row.personId, facts, yield* Clock.currentTimeMillis)))
-    );
-  });
-
-  /** A reminder stands while anything it names still waits on the person it reminded. */
-  const waitsOk = Effect.fn("AvalonPushTopics.waitsOk")(function* (
-    orgId: AvalonOrgId,
-    row: AvalonPushSentRow,
-  ) {
-    if (row.messageId === null) return true;
-    const named = yield* keysOf(orgId, row.messageId, "engine-wait:");
-    return (
-      named.length === 0 ||
-      (yield* provide(
-        stillWaits(
-          orgId,
-          row.personId,
-          named.map((key) => `engine-wait:${key}`),
-        ),
-      ))
-    );
-  });
-
   /**
    * Whether the topic of `row` still needs its person, from the rows as they are now. A notice
-   * (`r:` `f:` `t:`) from a chat message is settled once read; a card or question once
+   * (`t:`) from a chat message is settled once read; a card or question once
    * decided, read or not.
    */
   const stands = Effect.fn("AvalonPushTopics.stands")(function* (
@@ -180,7 +141,6 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
     const { personId } = row;
     const kind = row.topic.slice(0, 1);
     const id = row.topic.slice(2);
-    const fromMessage = row.chatId !== null && row.messageId !== null;
     const notRead = () =>
       row.chatId === null || row.messageId === null
         ? Effect.succeed(true)
@@ -235,13 +195,9 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
           WHERE org_id = ${orgId} AND cause = ${id} AND closed_at IS NULL`;
         return open !== undefined && (yield* notRead());
       }
-      case "f":
-        return (
-          fromMessage &&
-          (yield* notRead()) &&
-          (yield* waitsOk(orgId, row)) &&
-          (yield* factsOk(orgId, row))
-        );
+      // One of the things it told is unread and still so.
+      case "b":
+        return (yield* provide(unreadBell(orgId, personId, Number(id)))).length > 0;
       // Nothing settles it but the person: the phone drops it when it is opened.
       default:
         return true;
@@ -262,14 +218,6 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
         : []),
       ...(settled.chatId === undefined ? [] : [sql`chat_id = ${settled.chatId}`]),
       ...(settled.kinds ?? []).map((kind) => sql`substr(topic, 1, 2) = ${`${kind}:`}`),
-      ...(settled.keys !== undefined && settled.keys.length > 0
-        ? [
-            sql`topic IN (SELECT ref FROM avalon_push_about WHERE org_id = ${orgId}
-              AND key IN ${sql.in(settled.keys)})`,
-            sql`message_id IN (SELECT ref FROM avalon_push_about WHERE org_id = ${orgId}
-              AND key IN ${sql.in(settled.keys)})`,
-          ]
-        : []),
     ];
     if (any.length === 0) return [];
     return yield* sql<AvalonPushSentRow>`SELECT ${sql.literal(ROW)} FROM avalon_push_sent
@@ -395,12 +343,6 @@ export const prunePushSent = Effect.fn("AvalonPushTopics.prune")(function* (now:
     // Every org: a sweep by age, bounded by the batch size.
     const gone = yield* sql`DELETE FROM avalon_push_sent WHERE rowid IN (
         SELECT rowid FROM avalon_push_sent WHERE sent_at < ${before} ORDER BY sent_at LIMIT ${PRUNE_BATCH})
-      RETURNING 1`;
-    if (gone.length < PRUNE_BATCH) break;
-  }
-  for (let batch = 0; batch < PRUNE_BATCHES; batch++) {
-    const gone = yield* sql`DELETE FROM avalon_push_about WHERE rowid IN (
-        SELECT rowid FROM avalon_push_about WHERE at < ${before} LIMIT ${PRUNE_BATCH})
       RETURNING 1`;
     if (gone.length < PRUNE_BATCH) return;
   }

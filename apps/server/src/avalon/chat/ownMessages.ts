@@ -57,10 +57,25 @@ const onlyOwnOpenQuestion = (sql: SqlClient.SqlClient) => sql`NOT EXISTS (SELECT
         AND (q.widget_id = g.widget_id OR q.raise_widget_id = g.widget_id)))`;
 
 /**
- * Message `m` is one its agent may still take back: its own posted words, with no card but its
- * own open question, that no person has ever answered. The turn's list and both tools read this rule. Replacing takes no card.
+ * `m` answers what someone wrote or tapped: it stays, and what changed since is said after it. A
+ * card asked in that turn is no answer, and goes when it is moot.
+ */
+const answersSomeone = (sql: SqlClient.SqlClient) => sql`(NOT EXISTS (SELECT 1 FROM avalon_widgets g
+    WHERE g.org_id = m.org_id AND (g.message_id = m.message_id OR g.widget_id = m.widget_id))
+  AND EXISTS (SELECT 1 FROM avalon_events e
+    JOIN avalon_messages said ON said.org_id = e.org_id
+      AND said.message_id = json_extract(e.json, '$.messageId') AND said.chat_id = m.chat_id
+      AND said.author_kind = 'human'
+    WHERE e.org_id = m.org_id AND e.wakeup_id = m.source_wakeup_id
+      AND e.tag IN ('chat.message', 'widget.action')))`;
+
+/**
+ * Message `m` is one its agent may still take back: its own posted words nobody asked for, with no
+ * card but its own open question, that no person has ever answered. The turn's list and both tools
+ * read this rule. Replacing takes no card.
  */
 const amendable = (sql: SqlClient.SqlClient) => sql`m.author_kind = 'agent'
+  AND NOT ${answersSomeone(sql)}
   AND m.status = 'posted' AND m.silent = 0 AND m.kind = 'text' AND ${wordsOnly(sql)}
   AND ${onlyOwnOpenQuestion(sql)} AND NOT ${everAnswered(sql)}`;
 
@@ -159,6 +174,7 @@ export const OWN_MESSAGE_REFUSALS = {
     "A person wrote that message, and their words are theirs: answer it in a new message instead.",
   otherAuthor: "Only the agent that wrote that message can withdraw or replace it.",
   notMember: "You're no longer in that chat, so you can't change your messages there.",
+  answer: "That message answered someone, so it stays. Say what changed in a new message.",
   withdrawn: "That message was already withdrawn.",
   read: (name: string) =>
     `${name} has read that message. Say what changed in a new message instead.`,
@@ -174,6 +190,7 @@ type Stored = {
   authorKind: string;
   agentId: string | null;
   carried: number;
+  answers: number;
   status: string;
   seq: number;
   body: string;
@@ -201,7 +218,7 @@ const ownMessage = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<Stored>`SELECT m.chat_id AS "chatId", m.author_kind AS "authorKind",
       m.author_agent_id AS "agentId", (m.relay_json IS NOT NULL OR m.origin_json IS NOT NULL)
-        AS carried, m.status, m.seq, m.body,
+        AS carried, ${answersSomeone(sql)} AS answers, m.status, m.seq, m.body,
       NOT (${wordsOnly(sql)}) AS payload, m.created_at AS "createdAt",
       m.author_thread_id AS "threadId", m.source_wakeup_id AS "wakeupId",
       m.client_message_id AS "clientKey", json_extract(m.withdrawn_json, '$.why') AS withdrawn
@@ -211,6 +228,8 @@ const ownMessage = Effect.fnUntraced(function* (
     return yield* refuse(OWN_MESSAGE_REFUSALS.person);
   if (row.authorKind !== "agent" || row.agentId !== input.agentId)
     return yield* refuse(OWN_MESSAGE_REFUSALS.otherAuthor);
+  if (row.answers === 1 && row.status === "posted")
+    return yield* refuse(OWN_MESSAGE_REFUSALS.answer);
   const member = yield* sql`SELECT 1 FROM avalon_chat_members WHERE org_id = ${input.orgId}
     AND chat_id = ${row.chatId} AND principal_kind = 'agent' AND agent_id = ${input.agentId}
     AND left_at IS NULL`;

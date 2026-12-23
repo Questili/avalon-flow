@@ -1,4 +1,4 @@
-import { kindOfId } from "../engine.ts";
+import { eachSteps, kindOfId } from "../engine.ts";
 import { ANY, type C, type Node } from "../lang.ts";
 import { outlinesFor, type SpaceOutline } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -65,6 +65,8 @@ const addKindDependencies = (
       addFormulaKinds(c, value.node, kind, fullKinds);
     }
   }
+  // What can be done to one goes by whatever closes it.
+  for (const { rule } of k.closings) addFormulaKinds(c, rule.node, kind, kinds);
   // Visibility dependencies: `follows`, `part`, and `see:` reads.
   const recordSightParent = (parentKind: string) => {
     if (!c.kinds[parentKind]) return;
@@ -145,6 +147,9 @@ export function pageScopeFor(
       pickScreen(askedOutline, target.screen, aboutKind) === undefined ? homeOutline : askedOutline;
     const screenName = pickScreen(outline, target.screen, aboutKind);
     addKindDependencies(c, who, aboutKind, kinds, fullKinds, sightParents, visited);
+    // How many a step would add to it turns on the records it adds one for.
+    for (const { mk } of eachSteps(c.kinds[aboutKind]))
+      addKindDependencies(c, who, mk.each!.kind, kinds, fullKinds, sightParents, visited);
     const figureKinds = new Set<string>();
     const aboutUpKinds = new Set<string>();
     for (const field of Object.values(c.kinds[aboutKind]!.fields)) {

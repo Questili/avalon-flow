@@ -33,7 +33,7 @@ const RowKey = Schema.String.check(Schema.isPattern(/^[1-9]\d{0,5}$/));
 
 /**
  * Where a column goes: "skip", "currency", "stage", a field of the kind, or a field of the one record
- * of another kind a row holds beside it, as "kind.field".
+ * of another kind a row holds beside it, as "kind.field". A field of what a link adds is "link.field".
  */
 const TransferTarget = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9_]{0,59}(?:\.[a-z][a-z0-9_]{0,59})?$/),
@@ -73,6 +73,8 @@ export const AvalonEngineTransferMapping = Schema.Struct({
       Schema.isMaxProperties(AVALON_IMPORT_MAX_COLUMNS),
     ),
   ),
+  /** Links whose names that aren't here are added as new records. */
+  adds: Schema.optional(Schema.Array(TransferTarget).check(Schema.isMaxLength(40))),
 });
 export type AvalonEngineTransferMapping = typeof AvalonEngineTransferMapping.Type;
 
@@ -138,6 +140,19 @@ export const AvalonEngineTransferLinkAsk = Schema.Struct({
   moreCandidates: NonNegativeInt,
 });
 export type AvalonEngineTransferLinkAsk = typeof AvalonEngineTransferLinkAsk.Type;
+
+/** Names in a link's column that no record here has, where this person may add such records. */
+export const AvalonEngineTransferNewLinks = Schema.Struct({
+  field: TransferTarget,
+  /** What such records are called. */
+  label: Words,
+  count: NonNegativeInt,
+  /** The first of them. */
+  names: Schema.Array(Schema.String),
+  /** Whether they are being added, as `mapping.adds` says. */
+  adding: Schema.Boolean,
+});
+export type AvalonEngineTransferNewLinks = typeof AvalonEngineTransferNewLinks.Type;
 
 export const AvalonEngineTransferLookAlike = Schema.Struct({
   row: NonNegativeInt,
@@ -218,6 +233,7 @@ export const AvalonEngineTransferCheck = Schema.Struct({
     decimalMark: Schema.optional(Schema.Boolean),
     links: Schema.Array(AvalonEngineTransferLinkAsk),
     moreLinks: NonNegativeInt,
+    newLinks: Schema.optional(Schema.Array(AvalonEngineTransferNewLinks)),
     lookAlikes: Schema.Array(AvalonEngineTransferLookAlike),
     /** Every row that looks like a record already here, listed above or not. */
     lookAlikeRows: Schema.Array(NonNegativeInt),

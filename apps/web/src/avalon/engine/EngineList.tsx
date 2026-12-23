@@ -7,6 +7,12 @@ import type {
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
 import {
+  avalonColumnFields,
+  avalonColumnForget,
+  avalonColumnKey,
+  avalonColumnLeft,
+} from "@t3tools/client-runtime/avalon/engine/column";
+import {
   AVALON_MANY_COPY,
   AVALON_MANY_NONE,
   avalonManyHas,
@@ -22,7 +28,7 @@ import { avalonBoardDrop, type AvalonListQuery } from "@t3tools/client-runtime/a
 import type { AvalonEngineCard, AvalonEngineRow, AvalonEngineViewMode } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, SearchIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -38,7 +44,9 @@ import { ListTable } from "../space/ListTable";
 import { ViewSwitch } from "../space/ViewSwitch";
 import { Amount } from "../space/values";
 import { EngineMore } from "./EngineBlocks";
+import { EngineColumn } from "./EngineColumn";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
+import { SpaceRowSkeletons } from "../space/surfaces";
 import { EngineViewsMenu } from "./EngineViewsBar";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
@@ -77,6 +85,8 @@ export function EngineList(props: {
   /** What the page's own figures already say, so a list's total doesn't say it again. */
   readonly said: ReadonlySet<string>;
   readonly tabs?: EngineTabs | undefined;
+  /** The record just added here, which is brought into sight. */
+  readonly landed?: string | undefined;
 }) {
   const { state, host, acts, tabs } = props;
   const gt = useGT();
@@ -89,6 +99,9 @@ export function EngineList(props: {
   const [changing, setChanging] = useState(false);
 
   const livePlace = state.still === true ? undefined : state.place;
+  const columnKey =
+    livePlace === undefined ? "" : avalonColumnKey(host.target, livePlace, state.block.id);
+  const [filling, setFilling] = useState(() => avalonColumnLeft(columnKey));
   const views = useAvalonEngineViews({
     target: host.target,
     viewer: host.me,
@@ -126,6 +139,15 @@ export function EngineList(props: {
     about: props.about,
     undated: gt`No date`,
   });
+
+  const landed = look.rows.find((row) => row.id === props.landed)?.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the page to a record just added, once its row is drawn
+  useEffect(() => {
+    if (landed !== undefined)
+      document
+        .querySelector(`[data-avalon-row="${CSS.escape(landed)}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [landed]);
 
   const folded = look.lanes.filter((lane) => lane.folded && lane.count > 0);
   const lastOpen = look.lanes.findLast((lane) => !lane.folded);
@@ -245,7 +267,8 @@ export function EngineList(props: {
       block.count > (props.about === undefined ? GLANCE.page : GLANCE.record));
   const total =
     shape === "table" || look.total === null || props.said.has(look.total) ? null : look.total;
-  const empty = look.rows.length === 0 && !narrowed && failed === null;
+  const coming = block.later === true && failed === null;
+  const empty = look.rows.length === 0 && !narrowed && !coming && failed === null;
   // On a record's page an empty list is one line, so the record's own fields stay in sight.
   const quiet = empty && props.about !== undefined && tabs === undefined;
   // With nothing in it and its one way in already on the page, it has nothing to say there.
@@ -360,11 +383,33 @@ export function EngineList(props: {
           list={list}
           exportOnly={props.about !== undefined}
           onSelect={host.saved === undefined || empty ? undefined : () => choose(AVALON_MANY_NONE)}
+          fields={
+            host.saved === undefined || empty ? [] : avalonColumnFields(block, look.titleColumn)
+          }
+          onFill={setFilling}
         />
       )}
     </>
   );
 
+  const column = block.columns.find((one) => one.name === filling);
+  if (column !== undefined && livePlace !== undefined)
+    return (
+      <EngineColumn
+        key={column.name}
+        host={host}
+        place={livePlace}
+        block={block}
+        column={column}
+        query={ask}
+        seq={state.seq ?? 0}
+        context={props.context}
+        onClose={() => {
+          avalonColumnForget(columnKey);
+          setFilling(undefined);
+        }}
+      />
+    );
   if (spare) return null;
   return (
     <section
@@ -377,7 +422,7 @@ export function EngineList(props: {
       {tabs === undefined ? (
         <BlockHeader
           block={drawn.block}
-          count={count}
+          {...(count === 0 ? {} : { count })}
           total={total}
           tools={<div className="flex min-w-0 flex-wrap items-center gap-1.5">{tools}</div>}
         />
@@ -398,7 +443,9 @@ export function EngineList(props: {
                 return (
                   <Toggle key={one.id} value={one.id} aria-label={`${one.label}, ${held}`}>
                     {one.label}
-                    <span className="text-muted-foreground tabular-nums">{held}</span>
+                    {held === 0 ? null : (
+                      <span className="text-muted-foreground tabular-nums">{held}</span>
+                    )}
                   </Toggle>
                 );
               })}
@@ -448,6 +495,8 @@ export function EngineList(props: {
             </Button>
           ) : null}
         </div>
+      ) : coming ? (
+        <SpaceRowSkeletons rows={Math.min(count, 5)} />
       ) : quiet ? null : look.rows.length === 0 ? (
         <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
           <p>{narrowed ? gt`No ${views.many} match.` : look.empty}</p>

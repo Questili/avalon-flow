@@ -7,10 +7,11 @@ import {
   type C,
   type Def,
   type FieldDef,
+  type Worked,
   type KindDef,
 } from "./lang.ts";
 import type { Source } from "./types.ts";
-import { yaml } from "./yaml.ts";
+import { yamlOf } from "./yaml.ts";
 
 export type Combined = {
   def: Def;
@@ -175,7 +176,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
               `${k} already has "${name}", from ${added.get(`${k}.${name}`) ?? homes.get(k)}.`,
             );
           else if (part === "values") {
-            (kind.values ??= named())[name] = String(x);
+            (kind.values ??= named())[name] = (isMap(x) ? bare(x) : String(x)) as Worked;
             added.set(`${k}.${name}`, d.space);
           } else if (!isMap(x) || typeof (x as FieldDef).type !== "string")
             report(at, "A field needs its type.");
@@ -238,9 +239,10 @@ export function compileSources(sources: ReadonlyArray<Pick<Source, "space" | "bo
 } {
   const unread: Problem[] = [];
   const defs: Def[] = [];
-  for (const { space, body } of sources)
+  for (const source of sources) {
+    const { space } = source;
     try {
-      const d = yaml(body);
+      const d = yamlOf(source);
       if (!isMap(d)) throw new Error("It is empty.");
       if (d.space !== space)
         unread.push(
@@ -250,6 +252,7 @@ export function compileSources(sources: ReadonlyArray<Pick<Source, "space" | "bo
     } catch (e) {
       unread.push(new Problem(space, (e as Error).message));
     }
+  }
   const { c, problems } = compile(defs);
   return { c, problems: [...unread, ...problems] };
 }

@@ -19,9 +19,8 @@ import { liveHolds } from "../pulse/holds.ts";
 import { screenFacts } from "../pulse/people.ts";
 import type { PulseReadResult, SharedPulseBasis } from "../pulse/sharedBasis.ts";
 import { iso, type SensedFact } from "../pulse/senses/shared.ts";
-import { validZone } from "../triggers/quietHold.ts";
-import { dayIn, timeIn } from "../work/money.ts";
-import { endOfDay, fieldDateAt, ownerZone } from "../work/recordRows.ts";
+import { timeIn } from "../work/money.ts";
+import { fieldDateAt, ownerZone } from "../work/recordRows.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { recordOfWait, waitKey } from "../spaceEngine/waits/facts.ts";
 import { readMySpaceWaits } from "../spaceEngine/waits/query.ts";
@@ -43,19 +42,6 @@ export type OpenViewer = {
 
 /** Why an open waiting row no longer counts: its card's approval, send or question settled. */
 export type WaitingSettled = "approval_not_live" | "send_not_open" | "question_settled";
-
-/** The person's day end: the start of tomorrow in their zone, or the company's. */
-export const dayEndFor = Effect.fn("AvalonOpen.dayEnd")(function* (
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-  at: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM avalon_people
-    WHERE org_id = ${orgId} AND person_id = ${personId} ORDER BY person_id`;
-  const zone = validZone(row?.zone) ?? (yield* ownerZone(orgId));
-  return endOfDay(dayIn(at, zone), zone) + 1;
-});
 
 /** Of these open waiting rows, the ones whose card settled another way, and how. */
 const settledWaiting = Effect.fn("AvalonOpen.settledWaiting")(function* (
@@ -172,12 +158,8 @@ export const sources = Effect.fn("AvalonOpen.sources")(function* (input: {
         });
   const facts = screenFacts(pulse.facts, input.acceptSenses);
   const waiting = yield* waitingWithSettled(orgId, viewer.personId, at);
-  const sql = yield* SqlClient.SqlClient;
-  const [personRow] = yield* sql<{
-    zone: string | null;
-  }>`SELECT time_zone AS zone FROM avalon_people
-    WHERE org_id = ${orgId} AND person_id = ${viewer.personId} LIMIT 1`;
-  const zone = validZone(personRow?.zone) ?? (yield* ownerZone(orgId));
+  // A Space's dates are on the company's clock, here as on its own pages.
+  const zone = yield* ownerZone(orgId);
   const store = yield* spaceStore();
   const who = yield* store.who(orgId, { id: viewer.personId, owner: viewer.ownerLevel });
   const spaceWaits = yield* readMySpaceWaits({
@@ -200,7 +182,10 @@ export const sources = Effect.fn("AvalonOpen.sources")(function* (input: {
 });
 export type OpenSources = Effect.Success<ReturnType<typeof sources>>;
 
-/** The list from its sources: every row counted, the first `cap` sent, in Needs you's order. */
+/**
+ * The list from its sources: every row counted, `cap` of them sent, in Needs you's order. Past the
+ * cap facts are cut first: hundreds about other people's work must not push out what waits on them.
+ */
 export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): AvalonOpenRead => {
   const ranked: Array<{ readonly rank: number; readonly at: number; readonly row: AvalonOpenRow }> =
     [];
@@ -261,6 +246,9 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): AvalonOpen
     (a, b) =>
       a.rank - b.rank || a.at - b.at || (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0),
   );
+  const isFact = (one: (typeof ranked)[number]) => one.row.item._tag === "fact";
+  let factRoom = cap - ranked.filter((one) => !isFact(one)).length;
+  const sent = ranked.filter((one) => !isFact(one) || factRoom-- > 0).slice(0, cap);
   return {
     asOf: iso(at),
     counts: {
@@ -273,7 +261,7 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): AvalonOpen
         : { spaceWaits: from.spaceWaits.total, spaces: from.spaceWaits.bySpace }),
       ...(from.billBatches.length === 0 ? {} : { billBatches: from.billBatches.length }),
     },
-    rows: ranked.slice(0, cap).map((one) => one.row),
+    rows: sent.map((one) => one.row),
   };
 };
 

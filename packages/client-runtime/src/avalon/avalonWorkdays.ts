@@ -1,8 +1,10 @@
 import {
+  formatAvalonWhen,
   AVALON_MOST_HOLIDAYS,
   type AvalonCompanyProfile,
   type AvalonCompanyProfileSetInput,
   type AvalonHoliday,
+  type AvalonOpenHours,
   type AvalonOrgId,
 } from "@t3tools/contracts";
 import { msg, type M } from "gt-i18n";
@@ -14,9 +16,7 @@ import { avalonRateDay } from "./avalonCurrency.ts";
 /** Which days the company works: its days off each week and its holidays, in Company details. */
 export const AVALON_WORKDAYS = {
   title: msg("Working days"),
-  detail: msg(
-    "Spaces leave these days out when they count working days, as for time off or a reply due in two days.",
-  ),
+  detail: msg("Left out when a Space counts working days."),
   off: msg("Days off each week"),
   noneOff: msg("None"),
   holidays: msg("Holidays"),
@@ -28,16 +28,26 @@ export const AVALON_WORKDAYS = {
   past: msg("After the last holiday listed, only the days off each week are left out."),
   later: msg("Days already saved on a record stay as they are. What a Space works out changes."),
   noDayLeft: msg("Leave at least one day to work."),
+  hours: msg("Opening hours"),
+  opens: msg("Opens"),
+  closes: msg("Closes"),
+  backwards: msg("Closing has to be later than opening."),
 };
 
 export interface AvalonWorkdaysDraft {
   readonly daysOff: ReadonlyArray<number>;
   /** One holiday a line, as typed or pasted. */
   readonly holidays: string;
+  /** "09:00" */
+  readonly from: string;
+  readonly to: string;
 }
+/** What Spaces count with until an owner says. */
+const USUAL_HOURS: AvalonOpenHours = { from: "09:00", to: "17:00" };
 export const avalonWorkdaysDraftOf = (profile: AvalonCompanyProfile): AvalonWorkdaysDraft => ({
   daysOff: [...(profile.daysOff ?? [0, 6])].sort((a, b) => a - b),
   holidays: (profile.holidays ?? []).map(({ day, name }) => `${day} ${name}`).join("\n"),
+  ...(profile.openHours ?? USUAL_HOURS),
 });
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
@@ -145,9 +155,13 @@ export function avalonWorkdaysInput(
   | { readonly ok: false; readonly problem: string } {
   if (draft.daysOff.length === AVALON_WEEKDAYS.length)
     return { ok: false, problem: m(AVALON_WORKDAYS.noDayLeft) };
+  const openHours = { from: draft.from, to: draft.to };
+  if (openHours.from >= openHours.to || openHours.from === "")
+    return { ok: false, problem: m(AVALON_WORKDAYS.backwards) };
   const read = avalonHolidaysRead(draft.holidays, m);
   if (!read.ok) return read;
   const change = {
+    ...(same(openHours, profile.openHours ?? USUAL_HOURS) ? {} : { openHours }),
     ...(same(draft.daysOff, avalonWorkdaysDraftOf(profile).daysOff)
       ? {}
       : { daysOff: draft.daysOff }),
@@ -159,8 +173,12 @@ export function avalonWorkdaysInput(
   };
 }
 
-/** The two lines to read: "Saturday, Sunday", and how far the holidays go. */
-export function avalonWorkdaysRead(profile: AvalonCompanyProfile, now: Date, m: M) {
+/** A time of day as this reader's clock writes it: "9:00 am". */
+export const avalonClockText = (time: string, locale: string | undefined) =>
+  formatAvalonWhen(Date.parse(`2000-01-01T${time}Z`), "time", { zone: "UTC", locale });
+
+/** The lines to read: "Saturday, Sunday", when it is open, and how far the holidays go. */
+export function avalonWorkdaysRead(profile: AvalonCompanyProfile, now: Date, m: M, locale: string) {
   const today = avalonBillSenderToday(now);
   const off = AVALON_WEEKDAYS.filter(({ day }) => (profile.daysOff ?? [0, 6]).includes(day));
   const holidays = profile.holidays ?? [];
@@ -170,7 +188,11 @@ export function avalonWorkdaysRead(profile: AvalonCompanyProfile, now: Date, m: 
     count === 1
       ? m(msg`1 listed, on ${{ day }}.`)
       : m(msg`${{ count }} listed, the last on ${{ day }}.`);
+  const { from, to } = profile.openHours ?? USUAL_HOURS;
   return {
+    hours: m(
+      msg`${{ from: avalonClockText(from, locale) }} to ${{ to: avalonClockText(to, locale) }}`,
+    ),
     off: off.length === 0 ? m(AVALON_WORKDAYS.noneOff) : off.map(({ long }) => long).join(", "),
     holidays:
       last === undefined

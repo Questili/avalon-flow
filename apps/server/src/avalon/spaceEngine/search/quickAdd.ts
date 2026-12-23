@@ -17,14 +17,75 @@ import {
   addDoable,
   cellOf,
   mentioned,
+  recordDoables,
   standing,
   titleOf,
+  toldBy,
   typeIn,
   type Lookup,
 } from "../service/shapes.ts";
 import { kindWords } from "../service/words.ts";
 import { openViewer } from "../store/viewer.ts";
 import type { RawRow } from "../types.ts";
+
+/**
+ * A step's form as one record begins it: with what the record already says, else what a record it
+ * points at says. Only what this person may read is filled in.
+ */
+const drawStep = Effect.fn("SpaceSearch.drawStep")(function* (
+  drawing: Drawing,
+  about: RawRow,
+  step: string,
+) {
+  const company = yield* drawing.store.company(drawing.org);
+  const { c } = company;
+  const kind = c.kinds[about.kind]!;
+  const outline = outlinesFor(company).find((one) => one.kinds.includes(about.kind));
+  const { records, people: named } = mentioned(c, [about]);
+  const viewer = yield* openViewer(drawing, company);
+  const [titles, people] = yield* Effect.all([
+    viewer.titles(records),
+    drawing.people([...named, drawing.who.id]),
+  ]);
+  const home = drawing.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const lookup: Lookup = { titles, people, files: new Map(), home };
+  const { who, today, now } = drawing;
+  const asking = { c, rights: rightsOf(c, who), me: who.id, today, now, lookup };
+  const doable = recordDoables(asking, about.kind, { edits: [], row: about }).find(
+    (one) => one.id === step,
+  );
+  if (outline === undefined || doable === undefined) return { options: [] };
+  const asks = yield* Effect.forEach(doable.asks, (asked) =>
+    Effect.gen(function* () {
+      const field = kind.fields[asked.name]!;
+      if (field.ty.t === "file" || field.ty.t === "files") return asked;
+      const told = toldBy(field);
+      const link = told === undefined ? undefined : about.cells[told.link];
+      const says =
+        about.cells[asked.name] ??
+        (asked.start === undefined && told !== undefined && typeof link === "string"
+          ? (yield* drawing.store.record(drawing.org, who, link))?.cells[told.name]
+          : undefined);
+      const start = cellOf(field.ty, says ?? undefined, about.currency, lookup);
+      return start === null ? asked : { ...asked, start };
+    }),
+  );
+  const { one, many } = kindWords(about.kind, kind.d as never);
+  return {
+    options: [
+      {
+        space: outline.space,
+        spaceName: outline.name,
+        kind: about.kind,
+        one,
+        many,
+        doable: { ...doable, asks },
+        prefilled: [],
+        sameSpace: true,
+      },
+    ],
+  } satisfies AvalonEngineQuickAddResult;
+});
 
 /**
  * Every kind this person may add across live, unpaused Spaces, with links pre-filled from the
@@ -43,6 +104,9 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
     input.record === undefined
       ? undefined
       : yield* drawing.store.record(drawing.org, drawing.who, input.record);
+
+  if (input.step !== undefined)
+    return about === undefined ? { options: [] } : yield* drawStep(drawing, about, input.step);
 
   // Collect single-link ids from `about`'s viewer-readable cells so adding from a child record
   // also pre-fills its openable parent link.
@@ -87,10 +151,12 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
   for (const outline of outlines) {
     if (company.paused.has(outline.space)) continue;
     for (const kindName of outline.kinds) {
+      if (input.kind !== undefined && kindName !== input.kind) continue;
       const kind = c.kinds[kindName];
       if (kind === undefined) continue;
-      // Part kinds belong inside their parent record; offer them only when on that parent.
-      if (kind.part !== undefined) {
+      // Part kinds belong inside their parent record; offer them only when on that parent. A form
+      // already open there asks for its own kind.
+      if (kind.part !== undefined && input.kind === undefined) {
         if (about?.kind !== kind.part.to || !rights.mayWith(about, "edit")) continue;
       }
       const base = addDoable(asking, kindName, about);

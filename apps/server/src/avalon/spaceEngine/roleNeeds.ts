@@ -54,3 +54,33 @@ export const needsOf = (
     some: same.filter((one) => !one.all).map((one) => one.kind),
   }));
 };
+
+/**
+ * Kinds of a Space its role may add and never can: each needs a link to a record another Space
+ * keeps, and nothing they hold opens those.
+ */
+export const cantAdd = (
+  c: C,
+  space: string,
+  role: string,
+  besides: ReadonlyArray<string> = [],
+): ReadonlyArray<{ readonly on: string; readonly kind: string }> => {
+  const own = withAlso(c, [heldIn(space, role)]);
+  const held = [...own, ...withAlso(c, besides)];
+  // Whoever edits a record adds its parts, such as the lines of a bill.
+  const added = Object.keys(c.kinds).filter((kind) => {
+    const { space: kept, part } = c.kinds[kind]!;
+    const top = topKind(c, kind);
+    return (
+      kept === space &&
+      own.some((one) => grantsBy(c, one, top).some((grant) => grant.do.has(part ? "edit" : "add")))
+    );
+  });
+  return added.flatMap((kind) =>
+    Object.values(c.kinds[kind]!.fields).flatMap(({ d }) => {
+      if (d.type !== "link" || !d.need || d.auto || d.start !== undefined) return [];
+      const on = topKind(c, d.to!);
+      return c.kinds[on]!.space === space || opens(c, held, on) ? [] : [{ on, kind }];
+    }),
+  );
+};

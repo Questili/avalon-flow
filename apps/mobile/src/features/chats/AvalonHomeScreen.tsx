@@ -5,7 +5,7 @@ import { CommonActions, useNavigation, useRoute } from "@react-navigation/native
 import { AVALON_APP_COPY } from "@t3tools/client-runtime/avalon/avalonAppCopy";
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { AVALON_TEAMMATE_WELCOME } from "@t3tools/client-runtime/avalon/avalonChatListRows";
-import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import {
   avalonBadgeCount,
   selectAvalonInboxView,
@@ -15,6 +15,7 @@ import {
   avalonDockBack,
   avalonDockSelection,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
+import { useAvalonBellUnread } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { AVALON_RECOVERY_COPY } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
@@ -36,7 +37,7 @@ import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { AvalonComputerAttention } from "./components/AvalonAppBar";
+import { AvalonComputerAttention, type AvalonBarAction } from "./components/AvalonAppBar";
 import { AvalonBrandMark } from "./components/AvalonBrandMark";
 import { AvalonDock, avalonDockClearance } from "./components/AvalonDock";
 import { AvalonScrollView } from "./components/AvalonScrollView";
@@ -67,9 +68,8 @@ import {
   type AvalonPhoneDockIcons,
   type AvalonPhoneDockTab,
 } from "./avalonPhoneDock";
-import { AvalonWaitingScreen } from "./AvalonWaitingScreen";
 import { useAvalonAccessEnded, useAvalonAppShell, useAvalonRevoked } from "./state/avalonChatOnly";
-import { avalonClient } from "./state/avalonClient";
+import { avalonBell, avalonClient } from "./state/avalonClient";
 import { avalonHomeTabAtom } from "./state/avalonHomeTab";
 import { useAvalonHost } from "./state/useAvalonHost";
 import { useAvalonInbox } from "./state/useAvalonInbox";
@@ -87,7 +87,7 @@ const noCachedDockAtom = Atom.make<AsyncResult.AsyncResult<AvalonPhoneCachedDock
 );
 
 /**
- * Avalon as the whole app: Chats, Files, Waiting, and the person's chosen Spaces on the dock, with
+ * Avalon as the whole app: Chats, Files, and the person's chosen Spaces on the dock, with
  * every other Space one tap away in the Spaces sheet.
  */
 export function AvalonHomeScreen(props: {
@@ -162,7 +162,7 @@ export function AvalonHomeScreen(props: {
 }
 
 /**
- * The dock for a signed-in company: Chats, Files, Waiting, and the person's chosen Spaces.
+ * The dock for a signed-in company: Chats, Files, and the person's chosen Spaces.
  * Until the host answers on a cold start, the last live dock cached on this phone stands in.
  */
 function AvalonHomeWithSpaces(props: {
@@ -265,7 +265,7 @@ function AvalonHomeTabs(props: {
   const docked = props.tabs.length > 1;
   const bottomClearance = docked ? avalonDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
-  const badges = useAvalonDockBadges(workTarget, places);
+  const { badges, needs, news } = useAvalonDockBadges(workTarget, places);
   const attention = useAvalonComputerAttention(avalonClient, ended === null ? workTarget : null);
   const select = (next: AvalonPhoneDockTab) =>
     appAtomRegistry.set(avalonHomeTabAtom, { tab: next });
@@ -274,22 +274,26 @@ function AvalonHomeTabs(props: {
     if (back !== null) select(back);
     return true;
   });
-  const allSpaces: AppBarAction | null =
-    workTarget !== null && docked
-      ? {
-          accessibilityLabel: m(AVALON_GUIDE_COPY.allSpaces),
-          icon: "square.grid.2x2",
+  const needing = avalonAttentionBadge(needs);
+  const bell: AvalonBarAction | null =
+    workTarget === null
+      ? null
+      : {
+          accessibilityLabel:
+            needing === null
+              ? m(AVALON_HOME.bell)
+              : `${m(AVALON_HOME.bell)}, ${gt`${{ count: needing }} need you`}`,
+          icon: "bell",
           primary: true,
-          onPress: () => navigation.navigate("AvalonAllSpaces", workTarget),
-        }
-      : null;
+          onPress: () => navigation.navigate("AvalonWaiting"),
+          ...(needing !== null ? { count: needing } : news ? { count: "" } : {}),
+        };
   const settings: AppBarAction = {
     accessibilityLabel: gt({ context: "button: opens app settings" })`Settings`,
     icon: "gearshape",
     primary: true,
     onPress: () => navigation.navigate("SettingsAvalon"),
   };
-  const chatActions: readonly AppBarAction[] = allSpaces ? [allSpaces, settings] : [settings];
 
   const renderTab = (id: AvalonPhoneDockTab) => {
     const body = avalonPhoneTabBody({
@@ -325,9 +329,6 @@ function AvalonHomeTabs(props: {
         />
       );
     }
-    if (body._tag === "waiting") {
-      return <AvalonWaitingScreen actions={allSpaces ? [allSpaces] : undefined} />;
-    }
     if (body._tag === "engine" && workTarget !== null) {
       return (
         <AvalonHomeSpaceTab
@@ -342,7 +343,7 @@ function AvalonHomeTabs(props: {
     return (
       <AvalonChatsList
         bottomClearance={bottomClearance}
-        actions={chatActions}
+        actions={bell === null ? [settings] : [bell, settings]}
         {...(teammate ? { empty: AVALON_TEAMMATE_WELCOME } : {})}
       />
     );
@@ -361,7 +362,7 @@ function AvalonHomeTabs(props: {
         }}
       />
       <AvalonComputerAttention value={attention}>
-        <AvalonTabContext value={docked ? { bottomClearance, settings, holdDraft } : null}>
+        <AvalonTabContext value={docked ? { bottomClearance, holdDraft } : null}>
           {nextMounted.map((id) => (
             <AvalonLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
               <Activity mode={id === tab ? "visible" : "hidden"}>
@@ -399,12 +400,14 @@ function AvalonHomeTabs(props: {
   );
 }
 
-/** Badges for Chats, Waiting and each Space's tab. Chats and Waiting are kept offline per host. */
+/** Badges for Chats and each Space's tab, and what the bell counts. All but Spaces are kept offline per host. */
 function useAvalonDockBadges(
   target: AvalonWorkTarget | null,
   places: ReadonlyArray<AvalonSpacePlace>,
 ) {
   const spaceCounts = avalonOpenSpaceCounts(useAvalonOpen(target));
+  const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(target?.environmentId ?? null));
+  const news = useAvalonBellUnread(avalonBell, mayRead ? target : null) > 0;
   const { host, state } = useAvalonInbox();
   const known =
     state._tag === "ready"
@@ -424,13 +427,16 @@ function useAvalonDockBadges(
     setLast({ key, counts: known });
   }
   const counts = known ?? (last.key === key ? last.counts : null);
-  return avalonPhoneDockBadges({
-    unread: counts === null ? null : avalonAttentionBadge(counts.unread),
-    waitingCount:
+  return {
+    badges: avalonPhoneDockBadges({
+      unread: counts === null ? null : avalonAttentionBadge(counts.unread),
+      spaceCounts,
+      places,
+    }),
+    needs:
       (counts?.waiting ?? 0) + Object.values(spaceCounts).reduce((sum, count) => sum + count, 0),
-    spaceCounts,
-    places,
-  });
+    news,
+  };
 }
 
 /** A tab's state that isn't its list, inside the scroll view that clears the floating bar. */
@@ -502,20 +508,15 @@ function AvalonWelcome() {
                   onPress={() => navigation.navigate("AvalonJoin")}
                 />
                 <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Use the invite link or QR code your team sent you.`}
+                  {gt`Use the invite your team sent you.`}
                 </Text>
               </View>
-              <View className="gap-1.5">
-                <Button
-                  tone="secondary"
-                  fullWidth
-                  label={m(CONNECT_TO_TEAM)}
-                  onPress={() => navigation.navigate("ConnectionsNew")}
-                />
-                <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Scan or enter a pairing code from your team's host.`}
-                </Text>
-              </View>
+              <Button
+                tone="secondary"
+                fullWidth
+                label={m(CONNECT_TO_TEAM)}
+                onPress={() => navigation.navigate("ConnectionsNew")}
+              />
             </View>
             <View className="pt-1">
               <Button

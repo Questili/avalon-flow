@@ -5,14 +5,15 @@ import * as Schema from "effect/Schema";
 import { readIsolated } from "../../work/statements/statementReader.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { isPausedFor } from "../service/lists.ts";
+import { isPausedFor, takesRows } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
+import { inTurns } from "../turns.ts";
 import { statementCsv } from "../feeds/statementTable.ts";
 import { cellFits } from "./cellFits.ts";
 import { TITLE_WORDS, transferFields } from "./columns.ts";
-import { readCsv } from "./csvFile.ts";
+import { readingCsv } from "./csvFile.ts";
 import { loadNames, nameFinder } from "./matching.ts";
 import { choiceIn } from "./readCell.ts";
 import { FIRM, fieldOf, guessTargets, sidesOf, splitTarget } from "./sides.ts";
@@ -48,8 +49,8 @@ const fitter = Effect.fn("SpaceTransfer.fitter")(function* (asker: SpaceAsker) {
     outline.kinds.flatMap((kind) =>
       rights.opens(kind) &&
       rights.may(kind, "add") &&
-      c.kinds[kind]!.part === undefined &&
-      isPausedFor(company, kind) === undefined
+      takesRows(outline, kind) &&
+      isPausedFor(company, asker.who, kind) === undefined
         ? [{ space: outline.space, kind, kinds: outline.kinds }]
         : [],
     ),
@@ -59,7 +60,7 @@ const fitter = Effect.fn("SpaceTransfer.fitter")(function* (asker: SpaceAsker) {
   const score = Effect.fnUntraced(function* (at: (typeof places)[number], sheet: Sheet) {
     const { headers } = sheet.table;
     const rows = sheet.table.rows.slice(0, LOOKED_AT);
-    const fields = transferFields(c, rights, at.kind);
+    const fields = transferFields(c, rights, at.kind, true);
     const sides = sidesOf(c, rights, at.kinds, at.kind);
     const all = [...fields, ...sides.flatMap((side) => side.fields)];
     const columns = guessTargets(headers, rows, { kind: at.kind, fields }, sides, c, fitsIn);
@@ -136,13 +137,14 @@ const sheetsIn = Effect.fn("SpaceTransfer.sheetsIn")(function* (
   file: { readonly name: string; readonly bytes: Uint8Array },
 ) {
   const title = file.name.replace(/\.[^.]*$/, "");
-  const one = (bytes: Uint8Array) => {
-    const csv = readCsv(bytes);
+  const one = Effect.fnUntraced(function* (bytes: Uint8Array) {
+    const csv = yield* inTurns(readingCsv(bytes));
     return isAvalonError(csv) ? [] : [{ names: [title], table: csv }];
-  };
-  if (!/\.(?:pdf|xlsx?)$/iu.test(file.name)) return one(file.bytes);
+  });
+  if (!/\.(?:pdf|xlsx?)$/iu.test(file.name)) return yield* one(file.bytes);
   const read = yield* readIsolated(file.bytes, asker.home ?? AVALON_DEFAULT_HOME_CURRENCY);
-  if (read._tag === "read") return one(new TextEncoder().encode(statementCsv(read.statement)));
+  if (read._tag === "read")
+    return yield* one(new TextEncoder().encode(statementCsv(read.statement)));
   if (read._tag !== "sheet") return [];
   return read.tabs.flatMap(({ name, rows }): ReadonlyArray<Sheet> => {
     const table = tableIn(rows);

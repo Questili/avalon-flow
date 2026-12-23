@@ -18,7 +18,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonDocMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
-import { avalonCheckInLine } from "@t3tools/client-runtime/avalon/avalonCheckIns";
+import {
+  avalonCheckInLine,
+  avalonCheckInName,
+} from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import {
   avalonAgentArea,
   avalonAgentInHand,
@@ -86,10 +89,7 @@ import { useAvalonWorkDirectory } from "./useAvalonWork";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { Skeleton } from "../components/ui/skeleton";
 
-type AvalonAgentOpenSettings = (
-  section: "check-ins" | "connections" | "memory",
-  find?: string,
-) => void;
+type AvalonAgentOpenSettings = (section: "connections" | "memory", find?: string) => void;
 
 /** Who the viewer is to an agent's page; the host decides again on every read and write. */
 function useAvalonAgentPageCan(environmentId: EnvironmentId) {
@@ -394,12 +394,7 @@ function AgentPageBody(props: {
         orgId={orgId}
         onClose={props.onClose}
       />
-      <AgentCheckIns
-        environmentId={environmentId}
-        orgId={orgId}
-        page={page}
-        onOpenSettings={props.onOpenSettings}
-      />
+      <AgentCheckIns environmentId={environmentId} orgId={orgId} page={page} />
       <AvalonAgentSection
         title={AVALON_AGENT_PAGE.reach}
         action={
@@ -796,7 +791,6 @@ function AgentCheckIns(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly page: AvalonAgentPage;
-  readonly onOpenSettings: (section: "check-ins") => void;
 }) {
   const { environmentId, orgId, page } = props;
   const result = useAtomValue(avalonClient.checkIns({ environmentId, input: { orgId } }));
@@ -807,7 +801,13 @@ function AgentCheckIns(props: {
     <AvalonAgentSection
       title={AVALON_AGENT_PAGE.checkIns}
       action={
-        <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("check-ins")}>
+        <Button
+          size="xs"
+          variant="ghost"
+          render={
+            <Link to="/avalon/$environmentId/$orgId/scheduled" params={{ environmentId, orgId }} />
+          }
+        >
           Change
         </Button>
       }
@@ -819,7 +819,7 @@ function AgentCheckIns(props: {
           {checkIns.map((checkIn) => (
             <li key={checkIn.scheduleId} className="flex flex-col">
               <span className="text-sm text-foreground">
-                {checkIn.title}
+                {avalonCheckInName(checkIn)}
                 {checkIn.on ? "" : " (off)"}
               </span>
               <span className="text-xs text-muted-foreground">

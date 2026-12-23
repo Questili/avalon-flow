@@ -29,7 +29,8 @@ import {
   avalonWithdrawnIds,
 } from "./avalonPushPayload";
 
-const chatLink = `/kin/env-1/${STORED_ID.defaultOrg}/chats/chat-1`;
+const chatLink = "/kin/env-1/kin-default/chats/chat-1";
+const bell = { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/bell" };
 const deferral = {
   kin: 1,
   orgId: STORED_ID.defaultOrg,
@@ -73,15 +74,6 @@ describe("avalonNotificationRoute", () => {
         deepLink: `/kin/env%201/${STORED_ID.defaultOrg}/chats/c%2F1`,
       },
       `/kin/env%201/${STORED_ID.defaultOrg}/chats/c%2F1`,
-    ],
-    [
-      "a device linked to the person",
-      {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
-      },
-      `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
     ],
     ["JSON-encoded data", JSON.stringify(deferral), chatLink],
     // Each lead's DM and each group is its own chat, so each push opens its own chat.
@@ -140,26 +132,38 @@ describe("avalonNotificationRoute", () => {
       },
       `${chatLink}?message=msg-1`,
     ],
+    ["several things told at once, to Home", { ...bell, landing: { _tag: "bell" } }, bell.deepLink],
     [
-      "a device warning over the chat it came in",
+      "one record told of, over Home",
       {
-        ...deferral,
-        landing: { _tag: "device", personId: "zoya", deviceId: "d-1" },
+        ...bell,
+        landing: {
+          _tag: "bell",
+          to: { _tag: "record", key: "rec-7", kind: "record", space: "clinic" },
+        },
       },
-      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`],
+      [bell.deepLink, "/kin/env-1/kin-default/engine/clinic/records/rec-7"],
     ],
     [
-      "a mismatched device landing only to the person named on the link",
+      "a device warning, to that person's devices over Home",
       {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
-        landing: { _tag: "device", personId: "someone-else", deviceId: "d-1" },
+        ...bell,
+        landing: { _tag: "bell", to: { _tag: "device", personId: "zoya", deviceId: "d-1" } },
       },
-      `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
+      [bell.deepLink, "/kin/env-1/kin-default/people/zoya/devices"],
     ],
     [
-      "a Waiting on you push",
+      "a Space told of, over Home",
+      { ...bell, landing: { _tag: "bell", to: { _tag: "space", space: "stock" } } },
+      [bell.deepLink, "/kin/env-1/kin-default/engine/stock"],
+    ],
+    [
+      "a destination this build can't read, to Home",
+      { ...bell, landing: { _tag: "bell", to: { _tag: "person", personId: ".." } } },
+      bell.deepLink,
+    ],
+    [
+      "an older push for what waits",
       { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/waiting" },
       "/kin/env-1/kin-default/waiting",
     ],
@@ -202,27 +206,6 @@ describe("avalonNotificationRoute", () => {
         deepLink: "/kin/env-1/kin-default/engine/draft-9/draft",
       },
       "/kin/env-1/kin-default/engine/draft-9/draft",
-    ],
-    [
-      "a dynamic engineRecord landing over its fallback chat message",
-      {
-        ...deferral,
-        landing: {
-          _tag: "engineRecord",
-          space: "clinic",
-          record: "rec-7",
-          fallback: { chatId: "chat-1", messageId: "msg-8" },
-        },
-      },
-      [`${chatLink}?message=msg-8`, "/kin/env-1/kin-default/engine/clinic/records/rec-7"],
-    ],
-    [
-      "a dynamic engineRecord landing from a chat push without fallback",
-      {
-        ...deferral,
-        landing: { _tag: "engineRecord", space: "stock", record: "item-5" },
-      },
-      [chatLink, "/kin/env-1/kin-default/engine/stock/records/item-5"],
     ],
     // A subject a later build sends, or one that isn't well formed, still opens the chat.
     [
@@ -449,12 +432,6 @@ describe("avalonNotificationRoute", () => {
       "monday",
       "kin.deferral.heads_up",
       { ...deferral, landing: { _tag: "chat", chatId: "chat-2", messageId: "msg-2" } },
-    ],
-    [
-      "a malformed device destination",
-      "monday",
-      "kin.deferral.heads_up",
-      { ...deferral, landing: { _tag: "device", personId: "..", deviceId: "d-1" } },
     ],
     ["a button the category doesn't show", "monday", "kin.deferral.confirmed", deferral],
     // An older build registered these; the card no longer takes them, so the card just opens.

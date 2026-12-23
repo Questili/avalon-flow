@@ -134,7 +134,7 @@ export const applyScheduledTaskTap = Effect.fn("AvalonScheduledTasks.applyTap")(
       action === "run_now" &&
       (listed.pausedByOwner === 1 || listed.ownerLeft === 1 || heldAfterOutside(listed))
     )
-      return yield* invalid("Resume this item before running it now.");
+      return yield* invalid("Start this item before running it now.");
   }
   if (schedule !== undefined) return yield* applyNativeTap(sql, schedule, card, action, now);
   const row = yield* readScheduledTask(sql, orgId, card.itemId);
@@ -240,7 +240,7 @@ const applyNativeTap = Effect.fn("AvalonScheduledTasks.applyNativeTap")(function
 const LABELS: Record<AvalonScheduledTaskCardAction, string> = {
   run_now: "Run now",
   pause: "Pause",
-  resume: "Resume",
+  resume: "Start",
   edit: "Edit",
   delete: "Delete",
 };

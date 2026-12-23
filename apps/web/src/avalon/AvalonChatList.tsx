@@ -1,7 +1,5 @@
 import { AVALON_HOST_OFFLINE, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { avalonReachableMainAgent } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
-import { AVALON_CREATE_CHIEF_LABEL } from "@t3tools/client-runtime/avalon/avalonNavCopy";
 import { useAvalonWaitingCount } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
 import {
   avalonChatListAgents,
@@ -17,7 +15,6 @@ import {
   AVALON_CHATS_DRAFT,
   avalonChatsSettledLine,
   AVALON_CHATS_AGENTS_TITLE,
-  AVALON_TEAMMATE_WELCOME,
   type AvalonChatListRow,
   avalonRoomLine,
   AVALON_CHATS_EMPTY,
@@ -28,27 +25,18 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import {
   AVALON_THREAD_GROUP_COPY,
-  AVALON_WAITS_FOR_STALLED_MS,
-  AVALON_WAITING_TITLE,
   avalonChatWaitingMessage,
   selectAvalonInboxView,
   type AvalonInboxView,
   type AvalonThreadStatus,
-  type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import {
-  avalonDirectory,
-  avalonWaitingBannerView,
-  avalonWaitingRowView,
-  type AvalonDirectory,
-} from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
   AVALON_RETIRED_LABEL,
   avalonRetiredDirectAgentId,
   avalonRetiredWhen,
 } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { useAtomValue } from "@effect/atom-react";
-import { AVALON_CHIEF_OF_STAFF } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import type {
   EnvironmentId,
   AvalonAgentId,
@@ -57,28 +45,23 @@ import type {
   AvalonLeadsListResult,
   AvalonMessageId,
   AvalonOrgId,
-  AvalonPersonId,
-  AvalonWaitingItem,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {
   BellIcon,
   BellOffIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  BotIcon,
   EllipsisIcon,
-  InboxIcon,
   MailOpenIcon,
   PinIcon,
   PinOffIcon,
 } from "lucide-react";
 import { msg, useMessages } from "gt-react";
-import { type MouseEvent as ReactMouseEvent, useEffect, useId, useState } from "react";
-import { flushSync } from "react-dom";
+import { type MouseEvent as ReactMouseEvent, useId, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
@@ -104,13 +87,12 @@ import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonClient } from "./avalonClient";
 import { avalonDraftKey, useAvalonChatDraftLine } from "./avalonDraft";
 import { useAvalonProfiles } from "./avalonPictures";
-import { avalonNewLeadTarget, openAvalonLeadForm } from "./AvalonNewLeadButton";
+import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import type { AvalonLeadFormTarget } from "./avalonLeadForm";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { avalonWaiting } from "./avalonWaiting";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
-import { AVALON_COMPOSER_ATTRIBUTE, AvalonLoadingLine } from "./AvalonPageLine";
-import { AvalonWaitsForFolds } from "./AvalonWaitsFor";
+import { AvalonLoadingLine } from "./AvalonPageLine";
 import { AvalonStandInLine } from "./AvalonStandInLine";
 import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
@@ -132,17 +114,6 @@ const AvalonConnectServer = avalonLazy(() =>
 );
 const AvalonSignedOutHost = avalonLazy(() =>
   import("./AvalonConnectServer").then((module) => ({ default: module.AvalonSignedOutHost })),
-);
-
-const AvalonAskDialog = avalonLazy(() =>
-  import("./AvalonWaitingAsk").then((module) => ({ default: module.AvalonAskDialog })),
-);
-// The row's card opens the ask dialog from the same file: ready by then, it draws at once.
-const AvalonWaitingAsk = avalonLazy(() =>
-  import("./AvalonWaitingAsk").then((module) => {
-    void AvalonAskDialog.load();
-    return { default: module.AvalonWaitingAsk };
-  }),
 );
 
 /** Every Avalon chat in one list. It is the sidebar in Avalon, and the page itself on a narrow window. */
@@ -236,16 +207,11 @@ export function AvalonChatList() {
         <AvalonStandInLine className="px-2 py-1 text-xs text-muted-foreground" />
       )}
       {rows.length === 0 ? (
-        mine === null ? (
-          <Empty size="compact">
-            <EmptyHeader>
-              <EmptyTitle>{AVALON_CHATS_EMPTY.title}</EmptyTitle>
-              <EmptyDescription>{AVALON_CHATS_EMPTY.none}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <AvalonFirstAgent target={mine} />
-        )
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyTitle>{AVALON_CHATS_EMPTY.title}</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <AvalonFoldedChats
           rows={liveRows}
@@ -285,11 +251,6 @@ export function AvalonChatList() {
 }
 
 const SETTLED_OPEN_KEY = "avalon:chats:settled-open";
-const WAITING_OPEN_KEY = "avalon:chats:waiting-open";
-/** With this few waiting on you, they show without a click until the fold is closed by hand. */
-const WAITING_OPEN_UP_TO = 3;
-/** Null until the fold is opened or closed by hand. */
-const WaitingOpenKept = Schema.NullOr(Schema.Boolean);
 const NOBODY_KEPT: ReadonlySet<AvalonChatId> = new Set();
 type LeadsResult = AsyncResult.AsyncResult<AvalonLeadsListResult, unknown>;
 const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(AsyncResult.initial());
@@ -348,41 +309,10 @@ function AvalonFoldedChats(props: {
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const m = useMessages();
-  const navigate = useNavigate();
-  const openAgentChat = useAvalonOpenAgentChat();
   const settledLineId = useId();
   // The open chat's row is in sight until the fold is closed by hand.
   const showSettled =
     toggled ?? (open || sections.settled.some((row) => row.chat.chatId === props.openChatId));
-  const chiefRow = sections.mainDesk[0] ?? null;
-  const reachableChief = avalonReachableMainAgent(leads);
-  const canQuickDrop = chiefRow !== null || (reachableChief !== null && target !== null);
-  const handleQuickDrop = () => {
-    props.onOpen();
-    if (chiefRow !== null) {
-      void navigate({
-        to: "/avalon/$environmentId/$orgId/$chatId",
-        params: {
-          environmentId: props.environmentId,
-          orgId: chiefRow.chat.orgId,
-          chatId: chiefRow.chat.chatId,
-        },
-      }).then(() => {
-        window.requestAnimationFrame(() => {
-          document.querySelector<HTMLTextAreaElement>(`[${AVALON_COMPOSER_ATTRIBUTE}]`)?.focus();
-        });
-      });
-      return;
-    }
-    if (reachableChief !== null && target !== null) {
-      void openAgentChat(target.environmentId, target.orgId, reachableChief.agentId).then(
-        (problem) => {
-          if (problem !== null) toastManager.add({ type: "error", title: problem });
-        },
-      );
-    }
-  };
-  const showSectionHeaders = sections.mainDesk.length > 0 || sections.activeBreakouts.length > 0;
   const item = (row: AvalonChatListRow) => {
     const status = groups.statuses.get(row);
     const waitingMessageId =
@@ -402,55 +332,14 @@ function AvalonFoldedChats(props: {
       />
     );
   };
-  const quickDropButton = canQuickDrop ? (
-    <Button
-      size="xs"
-      variant="ghost"
-      aria-label={m(AVALON_CHATS_SECTIONS.quickDropLabel)}
-      onClick={handleQuickDrop}
-    >
-      <InboxIcon className="size-3" />
-      {m(AVALON_CHATS_SECTIONS.quickDrop)}
-    </Button>
-  ) : null;
   return (
     <>
-      {sections.mainDesk.length > 0 ? (
-        <section aria-label={m(AVALON_CHATS_SECTIONS.mainDesk)} className="flex flex-col gap-0.5">
-          <div className="flex items-center justify-between gap-1 px-2 pt-1 pb-0.5">
-            <span className="text-xs font-medium text-sidebar-muted-foreground">
-              {m(AVALON_CHATS_SECTIONS.mainDesk)}
-            </span>
-            {quickDropButton}
-          </div>
-          <ul className="flex flex-col gap-0.5">{sections.mainDesk.map(item)}</ul>
-        </section>
-      ) : quickDropButton !== null ? (
-        <div className="flex items-center justify-end px-1 pt-0.5">{quickDropButton}</div>
-      ) : null}
-      {sections.activeBreakouts.length === 0 ? null : (
-        <section
-          aria-label={m(AVALON_CHATS_SECTIONS.activeBreakouts)}
-          className="mt-1 flex flex-col gap-0.5"
-        >
-          <span className="px-2 pt-1 pb-0.5 text-xs font-medium text-sidebar-muted-foreground">
-            {m(AVALON_CHATS_SECTIONS.activeBreakouts)}
-          </span>
-          <ul className="flex flex-col gap-0.5">{sections.activeBreakouts.map(item)}</ul>
-        </section>
-      )}
-      {sections.teamChats.length === 0 ? null : (
-        <section
-          aria-label={m(AVALON_CHATS_SECTIONS.teamChats)}
-          className={cn("flex flex-col gap-0.5", showSectionHeaders && "mt-1")}
-        >
-          {showSectionHeaders ? (
-            <span className="px-2 pt-1 pb-0.5 text-xs font-medium text-sidebar-muted-foreground">
-              {m(AVALON_CHATS_SECTIONS.teamChats)}
-            </span>
-          ) : null}
-          <ul className="flex flex-col gap-0.5">{sections.teamChats.map(item)}</ul>
-        </section>
+      {(["mainDesk", "activeBreakouts", "teamChats"] as const).map((name) =>
+        sections[name].length === 0 ? null : (
+          <section key={name} aria-label={m(AVALON_CHATS_SECTIONS[name])}>
+            <ul className="flex flex-col gap-0.5">{sections[name].map(item)}</ul>
+          </section>
+        ),
       )}
       {sections.settled.length === 0 ? null : (
         <div className="mt-1 flex flex-col">
@@ -473,10 +362,7 @@ function AvalonFoldedChats(props: {
               {sections.settled.length}
             </span>
           </Button>
-          <p
-            id={settledLineId}
-            className="truncate px-2 pb-1 text-xs text-sidebar-muted-foreground"
-          >
+          <p id={settledLineId} className="sr-only">
             {m(avalonChatsSettledLine(settleAfterHours))}
           </p>
           {showSettled ? (
@@ -1004,237 +890,5 @@ function AvalonRoomLine(props: {
     <span className="truncate text-xs text-sidebar-muted-foreground">
       {avalonRoomLine(members, props.me)}
     </span>
-  );
-}
-
-/**
- * What waits on the viewer, oldest first, each opening its chat. Then, folded, what waits on
- * someone else that the viewer may see, to look at only.
- */
-export function AvalonWaiting(props: {
-  /** The viewer's person in a company: who answers, which for an owner-level ask isn't the row's. */
-  readonly meIn: (orgId: string) => AvalonPersonId | null;
-  readonly waiting: ReadonlyArray<AvalonWaitingItem>;
-  readonly waitsFor: ReadonlyArray<AvalonWaitsForGroup>;
-  readonly chats: ReadonlyArray<AvalonChatSummary>;
-  readonly directory: AvalonDirectory;
-  readonly environmentId: EnvironmentId;
-  readonly onReread: () => void;
-}) {
-  // As this browser last left it; until then a few show without a click.
-  const [kept, setKept] = useLocalStorage(WAITING_OPEN_KEY, null, WaitingOpenKept);
-  const [askCodeHere, setAskCodeHere] = useState(false);
-  const [inPlace, setInPlace] = useState<AvalonWaitingItem | null>(null);
-  const nowMs = useNowMinuteMs();
-  const banner = avalonWaitingBannerView(props.waiting, props.waitsFor, props.chats);
-  const count = banner?.count ?? 0;
-  const wanted = banner !== null && (kept ?? (count > 0 && count <= WAITING_OPEN_UP_TO));
-  // The rows wait for their asks' code, as a click on the fold does below.
-  const open = wanted && askCodeHere;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a fold that starts open fetches its asks' code from the network before it draws them
-  useEffect(() => {
-    if (!wanted || askCodeHere) return;
-    let live = true;
-    void AvalonWaitingAsk.load().then(() => {
-      if (live) flushSync(() => setAskCodeHere(true));
-    });
-    return () => {
-      live = false;
-    };
-  }, [wanted, askCodeHere]);
-  if (banner === null) return null;
-  return (
-    <div className="mb-1 flex flex-col">
-      <Button
-        variant="ghost"
-        size="sm-multiline"
-        aria-expanded={open}
-        aria-label={banner.accessibilityLabel}
-        className="justify-start"
-        // Its asks' code first, then the rows in one synchronous update, as a click would: drawn
-        // while the code arrives or on a deferred update, an ask is read from the host twice.
-        onClick={() =>
-          open
-            ? setKept(false)
-            : void AvalonWaitingAsk.load().then(() =>
-                flushSync(() => {
-                  setAskCodeHere(true);
-                  setKept(true);
-                }),
-              )
-        }
-      >
-        {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
-        <span className="flex min-w-0 flex-1 flex-col items-start text-start">
-          <span className="font-medium">{AVALON_WAITING_TITLE}</span>
-          {banner.summary === "" ? null : (
-            <span className="line-clamp-2 text-xs font-normal text-muted-foreground">
-              {banner.summary}
-            </span>
-          )}
-        </span>
-        {banner.count === 0 ? null : <Badge size="sm">{banner.count}</Badge>}
-      </Button>
-      {open ? (
-        <ul className="flex flex-col p-1">
-          {props.waiting.map((item) => {
-            const row = avalonWaitingRowView(item, props.chats, props.directory.agentNames);
-            const hasWaitingAsk =
-              row.asking === null && item.ask !== undefined && item.widgetId !== null;
-            const body = (
-              <>
-                <span className="line-clamp-2 text-xs font-medium text-foreground">
-                  {row.title}
-                </span>
-                <span className="text-xs text-muted-foreground">{row.about}</span>
-                {row.excerpt === null ? null : (
-                  <span className="line-clamp-3 whitespace-pre-line text-xs text-foreground">
-                    {row.excerpt}
-                  </span>
-                )}
-                {row.asking === null ? null : (
-                  <span className="text-xs text-muted-foreground">{row.asking}</span>
-                )}
-              </>
-            );
-            return (
-              <li key={item.waitingId}>
-                {row.opensChat ? (
-                  <Link
-                    to="/avalon/$environmentId/$orgId/$chatId"
-                    params={{
-                      environmentId: props.environmentId,
-                      orgId: item.orgId,
-                      chatId: item.chatId,
-                    }}
-                    search={item.messageId === null ? {} : { message: item.messageId }}
-                    className="flex flex-col gap-0.5 rounded-md px-2 py-1.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    {body}
-                  </Link>
-                ) : item.askId === undefined ? (
-                  <div className="flex flex-col gap-0.5 px-2 py-1.5">{body}</div>
-                ) : (
-                  // A co-owner's owner-level ask lives in the owner's chat: its card opens here.
-                  <button
-                    type="button"
-                    aria-haspopup="dialog"
-                    onClick={() => setInPlace(item)}
-                    className="flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    {body}
-                  </button>
-                )}
-                {hasWaitingAsk ? (
-                  <AvalonLazy fallback={<AvalonLoadingLine />}>
-                    <AvalonWaitingAsk
-                      nowMs={nowMs}
-                      item={item}
-                      viewerPersonId={props.meIn(item.orgId)}
-                      environmentId={props.environmentId}
-                      chats={props.chats}
-                      onReread={props.onReread}
-                    />
-                  </AvalonLazy>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-      {open && props.waitsFor.length > 0 ? (
-        <AvalonWaitingOthersFolds
-          groups={props.waitsFor}
-          chats={props.chats}
-          directory={props.directory}
-          nowMs={nowMs}
-        />
-      ) : null}
-      {inPlace?.askId === undefined ? null : (
-        <AvalonLazy line fallback={<AvalonLoadingLine />} onDismiss={() => setInPlace(null)}>
-          <AvalonAskDialog
-            askId={inPlace.askId}
-            environmentId={props.environmentId}
-            orgId={inPlace.orgId}
-            viewerPersonId={props.meIn(inPlace.orgId)}
-            chats={props.chats}
-            label={
-              inPlace.question ??
-              avalonWaitingRowView(inPlace, props.chats, props.directory.agentNames).label
-            }
-            open
-            onOpenChange={(next) => {
-              if (!next) setInPlace(null);
-            }}
-          />
-        </AvalonLazy>
-      )}
-    </div>
-  );
-}
-
-/** Teammate items inside the Waiting fold, with stalled groups elevated above covered ones. */
-function AvalonWaitingOthersFolds(props: {
-  readonly groups: ReadonlyArray<AvalonWaitsForGroup>;
-  readonly chats: ReadonlyArray<AvalonChatSummary>;
-  readonly directory: AvalonDirectory;
-  readonly nowMs: number;
-}) {
-  const isGroupStalled = (group: AvalonWaitsForGroup) =>
-    group.items.some((item) => {
-      const createdAt = Date.parse(item.createdAt);
-      return !Number.isNaN(createdAt) && props.nowMs - createdAt >= AVALON_WAITS_FOR_STALLED_MS;
-    });
-  const ordered = [...props.groups].sort(
-    (a, b) => Number(isGroupStalled(b)) - Number(isGroupStalled(a)),
-  );
-  const anyStalled = ordered.some(isGroupStalled);
-  return (
-    <div className="mt-1 flex flex-col">
-      <div className="flex items-center gap-2 px-2 py-0.5">
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted-foreground">
-          {AVALON_THREAD_GROUP_COPY.waitingOnOthers}
-        </span>
-        {anyStalled ? (
-          <Badge size="sm" variant="warning">
-            {AVALON_THREAD_GROUP_COPY.stalled}
-          </Badge>
-        ) : (
-          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-sidebar-muted-foreground">
-            <span aria-hidden className="size-1.5 rounded-full bg-sidebar-muted-foreground/60" />
-            {AVALON_THREAD_GROUP_COPY.covered}
-          </span>
-        )}
-      </div>
-      <AvalonWaitsForFolds groups={ordered} chats={props.chats} directory={props.directory} />
-    </div>
-  );
-}
-
-/** An empty company starts with its first agent; the Chief of staff is offered filled in. */
-function AvalonFirstAgent(props: { readonly target: AvalonLeadFormTarget }) {
-  const canAddLead = useAtomValue(
-    avalonClient.leadCreate.permissionAtom(props.target.environmentId),
-  );
-  return (
-    <Empty size="compact">
-      <EmptyHeader>
-        <EmptyTitle>
-          {canAddLead ? AVALON_CHATS_EMPTY.firstAgent : AVALON_TEAMMATE_WELCOME.title}
-        </EmptyTitle>
-        <EmptyDescription>
-          {canAddLead ? AVALON_CHATS_EMPTY.chiefPitch : AVALON_TEAMMATE_WELCOME.detail}
-        </EmptyDescription>
-      </EmptyHeader>
-      {canAddLead ? (
-        <Button
-          size="sm"
-          onClick={() => openAvalonLeadForm({ ...props.target, suggested: AVALON_CHIEF_OF_STAFF })}
-        >
-          <BotIcon />
-          {AVALON_CREATE_CHIEF_LABEL}
-        </Button>
-      ) : null}
-    </Empty>
   );
 }

@@ -20,6 +20,7 @@ vi.mock("./avalonWaiting", () => ({
 vi.mock("./avalonClient", () => ({
   forgetAvalonCache: step("cache"),
   avalonClient: { inbox: () => "inbox" },
+  avalonBell: { shown: () => "bell" },
 }));
 vi.mock("../../../state/use-composer-drafts", () => ({
   clearComposerDraftsEnvironment: step("drafts"),
@@ -59,7 +60,7 @@ vi.mock("react-native", () => ({
 vi.mock("./useAvalonHost", () => ({ avalonHostAtom: "host" }));
 vi.mock("../../../state/atom-registry", () => ({
   appAtomRegistry: {
-    get: () => ({ _tag: "host", environmentId: active }),
+    get: () => ({ _tag: "host", environmentId: active, probe: { _tag: "loading" } }),
     subscribe: (atom: string, receive: (result?: unknown) => void) => {
       if (atom === "host") receive();
       else

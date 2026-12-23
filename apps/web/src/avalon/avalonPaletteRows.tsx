@@ -2,9 +2,9 @@ import { avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places"
 import { useAtomValue } from "@effect/atom-react";
 import { avalonNewSpaceAsk } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { avalonChatListRows } from "@t3tools/client-runtime/avalon/avalonChatListRows";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import {
   type AvalonInboxState,
-  AVALON_WAITING_TITLE,
   selectAvalonInboxView,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { avalonSetUpChief } from "@t3tools/client-runtime/avalon/avalonSetUp";
@@ -16,14 +16,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import {
-  BellIcon,
-  CalendarClockIcon,
-  FolderIcon,
-  type LucideIcon,
-  MessagesSquareIcon,
-  PlusIcon,
-} from "lucide-react";
+import { CalendarClockIcon, FolderIcon, HouseIcon, type LucideIcon, PlusIcon } from "lucide-react";
 
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/CommandPalette.logic";
 import { toastManager } from "../components/ui/toast";
@@ -45,7 +38,7 @@ const noLeadsAtom: ReturnType<typeof avalonClient.leads> = Atom.make(AsyncResult
 const MAX_DIGIT_SHORTCUT = 9;
 
 /**
- * Built-in places (Chats, Files, Waiting on you), then the company's live Spaces in the person's
+ * Built-in places (Home, Files), then the company's live Spaces in the person's
  * order (with shortcuts matching ⌘1..⌘9), drafts for owners, and Scheduled.
  */
 export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
@@ -57,6 +50,7 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const engine = useAtomValue(target === null ? noEngineAtom : avalonEngineShownAtom(target));
   const navPrefs = useAvalonEngineNavPrefs(target);
   const gt = useGT();
+  const m = useMessages();
 
   if (target === null) return [];
 
@@ -86,10 +80,22 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   let slot = 1;
   const items: CommandPaletteActionItem[] = [
     row(
-      "chats",
-      gt`Chats: your agents, rooms and people`,
-      MessagesSquareIcon,
-      ["go", "open", "chats", "conversations", "messages", "inbox", "agents", "rooms", "people"],
+      "home",
+      m(AVALON_HOME.title),
+      HouseIcon,
+      [
+        "go",
+        "open",
+        "home",
+        "waiting",
+        "inbox",
+        "pending",
+        "questions",
+        "approvals",
+        "attention",
+        "updates",
+        "notifications",
+      ],
       async () => {
         await navigate({ to: "/avalon/$environmentId/$orgId", params: target });
       },
@@ -113,16 +119,6 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       ],
       async () => {
         await navigate({ to: "/avalon/$environmentId/$orgId/files", params: target });
-      },
-      { description: shortcutFor(slot++) },
-    ),
-    row(
-      "waiting",
-      AVALON_WAITING_TITLE,
-      BellIcon,
-      ["go", "open", "waiting", "inbox", "pending", "questions", "approvals", "attention"],
-      async () => {
-        await navigate({ to: "/avalon/$environmentId/$orgId/waiting", params: target });
       },
       { description: shortcutFor(slot++) },
     ),

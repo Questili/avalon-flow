@@ -44,7 +44,6 @@ import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { followOwnerZone, onHostClock } from "./checkInSeeds.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
-import { holdIfQuiet } from "../triggers/quietHold.ts";
 import { raiseAt } from "../questions/rules.ts";
 import { inHoursAt, nudge } from "./nudge.ts";
 import {
@@ -1435,7 +1434,7 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("server lines in someone's quiet hours post once at 08:00, merged per chat", () =>
+  it.effect("lines held before now post once at their hour, merged per chat", () =>
     Effect.gen(function* () {
       yield* seed;
       yield* companyClock("UTC", '{"from":"22:00","to":"08:00"}');
@@ -1447,21 +1446,6 @@ describe("pulse check-ins", () => {
             if (!posted.some((one) => one.messageId === input.messageId)) posted.push(input);
           }).pipe(Effect.as({} as never)),
       };
-      const line = (body: string) =>
-        holdIfQuiet({
-          orgId,
-          chatId: AvalonChatId.make("chat-cos"),
-          personId: owner,
-          kind: "memory",
-          body,
-          audience: "owner",
-        });
-      yield* TestClock.setTime(MONDAY + 15 * HOUR);
-      assert.isFalse(yield* line("Invented daytime line."));
-      // Quiet hours mute alerts only; holdIfQuiet never withholds lines.
-      yield* TestClock.setTime(MONDAY + 23 * HOUR);
-      assert.isFalse(yield* line("Invented first night line."));
-      // Pre-existing legacy rows in avalon_held_posts still drain once, merged per chat.
       const sql = yield* SqlClient.SqlClient;
       const due = MONDAY + DAY + 8 * HOUR;
       yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,

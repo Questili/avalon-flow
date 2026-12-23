@@ -176,7 +176,11 @@ describe("resolveAvalonHost", () => {
 
   it.each([
     ["connecting for the first time", { phase: "connecting", error: null }, "connecting"],
-    ["reconnecting before any attempt failed", { phase: "reconnecting", error: null }, "offline"],
+    [
+      "reconnecting before any attempt failed",
+      { phase: "reconnecting", error: null },
+      "connecting",
+    ],
   ] as const)(
     "holds the saved host's cache while it is %s, saving nothing",
     (_name, phase, link) => {
@@ -427,7 +431,7 @@ describe("resolveAvalonHostAt", () => {
   it.each([
     ["connecting", null, "connecting"],
     ["connected", null, "connected"],
-    ["reconnecting", null, "offline"],
+    ["reconnecting", null, "connecting"],
     ["reconnecting", "refused", "offline"],
     ["error", "refused", "offline"],
     ["offline", null, "offline"],

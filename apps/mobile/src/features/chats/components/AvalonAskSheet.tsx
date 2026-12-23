@@ -35,10 +35,10 @@ export function AvalonAskSheet(props: {
   readonly chatId: string;
   readonly direct: boolean | undefined;
   readonly onOpenLink: (url: string) => void;
-  /** Jumps straight to the ask's message in its chat when opened from Waiting on you. */
+  /** Jumps straight to the ask's message in its chat when opened from Home. */
   readonly onOpenChat?: () => void;
   readonly onClose: () => void;
-  /** After a tap on the card, such as reading Waiting on you again. */
+  /** After a tap on the card, such as reading Home again. */
   readonly onTapped?: () => void;
 }) {
   const gt = useGT();

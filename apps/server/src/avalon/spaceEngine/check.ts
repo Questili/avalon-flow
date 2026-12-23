@@ -32,6 +32,7 @@ import {
   type Answer,
   type Cmd,
   type Who,
+  type Rec,
   type State,
   type View,
 } from "./engine.ts";
@@ -50,15 +51,21 @@ import {
   spans,
   nothingYet,
   traits,
+  TODAY,
   worldOf,
   type Slice,
 } from "./world.ts";
 import { hasItsDay, holdersOf, movedBy } from "./checker/always.ts";
 import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
+import { goesByDay, rounds } from "./rounds.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
-import { needNotes, roleNotes } from "./checker/roleNotes.ts";
+import { CLOSED } from "./closes.ts";
+import { closedNotes, closingNotes } from "./checker/closedNotes.ts";
+import { roleGaps } from "./checker/roleGaps.ts";
+import { trapsIn } from "./checker/traps.ts";
+import { addedNotes, needNotes, roleNotes } from "./checker/roleNotes.ts";
 import { takesNotes } from "./takes.ts";
 import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
@@ -70,6 +77,7 @@ export const LAWS = {
   forward: "Finishing never needs the past rewritten",
   hidden: "Hidden records change nothing a role sees",
   told: "Hidden records change nothing a role is told",
+  closed: "A closed total never changes",
   version: "A new version leaves no live record stuck",
   holder: "Whatever waits, waits on someone",
   dead: "Every part can be used",
@@ -84,6 +92,7 @@ export type Fault =
   | "hidden counted"
   | "hidden told"
   | "posted can change"
+  | "closed can change"
   | "move stuck"
   | "stage dropped";
 /** states: per world. deep: per search for a way to finish. room: extra records of each kind. alike: how many look-alike states to follow. */
@@ -250,32 +259,54 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   };
   // The proofs hold for any company. What people could do is tried in one, so the owner is told which details that rests on.
   const details = new Set<string>();
-  const scan = (n: Node | undefined) => {
-    if (n)
-      walk(n, (m) => {
-        if (m.op === "company") details.add(m.name);
-        if (restsOn(m)) details.add("days off").add("holidays");
-      });
+  // An import gives a number where the app would, so only what a formula makes of its words can differ.
+  let comparesNumbers = false;
+  const scan = (n: Node | undefined, kind: string) => {
+    if (!n) return;
+    let compares = false;
+    walk(n, (m) => {
+      if (m.op === "company") details.add(m.name);
+      if (restsOn(m)) details.add("days off").add("holidays");
+      if (m.op === "workhours" || m.op === "add_workhours") details.add("working hours");
+      compares ||= (m.op === "cmp" || m.op === "in") && m.a.ty.t === "text";
+    });
+    comparesNumbers ||=
+      compares &&
+      allReads(c, n, kind).some((r) => c.kinds[r.kind]?.fields[r.name]?.d.type === "serial");
   };
   for (const k of Object.values(c.kinds)) {
-    for (const r of [...k.rules, ...Object.values(k.only).flat()]) scan(r.node);
-    for (const n of [k.done, k.unique?.where, k.same?.where, k.apart?.where]) scan(n);
-    for (const v of Object.values(k.values)) scan(v.node);
-    for (const f of Object.values(k.fields)) scan(f.start);
+    for (const r of [...k.rules, ...Object.values(k.only).flat()]) scan(r.node, k.name);
+    for (const n of [k.done, k.unique?.where, k.same?.where, k.apart?.where]) scan(n, k.name);
+    for (const v of Object.values(k.values)) scan(v.node, k.name);
+    for (const f of Object.values(k.fields)) scan(f.start, k.name);
   }
-  for (const f of Object.values(c.figures)) scan(f.node);
+  for (const f of Object.values(c.figures)) scan(f.node, "");
   for (const grants of Object.values(c.roles))
-    for (const g of Object.values(grants).flat()) scan(g.see);
+    for (const [kind, some] of Object.entries(grants)) for (const g of some) scan(g.see, kind);
+  if (comparesNumbers)
+    out.sampled.push(
+      "A formula compares a number the app gives. It was tried with the app's own numbers, not with ones an import brings.",
+    );
   if (details.size)
     out.sampled.push(
       `What people could do was tried with one setting of these company details: ${[...details].join(", ")}.`,
     );
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
+  const asked: C = fault.has("closed can change")
+    ? {
+        ...c,
+        kinds: Object.fromEntries(
+          Object.entries(c.kinds).map(([name, k]) => [name, { ...k, closings: [] }]),
+        ),
+      }
+    : c;
   const decide = (s: State, who: Who, cmd: Cmd): Answer => {
-    let a = realDecide(c, s, who, [cmd]);
+    let a = realDecide(asked, s, who, [cmd]);
     if ("ask" in a && fault.has("alike accepted"))
-      a = realDecide(c, s, who, [{ ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask }]);
+      a = realDecide(asked, s, who, [
+        { ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask },
+      ]);
     if ("ask" in a && fault.has("alike refused"))
       return { no: "This is already here.", rule: "same", step: 0 };
     if ("no" in a && a.rule === "hidden" && fault.has("hidden told"))
@@ -311,6 +342,33 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     return m;
   };
 
+  const closers = Object.values(c.kinds).filter((k) =>
+    Object.values(k.kept).some((names) => names.length > 0),
+  );
+  /** What a record that shuts others adds up, before and after something was done while it was shut. */
+  const keptAsClosed = (s0: State, s1: State, label: () => string[]) => {
+    for (const k of closers)
+      for (const was of s0.by[k.name]!) {
+        const now = find(s1, was.id)!;
+        if (was.undone || now.undone || was.stage !== now.stage) continue;
+        for (const name of k.kept[was.stage] ?? []) {
+          out.exercised.closed++;
+          const { node } = k.values[name]!;
+          const [had, has] = [
+            run(cx(c, s0, "owner"), node, was),
+            run(cx(c, s1, "owner"), node, now),
+          ];
+          if (J(had) !== J(has))
+            report(
+              "closed",
+              `kinds.${k.name}.values.${name}`,
+              `It was ${J(had)} when closed, and then came to ${J(has)}.`,
+              label,
+            );
+        }
+      }
+  };
+
   const seenFault = new Set<string>();
   const report = (law: Law, at: string, why: string, steps: () => string[]) => {
     const k = law + at;
@@ -324,9 +382,19 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     bit = new Set<string>(),
     moved = new Set<string>();
   // What the examples show working need not be found again: a rule about thirty steps never fits a small world.
+  /** Whether what was written shows a repeating kind at work: one that isn't ready for its next when new, and one that is. */
+  const seeRepeats = (s: State, wrote: ReadonlyArray<Rec>) => {
+    for (const one of wrote) {
+      const { when } = c.kinds[one.kind]!.repeat ?? {};
+      if (!when) continue;
+      if (one.repeated) used.add(`${one.kind}.repeats`);
+      if (one.rev === 1 && run(cx(c, s, "owner"), when, one) !== true) used.add(`${one.kind}.new`);
+    }
+  };
   playExamples(c, c.def, {
     refused: (rule) => bit.add(rule),
-    done: (cmds, wrote) => {
+    done: (cmds, wrote, s) => {
+      seeRepeats(s, wrote);
       for (const cmd of cmds) if (cmd.do === "move") used.add(`${kindOfId(cmd.id)}.${cmd.by}`);
       for (const one of wrote) {
         if (one.rev > 1) continue;
@@ -364,15 +432,24 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     }
 
   /** `unique` over links alone says how many a thing may have. With an amount or a day in it, it says two real events can't be alike. */
+  /** One for each linked record, or for each person on it, such as one vote each. */
   const onePerThing = (kind: string) => {
     const unique = c.kinds[kind]!.unique;
+    const types = unique?.fields.map((f) => c.kinds[kind]!.fields[f]!.ty.t) ?? [];
     return (
-      !!unique &&
-      !unique.where &&
-      unique.fields.every((f) => c.kinds[kind]!.fields[f]!.ty.t === "link")
+      !unique?.where && types.includes("link") && types.every((t) => t === "link" || t === "person")
     );
   };
 
+  const byDay = Object.values(c.kinds).some(goesByDay);
+  /** With what the day itself brings, as far as this world has room for it. */
+  const lived = (s: State, sl: Slice): State => {
+    if (!byDay) return s;
+    const next = rounds(c, s, OWNER, `${TODAY}T00:00`);
+    if (next === s) return s;
+    seeRepeats(next, Object.values(next.by).flat());
+    return sl.kinds.every((kind) => next.by[kind]!.length <= sl.limit[kind]! + 1) ? next : s;
+  };
   /** Days that change nothing are passed over, or the search would stop at the first of them. */
   const nextDay = (s: State, sl: Slice): string | undefined => {
     const like = likeness(c, s, sl);
@@ -628,6 +705,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
           return;
         }
         const undone = n!.undos + Number(cmd.do === "reverse");
+        seeRepeats(a.state, a.wrote);
         const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
         used.add(cmd.do === "move" ? `${kind}.${cmd.by}` : `${kind}.${cmd.do}`);
         if (cmd.do === "move" && c.kinds[kind]!.makes[cmd.by]) {
@@ -647,6 +725,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
         const xa = cx(c, a.state, "owner");
         for (const [f, v] of figWas)
           if (!moved.has(f) && J(run(xa, c.figures[f]!.node)) !== v) moved.add(f);
+        if (closers.length) keptAsClosed(n!.s, a.state, label);
         if (cmd.do === "move" && !reopens(kind, find(n!.s, cmd.id)!.stage, a.wrote[0]!.stage))
           pastPeriods(sl, n!.s, a.state, kind, cmd);
         if (cmd.do === "add") {
@@ -715,7 +794,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
         ) {
           return;
         }
-        visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone);
+        visit(lived(a.state, sl), at, cmd, n!.depth + 1, n!.ticks, undone);
       };
       for (const cmd of commands(c, n!.s, sl)) {
         if (cmd.do === "reverse" && n!.undos >= lim.undos) continue;
@@ -723,9 +802,11 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       }
       if (sl.ticks && n!.ticks < days) {
         const to = nextDay(n!.s, sl);
+        if (to && closers.length)
+          keptAsClosed(n!.s, { ...n!.s, today: to }, () => trail(at, `The day is now ${to}`));
         if (to)
           visit(
-            { ...n!.s, today: to },
+            lived({ ...n!.s, today: to }, sl),
             at,
             { do: "day", to },
             n!.depth + 1,
@@ -1033,6 +1114,19 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
             `.moves.${m}`,
             `"${m}" never happened in anything we tried. Add an example where it does.`,
           );
+      if (k.repeat?.every) {
+        if (!used.has(`${k.name}.new`))
+          add(
+            ".repeats",
+            `\`when\` is so already on every new one, so nothing ever brings the next. Say what has to happen first, as in "stage = 'paid'", or let its day bring it: "${k.repeat.on} <= today".`,
+          );
+        else if (!used.has(`${k.name}.repeats`))
+          out.push({
+            of: [...new Set([k.name, ...k.repeat.reads.flatMap((r) => (r.kind ? [r.kind] : []))])],
+            at: `kinds.${k.name}.repeats`,
+            why: "The next one never came in anything we tried. Add an example where it does.",
+          });
+      }
       for (const f of k.d.posted ? Object.values(k.fields) : [])
         if (f.ty.t === "choice" && sls.some((sl) => sl.live[k.name]?.has(f.name)))
           for (const o of f.ty.of)
@@ -1047,6 +1141,13 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       ])
         if (!bit.has(`${k.name}.${name}`))
           add(at, "It never refused anything we tried. Add an example where it does.");
+      for (const one of k.closings)
+        if (!bit.has(`${k.name}.${CLOSED}`))
+          out.push({
+            of: [k.name, one.by],
+            at: `kinds.${one.by}.stages.${one.stage}.closes`,
+            why: `It never kept anything out of ${k.name} we tried. Add an example where it does, with \`because: ${CLOSED}\`.`,
+          });
     }
     for (const [f, { node }] of Object.entries(c.figures))
       if (!moved.has(f) && (!touched || touched.places.has(`figures.${f}`)))
@@ -1104,7 +1205,18 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   // 3. Parts nobody can use.
   out.exercised.dead += used.size;
   for (const { at, why } of unseen()) report("dead", at, why, () => []);
-  const notesOf = (one: C) => [...needNotes(one), ...takesNotes(one)];
+  const slipsOf = (one: C) => [...roleGaps(one).problems, ...trapsIn(one).problems];
+  const had = new Set((old ? slipsOf(old) : []).map((one) => one.why));
+  for (const { at, why } of slipsOf(c)) if (!had.has(why)) report("dead", at, why, () => []);
+  const notesOf = (one: C) => [
+    ...needNotes(one),
+    ...addedNotes(one),
+    ...takesNotes(one),
+    ...roleGaps(one).notices,
+    ...trapsIn(one).notices,
+    ...closedNotes(one),
+    ...closingNotes(one),
+  ];
   const known = new Set(old ? notesOf(old) : []);
   out.notices = [...new Set([...out.notices, ...notesOf(c).filter((one) => !known.has(one))])];
   const roleWorlds = Object.values(c.roles).reduce(
@@ -1226,7 +1338,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     e.nodes.map((n, i) => ({ s: n.s, steps: () => e.trail(i), path: () => e.path(i) })),
   );
   for (const l of Object.keys(LAWS) as Law[])
-    if (!out.exercised[l] && (l !== "version" || opts.before)) out.idle.push(l);
+    if (!out.exercised[l] && (l !== "version" || opts.before) && (l !== "closed" || closers.length))
+      out.idle.push(l);
   ms.total = performance.now() - t0;
   return out;
 }

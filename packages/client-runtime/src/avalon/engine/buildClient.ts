@@ -13,7 +13,6 @@ import type {
   AvalonOrgId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
 
@@ -543,7 +542,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       !enabled || scope.viewer === null
         ? (waitingAtom as Read<AvalonEngineDraftPulse>)
         : client.watch({ environmentId, input: { orgId, draftId, viewer: scope.viewer } });
-    return Option.getOrNull(AsyncResult.value(useAtomValue(atom)));
+    return avalonWorkReadState(useAtomValue(atom));
   }
 
   function useAvalonEnginePublish(target: AvalonScreenTarget) {
@@ -551,11 +550,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const may = useAtomValue(client.publish.permissionAtom(environmentId));
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    const publish = async (
-      card: AvalonEnginePublishCard,
-      answer: string | undefined,
-      why?: string | undefined,
-    ) => {
+    const publish = async (card: AvalonEnginePublishCard, why?: string | undefined) => {
       setBusy(true);
       setProblem(null);
       const trimmedWhy = why?.trim();
@@ -568,7 +563,6 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
               orgId,
               draftId: card.draftId,
               checkId: card.checkId,
-              ...(answer === undefined ? {} : { answer }),
               ...(trimmedWhy ? { why: trimmedWhy } : {}),
             },
           }),

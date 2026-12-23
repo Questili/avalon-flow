@@ -26,8 +26,6 @@ import {
   AvalonChatError,
   AvalonPeopleCreateInviteInput,
   AvalonPeopleCreateInviteResult,
-  AVALON_DEVICE_LINKED_NOTICE,
-  avalonDeviceRemovedNotice,
   AVALON_INVITE_DEFAULT_TTL_HOURS,
   AvalonRpcs,
   avalonHandoverAccess,
@@ -57,6 +55,8 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { readBell } from "../bell/bell.ts";
+import { allTold } from "../bell/bell.testkit.ts";
 import * as TestClock from "effect/testing/TestClock";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import * as Hub from "../chat/AvalonChatHub.ts";
@@ -84,7 +84,6 @@ import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
 import * as TeamView from "../work/teamView.ts";
 import { list as docsList } from "../docs/ownerDocs.ts";
-import { AvalonPushSender, type AvalonPushNotification } from "../push/AvalonPushSender.ts";
 import * as TasksKeys from "../tasksKey/TasksKeys.ts";
 import * as Handovers from "./AvalonHandovers.ts";
 import * as Operations from "../operations/Operations.ts";
@@ -898,32 +897,7 @@ it.effect("a device that paired as T3 Code's app lists under Avalon Flow's name"
 
 it.effect("any live device removes any other device of the same person without cascading", () =>
   Effect.gen(function* () {
-    // Every device a person links themself rings their phones; an owner's invite doesn't.
-    const told: Array<AvalonPushNotification> = [];
-    const service = yield* People.make.pipe(
-      Effect.provideService(
-        AvalonPushSender,
-        AvalonPushSender.of({
-          status: "ready",
-          statusFor: () => "ready",
-          notify: (notification) =>
-            Effect.sync(() => told.push(notification)).pipe(
-              Effect.andThen(
-                Effect.forkChild(
-                  Effect.succeed({ status: "ready", sent: 1, suppressed: 0, failed: 0 } as const),
-                ),
-              ),
-            ),
-          settle: () => Effect.void,
-          drainWithdrawals: Effect.void,
-          noteDecision: () => Effect.void,
-          drainDecisions: Effect.void,
-          lostDecisions: Effect.succeed(0),
-          recover: Effect.void,
-          reconcile: () => Effect.succeed({ remove: [], unknown: [], badge: 0 }),
-        }),
-      ),
-    );
+    const service = yield* People.make;
     const identity = yield* AvalonIdentity;
     const sessions = yield* SessionStore;
     yield* pairSession(ownerSession.sessionId);
@@ -974,9 +948,13 @@ it.effect("any live device removes any other device of the same person without c
     const laptop = won[0]!;
     const tablet = yield* linkFrom(laptop, "Tablet");
     const watch = yield* linkFrom(phone, "Watch");
+    // Every device a person links themself is in their bell; an owner's invite isn't.
     assert.deepStrictEqual(
-      told.map((notification) => ("sessionId" in notification ? notification.sessionId : null)),
-      [laptop.sessionId, tablet.sessionId, watch.sessionId],
+      yield* sql`SELECT news_id AS id, urgent FROM avalon_bell WHERE person_id = ${personId}`,
+      [laptop, tablet, watch].map(({ sessionId }) => ({
+        id: `device-linked:${sessionId}`,
+        urgent: 1,
+      })),
     );
 
     // Any live device sees every device of that same person as removable, including the parent.
@@ -2568,232 +2546,80 @@ const teamLayer = Layer.mergeAll(People.layer, Groups.layer).pipe(
   Layer.provideMerge(environment),
 );
 
-it.effect("linked devices notify the owner only in Team and preserve the teammate notice", () =>
+it.effect("a linked device is told to its person and the owner, a first join to nobody", () =>
   Effect.gen(function* () {
     const service = yield* People.AvalonPeople;
-    const identity = yield* AvalonIdentity;
+    const { owner } = yield* AvalonIdentity;
     const sessions = yield* SessionStore;
-    const sql = yield* SqlClient.SqlClient;
-    const repo = yield* Repository.AvalonChatRepository;
-    const chats = yield* Service.AvalonChatService;
-    const { owner } = identity;
     const { orgId } = owner;
     yield* pairSession(ownerSession.sessionId);
-    const tech = AvalonAgentId.make("tech");
-    yield* repo.insertAgent({
-      orgId,
-      agentId: tech,
-      ownerPersonId: owner.personId,
-      displayName: "Tech lead",
-      role: "lead",
-      createdAt: at,
-    });
-    const ownerChat = yield* chats.createDirect(owner, { orgId, agentId: tech });
-    yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
-      VALUES (${tech}, ${orgId}, 'Tech lead', 0, '{}', '[]', ${ownerChat.chatId})`;
     const quill = yield* service.accept({
       secret: (yield* service.createInvite(ownerSession, { orgId, displayName: "Quill Maple" }))
         .secret,
     });
-    const person = { _tag: "person" as const, orgId, personId: quill.person.personId };
-    yield* sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by, granted_at, revoked_at)
-      VALUES (${orgId}, ${tech}, ${person.personId}, ${owner.personId}, 0, NULL)`;
-    const direct = yield* chats.createDirect(person, { orgId, agentId: tech });
-    const told = sql<{ chat_id: string; body: string }>`SELECT chat_id, body FROM avalon_messages
-      WHERE author_kind = 'system' AND body = ${AVALON_DEVICE_LINKED_NOTICE}`;
-    const ownerNotices = sql<{ chat_id: string; message_id: string; body: string; silent: number }>`
-      SELECT chat_id, message_id, body, silent FROM avalon_messages
-      WHERE author_kind = 'system' AND message_id LIKE 'device-linked-owner:%'`;
-    assert.deepStrictEqual(yield* told, []);
+    const { personId } = quill.person;
+    assert.deepStrictEqual(yield* allTold, []);
     const link = yield* service.linkDevice(yield* sessions.verify(quill.accessToken), { orgId });
-    yield* service.accept({ secret: link.secret, label: "Laptop" });
-    assert.deepStrictEqual(yield* told, [
-      { chat_id: direct.chatId, body: AVALON_DEVICE_LINKED_NOTICE },
-    ]);
-
-    assert.deepStrictEqual(yield* ownerNotices, []);
-
-    // Team exists now, but a first join still doesn't notify the owner.
-    yield* sql`INSERT INTO avalon_team_agents (org_id, agent_id, set_by, set_at)
-      VALUES (${orgId}, ${tech}, ${owner.personId}, 0)`;
-    yield* service.accept({
-      secret: (yield* service.createInvite(ownerSession, { orgId, displayName: "Pip Fern" }))
-        .secret,
-    });
-    assert.deepStrictEqual(yield* ownerNotices, []);
-
-    // A restriction from Team must not stop either notice.
-    yield* Reach.setLimit({
-      orgId,
-      by: owner.personId,
-      a: Reach.person(person.personId),
-      b: Reach.agent(tech),
-      restricted: true,
-    });
-    const phone = yield* service.linkDevice(yield* sessions.verify(quill.accessToken), { orgId });
-    const linked = yield* service.accept({ secret: phone.secret, label: "Phone" });
-    assert.deepStrictEqual(yield* told, [
-      { chat_id: direct.chatId, body: AVALON_DEVICE_LINKED_NOTICE },
-      { chat_id: direct.chatId, body: AVALON_DEVICE_LINKED_NOTICE },
-    ]);
-    const expectedOwnerNotices = [
-      {
-        chat_id: ownerChat.chatId,
-        message_id: `device-linked-owner:${linked.sessionId}`,
-        silent: 1,
-        body: "Quill Maple linked a new device to Avalon Flow. If that's unexpected, remove their access in Settings → Team.",
-      },
+    const linked = yield* service.accept({ secret: link.secret, label: "Laptop" });
+    const told = [
+      `${personId}: New device linked · If it wasn't you, remove it`,
+      `${owner.personId}: New device linked · By Quill Maple. If that's unexpected, remove their access in Settings → Team.`,
     ];
-    assert.deepStrictEqual(yield* ownerNotices, expectedOwnerNotices);
+    assert.deepStrictEqual(yield* allTold, told);
+    assert.deepStrictEqual((yield* readBell(orgId, personId)).items[0]!.to, {
+      _tag: "device",
+      personId,
+      deviceId: linked.sessionId,
+    });
+    // A used link, and a new invite for someone who is here already, are not new devices of theirs.
     assert.strictEqual(
-      (yield* service.accept({ secret: phone.secret }).pipe(Effect.result))._tag,
+      (yield* service.accept({ secret: link.secret }).pipe(Effect.result))._tag,
       "Failure",
     );
-    assert.deepStrictEqual(yield* ownerNotices, expectedOwnerNotices);
     const replacement = yield* service.createInvite(ownerSession, {
       orgId,
       displayName: "Quill Maple",
-      personId: person.personId,
+      personId,
     });
-    assert.strictEqual(
-      (yield* service.accept({ secret: replacement.secret })).person.personId,
-      person.personId,
-    );
-    assert.deepStrictEqual(yield* ownerNotices, expectedOwnerNotices);
+    yield* service.accept({ secret: replacement.secret });
+    assert.deepStrictEqual(yield* allTold, told);
   }).pipe(Effect.provide(teamLayer)),
 );
 
 it.effect(
-  "posts one system line to a person's own chat when one of their devices signs out another, and tells nobody else",
+  "tells a person alone when one of their devices signs out another, not when it signs itself out",
   () =>
     Effect.gen(function* () {
       const service = yield* People.AvalonPeople;
-      const identity = yield* AvalonIdentity;
+      const { owner } = yield* AvalonIdentity;
       const sessions = yield* SessionStore;
-      const sql = yield* SqlClient.SqlClient;
-      const repo = yield* Repository.AvalonChatRepository;
-      const chats = yield* Service.AvalonChatService;
-      const { owner } = identity;
       const { orgId } = owner;
       yield* pairSession(ownerSession.sessionId);
-
-      const team = AvalonAgentId.make("team");
-      yield* repo.insertAgent({
-        orgId,
-        agentId: team,
-        ownerPersonId: owner.personId,
-        displayName: "Team",
-        role: "lead",
-        createdAt: at,
-      });
-      const ownerChat = yield* chats.createDirect(owner, { orgId, agentId: team });
-      yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
-        VALUES (${team}, ${orgId}, 'Team', 0, '{}', '[]', ${ownerChat.chatId})`;
-      yield* sql`INSERT INTO avalon_team_agents (org_id, agent_id, set_by, set_at)
-        VALUES (${orgId}, ${team}, ${owner.personId}, 0)`;
-
-      const other = yield* service.accept({
-        secret: (yield* service.createInvite(ownerSession, { orgId, displayName: "Other Person" }))
-          .secret,
-        label: "Other Browser",
-      });
       const phone = yield* service.accept({
         secret: (yield* service.createInvite(ownerSession, { orgId, displayName: "Asha" })).secret,
         label: "Asha Phone",
       });
-      const ashaPerson = { _tag: "person" as const, orgId, personId: phone.person.personId };
-      const ashaTeamChat = yield* chats.createDirect(ashaPerson, { orgId, agentId: team });
-      const otherTeamChat = yield* chats.createDirect(
-        { _tag: "person" as const, orgId, personId: other.person.personId },
-        { orgId, agentId: team },
-      );
-
-      const link1 = yield* service.linkDevice(yield* sessions.verify(phone.accessToken), { orgId });
-      const laptop = yield* service.accept({ secret: link1.secret, label: "Asha Laptop" });
-      const link2 = yield* service.linkDevice(yield* sessions.verify(phone.accessToken), { orgId });
-      const tablet = yield* service.accept({ secret: link2.secret, label: "Asha Tablet" });
-      const link3 = yield* service.linkDevice(yield* sessions.verify(phone.accessToken), { orgId });
-      const desktop = yield* service.accept({ secret: link3.secret, label: "Asha Desktop" });
-
-      const removedNotices = sql<{ chat_id: string; message_id: string; body: string }>`
-        SELECT chat_id, message_id, body FROM avalon_messages
-        WHERE author_kind = 'system' AND message_id LIKE 'device-removed:%'
-        ORDER BY rowid`;
-
-      // Teammate signs out Laptop from Phone -> one system line in Asha's Team chat; nothing to owner or Other.
-      yield* service.revokeDevice(yield* sessions.verify(phone.accessToken), {
-        orgId,
-        personId: phone.person.personId,
-        sessionId: laptop.sessionId,
+      const { personId } = phone.person;
+      const asPhone = sessions.verify(phone.accessToken);
+      const link = Effect.fnUntraced(function* (label: string) {
+        const { secret } = yield* service.linkDevice(yield* asPhone, { orgId });
+        return yield* service.accept({ secret, label });
       });
-      assert.deepStrictEqual(yield* removedNotices, [
-        {
-          chat_id: ashaTeamChat.chatId,
-          message_id: `device-removed:${laptop.sessionId}:${ashaTeamChat.chatId}`,
-          body: avalonDeviceRemovedNotice("Asha Laptop", "Asha Phone"),
-        },
-      ]);
-      assert.strictEqual(
-        (yield* removedNotices).filter(
-          (row) => row.chat_id === ownerChat.chatId || row.chat_id === otherTeamChat.chatId,
-        ).length,
-        0,
-      );
+      const laptop = yield* link("Asha Laptop");
+      const tablet = yield* link("Asha Tablet");
+      const desktop = yield* link("Asha Desktop");
+      const before = (yield* allTold).length;
 
-      // Owner removing Asha's Tablet -> NOT self-removal, so no self-removal line is posted.
-      yield* service.revokeDevice(ownerSession, {
-        orgId,
-        personId: phone.person.personId,
-        sessionId: tablet.sessionId,
-      });
-      assert.strictEqual((yield* removedNotices).length, 1);
-
-      // Device signing itself out -> no self-removal line is posted.
+      yield* service.revokeDevice(yield* asPhone, { orgId, personId, sessionId: laptop.sessionId });
+      yield* service.revokeDevice(ownerSession, { orgId, personId, sessionId: tablet.sessionId });
       yield* service.revokeDevice(yield* sessions.verify(desktop.accessToken), {
         orgId,
-        personId: phone.person.personId,
+        personId,
         sessionId: desktop.sessionId,
       });
-      assert.strictEqual((yield* removedNotices).length, 1);
-
-      // Restricted from Team -> falls back to Asha's own open direct chat.
-      const helper = AvalonAgentId.make("helper");
-      yield* repo.insertAgent({
-        orgId,
-        agentId: helper,
-        ownerPersonId: owner.personId,
-        displayName: "Helper",
-        role: "lead",
-        createdAt: at,
-      });
-      const fallbackChat = yield* chats.createDirect(ashaPerson, { orgId, agentId: helper });
-      yield* Reach.setLimit({
-        orgId,
-        by: owner.personId,
-        a: Reach.person(phone.person.personId),
-        b: Reach.agent(team),
-        restricted: true,
-      });
-      const link4 = yield* service.linkDevice(yield* sessions.verify(phone.accessToken), { orgId });
-      const spare = yield* service.accept({ secret: link4.secret, label: "Spare Browser" });
-      yield* service.revokeDevice(yield* sessions.verify(phone.accessToken), {
-        orgId,
-        personId: phone.person.personId,
-        sessionId: spare.sessionId,
-      });
-      assert.isTrue(
-        (yield* removedNotices).some(
-          (row) =>
-            row.chat_id === fallbackChat.chatId &&
-            row.body === avalonDeviceRemovedNotice("Spare Browser", "Asha Phone"),
-        ),
-      );
-      assert.strictEqual(
-        (yield* removedNotices).filter(
-          (row) => row.chat_id === ownerChat.chatId || row.chat_id === otherTeamChat.chatId,
-        ).length,
-        0,
-      );
+      assert.deepStrictEqual((yield* allTold).slice(before), [
+        `${personId}: Asha Laptop signed out · From Asha Phone. If that wasn't you, check your devices.`,
+      ]);
     }).pipe(Effect.provide(teamLayer)),
 );
 

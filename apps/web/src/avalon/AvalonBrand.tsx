@@ -334,7 +334,6 @@ export function AvalonBrandSection(
   return (
     <AvalonSettingsSection
       title={AVALON_BRAND.title}
-      description={AVALON_BRAND_SETTINGS.detail}
       action={
         canEdit ? (
           <Button size="xs" variant="outline" onClick={() => setEditing(true)}>
@@ -406,7 +405,6 @@ function BrandDialog(
     <>
       <AvalonSettingsFormDialog
         title={AVALON_BRAND.edit}
-        description={AVALON_BRAND_SETTINGS.detail}
         submitLabel={AVALON_BRAND_SETTINGS.save}
         busy={saving}
         problem={problem}

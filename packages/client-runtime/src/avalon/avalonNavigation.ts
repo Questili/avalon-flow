@@ -40,7 +40,6 @@ export type AvalonSettingsPage =
   | "appearance"
   | "team"
   | "agents"
-  | "check-ins"
   | "connections"
   | "memory"
   | "rules"
@@ -54,7 +53,6 @@ const AVALON_SETTINGS_PAGES: ReadonlyArray<AvalonSettingsPage> = [
   "appearance",
   "team",
   "agents",
-  "check-ins",
   "connections",
   "memory",
   "rules",
@@ -69,7 +67,6 @@ export const AVALON_SETTINGS_PAGE_TITLES: Readonly<Record<AvalonSettingsPage, st
   appearance: "Appearance",
   team: "Team",
   agents: "Agents",
-  "check-ins": "Check-ins",
   connections: "Connections",
   memory: "Memory",
   rules: AVALON_RULES_COPY.title,
@@ -97,7 +94,7 @@ const AVALON_SETTINGS_HUB_PAGES: Readonly<
   profile: ["profile", "appearance"],
   notifications: ["notifications"],
   team: ["team"],
-  agents: ["agents", "check-ins", "memory"],
+  agents: ["agents", "memory"],
   workspace: ["company", "rules"],
   connections: ["connections"],
   activity: ["host"],
@@ -195,7 +192,7 @@ export function avalonSettingsGroups(input: {
       avalonSettingsGroup("company", [
         ...(input.team === true ? (["team"] as const) : []),
         ...(input.company === true ? (["company", "host"] as const) : []),
-        ...(input.agents === true ? (["agents", "check-ins"] as const) : []),
+        ...(input.agents === true ? (["agents"] as const) : []),
         ...(input.rules === true ? (["rules"] as const) : []),
         "connections",
       ]),
@@ -205,7 +202,6 @@ export function avalonSettingsGroups(input: {
     avalonSettingsGroup("company", [
       "team",
       "agents",
-      "check-ins",
       ...(input.rules === true ? (["rules"] as const) : []),
       "memory",
       "company",
@@ -375,8 +371,8 @@ const AVALON_SETTINGS_MENU_SPEC: ReadonlyArray<{
   {
     id: "team",
     section: "teamAgents",
-    title: msg("Team & agents"),
-    pages: ["team", "agents", "check-ins"],
+    title: msg("People and agents"),
+    pages: ["team", "agents"],
   },
   {
     id: "rules",
@@ -387,7 +383,7 @@ const AVALON_SETTINGS_MENU_SPEC: ReadonlyArray<{
   {
     id: "workspace",
     section: "workspace",
-    title: msg("Workspace"),
+    title: msg("Company"),
     pages: ["company", "rules"],
   },
   {
@@ -473,7 +469,7 @@ export function avalonSettingsPageOf(
 /** Where an old app Settings address for an Avalon page now lives in Avalon's Settings. */
 export const AVALON_SETTINGS_MOVED: Readonly<Record<string, AvalonSettingsPage>> = {
   company: "company",
-  "check-ins": "check-ins",
+  "check-ins": "profile",
   "avalon-connections": "connections",
   approvals: "profile",
 };

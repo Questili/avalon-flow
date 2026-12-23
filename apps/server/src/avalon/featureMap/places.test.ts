@@ -53,7 +53,7 @@ describe("Avalon places", () => {
   });
 
   it.each([
-    [["home"], "Chats"],
+    [["home"], "Home"],
     [["home", "chat", "button:Attach files"], "a chat › Attach files"],
     [["files", "?doc"], "Files › a doc"],
   ] as const)("renders route placeholders as instructions (%j)", (steps, words) => {

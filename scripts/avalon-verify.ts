@@ -206,7 +206,7 @@ async function up(instance: Instance, args: Args) {
     console.log(`up: already running · ${summary(instance)} · checked in ${seconds(started)}`);
     return;
   }
-  if (!running) state = await startServer(instance);
+  if (!running) state = await startServer(instance, name);
   // `prompt wait` reads what the scripted agent was sent.
   NodeFS.mkdirSync(instance.meta, { recursive: true });
   NodeFS.writeFileSync(capturePromptsFlag(instance), "");

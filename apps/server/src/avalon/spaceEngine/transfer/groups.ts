@@ -100,13 +100,16 @@ export const groupRows = (
 };
 
 const NUMBER_WORDS = ["no", "number", "id", "code", "ref", "reference", "num"];
-/** Whether a column that goes nowhere still says which record a row is about: "Invoice no". */
+/** Whether a column says by its name which record a row is about: "Invoice no". */
 export const numbersRecord = (
   header: string,
   words: { readonly one: string; readonly many: string },
 ) => {
-  const own = new Set(fold(`${words.one} ${words.many}`).split(" "));
+  const own = fold(`${words.one} ${words.many}`).split(" ");
   const said = fold(header).split(" ");
-  const rest = said.filter((word) => !own.has(word));
+  // "Inv no" says it too.
+  const rest = said.filter(
+    (word) => !own.some((one) => one === word || (word.length >= 3 && one.startsWith(word))),
+  );
   return rest.length < said.length && rest.length === 1 && NUMBER_WORDS.includes(rest[0]!);
 };

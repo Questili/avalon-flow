@@ -64,7 +64,9 @@ const filledIn = (c: C, trusting: boolean): C => {
     const elsewhere = Object.values(c.kinds).flatMap((from) => [
       ...(from === k ? (k.unique?.takesOver ?? []).map((w) => ({ from, w })) : []),
       ...Object.values(from.makes).flatMap((mk) => [
-        ...(mk.kind === k.name ? mk.with.map((w) => ({ from, w })) : []),
+        ...(mk.kind === k.name
+          ? mk.with.map((w) => ({ from: mk.each ? c.kinds[mk.each.kind]! : from, w }))
+          : []),
         ...(mk.parts?.to === k.name
           ? mk.parts.with.map((w) => ({ from: c.kinds[mk.parts!.from]!, w }))
           : []),

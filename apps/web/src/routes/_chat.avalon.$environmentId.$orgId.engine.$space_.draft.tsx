@@ -30,8 +30,20 @@ function AvalonEngineDraftRoute() {
       screen={screen}
       record={record ?? null}
       main={opensIn === "main"}
-      onLive={() =>
-        void navigate({ to: "/avalon/$environmentId/$orgId/engine/$space", params, replace: true })
+      onLive={(avalonEngineAsks) =>
+        void navigate({
+          to: "/avalon/$environmentId/$orgId/engine/$space",
+          params,
+          replace: true,
+          state: { avalonEngineAsks },
+        })
+      }
+      onLeave={() =>
+        void navigate({
+          to: "/avalon/$environmentId/$orgId",
+          params: { environmentId, orgId },
+          replace: true,
+        })
       }
       made={made}
       onSettings={() =>

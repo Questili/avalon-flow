@@ -12,19 +12,16 @@ add() { # <turn of> <with>
   [[ -n "$id" ]] || fail "Chief of staff couldn't add a task in $1's turn: $out"
   echo "$id"
 }
-told() { # <person> <words>: how many of their own chats' messages say so
-  rows "select count(*) from avalon_messages m join avalon_chats c on c.chat_id = m.chat_id where c.direct_key like '$(id_of "$1"):%' and m.body like '%$2%'"
-}
 task="$(add zoya "{\"what\":\"$TITLE\",\"owner\":\"Arjun Rao\"}")"
 [[ "$(people_of "$task")" == "Arjun Rao|Zoya Sheikh" ]] || fail "$task reads $(people_of "$task"), not Arjun's asked by Zoya"
-arjun_told() { [[ "$(told arjun "Zoya Sheikh gave you task “${TITLE}”")" == 1 ]]; }
+arjun_told() { [[ "$(in_bell arjun "$TITLE" "Zoya Sheikh gave it to you")" == 1 ]]; }
 eventually arjun_told || fail "Arjun wasn't told once, in Zoya's name"
 kv as arjun web open "engine/tasks?record=$task" >/dev/null
 kv as arjun web wait "$TITLE" >/dev/null || fail "Arjun can't open $task"
 expect_in "$(kv as arjun web snapshot --full)" "Zoya Sheikh" "Arjun's task doesn't name who asked"
 acted arjun "[{\"do\":\"edit\",\"id\":\"$task\",\"with\":{\"owner\":\"$(id_of zoya)\"}}]" >/dev/null
 [[ "$(people_of "$task")" == "Zoya Sheikh|"* ]] || fail "handed back, $task isn't Zoya's: $(people_of "$task")"
-zoya_told() { [[ "$(told zoya "Arjun Rao gave task “${TITLE}” back to you")" == 1 ]]; }
+zoya_told() { [[ "$(in_bell zoya "$TITLE" "Arjun Rao gave it back to you")" == 1 ]]; }
 eventually zoya_told || fail "Zoya wasn't told once that it came back"
 
 mine="$(add owner "{\"what\":\"Proof g$RUN: book the fair stand\",\"owner\":\"me\"}")"

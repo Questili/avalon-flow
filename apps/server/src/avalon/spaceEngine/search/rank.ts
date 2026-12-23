@@ -5,6 +5,7 @@ import { stageLabels, standing, titleOf, typeIn, type Lookup } from "../service/
 import { kindWords, partLabel } from "../service/words.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { shortKeyOf } from "./keys.ts";
+import { digitsOf, phoneTyped } from "./phones.ts";
 
 const SNIPPET_MAX = 110;
 const WORD_RE = /[\p{L}\p{N}\p{M}\p{Co}]+/gu;
@@ -15,6 +16,8 @@ export type ParsedQuery = {
   readonly words: ReadonlyArray<string>;
   /** The same words without case or accents, one for one. */
   readonly normWords: ReadonlyArray<string>;
+  /** The digits a phone number is known by, when that is what was typed. */
+  readonly phone?: string;
 };
 
 export const normalizeSearch = (text: string) =>
@@ -36,8 +39,10 @@ export const parseSearchQuery = (text: string): ParsedQuery => {
         (other, i) => i !== at && other.norm.startsWith(norm) && (other.norm !== norm || i < at),
       ),
   );
+  const phone = phoneTyped(raw);
   return {
     raw,
+    ...(phone === undefined ? {} : { phone }),
     norm: normalizeSearch(raw),
     words: asked.map(({ word }) => word),
     normWords: asked.map(({ norm }) => norm),
@@ -206,7 +211,15 @@ export const verifyAndScore = (input: ScoreInput): AvalonEngineSearchHit | undef
       (word) => tokenMatches(allTextTokens, word) || personWordCovered.has(word),
     );
 
-  if (!exactKey && !prefixKey && !allWordsCovered) return undefined;
+  const { phone } = query;
+  const rings =
+    phone === undefined
+      ? undefined
+      : fieldTexts.find(
+          ({ name, text }) => kind.fields[name]?.d.as === "phone" && digitsOf(text).includes(phone),
+        );
+
+  if (!exactKey && !prefixKey && !allWordsCovered && rings === undefined) return undefined;
 
   const titleNorm = normalizeSearch(title);
   const exactTitle = query.norm !== "" && titleNorm === query.norm;
@@ -253,11 +266,13 @@ export const verifyAndScore = (input: ScoreInput): AvalonEngineSearchHit | undef
     const primary = personHits.find((one) => one.primary) ?? personHits[0];
     snippet = `${primary.label}: ${primary.name}`;
   } else if (matchBy === "words") {
-    const matchedField = fieldTexts.find(
-      (one) =>
-        !kind.title.includes(one.name) &&
-        query.normWords.some((word) => tokenMatches(tokensOf(one.text), word)),
-    );
+    const matchedField =
+      rings ??
+      fieldTexts.find(
+        (one) =>
+          !kind.title.includes(one.name) &&
+          query.normWords.some((word) => tokenMatches(tokensOf(one.text), word)),
+      );
     snippet =
       matchedField === undefined
         ? secondarySnippet(kind, row, title, lookup)

@@ -1,3 +1,4 @@
+import { makeAvalonBellHandlers } from "./bell/rpcHandlers.ts";
 import { makeAvalonScheduledHandlers } from "./scheduled/rpcHandlers.ts";
 import { makeAvalonMailRuleHandlers } from "./arrivals/rpcHandlers.ts";
 import { makeAvalonPeopleHandlers } from "./people/rpcHandlers.ts";
@@ -213,6 +214,7 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
     ...(yield* makeAvalonWorkHandlers(session)),
     ...(yield* makeAvalonFilesHandlers(session)),
     ...(yield* makeAvalonScheduledHandlers(session)),
+    ...onAvalonClock(yield* makeAvalonBellHandlers(session)),
     ...(yield* makeAvalonPushHandlers(session)),
     ...(yield* makeAvalonConnectionHandlers(session)),
     ...(yield* makeAvalonMailRuleHandlers(session)),

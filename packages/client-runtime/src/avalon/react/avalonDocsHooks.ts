@@ -22,7 +22,6 @@ import {
 import type { AvalonFilesClient } from "../avalonFilesClient.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { avalonDocLabelAction } from "../avalonTemplates.ts";
-import { avalonWhatWeSellAnswer } from "../avalonSetUp.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { createAvalonPagedList, mapPage } from "../avalonWorkList.ts";
 import type { AvalonHookApp, AvalonUseOpenChat } from "./avalonHookApp.ts";
@@ -37,10 +36,6 @@ export interface AvalonDocsUses {
 }
 
 const noList: Atom.Atom<AsyncResult.AsyncResult<AvalonFilesListResult, unknown>> = Atom.make(
-  AsyncResult.initial(),
-);
-
-const noDocAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonDocDetail, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
 
@@ -73,24 +68,6 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
     if (held === null) return undefined;
     const key = held.items.find((item) => item.doc?.whatWeSell === true)?.doc?.key;
     return key === undefined ? null : { key };
-  }
-
-  /**
-   * The answer a new company gave to what it sells, read from What we sell; null when it has none,
-   * undefined until read. Off, it reads nothing.
-   */
-  function useAvalonWhatWeSellAnswer(target: AvalonScreenTarget, enabled: boolean) {
-    const row = useAvalonWhatWeSell(target, enabled);
-    const atom =
-      row === undefined || row === null
-        ? noDocAtom
-        : avalonClient.doc({
-            environmentId: target.environmentId,
-            input: { orgId: target.orgId, key: row.key },
-          });
-    const detail = Option.getOrNull(AsyncResult.value(useAtomValue(atom)));
-    if (row === null) return null;
-    return detail === null ? undefined : avalonWhatWeSellAnswer(detail.body);
   }
 
   /**
@@ -251,7 +228,6 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
   return {
     useAvalonDocLabelAction,
     useAvalonWhatWeSell,
-    useAvalonWhatWeSellAnswer,
     useAvalonWhatWeSellStart,
     useAvalonDoc,
     useAvalonDocHistory,

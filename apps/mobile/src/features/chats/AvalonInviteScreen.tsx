@@ -21,7 +21,6 @@ import { useState, useRef, type ComponentRef } from "react";
 import { TextInput, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import { AVALON_ONLY } from "../../lib/avalonOnly";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -172,7 +171,7 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
           ) : (
             <>
               {problem === null ? null : <ErrorBanner message={problem} />}
-              <ListSection footer={AVALON_TEAM_ADD_COPY.nameHint}>
+              <ListSection footer={AVALON_TEAM_ADD_COPY.detail}>
                 <AvalonWorkFieldBox label={AVALON_TEAM_ADD_COPY.nameLabel} input={nameField}>
                   <TextInput
                     ref={nameField}
@@ -217,9 +216,6 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
                   </Text>
                 </AvalonFoldSection>
               ) : null}
-              <Text textRole="footnote" className="px-4 text-foreground-muted">
-                {AVALON_TEAM_ADD_COPY.detail(AVALON_ONLY)}
-              </Text>
             </>
           )}
         </AvalonScrollView>

@@ -231,16 +231,17 @@ const recordsNamed = Effect.fn("AvalonPulseOutside.recordsNamed")(function* (
     const table = catalog.get(kind.name);
     const titled = table === undefined ? [] : titleColumns(kind, table);
     if (table === undefined || titled.length === 0) continue;
+    // The rest of a title is only for readers who are shown it, so it decides nothing here.
     const title = titled[0]!;
     for (const { id } of yield* sql.unsafe<{ id: string }>(
       `SELECT i.id FROM ${tableOf(table.kind)} t JOIN avalon_engine_ids i ON i.rid = t.rid
         WHERE i.org_id = ? AND t.gone_at IS NULL AND length(${title}) >= 4
-          ${titled.map((one) => `AND instr(?, lower(${one})) > 0`).join(" ")} ORDER BY length(${title}) DESC, i.rid`,
-      [orgId, ...titled.map(() => words)],
+          AND instr(?, lower(${title})) > 0 ORDER BY length(${title}) DESC, i.rid`,
+      [orgId, words],
     )) {
       const row = yield* store.record(orgId, who, id);
-      if (row !== undefined && !isRowDone(kind, row))
-        named.push({ id, title: recordTitle(kind, row) });
+      if (row === undefined || (row.cells[kind.title[0]!] ?? null) === null) continue;
+      if (!isRowDone(kind, row)) named.push({ id, title: recordTitle(kind, row) });
     }
   }
   return named.toSorted((a, b) => b.title.length - a.title.length || (a.id < b.id ? -1 : 1));

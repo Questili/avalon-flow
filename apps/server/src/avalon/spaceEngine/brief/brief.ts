@@ -352,9 +352,11 @@ const overflowOf = (count: number, at: number) =>
 /**
  * What is overdue or due today in every Space, as pulse facts for check-ins: the longest overdue
  * first, and a count of the rest. What has no date is in Waiting on you and the morning page only.
+ * With `only`, just those records, every one of them, and the count of what is past the list.
  */
 export const spaceWaitSenses = Effect.fn("SpaceBrief.senses")(function* (
   ctx: Pick<SenseContext, "orgId" | "at" | "zone">,
+  only?: ReadonlySet<string>,
 ) {
   const due = (yield* readSpaceWaits({
     orgId: ctx.orgId,
@@ -362,7 +364,9 @@ export const spaceWaitSenses = Effect.fn("SpaceBrief.senses")(function* (
     moment: clockOf(ctx.at, ctx.zone),
     dueBy: dayIn(ctx.at, ctx.zone),
   })).toSorted(byDue);
-  const facts: Array<SensedFact> = factsOf(due.slice(0, SENSE_CAP), ctx.at, ctx.zone);
+  const listed =
+    only === undefined ? due.slice(0, SENSE_CAP) : due.filter((item) => only.has(item.id));
+  const facts: Array<SensedFact> = factsOf(listed, ctx.at, ctx.zone);
   if (due.length > SENSE_CAP) facts.push(overflowOf(due.length - SENSE_CAP, ctx.at));
   return facts;
 });

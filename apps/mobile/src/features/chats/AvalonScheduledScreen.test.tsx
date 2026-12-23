@@ -305,7 +305,7 @@ describe("Scheduled on the phone", () => {
       [
         "co-owner on a company item the owner paused",
         row("b", { pause: paused, nextAt: null, can: { ...none, resume: true, delete: true } }),
-        ["Resume", "Delete"],
+        ["Start", "Delete"],
       ],
       [
         "co-owner on the owner's private item",
@@ -340,7 +340,7 @@ describe("Scheduled on the phone", () => {
     const screen = await itemScreen(
       row("native:checkin-afternoon", { pause: paused, nextAt: null, can: none }),
     );
-    expect(buttons(screen)).toEqual(["Resume", "Change time", "Run now"]);
+    expect(buttons(screen)).toEqual(["Start", "Change time", "Run now"]);
     await act(async () => screen.querySelectorAll("button")[1]?.click());
     expect(state.pushed.at(-1)).toMatchObject({
       name: "AvalonBriefForm",
@@ -449,7 +449,7 @@ describe("Scheduled on the phone", () => {
       row("g", { pause: paused, nextAt: null, can: { ...none, resume: true } }),
     );
     const resume = [...screen.querySelectorAll("button")].find(
-      (one) => one.textContent === "Resume",
+      (one) => one.textContent === "Start",
     );
     await act(async () => resume?.click());
     expect(screen.querySelector("[role=alert]")?.textContent).toBe(words);

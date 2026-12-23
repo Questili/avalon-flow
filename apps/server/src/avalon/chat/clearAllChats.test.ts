@@ -1091,7 +1091,6 @@ const WRITTEN = new Set([
   "avalon_questions",
   "avalon_held_posts",
   "avalon_session_seen",
-  "avalon_push_about",
   "avalon_push_sent",
   "avalon_records",
   "avalon_connection_asks",

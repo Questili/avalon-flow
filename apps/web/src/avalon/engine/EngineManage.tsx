@@ -103,27 +103,27 @@ export function EngineManageMenu(props: EngineManagePartProps) {
             <>
               <MenuItem onClick={() => show("people")}>
                 <UsersRoundIcon />
-                {gt`Who can open it`}
+                {names.people}
               </MenuItem>
               <MenuItem onClick={() => show("settings")}>
                 <SlidersHorizontalIcon />
-                {gt`Settings`}
+                {names.settings}
               </MenuItem>
               <MenuItem onClick={() => show("automations")}>
                 <ZapIcon />
-                {gt`What it does by itself`}
+                {names.automations}
               </MenuItem>
               <MenuItem onClick={() => show("mail")}>
                 <MailIcon />
-                {gt`Records from mail`}
+                {names.mail}
               </MenuItem>
               <MenuItem onClick={() => show("versions")}>
                 <HistoryIcon />
-                {gt`Versions`}
+                {names.versions}
               </MenuItem>
               <MenuItem onClick={() => show("status")}>
                 <PauseIcon />
-                {space.paused ? gt`Turn on or archive` : gt`Pause or archive`}
+                {names.status}
               </MenuItem>
               <EnginePlaceItems target={props.target} space={space.space} />
               <MenuSeparator />

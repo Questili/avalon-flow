@@ -6,11 +6,12 @@ import {
   avalonChatListGroups,
   avalonChatListRows,
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
+import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_THREAD_GROUP_COPY,
   AVALON_WAITS_FOR_STALLED_MS,
-  AVALON_WAITING_TITLE,
   selectAvalonInboxView,
   type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
@@ -30,8 +31,9 @@ import {
   avalonDismissAllDone,
   avalonDismissAllProblem,
 } from "@t3tools/client-runtime/avalon/avalonWorkHome";
+import { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { EnvironmentId, type AvalonLeadsListResult, type AvalonOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -50,20 +52,21 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useAppActive } from "../../lib/appState";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AvalonHomeHeading, AvalonHomeNews } from "./components/AvalonHomeNews";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonScreenState } from "./components/AvalonScreenState";
 import { AvalonStatusChip } from "./components/AvalonStatusChip";
-import { avalonTabActions, avalonTabFoot, useAvalonTab } from "./components/AvalonTab";
 import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
 import { AvalonWaitsForRow } from "./components/AvalonWaitsForRow";
 import { AvalonFoldSection } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { EngineWaitsList } from "./engine/EngineWaitsList";
-import { avalonClient } from "./state/avalonClient";
+import { avalonBell, avalonClient } from "./state/avalonClient";
 import { useAvalonInboxShown, useAvalonOpen } from "./state/useAvalonAttention";
 import { useAvalonInbox } from "./state/useAvalonInbox";
 
@@ -72,14 +75,13 @@ type LeadsResult = AsyncResult.AsyncResult<AvalonLeadsListResult, unknown> | nul
 const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
 
 /**
- * Waiting on you: cohesive single-tap cards for approvals, questions and decisions, followed by
- * Waiting on others when relevant. Count sits inline in the header; Dismiss all lives in `...`.
+ * Home: single-tap cards for approvals, questions and decisions with what waits in Spaces, what
+ * waits on others, then what is new. Dismiss all lives in `...`.
  */
-export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppBarAction> }) {
+export function AvalonWaitingScreen() {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
-  const tab = useAvalonTab();
   const inbox = useAvalonInbox();
   const { host, retry, reread } = inbox;
   const orgId =
@@ -91,6 +93,20 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
     host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
   const state = useAvalonInboxShown(inbox.state, openTarget);
   const spaceWaits = avalonOpenSpaceWaitsSummary(useAvalonOpen(openTarget));
+  const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(environmentId));
+  const readNews = useAtomCommand(avalonBell.read, { reportFailure: false });
+  const onTop = useIsFocused();
+  const appActive = useAppActive();
+  const home = useAvalonHome(avalonBell, mayRead ? openTarget : null, {
+    waits: spaceWaits,
+    looking: onTop && appActive,
+    read: (upTo) => {
+      if (openTarget === null) return;
+      const { orgId } = openTarget;
+      void readNews({ environmentId: openTarget.environmentId, input: { orgId, upTo } });
+    },
+  });
+  const hasNews = home.news.length > 0 || home.end !== "all";
   const directory = avalonDirectory(host);
   const { agentNames } = directory;
   const leadsResult = useAtomValue(
@@ -127,7 +143,7 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
       setDismissProblem(m(AVALON_DISMISS_ALL.refused));
       return;
     }
-    if (avalonHostLink(host) === "offline") {
+    if (avalonHostLink(host) !== "connected") {
       setDismissProblem(m(AVALON_DISMISS_ALL.offline));
       return;
     }
@@ -149,7 +165,7 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
 
   const askDismissAll = () => {
     if (state._tag !== "ready" || orgId === null) return;
-    if (avalonHostLink(host) === "offline") {
+    if (avalonHostLink(host) !== "connected") {
       Dialog.alert(m(AVALON_DISMISS_ALL.title), m(AVALON_DISMISS_ALL.offline));
       return;
     }
@@ -165,8 +181,6 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
     });
   };
 
-  const headerTitle =
-    waitingTotal > 0 ? `${AVALON_WAITING_TITLE} · ${waitingTotal}` : AVALON_WAITING_TITLE;
   const headerMenus: ReadonlyArray<AppBarMenu> = offerDismiss
     ? [
         {
@@ -186,15 +200,25 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
       ]
     : [];
 
-  const barActions = avalonTabActions(tab, props?.actions ?? []);
+  const actions: ReadonlyArray<AppBarAction> =
+    openTarget === null
+      ? []
+      : [
+          {
+            accessibilityLabel: m(AVALON_GUIDE_COPY.allSpaces),
+            icon: "square.grid.2x2",
+            primary: true,
+            onPress: () => navigation.navigate("AvalonAllSpaces", openTarget),
+          },
+        ];
   const pull = useAvalonListPull(false, reread);
 
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={headerTitle}
-        {...(tab === null ? { onBack: () => navigation.goBack() } : {})}
-        {...(barActions.length === 0 ? {} : { actions: barActions })}
+        title={m(AVALON_HOME.bell)}
+        onBack={() => navigation.goBack()}
+        {...(actions.length === 0 ? {} : { actions })}
         {...(headerMenus.length === 0 ? {} : { menus: headerMenus })}
       />
       <ScreenContent surface="screen">
@@ -204,7 +228,7 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
           contentContainerStyle={{
             paddingHorizontal: 16,
             paddingTop: 8,
-            paddingBottom: tab === null ? 28 : avalonTabFoot(tab.bottomClearance),
+            paddingBottom: 28,
             gap: 12,
           }}
           {...pull}
@@ -369,9 +393,10 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
                   <EngineWaitsList
                     environmentId={ready.environmentId}
                     orgId={orgId}
-                    items={spaceWaits.items}
+                    rows={home.waits}
                     batches={spaceWaits.batches}
                     nowMs={nowMs}
+                    onUnfold={home.unfold}
                     onOpen={openSpaceWait}
                     onOpenBatch={(batch) =>
                       navigation.navigate("AvalonBills", {
@@ -382,16 +407,23 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
                     }
                   />
                 );
-              if (view.waiting.length === 0 && spaceWaits.total === 0) {
+              const newsSection =
+                openTarget === null || !hasNews ? null : (
+                  <AvalonHomeNews
+                    target={openTarget}
+                    home={home}
+                    titled={waitingTotal > 0 || othersSection !== null}
+                  />
+                );
+              if (waitingTotal === 0) {
                 return (
                   <>
                     {dismissFeedback}
-                    <EmptyState
-                      variant="plain"
-                      title="Nothing is waiting on you."
-                      detail="Approvals, questions, and items waiting on you show up here."
-                    />
+                    {othersSection === null && newsSection === null ? (
+                      <EmptyState variant="plain" title={m(AVALON_HOME.empty)} detail="" />
+                    ) : null}
                     {othersSection}
+                    {newsSection}
                   </>
                 );
               }
@@ -410,6 +442,9 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
               return (
                 <>
                   {dismissFeedback}
+                  {othersSection === null && newsSection === null ? null : (
+                    <AvalonHomeHeading title={m(AVALON_HOME.needsYou)} />
+                  )}
                   {waitingRows.map(({ item, row, ask }) => {
                     if (ask !== null) {
                       return (
@@ -509,6 +544,7 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
                   })}
                   {spaceSection}
                   {othersSection}
+                  {newsSection}
                 </>
               );
             }}

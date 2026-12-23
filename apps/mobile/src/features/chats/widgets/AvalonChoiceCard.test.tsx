@@ -173,7 +173,6 @@ vi.mock("../state/avalonClient", () => {
       connectionSendEdited: command,
       connectionSaveEdited: command,
       send: command,
-      instructionsAppendLine: command,
       chat: () => harness.atoms.chat,
       people: () => harness.atoms.people,
       chatMembers: ({ input }: { readonly input: { readonly chatId: string } }) => ({
@@ -343,7 +342,6 @@ vi.mock("react-native-svg", () => ({
 }));
 vi.mock("./AvalonCountryCard", () => ({ AvalonCountryCard: () => null }));
 vi.mock("./AvalonDocCard", () => ({ AvalonDocCard: () => null }));
-vi.mock("./AvalonMailRuleCard", () => ({ AvalonMailRuleCard: () => null }));
 vi.mock("./AvalonMemoryChangesCard", () => ({ AvalonMemoryChangesCard: () => null }));
 vi.mock("./AvalonTaskCard", () => ({ AvalonTaskCard: () => null }));
 vi.mock("./AvalonVisual", () => ({
@@ -1305,10 +1303,8 @@ it("an ended ask keeps what was asked and says who chose it; words keep the pers
       }),
     ),
   );
-  expect(screen.text("Correct the Juniper Cold Chain payment?")).not.toBeNull();
-  expect(
-    screen.text("Meera Shah chose “Record correction”. Recorded ₹1,16,820 with the fee."),
-  ).not.toBeNull();
+  expect(screen.text("Recorded ₹1,16,820 with the fee.")).not.toBeNull();
+  expect(screen.text("Correct the Juniper Cold Chain payment?")).toBeNull();
   // Collapsed 1-line ReviewStatusLine has no action buttons and expands to show who was told.
   expect(screen.buttons()).toEqual([]);
   act(() => screen.container.querySelector<HTMLElement>('[role="button"]')!.click());

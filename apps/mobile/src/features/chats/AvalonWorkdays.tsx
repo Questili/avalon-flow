@@ -6,12 +6,13 @@ import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import {
   AVALON_WORKDAYS,
+  avalonClockText,
   avalonWorkdaysDraftOf,
   avalonWorkdaysInput,
   avalonWorkdaysRead,
 } from "@t3tools/client-runtime/avalon/avalonWorkdays";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
-import { useMessages } from "gt-react-native";
+import { useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -19,6 +20,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
+import { TimeField } from "../../components/ui/TimeField";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AvalonWorkTextField, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
@@ -35,11 +37,12 @@ export function AvalonWorkdaysSection(
   const m = useMessages();
   const navigation = useNavigation();
   const [now] = useState(avalonNow);
-  const read = avalonWorkdaysRead(props.profile, now, m);
+  const read = avalonWorkdaysRead(props.profile, now, m, useLocale());
   return (
     <ListSection title={m(AVALON_WORKDAYS.title)} footer={m(AVALON_WORKDAYS.detail)}>
       {[
         { label: m(AVALON_WORKDAYS.off), value: read.off },
+        { label: m(AVALON_WORKDAYS.hours), value: read.hours },
         { label: m(AVALON_WORKDAYS.holidays), value: read.holidays },
       ].map((row) => (
         <View key={row.label} className="min-h-14 justify-center gap-1 px-4 py-3">
@@ -84,6 +87,7 @@ function WorkdaysForm(
   },
 ) {
   const m = useMessages();
+  const locale = useLocale();
   const navigation = useNavigation();
   const { environmentId, orgId, profile } = props;
   const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
@@ -140,6 +144,24 @@ function WorkdaysForm(
             onPress={() => toggle(day)}
           />
         ))}
+      </ListSection>
+      <ListSection title={m(AVALON_WORKDAYS.hours)}>
+        <TimeField
+          label={m(AVALON_WORKDAYS.opens)}
+          time={draft.from}
+          shown={avalonClockText(draft.from, locale)}
+          is24Hour={avalonClockText("13:00", locale).includes("13")}
+          disabled={saving}
+          onPick={(from) => change({ from })}
+        />
+        <TimeField
+          label={m(AVALON_WORKDAYS.closes)}
+          time={draft.to}
+          shown={avalonClockText(draft.to, locale)}
+          is24Hour={avalonClockText("13:00", locale).includes("13")}
+          disabled={saving}
+          onPick={(to) => change({ to })}
+        />
       </ListSection>
       <ListSection
         footer={[AVALON_WORKDAYS.holidaysHelp, AVALON_WORKDAYS.past, AVALON_WORKDAYS.later]

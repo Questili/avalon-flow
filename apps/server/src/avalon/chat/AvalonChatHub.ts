@@ -5,7 +5,6 @@ import {
   type AvalonChat,
   type AvalonChatId,
   type AvalonChatStreamEvent,
-  type AvalonChatTaskRef,
   type AvalonPresence,
   type AvalonMemberId,
   type AvalonChatMember,
@@ -42,11 +41,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 type ChatEvent =
   | { readonly type: "chat.created"; readonly chat: AvalonChat }
-  | {
-      readonly type: "chat.updated";
-      readonly chatId: AvalonChatId;
-      readonly task?: AvalonChatTaskRef;
-    }
   | {
       readonly type: "message.posted";
       readonly message: AvalonMessage;

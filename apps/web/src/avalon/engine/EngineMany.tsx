@@ -1,3 +1,4 @@
+import { avalonEngineToday } from "@t3tools/client-runtime/avalon/engine/cells";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_MANY_ALL,
@@ -16,6 +17,7 @@ import {
   type AvalonManySaved,
   type AvalonManyWay,
 } from "@t3tools/client-runtime/avalon/engine/many";
+import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
 import type { AvalonEngineManyCheck, AvalonEngineManyPick } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
@@ -44,7 +46,7 @@ import { PeoplePicker } from "./EnginePicker";
 const UNDO_FOR = 15_000;
 
 /** Says what was saved, with the one Undo that takes all of it back. */
-function useSaid(after: () => void) {
+export function useSaid(after: () => void) {
   const m = useMessages();
   return (title: string, saved: AvalonManySaved) => {
     const { undo } = saved;
@@ -245,6 +247,7 @@ export function EngineManyDialog(props: {
           problem={form.problems[field.name] ?? null}
           currency={host.currency}
           country={host.country}
+          today={avalonEngineToday(host)}
           busy={form.saving}
           first={at === 0}
           stray="leaves"
@@ -253,6 +256,7 @@ export function EngineManyDialog(props: {
           target={host.target}
           space={props.space}
           saves={host.saves}
+          near={avalonPickNear(way.asks, form.draft, field.name)}
           onAdd={undefined}
           onChange={(next) => form.put(field.name, next)}
         />

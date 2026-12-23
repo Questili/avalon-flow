@@ -136,7 +136,7 @@ export function AvalonTasksKeysSection(
 
   return (
     <AvalonSettingsSection
-      title={AVALON_TASKS_KEYS_COPY.title}
+      {...(folded ? {} : { title: AVALON_TASKS_KEYS_COPY.title })}
       {...(props.searchId === undefined ? {} : { searchId: props.searchId })}
       description={
         folded
@@ -162,7 +162,7 @@ export function AvalonTasksKeysSection(
     >
       {folded ? (
         <AvalonSettingsRow
-          title={AVALON_TASKS_KEYS_COPY.foldedTitle}
+          title={AVALON_TASKS_KEYS_COPY.title}
           wrap
           detail={AVALON_TASKS_KEYS_COPY.foldedDetail}
           control={

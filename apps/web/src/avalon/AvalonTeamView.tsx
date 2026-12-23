@@ -16,6 +16,7 @@ import {
   avalonRemoveAccessCopy,
   avalonTeamShareContext,
   avalonTeamView,
+  avalonTeammateAt,
   AVALON_ACCESS_CHOICES,
   AVALON_HANDOVER_COPY,
   AVALON_HANDOVER_SWITCHES,
@@ -162,7 +163,7 @@ export function AvalonTeamView(props: AvalonTeamTarget) {
       <AvalonGateView gate={gate} refused={AVALON_TEAM_ONLY_OWNER} label={AVALON_TEAM_TITLE} />
     );
   return (
-    <AvalonSettingsPage purpose={AVALON_TEAM_PAGE.purpose}>
+    <AvalonSettingsPage>
       <AvalonSettingsSection title={AVALON_TEAM_PAGE.people}>
         <AvalonSettingsLoading rows={5} />
       </AvalonSettingsSection>
@@ -217,7 +218,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
   const gt = useGT();
   const m = useMessages();
   const rows = list === null ? null : avalonTeamView(list, edits, team.ownerPersonId, m);
-  const open = rows?.find((row) => row.key === openKey) ?? null;
+  const open = avalonTeammateAt(rows ?? [], openKey);
   const alone = rows !== null && rows.every((row) => row.state === "you");
   const grouped = avalonTeamGroups(rows ?? []);
   const githubToConfirm = (personId: AvalonPersonId | null) =>
@@ -248,6 +249,8 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
           if (row.state === "you" && row.personId !== null)
             openAvalonProfile({ environmentId, orgId, personId: row.personId });
           else setOpenKey(row.key);
+          // They may have joined since this was read; their page then opens as their own.
+          if (row.personId === null) team.refresh();
         }}
       />
     );
@@ -296,7 +299,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
       </AvalonSettingsSubpage>
     );
   return (
-    <AvalonSettingsPage purpose={AVALON_TEAM_PAGE.purpose}>
+    <AvalonSettingsPage>
       <AvalonSettingsSection
         title={
           rows === null ? AVALON_TEAM_PAGE.people : AVALON_TEAM_LIST.heading(grouped.people.length)

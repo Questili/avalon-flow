@@ -22,14 +22,12 @@ import {
   AvalonChat,
   AvalonChatId,
   AvalonChatMember,
-  AvalonChatTaskRef,
   AvalonMemberId,
   AvalonMessage,
   AvalonMessageOrigin,
   AvalonMessageRelay,
   AvalonMessageWhen,
   AvalonMessageWithdrawn,
-  AvalonToolLapsed,
   AvalonMessageFileRef,
   AvalonMessageRef,
   type AvalonMessageRefInput,
@@ -62,7 +60,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { chatRecordId, sightOf } from "./memberAccess.ts";
-import { chatRefsFor } from "./recordChat.ts";
+import type { StoredChat } from "./recordChat.ts";
 import { openAmong } from "../spaceEngine/service/chatRefs.ts";
 import { viewportRefs, viewportSubject } from "./privateDocs.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
@@ -206,7 +204,6 @@ export const replyGroupKeySql = (sql: SqlClient.SqlClient, alias: "m" | "reply")
 
 const decodeHistory = Schema.decodeEffect(AvalonChatHistoryInput);
 const decodeSeq = Schema.decodeEffect(NonNegativeInt);
-// A task's steps as Work stores them (`steps_json`): in order, each its words and whether ticked.
 const decodeResume = Schema.decodeEffect(
   Schema.Struct({
     afterSeq: NonNegativeInt,
@@ -242,8 +239,9 @@ const AgentActivityRow = Schema.Struct({
   pausedAt: Schema.NullOr(IsoDateTime),
 });
 const agentColumns = `agent_id AS "agentId", org_id AS "orgId", display_name AS "displayName", role AS "role", owner_person_id AS "ownerPersonId"`;
+const { task: _task, recordRef: _recordRef, ...storedFields } = AvalonChat.fields;
 const ChatRow = Schema.Struct({
-  ...AvalonChat.fields,
+  ...storedFields,
   taskRecordId: Schema.NullOr(Schema.String),
   defaultAnswerer: Schema.optionalKey(Schema.NullOr(Schema.Number)).pipe(
     Schema.decodeTo(
@@ -256,7 +254,6 @@ const ChatRow = Schema.Struct({
     ),
   ),
 });
-type ChatRow = typeof ChatRow.Type;
 const chatColumns = `org_id AS "orgId", chat_id AS "chatId", kind AS "kind", title AS "title", team_id AS "teamId", last_seq AS "lastSeq", last_message_at AS "lastMessageAt", created_at AS "createdAt", archived_at AS "archivedAt", lead_agent_id AS "leadAgentId", task_record_id AS "taskRecordId", CASE WHEN default_answerer = 0 THEN 0 ELSE NULL END AS "defaultAnswerer"`;
 const PreviewCandidate = Schema.Struct({
   chatId: AvalonChatId,
@@ -348,7 +345,6 @@ const {
   sourceWakeupId: _sourceWakeupId,
   lapsedQuestion: _lapsedQuestion,
   groupManager: _groupManager,
-  toolLapsed: _toolLapsed,
   viaCodingAgent: _viaCodingAgent,
   ordinaryTurnAsk: _ordinaryTurnAsk,
   askRef: _askRef,
@@ -359,7 +355,6 @@ const encodeOrigin = Schema.encodeEffect(Schema.fromJsonString(AvalonMessageOrig
 const encodeWhen = Schema.encodeEffect(Schema.fromJsonString(AvalonMessageWhen));
 const AskRefJson = Schema.fromJsonString(AvalonMessage.fields.askRef.schema);
 const encodeAskRef = Schema.encodeEffect(AskRefJson);
-const encodeToolLapsed = Schema.encodeEffect(Schema.fromJsonString(AvalonToolLapsed));
 const PREVIEW_BODY_PREFIX_CHARS = 2048;
 const MessageRowRaw = Schema.Struct({
   ...messageRowFields,
@@ -376,7 +371,6 @@ const MessageRowRaw = Schema.Struct({
   storedGroupManager: Schema.NullOr(
     Schema.fromJsonString(AvalonMessage.fields.groupManager.schema),
   ),
-  storedToolLapsed: Schema.NullOr(Schema.fromJsonString(AvalonToolLapsed)),
   storedClientMessageId: Schema.NullOr(Schema.String),
   storedOrdinaryTurnAsk: Schema.Literals([0, 1]),
   storedAttachments: Schema.NullOr(Schema.fromJsonString(StoredAttachments)),
@@ -420,7 +414,6 @@ const decodeMessageRow = ({
   storedKeySource,
   storedLapsedQuestion,
   storedGroupManager,
-  storedToolLapsed,
   storedForm,
   storedEmbeds,
   storedSourceWakeupId,
@@ -437,7 +430,6 @@ const decodeMessageRow = ({
     ...(viaCodingAgent === undefined ? {} : { viaCodingAgent }),
     ...(storedLapsedQuestion === null ? {} : { lapsedQuestion: storedLapsedQuestion }),
     ...(storedGroupManager === null ? {} : { groupManager: storedGroupManager }),
-    ...(storedToolLapsed === null ? {} : { toolLapsed: storedToolLapsed }),
     ...(storedRelay === null ? {} : { relay: storedRelay }),
     ...(storedOrigin === null ? {} : { origin: storedOrigin }),
     ...embedsOnWire(storedEmbeds),
@@ -476,7 +468,6 @@ const MessageRow = MessageRowRaw.pipe(
         viaCodingAgent,
         lapsedQuestion,
         groupManager,
-        toolLapsed,
         form,
         embeds,
         ui,
@@ -497,7 +488,6 @@ const MessageRow = MessageRowRaw.pipe(
             : `${CODING_AGENT_SOURCE_PREFIX}${viaCodingAgent.label}`,
         storedLapsedQuestion: lapsedQuestion ?? null,
         storedGroupManager: groupManager ?? null,
-        storedToolLapsed: toolLapsed ?? null,
         storedRelay: relay ?? null,
         storedOrigin: origin ?? null,
         storedEmbeds:
@@ -546,7 +536,7 @@ export const latestOwnTextAtSql = (
 const messageColumnsWith = (
   body: string,
   embeds: string,
-) => `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", ${body}, attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", ${embeds}, intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'message-after-reading:' || avalon_messages.message_id) AS "storedAfterReading", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'key-message:' || avalon_messages.message_id) AS "storedKeySource", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", tool_lapsed_json AS "storedToolLapsed", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
+) => `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", ${body}, attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", ${embeds}, intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'message-after-reading:' || avalon_messages.message_id) AS "storedAfterReading", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'key-message:' || avalon_messages.message_id) AS "storedKeySource", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
  WHEN 'agent' THEN json_object('_tag', 'agent', 'agentId', author_agent_id, 'memberId', author_member_id,
  'ownerPersonId', author_owner_person_id, 'threadId', author_thread_id)
  ELSE json_object('_tag', author_kind) END AS author, source_wakeup_id AS "storedSourceWakeupId",
@@ -574,8 +564,7 @@ const waitingBaseColumns = `waiting_id AS "waitingId", org_id AS "orgId", person
 const waitingColumns = `${waitingBaseColumns},
  (SELECT a.ask_id FROM avalon_asks a WHERE a.org_id = avalon_waiting.org_id
     AND a.widget_id = avalon_waiting.widget_id) AS "askId",
- (SELECT CASE WHEN a.recipient = 'owner_level' THEN 'Owners'
-    WHEN a.due_woken_at IS NOT NULL THEN 'Due' ELSE 'Waiting' END FROM avalon_asks a
+ (SELECT CASE WHEN a.due_woken_at IS NOT NULL THEN 'Due' END FROM avalon_asks a
     WHERE a.org_id = avalon_waiting.org_id AND a.widget_id = avalon_waiting.widget_id) AS "status", (SELECT json_extract(g.state_json, '$.question') FROM avalon_widgets g WHERE g.widget_id = avalon_waiting.widget_id) AS "question",
  COALESCE((SELECT json_object('agent', COALESCE(l.name, a.display_name, q.agent_id),
    'default', CASE WHEN q.safe = 1 THEN q.default_label END,
@@ -743,10 +732,10 @@ export class AvalonChatRepository extends Context.Service<
     ) => Effect.Effect<Option.Option<typeof AgentActivityRow.Type>, RepositoryError>;
     readonly getChat: (
       input: Scope & { readonly chatId: AvalonChatId },
-    ) => Effect.Effect<Option.Option<AvalonChat>, RepositoryError>;
+    ) => Effect.Effect<Option.Option<StoredChat>, RepositoryError>;
     readonly getChatByTask: (
       input: Scope & { readonly taskRecordId: string },
-    ) => Effect.Effect<Option.Option<AvalonChat>, RepositoryError>;
+    ) => Effect.Effect<Option.Option<StoredChat>, RepositoryError>;
     readonly getMember: (
       input: Scope & { readonly memberId: AvalonMemberId },
     ) => Effect.Effect<Option.Option<AvalonChatMember>, RepositoryError>;
@@ -835,7 +824,7 @@ export class AvalonChatRepository extends Context.Service<
     >;
     readonly listChats: (
       input: Scope & { readonly chatIds?: ReadonlyArray<AvalonChatId> },
-    ) => Effect.Effect<ReadonlyArray<AvalonChat>, RepositoryError>;
+    ) => Effect.Effect<ReadonlyArray<StoredChat>, RepositoryError>;
     readonly listMembers: (
       input: ChatScope,
     ) => Effect.Effect<ReadonlyArray<AvalonChatMember>, RepositoryError>;
@@ -960,11 +949,11 @@ export class AvalonChatRepository extends Context.Service<
       input: AvalonAgentThread & { readonly chatId?: string | undefined },
     ) => Effect.Effect<AvalonAgentThread, RepositoryError>;
     readonly createChat: (
-      input: Omit<AvalonChat, "lastSeq" | "task"> & {
+      input: Omit<AvalonChat, "lastSeq" | "task" | "recordRef"> & {
         readonly directKey: typeof TrimmedNonEmptyString.Type | null;
         readonly taskRecordId?: string | null;
       },
-    ) => Effect.Effect<AvalonChat, RepositoryError>;
+    ) => Effect.Effect<StoredChat, RepositoryError>;
     /** Changes a group's name, lead or archived time; fields left out stay as they are. */
     readonly updateChat: (
       input: ChatScope & {
@@ -973,7 +962,7 @@ export class AvalonChatRepository extends Context.Service<
         readonly defaultAnswerer?: boolean;
         readonly archivedAt?: IsoDateTime;
       },
-    ) => Effect.Effect<AvalonChat, RepositoryError>;
+    ) => Effect.Effect<StoredChat, RepositoryError>;
     readonly findClientMessage: (
       input: MemberScope & {
         readonly kind: "send" | "act" | "task-card";
@@ -1056,10 +1045,6 @@ export class AvalonChatRepository extends Context.Service<
       input: MemberScope & { readonly updatedAt: IsoDateTime },
     ) => Effect.Effect<number | undefined, RepositoryError>;
     readonly unreadCount: (input: MemberScope) => Effect.Effect<number, RepositoryError>;
-    /** A task's live reference, as its chat carries it. */
-    readonly taskRef: (
-      input: Scope & { readonly recordId: string },
-    ) => Effect.Effect<Option.Option<AvalonChatTaskRef>, RepositoryError>;
     /** `unreadCount` of each chat the person is in, by chat id. */
     readonly unreadCounts: (
       input: Scope & { readonly personId: AvalonPersonId },
@@ -1289,51 +1274,25 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toRepositoryError("AvalonChatRepository.getAgent")),
   );
-  const hydrateTasks = Effect.fnUntraced(function* (
-    orgId: AvalonOrgId,
-    rows: ReadonlyArray<ChatRow>,
-  ): Effect.fn.Return<ReadonlyArray<AvalonChat>, RepositoryError> {
-    const taskIds = [
-      ...new Set(rows.flatMap((row) => (row.taskRecordId === null ? [] : [row.taskRecordId]))),
-    ];
-    if (taskIds.length === 0) {
-      return rows.map(({ taskRecordId: _id, ...chat }) => chat);
-    }
-    const byId = yield* chatRefsFor(orgId, taskIds).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(toRepositoryError("AvalonChatRepository.taskRefs")),
-    );
-    return rows.map(({ taskRecordId, ...chat }) => {
-      const task = taskRecordId === null ? undefined : byId.get(taskRecordId);
-      return task === undefined ? chat : { ...chat, task };
-    });
-  });
-
   const chatOne = Effect.fn("AvalonChatRepository.getChat")(
     function* (input: Scope & { readonly chatId: AvalonChatId }) {
-      const found = yield* SqlSchema.findOneOption({
+      return yield* SqlSchema.findOneOption({
         Request: Schema.Unknown,
         Result: ChatRow,
         execute: () =>
           sql`SELECT ${sql.literal(chatColumns)} FROM avalon_chats WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`,
       })(input).pipe(NodeSqliteClient.readOnly);
-      if (Option.isNone(found)) return Option.none<AvalonChat>();
-      const [hydrated] = yield* hydrateTasks(input.orgId, [found.value]);
-      return Option.some(hydrated!);
     },
     Effect.mapError(toRepositoryError("AvalonChatRepository.getChat")),
   );
   const chatByTask = Effect.fn("AvalonChatRepository.getChatByTask")(
     function* (input: Scope & { readonly taskRecordId: string }) {
-      const found = yield* SqlSchema.findOneOption({
+      return yield* SqlSchema.findOneOption({
         Request: Schema.Unknown,
         Result: ChatRow,
         execute: () =>
           sql`SELECT ${sql.literal(chatColumns)} FROM avalon_chats WHERE org_id = ${input.orgId} AND task_record_id = ${input.taskRecordId}`,
       })(input).pipe(NodeSqliteClient.readOnly);
-      if (Option.isNone(found)) return Option.none<AvalonChat>();
-      const [hydrated] = yield* hydrateTasks(input.orgId, [found.value]);
-      return Option.some(hydrated!);
     },
     Effect.mapError(toRepositoryError("AvalonChatRepository.getChatByTask")),
   );
@@ -2107,7 +2066,7 @@ const make = Effect.gen(function* () {
     ),
     listChats: Effect.fn("AvalonChatRepository.listChats")(
       function* (input) {
-        const rows = yield* SqlSchema.findAll({
+        return yield* SqlSchema.findAll({
           Request: Schema.Unknown,
           Result: ChatRow,
           execute: () =>
@@ -2115,7 +2074,6 @@ const make = Effect.gen(function* () {
               ${input.chatIds === undefined ? sql`` : sql`AND chat_id IN ${idsIn(input.chatIds)}`}
               ORDER BY last_message_at DESC, chat_id`,
         })(input).pipe(NodeSqliteClient.readOnly);
-        return yield* hydrateTasks(input.orgId, rows);
       },
       Effect.mapError(toRepositoryError("AvalonChatRepository.listChats")),
     ),
@@ -2735,8 +2693,7 @@ const make = Effect.gen(function* () {
             );
             // Named as it is made: one nobody is in yet is the owners' until its people say more.
             yield* scopes.followChatFacts(input.orgId, found.chatId);
-            const [hydrated] = yield* hydrateTasks(input.orgId, [found]);
-            return hydrated!;
+            return found;
           }),
         );
       },
@@ -3144,7 +3101,7 @@ const make = Effect.gen(function* () {
             const inserted =
               yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
  author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, attachments_json, refs_json, intent, mentions_json, reply_to,
- widget_id, floor_run_id, status, sent_by, client_message_id, created_at, edited_at, silent, form, relay_json, origin_json, when_json, embeds_json, source_wakeup_id, posting_wakeup_id, ask_ref_json, file_refs_json, tool_lapsed_json)
+ widget_id, floor_run_id, status, sent_by, client_message_id, created_at, edited_at, silent, form, relay_json, origin_json, when_json, embeds_json, source_wakeup_id, posting_wakeup_id, ask_ref_json, file_refs_json)
  VALUES (${input.messageId}, ${input.orgId}, ${input.chatId}, ${seq}, ${author._tag},
  ${member?.principal._tag === "person" ? member.principal.personId : null}, ${member?.principal._tag === "agent" ? member.principal.agentId : null},
  ${agent?.ownerPersonId ?? null}, ${author._tag === "agent" ? author.threadId : null},
@@ -3156,15 +3113,13 @@ const make = Effect.gen(function* () {
  ${input.when === undefined ? null : yield* encodeWhen(input.when)},
  ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}, ${sourceWakeupId}, ${postingWakeupId},
  ${input.askRef === undefined ? null : yield* encodeAskRef(input.askRef)},
- ${input.fileRefs === undefined || input.fileRefs.length === 0 ? null : yield* encodeFileRefs(input.fileRefs.map(({ id }) => ({ id })))},
- ${input.toolLapsed === undefined ? null : yield* encodeToolLapsed(input.toolLapsed)})
+ ${input.fileRefs === undefined || input.fileRefs.length === 0 ? null : yield* encodeFileRefs(input.fileRefs.map(({ id }) => ({ id })))})
  ON CONFLICT DO NOTHING RETURNING message_id`;
             if (inserted.length === 0)
               return yield* new AvalonChatError({
                 reason: "not_found",
                 message: "Avalon Flow record not found.",
               });
-            // A notice's own names are kept before it (`keepNoticeNames`).
             if (named.json !== null) yield* keepNames(input.orgId, input.messageId, named.json);
             yield* keepFigures(input, placed.figures);
             const turnOf = postingWakeupId ?? (author._tag === "agent" ? (posted ?? null) : null);
@@ -3449,14 +3404,6 @@ const make = Effect.gen(function* () {
       Effect.mapError(toRepositoryError("AvalonChatRepository.markUnread")),
     ),
     unreadCount,
-    taskRef: Effect.fn("AvalonChatRepository.taskRef")(function* (input) {
-      return Option.fromUndefinedOr(
-        (yield* chatRefsFor(input.orgId, [input.recordId]).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(toRepositoryError("AvalonChatRepository.taskRefs")),
-        )).get(input.recordId),
-      );
-    }),
     unreadCounts: Effect.fn("AvalonChatRepository.unreadCounts")(
       function* (input) {
         const rows = yield* unreadByChat(input, sql`1 = 1`);
@@ -3562,7 +3509,6 @@ const make = Effect.gen(function* () {
         yield* sql`DELETE FROM avalon_floor_grants WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM avalon_floor_notices WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM avalon_floor_runs WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
-        yield* sql`DELETE FROM avalon_ping_deliveries WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM avalon_handoffs WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM avalon_reactions WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* keepFileAccess({

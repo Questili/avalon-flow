@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 import { ANY, type CList, type T } from "../lang.ts";
+import { knows } from "../sight.ts";
 import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
 import { rightsOf } from "./rights.ts";
@@ -87,6 +88,8 @@ export type ListSpec = {
   readonly insteadOf?: string | undefined;
   readonly size: number;
   readonly withAdd: boolean;
+  /** Behind another tab, for a reader that asks for its rows when it is opened. */
+  readonly later?: boolean | undefined;
 };
 export type Grouped = { readonly type: T; readonly values: ReadonlyArray<Raw> };
 
@@ -137,6 +140,17 @@ const buttonOpen = (room: Room, button: string, ofKind: string | undefined) => {
   return ofKind !== undefined && room.rights.may(ofKind, button);
 };
 
+/** Rows can be brought in where the Space's own pages add or list them; what only a record's page holds goes in there. */
+export const takesRows = ({ screens }: SpaceOutline, kind: string) =>
+  Object.values(screens).some(
+    ({ of, ...blocks }) =>
+      of === undefined &&
+      Object.values(blocks).some((held) => {
+        const block = held as BlockDef | null | undefined;
+        return block?.list === kind || block?.buttons?.includes(`add ${kind}`) === true;
+      }),
+  );
+
 export const cardOf = (
   room: Room,
   outline: SpaceOutline,
@@ -163,7 +177,13 @@ export const cardOf = (
       const held = room.c.kinds[kind]!;
       const { one, many } = kindWords(kind, held.d as never);
       const stages = room.rights.reads(kind, "stage") ? stageLabels(held, room.c) : [];
-      return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
+      return {
+        kind,
+        one,
+        many,
+        stages,
+        ...(room.rights.may(kind, "add") && takesRows(outline, kind) ? { add: true } : {}),
+      };
     }),
     paused: room.company.paused.has(outline.space),
     ...(holder === undefined
@@ -213,6 +233,20 @@ const linksTo = (room: Room, kind: string, to: string) =>
       (field.ty.to === to || field.ty.to === ANY),
   );
 
+/** No page has a button for adding one, and no step or record of another kind brings it. */
+const nowhereAdded = (room: Room, kind: string) =>
+  room.c.kinds[kind]!.part === undefined &&
+  !room.outlines.some(({ screens }) =>
+    Object.values(screens).some((blocks) =>
+      Object.values(blocks).some((block) =>
+        (block as BlockDef | null)?.buttons?.includes(`add ${kind}`),
+      ),
+    ),
+  ) &&
+  !Object.values(room.c.kinds).some((one) =>
+    Object.values(one.makes).some((makes) => makes.kind === kind),
+  );
+
 export const specOf = (
   room: Room,
   outline: SpaceOutline,
@@ -244,11 +278,16 @@ export const specOf = (
     ...(field === undefined ? {} : { linked: { field, to: about!.id } }),
     ...(from === undefined ? {} : { from }),
     size: isPast(room.c, list) ? SHORT_PAGE : FIRST_PAGE,
-    withAdd: about !== undefined,
+    withAdd:
+      about !== undefined ||
+      (from === undefined && block.instead_of === undefined && nowhereAdded(room, list.kind)),
   };
 };
 
-/** What a list shows when nobody wrote it: its title, then what matters on any kind. */
+/**
+ * What a list shows when nobody wrote it: its title, the records each can't be without (two may have
+ * one name, and differ in whose they are), then what matters on any kind.
+ */
 export const plainColumns = (room: Room, kind: string, without?: string) => {
   const held = room.c.kinds[kind]!;
   const names = Object.keys(held.fields).filter(
@@ -258,6 +297,10 @@ export const plainColumns = (room: Room, kind: string, without?: string) => {
     names.find((name) => types.includes(held.fields[name]!.ty.t));
   const chosen = [
     held.title[0],
+    ...names.filter((name) => {
+      const { d, ty } = held.fields[name]!;
+      return d.need === true && ty.t === "link";
+    }),
     held.stages.length > 0 ? "stage" : undefined,
     nameOf(held.waits[0]?.who) ?? first("person"),
     nameOf(held.waits[0]?.until) ?? first("date"),
@@ -283,6 +326,8 @@ export const linkedSpecs = (
       )
       .map((field) => {
         const { many } = kindWords(kind, room.c.kinds[kind]!.d as never);
+        const source = homeOf(room, kind);
+        const near = source !== undefined && source.space === homeOf(room, about.kind)?.space;
         return {
           id: `${LINKED}${kind}.${field.name}`,
           kind,
@@ -290,7 +335,7 @@ export const linkedSpecs = (
           show: plainColumns(room, kind, field.name),
           views: ["rows"],
           linked: { field: field.name, to: about.id },
-          from: homeOf(room, kind)?.name ?? many,
+          ...(near ? {} : { from: source?.name ?? many }),
           auto: true,
           size: SHORT_PAGE,
           withAdd: true,
@@ -370,6 +415,7 @@ export type PageInput = {
   readonly space: string;
   readonly screen?: string | undefined;
   readonly record?: string | undefined;
+  readonly oneTab?: boolean | undefined;
 };
 /** Finds the Space, the record and the screen, or nothing when any of them isn't this person's. */
 export const openPage = Effect.fnUntraced(function* (room: Room, input: PageInput) {
@@ -377,7 +423,9 @@ export const openPage = Effect.fnUntraced(function* (room: Room, input: PageInpu
   if (asked === undefined || cardOf(room, asked) === undefined) return;
   if (input.record === undefined) {
     const screen = screenFor(room, asked, input);
-    return screen === undefined ? undefined : { outline: asked, screen, about: undefined };
+    return screen === undefined
+      ? undefined
+      : { outline: asked, screen, about: undefined, held: blocksOf(room, asked, screen) };
   }
   const about = yield* room.store.record(room.org, room.who, input.record);
   if (about === undefined) return;
@@ -385,19 +433,13 @@ export const openPage = Effect.fnUntraced(function* (room: Room, input: PageInpu
   const home = homeOf(room, about.kind) ?? asked;
   const outline = screenFor(room, asked, input, about) === undefined ? home : asked;
   if (cardOf(room, outline) === undefined) return;
-  return { outline, screen: screenFor(room, outline, input, about) ?? about.kind, about };
+  const own = screenFor(room, outline, input, about);
+  // Without a page of its own it is named by its kind, and a list may stand under that name.
+  const held = own === undefined ? [] : blocksOf(room, outline, own);
+  return { outline, screen: own ?? about.kind, about, held };
 });
 
 /** Every record of a kind this person can open. */
-/** With what each one can't be without: two may have one name, and differ in whose they are. */
-const pickColumns = (room: Room, kind: string) => {
-  const held = room.c.kinds[kind]!;
-  const [title, ...rest] = plainColumns(room, kind);
-  const of = Object.values(held.fields).flatMap((field) =>
-    field.d.need === true && field.ty.t === "link" ? [field.name] : [],
-  );
-  return [...new Set([...(title === undefined ? [] : [title]), ...of, ...rest])];
-};
 export const pickSpec = (room: Room, kind: string): ListSpec | undefined =>
   !Object.hasOwn(room.c.kinds, kind) || !room.rights.opens(kind)
     ? undefined
@@ -405,7 +447,7 @@ export const pickSpec = (room: Room, kind: string): ListSpec | undefined =>
         id: `${PICK}${kind}`,
         kind,
         label: kindWords(kind, room.c.kinds[kind]!.d as never).many,
-        show: pickColumns(room, kind),
+        show: plainColumns(room, kind),
         views: ["rows"],
         size: FIRST_PAGE,
         withAdd: true,
@@ -423,16 +465,16 @@ export const listSpec = Effect.fnUntraced(function* (
   }
   const opened = yield* openPage(room, input);
   if (opened === undefined) return;
-  const { outline, screen, about } = opened;
-  const specs = blocksOf(room, outline, screen).flatMap(
-    (one) => specOf(room, outline, one, about) ?? [],
-  );
+  const { outline, about, held } = opened;
+  const specs = held.flatMap((one) => specOf(room, outline, one, about) ?? []);
   const all = about === undefined ? specs : [...specs, ...linkedSpecs(room, about, specs)];
   const spec = all.find((one) => one.id === input.block);
   return spec && { spec, about };
 });
 
-export const isPausedFor = (company: Company, kind: string) => {
+/** What the Space of this kind is called while it is paused. Only whoever knows of the kind is told. */
+export const isPausedFor = (company: Company, who: Who, kind: string) => {
+  if (!knows(company.c, who, kind)) return undefined;
   const home = outlinesFor(company).find((outline) => outline.kinds.includes(kind));
   return home !== undefined && company.paused.has(home.space) ? home.name : undefined;
 };
@@ -501,8 +543,8 @@ export const listBlock = (
   const parentLocked =
     kind.part !== undefined &&
     about?.kind === kind.part.to &&
-    about.stage !== null &&
-    c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true;
+    (about.closed !== undefined ||
+      (about.stage !== null && c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true));
   const draw = (lookup: Lookup): AvalonEngineListBlock => {
     const asking = { ...askingOf(room), lookup };
     const add = spec.withAdd ? addDoable(asking, spec.kind, about) : undefined;
@@ -546,6 +588,7 @@ export const listBlock = (
       empty: spec.list?.where === undefined ? `No ${many} yet.` : `No ${many} here now.`,
       ...(spec.from === undefined ? {} : { from: spec.from }),
       ...(spec.insteadOf === undefined ? {} : { insteadOf: spec.insteadOf }),
+      ...(spec.later && answer.count > 0 ? { later: true as const } : {}),
     };
   };
   const grouped: Grouped | undefined =

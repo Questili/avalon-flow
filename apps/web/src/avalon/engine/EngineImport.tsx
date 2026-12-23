@@ -272,11 +272,9 @@ export function EngineImportPanel(props: {
               {review.check.ready && coming !== null && coming.each.length > 1 ? (
                 <p>{gt`This adds ${{ added: said(coming) }}.`}</p>
               ) : null}
-              <p>
-                {review.check.ready
-                  ? gt`They are added together, or not at all.`
-                  : gt`Nothing is added until every row fits or is skipped.`}
-              </p>
+              {review.check.ready ? null : (
+                <p>{gt`Nothing is added until every row fits or is skipped.`}</p>
+              )}
             </div>
             <Button
               disabled={!review.check.ready || blocked}
@@ -303,6 +301,7 @@ export function EngineImportPanel(props: {
         <EngineImportRuns
           key={picked}
           changes={importing.changes}
+          besides={applied?.batch}
           target={target}
           space={space.space}
           kind={picked}
@@ -480,7 +479,7 @@ function Choose(props: {
               {gt`Drop an Excel or CSV file here, or choose one`}
             </p>
             <p className="text-xs text-muted-foreground">
-              {gt`One row should name the columns. A bank statement can be a PDF too. Up to ${{ count: most }} rows at a time. Nothing is added until you say so.`}
+              {gt`First row names the columns. Up to ${{ count: most }} rows.`}
             </p>
           </div>
           <input

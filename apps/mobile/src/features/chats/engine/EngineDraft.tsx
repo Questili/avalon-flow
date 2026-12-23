@@ -1,7 +1,6 @@
 import {
-  avalonAnswerMismatch,
+  AVALON_DRAFT_DISCARD,
   avalonDraftChanges,
-  avalonDraftClarify,
   avalonDraftFixAll,
   avalonDraftFixOne,
   avalonDraftPlace,
@@ -21,25 +20,18 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Progress } from "../../../components/ui/Progress";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
-import { EngineCan } from "./EngineCan";
 import { engineIcon } from "./engineIcon";
+import { EngineNeedRow } from "./EngineNeedRow";
 import { engineLocale } from "./enginePage";
 import { EngineRulesByChat } from "./EngineRulesByChat";
 import type { EngineAskChief } from "./useEngineBuild";
-
-/** What the owner has answered and noted on one publish card, kept while they look round the draft. */
-export interface EngineCardSaid {
-  readonly checkId: string;
-  readonly answer?: string;
-  readonly why: string;
-}
 
 export interface EngineDraftProps {
   readonly draft: AvalonEngineDraftView;
@@ -62,17 +54,13 @@ export interface EngineDraftProps {
   /** Null when the company has no Chief of staff to ask. */
   readonly chief: EngineAskChief | null;
   readonly zone: string | null;
-  readonly said: EngineCardSaid | null;
-  readonly onSaid: (said: EngineCardSaid) => void;
   readonly onCheck: () => void;
-  readonly onPublish: (
-    card: AvalonEnginePublishCard,
-    answer: string | undefined,
-    why: string | undefined,
-  ) => void;
+  readonly onPublish: (card: AvalonEnginePublishCard, why: string | undefined) => void;
   readonly onOpenLive: () => void;
   /** Opens Connections, for an app this Space needs. */
   readonly onConnect: () => void;
+  /** Throws the draft away; null where this phone may not. */
+  readonly onDiscard: (() => void) | null;
 }
 
 /**
@@ -81,6 +69,7 @@ export interface EngineDraftProps {
  */
 export function EngineDraft(props: EngineDraftProps) {
   const gt = useGT();
+  const m = useMessages();
   const locale = engineLocale(useLocale());
   const { checking, chief, draft, progress, studio, viewers } = props;
   const { report, problems } = avalonDraftStanding(draft, progress);
@@ -93,6 +82,7 @@ export function EngineDraft(props: EngineDraftProps) {
       />
     );
   const blocked = props.busy || !props.online;
+  const { onDiscard } = props;
   const passed = report?.result === "passed";
   const again = report?.result === "unfinished";
   const [viewer] = viewers;
@@ -115,10 +105,10 @@ export function EngineDraft(props: EngineDraftProps) {
           icon={engineIcon(draft.icon)}
           message={
             draft.backTo !== undefined
-              ? gt`This would bring back version ${{ version: draft.backTo }}. Its records are made up, and everyone still uses the live one.`
+              ? gt`This would bring back version ${{ version: draft.backTo }}. Everyone still uses the live one.`
               : draft.over === null
-                ? gt`This is a draft. Nobody is using it yet, and its records are made up.`
-                : gt`This is a draft with made-up records. Everyone still uses the live one.`
+                ? gt`This is a draft. Nobody is using it yet.`
+                : gt`This is a draft. Everyone still uses the live one.`
           }
         />
         {facts.length === 0 ? null : (
@@ -134,7 +124,11 @@ export function EngineDraft(props: EngineDraftProps) {
         <Notice message={gt`You're offline. Connect to check or publish this draft.`} />
       )}
       {studio === null ? null : (
-        <Changes key={draft.rev} isNew={draft.over === null} studio={studio} />
+        <Changes
+          key={draft.rev}
+          // The card to publish it says how it differs from the live one itself.
+          studio={draft.card === null ? studio : { ...studio, sinceLive: [] }}
+        />
       )}
       {props.problem === null || draft.card !== null ? null : (
         <Notice tone="danger" message={props.problem} />
@@ -150,14 +144,7 @@ export function EngineDraft(props: EngineDraftProps) {
           onCheck={props.onCheck}
         />
       ) : draft.card !== null ? (
-        <EnginePublish
-          {...props}
-          key={draft.card.checkId}
-          card={draft.card}
-          name={draft.name ?? draft.card.name}
-          first={draft.over === null}
-          tried={report?.states}
-        />
+        <EnginePublish {...props} key={draft.card.checkId} card={draft.card} />
       ) : (
         <>
           <ListSection>
@@ -171,7 +158,7 @@ export function EngineDraft(props: EngineDraftProps) {
               }
               description={
                 passed
-                  ? gt`Read who will see it and what it does, then put it live.`
+                  ? undefined
                   : again
                     ? [gt`So this can't go live yet. Try it again.`, ...report.unchecked].join("\n")
                     : gt`We try everything people could do in it and look for mistakes. This can take a few minutes.`
@@ -188,6 +175,29 @@ export function EngineDraft(props: EngineDraftProps) {
         </>
       )}
       <EngineRulesByChat name={draft.name ?? gt`Draft`} draft chief={chief} online={props.online} />
+      {onDiscard === null ? null : (
+        <ListSection>
+          <ListActionRow
+            icon="trash"
+            tone="danger"
+            label={m(AVALON_DRAFT_DISCARD.action)}
+            disabled={blocked}
+            onPress={() =>
+              void Dialog.confirm({
+                title: m(
+                  draft.over === null
+                    ? AVALON_DRAFT_DISCARD.title
+                    : AVALON_DRAFT_DISCARD.titleChanges,
+                ),
+                message: m(AVALON_DRAFT_DISCARD.detail),
+                confirmText: m(AVALON_DRAFT_DISCARD.action),
+                destructive: true,
+                onConfirm: onDiscard,
+              })
+            }
+          />
+        </ListSection>
+      )}
     </View>
   );
 }
@@ -195,7 +205,7 @@ export function EngineDraft(props: EngineDraftProps) {
 const CHANGES_SHOWN = 3;
 
 /** What is different, in the host's words: since the last draft first, then against the live one. */
-function Changes(props: { readonly isNew: boolean; readonly studio: AvalonEngineDraftStudio }) {
+function Changes(props: { readonly studio: AvalonEngineDraftStudio }) {
   const gt = useGT();
   const [all, setAll] = useState(false);
   const { besides, last } = avalonDraftChanges(props.studio);
@@ -209,11 +219,7 @@ function Changes(props: { readonly isNew: boolean; readonly studio: AvalonEngine
     <>
       <ListSection
         title={
-          last.length > 0
-            ? gt`Changed since the last draft`
-            : props.isNew
-              ? gt`What this Space includes`
-              : gt`What changes from the live one`
+          last.length > 0 ? gt`Changed since the last draft` : gt`What changes from the live one`
         }
       >
         {shown.map((line) => (
@@ -228,9 +234,7 @@ function Changes(props: { readonly isNew: boolean; readonly studio: AvalonEngine
         )}
       </ListSection>
       {all && rest.length > 0 ? (
-        <ListSection
-          title={props.isNew ? gt`Also in this Space` : gt`Also different from the live one`}
-        >
+        <ListSection title={gt`Also different from the live one`}>
           {rest.map((line) => (
             <ListRowLayout key={line} label={line} />
           ))}
@@ -243,17 +247,14 @@ function Changes(props: { readonly isNew: boolean; readonly studio: AvalonEngine
 function Checking(props: { readonly progress: AvalonEngineCheckProgress | null }) {
   const gt = useGT();
   const working = props.progress?._tag === "working" ? props.progress : null;
-  const said = working?.say ?? gt`Starting`;
+  const label = gt`Checking it`;
   return (
-    <ListSection
-      title={gt`Checking it`}
-      footer={gt`This can take a few minutes. You can leave, and it carries on.`}
-    >
+    <ListSection footer={gt`You can leave, and it carries on.`}>
       <ListRowLayout
-        label={said}
+        label={label}
         meta={
           <Progress
-            label={said}
+            label={label}
             value={working === null || working.of === 0 ? 0 : working.done / working.of}
           />
         }
@@ -329,108 +330,63 @@ function Problems(props: {
 
 const NOTE_MAX = 200;
 
-/** What an owner reads before the tap: who can see it first, then what changes. */
-function EnginePublish(
-  props: EngineDraftProps & {
-    readonly card: AvalonEnginePublishCard;
-    readonly name: string;
-    readonly first: boolean;
-    /** How many situations the check tried. */
-    readonly tried: number | undefined;
-  },
-) {
+/** What an owner reads before the tap: who can open it, or what people will notice. */
+function EnginePublish(props: EngineDraftProps & { readonly card: AvalonEnginePublishCard }) {
   const gt = useGT();
-  const m = useMessages();
-  const locale = engineLocale(useLocale());
-  const { busy, card, chief, first, mayPublish, online, problem } = props;
-  const { part, question } = card;
-  const last = part === undefined || part.at === part.of;
-  const said =
-    props.said?.checkId === card.checkId ? props.said : { checkId: card.checkId, why: "" };
-  const waits = question !== undefined && said.answer === undefined;
-  const { tried } = props;
+  const { busy, card, mayPublish, online, problem } = props;
+  const [why, setWhy] = useState("");
   return (
     <>
       <ListSection
         title={
-          part === undefined
-            ? card.name
-            : gt`${{ name: card.name }}, step ${{ at: part.at }} of ${{ of: part.of }}`
-        }
-        footer={
-          tried === undefined || tried === 0
-            ? gt`Tried with amounts and days right at its rules' limits.`
-            : gt`Tried in ${{ count: tried.toLocaleString(locale) }} situations, with amounts and days right at its rules' limits.`
+          card.backTo !== undefined
+            ? gt`Go back to version ${{ version: card.backTo }} of ${{ name: card.name }}?`
+            : card.isNew
+              ? gt`Publish ${{ name: card.name }}?`
+              : gt`Update ${{ name: card.name }}?`
         }
       >
         {card.lines.map((line) => (
           <ListRowLayout key={line} label={line} />
         ))}
+        {card.connects.map((need) => (
+          <EngineNeedRow key={need.need} need={need} onConnect={props.onConnect} />
+        ))}
       </ListSection>
-      {question === undefined ? null : (
-        <ListSection title={question.ask}>
-          {question.answers.map((one) => (
-            <ListChoiceRow
-              key={one}
-              label={one}
-              selected={said.answer === one}
-              disabled={busy}
-              onPress={() => props.onSaid({ ...said, answer: one })}
-            />
+      {card.itself.length === 0 ? null : (
+        <ListSection title={gt`By itself, as you`}>
+          {card.itself.map((line) => (
+            <ListRowLayout key={line} label={line} />
           ))}
         </ListSection>
       )}
-      {card.can === undefined ? null : <EngineCan can={card.can} onConnect={props.onConnect} />}
-      {first || !last ? null : (
-        <ListSection footer={gt`You don't have to. It shows beside this version later.`}>
+      {card.isNew ? null : (
+        <ListSection>
           <AvalonWorkTextField
-            label={gt`Why this change`}
-            value={said.why}
+            label={gt`Why this change (optional)`}
+            value={why}
             maxLength={NOTE_MAX}
             wraps
             disabled={busy || !mayPublish}
-            onChangeText={(why) => props.onSaid({ ...said, why })}
+            onChangeText={setWhy}
           />
         </ListSection>
       )}
-      {problem === null ? null : (
-        <Notice
-          tone="danger"
-          message={problem}
-          {...(chief !== null && question !== undefined && avalonAnswerMismatch(problem)
-            ? {
-                action: {
-                  label: gt`Tell Chief of staff`,
-                  pending: chief.busy,
-                  onPress: () =>
-                    chief.ask(avalonDraftClarify(m, props.name, question.ask, said.answer)),
-                },
-              }
-            : {})}
-        />
-      )}
+      {problem === null ? null : <Notice tone="danger" message={problem} />}
       <View className="gap-2">
         <Button
           fullWidth
           tone="primary"
-          label={
-            !last
-              ? gt`Go to step ${{ next: (part?.at ?? 1) + 1 }}`
-              : first
-                ? gt`Start using ${card.name}`
-                : gt`Put this version live`
-          }
-          disabled={waits || !online || !mayPublish}
+          label={card.backTo !== undefined ? gt`Go back` : card.isNew ? gt`Publish` : gt`Update`}
+          disabled={!online || !mayPublish}
           loading={busy}
-          onPress={() => props.onPublish(card, said.answer, said.why.trim() || undefined)}
+          onPress={() => props.onPublish(card, why.trim() || undefined)}
         />
-        {!mayPublish || waits ? (
+        {mayPublish ? null : (
           <Text textRole="footnote" className="px-2 text-foreground-muted">
-            {mayPublish
-              ? gt`Answer the question first.`
-              : gt`Use a phone where you signed in as an owner to publish.`}
+            {gt`Use a phone where you signed in as an owner to publish.`}
           </Text>
-        ) : null}
+        )}
       </View>
     </>
   );

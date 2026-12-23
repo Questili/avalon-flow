@@ -1,11 +1,11 @@
 import { avalonComputerNoticeId, avalonNoticesOnlyChat } from "@t3tools/contracts";
 import { AVALON_MY_MAILBOX_COPY } from "@t3tools/client-runtime/avalon/avalonConnections";
-import { AVALON_WAITING_TITLE } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { AVALON_RULES_COPY } from "@t3tools/client-runtime/avalon/avalonRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 import type { StaticScreenProps } from "@react-navigation/native";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
+import { AvalonEngineColumnScreen } from "./engine/AvalonEngineColumnScreen";
 import { AvalonEngineFormScreen } from "./engine/AvalonEngineFormScreen";
 import { AvalonEngineHistoryScreen } from "./engine/AvalonEngineHistoryScreen";
 import { AvalonEngineManageScreen } from "./engine/govern/AvalonEngineManageScreen";
@@ -220,6 +220,10 @@ export const AVALON_SCREENS = {
     screen: AvalonEngineHistoryScreen,
     options: pageRoute(),
   }),
+  AvalonEngineColumn: createNativeStackScreen({
+    screen: AvalonEngineColumnScreen,
+    options: pageRoute(),
+  }),
   AvalonEngineForm: createNativeStackScreen({
     screen: AvalonEngineFormScreen,
     options: sheetRoute({ detent: 0.75, androidFit: true }),
@@ -233,9 +237,10 @@ export const AVALON_SCREENS = {
     screen: AvalonWaitingScreen,
     linking: {
       path: "kin/:environmentId/:orgId/waiting",
-      alias: ["kin/waiting"],
+      // Where a push and an old link lead.
+      alias: ["kin/waiting", "kin/:environmentId/:orgId/bell"],
     },
-    options: pageRoute({ title: AVALON_WAITING_TITLE }),
+    options: pageRoute(),
   }),
   AvalonMemory: createNativeStackScreen({
     screen: AvalonMemoryScreen,

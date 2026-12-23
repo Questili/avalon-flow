@@ -1,11 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AvalonChatError, AvalonPersonId } from "@t3tools/contracts";
+import { AVALON_OWNER_NAME_UNSET, AvalonChatError, AvalonPersonId } from "@t3tools/contracts";
 
 import {
   AVALON_GITHUB_LOGIN,
   avalonGithubLoginFailure,
   avalonGithubLoginInput,
   avalonHoursLine,
+  avalonOwnerToName,
   avalonParseRoleTags,
   avalonProfileChanges,
   avalonProfileDraft,
@@ -158,6 +159,20 @@ describe("a GitHub username", () => {
   it("tells someone whose own username waits who confirms it, the same on web and phone", () => {
     expect(AVALON_GITHUB_LOGIN.waiting).toBe("Waiting for an owner to confirm it");
     expect(AVALON_GITHUB_LOGIN.confirmedBy).toContain("An owner confirms it in Team");
+  });
+});
+
+describe("avalonOwnerToName", () => {
+  it("asks only the owner, and only while nobody has said their name", () => {
+    const asha = profile.personId;
+    const unnamed = { ...profile, displayName: AVALON_OWNER_NAME_UNSET };
+    const held = { profiles: [unnamed], ownerPersonId: asha };
+    expect(avalonOwnerToName(held, asha)).toBe(unnamed);
+    expect(avalonOwnerToName({ ...held, profiles: [profile] }, asha)).toBeNull();
+    expect(
+      avalonOwnerToName({ ...held, ownerPersonId: AvalonPersonId.make("rhea") }, asha),
+    ).toBeNull();
+    expect(avalonOwnerToName(null, asha)).toBeNull();
   });
 });
 

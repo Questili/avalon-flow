@@ -6,7 +6,6 @@ import {
   type AvalonPersonId,
   STORED_ID,
 } from "@t3tools/contracts";
-import { keepNoticeNames, type NamedKey } from "../chat/messageLinks.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -14,7 +13,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { queuePersonPush } from "../push/personPost.ts";
 import { holdFor, holdLine } from "../triggers/quietHold.ts";
 
 const HOLDER_ID = STORED_ID.holderDash;
@@ -60,19 +58,15 @@ export const noticeHolder = Effect.fn("AvalonPulse.noticeHolder")(function* (inp
   readonly key: string;
   /** Drawn as a page under the reader's greeting (`AvalonMessage.form`). */
   readonly form?: "brief";
-  /** Which record each title in `body` means. */
-  readonly names?: ReadonlyArray<NamedKey>;
-  readonly requestedBy?: { readonly senderId: AvalonPersonId; readonly sourceChatId: AvalonChatId };
 }) {
-  const { orgId, personId, body, requestedBy } = input;
+  const { orgId, personId, body } = input;
   const chats = yield* Effect.serviceOption(AvalonChatService);
   if (Option.isNone(chats)) return undefined;
-  const sql = yield* SqlClient.SqlClient;
   const chatId = yield* holderChat(orgId, personId, input.agentId);
   if (chatId === undefined) return undefined;
   const messageId = AvalonMessageId.make(`${HOLDER_ID}${input.key}`);
   const held = yield* holdFor({ orgId, personId, chatId });
-  if (held !== undefined && (requestedBy === undefined || held.why === "away")) {
+  if (held !== undefined) {
     yield* holdLine({
       orgId,
       chatId,
@@ -85,30 +79,21 @@ export const noticeHolder = Effect.fn("AvalonPulse.noticeHolder")(function* (inp
     });
     return messageId;
   }
-  const chat = chats.value;
-  const post = chat.notice({
-    orgId,
-    chatId,
-    messageId,
-    audience: "chat",
-    body,
-    ...(input.form === undefined ? {} : { form: input.form }),
-  });
-  const posted = yield* sql
-    .withTransaction(
-      keepNoticeNames(orgId, messageId, input.names ?? []).pipe(
-        Effect.andThen(post),
-        Effect.tap(() =>
-          requestedBy === undefined
-            ? Effect.void
-            : queuePersonPush({ orgId, chatId, personId, messageId, ...requestedBy }, chat),
-        ),
-      ),
-    )
+  const posted = yield* chats.value
+    .notice({
+      orgId,
+      chatId,
+      messageId,
+      audience: "chat",
+      body,
+      ...(input.form === undefined ? {} : { form: input.form }),
+    })
     .pipe(
       Effect.as(true),
       Effect.catch((cause) =>
-        Effect.logWarning("Avalon couldn't tell a holder", { orgId, cause }).pipe(Effect.as(false)),
+        Effect.logWarning("Avalon couldn't post a morning page", { orgId, cause }).pipe(
+          Effect.as(false),
+        ),
       ),
     );
   return posted ? messageId : undefined;

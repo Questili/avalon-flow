@@ -92,25 +92,21 @@ export const LeadsResult = Schema.Struct({
 export const HandOffInput = Schema.Struct({
   to: TrimmedNonEmptyString.check(Schema.isMaxLength(80)).pipe(
     Schema.annotateEncoded({
-      description: "The agent to pass it to, by name or domain, as avalon_leads lists them.",
+      description: "By name or domain.",
     }),
   ),
   request: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).pipe(
     Schema.annotateEncoded({
       description:
-        "What you are passing on, with anything useful you already found. Their own message goes along with it. When a teammate asked, they read this in their chat with that agent: write it for them, and put in nothing they may not know.",
+        "What you are passing on, with anything useful you found. Their own message goes along.",
     }),
   ),
   sourceEventId: TurnEvent,
-  wantsAnswer: Schema.Boolean.annotate({
-    description:
-      "true: you need their answer to finish the owner's request. false: the job is theirs to finish.",
-  }),
+  wantsAnswer: Schema.Boolean,
   fact: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(300)).pipe(
       Schema.annotateEncoded({
-        description:
-          "From a check-in: the key of the pulse fact the other agent should act on, as pulse_read gives it.",
+        description: "The pulse fact's key, from a check-in.",
       }),
     ),
   ),
@@ -133,8 +129,7 @@ export const TakePrivateInput = Schema.Struct({
   agent: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(80)).pipe(
       Schema.annotateEncoded({
-        description:
-          "Another agent in this group who should answer it, by name or domain. Leave out to answer it yourself.",
+        description: "Another agent here who should answer it, by name or domain.",
       }),
     ),
   ),
@@ -169,14 +164,12 @@ export const RelayInput = Schema.Struct({
   urgent: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(200)).pipe(
       Schema.annotateEncoded({
-        description:
-          "Only when it can't wait for their quiet hours to end: why, in a few words. Logged; it skips quiet hours and rings them.",
+        description: "Only when it can't wait for their quiet hours to end: why, in a few words.",
       }),
     ),
   ),
   checkIn: Schema.optional(Schema.Boolean).annotate({
-    description:
-      "true: not now but at their next check-in, whichever agent runs it, which Avalon Flow gives it to tell them once. Only to someone a check-in reaches.",
+    description: "true: told at their next check-in, not now.",
   }),
   files: Schema.optional(FilesToSend),
 });

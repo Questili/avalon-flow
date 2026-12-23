@@ -1,3 +1,4 @@
+import { makeAvalonBellClient } from "@t3tools/client-runtime/avalon/avalonBellClient";
 import { makeAvalonClient } from "@t3tools/client-runtime/avalon/avalonClient";
 import { makeAvalonScreenReads } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAccess";
@@ -97,6 +98,9 @@ export const refreshAvalonAgents = avalon.refreshAvalonAgents;
 export const refreshAvalonBriefs = avalon.refreshAvalonBriefs;
 export const refreshAvalonHost = avalon.refreshAvalonHost;
 export const refreshAvalonCacheDays = avalon.refreshAvalonCacheDays;
+
+/** What Avalon Flow told this person, on this phone's connection. */
+export const avalonBell = makeAvalonBellClient(connectionAtomRuntime);
 
 /** Push uses the phone's runtime; the rest is the shared client. */
 export const avalonClient = {

@@ -51,7 +51,7 @@ export const KeySpaceFindInput = Schema.Struct({
 });
 
 export const KeySpaceDoInput = Schema.Struct({
-  ...SpaceDoInput.fields,
+  commands: SpaceDoInput.fields.commands,
   requestId: Schema.optional(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
       description:
@@ -81,7 +81,7 @@ const turnOf = Effect.fn("AvalonTasksKeySpaces.turn")(function* (live: LiveTasks
     build,
     orgId,
     asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
-    chief: owner && live.reach === "everything",
+    own: owner && live.reach === "everything",
     wakeupId: null,
     woken: false,
   } satisfies SpaceTurn;
@@ -89,7 +89,7 @@ const turnOf = Effect.fn("AvalonTasksKeySpaces.turn")(function* (live: LiveTasks
 
 const builderOf = Effect.fn("AvalonTasksKeySpaces.builder")(function* (holder: TasksKeyHolder) {
   const turn = yield* turnOf(yield* verifyLiveKey(holder));
-  if (!turn.chief)
+  if (!turn.own)
     return yield* new AvalonChatError({ reason: "not_allowed", message: BUILD_REFUSED });
   return turn;
 });

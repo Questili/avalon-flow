@@ -27,6 +27,7 @@ import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { avalonClient } from "./avalonClient";
 import { engineNavStorageKey, getEngineNavPrefs, orderEngineSpaces } from "./avalonEngineNavPrefs";
 import { hasSavedAvalonHost, avalonHostAtom, avalonHostKeptTarget } from "./useAvalonHost";
+import { avalonCodingLanding } from "./avalonRootLanding";
 import { startAvalonStrayThreadLanding } from "./avalonStrayThread";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
 
@@ -35,6 +36,9 @@ export function avalonListAt(pathname: string): AvalonList {
 }
 
 let lastAvalonHref: string | null = null;
+let codingOpen = false;
+/** Whether the page last open in this tab was a coding one, so `/` leads back to coding. */
+export const avalonCodingOpen = () => codingOpen;
 // Kept for the tab, so Settings or Usage reloaded over Avalon doesn't swap the thread list in behind.
 const BEHIND_MODAL_KEY = "t3code:avalon:list-behind-modal";
 const readListBehindModal = (): AvalonList => {
@@ -86,7 +90,7 @@ const CODING_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
 
 // Before environments connect and answer, the resolver reads `none` or a host it hasn't probed; only a
 // connected environment can say whether Avalon still runs.
-const settledAvalonHostAtom = Atom.make((get): AvalonHost => {
+export const settledAvalonHostAtom = Atom.make((get): AvalonHost => {
   const host = get(avalonHostAtom);
   if (host._tag === "host") {
     return host.connected && host.probe._tag !== "pending" ? host : { _tag: "searching" };
@@ -99,8 +103,8 @@ const settledAvalonHostAtom = Atom.make((get): AvalonHost => {
 }).pipe(Atom.withLabel("avalon:host-settled"));
 
 /**
- * Remembers the last Avalon page, and always opens a fresh launch to Avalon while a host runs it.
- * Only a launch at `/` is redirected; a deep link or a reload keeps its page.
+ * Remembers the last Avalon page, and opens a launch at `/` straight to Avalon in a browser that has
+ * used it. A first sign-in, and `/` later on, are `AvalonHomeGate`'s.
  */
 export function startAvalonListTracking(
   router: AnyRouter,
@@ -116,6 +120,7 @@ export function startAvalonListTracking(
       } catch {}
     listBehindModal = list;
     if (pathname === "/") return;
+    codingOpen = avalonCodingLanding(pathname) !== null;
     if (list === "avalon") lastAvalonHref = href;
   };
   record();
@@ -153,16 +158,7 @@ export function startAvalonListTracking(
       }
     });
   };
-  if (router.state.location.pathname === "/") {
-    if (hasSavedAvalonHost()) void openStartList();
-    // A host first found during this launch still opens it to Avalon.
-    else
-      whenSettled((host) => {
-        if (host._tag === "host" && router.state.location.pathname === "/") {
-          void router.navigate({ to: "/avalon", replace: true });
-        }
-      });
-  }
+  if (hasSavedAvalonHost()) void openStartList();
 
   const stopStrayLanding = startAvalonStrayThreadLanding(router, registry);
 
@@ -226,7 +222,7 @@ export function registerAvalonListCommands(
   const stopDestinations = registerCommands(
     {},
     {
-      // Over Avalon, ⌘1..⌘9 (Ctrl elsewhere) jump to Chats, Files, Waiting on you, and the
+      // Over Avalon, ⌘1..⌘9 (Ctrl elsewhere) jump to Home, Files, and the
       // person's visible Spaces in their order, even while a narrow sidebar sheet is closed.
       capture: true,
       when: () => avalonListShownAt(router.state.location.pathname) === "avalon",
@@ -247,7 +243,6 @@ export function registerAvalonListCommands(
         const targets: Array<() => void> = [
           () => void router.navigate({ to: "/avalon/$environmentId/$orgId", params: kept }),
           () => void router.navigate({ to: "/avalon/$environmentId/$orgId/files", params: kept }),
-          () => void router.navigate({ to: "/avalon/$environmentId/$orgId/waiting", params: kept }),
           ...ordered.visible.map(
             (place) => () =>
               void router.navigate({
@@ -316,7 +311,7 @@ export const avalonInboxUnreadAtom = Atom.family((environmentId: EnvironmentId) 
   }).pipe(Atom.withLabel(`avalon:inbox-unread:${environmentId}`)),
 );
 
-/** How many items are waiting on the viewer in the Avalon inbox, for the Waiting on you badge. */
+/** How many items are waiting on the viewer in the Avalon inbox, for Home's badge. */
 export const avalonInboxWaitingCountAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): number => {
     const result = get(avalonClient.inbox({ environmentId, input: {} }));

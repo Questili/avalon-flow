@@ -72,6 +72,8 @@ function OneList(
       base: props.block,
       seq: page.seq,
       saves: 0,
+      // The page opens those it shows: the others stand behind their tabs.
+      shown: false,
     }),
   );
 }

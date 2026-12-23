@@ -159,6 +159,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
 
 import "~/index.css";
 import { act, render } from "../../test/render";
+import { SidebarProvider } from "../components/ui/sidebar";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonChatView } from "./AvalonChatView";
 
@@ -167,11 +168,13 @@ describe("AvalonChatView feed isolation", () => {
     await using _screen = await render(
       <div style={{ height: 600, width: 800, display: "flex" }}>
         <AppAtomRegistryProvider>
-          <AvalonChatView
-            environmentId={EnvironmentId.make("env-1")}
-            orgId="org-1"
-            chatId="chat-iso"
-          />
+          <SidebarProvider>
+            <AvalonChatView
+              environmentId={EnvironmentId.make("env-1")}
+              orgId="org-1"
+              chatId="chat-iso"
+            />
+          </SidebarProvider>
         </AppAtomRegistryProvider>
       </div>,
     );

@@ -1,6 +1,7 @@
 import {
   AuthStandardClientScopes,
   AuthAvalonChatScope,
+  AVALON_OWNER_NAME_UNSET,
   type AuthSessionId,
   AvalonChatError,
   TrimmedNonEmptyString,
@@ -45,7 +46,7 @@ export class AvalonIdentityConfig extends Context.Service<
         Config.withDefault("owner"),
       ),
       ownerDisplayName: Config.schema(TrimmedNonEmptyString, "AVALON_OWNER_DISPLAY_NAME").pipe(
-        Config.withDefault("Owner"),
+        Config.withDefault(AVALON_OWNER_NAME_UNSET),
       ),
     }),
   );

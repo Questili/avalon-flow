@@ -1,3 +1,4 @@
+import { tell } from "../bell/bell.ts";
 import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { legacyAskCall } from "./legacyAsk.testkit.ts";
@@ -2721,11 +2722,7 @@ it.effect("a draft names its actual Send to recipient, only in a teammate's own 
         assert.lengthOf(yield* sql`SELECT 1 FROM avalon_questions WHERE org_id = ${orgId}`, 0);
       }
       const description = JSON.stringify(Schema.toJsonSchemaDocument(LeadDocs.CreateInput).schema);
-      assert.include(description, "Only a teammate's own card has Send to the named approver");
-      assert.include(
-        description,
-        "An owner or co-owner can use the draft without sending it for approval.",
-      );
+      assert.include(description, "a teammate's also has Send to the named approver");
     }).pipe(Effect.provide(layer)),
   ),
 );
@@ -3015,6 +3012,11 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         FROM avalon_widgets WHERE org_id = ${orgId} AND chat_id = ${zoyaChat} AND type = 'doc'
           AND json_extract(state_json, '$.key') IN (${hers.key}, ${others.key})
         ORDER BY rowid`;
+      // A mail she had it answer is hers to send up: she read the card. The ask keeps the mark.
+      const [mailTurn] = yield* sql<{ id: string }>`SELECT m.client_message_id AS id
+        FROM avalon_widgets w JOIN avalon_messages m ON m.message_id = w.message_id
+        WHERE w.widget_id = ${mailCards[0]!.widgetId}`;
+      yield* markOutside({ orgId, wakeupId: mailTurn!.id.split(":")[2]! }, "web:example.org");
       assert.deepStrictEqual(yield* press("zoya", mailCards[0]!.widgetId), {
         to: "Rhea Rao",
         held: false,
@@ -3030,19 +3032,14 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         ).detail,
         "Our retainer is ₹2,50,000 a month.",
       );
+      assert.include(
+        yield* storedStamp(AvalonOrgId.make(orgId), retainer!.questionId),
+        "web:example.org",
+      );
       assert.strictEqual(
         (yield* Effect.flip(press("zoya", mailCards[1]!.widgetId))).message,
         "This draft couldn't go to Rhea Rao from here. Ask in this chat instead.",
       );
-      // A card whose turn read outside text sends nothing up from her press, as that turn could
-      // not; she is told as for any refusal here.
-      yield* markOutside({ orgId, wakeupId: turn }, "web:example.org");
-      const upBefore = yield* ups;
-      assert.deepInclude(yield* Effect.flip(press("zoya", cards[1]!.widgetId)), {
-        reason: "invalid_state",
-        message: "This draft couldn't go to Rhea Rao from here. Ask in this chat instead.",
-      });
-      assert.strictEqual(yield* ups, upBefore);
     }).pipe(Effect.provide(layer)),
   ),
 );
@@ -5131,8 +5128,18 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
       // Asked what needs a yes, her agent's read says what waits for Rhea and that it is Rhea's.
       const meeraChat = yield* chiefChat("meera");
       yield* wakeOn("chief", "meera", meeraChat, "Rhea is away. What needs a yes?");
+      yield* tell({
+        orgId,
+        personId: "meera",
+        news: [{ id: "limit", title: "Mail rule on Accounts", line: "Reached its limit" }],
+      });
       const hers = yield* callAs("chief", "pulse_read", {});
       assert.isTrue(hers.ok, JSON.stringify(hers.value));
+      // What her bell told her, so a bare "done" can be placed.
+      assert.deepStrictEqual(
+        (hers.value.bell as ReadonlyArray<{ told: string }>).map((row) => row.told),
+        ["Mail rule on Accounts · Reached its limit"],
+      );
       const told = hers.value.waitsFor as { person: string; note: string; items: Array<string> };
       assert.strictEqual(told.person, "Rhea Rao");
       assert.include(told.note, "These wait for Rhea Rao, not for Meera Shah");
@@ -5142,7 +5149,9 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
       yield* wakeOn("chief", "rhea", chatOf("chief"), "What needs a yes?");
       assert.notProperty((yield* callAs("chief", "pulse_read", {})).value, "waitsFor");
       yield* wakeOn("chief", "dev", devChat, "What needs a yes?");
-      assert.notProperty((yield* callAs("chief", "pulse_read", {})).value, "waitsFor");
+      const devsRead = (yield* callAs("chief", "pulse_read", {})).value;
+      assert.notProperty(devsRead, "waitsFor");
+      assert.notProperty(devsRead, "bell");
 
       // Rhea decided it, and the card says so; Dev hears it once in the chat he asked in.
       assert.deepInclude((yield* team.widgetOf(fromDevCard)).state, { decidedBy: rhea });
@@ -5158,7 +5167,9 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
         personIds: [AvalonPersonId.make("dev")],
       })).chatId;
       yield* wakeOn("chief", "meera", mixed, "What needs a yes?");
-      assert.notProperty((yield* callAs("chief", "pulse_read", {})).value, "waitsFor");
+      const mixedRead = (yield* callAs("chief", "pulse_read", {})).value;
+      assert.notProperty(mixedRead, "waitsFor");
+      assert.notProperty(mixedRead, "bell");
 
       // Dev's list, open: what waits on Rhea costs it no read while he is a teammate.
       const devReads = countedReads();

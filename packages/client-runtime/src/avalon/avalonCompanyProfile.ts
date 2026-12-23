@@ -10,6 +10,7 @@ import {
   type AvalonWidget,
   type AvalonWidgetId,
 } from "@t3tools/contracts";
+import { avalonCompanySaid } from "@t3tools/shared/avalonProduct";
 import { msg } from "gt-i18n";
 import { avalonRateDay } from "./avalonCurrency.ts";
 import * as Option from "effect/Option";
@@ -31,10 +32,6 @@ export const AVALON_COMPANY = {
   notSet: "Not set",
   countryRequired: msg("Choose a country before saving a draft with an amount."),
   templateName: msg("The starter invoice template needs a legal name."),
-  templateOptional: msg(
-    "Address and bank details are optional for the starter invoice. Other templates may ask for different fields.",
-  ),
-  optional: msg("Optional for the starter invoice"),
   notRegistered: "Not registered for GST",
   timeZone: "Time zone",
   timeZoneUse: "Check-ins, due days and your agents' times follow it.",
@@ -62,24 +59,19 @@ export const AVALON_COMPANY = {
   },
   export: {
     title: "Your data",
-    /** The confirm's short form; the zip's README and the user guide say it in full (`AVALON_EXPORT_HOLDS`). */
-    detail: msg(
-      "One zip of your Spaces and their records, docs and files, your team, the chats you can read, agents and settings, company memory and standing rules.",
-    ),
     leaves: msg(
       "It's not a full backup. Keys, sign-ins and the company's bank details stay out, and so do archived Spaces and chats, private memory and the Trash.",
     ),
-    action: "Download everything",
+    action: "Download",
     preparing: "Preparing…",
     started: "Your download has started.",
     failed: "Couldn't start the download.",
-    share: "Download and share",
   },
 };
 
 /** Web Settings → Company details, said to whoever runs the company. */
 export const AVALON_COMPANY_SETTINGS = {
-  purpose: "Your company's details for invoices and receipts. Only owners see them.",
+  purpose: "Only owners see this.",
   company: "Company",
   companyDetail: "Agents read these only for work that needs them, like an invoice.",
   bank: "Bank account",
@@ -91,8 +83,7 @@ export const AVALON_COMPANY_SETTINGS = {
   save: "Save details",
   countryHelp: "Type a country's name or code, such as India or GB.",
   exportRow: "Download everything",
-  exportDetail: "A copy of your company's work in Avalon Flow, in one zip",
-  exportSubmit: "Download",
+  exportDetail: "A copy of your company's work in Avalon Flow, in one zip.",
   timeAndLimits: "Time and limits",
   timeZoneDetail: (zone: string) => `${zone} · check-ins and due days follow it`,
   timeZoneFromHost: (zone: string) => `${zone}, this computer's · none set yet`,
@@ -346,13 +337,32 @@ const stored = (profile: AvalonCompanyProfile, id: AvalonCompanyFieldId): string
   }
 };
 
-/** This device's region, such as GB from en-GB; null where its locale names none. */
+const ALPHABET = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+const keepsZone = (region: string, zone: string): boolean => {
+  const locale: Intl.Locale & { getTimeZones?: () => ReadonlyArray<string> | undefined } =
+    new Intl.Locale(`und-${region}`);
+  // An old code (UK, DD) reads as the country it is now.
+  return locale.region === region && locale.getTimeZones?.()?.includes(zone) === true;
+};
+const regionsByZone = new Map<string, string | null>();
+
+/**
+ * This device's country: where its clock is, since many computers outside the US are set to US
+ * English; else the one its locale names, such as GB from en-GB. Null where neither says.
+ */
 export function avalonDeviceRegion(): string | null {
   try {
-    const locale =
-      (typeof navigator === "undefined" ? undefined : navigator.language) ??
-      Intl.DateTimeFormat().resolvedOptions().locale;
-    return /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(locale)?.[1] ?? null;
+    const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const language = (typeof navigator === "undefined" ? undefined : navigator.language) ?? locale;
+    const named = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(language)?.[1] ?? null;
+    if (named !== null && keepsZone(named, timeZone)) return named;
+    let zoned = regionsByZone.get(timeZone);
+    if (zoned === undefined) {
+      const codes = ALPHABET.flatMap((first) => ALPHABET.map((second) => first + second));
+      zoned = codes.find((code) => keepsZone(code, timeZone)) ?? null;
+      regionsByZone.set(timeZone, zoned);
+    }
+    return zoned ?? named;
   } catch {
     return null;
   }
@@ -777,6 +787,12 @@ export const AVALON_COUNTRY_ASK = {
   failed: "Couldn't save the country.",
 };
 
+/** The same question asked at the first amount somebody types, before there is a currency for it. */
+export const AVALON_COUNTRY_FIRST = {
+  question: msg("Which country is your company in?"),
+  others: msg("An owner needs to choose the company's country before an amount can be saved."),
+};
+
 /** How a country card closed, in one line. */
 export const avalonCountryAskLine = (
   answered: NonNullable<AvalonCountryCardState["answered"]>,
@@ -812,7 +828,7 @@ export function avalonCountryCardView(widget: AvalonWidget): AvalonCountryCardVi
   const decoded = decodeCountryCard(widget.state);
   if (Option.isNone(decoded)) return null;
   const { company, answered } = decoded.value;
-  const question = AVALON_COUNTRY_ASK.question(company);
+  const question = AVALON_COUNTRY_ASK.question(avalonCompanySaid(company));
   const closed = answered === undefined ? null : avalonCountryAskLine(answered);
   return {
     orgId: widget.orgId,

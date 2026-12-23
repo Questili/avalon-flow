@@ -1,8 +1,9 @@
 import type { AvalonEngineIcon } from "@t3tools/contracts";
 
+import { awakeSources } from "../asleep.ts";
 import type { C, Def } from "../lang.ts";
 import type { Source } from "../types.ts";
-import { yaml } from "../yaml.ts";
+import { yamlOf } from "../yaml.ts";
 import { iconPart } from "./icons.ts";
 
 export type SpaceOutline = {
@@ -20,7 +21,7 @@ export type SpaceOutline = {
 /** What each of these definitions calls itself and brings, live or put away. */
 export const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOutline> =>
   sources.map((source) => {
-    const space = yaml(source.body) as unknown as Def;
+    const space = yamlOf(source) as unknown as Def;
     return {
       space: space.space,
       name: space.name ?? space.space,
@@ -39,10 +40,11 @@ const outlines = new WeakMap<C, ReadonlyArray<SpaceOutline>>();
 export const outlinesFor = (company: {
   readonly c: C;
   readonly sources: ReadonlyArray<Source>;
+  readonly asleep: ReadonlySet<string>;
 }) => {
   let held = outlines.get(company.c);
   if (held === undefined) {
-    held = outlineOf(company.sources);
+    held = outlineOf(awakeSources(company));
     outlines.set(company.c, held);
   }
   return held;

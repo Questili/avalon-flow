@@ -64,6 +64,7 @@ const { state } = vi.hoisted(() => ({
 const press = (props: Props) => props.onPress as (() => void) | undefined;
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
   RefreshControl: () => null,
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   View: ({ children }: Props) => <div>{children}</div>,
@@ -246,7 +247,6 @@ vi.mock("./state/useAvalonReconnect", () => ({
     reconnecting: state.reconnecting,
   }),
 }));
-vi.mock("./state/avalonChatOnly", () => ({ avalonPlacesAtom: () => ({ read: "places" }) }));
 vi.mock("./state/avalonScheduled", () => ({
   avalonScheduled: { listRead: { permissionAtom: () => ({ read: "scheduled" }) } },
 }));
@@ -450,6 +450,7 @@ vi.mock("./components/AvalonScrollView", () => ({
 vi.mock("./components/AvalonLoadFailed", () => ({
   AvalonLoadFailed: ({ title }: Props) => <p data-failed="">{String(title)}</p>,
 }));
+vi.mock("react-native-keyboard-controller", () => ({ useKeyboardState: () => 0 }));
 vi.mock("../../components/ui/Toast", () => ({
   Toast: (props: Props) => {
     const action = props.action as { readonly label: string; readonly onPress: () => void };
@@ -596,11 +597,10 @@ const click = (container: HTMLElement, text: string) =>
   });
 const tab = {
   bottomClearance: 80,
-  settings: { accessibilityLabel: "Settings", onPress: () => {} },
 };
 
 describe("Files on the phone", () => {
-  it("is the Files tab at the top: no Back, Settings in the bar", async () => {
+  it("is the Files tab at the top: no Back", async () => {
     state.list = { path: [], items: [company] };
     const screen = await render(
       <AvalonTabContext value={tab as never}>
@@ -608,7 +608,6 @@ describe("Files on the phone", () => {
       </AvalonTabContext>,
     );
     expect(screen.querySelector("header")?.dataset.back).toBe("no");
-    expect(screen.querySelector("header")?.textContent).toContain("Settings");
   });
 
   it("keeps Recent files in the grid, opening it as a separate read-only page", async () => {

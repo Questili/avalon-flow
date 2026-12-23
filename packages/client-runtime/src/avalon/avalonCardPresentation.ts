@@ -28,6 +28,7 @@ import * as Schema from "effect/Schema";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { avalonHeldLine } from "./avalonAgentRetire.ts";
+import { AVALON_BRIEFS } from "./avalonCheckIns.ts";
 import { avalonBillBatchCardView, type AvalonBillBatchCardView } from "./avalonBills.ts";
 import { avalonChartCardView, type AvalonChartView } from "./avalonChart.ts";
 import { avalonDocCardView, type AvalonDocCardView } from "./avalonDocs.ts";
@@ -359,7 +360,7 @@ const readableTimes = (text: string) =>
 
 function avalonRoutineView(card: AvalonRoutineCard): AvalonDigestCardView {
   return digestView({
-    eyebrow: card.routine === "morning_brief" ? "Morning brief" : "Evening summary",
+    eyebrow: AVALON_BRIEFS.titles[card.routine === "morning_brief" ? "morning" : "evening"],
     title: formatDay(card.day),
     rows: card.rows.map((row, index) => {
       const text = clamp(row.title, 280);
@@ -504,7 +505,8 @@ function lastRunLine(
       // Held by a trouble on Avalon's computer: the note is why, as the trouble's own card says it.
       return note === "" ? "Running now." : `Waiting to run: ${note.replace(/\.$/, "")}.`;
     case "posted":
-      return note === "" ? `Last run ${at}.` : `Last run ${at}: ${note}`;
+      // What it said is a message in this chat.
+      return `Last run ${at}.`;
     case "failed":
       return `The run at ${at} didn't finish.`;
     case "skipped":
@@ -544,7 +546,6 @@ export function avalonScheduledTaskCardView(
           : []),
         ...[avalonAskedByLine(card.askedBy, viewer)].filter((line) => line !== null),
       ];
-  const running = card.lastRun?.status === "running";
   const canAct =
     open && (ownerLevel !== false || (viewer !== null && card.askedBy?.personId === viewer));
   return {
@@ -556,15 +557,12 @@ export function avalonScheduledTaskCardView(
     title,
     agent: null,
     lines,
-    countdown:
-      open && card.status === "active" && nextMs !== null ? { to: nextMs, kind: "run" } : null,
+    countdown: null,
     actions: canAct
-      ? [
-          ...(running ? [] : [actions.run_now]),
-          card.status === "paused" ? actions.resume : actions.pause,
-          actions.edit,
-          actions.delete,
-        ]
+      ? // Scheduled has the rest: a run now, and Delete for one that runs.
+        card.status === "paused"
+        ? [actions.resume, actions.delete]
+        : [actions.pause, actions.edit]
       : [],
     accessibilityLabel: avalonSentences([`Scheduled task: ${title}`, ...lines]),
   };

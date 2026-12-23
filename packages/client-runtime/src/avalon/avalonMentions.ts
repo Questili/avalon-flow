@@ -91,17 +91,6 @@ function avalonMentionSpans(
   return spans.sort((a, b) => a.at - b.at);
 }
 
-/** The members `body` names, in order of first appearance: what the server stores as `mentions`. */
-export function avalonMentionedMembers(
-  body: string,
-  names: ReadonlyArray<AvalonMentionName>,
-): ReadonlyArray<string> {
-  const ordered: Array<string> = [];
-  for (const span of avalonMentionSpans(body, names))
-    for (const memberId of span.memberIds) if (!ordered.includes(memberId)) ordered.push(memberId);
-  return ordered;
-}
-
 /**
  * A message's markdown with each `@Name` that named someone the host says it named (`mentioned`,
  * the message's own `mentions`) set in bold. Code, links and web addresses stay as written.

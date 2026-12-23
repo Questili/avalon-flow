@@ -3,6 +3,14 @@
 A Space can take in what you kept somewhere else: a spreadsheet, a list from another system, or a
 bank statement. You need to be allowed to add to that list.
 
+## Ask an agent to do it
+
+Send an agent the file, or paste the list, and say where it goes: "This is our invoice register, put
+it in." It reads the rows, settles what the file says plainly, and posts one card with the totals,
+what comes with them and what it left out. Nothing is added until you tap it. The numbers, dates,
+stages and payments they had come in with them, cancelled ones too, and one **Undo** under
+**Earlier imports** takes all of it back.
+
 ## Import a list
 
 Open the list, then **More for** that list and **Import**. The Space's own menu has **Import** too,
@@ -29,10 +37,18 @@ hold the message it came in.
    For a company in India, a state can be written by its name or its code. One that can't be matched
    is listed with the nearest names.
 
-Nothing is added until every row fits or is skipped. Then all the rows go in together.
+Old invoices, quotes and the like keep the numbers they had: match that column to **Number**. A row with a
+number comes in as already issued or sent, so it needs what that step asks for, such as the day it was
+issued. The next number the app gives comes after the highest one you bring in. Leave the column out
+and the rows come in as drafts.
 
-Link two lists by bringing in the one that is linked to first. For example, bring in clients before
-the projects that name them.
+Names that aren't here yet, such as a new client on an invoice, are listed together. Choose **Add
+all** to bring them in with the rows, and match columns such as their address or tax number to them.
+What belongs to a row can come in beside it as well: match a column to **Payment's amount** and each
+row's payment is added with its invoice.
+
+Nothing is added until every row fits or is skipped. Then all the rows go in together. What was
+already late in the file reminds nobody; what comes due later does.
 
 ## A bank or card statement
 

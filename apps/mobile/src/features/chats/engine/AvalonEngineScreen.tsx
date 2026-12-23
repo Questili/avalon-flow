@@ -1,13 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  StackActions,
-  useIsFocused,
-  useNavigation,
-  type StaticScreenProps,
-} from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
+import { avalonMadeBy, avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
 import {
   type AvalonEngineDoable,
@@ -19,29 +14,29 @@ import { useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { EmptyState } from "../../../components/ui/EmptyState";
-import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { AvalonTabChips } from "../components/AvalonTabChips";
-import { AvalonTasksUndoToast } from "../components/AvalonTasksUndoToast";
 import { AvalonWorkFrame, AvalonWorkStaleNotice } from "../components/AvalonWorkPieces";
-import { useAvalonBottomInset } from "../components/AvalonScrollView";
 import { useAvalonListPull } from "../components/useAvalonListPull";
 import { targetOf } from "../components/AvalonFormShell";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
+import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
+import { EngineAskPeople } from "./govern/EngineAskPeople";
 import { useEngineManageMenuItems } from "./govern/useAvalonEngineGovern";
 import { AvalonEngineDraftPage } from "./AvalonEngineDraftPage";
 import { useEngineMayImport } from "./importCalls";
 import { AvalonEnginePage } from "./AvalonEnginePage";
 import { EngineWaiting } from "./EngineWaiting";
 import { useEnginePlace } from "./useEnginePlace";
+import { avalonStepBecame } from "./engineUndo";
+import type { EngineSend } from "./useEngineActs";
 import { useEngineOpenFile } from "./useEngineOpenFile";
 import {
-  dismissAvalonEngineDone,
   avalonEngineDoneAtom,
   useAvalonEnginePage,
   useAvalonEngineSend,
@@ -59,6 +54,8 @@ type Params = {
   readonly draft?: string;
   /** The role a draft's made-up record is seen as. */
   readonly role?: string;
+  /** What just went live from here with nobody but owners in it: this page asks who should have it. */
+  readonly asks?: ReadonlyArray<string> | undefined;
   /** The draft's revision that Settings just made. */
   readonly made?: number;
 };
@@ -125,12 +122,10 @@ function LivePage({ target, params }: PageProps) {
   });
   const spaceOf = useAvalonEngineSpaceOf(target, space);
   const { zone } = useAvalonWorkZone(target);
-  const { send } = useAvalonEngineSend(target, space);
+  const { send, sendStep } = useAvalonEngineSend(target, space);
+  const done = useAtomValue(avalonEngineDoneAtom);
   const link = avalonHostLink(useAvalonHostAt(target.environmentId));
   const pull = useAvalonListPull(false, refresh);
-  const focused = useIsFocused();
-  const bottom = useAvalonBottomInset() + useContentBottomInset() + 12;
-  const done = useAtomValue(avalonEngineDoneAtom);
   const [printing, setPrinting] = useState<AvalonEnginePrintOption | null>(null);
   const [exporting, setExporting] = useState<{ readonly list: AvalonExportList | null } | null>(
     null,
@@ -161,6 +156,8 @@ function LivePage({ target, params }: PageProps) {
     );
   }
   const page = state.value;
+  const doneHere =
+    done?.environmentId === target.environmentId && done.orgId === target.orgId ? done : null;
   const open = (row: Pick<AvalonEngineRow, "id" | "kind">) =>
     navigation.dispatch(
       StackActions.push("AvalonEngineRecord", {
@@ -169,6 +166,21 @@ function LivePage({ target, params }: PageProps) {
         record: row.id,
       }),
     );
+  /** A step that only makes a record opens it; any other leaves the reader where they are. */
+  const sendHere: EngineSend = async (commands, before, uploads) => {
+    const [command] = commands;
+    if (command?.do !== "move" || before === undefined) return send(commands, before, uploads);
+    const ran = [
+      ...(page.about?.can ?? []),
+      ...page.blocks.flatMap((block) => (block._tag === "list" ? block.can : [])),
+    ].find((one) => one.kind === before.row.kind && one.id === command.by);
+    if (ran?.adds !== undefined) return sendStep(command, avalonStepBecame(ran, before));
+    const said = await send(commands, before, uploads);
+    const made = avalonMadeBy(ran, said, before.stage);
+    if (made?.alone !== true) return said;
+    open(made);
+    return said;
+  };
   return (
     <>
       <AvalonEnginePage
@@ -176,9 +188,10 @@ function LivePage({ target, params }: PageProps) {
         zone={zone}
         target={target}
         place={{ record }}
-        send={send}
+        send={sendHere}
         manage={manage}
         bar={bar}
+        landed={doneHere?.added === undefined ? null : { ...doneHere.added, at: doneHere.at }}
         onPrint={setPrinting}
         onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         onImport={
@@ -186,29 +199,33 @@ function LivePage({ target, params }: PageProps) {
             ? (kind) => navigation.navigate("AvalonEngineImport", { ...target, space, kind })
             : undefined
         }
-        over={
-          done === null ||
-          !focused ||
-          done.environmentId !== target.environmentId ||
-          done.orgId !== target.orgId ? null : (
-            <AvalonTasksUndoToast
-              key={done.at}
-              text={done.text}
-              bottom={bottom}
-              onUndo={done.back}
-              onDismiss={dismissAvalonEngineDone}
-            />
-          )
-        }
+        over={<EngineDoneToast target={target} />}
         pull={pull}
         notice={
           state.stale || link === "offline" ? (
             <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
+          ) : params.asks?.length ? (
+            <EngineAskPeople
+              target={target}
+              spaces={params.asks}
+              online={link === "connected"}
+              onDone={() => navigation.setParams({ asks: undefined } as never)}
+            />
           ) : undefined
         }
         onBack={() => navigation.goBack()}
         onOpen={open}
         onOpenFile={openFile}
+        onFill={(list, field) =>
+          navigation.navigate("AvalonEngineColumn", {
+            ...target,
+            ...list,
+            field,
+            space: page.space.space,
+            screen: page.screen.id,
+            ...(record === undefined ? {} : { record }),
+          })
+        }
         onHistory={
           record === undefined
             ? undefined
@@ -228,6 +245,7 @@ function LivePage({ target, params }: PageProps) {
             space: page.space.space,
             doable: formOf(page, doable, only),
             row,
+            today: page.today,
             ...(about === undefined ? {} : { about }),
             ...(stage === undefined ? {} : { stage }),
             ...(became === undefined ? {} : { became }),

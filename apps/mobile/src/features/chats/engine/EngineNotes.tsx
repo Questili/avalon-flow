@@ -205,13 +205,7 @@ export function EngineNotes(props: {
   };
 
   const canTalk = notes.canTalk && agents.length > 0 && online;
-  // With none yet, the box to write one in says what it is for.
-  const isBare =
-    notes.state._tag === "ready" &&
-    notes.notes.length === 0 &&
-    notes.canPost &&
-    online &&
-    !space.paused;
+  const isBare = notes.state._tag === "ready" && notes.notes.length === 0 && !notes.hasEarlier;
   const heading =
     notes.count > 0
       ? `${m(AVALON_ENGINE_NOTES_COPY.heading)} (${notes.count})`
@@ -258,27 +252,23 @@ export function EngineNotes(props: {
                   onPress={() => void notes.loadEarlier()}
                 />
               ) : null}
-              {notes.notes.length === 0 ? (
-                <ListRowLayout label={m(AVALON_ENGINE_NOTES_COPY.empty)} disabled />
-              ) : (
-                notes.notes.map((note) => (
-                  <PhoneNoteRow
-                    key={note.noteId}
-                    note={note}
-                    zone={zone}
-                    locale={locale}
-                    canRemove={
-                      note.canRemove &&
-                      notes.canRemove &&
-                      online &&
-                      !space.paused &&
-                      notes.removingId === null
-                    }
-                    onRemove={() => confirmRemove(note)}
-                    onOpenFile={(file) => setPreview(previewSourceFor(target.environmentId, file))}
-                  />
-                ))
-              )}
+              {notes.notes.map((note) => (
+                <PhoneNoteRow
+                  key={note.noteId}
+                  note={note}
+                  zone={zone}
+                  locale={locale}
+                  canRemove={
+                    note.canRemove &&
+                    notes.canRemove &&
+                    online &&
+                    !space.paused &&
+                    notes.removingId === null
+                  }
+                  onRemove={() => confirmRemove(note)}
+                  onOpenFile={(file) => setPreview(previewSourceFor(target.environmentId, file))}
+                />
+              ))}
             </>
           )}
         </ListSection>

@@ -55,13 +55,13 @@ export function useAvalonFormDiscard(typed: boolean, onClose: () => void) {
  * any way out: another route or Settings page, browser Back, reload or tab close, and closing the
  * modal it sits in (Esc, the close button, a backdrop press). Render `ask` in the page.
  */
-export function useAvalonLeaveGuard(typed: boolean) {
-  const guard = useGuardedLeave(typed);
+export function useAvalonLeaveGuard(typed: boolean, onDiscard?: () => void) {
+  const guard = useGuardedLeave(typed, onDiscard);
   useAvalonModalCloseGuard(typed ? guard.askBeforeClose : null);
   return guard.ask;
 }
 
-function useGuardedLeave(typed: boolean) {
+function useGuardedLeave(typed: boolean, onDiscard: (() => void) | undefined) {
   // Set once the person chose Discard, so the route's blocker lets the same leave through.
   const released = useRef(false);
   const [closing, setClosing] = useState<((leave: boolean) => void) | null>(null);
@@ -77,7 +77,10 @@ function useGuardedLeave(typed: boolean) {
     released.current = true;
   };
   const answer = (leave: boolean) => {
-    if (leave) release();
+    if (leave) {
+      release();
+      onDiscard?.();
+    }
     closing?.(leave);
     setClosing(null);
     if (leave) blocker.proceed?.();

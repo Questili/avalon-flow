@@ -161,6 +161,12 @@ refused() {
   jq -e '._tag == "refused"' >/dev/null 2>&1 <<<"$said" || [[ "$said" == *"avalon-verify:"* ]] || fail "$4: $said"
   expect_in "$said" "$3" "$4, or not in these words: $said"
 }
+# What a person's bell says now, a line each: "<record> · <what it is for> · <what happened>".
+bell() { kv as "$1" rpc avalon.bell.list '{}' | jq -r '.items[] | "\(.title) · \(.line)"'; }
+# How many of those lines hold both $2 and $3.
+in_bell() { bell "$1" | awk -v a="$2" -v b="$3" 'index($0, a) && index($0, b)' | wc -l | tr -d ' '; }
+# No line of the app's own in any chat names it.
+in_no_chat() { expect_no_row "select body from avalon_messages where author_kind = 'system' and body like '%$1%'" "a chat says it too"; }
 # Whether a person's open page has this, names of buttons and fields included, which `web wait` can't see.
 on_page() { contains "$(kv as "$1" web snapshot --full)" "$2"; }
 off_page() {

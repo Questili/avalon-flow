@@ -11,13 +11,21 @@ import * as Stream from "effect/Stream";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { sealWords } from "../build/outside.ts";
+import { asleepBy, isListed, withAsleep } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import {
-  alikeText,
+  nextNumber,
+  addsNow,
+  canHave,
   decide,
+  decideInTurns,
+  eachSteps,
   empty,
+  eyes,
+  fieldFor,
   kindOfId,
+  knows,
   topAggs,
   topKind,
   type Rec,
@@ -25,15 +33,17 @@ import {
 } from "../engine.ts";
 import { filesIn, peopleIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
+import { countedPast, numberFields, patternOf } from "../serials.ts";
 import { hasYetToMove } from "../movein/schema.ts";
 import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
-import { wouldSave } from "../service/wouldSave.ts";
+import { numbersNext, wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
-import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
+import { inTurns } from "../turns.ts";
+import { GOING, fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
   Change,
   Cmd,
@@ -45,9 +55,11 @@ import type {
   ListAsk,
   Misfit,
   Moving,
+  Numbers,
   Outcome,
   Raw,
   Refusal,
+  Shown,
   Source,
   SpaceNote,
   SpaceStore,
@@ -57,28 +69,40 @@ import type {
 } from "../types.ts";
 import { pageAndSums, tallied, toRow, type Row } from "./answers.ts";
 import {
-  alikeColumn,
-  alikeFields,
+  type Catalog,
   columnOf,
   fitTables,
   namesOf,
   readCatalog,
   readThrough,
   tableOf,
-  toColumn,
   tooLarge,
-  type Catalog,
 } from "./catalog.ts";
-import { brokenRules, lostPlaces, outgrown, strayPlaces, strayValues, type Unfit } from "./fits.ts";
+import {
+  brokenRules,
+  kindsAtRisk,
+  lostPlaces,
+  outgrown,
+  rulesToAsk,
+  strayPlaces,
+  strayValues,
+  type Unfit,
+} from "./fits.ts";
 import { EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
+import { saveRecords } from "./save.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
-import { peopleNames, titlesOf } from "./titles.ts";
-import { CurrentReadSession, sharedPassPlans, type ActiveReadSession } from "./readSession.ts";
+import { everyoneNamed, peopleNames, titlesOf } from "./titles.ts";
+import {
+  CurrentReadSession,
+  onceInSession,
+  sharedPassPlans,
+  type ActiveReadSession,
+} from "./readSession.ts";
 
 const PAGE = 50;
-const MOST = 200;
+const MOST = 2000;
 /** Settled changes are told once; a screen that was away longer simply reads again. */
 const MISSED = 500;
 const NOTES = 50;
@@ -177,6 +201,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       session !== undefined ? effect : NodeSqliteClient.readOnly(sql.withTransaction(effect)),
     );
 
+  const asleepIn = (org: string) =>
+    sql<Pick<SpaceNote, "did" | "space">>`SELECT json_extract(became, '$.did') AS did,
+        json_extract(became, '$.space') AS space
+      FROM avalon_engine_changes WHERE org_id = ${org} AND rid IS NULL
+        AND json_extract(became, '$.did') IN ('asleep', 'woken') ORDER BY seq`.pipe(
+      Effect.map(asleepBy),
+    );
   /** The definition as this transaction sees it, compiled once for each time it changes. */
   const liveOf = Effect.fn("SpaceStore.live")(function* (org: string) {
     const session = yield* CurrentReadSession;
@@ -196,10 +227,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         ON v.org_id = s.org_id AND v.space = s.space AND v.version = s.live
       WHERE s.org_id = ${org} ORDER BY s.space`;
     const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
+    const asleep = yield* asleepIn(org);
     const catalog = yield* provide(readCatalog(org));
     const live: Live = {
-      c: withHeldRoles(compileSources(sources).c),
+      c: withAsleep(withHeldRoles(compileSources(sources).c), asleep),
       sources,
+      asleep,
       definition,
       paused: new Set(spaces.filter((one) => one.paused === 1).map((one) => one.space)),
       catalog,
@@ -253,27 +286,35 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     query: () => Query,
     kind: string,
   ) {
-    if (!session) return;
-    const plan = sharedPassPlans(live.c).get(kind);
-    if (!plan) return;
+    if (!session?.uses) return;
+    const plan = sharedPassPlans(live.c).get(kind) ?? { values: [], fields: [] };
+    if (plan.values.length === 0 && who.owner) return;
     const lensId = who.owner ? "open" : "shown";
     const passKey = `${kind}:${lensId}`;
     const triedKey = `pass:${passKey}`;
     if (session.passes.has(passKey) || session.cache.has(triedKey)) return;
     session.cache.set(triedKey, true);
+    // Working a whole kind out beforehand only pays when much of it is read more than once.
+    const uses = session.uses.get(kind);
+    const few = uses?.filter((where) => query().staysFew(kind, where)).length ?? 0;
+    // Lists of what is unfinished read little, yet each would ask again who may see it.
+    const going = uses !== undefined && uses.length - few < 2;
+    if (going && (few < 2 || !query().asksSight(kind))) return;
     // Skip temp-table DDL when a kind has few rows: scanning it directly is cheaper.
     const table = live.names.table(kind);
     const big = yield* sql.unsafe(`SELECT 1 FROM ${table} LIMIT 1 OFFSET 199`);
     if (big.length === 0) return;
     const tempTable = `_avalon_pass_${session.tables.length + 1}`;
-    const built = query().materialize(kind, plan.values, plan.fields, tempTable);
+    const built = going
+      ? query().materialize(kind, [], [], tempTable, true)
+      : query().materialize(kind, plan.values, plan.fields, tempTable);
     if (!built) return;
     session.tables.push(tempTable);
     yield* run(built.statement);
-    session.passes.set(passKey, built.pass);
+    session.passes.set(going ? `${kind}:${GOING}` : passKey, built.pass);
   });
   const opens = (live: Live, who: Who, kind: string) =>
-    live.c.kinds[kind] !== undefined &&
+    isListed(live.c, kind) &&
     (who.owner || who.roles.some((role) => live.c.roles[role]?.[topKind(live.c, kind)]));
 
   const rowsOf = (kind: string, asked: ReturnType<Query["records"]>, c: C, who: Who) =>
@@ -298,7 +339,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     ids: ReadonlyArray<string>,
   ) {
     const query = yield* asking(org, live, who);
-    const home = options.home ? yield* options.home(org) : AVALON_DEFAULT_HOME_CURRENCY;
+    const home = options.home
+      ? yield* onceInSession(`home:${org}`, options.home(org))
+      : AVALON_DEFAULT_HOME_CURRENCY;
     return yield* titlesOf(
       {
         c: live.c,
@@ -332,21 +375,21 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           (ask.filters === undefined || ask.filters.length === 0)
         )
           yield* preparePass(session, live, who, query, ask.kind);
-        const size = Math.min(MOST, Math.max(1, Math.trunc(ask.size ?? PAGE)));
+        const size = Math.min(MOST, Math.max(0, Math.trunc(ask.size ?? PAGE)));
         const { cursor, size: _, ...same } = ask;
         const asked = fingerprint([same, live.definition]).slice(0, 12);
         const after = cursor === undefined ? undefined : fromCursor(cursor, asked);
-        const plan = query().list(ask, after, size);
+        const people = ask.search?.trim() ? yield* provide(everyoneNamed(org)) : [];
+        const plan = query().list(ask, after, size, people);
         if (!plan) return undefined;
         const [page, sums] = pageAndSums(yield* run(plan.asked));
         const shown = page.slice(0, size);
         const rids = shown.map((row) => row.rid as number);
-        const found = new Map(
-          (yield* rowsOf(ask.kind, query().records(ask.kind, { rids }), live.c, who)).map((one) => [
-            one.rid,
-            one.row,
-          ]),
-        );
+        const rows =
+          rids.length === 0
+            ? []
+            : yield* rowsOf(ask.kind, query().records(ask.kind, { rids }), live.c, who);
+        const found = new Map(rows.map((one) => [one.rid, one.row]));
         const last = shown.at(-1);
         const { group } = plan;
         const answer: ListAnswer = {
@@ -465,109 +508,25 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* announce(org, { seq, kinds: [], definition: true });
   });
 
-  const save = Effect.fn("SpaceStore.save")(function* (
-    org: string,
-    live: Live,
-    was: Rec | undefined,
-    now: Rec,
-    rids: ReadonlyMap<string, number>,
-  ) {
-    const table = live.catalog.get(now.kind)!;
-    const rid = rids.get(now.id)!;
-    const same = (name: string) =>
-      JSON.stringify(was?.f[name] ?? null) === JSON.stringify(now.f[name] ?? null);
-    const changed = [...table.live.values()].filter((column) => !same(column.name));
-    const alike = alikeFields(live.c.kinds[now.kind]!);
-    const cells: Array<readonly [string, unknown]> = [
-      ["rev", now.rev],
-      ["stage", now.stage || null],
-      ["changed_at", now.changed],
-      ["stage_since", now.since],
-      ["prev_stage", now.prevStage ?? null],
-      ["anchor_day", now.anchorDay ?? null],
-      ["repeated", now.repeated ? 1 : null],
-      ["gone_at", now.undone ?? null],
-      ...changed.map(
-        (column) => [columnOf(column.field), toColumn(column, now.f[column.name], rids)] as const,
-      ),
-      ...changed.flatMap(({ name, field }) => {
-        const text = now.f[name];
-        return alike.has(name)
-          ? [[alikeColumn(field), typeof text === "string" ? alikeText(text) : null] as const]
-          : [];
-      }),
-    ];
-    if (was)
-      yield* sql.unsafe(
-        `UPDATE ${tableOf(table.kind)} SET ${cells.map(([name]) => `${name} = ?`).join(", ")} WHERE rid = ?`,
-        [...cells.map(([, value]) => value), rid],
-      );
-    else {
-      cells.push(["rid", rid], ["cur", now.cur], ["added_by", now.by], ["added_at", now.at]);
-      yield* sql.unsafe(
-        `INSERT INTO ${tableOf(table.kind)} (${cells.map(([name]) => name).join(", ")}) VALUES (${cells.map(() => "?").join(", ")})`,
-        cells.map(([, value]) => value),
-      );
-    }
-    for (const column of changed) {
-      const value = now.f[column.name] ?? null;
-      if (column.holds === "links") {
-        yield* sql`DELETE FROM avalon_engine_links
-          WHERE from_rid = ${rid} AND field = ${column.field}`;
-        const to = [...new Set((value ?? []) as ReadonlyArray<string>)].map((id) => rids.get(id)!);
-        yield* sql`INSERT INTO avalon_engine_links (org_id, from_rid, field, to_rid, place)
-          SELECT ${org}, ${rid}, ${column.field}, value, key FROM json_each(${asJson(to)})`;
-      }
-      const type = live.c.kinds[now.kind]!.fields[column.name]?.ty.t;
-      if (type === "text" || type === "texts")
-        yield* fileWords(org, rid, table.kind, column.field, value);
-    }
-    const values = (rec: Rec | undefined) =>
-      JSON.stringify({
-        ...(rec?.stage === was?.stage && rec?.stage === now.stage
-          ? {}
-          : { stage: rec?.stage || null }),
-        ...Object.fromEntries(changed.map((column) => [column.field, rec?.f[column.name] ?? null])),
-      });
-    return { rid, was: values(was), became: values(now) };
+  /** What an answer goes by beside the records: the moment, the company's currency and its details. */
+  const around = Effect.fn("SpaceStore.around")(function* (org: string) {
+    const now = yield* options.moment(org);
+    const home = options.home ? yield* options.home(org) : undefined;
+    const company = options.company ? yield* options.company(org) : undefined;
+    return { now, ...(home === undefined ? {} : { home }), ...(company ? { company } : {}) };
   });
-  const fileWords = Effect.fn("SpaceStore.fileWords")(function* (
-    org: string,
-    rid: number,
-    kind: number,
-    field: number,
-    value: Raw,
-  ) {
-    const text = Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : "";
-    const [had] = yield* sql<{ id: number }>`SELECT word_id AS id FROM avalon_engine_words_of
-      WHERE rid = ${rid} AND field = ${field}`;
-    if (had) yield* sql`DELETE FROM avalon_engine_words WHERE rowid = ${had.id}`;
-    if (text === "") return;
-    let id = had?.id;
-    if (id === undefined) {
-      const [made] = yield* sql<{ id: number }>`INSERT INTO avalon_engine_words_of
-          (org_id, rid, kind, field)
-        VALUES (${org}, ${rid}, ${kind}, ${field}) RETURNING word_id AS id`;
-      id = made!.id;
-    }
-    yield* sql`INSERT INTO avalon_engine_words (rowid, t) VALUES (${id}, ${text.normalize("NFC")})`;
-  });
-
   /** What a loader found, as the engine reads it. */
   const loadedState = Effect.fn("SpaceStore.loadedState")(function* (
     org: string,
     c: C,
     loader: Loader,
   ) {
-    const moment = yield* options.moment(org);
+    const goesBy = yield* around(org);
     const counters = yield* sql<{ name: string; n: number }>`SELECT name, n
       FROM avalon_engine_counters WHERE org_id = ${org}`;
-    const company = options.company ? yield* options.company(org) : undefined;
     const state: State = {
-      ...empty(c, moment.slice(0, 10)),
-      now: moment,
-      ...(options.home ? { home: yield* options.home(org) } : {}),
-      ...(company ? { company } : {}),
+      ...empty(c, goesBy.now.slice(0, 10)),
+      ...goesBy,
       n: Object.fromEntries(counters.map((one) => [one.name, one.n])),
     };
     for (const { rec } of [...loader.recs.values()].toSorted((a, b) => a.rid - b.rid))
@@ -575,61 +534,67 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return state;
   });
   /**
-   * The first file these commands put on a record that the asker can't open. One that was on that
-   * record before may always go back, so undo works for whoever took it off.
+   * Whether this person can see that this very field of this record holds this, or held it until
+   * someone took it off, and who that was. Their own history of the record says no more.
+   */
+  const seenThere = Effect.fn("SpaceStore.seenThere")(function* (
+    live: Live,
+    { loader, state }: { readonly loader: Loader; readonly state: State },
+    who: Who,
+    one: { record: string; kind: string; field: string; id: string },
+  ) {
+    const had = loader.recs.get(one.record);
+    if (had === undefined || fieldFor(eyes(live.c, state, who), had.rec, one.field) === undefined)
+      return undefined;
+    if ([had.rec.f[one.field]].flat().includes(one.id)) return { offBy: undefined };
+    const at = `$."${live.catalog.get(one.kind)!.live.get(one.field)!.field}"`;
+    const [last] = yield* sql<{ offBy: string }>`SELECT c.by_id AS "offBy"
+      FROM avalon_engine_changes c, json_each(c.was, ${at}) held
+      WHERE c.rid = ${had.rid} AND held.value = ${one.id} ORDER BY c.seq DESC LIMIT 1`;
+    return last;
+  });
+  type Read = Parameters<typeof seenThere>[1];
+  /**
+   * The first file these commands put on a record that the asker can't open. One they took off
+   * themselves may go back, so undo works, and one somebody else took off stays off.
    */
   const shutFile = Effect.fn("SpaceStore.shutFile")(function* (
     org: string,
     live: Live,
+    read: Read,
     who: Who,
     commands: ReadonlyArray<Cmd>,
     made: ReadonlySet<string> | undefined,
   ) {
     if (options.filesOpen === undefined) return undefined;
-    const put = filesIn(live.c, commands).flatMap((one) =>
-      made?.has(one.file)
-        ? []
-        : [{ ...one, at: live.catalog.get(one.kind)!.live.get(one.field)!.field }],
-    );
+    const put = filesIn(live.c, commands).filter((one) => !made?.has(one.file));
     if (put.length === 0) return undefined;
-    const before = yield* sql<{ step: number; file: string }>`SELECT p.value ->> 'step' AS step,
-        h.file_id AS file FROM json_each(${asJson(put)}) p
-      JOIN avalon_engine_ids i ON i.org_id = ${org} AND i.id = p.value ->> 'record'
-      JOIN avalon_engine_files h ON h.rid = i.rid AND h.field = p.value ->> 'at'
-        AND h.file_id = p.value ->> 'file'`;
-    const had = new Set(before.map((one) => `${one.step} ${one.file}`));
-    const fresh = put.filter((one) => !had.has(`${one.step} ${one.file}`));
-    if (fresh.length === 0) return undefined;
-    const open = yield* options.filesOpen(
-      org,
-      who,
-      fresh.map((one) => one.file),
-    );
-    return fresh.find((one) => !open.has(one.file));
+    const files = put.map((one) => one.file);
+    const open = yield* options.filesOpen(org, who, files);
+    for (const one of put) {
+      if (open.has(one.file)) continue;
+      const there = yield* seenThere(live, read, who, { ...one, id: one.file });
+      if (there === undefined || (there.offBy ?? who.id) !== who.id) return one;
+    }
+    return undefined;
   });
   /**
-   * The first one named by these commands who isn't in the company. Someone who left may go back on
-   * a record that once named them, so undo works.
+   * The first one named by these commands who isn't in the company. Someone who left may go back
+   * where they were, so undo works.
    */
   const stranger = Effect.fn("SpaceStore.stranger")(function* (
     org: string,
     live: Live,
-    loader: Loader,
+    read: Read,
+    who: Who,
     commands: ReadonlyArray<Cmd>,
   ) {
     if (options.peopleHere === undefined) return undefined;
     const named = peopleIn(live.c, commands);
     if (named.length === 0) return undefined;
     const here = yield* options.peopleHere(org, [...new Set(named.map((one) => one.id))]);
-    for (const one of named) {
-      if (here.has(one.id)) continue;
-      const had = loader.recs.get(one.record);
-      if (had === undefined) return one;
-      if ([had.rec.f[one.field]].flat().includes(one.id)) continue;
-      const once = yield* sql`SELECT 1 FROM avalon_engine_changes WHERE rid = ${had.rid}
-        AND (instr(was, ${one.id}) > 0 OR instr(became, ${one.id}) > 0) LIMIT 1`;
-      if (once.length === 0) return one;
-    }
+    for (const one of named)
+      if (!here.has(one.id) && (yield* seenThere(live, read, who, one)) === undefined) return one;
     return undefined;
   });
   /** The one way records are written: saved, logged and told to whoever is looking. */
@@ -640,7 +605,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     before: State,
     after: { readonly state: State; readonly wrote: ReadonlyArray<Rec> },
     who: Who,
-    { via, outside }: { readonly via: string; readonly outside?: string | undefined },
+    {
+      via,
+      outside,
+      numbered,
+    }: {
+      readonly via: string;
+      readonly outside?: string | undefined;
+      /** Those added with a number they already had. */
+      readonly numbered?: ReadonlySet<string>;
+    },
   ) {
     const at = yield* Clock.currentTimeMillis;
     for (const [name, n] of Object.entries(after.state.n))
@@ -650,34 +624,27 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     for (const code of new Set(after.wrote.map((rec) => rec.cur)))
       yield* sql`INSERT INTO avalon_engine_currencies (org_id, code) VALUES (${org}, ${code})
         ON CONFLICT DO NOTHING`;
-    const rids = new Map([...loader.recs].map(([id, one]) => [id, one.rid]));
-    const were = new Map([...loader.recs].map(([id, one]) => [id, one.rec]));
-    // Pre-allocate ids and defer FK checks until commit so forward and mutual batch links save cleanly.
-    if (after.wrote.length > 1) yield* sql`PRAGMA defer_foreign_keys = ON`;
-    for (const now of after.wrote) {
-      if (rids.has(now.id)) continue;
-      const [made] = yield* sql<{ rid: number }>`INSERT INTO avalon_engine_ids
-          (org_id, kind, id, made_at, made_by)
-        VALUES (${org}, ${live.catalog.get(now.kind)!.kind}, ${now.id}, ${at}, ${who.id})
-        RETURNING rid`;
-      rids.set(now.id, made!.rid);
-    }
-    let seq = 0;
-    const wrote: Array<{ readonly rec: Rec; readonly seq: number; readonly became: string }> = [];
-    for (const one of after.wrote) {
-      const was = were.get(one.id);
-      const now = inOrder(was, one);
-      const saved = yield* save(org, live, was, now, rids);
-      const op = !was ? "add" : now.undone ? "reverse" : now.stage !== was.stage ? "move" : "edit";
-      const [row] = yield* sql<{ seq: number }>`INSERT INTO avalon_engine_changes
-          (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
-        VALUES (${org}, ${live.catalog.get(now.kind)!.kind}, ${saved.rid}, ${now.rev}, ${at},
-          ${who.id}, ${via}, ${op}, ${live.definition}, ${saved.was}, ${saved.became})
-        RETURNING seq`;
-      seq = row!.seq;
-      wrote.push({ rec: now, seq, became: saved.became });
-    }
-    const { c, catalog } = live;
+    const { c, catalog, definition } = live;
+    const wrote = yield* provide(
+      saveRecords(
+        {
+          org,
+          c,
+          catalog,
+          definition,
+          by: who.id,
+          via,
+          numbered,
+          at,
+          rids: new Map([...loader.recs].map(([id, one]) => [id, one.rid])),
+        },
+        after.wrote.map((rec) => {
+          const was = loader.recs.get(rec.id)?.rec;
+          return { was, now: inOrder(was, rec) };
+        }),
+      ),
+    );
+    const seq = wrote.at(-1)?.seq ?? 0;
     const orgId = AvalonOrgId.make(org);
     yield* provide(sealWords({ orgId, via, outside, c, catalog, read: loader.recs, wrote }));
     const kinds = [...new Set(after.wrote.map((one) => one.kind))];
@@ -685,12 +652,19 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return { seq, at };
   });
 
+  /** The decimals a field keeps, or none when they may not know there is one. */
+  const placesKept = ({ c, catalog }: Live, who: Who, kind: string, name: string) =>
+    knows(c, who, kind) && canHave(c, who, kind, name)
+      ? (catalog.get(kind)?.live.get(name)?.places ?? 0)
+      : 0;
   /** What some commands come to, with every record they touch read first. Saves nothing. */
   const deciding = Effect.fn("SpaceStore.deciding")(function* (
     org: string,
     live: Live,
     who: Who,
     commands: ReadonlyArray<Cmd>,
+    numbers?: Numbers,
+    shown?: Shown,
   ) {
     const { c, catalog, paused } = live;
     const asKind = new Map<string, string>();
@@ -702,11 +676,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             ? (asKind.get(cmd.id) ?? "")
             : kindOf(cmd.id);
       if (cmd.do === "add" && cmd.as !== undefined) asKind.set(`$${cmd.as}`, cmd.kind);
-      const k = c.kinds[kind];
-      if (k && paused.has(k.space))
+      // One they don't know of is left for `decide`, which answers as if it weren't there.
+      if (kind !== "" && !knows(c, who, kind)) continue;
+      if (paused.has(c.kinds[kind]?.space ?? ""))
         return { no: "This Space is paused.", rule: "paused", step } satisfies Outcome;
       for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {}))
-        if (tooLarge(value, catalog.get(kind)?.live.get(name)?.places ?? 0))
+        if (tooLarge(value, placesKept(live, who, kind, name)))
           return {
             no: "This is too large.",
             rule: "type",
@@ -715,16 +690,23 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           } satisfies Outcome;
     }
 
+    // Each part of a request of thousands takes its own turn, and the rest of the server goes between.
+    yield* Effect.yieldNow;
     const loader = new Loader(sql, org, c, catalog, who);
-    yield* Effect.gen(() => loader.load(commands));
+    yield* Effect.gen(() => loader.load(commands, numbers));
+    if (shown !== undefined) yield* Effect.gen(() => loader.shown(shown));
+    yield* Effect.yieldNow;
     const state = yield* loadedState(org, c, loader);
 
-    const answer = decide(c, state, who, commands);
-    if ("ask" in answer) return answer satisfies Outcome;
-    if ("no" in answer) {
-      const { at: _, ...no } = answer;
-      return no satisfies Outcome;
+    const decided = yield* inTurns(decideInTurns(c, state, who, commands, numbers));
+    if ("ask" in decided) return decided satisfies Outcome;
+    let taken: Refusal | undefined;
+    if ("no" in decided) {
+      const { at: _, besides, ...no } = decided;
+      if (besides === undefined) return no satisfies Outcome;
+      taken = no;
     }
+    const answer = "no" in decided ? decided.besides! : decided;
     for (const now of answer.wrote)
       for (const column of catalog.get(now.kind)?.live.values() ?? [])
         if (tooLarge(now.f[column.name], column.places))
@@ -734,8 +716,26 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             step: 0,
             field: column.name,
           } satisfies Outcome;
-    return { loader, state, answer };
+    return { loader, state, answer, taken };
   });
+  type Decided = Effect.Success<ReturnType<typeof deciding>>;
+  /** What a decision rests on, in one word: every change ever made, the definition and what is around it. */
+  const restsOn = Effect.fn("SpaceStore.restsOn")(function* (org: string, live: Live) {
+    const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
+      FROM avalon_engine_changes WHERE org_id = ${org}`;
+    return fingerprint([last!.seq, live.definition, yield* around(org)]);
+  });
+  const ahead: SpaceStore["ahead"] = (org, who, commands, numbers) =>
+    NodeSqliteClient.readOnly(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const live = yield* liveOf(org);
+          const on = yield* restsOn(org, live);
+          const decided = yield* deciding(org, live, who, commands, numbers);
+          return { on, who, commands, numbers, decided };
+        }),
+      ),
+    );
   // `withTransaction` takes the write lock before anything is read, so nothing moves underneath.
   const act: SpaceStore["act"] = (org, who, ask) =>
     // A try saves nothing, so it keeps nobody else from writing.
@@ -743,7 +743,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       sql.withTransaction(
         Effect.gen(function* () {
           const live = yield* liveOf(org);
-          const asked = fingerprint([who.id, ask.commands]);
+          const asked = fingerprint([who.id, ask.commands, ...(ask.numbers ? [ask.numbers] : [])]);
           const key = requestKey(who.id, ask.via, ask.requestId);
           const [before] = ask.dry
             ? []
@@ -763,10 +763,18 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               step: 0,
             } satisfies Outcome;
 
-          const decided = yield* deciding(org, live, who, ask.commands);
+          const stands =
+            ask.ahead !== undefined &&
+            ask.ahead.who === who &&
+            ask.ahead.commands === ask.commands &&
+            ask.ahead.numbers === ask.numbers &&
+            ask.ahead.on === (yield* restsOn(org, live));
+          const decided = stands
+            ? (ask.ahead!.decided as Decided)
+            : yield* deciding(org, live, who, ask.commands, ask.numbers, ask.shown);
           if (!("answer" in decided)) return decided;
           const { loader, state, answer } = decided;
-          const shut = yield* shutFile(org, live, who, ask.commands, ask.newFiles);
+          const shut = yield* shutFile(org, live, decided, who, ask.commands, ask.newFiles);
           if (shut)
             return {
               no: "You can't open this file.",
@@ -774,7 +782,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               step: shut.step,
               field: shut.field,
             } satisfies Outcome;
-          const unknown = yield* stranger(org, live, loader, ask.commands);
+          const unknown = yield* stranger(org, live, decided, who, ask.commands);
           if (unknown)
             return {
               no: "This person isn't in the company.",
@@ -783,7 +791,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               field: unknown.field,
             } satisfies Outcome;
           const named = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
-          const wrote = answer.wrote.map((rec): Written => {
+          // That its next one was made is kept on a record, and changed nothing somebody would ask about.
+          const changed = answer.wrote.filter(
+            (rec) => loader.recs.get(rec.id)?.rec.rev !== rec.rev,
+          );
+          const wrote = changed.map((rec): Written => {
             const as = named.get(rec.id);
             return {
               id: rec.id,
@@ -795,11 +807,36 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           if (ask.dry) {
             const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
             FROM avalon_engine_changes WHERE org_id = ${org}`;
-            const would = wouldSave(live.c, answer.state, who, answer.wrote);
-            return { ok: true, seq: last!.seq, wrote, repeat: false, would } satisfies Outcome;
+            const would = wouldSave(live.c, answer.state, who, changed, ask.shown);
+            const next =
+              ask.shown === undefined
+                ? {}
+                : {
+                    next: numbersNext(
+                      live.c,
+                      answer.state,
+                      who,
+                      new Set(changed.map((r) => r.kind)),
+                    ),
+                  };
+            return {
+              ok: true,
+              seq: last!.seq,
+              wrote,
+              repeat: false,
+              would,
+              ...next,
+            } satisfies Outcome;
           }
+          if (decided.taken) return decided.taken;
 
-          const { seq, at } = yield* write(org, live, loader, state, answer, who, ask);
+          const numbered = new Set(
+            Object.keys(ask.numbers ?? {}).flatMap((as) => answer.names[as] ?? []),
+          );
+          const { seq, at } = yield* write(org, live, loader, state, answer, who, {
+            ...ask,
+            numbered,
+          });
           yield* sql`INSERT INTO avalon_engine_requests (org_id, request_id, asked, seq, wrote, at)
           VALUES (${org}, ${key}, ${asked}, ${seq}, ${asJson(wrote)}, ${at})`;
           return { ok: true, seq, wrote, repeat: false } satisfies Outcome;
@@ -807,11 +844,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ),
     );
 
-  const tooLargeIn = (live: Live, unit: ReadonlyArray<Cmd>): Refusal | undefined => {
+  const tooLargeIn = (live: Live, who: Who, unit: ReadonlyArray<Cmd>): Refusal | undefined => {
     for (const [step, cmd] of unit.entries())
       for (const [field, value] of Object.entries(("with" in cmd && cmd.with) || {})) {
         const kind = cmd.do === "add" ? cmd.kind : kindOf(cmd.id);
-        if (tooLarge(value, live.catalog.get(kind)?.live.get(field)?.places ?? 0))
+        if (tooLarge(value, placesKept(live, who, kind, field)))
           return { no: "This is too large.", rule: "type", step, field };
       }
     return undefined;
@@ -827,14 +864,24 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             return yield* loadedState(org, live.c, loader);
           });
           const state = yield* stateFor(who, units.flat());
-          const sifted = siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, unit));
+          const sifted = yield* inTurns(
+            siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, who, unit)),
+          );
           if (reader === undefined || reader.owner) return { ...sifted.outcome, unseen: 0 };
           const going = sifted.outcome.goes.flatMap((at) => units[at]!);
           const theirs = yield* stateFor(reader, going);
-          return { ...sifted.outcome, unseen: sifted.unseenBy(theirs, reader) };
+          return { ...sifted.outcome, unseen: yield* inTurns(sifted.unseenBy(theirs, reader)) };
         }),
       ),
     );
+
+  const adds: SpaceStore["adds"] = Effect.fn("SpaceStore.adds")(function* (org, who, id) {
+    const live = yield* liveOf(org);
+    if (eachSteps(live.c.kinds[kindOf(id)]).length === 0) return new Map();
+    const loader = new Loader(sql, org, live.c, live.catalog, who);
+    yield* Effect.gen(() => loader.adds(id));
+    return addsNow(live.c, yield* loadedState(org, live.c, loader), who, id);
+  });
 
   /** Records leaving or coming back just as they were, those that can. */
   const returning = (
@@ -848,15 +895,30 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const live = yield* liveOf(org);
         const ids = ask.records.map((one) => one.id);
         for (const kind of new Set(ids.map(kindOfId)))
-          if (live.paused.has(live.c.kinds[kind]?.space ?? ""))
+          if (knows(live.c, who, kind) && live.paused.has(live.c.kinds[kind]!.space))
             return { no: "This Space is paused." };
         const loader = new Loader(sql, org, live.c, live.catalog, who);
         const linking = yield* provide(linkingTo(org, live.catalog, ids));
         yield* Effect.gen(() => loader.ensure([...ids, ...linking]));
         yield* Effect.gen(() => loader.load(ids.map((id) => ({ do: "reverse", id }))));
+        // One that comes back may find its number taken.
+        const gone = ids.flatMap((id) => {
+          const rec = loader.recs.get(id)?.rec;
+          return rec?.undone ? [rec] : [];
+        });
+        for (const [kind, recs] of Map.groupBy(gone, (rec) => rec.kind))
+          for (const { name } of numberFields(live.c.kinds[kind]!))
+            yield* Effect.gen(() =>
+              loader.numbered(
+                kind,
+                name,
+                recs.flatMap((rec) => (typeof rec.f[name] === "string" ? [rec.f[name]] : [])),
+              ),
+            );
         const state = yield* loadedState(org, live.c, loader);
         const answer = put(live.c, state, who, ask.records);
-        if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, ask);
+        if (answer.wrote.length > 0 && ask.dry !== true)
+          yield* write(org, live, loader, state, answer, who, ask);
         return {
           gone: answer.wrote.map((rec) => rec.id),
           stayed: answer.stayed,
@@ -885,11 +947,75 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
+  const round = Effect.fn("SpaceStore.round")(function* (
+    org: string,
+    who: Who,
+    { via, id, since }: { readonly via: string; readonly id: string; readonly since: string },
+  ) {
+    const live = yield* liveOf(org);
+    if (live.paused.has(live.c.kinds[kindOf(id)]?.space ?? "")) return [];
+    const loader = new Loader(sql, org, live.c, live.catalog, who);
+    yield* Effect.gen(() => loader.round(id));
+    const state = yield* loadedState(org, live.c, loader);
+    const answer = decide(live.c, state, who, [], undefined, { id, since });
+    if ("no" in answer)
+      yield* Effect.logWarning("The next one of a repeating record was refused", {
+        org,
+        id,
+        rule: answer.rule,
+      });
+    if (!("ok" in answer) || answer.wrote.length === 0) return [];
+    yield* write(org, live, loader, state, answer, who, { via });
+    return answer.wrote.flatMap((rec) => (rec.id === id ? [] : [rec.id]));
+  });
+  const rounds: SpaceStore["rounds"] = (org, who, { ids, ...ask }) =>
+    Effect.map(
+      Effect.forEach(ids, (id) => sql.withTransaction(round(org, who, { ...ask, id }))),
+      (made) => made.flat(),
+    );
+
   const bumped = Effect.fn("SpaceStore.bumped")(function* (org: string) {
     const [row] = yield* sql<{ definition: number }>`INSERT INTO avalon_engine_companies
         (org_id, definition) VALUES (${org}, 1)
       ON CONFLICT (org_id) DO UPDATE SET definition = definition + 1 RETURNING definition`;
     return row!.definition;
+  });
+
+  /** Every count, and where it stands once past the numbers there already are. */
+  const counted = Effect.fn("SpaceStore.counted")(function* (org: string, c: C, today: string) {
+    const catalog = yield* provide(readCatalog(org));
+    const counters = yield* sql<{ name: string; n: number }>`SELECT name, n
+      FROM avalon_engine_counters WHERE org_id = ${org}`;
+    const had = Object.fromEntries(counters.map((one) => [one.name, one.n]));
+    let now: Record<string, number> = had;
+    for (const kind of Object.values(c.kinds))
+      for (const field of numberFields(kind)) {
+        const table = catalog.get(kind.name);
+        const held = table?.live.get(field.name)?.field;
+        if (table === undefined || held === undefined) continue;
+        const at = columnOf(held);
+        const rows = yield* sql.unsafe<{ text: string }>(
+          `SELECT ${at} AS text FROM ${tableOf(table.kind)} WHERE ${at} IS NOT NULL`,
+        );
+        const own = { kind: kind.name, field: field.name, pattern: patternOf(field.d) };
+        now = countedPast(
+          now,
+          rows.map(({ text }) => ({ ...own, text })),
+          today,
+        );
+      }
+    return { had, now };
+  });
+  /**
+   * Moves every count past the numbers there already are. A record can have come with one that only a
+   * new pattern would write, and a field that was typed can become one the app counts.
+   */
+  const countOn = Effect.fn("SpaceStore.countOn")(function* (org: string, c: C, today: string) {
+    const { had, now } = yield* counted(org, c, today);
+    for (const [name, n] of Object.entries(now))
+      if (n !== had[name])
+        yield* sql`INSERT INTO avalon_engine_counters (org_id, name, n) VALUES (${org}, ${name}, ${n})
+          ON CONFLICT (org_id, name) DO UPDATE SET n = excluded.n`;
   });
 
   /** Every Space ever published, at its newest version. */
@@ -904,9 +1030,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     c: C,
     catalog: Catalog,
     moved: { readonly wrote: ReadonlyArray<Rec>; readonly catalog: Catalog },
+    kinds: ReadonlySet<string>,
   ) {
     const loader = new Loader(sql, org, c, catalog, ANYONE);
-    yield* Effect.gen(() => loader.everything());
+    yield* Effect.gen(() => loader.whole(kinds));
     const moment = yield* options.moment(org);
     const company = options.company ? yield* options.company(org) : undefined;
     const state: State = {
@@ -917,7 +1044,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     };
     const all = new Map([...loader.recs].map(([id, { rec }]) => [id, rec]));
     for (const rec of moved.wrote) {
-      if (c.kinds[rec.kind] === undefined) continue;
+      if (c.kinds[rec.kind] === undefined || !kinds.has(rec.kind)) continue;
       const own = catalog.get(rec.kind)?.live;
       const were = moved.catalog.get(rec.kind)?.live;
       const f = { ...all.get(rec.id)?.f };
@@ -949,9 +1076,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     );
     const before = away.length ? compileSources([...live.sources, ...away]) : undefined;
     const wasC = before?.problems.length === 0 ? before.c : live.c;
-    const was = { c: wasC, state: yield* everything(org, wasC, live.catalog, moved) };
+    const asked = rulesToAsk(live.c, c);
+    const kinds = new Set([...kindsAtRisk(wasC, c), ...asked.kinds]);
+    if (kinds.size === 0) return [];
+    const was = { c: wasC, state: yield* everything(org, wasC, live.catalog, moved, kinds) };
     const liveBefore = away.length
-      ? { c: live.c, state: yield* everything(org, live.c, live.catalog, moved) }
+      ? { c: live.c, state: yield* everything(org, live.c, live.catalog, moved, kinds) }
       : was;
     const records = Object.values(was.state.by).flat();
     const lost = [
@@ -979,10 +1109,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     });
     if (lost.length > 0) return yield* named(lost, records);
     const through = yield* provide(readThrough(c, live.catalog));
-    const now = { c, state: yield* everything(org, c, through, moved) };
+    const now = { c, state: yield* everything(org, c, through, moved, kinds) };
     const held = Object.values(now.state.by).flat();
     const strays = [...strayPlaces(was.c, c, held), ...strayValues(was.c, c, held)];
-    return yield* named(strays.length > 0 ? strays : brokenRules(liveBefore, now), held);
+    return yield* named(
+      strays.length > 0 ? strays : brokenRules(liveBefore, now, asked.rules),
+      held,
+    );
   });
   /** Why a record that has to change with a new version can't. */
   const stuck = Effect.fn("SpaceStore.stuck")(function* (
@@ -1017,6 +1150,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     if ("ok" in outcome) return;
     return yield* new Undone({ misfits: [yield* stuck(org, live, commands, outcome)] });
   });
+  const numberUnder: SpaceStore["numberUnder"] = Effect.fn("SpaceStore.numberUnder")(
+    function* (org, c, kind, field) {
+      const today = (yield* options.moment(org)).slice(0, 10);
+      const company = options.company ? yield* options.company(org) : undefined;
+      const { now } = yield* counted(org, c, today);
+      const state = { ...empty(c, today), n: now, ...(company ? { company } : {}) };
+      const held = c.kinds[kind]!;
+      return nextNumber(held, held.fields[field]!, state).text;
+    },
+  );
   const misfits: SpaceStore["misfits"] = (org, sources, moving) =>
     reading(
       Effect.gen(function* () {
@@ -1029,7 +1172,30 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
-  const publish: SpaceStore["publish"] = (org, ask) =>
+  /** Whether every record fits, before the lock that keeps others from writing is taken for it. */
+  const fitsAhead = Effect.fn("SpaceStore.fitsAhead")(function* (
+    org: string,
+    sources: ReadonlyArray<Source>,
+    moving: Moving | undefined,
+  ) {
+    return yield* reading(
+      Effect.gen(function* () {
+        const on = yield* restsOn(org, yield* liveOf(org));
+        return { on, found: yield* misfits(org, sources, moving) };
+      }),
+    );
+  });
+  const publish: SpaceStore["publish"] = Effect.fn("SpaceStore.publish")(function* (org, ask) {
+    const compiles = compileSources(ask.sources).problems.length === 0;
+    const before =
+      ask.holds === true && compiles ? yield* fitsAhead(org, ask.sources, ask.moving) : undefined;
+    return yield* publishNow(org, ask, before);
+  });
+  const publishNow = (
+    org: string,
+    ask: Parameters<SpaceStore["publish"]>[1],
+    before: Effect.Success<ReturnType<typeof fitsAhead>> | undefined,
+  ) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
@@ -1054,14 +1220,25 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             if (had && had.body !== source.body)
               return no(`Version ${source.version} of ${source.space} is already published.`);
           }
+          for (const { did, space } of ask.notes ?? [])
+            for (const one of did === "asleep" ? Object.values(live.c.kinds) : []) {
+              if (one.space !== space) continue;
+              const table = tableOf(live.catalog.get(one.name)!.kind);
+              const held = yield* sql.unsafe(
+                `SELECT 1 FROM ${table} WHERE gone_at IS NULL LIMIT 1`,
+              );
+              if (held.length > 0) return no("Something was just added to it, so it stays.");
+            }
+          const stands = before !== undefined && before.on === (yield* restsOn(org, live));
           if (ask.moving?.commands.length) yield* settled(org, live, ask.moving);
           const definition = yield* bumped(org);
           if (ask.holds === true) {
-            const found = yield* unfit(org, live, ask.sources, c);
+            const found = stands ? before.found : yield* unfit(org, live, ask.sources, c);
             if (found.length > 0) return yield* new Undone({ misfits: found });
           }
           const moment = yield* options.moment(org);
           yield* provide(fitTables(org, c, { by: ask.by, moment, definition }));
+          yield* countOn(org, c, moment.slice(0, 10));
           for (const { space, version, body } of ask.sources) {
             yield* sql`INSERT INTO avalon_engine_versions
                 (org_id, space, version, body, check_id, by_id, why, at)
@@ -1080,6 +1257,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             .filter((source) => !isKept(source) && !said.some((one) => one.space === source.space))
             .map(({ space, version }) => ({ did: "published" as const, space, version, said: [] }));
           yield* logged(org, "publish", ask.by, definition, [...unsaid, ...said]);
+          for (const one of ask.gives ?? [])
+            if (!(yield* setOne(org, one))) return yield* new Stale();
           return { ok: true as const, definition };
         }),
       )
@@ -1087,6 +1266,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         Effect.catchTags({
           "SpaceStore.Undone": ({ misfits }) =>
             Effect.succeed({ ok: false as const, say: misfits.map((one) => one.say).join(" ") }),
+          "SpaceStore.Stale": () =>
+            Effect.succeed({
+              ok: false as const,
+              say: "Someone it gives a role to has left, so nothing was published. Ask again.",
+            }),
         }),
       );
 
@@ -1154,22 +1338,29 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         role, by_id AS "by", at
       FROM avalon_engine_roles WHERE org_id = ${org} ORDER BY at, person, role`);
   const keptSpaces: SpaceStore["kept"] = (org) =>
-    NodeSqliteClient.readOnly(newest(org)).pipe(
-      Effect.map((rows) => rows.map((row): KeptSpace => ({ ...row, live: row.live === 1 }))),
+    NodeSqliteClient.readOnly(
+      Effect.zipWith(newest(org), asleepIn(org), (rows, asleep) =>
+        rows.map((row): KeptSpace => ({
+          ...row,
+          live: row.live === 1,
+          asleep: asleep.has(row.space),
+        })),
+      ),
     );
   const versionsOf: SpaceStore["versions"] = (org, space) =>
     NodeSqliteClient.readOnly(sql<
       Omit<SpaceVersion, "said" | "backTo"> & { note: string | null }
     >`SELECT v.version, v.body, v.by_id AS "by", v.at, v.why, (SELECT became FROM avalon_engine_changes
-          WHERE org_id = v.org_id AND rid IS NULL AND op = 'publish'
-            AND json_extract(became, '$.did') = 'published'
+          WHERE +org_id = v.org_id AND rid IS NULL AND op = 'publish'
+            AND json_extract(became, '$.did') IN ('published', 'woken')
             AND json_extract(became, '$.space') = v.space
-            AND json_extract(became, '$.version') = v.version LIMIT 1) AS note
+            AND json_extract(became, '$.version') = v.version ORDER BY seq DESC LIMIT 1) AS note
       FROM avalon_engine_versions v WHERE v.org_id = ${org} AND v.space = ${space}
       ORDER BY v.version DESC`).pipe(
       Effect.map((rows) =>
         rows.map(({ note, ...row }): SpaceVersion => {
           const read = note === null ? undefined : (JSON.parse(note) as SpaceNote);
+          if (read?.did === "woken") return { ...row, said: read.said };
           if (read?.did !== "published") return { ...row, said: [] };
           const { said, backTo } = read;
           return { ...row, said, ...(backTo === undefined ? {} : { backTo }) };
@@ -1230,14 +1421,18 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     figure,
     titles,
     files: (org, ids) => NodeSqliteClient.readOnly(provide(filesNamed(org, ids))),
+    ahead,
+    adds,
     act,
     takeBack,
     putBack,
     sift,
     keepPrint,
+    rounds,
     history,
     publish,
     misfits,
+    numberUnder,
     kept: keptSpaces,
     versions: versionsOf,
     held,

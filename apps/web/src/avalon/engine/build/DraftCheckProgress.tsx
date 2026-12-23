@@ -5,11 +5,8 @@ import { Spinner } from "../../../components/ui/spinner";
 import { SpaceHeading, SpaceSurface } from "../../space/surfaces";
 import { ShareBar } from "../../space/values";
 
-/** Plain-word progress of a running Space check, whether started here or joined. */
-export function DraftCheckProgress(props: {
-  readonly progress: AvalonEngineCheckProgress | null;
-  readonly joined: boolean;
-}) {
+/** How far a running Space check is, whoever started it. */
+export function DraftCheckProgress(props: { readonly progress: AvalonEngineCheckProgress | null }) {
   const gt = useGT();
   const working = props.progress?._tag === "working" ? props.progress : null;
   const share = working === null || working.of === 0 ? 0 : working.done / working.of;
@@ -32,14 +29,7 @@ export function DraftCheckProgress(props: {
         aside={percent === null ? null : `${percent}%`}
       />
       <ShareBar share={share} />
-      <p className="text-sm text-foreground wrap-anywhere">
-        {working?.say ?? gt`Starting the check`}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {props.joined
-          ? gt`Someone else started this check. You are following the same run, and it carries on if you leave.`
-          : gt`We test every step, rule, role and worked example before it can go live. You can leave, and it carries on.`}
-      </p>
+      <p className="text-xs text-muted-foreground">{gt`You can leave, and it carries on.`}</p>
     </SpaceSurface>
   );
 }

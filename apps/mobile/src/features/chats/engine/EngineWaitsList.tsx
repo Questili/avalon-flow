@@ -2,8 +2,10 @@ import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
 import {
   type AvalonOpenBillBatch,
   avalonSpaceWaitDetail,
+  type AvalonSpaceWaitRow,
 } from "@t3tools/client-runtime/avalon/engine/waits";
-import type { EnvironmentId, AvalonEngineWaitItem, AvalonOrgId } from "@t3tools/contracts";
+import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -13,32 +15,56 @@ import { ListSection } from "../../../components/ui/ListSection";
 export function EngineWaitsList(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
-  readonly items: ReadonlyArray<AvalonEngineWaitItem>;
+  readonly rows: ReadonlyArray<AvalonSpaceWaitRow>;
   readonly batches: ReadonlyArray<AvalonOpenBillBatch>;
   readonly nowMs: number;
+  readonly onUnfold: (key: string) => void;
   readonly onOpen: (space: string, recordId: string) => void;
   readonly onOpenBatch: (batchId: string) => void;
 }) {
-  if (props.items.length === 0 && props.batches.length === 0) return null;
+  const gt = useGT();
+  if (props.rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
   return (
     <ListSection>
-      {props.items.map((item) => (
-        <ListRow
-          key={`${item.recordId}:${item.wait}`}
-          leading={
-            <SymbolView
-              name={item.late ? "exclamationmark.circle" : "clock"}
-              size={20}
-              tintColorClassName={item.late ? "accent-danger-foreground" : "accent-icon-muted"}
-              type="monochrome"
-            />
-          }
-          label={item.title}
-          description={avalonSpaceWaitDetail(item, now)}
-          onPress={() => props.onOpen(item.space, item.recordId)}
-        />
-      ))}
+      {props.rows.map((row) =>
+        row._tag === "rest" ? (
+          <ListRow
+            key={row.key}
+            leading={
+              <SymbolView
+                name="chevron.down"
+                size={20}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            }
+            label={
+              row.count === null
+                ? gt`Show more in ${{ space: row.spaceName }}`
+                : gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`
+            }
+            onPress={() => props.onUnfold(row.key)}
+          />
+        ) : (
+          <ListRow
+            key={row.key}
+            leading={
+              <SymbolView
+                name={row.item.late ? "exclamationmark.circle" : "clock"}
+                size={20}
+                tintColorClassName={
+                  row.item.late ? "accent-danger-foreground" : "accent-icon-muted"
+                }
+                type="monochrome"
+              />
+            }
+            label={row.item.title}
+            description={avalonSpaceWaitDetail(row.item, now)}
+            onPress={() => props.onOpen(row.item.space, row.item.recordId)}
+          />
+        ),
+      )}
       {props.batches.map((batch) => (
         <ListRow
           key={batch.batchId}

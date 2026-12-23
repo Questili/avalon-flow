@@ -1,24 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { avalonPlaceCount, avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
-import { AVALON_WAITING_TITLE } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useGT } from "gt-react";
-import { BellIcon, FolderIcon, type LucideIcon, MessagesSquareIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { FolderIcon, HouseIcon, type LucideIcon, MessagesSquareIcon } from "lucide-react";
 
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
 import { engineIcon } from "./engine/engineIcon";
 import { avalonBarOrderAtom, avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
-import { avalonInboxUnreadAtom, avalonInboxWaitingCountAtom } from "./avalonListSwitch";
+import { avalonInboxUnreadAtom } from "./avalonListSwitch";
+import { useAvalonHomeMark } from "./useAvalonHomeMark";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
 
 type ShellTabTarget =
   | { readonly to: "/avalon/$environmentId/$orgId"; readonly params: AvalonScreenTarget }
-  | { readonly to: "/avalon/$environmentId/$orgId/waiting"; readonly params: AvalonScreenTarget }
+  | { readonly to: "/avalon/$environmentId/$orgId/chats"; readonly params: AvalonScreenTarget }
   | { readonly to: "/avalon/$environmentId/$orgId/files"; readonly params: AvalonScreenTarget }
   | {
       readonly to: "/avalon/$environmentId/$orgId/engine/$space";
@@ -31,12 +32,13 @@ interface ShellTab {
   readonly icon: LucideIcon;
   readonly active: boolean;
   readonly target: ShellTabTarget;
+  /** An empty text is a dot. */
   readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
 }
 
 const BAR_SPACES = 2;
 
-/** Narrow-screen bottom bar: Chats, Waiting, the person's first Spaces, and Files. */
+/** Narrow-screen bottom bar: Home, Chats, the person's first Spaces, and Files. */
 export function AvalonShellPhoneBar() {
   const gt = useGT();
   const { isMobile } = useSidebar();
@@ -55,10 +57,11 @@ export function AvalonShellPhoneBar() {
 
 function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, orgId } = target;
   const pathname = useLocation({ select: (location) => location.pathname });
   const unread = useAtomValue(avalonInboxUnreadAtom(environmentId));
-  const waiting = useAtomValue(avalonInboxWaitingCountAtom(environmentId));
+  const mark = useAvalonHomeMark(target);
   const spaceWaits = useAvalonOpenSpaceWaits(target);
   const engine = useAtomValue(avalonEngineShownAtom(target));
   const { prefs } = useAvalonEngineNavPrefs(target);
@@ -73,23 +76,36 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
   const topSpaces = first.slice(0, BAR_SPACES);
   const unknown = prefs.order.length === 0 && start === null;
   const engineAt = /^\/avalon\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
-  const isWaiting = /^\/avalon\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
   const isFiles = /^\/avalon\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
-  const isChats =
-    pathname === "/avalon" ||
-    pathname === "/avalon/" ||
-    /^\/avalon\/[^/]+\/[^/]+\/?$/.test(pathname) ||
-    (!isWaiting && !isFiles && engineAt === null && !pathname.includes("/scheduled"));
+  const isHome = /^\/avalon(?:\/[^/]+\/[^/]+)?\/?$/.test(pathname);
+  const isChats = !isHome && !isFiles && engineAt === null && !pathname.includes("/scheduled");
 
   const unreadBadge = avalonAttentionBadge(unread);
-  const waitingBadge = avalonAttentionBadge(waiting + spaceWaits.total);
   const tabs: ReadonlyArray<ShellTab | null> = [
+    {
+      id: "home",
+      label: m(AVALON_HOME.title),
+      icon: HouseIcon,
+      active: isHome,
+      target: { to: "/avalon/$environmentId/$orgId", params: { environmentId, orgId } },
+      ...(mark.count !== null
+        ? {
+            badge: {
+              text: mark.count,
+              label: gt`${{ count: mark.count }} waiting on you`,
+              urgent: true,
+            },
+          }
+        : mark.news
+          ? { badge: { text: "", label: gt`New`, urgent: false } }
+          : {}),
+    },
     {
       id: "chats",
       label: gt`Chats`,
       icon: MessagesSquareIcon,
       active: isChats,
-      target: { to: "/avalon/$environmentId/$orgId", params: { environmentId, orgId } },
+      target: { to: "/avalon/$environmentId/$orgId/chats", params: { environmentId, orgId } },
       ...(unreadBadge === null
         ? {}
         : {
@@ -97,22 +113,6 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
               text: unreadBadge,
               label: gt`${{ count: unreadBadge }} unread`,
               urgent: false,
-            },
-          }),
-    },
-    {
-      id: "waiting",
-      label: gt`Waiting`,
-      icon: BellIcon,
-      active: isWaiting,
-      target: { to: "/avalon/$environmentId/$orgId/waiting", params: { environmentId, orgId } },
-      ...(waitingBadge === null
-        ? {}
-        : {
-            badge: {
-              text: waitingBadge,
-              label: `${AVALON_WAITING_TITLE}, ${waitingBadge}`,
-              urgent: true,
             },
           }),
     },
@@ -178,7 +178,10 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
             <span
               aria-hidden
               className={cn(
-                "absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs leading-none font-semibold tabular-nums",
+                "absolute rounded-full",
+                tab.badge.text === ""
+                  ? "-top-0.5 -right-1 size-2"
+                  : "-top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center px-1 text-3xs leading-none font-semibold tabular-nums",
                 tab.badge.urgent ? "bg-warning text-black" : "bg-primary text-primary-foreground",
               )}
             >

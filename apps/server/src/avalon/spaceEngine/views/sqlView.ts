@@ -11,6 +11,7 @@ import {
   SHOWN,
   type After,
   type Bound,
+  type Called,
   type Col,
   type Names,
   type Statement,
@@ -18,6 +19,8 @@ import {
 import type { Who } from "../types.ts";
 
 export interface ViewListAsk {
+  /** Everyone by name, for a search. */
+  readonly people?: ReadonlyArray<Called>;
   readonly org: string;
   readonly kind: string;
   readonly list?: string | undefined;
@@ -104,7 +107,11 @@ export function buildViewListSql(
   const src = q.from(
     kind,
     (a) => [
-      q.live(kind, a, who.owner ? undefined : SHOWN),
+      q.live(kind, a, who.owner ? undefined : SHOWN, !ask.linked),
+      ...q.narrowed(kind, a, {
+        holds: def?.where && listed ? [{ node: def.where, lens: listed.lens }] : [],
+        many: !ask.linked,
+      }),
       ask.linked &&
         fromKind !== undefined &&
         q.linksTo(
@@ -114,7 +121,7 @@ export function buildViewListSql(
           `(SELECT rid FROM avalon_engine_ids WHERE id = ${q.bind(ask.linked.to)} AND kind = ${q.bind(names.kind(fromKind))})`,
         ),
       linkCol && q.open(linkCol, { a, kind, ready: new Map() }),
-      ...q.searched(kind, a, ask.search),
+      ...q.searched(kind, a, ask.search, ask.people),
     ],
     needs,
   );

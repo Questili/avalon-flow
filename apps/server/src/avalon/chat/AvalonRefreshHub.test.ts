@@ -134,6 +134,7 @@ describe("AvalonRefreshHub", () => {
         assert.deepStrictEqual(yield* Queue.take(priyaSees), {
           timeZone: 0,
           people: 0,
+          bell: 0,
           leads: 0,
           pulse: 0,
           workLists: 0,
@@ -180,6 +181,7 @@ describe("AvalonRefreshHub", () => {
         const moved = {
           timeZone: 0,
           people: 0,
+          bell: 0,
           leads: 1,
           pulse: 0,
           workLists: 0,

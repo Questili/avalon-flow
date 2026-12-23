@@ -11,7 +11,7 @@ const receiptLabel = (item: Pick<AvalonTurnChange, "key" | "title">) => {
 };
 
 /**
- * The quiet line under an agent's reply: "Changed Draft the brochure and 1 more", naming entries by
+ * The quiet line under an agent's reply: "Changed Draft the brochure and 1 more" ("Added" when all are new), naming by
  * their human titles instead of raw internal keys. Null when the turn changed nothing, or for a
  * reply from an older host, which has no receipt.
  */
@@ -32,7 +32,9 @@ export function avalonTurnReceiptLine(turn: AvalonTurnChanges | undefined): stri
   }
   const rest = turn.count - turn.items.filter((item) => namedKeys.includes(item.key)).length;
   const list = namedLabels.join(rest === 0 ? " and " : ", ");
-  return rest === 0 ? `Changed ${list}` : `Changed ${list} and ${rest} more`;
+  const did =
+    turn.more === 0 && turn.items.every((item) => item.what === "created") ? "Added" : "Changed";
+  return rest === 0 ? `${did} ${list}` : `${did} ${list} and ${rest} more`;
 }
 
 export type AvalonTurnReceiptUndo = "undo" | "undone" | "none";

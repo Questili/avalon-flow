@@ -38,6 +38,7 @@ import {
   avalonTeammateActions,
   avalonTeammateKind,
   avalonTeammateNameMatch,
+  avalonTeammateAt,
   avalonTeammatePage,
   avalonTeammateKindEditable,
   type AvalonTeamEdits,
@@ -112,6 +113,21 @@ describe("avalonTeamView", () => {
     expect(
       avalonTeamEntrySummary({ people: [person(owner, "Olu")], joined: [], invites: [] }, owner),
     ).toBe("Add the people you work with");
+  });
+
+  it("turns the page of someone still invited into their own once they have joined", () => {
+    const rows = avalonTeamView(list, AVALON_TEAM_NO_EDITS, owner);
+    const { key } = rows.find((row) => row.name === "Anouk")!;
+    expect(avalonTeammateAt(rows, key)).toMatchObject({ state: "invited" });
+    const anouk = AvalonPersonId.make("anouk");
+    const joined = avalonTeamView(
+      { people: [...list.people, person(anouk, "Anouk")], joined: [mira, anouk], invites: [] },
+      AVALON_TEAM_NO_EDITS,
+      owner,
+    );
+    expect(avalonTeammateAt(joined, key)).toMatchObject({ state: "joined", personId: anouk });
+    const cancelled = avalonTeamView({ ...list, invites: [] }, AVALON_TEAM_NO_EDITS, owner);
+    expect(avalonTeammateAt(cancelled, key)).toBeNull();
   });
 
   it("finds people by every typed word in their name, roles or line", () => {
@@ -493,6 +509,18 @@ describe("avalonInviteLiveState", () => {
       }),
     ).toBe("joined");
 
+    // The person is there before their sign-in is: they still joined.
+    expect(
+      avalonInviteLiveState({
+        invite: newInvite,
+        list: { ...afterRedeem, joined: [] },
+        edits: AVALON_TEAM_NO_EDITS,
+        targetWasJoined: false,
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("joined");
+
     // Fast redemption before the first invites refresh even observed the invite: still joined.
     expect(
       avalonInviteLiveState({
@@ -517,7 +545,8 @@ describe("avalonInviteLiveState", () => {
       }),
     ).toBe("expired");
 
-    // Remote cancellation (gone from list.invites, person never joined): expired.
+    // Gone from list.invites with nobody to show for it: used, or cancelled by another owner. The
+    // people are read apart from the invites, so it may be a join this list has yet to show.
     expect(
       avalonInviteLiveState({
         invite: newInvite,
@@ -527,7 +556,7 @@ describe("avalonInviteLiveState", () => {
         seen: true,
         nowMs: beforeExpiry,
       }),
-    ).toBe("expired");
+    ).toBe("used");
 
     // Past expiresAt: expired even if still in list.invites.
     expect(

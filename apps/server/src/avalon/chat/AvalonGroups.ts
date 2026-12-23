@@ -50,7 +50,7 @@ import {
 } from "../lead/ChatSharing.ts";
 import { AvalonStop } from "../lead/AvalonStop.ts";
 import { openAmong } from "../spaceEngine/service/chatRefs.ts";
-import { chatRefsFor, recordRefOf } from "./recordChat.ts";
+import { chatsShownTo, type StoredChat } from "./recordChat.ts";
 import { putOnTask, syncTaskChatHistoryFloor } from "../work/taskDiscuss.ts";
 import * as Reach from "../lead/Reach.ts";
 import { holds } from "../people/handoverRows.ts";
@@ -224,6 +224,18 @@ const make = Effect.gen(function* () {
         )
       : Effect.succeed(false);
 
+  /** A chat as this person is told of it: its record by what they may see of that now. */
+  const shownTo = Effect.fn("AvalonGroups.shownTo")(function* (
+    person: PersonIdentity,
+    chat: StoredChat,
+  ) {
+    const [shown] = yield* chatsShownTo(person.orgId, person.personId, [chat]).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("AvalonGroups.shownTo")),
+    );
+    return shown!;
+  });
+
   /** The caller's own membership of a chat they can read; one they cannot read does not exist. */
   const memberOf = Effect.fn("AvalonGroups.memberOf")(function* (
     caller: Viewers,
@@ -244,14 +256,7 @@ const make = Effect.gen(function* () {
         principal: { _tag: "person", personId: person.personId },
       });
       if (Option.isNone(member)) continue;
-      const recordId = discussionRecordId(chat.value.teamId);
-      if (recordId === null) return { person, chat: chat.value, member: member.value };
-      const about = (yield* query("AvalonGroups.recordRef")(
-        chatRefsFor(person.orgId, [recordId]).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-      )).get(recordId);
-      if (about === undefined) return yield* notFound;
-      const recordRef = recordRefOf(about);
-      return { person, chat: { ...chat.value, recordRef }, member: member.value };
+      return { person, chat: chat.value, member: member.value };
     }
     return yield* notFound;
   });
@@ -348,7 +353,7 @@ const make = Effect.gen(function* () {
   });
 
   const join = Effect.fn("AvalonGroups.join")(function* (
-    chat: AvalonChat,
+    chat: StoredChat,
     principal: AvalonPrincipal,
     role: AvalonChatMember["role"],
     joinedAt: AvalonChatMember["joinedAt"],
@@ -433,7 +438,7 @@ const make = Effect.gen(function* () {
 
   /** Puts a lead or person in a group, or back in it; one already there stays as they are. */
   const admit = Effect.fn("AvalonGroups.admit")(function* (
-    chat: AvalonChat,
+    chat: StoredChat,
     principal: AvalonPrincipal,
     showEarlier?: boolean,
     by?: Viewers,
@@ -468,7 +473,7 @@ const make = Effect.gen(function* () {
     // Someone added to a task's chat goes on the task, as Discuss does and the add form says.
     // An agent here is the owner's (`ownersLead`), and the owner sees every task.
     const putOn =
-      chat.task !== undefined && principal._tag === "person" ? principal.personId : undefined;
+      chat.taskRecordId !== null && principal._tag === "person" ? principal.personId : undefined;
     const earlier = rows.find((row) =>
       row.principal._tag === "person"
         ? principal._tag === "person" && row.principal.personId === principal.personId
@@ -495,8 +500,7 @@ const make = Effect.gen(function* () {
             ...(showEarlierBy === undefined ? {} : { showEarlierBy }),
           });
     if (putOn !== undefined) {
-      const task = chat.task;
-      if (by === undefined || task === undefined)
+      if (by === undefined || chat.taskRecordId === null)
         return yield* new AvalonChatError({
           reason: "unavailable",
           message: "Avalon Flow is unavailable.",
@@ -513,7 +517,7 @@ const make = Effect.gen(function* () {
             : cause,
         ),
       );
-      yield* putOnTask(by, chat.orgId, task.key, putOn).pipe(
+      yield* putOnTask(by, chat.orgId, chat.taskRecordId, putOn).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
     }
@@ -534,7 +538,7 @@ const make = Effect.gen(function* () {
 
   /** Takes a member out of a group; a lead leaving hands the group to the lead in it longest. */
   const dismiss = Effect.fn("AvalonGroups.dismiss")(function* (
-    chat: AvalonChat,
+    chat: StoredChat,
     member: AvalonChatMember,
   ) {
     const { principal } = member;
@@ -575,7 +579,7 @@ const make = Effect.gen(function* () {
     return Option.getOrUndefined(chat);
   });
 
-  const markCompany = (chat: AvalonChat, teamId: string) =>
+  const markCompany = (chat: StoredChat, teamId: string) =>
     query("AvalonGroups.markCompany")(sql`UPDATE avalon_chats SET team_id = ${teamId}
       WHERE org_id = ${chat.orgId} AND chat_id = ${chat.chatId}`);
 
@@ -883,7 +887,7 @@ const make = Effect.gen(function* () {
         )) === undefined;
       const canDelete =
         canManage &&
-        chat.task === undefined &&
+        chat.taskRecordId === null &&
         (yield* query("AvalonGroups.manage")(
           teammateWipeBlock(chat, person.personId, "delete").pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
@@ -920,7 +924,7 @@ const make = Effect.gen(function* () {
           if (member.principal._tag === "agent") keptIn.push(member.memberId);
       }
       return {
-        chat,
+        chat: yield* shownTo(person, chat),
         ...(invoiceId === null
           ? {}
           : {
@@ -966,7 +970,7 @@ const make = Effect.gen(function* () {
     }, transaction),
 
     removeMember: Effect.fn("AvalonGroups.removeMember")(function* (caller, input) {
-      const { chat, member: ownerMember } = yield* ownedGroup(caller, input.chatId);
+      const { chat, member: ownerMember, person } = yield* ownedGroup(caller, input.chatId);
       const member = yield* repo.getMember({ orgId: chat.orgId, memberId: input.memberId });
       if (Option.isNone(member) || member.value.chatId !== chat.chatId) return yield* notFound;
       if (member.value.leftAt !== null) return;
@@ -986,9 +990,9 @@ const make = Effect.gen(function* () {
           reason: "not_allowed",
           message: "Only an owner can take another owner out of a group.",
         });
-      if (chat.task !== undefined) {
+      if (chat.taskRecordId !== null) {
         const { principal } = member.value;
-        const { holder } = chat.task;
+        const holder = (yield* shownTo(person, chat)).task?.holder;
         const holds =
           principal._tag === "person"
             ? holder?._tag === "person" && holder.personId === principal.personId
@@ -999,7 +1003,7 @@ const make = Effect.gen(function* () {
             message: "They hold this task, so they stay in its chat. Hand the task over first.",
           });
       }
-      if (member.value.role === "owner" && chat.task !== undefined)
+      if (member.value.role === "owner" && chat.taskRecordId !== null)
         return yield* new AvalonChatError({
           reason: "not_allowed",
           message: "The owner stays in a task's chat.",
@@ -1017,9 +1021,10 @@ const make = Effect.gen(function* () {
     }, transaction),
 
     setLead: Effect.fn("AvalonGroups.setLead")(function* (caller, input) {
-      const { chat, member } = yield* ownedGroup(caller, input.chatId);
+      const { chat, member, person } = yield* ownedGroup(caller, input.chatId);
       if (input.agentId === null) {
-        if ((chat.leadAgentId ?? null) === null && chat.defaultAnswerer === false) return chat;
+        if ((chat.leadAgentId ?? null) === null && chat.defaultAnswerer === false)
+          return yield* shownTo(person, chat);
         const updated = yield* repo.updateChat({
           orgId: chat.orgId,
           chatId: chat.chatId,
@@ -1027,7 +1032,7 @@ const make = Effect.gen(function* () {
           defaultAnswerer: false,
         });
         yield* changed(member);
-        return chat.recordRef ? { ...updated, recordRef: chat.recordRef } : updated;
+        return yield* shownTo(person, updated);
       }
       yield* ownersLead(chat.orgId, input.agentId);
       const lead = yield* repo.activeMember({
@@ -1035,7 +1040,8 @@ const make = Effect.gen(function* () {
         principal: { _tag: "agent", agentId: input.agentId },
       });
       if (Option.isNone(lead)) return yield* invalid("That agent isn't in this group.");
-      if (chat.leadAgentId === input.agentId && chat.defaultAnswerer !== false) return chat;
+      if (chat.leadAgentId === input.agentId && chat.defaultAnswerer !== false)
+        return yield* shownTo(person, chat);
       const updated = yield* repo.updateChat({
         orgId: chat.orgId,
         chatId: chat.chatId,
@@ -1043,32 +1049,32 @@ const make = Effect.gen(function* () {
         defaultAnswerer: true,
       });
       yield* changed(member);
-      return chat.recordRef ? { ...updated, recordRef: chat.recordRef } : updated;
+      return yield* shownTo(person, updated);
     }, transaction),
 
     rename: Effect.fn("AvalonGroups.rename")(function* (caller, raw) {
       const input = yield* decodeRename(raw).pipe(
         Effect.mapError(() => invalid("A group needs a name.")),
       );
-      const { chat, member } = yield* ownedGroup(caller, input.chatId);
-      if (chat.task !== undefined)
+      const { chat, member, person } = yield* ownedGroup(caller, input.chatId);
+      if (chat.taskRecordId !== null)
         return yield* new AvalonChatError({
           reason: "not_allowed",
           message: "A task's chat takes the task's name. Rename the task instead.",
         });
-      if (chat.title === input.title) return chat;
+      if (chat.title === input.title) return yield* shownTo(person, chat);
       const updated = yield* repo.updateChat({
         orgId: chat.orgId,
         chatId: chat.chatId,
         title: input.title,
       });
       yield* changed(member);
-      return chat.recordRef ? { ...updated, recordRef: chat.recordRef } : updated;
+      return yield* shownTo(person, updated);
     }, transaction),
 
     remove: Effect.fn("AvalonGroups.remove")(function* (caller, input) {
       const { chat, person } = yield* ownedGroup(caller, input.chatId);
-      if (chat.task !== undefined)
+      if (chat.taskRecordId !== null)
         return yield* new AvalonChatError({
           reason: "not_allowed",
           message: "A task's chat lasts as long as the task does.",

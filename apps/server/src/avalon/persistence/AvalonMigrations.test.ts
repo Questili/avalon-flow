@@ -457,6 +457,10 @@ describe("Avalon migrations", () => {
         assert.deepStrictEqual(indexes, [
           { name: "idx_avalon_agents_org_agent" },
           { name: "idx_avalon_auth_session_keys_revoked" },
+          { name: "idx_avalon_bell_about" },
+          { name: "idx_avalon_bell_at" },
+          { name: "idx_avalon_bell_shown" },
+          { name: "idx_avalon_bell_waiting" },
           { name: "idx_avalon_bill_reads_attachment" },
           { name: "idx_avalon_bill_reads_batch" },
           { name: "idx_avalon_bill_reads_event" },
@@ -533,8 +537,6 @@ describe("Avalon migrations", () => {
           { name: "idx_avalon_pr_review_posts_widget" },
           { name: "idx_avalon_pull_requests_state" },
           { name: "idx_avalon_pulse_facts_open" },
-          { name: "idx_avalon_push_about_at" },
-          { name: "idx_avalon_push_about_key" },
           { name: "idx_avalon_push_devices_person" },
           { name: "idx_avalon_push_outcomes_at" },
           { name: "idx_avalon_push_outcomes_chat" },
@@ -693,7 +695,6 @@ describe("Avalon migrations", () => {
       yield* sql`DROP INDEX avalon_message_wakeup_cards`;
       yield* sql`DROP INDEX idx_avalon_record_changes_wakeup`;
       yield* sql`DROP INDEX idx_avalon_messages_posting_wakeup`;
-      yield* sql`ALTER TABLE avalon_messages DROP COLUMN tool_lapsed_json`;
       yield* sql`ALTER TABLE avalon_messages DROP COLUMN posting_wakeup_id`;
       yield* undoWhy;
       yield* sql`ALTER TABLE avalon_messages DROP COLUMN group_manager_json`;
@@ -751,7 +752,6 @@ describe("Avalon migrations", () => {
       yield* sql`DROP TABLE avalon_floor_notices`;
       yield* sql`DROP TABLE avalon_floor_grants`;
       yield* sql`DROP TABLE avalon_floor_runs`;
-      yield* sql`DROP TABLE avalon_ping_deliveries`;
       yield* sql`DROP TABLE avalon_ping_escalations`;
       yield* sql`DROP TABLE avalon_ping_items`;
       yield* sql`DROP INDEX avalon_chat_members_one_owner`;
@@ -1065,7 +1065,8 @@ describe("Avalon migrations", () => {
           { message_id: "routine:morning", status: "posted" },
           { message_id: `${STORED_ID.levelLowered}e-1`, status: "dismissed" },
           { message_id: `${STORED_ID.memory}dream`, status: "dismissed" },
-          { message_id: `${STORED_ID.memory}other`, status: "posted" },
+          // K323: the bell holds what the app itself says of a memory.
+          { message_id: `${STORED_ID.memory}other`, status: "dismissed" },
         ],
       );
       assert.deepStrictEqual(yield* sql`SELECT widget_id FROM avalon_widgets`, [
@@ -3066,7 +3067,6 @@ describe("Avalon migrations", () => {
         yield* runAvalonMigrations();
         // A host on K212: no sent rows, its phones registered before topics.
         yield* sql`DROP TABLE avalon_push_sent`;
-        yield* sql`DROP TABLE avalon_push_about`;
         yield* sql`ALTER TABLE avalon_push_devices DROP COLUMN withdraws`;
         yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 213`;
         yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('org', 'Avalon', 1)`;
@@ -6189,7 +6189,6 @@ it.effect(
       yield* sql`ALTER TABLE avalon_connection_asks DROP COLUMN teammate_held`;
       yield* sql`ALTER TABLE avalon_connection_asks DROP COLUMN asked_by`;
       yield* sql`ALTER TABLE avalon_connection_asks DROP COLUMN shared_held`;
-      yield* sql`ALTER TABLE avalon_messages DROP COLUMN tool_lapsed_json`;
       yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 282`;
       yield* sql`PRAGMA foreign_keys = OFF`;
       yield* sql`INSERT INTO avalon_connections (org_id, connection_id, label, kind, url_host, auth,
@@ -6219,10 +6218,6 @@ it.effect(
       assert.include(
         (yield* columns("avalon_connection_asks")).map(({ name }) => name),
         "asked_by",
-      );
-      assert.include(
-        (yield* columns("avalon_messages")).map(({ name }) => name),
-        "tool_lapsed_json",
       );
       yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 282`;
       assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(282));
@@ -6672,4 +6667,31 @@ it.effect(
         );
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: `${folder}/statev2.sqlite` })));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("K324 takes a record's name off the chats about it, and leaves every other name", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runAvalonMigrations();
+    yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('org', 'Avalon', ${timestamp})`;
+    for (const [id, title, team, task] of [
+      ["task", "Priya's raise", null, "tasks:1"],
+      ["group", "Priya's raise", "record:tasks:2", null],
+      ["invoice", "Invoice INV-7", "invoice:invoices:7", null],
+      ["plain", "Payments team", null, null],
+      ["team", "Design", "design", null],
+    ] as const)
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, team_id, task_record_id,
+          last_seq, created_at)
+        VALUES (${id}, 'org', 'team_group', ${title}, ${team}, ${task}, 0, ${timestamp})`;
+    yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 324`;
+    assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(324));
+    assert.deepStrictEqual(yield* sql`SELECT chat_id AS id, title FROM avalon_chats ORDER BY id`, [
+      { id: "group", title: "Chat about a record" },
+      { id: "invoice", title: "Chat about a record" },
+      { id: "plain", title: "Payments team" },
+      { id: "task", title: "Chat about a record" },
+      { id: "team", title: "Design" },
+    ]);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

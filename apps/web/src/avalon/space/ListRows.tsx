@@ -71,7 +71,7 @@ export function ListRows(props: Drawn) {
                 const words = all.filter((word) => word !== chipText);
                 const inner = (
                   // With large text the values wrap under the name instead of squeezing it out.
-                  <span className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="flex grow basis-0 min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                     {slots?.before?.(row)}
                     <span className="flex min-w-0 shrink grow basis-20 flex-col gap-0.5">
                       <RowName
@@ -145,18 +145,12 @@ export function ListRows(props: Drawn) {
                         )}
                       </span>
                     ) : null}
-                    {open !== undefined && slots?.choosing !== true && !slots?.end?.(row) ? (
-                      <ChevronRightIcon
-                        aria-hidden
-                        className="size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground rtl:rotate-180"
-                      />
-                    ) : null}
                   </span>
                 );
                 const control = slots?.control?.(row) ?? null;
                 const end = slots?.end?.(row) ?? null;
                 const look = cn(
-                  "flex min-h-12 w-full min-w-0 items-center px-4 py-2 text-start",
+                  "flex min-h-12 w-full min-w-0 items-center gap-3 px-4 py-2 text-start",
                   control !== null && "ps-1",
                   end !== null && "pe-12",
                 );
@@ -187,6 +181,12 @@ export function ListRows(props: Drawn) {
                         )}
                       >
                         {inner}
+                        {slots?.choosing !== true && !slots?.end?.(row) ? (
+                          <ChevronRightIcon
+                            aria-hidden
+                            className="size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground rtl:rotate-180"
+                          />
+                        ) : null}
                       </button>
                     )}
                     {end === null ? null : <span className="absolute end-3">{end}</span>}

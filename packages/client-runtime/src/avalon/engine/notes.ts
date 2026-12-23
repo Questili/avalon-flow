@@ -27,7 +27,6 @@ const FRESH_MS = 5_000;
 
 export const AVALON_ENGINE_NOTES_COPY = {
   heading: msg("Comments"),
-  empty: msg("No comments yet."),
   placeholder: msg("Write a comment…"),
   placeholderMentions: msg("Write a comment… Use @ to name someone"),
   send: msg("Comment"),
@@ -37,7 +36,7 @@ export const AVALON_ENGINE_NOTES_COPY = {
   remove: msg("Remove comment"),
   removeTitle: msg("Remove this comment?"),
   removeDetail: msg("Its words and files will be hidden from everyone."),
-  talk: msg("Talk it through"),
+  talk: msg("Ask an agent"),
   talkPlaceholder: msg("What do you want to work through?"),
   talkSend: msg("Start chat"),
   talkNoAgent: msg("No agent is available right now."),

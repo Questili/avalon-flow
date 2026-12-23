@@ -17,12 +17,14 @@ import { useAvalonOpenSpaceWaits } from "../useAvalonSidebarAttention";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineGonePage } from "./EngineArchived";
+import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineManageMenu } from "./EngineManage";
 import {
   LiveListRead,
   useAvalonEngineAct,
   useAvalonEnginePage,
   type EngineHost,
+  type EngineOpening,
 } from "./engineHost";
 import { avalonEngineShownAtom } from "./avalonEngineHooks";
 import { EnginePage, type EnginePageState } from "./EnginePage";
@@ -32,7 +34,13 @@ interface Opening {
   readonly screen: string | undefined;
   readonly record: string | null;
   readonly opensIn: AvalonChatOpensIn;
-  readonly onOpen: (record: string | null) => void;
+  readonly onOpen: (record: string | null, how?: EngineOpening) => void;
+  readonly onLeave: (record: string) => void;
+  /** What just went live from here with nobody but owners in it. */
+  readonly asks: ReadonlyArray<string>;
+  readonly onAsked: () => void;
+  /** The record the open one was opened from. */
+  readonly under: string | undefined;
   readonly onTab: (tab: { readonly space: string; readonly screen?: string }) => void;
 }
 
@@ -87,7 +95,9 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
     saved: () => setSaves((count) => count + 1),
     saves,
     Manage: EngineManageMenu,
-    open: (row) => onOpen(row?.id ?? null),
+    open: (row, how) => onOpen(row?.id ?? null, how),
+    leave: props.onLeave,
+    under: props.under,
   };
   const stateOf = (read: ReturnType<typeof useAvalonEnginePage>): EnginePageState => {
     switch (read._tag) {
@@ -117,6 +127,16 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
       host={host}
       main={props.opensIn === "main"}
       place={place}
+      notice={
+        props.asks.length === 0 ? undefined : (
+          <EngineAskPeople
+            target={target}
+            spaces={props.asks}
+            online={host.online}
+            onDone={props.onAsked}
+          />
+        )
+      }
     />
   );
 }

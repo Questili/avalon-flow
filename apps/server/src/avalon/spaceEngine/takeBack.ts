@@ -1,22 +1,23 @@
 // takeBack(): which of some newly added records can go again, and why each of the others stays.
 // Beside decide(), pure and in memory, and like it knows no business.
-import { affected, lockedBy } from "./engine.ts";
+import { affected, closedBy, lockedBy } from "./engine.ts";
 import type { C } from "./lang.ts";
 import { cx, momentOf, type Rec, type State } from "./reader.ts";
-import { eyes } from "./sight.ts";
+import { eyes, showsLink, showsStep } from "./sight.ts";
 import type { AddedRecord, Stayed, Who } from "./types.ts";
 
 export type TakenBack = {
   readonly state: State;
   readonly wrote: ReadonlyArray<Rec>;
   readonly stayed: ReadonlyArray<Stayed>;
-  /** How many stay that this person can no longer open. Never which. */
+  /** How many this person can no longer open, still there or not. Never which. */
   readonly hidden: number;
 };
 
 /**
- * A record goes only as it was added: nobody changed it, it isn't locked, nothing that stays links to
- * it, and every rule still holds without it. Records that break a rule together stay together.
+ * A record goes only as it was added: nobody changed it, nothing that stays links to it, and every rule
+ * still holds without it. Records that break a rule together stay together. One that came in locked may
+ * go again; what it is part of holds it only when that stays.
  */
 export function takeBack(
   c: C,
@@ -32,8 +33,8 @@ export function takeBack(
   const e = eyes(c, state, who);
   const sees = (rec: Rec) => e.see === undefined || e.see(rec);
   // A posted record is never locked: it can always be reversed.
-  const locked = (rec: Rec) =>
-    !c.kinds[rec.kind]!.d.posted && lockedBy(c, state, rec) !== undefined;
+  const lockOf = (rec: Rec) => (c.kinds[rec.kind]!.d.posted ? undefined : lockedBy(c, state, rec));
+  const isToldLocked = (lock: Rec | undefined) => lock !== undefined && showsStep(e, lock);
   const may = (rec: Rec) => {
     if (who.owner) return true;
     const k = c.kinds[rec.kind]!;
@@ -46,10 +47,11 @@ export function takeBack(
   const going = new Set<string>();
   for (const { id, rev } of asked) {
     const rec = all.get(id);
-    if (rec === undefined || rec.undone) continue;
+    if (rec === undefined) continue;
+    // Counted whether it is still there or not: that it was removed is no longer theirs to know.
     if (!sees(rec)) hidden += 1;
-    else if (locked(rec)) stayed.set(id, "locked");
-    else if (rec.rev !== rev) stayed.set(id, "changed");
+    else if (rec.undone) continue;
+    else if (rec.rev !== rev) stayed.set(id, isToldLocked(lockOf(rec)) ? "locked" : "changed");
     else if (!may(rec)) stayed.set(id, "not allowed");
     else going.add(id);
   }
@@ -68,12 +70,23 @@ export function takeBack(
     }
   }
 
+  const said = (): ReadonlyArray<Stayed> =>
+    [...stayed].map(([id, why]) => {
+      const from = why === "linked" ? (linkedFrom.get(id) ?? []) : [];
+      const seen = from.filter((rec) => showsLink(e, rec, id)).map((rec) => rec.id);
+      return seen.length > 0 ? { id, why, from: seen } : { id, why };
+    });
+
   const stamp = momentOf(state);
   while (going.size > 0) {
     const keep = new Map<string, Stayed["why"]>();
     for (const id of going) {
       const from = (linkedFrom.get(id) ?? []).filter((rec) => !going.has(rec.id));
-      if (from.length > 0) keep.set(id, from.some(sees) ? "linked" : "rule");
+      const lock = lockOf(all.get(id)!);
+      if (lock && !going.has(lock.id)) keep.set(id, isToldLocked(lock) ? "locked" : "rule");
+      else if (closedBy(c, state, all.get(id))) keep.set(id, "rule");
+      else if (from.length > 0)
+        keep.set(id, from.some((rec) => showsLink(e, rec, id)) ? "linked" : "rule");
     }
     const gone = new Map(
       [...going].map((id) => {
@@ -98,14 +111,11 @@ export function takeBack(
           if (check.bad(x, rec)) keep.set(id, "rule");
         }
     }
-    if (keep.size === 0)
-      return { state: after, wrote: [...gone.values()], stayed: said(stayed), hidden };
+    if (keep.size === 0) return { state: after, wrote: [...gone.values()], stayed: said(), hidden };
     for (const [id, why] of keep) {
       going.delete(id);
       stayed.set(id, why);
     }
   }
-  return { state, wrote: [], stayed: said(stayed), hidden };
+  return { state, wrote: [], stayed: said(), hidden };
 }
-const said = (stayed: ReadonlyMap<string, Stayed["why"]>): ReadonlyArray<Stayed> =>
-  [...stayed].map(([id, why]) => ({ id, why }));

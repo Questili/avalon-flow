@@ -24,6 +24,7 @@ import {
   AvalonMoneyAbout,
   AvalonMoneyTotals,
 } from "./avalonMoney.ts";
+import { TimeOfDay } from "./avalonTime.ts";
 import { AvalonGstin, AvalonRecord, AvalonRecordRef, AvalonRecordState } from "./avalonWork.ts";
 
 /**
@@ -480,6 +481,12 @@ export const AvalonSacCode = Schema.String.check(Schema.isPattern(/^\d{4,8}$/));
 export const AvalonDaysOff = Schema.Array(
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })),
 ).check(Schema.isMaxLength(6), Schema.isUnique());
+export const AvalonOpenHours = Schema.Struct({ from: TimeOfDay, to: TimeOfDay }).check(
+  Schema.makeFilter(
+    (hours: { readonly from: string; readonly to: string }) => hours.from < hours.to,
+  ),
+);
+export type AvalonOpenHours = typeof AvalonOpenHours.Type;
 export const AVALON_MOST_HOLIDAYS = 500;
 export const AvalonHoliday = Schema.Struct({
   day: AvalonDay,
@@ -547,6 +554,8 @@ const AvalonCompanyProfileFields = {
   /** Stored once an owner says; read, it is otherwise what is usual in the company's country. */
   daysOff: Schema.optional(AvalonDaysOff),
   holidays: Schema.optional(AvalonHolidays),
+  /** When it opens and shuts on the days it works. Nine to five until an owner says. */
+  openHours: Schema.optional(AvalonOpenHours),
 };
 export const AvalonCompanyProfileData = Schema.Struct(AvalonCompanyProfileFields);
 export type AvalonCompanyProfileData = typeof AvalonCompanyProfileData.Type;
@@ -650,6 +659,7 @@ export const AvalonCompanyProfileSetInput = Schema.Struct({
   daysOff: AvalonCompanyProfileFields.daysOff,
   /** Replaces the whole list. */
   holidays: AvalonCompanyProfileFields.holidays,
+  openHours: AvalonCompanyProfileFields.openHours,
 });
 export type AvalonCompanyProfileSetInput = typeof AvalonCompanyProfileSetInput.Type;
 

@@ -16,7 +16,7 @@ import { useAvalonBottomInset } from "./components/AvalonScrollView";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { useAvalonTab } from "./components/AvalonTab";
 import { AvalonTabChips } from "./components/AvalonTabChips";
-import { AvalonTasksUndoToast } from "./components/AvalonTasksUndoToast";
+import { AvalonUndoToast } from "./components/AvalonUndoToast";
 import { AvalonWorkFrame, AvalonWorkStaleNotice } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
@@ -162,7 +162,8 @@ export function AvalonHomeSpaceTab(props: {
           !focused ||
           done.environmentId !== target.environmentId ||
           done.orgId !== target.orgId ? null : (
-            <AvalonTasksUndoToast
+            <AvalonUndoToast
+              over
               key={done.at}
               text={done.text}
               bottom={toastBottom}
@@ -192,6 +193,7 @@ export function AvalonHomeSpaceTab(props: {
             space: page.space.space,
             doable: editFormOf(page, doable, only),
             row,
+            today: page.today,
             ...(stage === undefined ? {} : { stage }),
             ...(became === undefined ? {} : { became }),
             ...(currency === undefined ? {} : { currency }),

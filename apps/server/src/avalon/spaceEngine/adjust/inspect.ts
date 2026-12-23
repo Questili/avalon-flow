@@ -12,6 +12,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { everyName, isListed } from "../asleep.ts";
 import { allReads, cx, empty, isDone, type Rec } from "../engine.ts";
 import { walk, type C, type CKind, type Def, type Node } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
@@ -78,12 +79,18 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
         );
     }
 
-  for (const kind of Object.values(company.kinds)) {
+  // What sleeps is held to its rules too, and stops a step from going just the same.
+  for (const kind of everyName(company.kinds).map((name) => company.kinds[name]!)) {
     const other = kind.space !== ownSpace;
     const prefix = other ? "used by another Space" : "used by rules or totals";
     for (const rule of kind.rules) inspectNode(rule.node, other ? prefix : "used by a rule");
     for (const list of Object.values(kind.only))
       for (const rule of list) inspectNode(rule.node, other ? prefix : "used by a rule");
+    for (const { still } of kind.closings)
+      for (const move of still) {
+        const to = kind.d.moves?.[move]?.to;
+        if (to) pin(stages, `${kind.name}:${to}`, prefix);
+      }
     for (const val of Object.values(kind.values))
       inspectNode(val.node, other ? prefix : "used by a worked-out value");
     if (kind.done) inspectNode(kind.done, other ? prefix : "Says when records are finished");
@@ -106,6 +113,7 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
       }
     }
     for (const [stage, info] of Object.entries(kind.d.stages ?? {})) {
+      if (info?.closes) pin(stages, `${kind.name}:${stage}`, "Closes other records at this step");
       if (info?.locks) pin(stages, `${kind.name}:${stage}`, "Locks records at this step");
     }
   }
@@ -201,9 +209,10 @@ export const inspectSpace = Effect.fn("SpaceAdjust.inspect")(function* (deps: {
   const pinned = pinnedInCompany(company.c, space);
   const kinds: Array<AvalonEngineAdjustKind> = [];
 
-  for (const [kindName, kindDef] of Object.entries(def.kinds)) {
+  for (const kindName of Object.keys(def.kinds)) {
     const cKind = company.c.kinds[kindName];
     if (cKind === undefined) continue;
+    const kindDef = cKind.d;
     const words = kindWords(kindName, kindDef as { words?: unknown });
 
     const stageCounts = new Map<string, number>();
@@ -240,7 +249,7 @@ export const inspectSpace = Effect.fn("SpaceAdjust.inspect")(function* (deps: {
     const fields: Array<AvalonEngineAdjustField> = [];
     for (const [fieldName, fieldDef] of Object.entries(kindDef.fields)) {
       const cField = cKind.fields[fieldName];
-      if (cField === undefined) continue;
+      if (cField === undefined || cField.from !== undefined) continue;
       let choices: Array<AvalonEngineAdjustChoice> | undefined;
       if (cField.ty.t === "choice") {
         const counts = new Map<string, number>();
@@ -304,13 +313,13 @@ export const inspectSpace = Effect.fn("SpaceAdjust.inspect")(function* (deps: {
       if (blockId === "of" || blockId === "words") continue;
       if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
       const block = raw as BlockDef;
-      if (typeof block.list === "string" && company.c.kinds[block.list] !== undefined) {
+      if (typeof block.list === "string" && isListed(company.c, block.list)) {
         blocks.push({
           id: blockId,
           label: labelOf(blockId, block),
           kind: block.list,
           mode: "list",
-          shown: [...(block.show ?? [])],
+          shown: (block.show ?? []).filter((name) => isListed(company.c, block.list!, name)),
           available: availableColumns(company.c, block.list),
         });
       } else if (
@@ -323,7 +332,7 @@ export const inspectSpace = Effect.fn("SpaceAdjust.inspect")(function* (deps: {
           label: labelOf(blockId, block),
           kind: ofKind,
           mode: "record",
-          shown: [...block.record],
+          shown: block.record.filter((name) => isListed(company.c, ofKind, name)),
           available: availableColumns(company.c, ofKind),
         });
       }

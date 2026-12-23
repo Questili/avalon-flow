@@ -130,19 +130,6 @@ export const personHoldNow = Effect.fn("AvalonQuiet.holdNow")(function* (
   return undefined;
 });
 
-/** Messages post immediately during quiet hours; never withholds. */
-export const holdIfQuiet = Effect.fn("AvalonQuiet.hold")(
-  (_input: {
-    readonly orgId: AvalonOrgId;
-    readonly chatId: AvalonChatId;
-    readonly personId: AvalonPersonId;
-    readonly kind: string;
-    readonly body: string;
-    readonly audience: WriteAudience;
-    readonly wakeupId?: string | undefined;
-  }) => Effect.succeed(false),
-);
-
 /**
  * When a held line reaches them, in their own zone: "07:00 their time (Tue 17 Nov)", in `locale`
  * (the company's `textLocale` for people, `AVALON_TEXT_LOCALE` for an agent).

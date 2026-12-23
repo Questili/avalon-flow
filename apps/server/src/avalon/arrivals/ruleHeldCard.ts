@@ -36,13 +36,13 @@ export const ruleHeldShown = (plan: RuleHeldPlan) =>
           label: "Run them",
           line: "The rule runs on them; its agent is told the sender check failed",
         }
-      : { label: "Keep holding", line: "They stay held in the rule's history in Settings" }
+      : { label: "Not now", line: "They stay held in the rule's history in Settings" }
     : plan.kind === "rule_held_run"
       ? {
           label: "Allow more runs",
           line: "The rule runs again this month, held mail first; its limit doesn't change",
         }
-      : { label: "Leave it stopped", line: "It stays held until next month" };
+      : { label: "Not now", line: "It stays held until next month" };
 
 /**
  * Avalon's own choice card in a lead's chat, its answers sealed: it waits in Needs you and never

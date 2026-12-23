@@ -57,14 +57,28 @@ export const recordFiles = (
 export const spacesFor = ({ asker, company }: Spaces) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const kept = yield* asker.store.kept(asker.org);
+      // One nobody has met is left out, as everywhere else. One an owner put away is archived.
+      const kept = yield* Effect.filter(yield* asker.store.kept(asker.org), (one) =>
+        one.asleep
+          ? Effect.map(
+              asker.store.notes(asker.org, one.space),
+              (notes) =>
+                notes.map((one) => one.note).find((note) => note.did === "asleep")?.put === true,
+            )
+          : Effect.succeed(true),
+      );
       const held = yield* asker.store.held(asker.org);
       return Stream.fromIterable(kept).pipe(
         Stream.mapEffect((source) =>
           Effect.gen(function* () {
             const { space, version, body } = source;
             const name = outlineOf([source])[0]!.name;
-            const state = !source.live ? "archived" : company.paused.has(space) ? "paused" : "live";
+            const state =
+              !source.live || source.asleep
+                ? "archived"
+                : company.paused.has(space)
+                  ? "paused"
+                  : "live";
             const roles = held.filter((one) => one.space === space);
             const versions = yield* asker.store.versions(asker.org, space);
             const names = yield* asker.people([

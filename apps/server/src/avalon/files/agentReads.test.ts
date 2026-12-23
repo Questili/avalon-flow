@@ -226,6 +226,49 @@ test("an owner's ask in a teammate-readable chat uses both people's file reach",
     assert.strictEqual(isAvalonChatError(error) && error.reason, "not_found");
   }));
 
+test("a file sent in this chat is read by its name, and one sent elsewhere isn't", () =>
+  Effect.gen(function* () {
+    const { sql, files, stateDir } = yield* setup;
+    const attachmentsDir = NodePath.join(stateDir, "attachments");
+    const turn = yield* seedFilesTurn(true);
+    const send = Effect.fn("test.send")(function* (chatId: string, id: string, name: string) {
+      const text = `Invented words of ${name}`;
+      yield* Effect.promise(() => NodeFS.promises.mkdir(attachmentsDir, { recursive: true }));
+      yield* Effect.promise(() =>
+        NodeFS.promises.writeFile(NodePath.join(attachmentsDir, `${id}.txt`), text),
+      );
+      const sent = JSON.stringify([
+        { type: "file", id, name, mimeType: "text/plain", sizeBytes: text.length },
+      ]);
+      yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, attachments_json, status, created_at)
+        VALUES (${id}, ${orgId}, ${chatId}, 2, 'human', ${rhea},
+          ${chatId === "files-team-chat" ? "owner-seat" : "private-owner-seat"}, 'owner', 'text', '', '[]', ${sent},
+          'posted', '2026-11-03T00:01:00Z')`;
+      yield* sql`INSERT INTO avalon_message_attachments (attachment_id, org_id, chat_id, message_id)
+        VALUES (${id}, ${orgId}, ${chatId}, ${id})`;
+    });
+    yield* send(
+      "files-team-chat",
+      "kin-chat-00000000-0000-4000-8000-000000000001-txt",
+      "register.txt",
+    );
+    yield* send(
+      "files-owner-chat",
+      "kin-chat-00000000-0000-4000-8000-000000000002-txt",
+      "salaries.txt",
+    );
+    const readInTurn = (path: string) =>
+      read(turn.scope, { path }).pipe(
+        Effect.provideService(AvalonFiles, files),
+        Effect.provide(turn.identity),
+      );
+    const found = yield* readInTurn("register.txt");
+    assert.strictEqual(found.text, "Invented words of register.txt");
+    assert.isTrue(found.untrusted);
+    assert.include((yield* failure(readInTurn("salaries.txt"))).message, "in Files or this chat");
+  }));
+
 test("a shared turn reads paged Office files and ebooks from Files, not hidden, trashed or foreign copies", () =>
   Effect.gen(function* () {
     const { files, roleOf, stateDir } = yield* setup;

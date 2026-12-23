@@ -1,6 +1,7 @@
 // Who may see and do what. A person may hold several roles: each gives its own records, fields and actions.
 import * as Equal from "effect/Equal";
 
+import { isListed } from "./asleep.ts";
 import {
   fieldNode,
   inside,
@@ -33,10 +34,14 @@ export const givenBy = (c: C, role: string): ReadonlyArray<readonly [string, CGr
 export const grantsOf = (c: C, who: Asker, kind: string): CGrant[] =>
   who.roles.flatMap((role) => grantsBy(c, role, kind));
 
+/** Whether there is a kind like this, as far as they may know: one no role gives them is answered like one there never was. */
+export const knows = (c: C, who: Asker, kind: string): boolean =>
+  isListed(c, kind) && (who.owner || grantsOf(c, who, kind).length > 0);
+
 const isPart = (c: C, kind: string) => !!c.kinds[kind]!.part;
 /** Whether a role's card shows this field or value. */
 export const shows = (c: C, g: CGrant, kind: string, name: string) =>
-  !g.show || isPart(c, kind) || g.show.has(name);
+  isListed(c, kind, name) && (!g.show || isPart(c, kind) || g.show.has(name));
 /** Whether a role that may change this kind may change this field of it. */
 export const maySet = (c: C, g: CGrant, kind: string, name: string) =>
   shows(c, g, kind, name) && !g.fixed.has(name) && !c.kinds[kind]!.fields[name]?.d.auto;
@@ -104,7 +109,8 @@ function narrowed(
 ): Lens | undefined {
   const lens = new Map<string, CGrant[]>();
   for (const r of rs) {
-    if (r.name === "today") continue;
+    // What sleeps has no records, so reading it tells nobody anything.
+    if (r.name === "today" || !isListed(c, r.kind, r.name)) continue;
     const top = topKind(c, r.kind);
     const had = lens.get(top) ?? grantsOf(c, who, top);
     const left = isLink(r) ? had : had.filter((g) => gives(g, r));
@@ -236,6 +242,13 @@ export function eyes(c: C, s: State, who: Who): Eyes {
 }
 export const seer = (c: C, s: State, who: Who) => eyes(c, s, who).see;
 
+/** Whether this one grant gives a field or value, on the records it opens. No other grant answers for it. */
+const gives = (c: C, who: Asker, g: CGrant, kind: string, name: string) =>
+  shows(c, g, kind, name) && (!c.kinds[kind]!.values[name] || !!wayOf(c, who, g, kind, name));
+/** The grants of theirs that give a field or value. */
+export const givers = (c: C, who: Asker, kind: string, name: string): ReadonlyArray<CGrant> =>
+  grantsOf(c, who, kind).filter((g) => gives(c, who, g, kind, name));
+
 const valueNodes = new WeakMap<Node, Node>();
 const valueNode = (kind: string, name: string, n: Node): Node => {
   let v = valueNodes.get(n);
@@ -247,28 +260,29 @@ export function fieldFor(e: Eyes, r: Rec, name: string): Cell | undefined {
   const { c, who } = e;
   const k = c.kinds[r.kind]!;
   const v = k.values[name];
-  if (!who.owner) {
-    const on = e.through(r).filter((g) => shows(c, g, r.kind, name));
-    if (!on.length) return undefined;
-    if (v && !on.some((g) => wayOf(c, who, g, r.kind, name))) return undefined;
-  }
+  if (!isListed(c, r.kind, name)) return undefined;
+  if (!who.owner && !e.through(r).some((g) => gives(c, who, g, r.kind, name))) return undefined;
   if (v) return run(e.shown, valueNode(k.name, name, v.node), r);
   const f = k.facts[name];
   if (f) return run(e.open, f, r);
   return name === "stage" && k.stages.length ? r.stage : (r.f[name] ?? null);
 }
+/** Whether they are shown the step a record is at, so that it is locked may be told them. */
+export const showsStep = (e: Eyes, r: Rec): boolean => fieldFor(e, r, "stage") !== undefined;
+/** Whether they can see that this record links to that one. */
+export const showsLink = (e: Eyes, r: Rec, to: string): boolean =>
+  Object.values(e.c.kinds[r.kind]!.fields).some(
+    ({ name, ty }) =>
+      (ty.t === "link" || ty.t === "links") &&
+      [r.f[name]].flat().includes(to) &&
+      fieldFor(e, r, name) !== undefined,
+  );
 /** Could this person be given this field or value on some record? */
 export const canHave = (c: C, who: Asker, kind: string, name: string): boolean =>
-  who.owner ||
-  grantsOf(c, who, kind).some(
-    (g) =>
-      shows(c, g, kind, name) && (!c.kinds[kind]!.values[name] || !!wayOf(c, who, g, kind, name)),
-  );
+  isListed(c, kind, name) && (who.owner || givers(c, who, kind, name).length > 0);
 export const listOpen = (c: C, who: Asker, l: CList): boolean =>
   who.owner ||
-  (grantsOf(c, who, l.kind).length > 0 &&
-    (!l.where || mayRead(c, who, l.where, l.kind)) &&
-    (!l.sort || canHave(c, who, l.kind, l.sort)));
+  (grantsOf(c, who, l.kind).length > 0 && (!l.where || mayRead(c, who, l.where, l.kind)));
 
 const outerAggs = (n: Node, out: Array<Extract<Node, { op: "agg" }>> = []) => {
   if (n.op === "agg") out.push(n);
@@ -304,5 +318,8 @@ export function splitLens(c: C, who: Asker, node: Node, field: string): Lens | u
 export const usualSort = (c: C, who: Asker, { kind, sort }: CList): string | undefined => {
   const ty = sort === undefined ? undefined : fieldNode(c, kind, sort)?.ty;
   if (ty?.t === "money" && ty.cur === "each") return undefined;
-  return !who.owner && (ty?.t === "link" || ty?.t === "links") ? undefined : sort;
+  if (who.owner || sort === undefined) return sort;
+  // Sorted by what they aren't shown it would tell them, so it comes in the order it was added.
+  if (ty?.t === "link" || ty?.t === "links" || !canHave(c, who, kind, sort)) return undefined;
+  return sort;
 };

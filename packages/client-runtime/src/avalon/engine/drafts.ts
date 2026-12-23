@@ -59,6 +59,15 @@ export function useAvalonDraftMoves(
   }, [pulse]);
 }
 
+/** Once a draft open here is gone, reads again what is listed, so it isn't there either. */
+export function useAvalonDraftGone(gone: boolean, refreshShown: () => void) {
+  const refresh = useEffectEvent(refreshShown);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reacts to the host's word that someone else discarded it
+  useEffect(() => {
+    if (gone) refresh();
+  }, [gone]);
+}
+
 const COPY = {
   changedBy: (name: string) =>
     msg`${{ name }} changed this draft. The sample records started again.`,
@@ -88,10 +97,6 @@ const COPY = {
     msg`Please fix these problems in the "${{ space }}" draft, then check it again:\n${{ summary }}`,
   fixAllMore: (space: string, summary: string, more: number) =>
     msg`Please fix these problems in the "${{ space }}" draft, then check it again:\n${{ summary }}\n(plus ${{ more }} more in the check report)`,
-  expected: (space: string, question: string, chosen: string) =>
-    msg`On the "${{ space }}" draft, the publish card asked "${{ question }}". I expected "${{ chosen }}" instead. Please update the Space and check it again.`,
-  unexpected: (space: string, question: string) =>
-    msg`On the "${{ space }}" draft, the publish card asked "${{ question }}", which didn't match what I expect. Please review and update it.`,
   newSpace: (clean: string) =>
     msg({
       context: "chat box carrying the user's words for a new Space",
@@ -111,6 +116,16 @@ const COPY = {
     msg({
       context: "chat box, the person finishes the sentence",
     })`In the "${{ space }}" Space, please change `,
+} as const;
+
+/** Throwing a draft away, asked once, and what anyone else looking at it reads then. */
+export const AVALON_DRAFT_DISCARD = {
+  action: msg({ context: "button, throws a Space's draft away" })`Discard`,
+  title: msg("Discard this draft?"),
+  detail: msg("This can't be undone."),
+  /** For a draft that would change a live Space. */
+  titleChanges: msg("Discard these changes?"),
+  gone: msg("This draft was discarded"),
 } as const;
 
 /** Said over a draft that someone else changed while it was open here. */
@@ -179,18 +194,6 @@ export function avalonDraftFixAll(
   const more = problems.length - FIXES_NAMED;
   return m(more > 0 ? COPY.fixAllMore(space, summary, more) : COPY.fixAll(space, summary));
 }
-
-/** What the Chief of staff is told when the publish card's question has an answer the owner didn't expect. */
-export const avalonDraftClarify = (
-  m: M,
-  space: string,
-  question: string,
-  chosen: string | undefined,
-): string => m(chosen ? COPY.expected(space, question, chosen) : COPY.unexpected(space, question));
-
-/** Whether a publish error says the owner's worked-example answer disagreed with the Space. */
-export const avalonAnswerMismatch = (problem: string | null): boolean =>
-  problem !== null && problem.toLowerCase().includes("comes to a different answer");
 
 /** What starts the chat for a new Space: the person's own words, or a sentence for them to finish. */
 export const avalonNewSpaceAsk = (m: M, words: string): string => {

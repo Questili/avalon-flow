@@ -143,6 +143,16 @@ export const avalonImportWithColumn = (
   return { ...mapping, columns };
 };
 
+/** Whether the names in a link's column that aren't here are added as new records. */
+export const avalonImportWithNewLinks = (
+  mapping: AvalonEngineTransferMapping,
+  field: string,
+  adding: boolean,
+): AvalonEngineTransferMapping => {
+  const others = (mapping.adds ?? []).filter((one) => one !== field);
+  return { ...mapping, adds: adding ? [...others, field] : others };
+};
+
 /** What is asked for along with a file: only what was settled. */
 const settledIn = ({
   mapping,
@@ -455,6 +465,8 @@ export function useAvalonImportRuns(input: {
   readonly space: string;
   readonly kind: string;
   readonly changes: number;
+  /** The import just made, while the page says so itself with its own Undo. */
+  readonly besides: string | undefined;
   readonly online: boolean;
   readonly calls: Pick<AvalonImportCalls, "runs">;
 }) {
@@ -507,7 +519,7 @@ export function useAvalonImportRuns(input: {
 
   return {
     /** Null until the host has answered. */
-    runs: current?.runs ?? null,
+    runs: current?.runs.filter((one) => one.batch !== input.besides) ?? null,
     problem,
     reading,
     /** Reads on, or null at the end of them. */

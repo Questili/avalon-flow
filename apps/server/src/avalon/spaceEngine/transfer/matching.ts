@@ -3,8 +3,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { fold, matchName, type NameMatch } from "../../work/nameMatch.ts";
 import type { C, CKind } from "../lang.ts";
+import { alikeText } from "../reader.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
+import { openViewer } from "../store/viewer.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { isTooLong } from "./csv.ts";
 
@@ -45,14 +47,32 @@ const FEW = 5;
 /** How many names may be compared letter by letter in one check, across every column. */
 export type Effort = { left: number; missed: boolean };
 
+const figuresIn = (text: string): ReadonlyArray<string> => fold(text).match(/\p{N}+/gu) ?? [];
+/** "Drill 13" is no slip for "Drill 12": the figures in a name have to be in the one it is read as. */
+export const sameFigures = <T extends { readonly name: string }>(
+  typed: string,
+  match: NameMatch<T>,
+): NameMatch<T> => {
+  const wanted = figuresIn(typed);
+  if (wanted.length === 0 || match._tag === "none") return match;
+  const all = match._tag === "found" ? [match.item] : match.items;
+  const items = all.filter(({ name }) => {
+    const has = figuresIn(name);
+    return wanted.every((one) => has.includes(one));
+  });
+  if (items.length === 0) return { _tag: "none", nearest: all.slice(0, FEW) };
+  return items.length === 1 ? { _tag: "found", item: items[0]! } : { _tag: "ambiguous", items };
+};
+
 /**
  * Finds a typed name among many. A name written just as stored is found at once; anything else is
  * compared with every name, until `effort` runs out. After that only the same words match.
  */
-export const nameFinder = <T extends Named>(names: ReadonlyArray<T>, effort: Effort) => {
+export const nameFinder = <T extends Named>(given: ReadonlyArray<T>, effort: Effort) => {
+  const names = given.map((one) => ({ ...one, folded: fold(one.name) }));
   const byId = new Map(names.map((one) => [one.id, one]));
   const exact = Map.groupBy(names, (one) => one.name.trim());
-  const same = Map.groupBy(names, (one) => fold(one.name));
+  const same = Map.groupBy(names, (one) => one.folded);
   const known = new Map<string, NameMatch<T>>();
   const look = (typed: string): NameMatch<T> => {
     const at = byId.get(typed);
@@ -61,7 +81,7 @@ export const nameFinder = <T extends Named>(names: ReadonlyArray<T>, effort: Eff
     if (written?.length === 1) return { _tag: "found", item: written[0]! };
     if (effort.left > 0 && !isTooLong(typed)) {
       effort.left -= names.length;
-      return matchName(typed, names);
+      return sameFigures(typed, matchName(typed, names));
     }
     const alike = same.get(fold(typed)) ?? [];
     if (alike.length === 1) return { _tag: "found", item: alike[0]! };
@@ -117,6 +137,31 @@ export const currenciesAlong = Effect.fn("SpaceTransfer.currencies")(function* (
   );
   for (const { id, cur } of rows) out.set(id, cur);
   return out;
+});
+
+/**
+ * Which of these numbers records here already have, of those that show this person theirs. They are
+ * looked up together: told one by one, a file imported twice would take the engine minutes.
+ */
+export const numbersHere = Effect.fn("SpaceTransfer.numbers")(function* (
+  asker: SpaceAsker,
+  kindName: string,
+  field: string,
+  numbers: ReadonlyArray<string>,
+) {
+  const viewer = yield* openViewer(asker, yield* asker.store.company(asker.org));
+  const q = viewer.query();
+  const a = q.alias();
+  const gate = viewer.gate(q, kindName, a, field, true);
+  if (gate === false || numbers.length === 0) return new Set<string>();
+  const wanted = new Set(numbers.map(alikeText));
+  const at = `${a}.${viewer.names.column(kindName, field)}`;
+  const held = yield* viewer.run<{ text: string }>(
+    q.done(`SELECT ${at} AS text FROM ${viewer.names.table(kindName)} ${a}
+      WHERE ${at} IS NOT NULL AND ${viewer.seen(q, kindName, a, true)}
+        ${gate === undefined ? "" : `AND ${gate}`}`),
+  );
+  return new Set(held.map(({ text }) => alikeText(text)).filter((alike) => wanted.has(alike)));
 });
 
 const EASY = ["link", "text", "date", "person", "choice"];

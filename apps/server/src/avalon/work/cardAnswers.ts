@@ -15,6 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { isPrivateWriteRefused } from "../chat/AvalonChatRepository.ts";
 import {
+  type ChoiceAheadHandler,
   type ChoiceAnswerHandler,
   type ChoiceDismissHandler,
   type ChoiceRefusedHandler,
@@ -44,9 +45,19 @@ import {
   isQuiet,
   isRuleHeld,
   isStalePlan,
+  planFor,
 } from "../widgets/cardPlans.ts";
 import { manageFromCard, publishFromCard } from "../spaceEngine/build/chatCard.ts";
+import { importAhead, importFromCard } from "../spaceEngine/build/importCard.ts";
 import { iso } from "../dayText.ts";
+
+/** What a card's answer works out before its tap's transaction, for one that would take long. */
+export const choiceAhead = Effect.fn("AvalonCardAnswers.ahead")(function* (
+  input: Parameters<ChoiceAheadHandler>[0],
+) {
+  const plan = (yield* planFor(input))?.plan;
+  return plan?.kind === "space_import" ? yield* importAhead(input, plan) : undefined;
+});
 
 export const runFilingChoice = Effect.fn("AvalonCardAnswers.filing")(function* (
   input: Pick<Parameters<ChoiceAnswerHandler>[0], "orgId" | "personId" | "via"> & {
@@ -103,6 +114,17 @@ export const answerChoice = Effect.fn("AvalonCardAnswers.answer")(function* (
         message: "Change a Space from its card's own buttons.",
       });
     return yield* manageFromCard(input, input.plan);
+  }
+  if (input.plan?.kind === "space_import") {
+    if (input.via !== "tap")
+      return yield* new AvalonChatError({
+        reason: "not_allowed",
+        message: "Add these from the card's own buttons.",
+      });
+    return yield* importFromCard(
+      { orgId: input.orgId, personId: input.personId, widgetId: input.widget.widgetId },
+      input.plan,
+    );
   }
   const followOn = <E, R>(message: string, work: Effect.Effect<void, E, R>) =>
     sql

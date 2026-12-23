@@ -27,7 +27,6 @@ import { AvalonSettingsMoved } from "./AvalonSettingsView";
 
 // The page each moved app address hands Avalon's Settings, as its route file passes it.
 const ROUTE_PAGE: Partial<Record<SettingsPath, AvalonSettingsPage>> = {
-  "/settings/check-ins": "check-ins",
   "/settings/company": "company",
   "/settings/avalon-connections": "connections",
   "/settings/avalon-profile": "profile",
@@ -35,7 +34,6 @@ const ROUTE_PAGE: Partial<Record<SettingsPath, AvalonSettingsPage>> = {
 
 // The page of Avalon's Settings that draws each Avalon setting the app's search offers.
 const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
-  "avalon-check-ins": "check-ins",
   "avalon-my-check-ins": "profile",
   "company-details": "company",
   "avalon-working-days": "company",

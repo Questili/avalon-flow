@@ -26,16 +26,14 @@ export const AVALON_APP_COPY = {
     unreadable: "Couldn't load the phone apps.",
     minimum: (level: number) => `Phones need app release ${level} or newer`,
     anyVersion: "Any app release can open Avalon Flow",
-    iosLink: (set: boolean) => `iPhone update link: ${set ? "set" : "not set"}`,
-    androidLink: (set: boolean) => `Android update link: ${set ? "set" : "not set"}`,
+    iosLink: "iPhone update link: set",
+    androidLink: "Android update link: set",
     unknownPerson: "Unknown person",
     os: (os: string | null) => (os === "iOS" ? "iPhone" : os === "Android" ? "Android" : null),
     build: (version: string, level: number | null) =>
       `${version}, ${level === null ? "release unknown" : `release ${level}`}`,
     below: "Can't open Avalon Flow",
     none: "No phone has opened Avalon Flow in the last 30 days.",
-    footer:
-      "Whoever set up Avalon Flow's computer sets the oldest release and the update links there. Avalon Flow restarts to apply them.",
   },
 } as const;
 

@@ -1,5 +1,6 @@
 import {
   formatAvalonMoney,
+  avalonDayName,
   type AvalonAskBlock,
   AvalonChatError,
   type AvalonChoiceOutcome,
@@ -10,6 +11,7 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -36,7 +38,7 @@ import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
 import { currencyOf } from "./records.ts";
-import { capital, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
+import { capital, didWord, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
 
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 const notAllowed = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
@@ -44,6 +46,10 @@ const unavailable = new AvalonChatError({
   reason: "unavailable",
   message: "Spaces are unavailable right now.",
 });
+
+const MOVED = "move";
+/** A step named only for where it leads, such as "to interview", is no verb to put before a noun. */
+const stepWord = (word: string) => (/^to\b/i.test(word) ? MOVED : word);
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const sealable = Schema.decodeUnknownEffect(Schema.Array(SpaceActCmd));
@@ -120,6 +126,30 @@ const fieldLabel = (held: CKind, name: string): string => {
   return partLabel(held, name);
 };
 
+/** Another record may take the number before the tap. */
+const numberSays = (number: string) => `${number}, or the next free one`;
+/** What the app keeps by itself and nobody asked for, or a "no" that is as if it weren't there. */
+const isUnasked = (
+  { name, d, ty }: CKind["fields"][string],
+  value: Raw | undefined,
+  typed: object,
+) =>
+  !Object.hasOwn(typed, name) &&
+  ((d.auto === true && (ty.t === "choice" || ty.t === "num")) ||
+    (ty.t === "choice" && value === "no"));
+
+/** The amounts a record's own page leads with: what a step on it is really about. */
+const leadAmounts = (c: C, kind: string): ReadonlyArray<string> =>
+  Object.values(c.def.screens ?? {})
+    .filter((screen) => screen?.of === kind)
+    .flatMap((screen) => Object.values(screen ?? {}))
+    .flatMap((block) =>
+      Predicate.hasProperty(block, "lead") && Array.isArray(block.lead)
+        ? block.lead.filter(Predicate.isString)
+        : [],
+    )
+    .filter((name) => typeOf(c, kind, name)?.t === "money");
+
 type FormatLookup = {
   readonly c: C;
   readonly home: string;
@@ -167,6 +197,8 @@ export const formatValue = (
     case "file":
     case "files":
       return each((id) => files.get(id)?.name ?? UNNAMED_FILE);
+    case "date":
+      return avalonDayName(String(value));
     default:
       return Array.isArray(value) ? value.join(", ") : String(value);
   }
@@ -282,6 +314,50 @@ const restOf = Effect.fn("SpaceActCard.rest")(function* (
 
 type Line = { readonly label: string; readonly value: string; readonly was?: string };
 type Section = { readonly heading: string; readonly lines: ReadonlyArray<Line> };
+/** What is done to one record, before many alike are put together. */
+type Doing = {
+  readonly verbs: string;
+  readonly kind: string;
+  readonly title: string;
+  readonly removes: boolean;
+  readonly lines: ReadonlyArray<Line>;
+};
+
+/** The same done to several records of a kind is one list with a line for each, and all it says. */
+const sectionsOf = (c: C, doings: ReadonlyArray<Doing>): ReadonlyArray<Section> => {
+  const alike = new Map<string, Array<Doing>>();
+  for (const one of doings) {
+    const key = `${one.verbs}\0${one.kind}`;
+    const same = alike.get(key);
+    if (same) same.push(one);
+    else alike.set(key, [one]);
+  }
+  return [...alike.values()].flatMap((some): ReadonlyArray<Section> => {
+    const [{ verbs, kind }] = some as [Doing];
+    const noun = oneOf(c.def, kind);
+    if (some.length === 1 || some.some((one) => one.title === ""))
+      return some.map(({ title, lines }) => ({
+        heading: title ? `${verbs} ${noun}: ${title}` : `${verbs} ${noun}`,
+        lines,
+      }));
+    return [
+      {
+        heading: `${verbs} ${some.length} ${manyOf(c.def, kind)}`,
+        lines: some.map(({ title, removes, lines }) => ({
+          label: title,
+          value:
+            lines
+              .filter(
+                (line) =>
+                  !title.split(" · ").includes(line.value) && !(removes && line.label === "Status"),
+              )
+              .map((line) => lineText(line).replace(": ", " "))
+              .join(" · ") || capital(noun),
+        })),
+      },
+    ];
+  });
+};
 
 const lineText = (line: Line) =>
   line.was === undefined
@@ -384,6 +460,11 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     via: "dry",
     commands,
     dry: true,
+    shown: Object.fromEntries(
+      [...new Set(commands.map((cmd) => (cmd.do === "add" ? cmd.kind : kindOfId(cmd.id))))].flatMap(
+        (kind) => (c.kinds[kind] === undefined ? [] : [[kind, leadAmounts(c, kind)]]),
+      ),
+    ),
     newFiles: new Set(files.map((one) => one.key)),
   });
   if ("no" in dry) return yield* dry.rule === "role" ? notAllowed(dry.no) : invalid(dry.no);
@@ -410,13 +491,15 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     touched.set(key, one);
     const verb =
       cmd.do === "move"
-        ? moveWord(c.def, kind, cmd.by)
+        ? stepWord(moveWord(c.def, kind, cmd.by))
         : cmd.do === "edit"
           ? "update"
           : cmd.do === "reverse"
             ? "remove"
             : cmd.do;
-    if (!one.verbs.includes(verb)) one.verbs.push(verb);
+    // Its "Step" line says where it went, so an unworded step adds nothing beside "Add".
+    const isSaid = one.verbs.includes(verb) || (verb === MOVED && one.verbs.length > 0);
+    if (!isSaid) one.verbs.push(verb);
     if (cmd.do !== "reverse") Object.assign(one.typed, cmd.with);
   }
   const groups = [...touched.values()].map((one, at) => ({ ...one, after: would[at]! }));
@@ -477,17 +560,31 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     ]),
   };
 
-  const sections: Array<Section> = [];
-  const said: Array<{ readonly verbs: string; readonly noun: string; readonly title: string }> = [];
+  const doings: Array<Doing> = [];
+  const said: Array<{
+    readonly verbs: string;
+    /** The same verbs once done; undefined where a step's own word has no past here. */
+    readonly did: string | undefined;
+    readonly noun: string;
+    readonly title: string;
+  }> = [];
   for (const [at, one] of groups.entries()) {
     const held = c.kinds[one.kind]!;
     const { row, typed } = rows[at]!;
     const { before } = one;
     const cells = (one.reversed ? before : undefined)?.cells ?? row.cells;
-    const title =
-      before !== undefined ? (lookup.titles.get(before.id) ?? "") : ownTitle(held, cells);
     const value = (name: string, of: Raw | undefined, blank?: string) =>
       formatValue(lookup, row, name, of, blank);
+    const title =
+      before !== undefined
+        ? (lookup.titles.get(before.id) ?? "")
+        : // Known by its day alone, as a payment is, it has no name: the day is on a line below.
+          held.title.every((name) => typeOf(c, one.kind, name)?.t === "date")
+          ? ""
+          : held.title
+              .map((name) => value(name, cells[name], ""))
+              .filter((said) => said.trim() !== "")
+              .join(" · ");
     const lines: Array<Line> = [];
     if (one.reversed)
       lines.push({
@@ -510,27 +607,38 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       const prior = before?.cells[name];
       const label = fieldLabel(held, name);
       if (one.reversed || before === undefined) {
-        if (isBlank(next)) continue;
-        // The next number may be taken before the tap.
+        if (isBlank(next) || isUnasked(field, next, typed)) continue;
         if (field.d.type === "serial" && before === undefined)
-          lines.push({ label, value: "Numbered when you tap" });
+          lines.push({ label, value: numberSays(value(name, next)) });
         else lines.push({ label, value: value(name, next) });
       } else if (!sameRaw(prior, next)) {
-        if (field.d.type === "serial") lines.push({ label, value: "Numbered when you tap" });
-        else if (before !== undefined && !(name in before.cells))
-          lines.push({ label, value: value(name, next, "Cleared") });
+        if (isUnasked(field, next, typed)) continue;
+        if (field.d.type === "serial") lines.push({ label, value: numberSays(value(name, next)) });
+        else if (isBlank(prior)) lines.push({ label, value: value(name, next, "Cleared") });
         else lines.push({ label, was: value(name, prior), value: value(name, next, "Cleared") });
       }
     }
-    if (one.before === undefined && held.d.posted)
-      lines.push({ label: "Record", value: "Posted (cannot be edited later)" });
+    if (!one.reversed)
+      for (const name of leadAmounts(c, one.kind)) {
+        const amount = cells[name];
+        const label = fieldLabel(held, name);
+        if (!isBlank(amount) && !lines.some((line) => line.label === label))
+          lines.unshift({ label, value: value(name, amount) });
+      }
     if (lines.length === 0 && Object.keys(typed).length > 0)
       lines.push({ label: "Change", value: "Nothing. It already says this." });
     const verbs = capital(listed(one.verbs));
     const noun = oneOf(c.def, one.kind);
-    said.push({ verbs, noun, title });
-    sections.push({ heading: title ? `${verbs} ${noun}: ${title}` : `${verbs} ${noun}`, lines });
+    const did = one.verbs.map(didWord);
+    said.push({
+      verbs,
+      did: did.every((word) => word !== undefined) ? capital(listed(did)) : undefined,
+      noun,
+      title,
+    });
+    doings.push({ verbs, kind: one.kind, title, removes: one.reversed, lines });
   }
+  const sections = sectionsOf(c, doings);
 
   // Everything the person looks at or agrees to by tapping: any of it changing calls the tap off.
   const whole = takenWhole(commands);
@@ -560,12 +668,15 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     title: titles.get(row.id) || capital(oneOf(c.def, row.kind)),
     stage: row.stage,
     target: targets.has(row.id),
-    cells: { ...row.cells },
+    cells: agreedOf(c, row),
   }));
   const spaces = sealedSpacesFor(company, kindsOf({ commands, revs }));
 
-  const summary = said.map(({ verbs, noun, title }) =>
-    title ? `${verbs} ${noun} “${title}”` : `${verbs} ${noun}`,
+  const naming = (verbs: string, { noun, title }: (typeof said)[number]) =>
+    title ? `${verbs} ${noun} “${title}”` : `${verbs} ${noun}`;
+  const summary = said.map((one) => naming(one.verbs, one));
+  const summaryDid = said.map((one) =>
+    one.did === undefined ? `Done: ${naming(one.verbs, one)}` : naming(one.did, one),
   );
   const [first, ...others] = said;
   const parts = groups.slice(1);
@@ -580,14 +691,26 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   const written = new Set(groups.map((one) => c.kinds[one.kind]!.space));
   const names = spaces.filter((one) => written.has(one.space)).map((one) => one.name);
   let question = `Make ${groups.length} changes in ${listed(names)}?`;
-  if (first !== undefined && (others.length === 0 || addsParts)) {
-    button = cutText(`${first.verbs} ${addsParts || !first.title ? first.noun : first.title}`, 40);
-    const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
-    question = !addsParts
-      ? `${summary[0]}?`
-      : `${summary[0]} with ${parts.length} ${partKinds.size === 1 ? count : "parts"}?`;
+  let title = `Made ${groups.length} changes in ${listed(names)}`;
+  if (sections.length === 1 && doings.length > 1) {
+    button = cutText(sections[0]!.heading, 40);
+    question = `${sections[0]!.heading} in ${listed(names)}?`;
+    const { did, verbs } = said[0]!;
+    title =
+      did === undefined
+        ? `Done: ${sections[0]!.heading}`
+        : `${did}${sections[0]!.heading.slice(verbs.length)}`;
   }
-  const lineOf = sections.length === 1 ? sections[0]!.lines.map(lineText).join(", ") : "";
+  if (first !== undefined && (others.length === 0 || addsParts)) {
+    button = cutText(`${first.verbs} ${first.noun}`, 40);
+    const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
+    const withParts = addsParts
+      ? ` with ${parts.length} ${partKinds.size === 1 ? count : "parts"}`
+      : "";
+    question = `${summary[0]}${withParts}?`;
+    title = `${summaryDid[0]}${withParts}`;
+  }
+  const lineOf = doings.length === 1 ? sections[0]!.lines.map(lineText).join(", ") : "";
   const plan: SpaceActPlan = {
     kind: "space_act",
     commands,
@@ -597,6 +720,10 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     ...(files.length === 0 ? {} : { files }),
     button,
     line: cutText(lineOf ? `${summary[0]} (${lineOf})` : summary.join("; "), 200),
+    did: {
+      title: cutText(title, 160),
+      text: cutText(lineOf ? `${summaryDid[0]} (${lineOf})` : summaryDid.join("; "), 200),
+    },
     agentName: yield* agentDisplayName(orgId, input.draw.agentId),
     draw: input.draw,
   };
@@ -609,6 +736,21 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     show: blocksOf(sections),
   } satisfies PreparedActCard;
 });
+
+/** What a tap agrees to: what is kept, and the amounts it leads with, or all of them. The rest follows from it. */
+const agreedOf = (c: C, row: RawRow) => {
+  const held = c.kinds[row.kind]!;
+  const own = leadAmounts(c, row.kind);
+  const leads =
+    own.length > 0
+      ? own
+      : Object.keys(held.values).filter((name) => typeOf(c, row.kind, name)?.t === "money");
+  return Object.fromEntries(
+    Object.entries(row.cells).filter(
+      ([name]) => !Object.hasOwn(held.values, name) || leads.includes(name),
+    ),
+  );
+};
 
 const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
   store: SpaceStore,
@@ -781,11 +923,13 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
         });
   if ("ok" in outcome) {
     const count = outcome.wrote.length;
+    // A card posted before its plan said this has only the words it asked with.
+    const did = plan.did ?? { title: `Done: ${plan.button}`, text: plan.line };
     return {
       stale: false as const,
       outcome: {
-        title: "Done",
-        text: count === 1 ? `${plan.line}.` : `${plan.line} (${count} records saved).`,
+        title: did.title,
+        text: count === 1 ? `${did.text}.` : `${did.text} (${count} records saved).`,
       } satisfies AvalonChoiceOutcome,
     };
   }

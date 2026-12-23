@@ -45,7 +45,9 @@ describe("avalonGuides", () => {
 
   it("sends nobody to a page from before Spaces", () => {
     const targets = AVALON_GUIDE_TOPICS.flatMap((topic) => topic.actions.map((one) => one.target));
-    expect(targets.filter((target) => !target.startsWith("settings:"))).toEqual([]);
+    expect(
+      targets.filter((target) => target !== "scheduled" && !target.startsWith("settings:")),
+    ).toEqual([]);
     expect(targets).not.toContain("settings:sections");
   });
 

@@ -276,6 +276,10 @@ it.effect("an agent takes back or puts right only its own message that no one ha
         "Lumen Grove still owes INV-14 (₹85,000), 12 days late.",
       );
       yield* say("finance", "m-gst", "The October GST return is due Thursday 26 Nov.");
+      yield* say("finance", "m-answer", "INV-14 is on a card for your tap.");
+      const answering = yield* wake("finance", asked);
+      yield* sql`UPDATE avalon_messages SET source_wakeup_id = ${answering}
+        WHERE org_id = ${orgId} AND message_id = 'm-answer'`;
       yield* wake("finance");
       const withdraw = (agent: string, messageId: string, why = "Lumen Grove paid") =>
         callAs(agent, "message_withdraw", { messageId, why });
@@ -287,6 +291,8 @@ it.effect("an agent takes back or puts right only its own message that no one ha
       // Nothing there to change: unknown, a person's words, another agent's.
       refused(yield* withdraw("finance", "m-none"), OWN_MESSAGE_REFUSALS.unknown);
       refused(yield* withdraw("finance", asked.messageId), OWN_MESSAGE_REFUSALS.person);
+      // An answer to someone stays, whatever has changed since.
+      refused(yield* withdraw("finance", "m-answer"), OWN_MESSAGE_REFUSALS.answer);
       refused(
         yield* callAs("finance", "message_replace", { messageId: asked.messageId, body: "x" }),
         OWN_MESSAGE_REFUSALS.person,

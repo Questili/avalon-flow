@@ -26,7 +26,7 @@ kinds:
         }
       owner: { words: Assigned to, type: person, agents: true, need: true, start: "me" }
       asked_by: { words: Asked by, type: person, auto: true, start: "me" }
-      given_by: { words: Given by, type: person, auto: true }
+      given_by: { words: Given by, type: person, who_set: owner }
       with: { words: With, type: person, many: true, agents: true }
       due: { words: Due, type: date, time: true }
       urgent: { words: Urgent, type: choice, of: ["yes", "no"], start: "'no'" }
@@ -48,7 +48,7 @@ kinds:
       shared: { words: Shared with the team, type: choice, of: ["yes", "no"], start: "'no'" }
       private: { words: Private, type: choice, of: ["yes", "no"], start: "'no'" }
       marked_by: { words: Marked private by, type: person, who_set: private }
-      taken_out_by: { words: Taken out of its project by, type: person, auto: true }
+      placed_by: { words: Project set by, type: person, who_set: project }
       handed_back_by: { words: Handed back by, type: person, agents: true, auto: true }
       handed_back_on: { words: Handed back on, type: date, time: true, auto: true }
     stages:
@@ -61,7 +61,7 @@ kinds:
         mistake: { words: Recorded by mistake },
       }
     moves:
-      put_back: { words: Put back, from: [doing, waiting], to: open }
+      put_back: { words: Put back, from: [doing, waiting], to: open, on: closed }
       keep:
         {
           words: Keep,
@@ -71,7 +71,7 @@ kinds:
           only_if: { say: "This is already kept.", is: "suggested = 'yes'" },
         }
       start: { words: Start, from: [open, waiting], to: doing }
-      wait: { words: Waiting, from: [open, doing], to: waiting }
+      wait: { words: Waiting, from: [open, doing], to: waiting, on: review_asked }
       finish: { words: Mark done, from: [open, doing, waiting], to: done, on: merged }
       drop: { words: Drop, from: [open, doing, waiting], to: dropped }
       # One for each step it can be at, so it stays there. Whoever did it can still open it and put it back.
@@ -81,7 +81,6 @@ kinds:
           from: [open],
           to: open,
           clears: [project, milestone],
-          sets: { taken_out_by: me },
           only_if: { say: "This task isn't in a project.", is: "not blank(project)" },
         }
       take_out_doing:
@@ -90,7 +89,6 @@ kinds:
           from: [doing],
           to: doing,
           clears: [project, milestone],
-          sets: { taken_out_by: me },
           only_if: { say: "This task isn't in a project.", is: "not blank(project)" },
         }
       take_out_waiting:
@@ -99,7 +97,6 @@ kinds:
           from: [waiting],
           to: waiting,
           clears: [project, milestone],
-          sets: { taken_out_by: me },
           only_if: { say: "This task isn't in a project.", is: "not blank(project)" },
         }
       made_by_mistake:
@@ -116,6 +113,8 @@ kinds:
       steps_left: "count(steps where ticked = 'no')"
       steps_total: "count(steps)"
       hidden: "if(private = 'yes', 'yes', if(type = 'promise' and not blank(deal), deal.hidden, 'no'))"
+      # Whoever marked it private keeps what they would have without the mark, and nothing more.
+      kept: "if(marked_by = me and (type != 'promise' or blank(deal) or deal.hidden = 'no') and (owner = me or asked_by = me or given_by = me or project.theirs = 'yes'), 'yes', 'no')"
     rules:
       repeat_needs_date:
         {
@@ -196,7 +195,7 @@ roles:
       ]
   opens_tasks:
     tasks: {
-        see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.theirs = 'yes'))",
+        see: "owner = me or with has me or attending has me or kept = 'yes' or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.theirs = 'yes'))",
         # Every word but `promised_in`, which can quote a private talk with a client.
         show:
           [
@@ -225,7 +224,7 @@ roles:
             shared,
             private,
             marked_by,
-            taken_out_by,
+            placed_by,
             handed_back_by,
             handed_back_on,
             client,
@@ -243,7 +242,7 @@ roles:
   adds_tasks:
     tasks:
       {
-        see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or project.theirs = 'yes'))",
+        see: "owner = me or with has me or attending has me or kept = 'yes' or (hidden = 'no' and (asked_by = me or given_by = me or project.theirs = 'yes'))",
         show:
           [
             what,
@@ -276,7 +275,7 @@ roles:
   task_worker:
     tasks:
       {
-        see: "owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or project.theirs = 'yes'))",
+        see: "owner = me or kept = 'yes' or (hidden = 'no' and (asked_by = me or given_by = me or project.theirs = 'yes'))",
         show:
           [
             what,
@@ -310,7 +309,7 @@ roles:
   names_clients:
     tasks:
       {
-        see: "blank(project) and (owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me)))",
+        see: "blank(project) and (owner = me or kept = 'yes' or (hidden = 'no' and (asked_by = me or given_by = me)))",
         show: [client, due, repeat_every],
         fixed: [due, repeat_every],
         do: [edit],
@@ -318,7 +317,7 @@ roles:
   adds_for_clients:
     tasks:
       {
-        see: "owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me))",
+        see: "owner = me or kept = 'yes' or (hidden = 'no' and (asked_by = me or given_by = me))",
         show: [client, project, due, repeat_every],
         do: [add],
       }
@@ -336,7 +335,7 @@ roles:
   takes_tasks_out:
     tasks:
       {
-        see: "hidden = 'no' and (project.theirs = 'yes' or taken_out_by = me)",
+        see: "hidden = 'no' and (project.theirs = 'yes' or (blank(project) and placed_by = me))",
         show: [what, project, milestone, due, repeat_every, stage],
         fixed: [what, milestone, due, repeat_every],
         do: [edit, take_out, take_out_doing, take_out_waiting],
@@ -353,7 +352,7 @@ roles:
   hides_tasks:
     tasks:
       {
-        see: "marked_by = me or (hidden = 'no' and project.theirs = 'yes')",
+        see: "kept = 'yes' or (hidden = 'no' and project.theirs = 'yes')",
         show: [private, due, repeat_every],
         fixed: [due, repeat_every],
         do: [edit],
@@ -554,6 +553,71 @@ examples:
           expect:
             { a.hidden: "yes", b.hidden: "yes", c.hidden: "no", d.hidden: "no", e.hidden: "no" },
         }
+  - say: Marking a task private keeps it for you only if you hold it, asked for it, gave it or are on its project. A promise on a private deal stays with the owners.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: dark, with: { name: Buyout, client: orbit, private: "yes" } }
+      - { add: deals, as: plain, with: { name: Website, client: orbit } }
+      - { add: projects, as: site, with: { name: Website } }
+      - { add: projects, as: hers, with: { name: Hers, lead: zoya, people: [dev] } }
+      - { add: tasks, as: held, with: { what: One, marked_by: rhea, asked_by: zoya } }
+      - { add: tasks, as: asked, with: { what: Two, marked_by: rhea, owner: zoya } }
+      - {
+          add: tasks,
+          as: gave,
+          with: { what: Three, marked_by: rhea, owner: zoya, asked_by: zoya, given_by: rhea },
+        }
+      - {
+          add: tasks,
+          as: ours,
+          with: { what: Four, marked_by: rhea, owner: zoya, asked_by: zoya, project: site },
+        }
+      - {
+          add: tasks,
+          as: left,
+          with: { what: Five, marked_by: rhea, owner: zoya, asked_by: zoya, project: hers },
+        }
+      # Rhea gave it as she added it; this is one Zoya gave.
+      - { edit: left, with: { given_by: zoya } }
+      - { add: tasks, as: other, with: { what: Six, marked_by: zoya } }
+      - { add: tasks, as: work, with: { what: Seven, marked_by: rhea, deal: dark } }
+      - { add: tasks, as: bug, with: { what: Seven B, marked_by: rhea, type: issue, deal: dark } }
+      - {
+          add: tasks,
+          as: call,
+          with: { what: Seven C, marked_by: rhea, type: meeting, deal: dark },
+        }
+      - {
+          add: tasks,
+          as: secret,
+          with: { what: Eight, marked_by: rhea, type: promise, deal: dark },
+        }
+      - { add: tasks, as: open, with: { what: Nine, marked_by: rhea, type: promise, deal: plain } }
+      - { add: tasks, as: word, with: { what: Ten, marked_by: rhea, type: promise } }
+      - {
+          expect:
+            {
+              held.kept: "yes",
+              asked.kept: "yes",
+              gave.kept: "yes",
+              ours.kept: "yes",
+              left.kept: "no",
+            },
+        }
+      - {
+          expect:
+            {
+              other.kept: "no",
+              work.kept: "yes",
+              bug.kept: "yes",
+              call.kept: "yes",
+              secret.kept: "no",
+              open.kept: "yes",
+              word.kept: "yes",
+            },
+        }
   - say: Taking a task out of its project keeps the step it is at and takes it out of the milestone too. A task in no project has nothing to be taken out of.
     today: 2026-12-22
     me: rhea
@@ -564,7 +628,7 @@ examples:
       - { move: t, by: start }
       - { refuse: { move: t, by: take_out }, because: from }
       - { move: t, by: take_out_doing }
-      - { expect: { t.stage: doing, t.taken_out_by: rhea, beta.total: 0 } }
+      - { expect: { t.stage: doing, t.placed_by: rhea, beta.total: 0 } }
       - { refuse: { move: t, by: take_out_doing }, because: only_if }
       - { edit: t, with: { project: site } }
       - { move: t, by: wait, with: {} }
@@ -573,7 +637,7 @@ examples:
       - { refuse: { move: t, by: take_out_waiting }, because: only_if }
       - { add: tasks, as: u, with: { what: Pick colours, project: site } }
       - { move: u, by: take_out }
-      - { expect: { u.stage: open, u.taken_out_by: rhea } }
+      - { expect: { u.stage: open, u.placed_by: rhea } }
       - { refuse: { move: u, by: take_out }, because: only_if }
   - say: A task can keep web links and related tasks, and refuses an address that isn't a web link.
     today: 2026-12-22

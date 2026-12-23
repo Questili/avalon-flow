@@ -17,6 +17,14 @@ export interface EngineBefore {
   readonly stage: string | undefined;
   readonly typeOf: (name: string) => AvalonEngineValueType | undefined;
 }
+/** What a step leaves its record called and at, or undefined when it stays where it was. */
+export const avalonStepBecame = (
+  step: { readonly to?: string | undefined },
+  before: EngineBefore | undefined,
+) =>
+  before === undefined || step.to === undefined || step.to === before.stage
+    ? undefined
+    : `${before.title}: ${before.label}`;
 type Done = Extract<AvalonEngineActResult, { readonly _tag: "done" }>;
 type Edit = Extract<AvalonEngineCommand, { readonly do: "edit" }>;
 
@@ -51,7 +59,8 @@ export function engineMoveBack(
   const { about } = page;
   if (about === undefined || stage === undefined) return null;
   const back = about.can.find(
-    (one: AvalonEngineDoable) => one.to === stage && one.asks.length === 0 && !one.confirm,
+    (one: AvalonEngineDoable) =>
+      one.to === stage && one.makes === undefined && one.asks.length === 0 && !one.confirm,
   );
   return back === undefined
     ? null

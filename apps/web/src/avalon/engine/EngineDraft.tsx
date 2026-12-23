@@ -1,5 +1,5 @@
 import {
-  avalonAnswerMismatch,
+  AVALON_DRAFT_DISCARD,
   avalonDraftStanding,
   type AvalonEngineProblem,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
@@ -10,18 +10,18 @@ import {
   type AvalonEngineDraftView,
   type AvalonEnginePublishCard,
 } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
-import { CheckCircle2Icon, EyeIcon, MessageSquareIcon, RefreshCwIcon } from "lucide-react";
+import { useGT, useLocale, useMessages } from "gt-react";
+import { EyeIcon, RefreshCwIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { Radio, RadioGroup } from "../../components/ui/radio-group";
+import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { EngineIcon } from "./engineIcon";
-import { DraftCan } from "./build/DraftCan";
+import { NeedRow } from "./EngineNeeds";
 import { DraftChangesCard } from "./build/DraftChangesCard";
 import { DraftCheckProgress } from "./build/DraftCheckProgress";
 import { DraftProblemsCard } from "./build/DraftProblemsCard";
@@ -37,8 +37,6 @@ export function EngineDraftFrame(props: {
   readonly progress: AvalonEngineCheckProgress | null;
   /** A check is under way, whoever started it. */
   readonly checking: boolean;
-  /** True when joining a check started by someone else. */
-  readonly joinedCheck: boolean;
   readonly busy: boolean;
   readonly online: boolean;
   /** Whether this device may publish Spaces. */
@@ -51,20 +49,18 @@ export function EngineDraftFrame(props: {
   readonly onFixOne: ((problem: AvalonEngineProblem) => void) | null;
   /** Hands all problems to the Chief of staff; null when nobody can. */
   readonly onFixAll: (() => void) | null;
-  /** Hands a worked-example disagreement to the Chief of staff. */
-  readonly onClarifyAnswer: ((question: string, chosen: string | undefined) => void) | null;
   readonly onOpenLive: () => void;
   /** Opens Connections, for an app this Space needs. */
   readonly onConnect: () => void;
-  readonly onPublish: (
-    card: AvalonEnginePublishCard,
-    answer: string | undefined,
-    why: string | undefined,
-  ) => void;
+  readonly onPublish: (card: AvalonEnginePublishCard, why: string | undefined) => void;
+  /** Throws the draft away; null where this device may not. */
+  readonly onDiscard: (() => void) | null;
 }) {
   const { draft, studio, viewers, progress, checking } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
+  const [discarding, setDiscarding] = useState(false);
   const { report, problems } = avalonDraftStanding(draft, progress);
   const blocked = props.busy || !props.online;
   const passed = report?.result === "passed";
@@ -114,15 +110,45 @@ export function EngineDraftFrame(props: {
             </span>
           )}
         </div>
-        {viewers.length > 0 ? (
-          <Badge size="sm" variant="outline" data-engine-draft-viewers>
-            <EyeIcon aria-hidden />
-            {viewers.length === 1 && viewers[0] !== undefined
-              ? gt`${{ name: viewers[0].name }} is also looking`
-              : gt`${{ count: viewers.length }} others are also looking`}
-          </Badge>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {viewers.length > 0 ? (
+            <Badge size="sm" variant="outline" data-engine-draft-viewers>
+              <EyeIcon aria-hidden />
+              {viewers.length === 1 && viewers[0] !== undefined
+                ? gt`${{ name: viewers[0].name }} is also looking`
+                : gt`${{ count: viewers.length }} others are also looking`}
+            </Badge>
+          ) : null}
+          {props.onDiscard === null ? null : (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={blocked}
+              onClick={() => setDiscarding(true)}
+            >
+              {m(AVALON_DRAFT_DISCARD.action)}
+            </Button>
+          )}
+        </div>
       </div>
+      <AvalonConfirm
+        ask={
+          discarding
+            ? {
+                title: m(
+                  draft.over === null
+                    ? AVALON_DRAFT_DISCARD.title
+                    : AVALON_DRAFT_DISCARD.titleChanges,
+                ),
+                detail: m(AVALON_DRAFT_DISCARD.detail),
+                action: m(AVALON_DRAFT_DISCARD.action),
+                destructive: true,
+              }
+            : null
+        }
+        onConfirm={() => props.onDiscard?.()}
+        onClose={() => setDiscarding(false)}
+      />
 
       {props.updatedNotice === null ? null : (
         <Alert variant="info" data-engine-draft-updated>
@@ -136,18 +162,17 @@ export function EngineDraftFrame(props: {
         </Alert>
       )}
 
-      {studio !== null && (studio.sinceLast.length > 0 || studio.sinceLive.length > 0) ? (
+      {studio === null ? null : (
         <DraftChangesCard
           key={draft.rev}
-          isNew={draft.over === null}
           sinceLast={studio.sinceLast}
-          sinceLive={studio.sinceLive}
-          defaultOpen={props.updatedNotice !== null || studio.sinceLast.length > 0}
+          // The card to publish it says all of these itself.
+          sinceLive={draft.card === null ? studio.sinceLive : []}
         />
-      ) : null}
+      )}
 
       {checking ? (
-        <DraftCheckProgress progress={progress} joined={props.joinedCheck} />
+        <DraftCheckProgress progress={progress} />
       ) : problems.length > 0 ? (
         <DraftProblemsCard
           problems={problems}
@@ -160,13 +185,10 @@ export function EngineDraftFrame(props: {
         <EnginePublish
           key={draft.card.checkId}
           card={draft.card}
-          first={draft.over === null}
           busy={props.busy}
           online={props.online}
           mayPublish={props.mayPublish}
-          statesChecked={report?.states}
           problem={props.problem}
-          onClarifyAnswer={props.onClarifyAnswer}
           onConnect={props.onConnect}
           onPublish={props.onPublish}
         />
@@ -181,13 +203,13 @@ export function EngineDraftFrame(props: {
                   : gt`Check it before it goes live`
             }
           />
-          <p className="text-sm text-muted-foreground">
-            {passed
-              ? gt`Read who will see it and what it does, then put it live.`
-              : again
+          {passed ? null : (
+            <p className="text-sm text-muted-foreground">
+              {again
                 ? gt`An unfinished check cannot publish a Space. Run the check again once ready.`
                 : gt`We try every step, rule, role and worked example before anyone uses it. This can take a few minutes.`}
-          </p>
+            </p>
+          )}
           {again && report !== undefined && report.unchecked.length > 0 ? (
             <ul className="flex list-disc flex-col gap-1 ps-4 text-xs text-muted-foreground">
               {report.unchecked.map((line) => (
@@ -213,61 +235,33 @@ export function EngineDraftFrame(props: {
   );
 }
 
-/** What an owner reads before the tap: who can see it first, then what changes. */
+/** What an owner reads before the tap: who can open it, or what people will notice. */
 export function EnginePublish(props: {
   readonly card: AvalonEnginePublishCard;
-  readonly first: boolean;
   readonly busy: boolean;
   readonly online: boolean;
   readonly mayPublish?: boolean;
-  readonly statesChecked?: number | undefined;
   readonly problem: string | null;
-  readonly onClarifyAnswer?:
-    | ((question: string, chosen: string | undefined) => void)
-    | null
-    | undefined;
   readonly onConnect: () => void;
-  readonly onPublish: (
-    card: AvalonEnginePublishCard,
-    answer: string | undefined,
-    why: string | undefined,
-  ) => void;
+  readonly onPublish: (card: AvalonEnginePublishCard, why: string | undefined) => void;
 }) {
   const { card } = props;
   const gt = useGT();
-  const locale = useLocale();
-  const asks = useId();
   const whyId = useId();
-  const [answer, setAnswer] = useState<string | undefined>();
   const [why, setWhy] = useState("");
-  const { part } = card;
-  const last = part === undefined || part.at === part.of;
-  const waits = card.question !== undefined && answer === undefined;
   const mayPublish = props.mayPublish ?? true;
-  const mismatch = avalonAnswerMismatch(props.problem);
 
   return (
     <SpaceSurface className="flex flex-col gap-4 px-4 py-4 sm:px-5" data-engine-publish>
-      <div className="flex flex-col gap-1">
-        <SpaceHeading
-          title={
-            <span className="inline-flex items-center gap-2">
-              <CheckCircle2Icon className="size-4 shrink-0 text-success-foreground" aria-hidden />
-              <span>{card.name}</span>
-            </span>
-          }
-          aside={
-            part === undefined
-              ? gt`Ready to publish`
-              : gt`Step ${{ at: part.at }} of ${{ of: part.of }}`
-          }
-        />
-        {part !== undefined && part.at < part.of ? (
-          <p className="text-xs text-muted-foreground">
-            {gt`Review this part first, then continue to confirm and put it live.`}
-          </p>
-        ) : null}
-      </div>
+      <SpaceHeading
+        title={
+          card.backTo !== undefined
+            ? gt`Go back to version ${{ version: card.backTo }} of ${{ name: card.name }}?`
+            : card.isNew
+              ? gt`Publish ${{ name: card.name }}?`
+              : gt`Update ${{ name: card.name }}?`
+        }
+      />
 
       <ul className="flex flex-col gap-1.5 text-sm text-foreground">
         {card.lines.map((line) => (
@@ -277,32 +271,27 @@ export function EnginePublish(props: {
         ))}
       </ul>
 
-      {card.question === undefined ? null : (
-        <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-foreground/[0.025] p-3">
-          <p id={asks} className="text-sm font-medium text-foreground wrap-anywhere">
-            {card.question.ask}
-          </p>
-          <RadioGroup
-            aria-labelledby={asks}
-            value={answer ?? ""}
-            onValueChange={(value) => setAnswer(String(value))}
-          >
-            {card.question.answers.map((one) => (
-              <label key={one} className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm">
-                <Radio value={one} />
-                <span>{one}</span>
-              </label>
+      {card.itself.length === 0 ? null : (
+        <div className="flex flex-col gap-1.5 text-sm">
+          <h4 className="text-muted-foreground">{gt`By itself, as you`}</h4>
+          <ul className="flex flex-col gap-1.5">
+            {card.itself.map((line) => (
+              <li key={line} className="wrap-anywhere">
+                {line}
+              </li>
             ))}
-          </RadioGroup>
+          </ul>
         </div>
       )}
 
-      {card.can === undefined ? null : <DraftCan can={card.can} onConnect={props.onConnect} />}
+      {card.connects.map((need) => (
+        <NeedRow key={need.need} need={need} onConnect={props.onConnect} />
+      ))}
 
-      {!props.first && last ? (
+      {card.isNew ? null : (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={whyId} className="text-xs font-medium text-muted-foreground">
-            {gt`Note for version history (optional)`}
+            {gt`Why this change (optional)`}
           </label>
           <Input
             id={whyId}
@@ -310,33 +299,14 @@ export function EnginePublish(props: {
             maxLength={200}
             value={why}
             disabled={props.busy || !mayPublish}
-            placeholder={gt`Why are you making this change?`}
             onChange={(event) => setWhy(event.target.value)}
           />
         </div>
-      ) : null}
-
-      <p className="text-xs text-muted-foreground">
-        {props.statesChecked !== undefined && props.statesChecked > 0
-          ? gt`Tried in ${{ count: props.statesChecked.toLocaleString(locale) }} situations, with amounts and days right at your rules' limits.`
-          : gt`Tried with amounts and days right at your rules' limits.`}
-      </p>
+      )}
 
       {props.problem === null ? null : (
         <Alert variant="error">
           <AlertDescription>{props.problem}</AlertDescription>
-          {mismatch && card.question !== undefined && props.onClarifyAnswer ? (
-            <AlertAction>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => props.onClarifyAnswer?.(card.question!.ask, answer)}
-              >
-                <MessageSquareIcon />
-                {gt`Tell Chief of staff`}
-              </Button>
-            </AlertAction>
-          ) : null}
         </Alert>
       )}
 
@@ -347,20 +317,14 @@ export function EnginePublish(props: {
           <span className="text-xs text-muted-foreground">
             {gt`Use a device where you signed in as an owner to publish.`}
           </span>
-        ) : waits ? (
-          <span className="text-xs text-muted-foreground">{gt`Answer the question first.`}</span>
         ) : null}
         <Button
           size="sm"
-          disabled={props.busy || waits || !props.online || !mayPublish}
+          disabled={props.busy || !props.online || !mayPublish}
           aria-busy={props.busy}
-          onClick={() => props.onPublish(card, answer, why.trim() || undefined)}
+          onClick={() => props.onPublish(card, why.trim() || undefined)}
         >
-          {!last
-            ? gt`Continue to step ${{ next: (part?.at ?? 1) + 1 }}`
-            : props.first
-              ? gt`Start using ${{ name: card.name }}`
-              : gt`Put this version live`}
+          {card.backTo !== undefined ? gt`Go back` : card.isNew ? gt`Publish` : gt`Update`}
         </Button>
       </div>
     </SpaceSurface>

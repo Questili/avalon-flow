@@ -32,14 +32,14 @@ export function AvalonWorkPrivateMark() {
 /** A screen-wide word about why there is nothing to show, with one thing to do about it. */
 export function AvalonWorkNotice(props: {
   readonly title: string;
-  readonly detail: string;
+  readonly detail?: string;
   readonly action?: React.ReactNode;
 }) {
   return (
     <Empty size="compact">
       <EmptyHeader>
         <EmptyTitle>{props.title}</EmptyTitle>
-        <EmptyDescription>{props.detail}</EmptyDescription>
+        {props.detail === undefined ? null : <EmptyDescription>{props.detail}</EmptyDescription>}
       </EmptyHeader>
       {props.action === undefined ? null : <EmptyContent>{props.action}</EmptyContent>}
     </Empty>

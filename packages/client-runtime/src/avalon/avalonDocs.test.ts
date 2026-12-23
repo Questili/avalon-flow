@@ -927,9 +927,9 @@ describe("a made file on its chat card", () => {
   };
 
   it("says its pages and size, and is Issued only once it has a number and isn't a draft", () => {
-    expect(avalonDocFileFacts(file, 1)).toEqual({ facts: "2 pages · 142 KB", badge: "Draft · v1" });
+    expect(avalonDocFileFacts(file, 1)).toEqual({ facts: "2 pages · 142 KB", badge: "Draft" });
     // A draft may already carry the number it will get: still a draft.
-    expect(avalonDocFileFacts({ ...file, number: "QST/26-27/014" }, 1).badge).toBe("Draft · v1");
+    expect(avalonDocFileFacts({ ...file, number: "QST/26-27/014" }, 1).badge).toBe("Draft");
     expect(avalonDocFileFacts({ ...file, draft: false, number: "QST/26-27/014" }, 3)).toEqual({
       facts: "2 pages · 142 KB",
       badge: "Issued · QST/26-27/014",

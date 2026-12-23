@@ -10,6 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { awakeSources } from "../asleep.ts";
 import { readBody } from "../build/body.ts";
 import type { Asker, DraftState } from "../build/build.ts";
 import type { DraftStore } from "../build/drafts.ts";
@@ -50,7 +51,7 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
 
   const loadLive = Effect.fn("SpaceAdjust.loadLive")(function* (orgId: string, space: string) {
     const company = yield* store.company(orgId);
-    const source = company.sources.find((one) => one.space === space);
+    const source = awakeSources(company).find((one) => one.space === space);
     if (source === undefined) return yield* invalid(NO_SPACE);
     const read = readBody(space, source.body);
     if (read.def === undefined) return yield* invalid("This Space couldn't be read.");

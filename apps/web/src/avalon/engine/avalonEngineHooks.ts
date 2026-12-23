@@ -8,6 +8,7 @@ export const {
   avalonEngineShownAtom,
   useAvalonEngineDraft,
   useAvalonEngineOptions,
+  useAvalonEngineTold,
   useAvalonEngineUnseen,
 } = avalonEngineHooks;
 export const avalonBarOrderAtom = makeAvalonBarOrder(

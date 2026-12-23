@@ -39,6 +39,12 @@ export type Cmd =
     }
   | { readonly do: "reverse"; readonly id: string };
 
+/**
+ * Numbers records already had, for the ones a request adds: by the name it gives each (`as`), then by
+ * field. No command can carry one, so whatever anybody sends, only an import brings them.
+ */
+export type Numbers = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
 /** Changes to live records that a new version needs, made under the rules of the one before it. */
 export type Moving = {
   readonly who: Who;
@@ -61,6 +67,8 @@ export type Written = {
   readonly rev: number;
   readonly as?: string;
 };
+/** Values asked for beside the fields, by kind. */
+export type Shown = Readonly<Record<string, ReadonlyArray<string>>>;
 export type Outcome =
   | {
       readonly ok: true;
@@ -69,6 +77,8 @@ export type Outcome =
       readonly repeat: boolean;
       /** Only on a dry run: each of `wrote`, in its order, as it would be saved (`wouldSave.ts`). */
       readonly would?: ReadonlyArray<RawRow>;
+      /** Only on a dry run that asks for `shown`: the number each field gives next, by "kind.field". */
+      readonly next?: Readonly<Record<string, string>>;
     }
   | { readonly ask: ReadonlyArray<string>; readonly step: number }
   | Refusal;
@@ -79,6 +89,8 @@ export type AddedRecord = { readonly id: string; readonly rev: number };
 export type Stayed = {
   readonly id: string;
   readonly why: "locked" | "changed" | "linked" | "rule" | "not allowed";
+  /** What links to it, where the asker can see that. */
+  readonly from?: ReadonlyArray<string>;
 };
 
 /** Which of many changes go in together. Each is named by its place in what was asked. */
@@ -119,6 +131,8 @@ export type RawRow = {
   readonly through?: ReadonlyArray<string>;
   /** The asker added it and nobody has changed it, so they may still remove it. Absent for an owner. */
   readonly asAdded?: boolean;
+  /** Which of its kind's `closings` shut it, by their place, as far as the asker may know. */
+  readonly closed?: ReadonlyArray<number>;
 };
 export type ListAsk = {
   readonly kind: string;
@@ -134,6 +148,7 @@ export type ListAsk = {
   readonly sort?: { readonly name: string; readonly down?: boolean };
   readonly group?: string;
   readonly cursor?: string;
+  /** None asks only how many there are and what they come to. */
   readonly size?: number;
 };
 export type ListAnswer = {
@@ -184,6 +199,8 @@ export type Company = {
   /** Goes up by one at each publish, pause or archive. */
   readonly definition: number;
   readonly paused: ReadonlySet<string>;
+  /** Live, but nobody meets them: `c` is already as everyone sees it without them (`asleep.ts`). */
+  readonly asleep: ReadonlySet<string>;
   /** The newest change in this company, so a page can say what it has seen. */
   readonly seq?: number;
 };
@@ -208,9 +225,27 @@ export type SpaceNote =
       readonly beside: Readonly<Record<string, number>>;
       readonly engine: string;
       readonly paused: boolean;
+      /** Those asleep that stand on it, gone with it and back with it. */
+      readonly asleep?: Readonly<Record<string, number>>;
     }
   | { readonly did: "returned"; readonly space: string; readonly version: number }
   | { readonly did: "paused" | "resumed"; readonly space: string }
+  | {
+      readonly did: "asleep";
+      readonly space: string;
+      /** The checker that passed the whole company with it. */
+      readonly engine?: string;
+      /** An owner put it away; otherwise it was never met. */
+      readonly put?: true;
+    }
+  | {
+      readonly did: "woken";
+      readonly space: string;
+      /** The version whose card was tapped, when one was. */
+      readonly version?: number;
+      /** What the card said, as the owner read it. */
+      readonly said: ReadonlyArray<string>;
+    }
   | {
       readonly did: "roles";
       readonly space: string;
@@ -237,7 +272,11 @@ export type SpaceVersion = {
   readonly backTo?: number;
 };
 /** A Space that was ever published, live or archived, with its newest version. */
-export type KeptSpace = Source & { readonly live: boolean };
+export type KeptSpace = Source & {
+  readonly live: boolean;
+  /** Nobody met it when it was last here, so it kept nothing. */
+  readonly asleep: boolean;
+};
 /** A role as an owner gave it. What somebody holds in the end is `SpaceStore.who` and `holding`. */
 export type HeldRole = {
   readonly space: string;
@@ -275,6 +314,17 @@ export type PrintToKeep = {
  * memory over `decide`, which draws drafts and lets the rest be built and tested without tables.
  * Every read takes who is asking and leaves out what they can't open; `undefined` means not theirs.
  */
+/** A decision made ahead of its write, and all that it rests on. */
+export type Ahead = {
+  /** The records, definition, moment and company details as they were. */
+  readonly on: string;
+  /** It answers these very ones and no others, however alike. */
+  readonly who: Who;
+  readonly commands: ReadonlyArray<Cmd>;
+  readonly numbers: Numbers | undefined;
+  /** The store's own: nothing else reads it. */
+  readonly decided: unknown;
+};
 export interface SpaceStore {
   readonly company: (org: string) => Io<Company>;
   /** What formulas read as `company.x`. */
@@ -316,15 +366,35 @@ export interface SpaceStore {
       readonly outside?: string;
       readonly commands: ReadonlyArray<Cmd>;
       readonly dry?: boolean;
+      /** Worked-out values a dry run also says of what it would add. */
+      readonly shown?: Shown;
       /** Files made for this request alone, which nobody could open before. */
       readonly newFiles?: ReadonlySet<string>;
+      /** What `ahead` said of these. It counts only while nothing it went by has changed since. */
+      readonly ahead?: Ahead | undefined;
+      readonly numbers?: Numbers;
     },
   ) => Io<Outcome>;
+  /**
+   * Works out what `act` would decide, before it takes the lock that keeps everyone else from
+   * writing. Worth it for hundreds of records at once.
+   */
+  readonly ahead: (
+    org: string,
+    who: Who,
+    commands: ReadonlyArray<Cmd>,
+    numbers?: Numbers,
+  ) => Io<Ahead>;
   /** Takes back records just as they were added, each one that can go, and says why the others stay. */
   readonly takeBack: (
     org: string,
     who: Who,
-    ask: { readonly via: string; readonly records: ReadonlyArray<AddedRecord> },
+    ask: {
+      readonly via: string;
+      readonly records: ReadonlyArray<AddedRecord>;
+      /** Only says what would go. */
+      readonly dry?: boolean | undefined;
+    },
   ) => Io<
     | {
         readonly gone: ReadonlyArray<string>;
@@ -345,6 +415,14 @@ export interface SpaceStore {
   ) => Io<SiftedOutcome>;
   /** Brings back records just as they were removed, each one that can come, with its parts. */
   readonly putBack: SpaceStore["takeBack"];
+  /** For each step of this record that makes one for each of a list: how many it would add now. */
+  readonly adds: (org: string, who: Who, id: string) => Io<ReadonlyMap<string, number>>;
+  /** Adds the next of each of these repeating records that this day brings, each by itself, and names those. */
+  readonly rounds: (
+    org: string,
+    who: Who,
+    ask: { readonly via: string; readonly ids: ReadonlyArray<string>; readonly since: string },
+  ) => Io<ReadonlyArray<string>>;
   /** Puts a record's print into the field that keeps it, on a locked step too. False: not saved. */
   readonly keepPrint: (org: string, who: Who, ask: PrintToKeep) => Io<boolean>;
   readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;
@@ -365,6 +443,8 @@ export interface SpaceStore {
       readonly paused?: ReadonlyArray<string>;
       /** Records that change with it: both are saved, or neither. */
       readonly moving?: Moving;
+      /** Roles given with it: both, or neither. */
+      readonly gives?: ReadonlyArray<RolesGiven>;
     },
   ) => Io<
     | { readonly ok: true; readonly definition: number }
@@ -376,6 +456,8 @@ export interface SpaceStore {
     sources: ReadonlyArray<Source>,
     moving?: Moving,
   ) => Io<ReadonlyArray<Misfit>>;
+  /** The number a serial field would give next, were this definition live. */
+  readonly numberUnder: (org: string, c: C, kind: string, field: string) => Io<string>;
   readonly kept: (org: string) => Io<ReadonlyArray<KeptSpace>>;
   /** Newest first. */
   readonly versions: (org: string, space: string) => Io<ReadonlyArray<SpaceVersion>>;

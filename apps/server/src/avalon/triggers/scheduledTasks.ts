@@ -100,7 +100,7 @@ const writeCard = Effect.fn("AvalonScheduledTasks.writeCard")(function* (input: 
     return yield* cards.update(existing.value, state, input.now, input.closed);
   }
   if (input.chatId === null || input.closed) return undefined;
-  // A check-in is listed in Settings › Check-ins; post a card only when held after outside text.
+  // A check-in is listed in Scheduled; post a card only when held after outside text.
   const [checkIn] = yield* sql`SELECT 1 FROM avalon_schedules WHERE org_id = ${input.orgId}
     AND schedule_id = ${input.itemId} AND check_in = 1 LIMIT 1`;
   if (checkIn !== undefined && !(yield* isHeldAfterOutside(sql, input.orgId, input.itemId)))

@@ -2,12 +2,15 @@ import type {
   AvalonEngineActResult,
   AvalonEngineCommand,
   AvalonEngineDoable,
+  AvalonEngineFormField,
   AvalonEngineListBlock,
+  AvalonEngineListInput,
   AvalonEngineRow,
 } from "@t3tools/contracts";
 import { mSource, type M } from "gt-i18n";
 
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
+import { avalonFormCommand, avalonFormStart, type AvalonEngineDraft } from "./forms.ts";
 import type { AvalonCellPart } from "./lookTypes.ts";
 
 /** Adding a record of the kind a field points at, from the list it is chosen in. */
@@ -33,11 +36,12 @@ export interface AvalonPicked {
   readonly none: string;
 }
 
-const besideOf = (row: AvalonEngineRow, columns: AvalonEngineListBlock["columns"]) =>
-  columns
-    .flatMap(({ name, type }) => {
+/** What a record named on its own belongs to: two may have one name, and differ in whose they are. */
+export const avalonRowBeside = (row: AvalonEngineRow, names = Object.keys(row.cells)) =>
+  names
+    .flatMap((name) => {
       const cell = row.cells[name];
-      return type._tag === "link" && cell !== null && typeof cell === "object" && "to" in cell
+      return cell !== null && typeof cell === "object" && "to" in cell
         ? cell.to.map((one) => one.title)
         : [];
     })
@@ -48,7 +52,10 @@ const besideOf = (row: AvalonEngineRow, columns: AvalonEngineListBlock["columns"
 export function avalonPicked(block: AvalonEngineListBlock): AvalonPicked {
   const can = block.can.find((one) => one.id === "add");
   const beside = (row: AvalonEngineRow) => {
-    const text = besideOf(row, block.columns);
+    const text = avalonRowBeside(
+      row,
+      block.columns.map((one) => one.name),
+    );
     return text === "" ? {} : { beside: text };
   };
   const title = can?.asks.find(
@@ -60,6 +67,44 @@ export function avalonPicked(block: AvalonEngineListBlock): AvalonPicked {
     more: block.next !== undefined,
     add: can === undefined ? null : { can, title: title?.name ?? null },
     none: block.empty,
+  };
+}
+
+/** Records other fields of the form already point at, such as the customer a problem is for. */
+export type AvalonPickNear = ReadonlyArray<{ readonly kind: string; readonly id: string }>;
+export const avalonPickNear = (
+  asks: ReadonlyArray<AvalonEngineFormField>,
+  draft: AvalonEngineDraft,
+  field: string,
+): AvalonPickNear =>
+  asks.flatMap(({ name, type }) => {
+    const held = draft[name];
+    if (name === field || type._tag !== "link" || typeof held !== "object") return [];
+    return held.flatMap(({ id }) => (id === null ? [] : [{ kind: type.kind, id }]));
+  });
+
+type Read = { readonly ok: true; readonly value: AvalonEngineListBlock } | { readonly ok: false };
+/** What there is to choose, those that go with what the form already holds first. */
+export async function avalonPickRead(
+  ask: (more: Pick<AvalonEngineListInput, "filters">) => Promise<Read>,
+  near: AvalonPickNear,
+): Promise<Read> {
+  const all = await ask({});
+  if (!all.ok) return all;
+  const filters = all.value.columns.flatMap(({ name, type }) => {
+    const is = near.flatMap((one) =>
+      type._tag === "link" && type.kind === one.kind ? [one.id] : [],
+    );
+    return is.length === 0 ? [] : [{ name, is }];
+  });
+  if (filters.length === 0) return all;
+  const theirs = await ask({ filters });
+  if (!theirs.ok) return all;
+  const { rows } = theirs.value;
+  const first = new Set(rows.map((one) => one.id));
+  return {
+    ok: true,
+    value: { ...all.value, rows: [...rows, ...all.value.rows.filter((one) => !first.has(one.id))] },
   };
 }
 
@@ -91,6 +136,16 @@ export const avalonPickAddForm = (
     asks: can.asks.map((field) => (field.name === title ? { ...field, start: name } : field)),
   };
 };
+
+/** Adds it from its name alone, when that is all it has to have. Null when its form must be asked. */
+export function avalonPickAddNow(add: AvalonPickAdd, typed: string): AvalonEngineCommand | null {
+  const { can, title } = add;
+  if (typed.trim() === "" || title === null || can.confirm || can.adds !== undefined) return null;
+  if (can.asks.some((field) => field.need && field.name !== title)) return null;
+  const form = avalonPickAddForm(add, typed);
+  const made = avalonFormCommand(form, avalonFormStart(form, undefined), undefined);
+  return made.ok ? made.command : null;
+}
 
 /** The record that form just made, as the field it was opened from holds it. */
 export function avalonPickAdded(

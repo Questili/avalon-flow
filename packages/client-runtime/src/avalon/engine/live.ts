@@ -210,7 +210,8 @@ export function makeAvalonEngineLivePages<R, ER, E>(
     definitions,
     page: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:livePage",
-      execute: ({ viewer: _viewer, ...input }: AvalonEnginePageAsk) => readPage(input),
+      execute: ({ viewer: _viewer, ...input }: AvalonEnginePageAsk) =>
+        readPage({ ...input, oneTab: true }),
       staleTimeMs: FRESH_MS,
       refreshTrigger: (target) => behindAtom(keyOf(target)),
       onAnswer: (target, page, registry) =>

@@ -9,6 +9,7 @@ import type { AvalonNotificationDestination } from "@t3tools/client-runtime/aval
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { useNavigate } from "@tanstack/react-router";
+import { useAvalonBellUnread } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
@@ -20,11 +21,12 @@ import { Button } from "../components/ui/button";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useClientSettings } from "../hooks/useSettings";
 import { hasNotificationSound, unlockNotificationAudio } from "../threadNotifications";
+import { avalonBell } from "./avalonBellState";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { focusAfterPageLine, AvalonPageLine } from "./AvalonPageLine";
 import { avalonChatRecordPlace } from "./avalonPlaces";
-import { closeSettledAvalonAlerts } from "./avalonSystemAlerts";
-import { useAvalonInbox } from "./useAvalonHost";
+import { closeAvalonBellAlert, closeSettledAvalonAlerts } from "./avalonSystemAlerts";
+import { avalonHostKeptTarget, useAvalonInbox } from "./useAvalonHost";
 
 const permissionListeners = new Set<() => void>();
 
@@ -203,5 +205,10 @@ export function AvalonMessageAlerts() {
     if (rows === null || environmentId === null) return;
     closeSettledAvalonAlerts(environmentId, rows);
   }, [rows, environmentId]);
+  const bellUnread = useAvalonBellUnread(avalonBell, avalonHostKeptTarget(host));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the bell's shown OS alert once it is read anywhere
+  useEffect(() => {
+    if (environmentId !== null && bellUnread === 0) closeAvalonBellAlert(environmentId);
+  }, [bellUnread, environmentId]);
   return null;
 }

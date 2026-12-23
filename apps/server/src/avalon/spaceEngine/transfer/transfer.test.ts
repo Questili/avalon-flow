@@ -26,6 +26,7 @@ import { escapeCsvCell } from "./csv.ts";
 import { exportTransfer } from "./exportCsv.ts";
 import { bestTab } from "./fit.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
+import * as SpaceSearch from "../search/SpaceSearch.ts";
 import * as SpaceTransfer from "./SpaceTransfer.ts";
 
 const orgId = AvalonOrgId.make("org");
@@ -65,6 +66,14 @@ const SHELF = {
         stages: { open: {}, sealed: { locks: true } },
         moves: { seal: { from: ["open"], to: "sealed", tap: true } },
         unique: { fields: ["code"], where: "shut = 'no'", say: "That code is taken." },
+      },
+      tags: {
+        title: "number",
+        fields: {
+          number: { type: "serial", pattern: "T-{000}" },
+          what: { type: "text", need: true },
+          keeper: { type: "person", start: "me" },
+        },
       },
       marks: {
         posted: true,
@@ -120,6 +129,10 @@ const SHELF = {
         bins: { see: "all", show: "all", do: ["add"] },
         depots: { see: "all", show: "all", do: ["add"] },
       },
+      tagger: { tags: { see: "keeper = me", show: "all", do: ["add"] } },
+      stacker: {
+        boxes: { see: "blank(keeper) or keeper = me", show: ["code", "keeper"], do: ["add"] },
+      },
     },
   }),
 };
@@ -131,7 +144,7 @@ const database = AvalonPersistence.layer.pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 const engineLayer = SpaceEngine.layer.pipe(Layer.provideMerge(SpaceRecords.layer));
-const testLayer = SpaceTransfer.layer.pipe(
+const testLayer = Layer.merge(SpaceTransfer.layer, SpaceSearch.layer).pipe(
   Layer.provideMerge(SpaceViews.layer),
   Layer.provideMerge(engineLayer),
   Layer.provideMerge(database),
@@ -497,7 +510,7 @@ describe("SpaceTransfer", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("undo leaves what is locked, and what a rule on another record still needs", () =>
+  it.effect("undo takes what came in locked, and leaves what was locked or is needed since", () =>
     Effect.gen(function* () {
       yield* seed;
       const transfer = yield* SpaceTransfer.SpaceTransfer;
@@ -508,11 +521,12 @@ describe("SpaceTransfer", () => {
         "boxes",
         "Code\tStage\nA1\tSealed\nA2\tOpen",
       );
+      yield* act("rhea", [{ do: "move", id: boxes.ids[1]!, by: "seal" }]);
       const boxesUndone = yield* transfer.undo(as("rhea"), { orgId, batch: boxes.batch });
       assert.strictEqual(boxesUndone.removed, 1);
       assert.deepStrictEqual(
         boxesUndone.kept.map((one) => [one.id, one.title]),
-        [[boxes.ids[0]!, "A1"]],
+        [[boxes.ids[1]!, "A2"]],
       );
       assert.include(boxesUndone.kept[0]!.reason, "locked");
 
@@ -598,6 +612,32 @@ describe("SpaceTransfer", () => {
       // What an owner's undo kept is read back by the same rule.
       const again = yield* transfer.undo(as("rhea"), { orgId, batch: boxes.batch });
       assert.strictEqual(again.kept[0]?.id, boxes.ids[0]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("undo tells nothing of a step, a removal or a Space the importer can't see", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const roles = (some: ReadonlyArray<string>) =>
+        store.setRoles(orgId, { space: "shelf", person: "zoya", roles: some, by: "rhea" });
+      yield* roles(["stacker"]);
+      const { batch, ids } = yield* importPaste("zoya", "shelf", "boxes", "Code\nZ1\nZ2\nZ3");
+      const [edited, sealed, hidden] = ids as [string, string, string];
+      yield* act("rhea", [
+        { do: "edit", id: edited, with: { shut: "yes" } },
+        { do: "move", id: sealed, by: "seal" },
+        { do: "edit", id: hidden, with: { keeper: "rhea" } },
+      ]);
+      const undo = transfer.undo(as("zoya"), { orgId, batch });
+      const before = yield* undo;
+      assert.strictEqual(before.left, 3);
+      assert.strictEqual(before.kept[0]!.reason, before.kept[1]!.reason);
+      yield* act("rhea", [{ do: "reverse", id: hidden }]);
+      assert.deepStrictEqual(yield* undo, before);
+      yield* roles([]);
+      assert.propertyVal(yield* Effect.flip(undo), "reason", "not_found");
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -922,7 +962,14 @@ describe("SpaceTransfer", () => {
         "8\tOrbit Dental\tDesign\t30 Dec 2026\tSigns\t3\t1.5L",
         "\t\t\t\tTotal\t6\t",
       ].join("\n");
-      const checked = yield* checkPaste("rhea", "invoices", "invoices", sheet);
+      const guessed = yield* checkPaste("rhea", "invoices", "invoices", sheet);
+      assert.strictEqual(guessed.mapping.columns[0], "number");
+      // An old number needs the day it was issued. Left out, it still says which lines go together.
+      assert.deepStrictEqual(guessed.asks.fields, ["issued"]);
+      const columns = ["skip", ...guessed.mapping.columns.slice(1)];
+      const checked = yield* checkPaste("rhea", "invoices", "invoices", sheet, {
+        mapping: { ...guessed.mapping, columns },
+      });
       assert.deepStrictEqual(checked.mapping.columns, [
         "skip",
         "client",
@@ -1546,6 +1593,219 @@ describe("SpaceTransfer", () => {
       });
       assert.include(theirs.files[0]!.csv, "Kaveri Foods");
       assert.notMatch(theirs.files[0]!.csv, /Karnataka|Kerala|29BBBBB/);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("old invoices keep their numbers, and the app counts on after them", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
+          updated_by_kind, updated_by_id)
+        VALUES (${orgId}, json_set(json_remove(${yield* newCompanyProfileJson}, '$.countryPending'),
+          '$.homeCurrency', 'INR', '$.country', 'IN', '$.financialYearStartMonth', 4), 1, ${TODAY},
+          'person', 'rhea')`;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const stands = (id: string) =>
+        Effect.map(store.record(orgId, rhea, id), (row) => [row?.cells.number, row?.stage]);
+      const issue = (what: string) =>
+        Effect.gen(function* () {
+          const [made] = (yield* act("rhea", [
+            {
+              do: "add",
+              kind: "invoices",
+              as: "it",
+              with: { what, typed_total: 100, tax_percent: 0 },
+            },
+            { do: "move", id: "$it", by: "issue", with: { issued: TODAY } },
+          ])).wrote;
+          return (yield* stands(made!.id))[0];
+        });
+      const sheet = [
+        "Invoice No,Client,For,Invoice date,Total,Tax rate,Status",
+        "INV/26-27/118,Orbit Dental,Signs,2026-05-04,1200,0,",
+        "inv/26-27/0041,Orbit Dental,Menus,2026-04-09,300,0,Issued",
+        "INV/25-26/007,Lumen Grove,Cards,2025-06-01,90,0,Void",
+        "2019/A-7,Lumen Grove,Site,2019-06-01,90,0,",
+        ",Lumen Grove,Next one,,90,0,",
+      ].join("\n");
+      const checked = yield* checkPaste("rhea", "invoices", "invoices", sheet);
+      assert.strictEqual(checked.mapping.columns[0], "number");
+      assert.strictEqual(checked.preview[0]!.values.number, "INV/26-27/118");
+      const made = yield* importPaste("rhea", "invoices", "invoices", sheet);
+      assert.deepStrictEqual(yield* Effect.forEach(made.ids, stands), [
+        ["INV/26-27/118", "issued"],
+        ["inv/26-27/0041", "issued"],
+        ["INV/25-26/007", "void"],
+        ["2019/A-7", "issued"],
+        [null, "draft"],
+      ]);
+      const search = yield* SpaceSearch.SpaceSearch;
+      const found = yield* search.search(as("rhea"), { orgId, text: "2019/a-7" });
+      assert.strictEqual(found.hits[0]?.id, made.ids[3]);
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const past = yield* engine.history(as("rhea"), { orgId, record: made.ids[3]! });
+      assert.deepStrictEqual(
+        past.entries.map((one) => [one.summary, one.via?.name]),
+        [["Added this invoice with its old number 2019/A-7", "Import"]],
+      );
+
+      // Two people at once each get their own, after the highest that came in for this year.
+      assert.sameMembers(yield* Effect.all([issue("One"), issue("Two")], { concurrency: 2 }), [
+        "INV/26-27/119",
+        "INV/26-27/120",
+      ]);
+      const undone = yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
+      assert.deepStrictEqual([undone.removed, undone.left], [5, 0]);
+      assert.strictEqual(yield* issue("Three"), "INV/26-27/121");
+      yield* importPaste("rhea", "invoices", "invoices", sheet);
+      assert.strictEqual(yield* issue("Four"), "INV/26-27/122");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a number that is taken, said twice or no number stops on its row", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const head = "Invoice No,Client,For,Invoice date,Total,Tax rate,Status";
+      const row = (number: string, status = "") =>
+        `${number},Orbit Dental,Signs,2026-05-04,1200,0,${status}`;
+      yield* importPaste("rhea", "invoices", "invoices", [head, row("Réf  7/A")].join("\n"));
+      const sheet = [
+        head,
+        row("REF 7/a"),
+        row("8/A"),
+        row(" 8/a "),
+        row("INV-9 <b>"),
+        row(`9-${"0".repeat(60)}`),
+        row("10/A", "Draft"),
+        row("", "Issued"),
+        row(`INV/26-27/${"0".repeat(60)}5`),
+      ].join("\n");
+      const checked = yield* checkPaste("rhea", "invoices", "invoices", sheet);
+      assert.deepStrictEqual(
+        checked.problems.map(({ row: at, field, say }) => [at, field, say]),
+        [
+          [1, "number", "This number is already used."],
+          [3, "number", "Row 2 has this number too."],
+          [4, "number", "This doesn't look like a number."],
+          [5, "number", "This is too long. A number has up to 40 characters."],
+          [6, "stage", 'One with a number can\'t start in "Draft".'],
+          [7, "stage", 'Only one with a number can start in "Issued".'],
+          [8, "number", "This is too long. A number has up to 40 characters."],
+        ],
+      );
+      const edits = {
+        "1": { number: "7/B" },
+        "3": { number: "8/B" },
+        "4": { number: "INV-9" },
+        "5": { number: "9-0" },
+        "6": { stage: "" },
+        "7": { stage: "Draft" },
+        "8": { number: "INV/26-27/005" },
+      };
+      const made = yield* importPaste("rhea", "invoices", "invoices", sheet, { edits });
+      assert.strictEqual(made.added, 8);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a check never tells which numbers are on records the importer can't open", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.setRoles(orgId, {
+        space: "shelf",
+        person: "zoya",
+        roles: ["tagger"],
+        by: "rhea",
+      });
+      yield* act("rhea", [
+        { do: "add", kind: "tags", with: { what: "Theirs" } },
+        { do: "add", kind: "tags", with: { what: "Hers", keeper: "zoya" } },
+      ]);
+      const sheet = (...numbers: ReadonlyArray<string>) =>
+        ["Number,What", ...numbers.map((number) => `${number},Seen`)].join("\n");
+      const checked = yield* checkPaste("zoya", "shelf", "tags", sheet("t-001", "t-002", "T-900"));
+      assert.deepStrictEqual(
+        checked.problems.map(({ rows, say }) => [rows, say]),
+        [[[2], "This number is already used."]],
+      );
+      assert.include(checked.notices.join(), "you can't open, nothing is imported.");
+      const refused = yield* Effect.flip(
+        importPaste("zoya", "shelf", "tags", sheet("T-800", "t-001", "T-900")),
+      );
+      assert.include(refused.message, "A number here is already on a record you can't open");
+      const zoya = yield* store.who(orgId, { id: "zoya", owner: false });
+      assert.strictEqual((yield* store.list(orgId, zoya, { kind: "tags" }))?.count, 1);
+      const added = yield* importPaste("zoya", "shelf", "tags", sheet("T-800", "T-900"));
+      assert.strictEqual(added.added, 2);
+      assert.include(
+        (yield* transfer.check(as("rhea"), {
+          orgId,
+          space: "shelf",
+          kind: "tags",
+          source: { _tag: "paste", text: sheet("t-001") },
+        })).problems[0]!.say,
+        "already used",
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("only an import by someone who may give a number brings one", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const text = "Number,For,Client\nINV-7,Signs,Orbit Dental";
+      yield* store.setRoles(orgId, {
+        space: "invoices",
+        person: "dev",
+        roles: ["project_lead"],
+        by: "rhea",
+      });
+      // A lead adds drafts and never issues one, so nothing they send makes the column a number.
+      const theirs = yield* checkPaste("dev", "invoices", "invoices", text, {
+        mapping: { columns: ["number", "what", "client"] },
+      });
+      assert.notInclude(
+        theirs.fields.map((one) => one.name),
+        "number",
+      );
+      assert.strictEqual(theirs.mapping.columns[0], "skip");
+
+      const draft = { do: "add", kind: "invoices", as: "it" } as const;
+      const sent = { number: "INV-7", what: "Signs", typed_total: 100, tax_percent: 0 };
+      const { number, ...plain } = sent;
+      const { wrote } = yield* act("rhea", [{ ...draft, with: plain }]);
+      const id = wrote[0]!.id;
+      for (const commands of [
+        [{ ...draft, with: sent }],
+        [{ do: "edit", id, with: { number } }],
+        [{ do: "move", id, by: "issue", with: { issued: TODAY, number } }],
+      ] as ReadonlyArray<ReadonlyArray<AvalonEngineCommand>>) {
+        const said = yield* engine.act(as("rhea"), { orgId, requestId: nextReq(), commands });
+        assert.deepInclude(said, { _tag: "refused", say: "The app gives this number." });
+      }
+      // Beside the commands is where an import puts them; from anywhere else that goes nowhere.
+      const smuggled = {
+        orgId,
+        requestId: nextReq(),
+        commands: [
+          { ...draft, with: plain },
+          { do: "move", id: "$it", by: "issue", with: { issued: TODAY } },
+        ] as ReadonlyArray<AvalonEngineCommand>,
+        numbers: { it: { number } },
+      };
+      const done = yield* engine.act(as("rhea"), smuggled);
+      assert.strictEqual(done._tag, "done");
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const rows = (yield* store.list(orgId, rhea, { kind: "invoices" }))!.rows;
+      assert.notInclude(
+        rows.map((one) => one.cells.number),
+        number,
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 });

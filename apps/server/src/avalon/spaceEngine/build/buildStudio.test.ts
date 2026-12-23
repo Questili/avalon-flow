@@ -117,7 +117,7 @@ it.effect(
         info1.roles.map((r) => r.id),
         "staff",
       );
-      assert.isAbove(info1.sinceLive.length, 0);
+      assert.isEmpty(info1.sinceLive, "nothing is live to compare it with");
       assert.strictEqual(info1.sandboxDirty, false);
 
       // Owner sees both visits (including fee); staff role only sees Zoya's visit and no fee column.
@@ -173,4 +173,89 @@ it.effect(
       assert.strictEqual(info2.rev, 2);
       assert.isTrue(info2.sinceLast.some((line) => line.toLowerCase().includes("room")));
     }),
+);
+
+it.effect("sample records are read on the day their story ends", () =>
+  Effect.gen(function* () {
+    const { build, studio } = makeStudio();
+    const body = `space: warranties
+name: Warranties
+kinds:
+  warranties:
+    title: item
+    fields:
+      item: {type: text, need: true}
+      expires: {type: date, need: true}
+      owner: {type: person, need: true, start: "me"}
+    stages: {active: {}, closed: {}}
+    moves:
+      close: {from: [active], to: closed}
+      reopen: {from: [closed], to: active}
+    values:
+      expired: "if(stage = 'active' and expires < today, 'yes', 'no')"
+    done: "stage = 'closed'"
+    waits: {on: owner, by: expires, while: "stage = 'active'"}
+figures:
+  expired_count: "count(warranties where expired = 'yes')"
+screens:
+  home:
+    now: {figures: [expired_count]}
+    all: {list: warranties, show: [item, expires, stage], sort: expires}
+examples:
+  - say: A warranty expires once its day has passed.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {add: warranties, as: lap, with: {item: Studio laptop, expires: 2026-12-24}}
+      - {day: 2026-12-26}
+      - {expect: {expired_count: 1, lap.expired: "yes"}}
+`;
+    yield* build.draftSave(owner, { space: "warranties", body });
+    const page = yield* studio.tryPage(owner, { draftId: "warranties" });
+    assert.strictEqual(page.today, "2026-12-26");
+    const figures = page.blocks.find((block) => block._tag === "figures");
+    const list = page.blocks.find((block) => block._tag === "list");
+    assert.strictEqual(figures?._tag === "figures" ? figures.items[0]?.value : undefined, 1);
+    assert.strictEqual(list?._tag === "list" ? list.rows[0]?.late : undefined, true);
+  }),
+);
+
+it.effect("says when a draft's examples take too much working out, and goes on answering", () =>
+  Effect.gen(function* () {
+    const { build, studio } = makeStudio();
+    // Each new record is counted against every other, for each of them, three times over.
+    const deep = `space: deep
+name: Deep
+kinds:
+  items:
+    title: name
+    fields:
+      name: {type: text, need: true}
+    values:
+      others: "count(items where count(items where count(items where name != this.name) > 1) > 1)"
+    rules:
+      few: {is: "others < 1000", say: Too many.}
+roles:
+  staff:
+    items: {see: all, show: all, do: [add]}
+screens:
+  home:
+    all: {list: items, show: [name, others]}
+examples:
+  - say: Forty of them
+    today: 2026-12-22
+    steps:
+${Array.from({ length: 40 }, (_, at) => `      - {add: items, as: n${at}, with: {name: n${at}}}`).join("\n")}
+`;
+    const saved = yield* build.draftSave(owner, { space: "deep", body: deep });
+    assert.deepStrictEqual(saved.problems, []);
+    const no = yield* Effect.flip(studio.tryPage(owner, { draftId: "deep" }));
+    assert.strictEqual(no.reason, "limit");
+    assert.include(no.message, "works through too much");
+    // A few of them are no trouble.
+    const few = deep.split("\n").filter((line) => !/as: n(?:[5-9]|\d\d)/.test(line));
+    yield* build.draftSave(owner, { space: "deep", body: few.join("\n") });
+    const page = yield* studio.tryPage(owner, { draftId: "deep" });
+    assert.include(JSON.stringify(page), "n4");
+  }),
 );

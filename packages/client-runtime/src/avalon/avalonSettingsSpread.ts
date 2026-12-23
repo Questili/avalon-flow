@@ -42,13 +42,6 @@ export function avalonSettingSpread<T>(
   return { kind: "mixed", common: common.value };
 }
 
-/** Whether one thing's own page says "Different for this …": only when the rest agree more. */
-export const avalonSettingDiffers = <T>(
-  value: T,
-  spread: AvalonSettingSpread<T>,
-  same: (a: T, b: T) => boolean = Object.is,
-) => spread.kind === "mixed" && !same(value, spread.common);
-
 /** Setting one value for all: only the things that don't have it yet, so nothing is rewritten. */
 export const avalonSettingSetAll = <I, T>(
   items: ReadonlyArray<I>,

@@ -11,11 +11,12 @@ import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSetti
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
-import { useMessages } from "gt-react";
+import { useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -36,7 +37,7 @@ export function AvalonWorkdaysSection(props: Props & { readonly canEdit: boolean
   const searchableSetting = useSearchableSetting();
   const [editing, setEditing] = useState(false);
   const [now] = useState(avalonNow);
-  const read = avalonWorkdaysRead(props.profile, now, m);
+  const read = avalonWorkdaysRead(props.profile, now, m, useLocale());
   return (
     <>
       <AvalonSettingsSection
@@ -59,6 +60,7 @@ export function AvalonWorkdaysSection(props: Props & { readonly canEdit: boolean
         <AvalonSettingsFacts
           facts={[
             { label: m(AVALON_WORKDAYS.off), value: read.off },
+            { label: m(AVALON_WORKDAYS.hours), value: read.hours },
             { label: m(AVALON_WORKDAYS.holidays), value: read.holidays },
           ]}
         />
@@ -129,6 +131,27 @@ function WorkdaysDialog(props: Props & { readonly onClose: () => void }) {
           </ToggleGroup>
         )}
       </AvalonSettingsField>
+      <div className="grid grid-cols-2 gap-3">
+        {(
+          [
+            ["from", AVALON_WORKDAYS.opens],
+            ["to", AVALON_WORKDAYS.closes],
+          ] as const
+        ).map(([name, label]) => (
+          <AvalonSettingsField key={name} label={m(label)}>
+            {(ids) => (
+              <Input
+                id={ids.control}
+                type="time"
+                required
+                value={draft[name]}
+                disabled={saving}
+                onChange={(event) => change({ [name]: event.target.value })}
+              />
+            )}
+          </AvalonSettingsField>
+        ))}
+      </div>
       <AvalonSettingsField
         label={m(AVALON_WORKDAYS.holidays)}
         help={`${m(AVALON_WORKDAYS.holidaysHelp)} ${m(AVALON_WORKDAYS.past)}`}

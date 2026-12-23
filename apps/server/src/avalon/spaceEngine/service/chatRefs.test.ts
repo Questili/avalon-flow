@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
+import { chatsShownTo } from "../../chat/recordChat.ts";
 import * as AvalonChatHub from "../../chat/AvalonChatHub.ts";
 import * as AvalonChatRepository from "../../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
@@ -28,16 +29,18 @@ import {
   type Prepared,
 } from "../../connections/Sending.ts";
 import { recordReferences } from "../../triggers/startAgain.ts";
-import { githubClosed } from "../../work/githubEntries.ts";
+import { followPull } from "../../work/githubEntries.ts";
 import { discussSpaceRecord, pruneTaskChatsForLostAccess } from "../../work/taskDiscuss.ts";
 import { unreadableBy } from "../../work/teamView.ts";
 import {
   canPersonSeeRecord,
   emailsForRecord,
   isRecordDone,
+  recordsTitledIn,
   resolveRecordForViewer,
   systemWho,
   hiddenInText,
+  titlesFor,
   whoFor,
 } from "./chatRefs.ts";
 import { markOutside } from "../../lead/OutsideContent.ts";
@@ -285,19 +288,10 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         const otherId = added.wrote.find((w) => w.as === "other")!.id;
 
         // Pull request 4 is not 42.
-        const four = yield* githubClosed({
-          orgId,
-          repo: "acme/gear",
-          number: 4,
-          item: "pull_request",
-        });
+        const event = { did: "merged", at: "" } as const;
+        const four = yield* followPull({ orgId, repo: "acme/gear", number: 4, event });
         assert.strictEqual(four.entries, 0);
-        const closed = yield* githubClosed({
-          orgId,
-          repo: "acme/gear",
-          number: 42,
-          item: "pull_request",
-        });
+        const closed = yield* followPull({ orgId, repo: "acme/gear", number: 42, event });
         assert.strictEqual(closed.entries, 1);
         assert.deepStrictEqual(closed.issues, [{ repo: "acme/gear", number: 7 }]);
 
@@ -549,8 +543,9 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         const { chatId } = opened.chat;
         assert.isTrue(yield* personCanReadChat(orgId, dev, chatId));
         assert.isTrue((yield* visibleChatsForPerson(reader, [chatId])).has(chatId));
-        const about = Option.getOrThrow(yield* repo.getChat({ orgId, chatId })).task;
-        assert.deepInclude(about, { key: repairId, space: "workshop", state: "open" });
+        const kept = Option.getOrThrow(yield* repo.getChat({ orgId, chatId }));
+        const [told] = yield* chatsShownTo(orgId, dev, [kept]);
+        assert.deepInclude(told!.task, { key: repairId, space: "workshop", state: "open" });
 
         // Revoke dev's role in workshop and prune -> dev reads it no more, and is removed from the record chat.
         yield* store.setRoles(orgId, { space: "workshop", person: "dev", roles: [], by: "rhea" });
@@ -682,6 +677,62 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         "hidden@orbit.example",
       ]);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "a name in a message links by what its reader is shown, and says nothing of the rest",
+    () =>
+      Effect.gen(function* () {
+        yield* seedCompany;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const { definition, sources } = yield* store.company(orgId);
+        const body = `
+space: rooms
+name: Rooms
+kinds:
+  suites:
+    title: [name, tier]
+    fields: { name: { type: text, need: true }, tier: { type: text, need: true } }
+    stages: { open: {}, closed: {} }
+    moves: { close: { from: [open], to: closed } }
+    done: "stage = 'closed'"
+roles:
+  named: { suites: { see: all, show: [name] } }
+  staged: { suites: { see: all, show: [name, stage] } }
+  tiers: { suites: { see: all, show: [tier, stage] } }
+`;
+        const published = yield* store.publish(orgId, {
+          sources: [...sources, { space: "rooms", version: 1, body }],
+          over: definition,
+          checkId: "rooms",
+          by: "rhea",
+        });
+        assert.isTrue(published.ok);
+        const add = (name: string, tier: string) =>
+          ({ do: "add", kind: "suites", with: { name, tier } }) as const;
+        const added = yield* store.act(orgId, systemWho("rhea"), {
+          requestId: "seed-suites",
+          via: "test",
+          commands: [
+            add("Lake House", "Gold Plus"),
+            { ...add("Hill House", "Basic"), as: "old" },
+            add("Hill House", "Basic"),
+            { do: "move", id: "$old", by: "close" },
+          ],
+        });
+        assert.isTrue("ok" in added, JSON.stringify(added));
+        const linked = Effect.fnUntraced(function* (role: string, text: string) {
+          const who = { id: "dev", owner: false, roles: [`rooms/${role}`] };
+          const found = yield* titlesFor(orgId, who, yield* recordsTitledIn(orgId, text));
+          return found.map((one) => one.id);
+        });
+        for (const text of ["Clean Lake House today", "Clean Lake House, the Gold Plus one"])
+          assert.deepStrictEqual(yield* linked("named", text), ["suites:1"]);
+        assert.isEmpty(yield* linked("tiers", "Clean Lake House, the Gold Plus one"));
+        // Two by one name: only someone shown the step may be told which is still open.
+        assert.isEmpty(yield* linked("named", "Clean Hill House"));
+        assert.deepStrictEqual(yield* linked("staged", "Clean Hill House"), ["suites:3"]);
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("an issued slip can still be mailed; one cancelled since its card can't", () =>

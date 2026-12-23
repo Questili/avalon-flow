@@ -4,8 +4,11 @@ import { cutText } from "../../text.ts";
 import { fold, matchName } from "../../work/nameMatch.ts";
 import { ANY, type C, type CKind } from "../lang.ts";
 import type { Rights } from "../service/rights.ts";
+import { isOurs, numberFields, patternOf } from "../serials.ts";
 import { stageLabels } from "../service/shapes.ts";
 import { kindWords, labelOf, optionLabel } from "../service/words.ts";
+import { numbersRecord } from "./groups.ts";
+import { wayTo } from "./ways.ts";
 
 const AS_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {
   email: ["email", "e mail", "email address", "mail", "emails"],
@@ -98,20 +101,44 @@ const fieldKindOf = (
 
 /**
  * Every target field of `kindName` this person may fill when importing, derived purely from the
- * compiled definition and their roles.
+ * compiled definition and their roles. With `numbered`, also the numbers its records already had, where
+ * this person may do what gives them: only an import takes those.
  */
 export const transferFields = (
   c: C,
   rights: Rights,
   kindName: string,
+  numbered = false,
 ): ReadonlyArray<AvalonEngineTransferField> => {
   const kind = c.kinds[kindName];
   if (kind === undefined) return [];
   const fields: Array<AvalonEngineTransferField> = [];
+  const said = (name: string) =>
+    kind.fields[name] !== undefined &&
+    !kind.fields[name].d.auto &&
+    rights.fills(kindName, "add", name);
+  const way = (to: string | undefined, giving: ReadonlyArray<string>) =>
+    wayTo(kind, (move) => rights.may(kindName, move), to, giving, said);
+  const giving = new Map(
+    (numbered ? numberFields(kind) : []).flatMap(({ name, d }) => {
+      const by = d.at === undefined ? [] : [d.at];
+      return rights.reads(kindName, name) && way(undefined, by) ? [[name, by]] : [];
+    }),
+  );
+  const starts = new Set(
+    kind.stages.filter((stage) =>
+      [[], ...giving.values()].some((by) => way(stage, by) !== undefined),
+    ),
+  );
   for (const field of Object.values(kind.fields)) {
-    if (field.d.type === "serial" || field.d.auto) continue;
-    if (!rights.fills(kindName, "add", field.name)) continue;
-    if (field.d.need_at && !field.d.need_at.includes(kind.stages[0] ?? "")) continue;
+    if (field.d.auto) continue;
+    if (
+      field.d.type === "serial"
+        ? !giving.has(field.name)
+        : !rights.fills(kindName, "add", field.name)
+    )
+      continue;
+    if (field.d.need_at && !field.d.need_at.some((stage) => starts.has(stage))) continue;
     if (
       (field.ty.t === "link" || field.ty.t === "links") &&
       field.ty.to !== ANY &&
@@ -148,28 +175,15 @@ export const transferFields = (
       hasStart: true,
     });
   }
-  if (kind.stages.length > 1) {
-    const start = kind.stages[0]!;
-    const reachable = new Set<string>([start]);
-    for (const [moveName, move] of Object.entries(kind.d.moves ?? {})) {
-      if (
-        move.from.includes(start) &&
-        (move.asks ?? []).length === 0 &&
-        rights.may(kindName, moveName)
-      )
-        reachable.add(move.to);
-    }
-    if (reachable.size > 1) {
-      fields.push({
-        name: "stage",
-        label: "Stage",
-        kind: "stage",
-        need: false,
-        hasStart: true,
-        choices: stageLabels(kind).filter((one) => reachable.has(one.id)),
-      });
-    }
-  }
+  if (starts.size > 1)
+    fields.push({
+      name: "stage",
+      label: "Stage",
+      kind: "stage",
+      need: false,
+      hasStart: true,
+      choices: stageLabels(kind).filter((one) => starts.has(one.id)),
+    });
   return fields;
 };
 
@@ -196,7 +210,7 @@ const familyOf = ({ name, kind, choices }: AvalonEngineTransferField) =>
 export const guessColumns = (
   headers: ReadonlyArray<string>,
   rows: ReadonlyArray<{ readonly cells: ReadonlyArray<string> }>,
-  fields: ReadonlyArray<AvalonEngineTransferField>,
+  all: ReadonlyArray<AvalonEngineTransferField>,
   c: C,
   kindName: string,
   fits: (field: AvalonEngineTransferField, cell: string, header: string) => boolean,
@@ -204,6 +218,17 @@ export const guessColumns = (
   beside = false,
 ): ReadonlyArray<AvalonEngineTransferColumn> => {
   const kind = c.kinds[kindName];
+  const numbers = kind === undefined ? [] : numberFields(kind);
+  const isNumber = (name: string) => numbers.some((one) => one.name === name);
+  const fields = all.filter((field) => !isNumber(field.name));
+  const own = kindWords(kindName, (kind?.d ?? {}) as { words?: unknown });
+  const ownWords = new Set(["of", "the", ...fold(`${own.one} ${own.many}`).split(" ")]);
+  /** What a column's name says beside the kind's own: "Invoice date" is a date. */
+  const bareOf = (header: string) =>
+    fold(header)
+      .split(" ")
+      .filter((word) => !ownWords.has(word))
+      .join(" ");
   const taken = new Set<string>();
   const aliases = fields.map((field) => {
     const defField = kind?.fields[field.name];
@@ -223,6 +248,7 @@ export const guessColumns = (
     if (field.linkKind && c.kinds[field.linkKind]) {
       const kw = kindWords(field.linkKind, c.kinds[field.linkKind]!.d as { words?: unknown });
       words.add(fold(kw.one));
+      words.add(fold(`${kw.one} name`));
       words.add(fold(field.linkKind));
     }
     for (const alike of SAME_WORDS)
@@ -263,9 +289,36 @@ export const guessColumns = (
   const targets: Array<string> = headers.map(() => "skip");
   const guessed: Array<boolean> = headers.map(() => false);
 
+  // A number goes by what the sheet calls its records' numbers, or by being written as the app does.
+  for (const field of all.filter(({ name }) => isNumber(name))) {
+    const pattern = patternOf(kind!.fields[field.name]!.d);
+    const alone = numbers.length === 1;
+    const says: ReadonlyArray<(header: string, index: number) => boolean> = [
+      // One that is called a number is it, whatever is wrong with some of what it holds.
+      (header, index) =>
+        ([fold(field.name), fold(field.label)].includes(fold(header)) ||
+          (alone && numbersRecord(header, own))) &&
+        couldHold(field, index),
+      (header, index) =>
+        alone && fold(header) !== "" && bareOf(header) === "" && holds(field, index),
+      (_, index) =>
+        /\p{L}/u.test(pattern.replace(/\{\w+\}/g, "")) &&
+        heldIn[index]!.length > 0 &&
+        heldIn[index]!.filter((cell) => isOurs(pattern, cell)).length >=
+          heldIn[index]!.length * FITS_ENOUGH,
+    ];
+    for (const say of says) {
+      const index = headers.findIndex((header, at) => targets[at] === "skip" && say(header, at));
+      if (index < 0) continue;
+      targets[index] = field.name;
+      guessed[index] = true;
+      break;
+    }
+  }
+
   headers.forEach((header, index) => {
     const folded = fold(header);
-    if (folded === "") return;
+    if (folded === "" || targets[index] !== "skip") return;
     const hit = aliases.find(
       ({ field, words }) => (isMultiTarget(field) || !taken.has(field.name)) && words.has(folded),
     );
@@ -307,8 +360,6 @@ export const guessColumns = (
     }
   });
 
-  const own = kindWords(kindName, (kind?.d ?? {}) as { words?: unknown });
-  const ownWords = new Set(["of", "the", ...fold(`${own.one} ${own.many}`).split(" ")]);
   // Where a record is only numbered, the one text it can't be without is what people call it by.
   const texts = fields.filter((field) => field.kind === "text" && field.need && !field.hasStart);
   const called = fields.some((field) => field.name === kind?.title[0])
@@ -323,8 +374,9 @@ export const guessColumns = (
     const left = fields.filter((field) => !isMultiTarget(field) && !taken.has(field.name));
     const title = left.find((field) => field.name === called);
     // A plain "Date" is the day it happened, where the Space offers today for one of them.
+    const bare = bareOf(header);
     const usual =
-      folded === "date"
+      bare === "date"
         ? Object.values(kind?.fields ?? {}).filter(
             ({ d, ty }) => ty.t === "date" && !d.auto && /^(?:today|now)$/.test(String(d.suggest)),
           )
@@ -343,10 +395,6 @@ export const guessColumns = (
           )
         : alike;
     // "Client name", and "Client" by itself, name a client; so does "Contact person" a contact.
-    const bare = folded
-      .split(" ")
-      .filter((word) => !ownWords.has(word))
-      .join(" ");
     const named =
       TITLE_WORDS.includes(bare) || bare === "" || (bare === "person" && bare !== folded);
     // Under a kind's bare name stands whatever reaches it: a number, an address, else its name.

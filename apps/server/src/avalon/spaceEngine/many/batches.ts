@@ -3,6 +3,7 @@ import {
   type AvalonEngineManyChange,
   type AvalonEngineManyUndone,
 } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -113,26 +114,43 @@ const changesOf = Effect.fn("SpaceMany.changesOf")(function* (
  * Takes one change to many back in one step. A record somebody changed since, or that a rule keeps
  * where it is, stays and is told; the rest go back together. Asked again, it gives the same answer.
  */
-export const undoMany = Effect.fn("SpaceMany.undoBatch")(
-  function* (asker: SpaceAsker, batch: string) {
+export const undoMany = Effect.fn("SpaceMany.undoBatch")(function* (
+  asker: SpaceAsker,
+  batch: string,
+) {
+  const done = yield* readMany(asker, batch);
+  if (done === undefined) return yield* notFound;
+  // Worked out before anyone has to wait for it. If something changes meanwhile, it is again.
+  const planned =
+    done.did === "remove"
+      ? undefined
+      : yield* NodeSqliteClient.readOnly(wayBack(asker, batch, done));
+  return yield* undoNow(asker, batch, done, planned);
+});
+
+const undoNow = Effect.fn("SpaceMany.undoNow")(
+  function* (
+    asker: SpaceAsker,
+    batch: string,
+    done: Batch,
+    planned: Effect.Success<ReturnType<typeof wayBack>> | undefined,
+  ) {
     const sql = yield* SqlClient.SqlClient;
-    const done = yield* readMany(asker, batch);
-    if (done === undefined) return yield* notFound;
     const [before] = yield* sql<{ asked: string }>`SELECT asked FROM avalon_engine_requests
     WHERE org_id = ${asker.orgId} AND request_id = ${UNDONE + batch}`;
     if (before !== undefined) return undoneIn(before.asked);
     const { c, ...company } = yield* asker.store.company(asker.org);
     const paused = done.records
-      .map((one) => isPausedFor({ c, ...company }, kindOfId(one.id)))
+      .map((one) => isPausedFor({ c, ...company }, asker.who, kindOfId(one.id)))
       .find((name) => name !== undefined);
     if (paused !== undefined)
       return yield* invalid(`${paused} is paused, so this can't be undone right now.`);
     const via = `undo:many:${batch}`;
 
     const answer =
-      done.did === "remove"
+      planned === undefined
         ? yield* bringBack(asker, `${via}:back`, done)
-        : yield* changeBack(asker, batch, via, done);
+        : yield* changeBack(asker, batch, via, done, planned);
     const undone: AvalonEngineManyUndone = {
       changes: answer.changes,
       stays: yield* named(asker, staysFor(c, answer.stays)),
@@ -179,27 +197,32 @@ const bringBack = Effect.fn("SpaceMany.bringBack")(function* (
   };
 });
 
-const changeBack = Effect.fn("SpaceMany.changeBack")(function* (
+/** What putting these back comes to, one by one. Reads only. */
+const wayBack = Effect.fn("SpaceMany.wayBack")(function* (
   asker: SpaceAsker,
   batch: string,
-  via: string,
   done: Batch,
 ) {
+  const { seq } = yield* asker.store.company(asker.org);
   const { company, held, changes } = yield* changesOf(asker, batch, done.records);
   const { c } = company;
   const stays: Array<{ readonly one: Picked; readonly no: Refusal }> = [];
   const units: Array<Unit> = [];
   const about: Array<Picked> = [];
   /** What a move made goes first, and with the record it was made from. */
-  const madeFrom = new Map<string, ReadonlyArray<Cmd>>();
+  const madeFrom = new Map<string, ReadonlyArray<Extract<Cmd, { readonly do: "reverse" }>>>();
+  const revs = new Map(done.records.map((one) => [one.id, one.rev]));
+  /** What a move made and somebody changed since. */
+  const moved = new Set<string>();
   for (const change of changes.values()) {
     if (change.op !== "add") continue;
     const { row } = held.get(change.id)!;
+    if (row.rev !== revs.get(change.id)) moved.add(change.id);
     for (const maker of Object.values(c.kinds))
       for (const makes of Object.values(maker.makes)) {
         const from = makes.kind === row.kind && makes.link ? row.cells[makes.link] : undefined;
         if (typeof from === "string" && changes.has(from) && kindOfId(from) === maker.name)
-          madeFrom.set(from, [{ do: "reverse", id: change.id }]);
+          madeFrom.set(from, [...(madeFrom.get(from) ?? []), { do: "reverse", id: change.id }]);
       }
   }
   for (const { id, rev } of done.records) {
@@ -211,21 +234,44 @@ const changeBack = Effect.fn("SpaceMany.changeBack")(function* (
       stays.push({ one, no: stay("You can't open it any more.") });
     else if (row.rev !== rev) stays.push({ one, no: stay(WHY.changed) });
     else {
-      const plan = planUndo({ c, who: asker.who, row, latest: change, nowMs: change.at });
-      if (!plan.ok) stays.push({ one, no: stay(plan.say) });
+      const made = madeFrom.get(id) ?? [];
+      // A step that only added something left nothing of its own to put back.
+      const onlyAdded = made.length > 0 && Object.keys(change.was).length === 0;
+      const plan = onlyAdded
+        ? { ok: true as const, commands: [] }
+        : planUndo({ c, who: asker.who, row, latest: change, nowMs: change.at });
+      if (made.some((one) => moved.has(one.id))) stays.push({ one, no: stay(WHY.changed) });
+      else if (!plan.ok) stays.push({ one, no: stay(plan.say) });
       else {
-        units.push([...(madeFrom.get(id) ?? []), ...plan.commands]);
+        units.push([...made, ...plan.commands]);
         about.push({ ...one, rev });
       }
     }
   }
   const sifted = yield* asker.store.sift(asker.org, asker.who, { units });
   for (const { at, no } of sifted.stays) stays.push({ one: about[at]!, no });
-  if (sifted.goes.length > 0) {
+  const commands = commandsOf(units, sifted.goes);
+  const ahead =
+    commands.length === 0 ? undefined : yield* asker.store.ahead(asker.org, asker.who, commands);
+  return { seq, stays, sifted, commands, ahead };
+});
+
+const changeBack = Effect.fn("SpaceMany.changeBack")(function* (
+  asker: SpaceAsker,
+  batch: string,
+  via: string,
+  done: Batch,
+  before: Effect.Success<ReturnType<typeof wayBack>>,
+) {
+  const { seq } = yield* asker.store.company(asker.org);
+  const { stays, sifted, commands, ahead } =
+    seq === before.seq ? before : yield* wayBack(asker, batch, done);
+  if (commands.length > 0) {
     const outcome = yield* asker.store.act(asker.org, asker.who, {
       requestId: `undo:${batch}`,
       via,
-      commands: commandsOf(units, sifted.goes),
+      commands,
+      ahead,
     });
     if ("ask" in outcome) return yield* invalid("A similar record already exists.");
     if ("no" in outcome) return yield* invalid(outcome.no);

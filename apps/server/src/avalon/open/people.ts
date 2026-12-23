@@ -30,8 +30,8 @@ import {
   type SharedPulseBasis,
 } from "../pulse/sharedBasis.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
+import { dayTurns, ownerZone } from "../work/recordRows.ts";
 import * as AvalonOpen from "./AvalonOpen.ts";
-import { HOUR_MS } from "../durations.ts";
 
 /** The open list on people's screens: `AvalonOpen.compute` as the session's person, each time. */
 
@@ -193,16 +193,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
           Stream.make(WAITING_MOVED).pipe(Stream.concat(Stream.suspend(() => owners))),
         ),
       );
-      const dayTurns = Stream.fromEffectRepeat(
-        Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis;
-          const end = yield* AvalonOpen.dayEndFor(input.orgId, person.personId, now).pipe(
-            Effect.orElseSucceed(() => now + HOUR_MS),
-          );
-          yield* Effect.sleep(Duration.millis(Math.max(1, end - now)));
-          return DAY_TURNED;
-        }),
-      );
+      const turns = dayTurns(ownerZone(input.orgId)).pipe(Stream.map(() => DAY_TURNED));
       // Each build sets the next lapse; a newer one replaces the timer waiting before it.
       const lapses = yield* Queue.sliding<number | undefined>(1);
       const lapsed = Stream.fromQueue(lapses).pipe(
@@ -231,7 +222,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
       let started = false;
       let shownAt: number | undefined;
       return coalesced(
-        Stream.mergeAll([pulse, access, waiting, owners, dayTurns, lapsed, spaces, bills], {
+        Stream.mergeAll([pulse, access, waiting, owners, turns, lapsed, spaces, bills], {
           concurrency: 8,
         }),
         (asked) =>

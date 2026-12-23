@@ -444,16 +444,11 @@ function AvalonProfileRows(props: {
     searchId?: AvalonProfileSearchId,
   ) => {
     const open = opens(focus, title, value);
-    // An empty value this reader can fill says how, so the values that are set stand out.
-    const shown =
-      value === AVALON_PROFILE_COPY.rowEmpty && "onOpen" in open
-        ? AVALON_PROFILE_COPY.addOf(title)
-        : value;
     return (
       <AvalonSettingsRow
         title={title}
         wrap={focus === "quiet"}
-        detail={shown}
+        detail={value}
         {...(searchId === undefined ? {} : found(searchId))}
         {...open}
       />

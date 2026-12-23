@@ -295,12 +295,14 @@ export const detectDateFormats = (
   readonly formats: ReadonlyArray<AvalonImportDateFormat>;
   readonly examples: ReadonlyArray<string>;
 } => {
-  const written = values.map((v) => v.trim()).filter((v) => DATE_PREFIX.test(v));
+  const ways = ["dmy", "mdy"] as const;
+  // One that is no day either way, such as 31/13/26, is its own mistake and says nothing of the rest.
+  const written = values
+    .map((v) => v.trim())
+    .filter((v) => DATE_PREFIX.test(v) && ways.some((way) => parseDayCell(v, way) !== undefined));
   const nonIso = written.filter((v) => !/^\d{4}/.test(v));
   if (nonIso.length === 0) return { formats: ["ymd"], examples: [] };
-  const formats = (["dmy", "mdy"] as const).filter((fmt) =>
-    written.every((v) => parseDayCell(v, fmt) !== undefined),
-  );
+  const formats = ways.filter((fmt) => written.every((v) => parseDayCell(v, fmt) !== undefined));
   // 12/12/26 is one day whichever comes first, so there is nothing to ask.
   const twoWays = nonIso.filter((v) => parseDayCell(v, "dmy") !== parseDayCell(v, "mdy"));
   if (twoWays.length === 0) return { formats: ["dmy"], examples: [] };

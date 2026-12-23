@@ -7,6 +7,7 @@ import * as AvalonRecoveryHttp from "./auth/recoveryHttp.ts";
 import * as AvalonExportHttp from "./work/exportHttp.ts";
 import * as AvalonFilesHttp from "./files/http.ts";
 import * as Spaces from "./spaceEngine/layer.ts";
+import { followPublishCards } from "./spaceEngine/build/chatCard.ts";
 import * as AvalonOutsideMediaHttp from "./media/http.ts";
 import * as AvalonOutsideMedia from "./media/AvalonOutsideMedia.ts";
 import * as AvalonVisualFonts from "./visualFonts.ts";
@@ -46,6 +47,7 @@ import * as FileSystem from "effect/FileSystem";
 import { ServerConfig } from "../config.ts";
 import {
   answerChoice,
+  choiceAhead,
   dismissChoice,
   refusedChoice,
   resumeInterruptedSends,
@@ -151,6 +153,13 @@ const enabled = Layer.effect(
       ),
       Effect.forkIn(yield* Effect.scope),
     );
+    yield* followPublishCards(owner.orgId, chat).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Avalon stopped closing old publish cards", Cause.pretty(cause)),
+      ),
+      Effect.forkIn(yield* Effect.scope),
+    );
     // A failed seed leaves Avalon running; the next start tries the missing ones again.
     yield* seedPlaybooks(owner.orgId, owner.personId).pipe(
       Effect.provide(services),
@@ -195,6 +204,14 @@ const enabled = Layer.effect(
           ),
         ),
       (input) => dismissChoice(input).pipe(Effect.provide(services)),
+      (input) =>
+        choiceAhead(input).pipe(
+          Effect.provide(services),
+          // The tap itself tries again, and says what is wrong.
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Avalon couldn't ready a card's answer", Cause.pretty(cause)),
+          ),
+        ),
     );
     yield* resumeInterruptedSends(owner.orgId, yield* Clock.currentTimeMillis).pipe(
       Effect.provide(services),

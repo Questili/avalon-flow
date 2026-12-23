@@ -1,10 +1,16 @@
 import { LegendList } from "@legendapp/list/react-native";
 import {
   avalonActEnds,
-  avalonActLeads,
+  avalonActIdle,
+  avalonActLabel,
+  avalonActSays,
   avalonActsBeside,
 } from "@t3tools/client-runtime/avalon/engine/act";
-import { avalonEngineDay, avalonEngineTime } from "@t3tools/client-runtime/avalon/engine/cells";
+import {
+  avalonEngineDay,
+  avalonEngineNow,
+  avalonEngineTime,
+} from "@t3tools/client-runtime/avalon/engine/cells";
 import { avalonFormCommand } from "@t3tools/client-runtime/avalon/engine/forms";
 import {
   AVALON_MANY_NONE,
@@ -16,6 +22,7 @@ import {
   type AvalonManyChosen,
   type AvalonManyHeld,
 } from "@t3tools/client-runtime/avalon/engine/many";
+import type { AvalonViewQuery } from "@t3tools/client-runtime/avalon/engine/lists";
 import {
   avalonExportList,
   avalonImportKinds,
@@ -30,6 +37,10 @@ import type {
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonUnused, spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import {
+  useAvalonPageTabs,
+  type AvalonLanded,
+} from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import { avalonViewLook } from "@t3tools/client-runtime/avalon/engine/viewLook";
 import {
   AVALON_DEFAULT_HOME_CURRENCY,
@@ -40,11 +51,12 @@ import {
   type AvalonEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../../components/ui/AppBar.types";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -58,14 +70,17 @@ import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
+import { AppText as Text } from "../../../components/ui/AppText";
 import { AppBar } from "../components/AvalonAppBar";
+import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
 import { AvalonTabChips } from "../components/AvalonTabChips";
 import { AvalonKeyboardRoom } from "../components/AvalonKeyboardRoom";
 import { useAvalonBottomInset } from "../components/AvalonScrollView";
-import { avalonTabActions, avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
+import { avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
 import { avalonHaptics } from "../avalonHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
-import { EngineListHead, type EngineListAsk } from "./EngineListHead";
+import { EngineListHead } from "./EngineListHead";
+import { engineListMenu, engineListMenus, type EngineListAsk } from "./engineListMenu";
 import { EngineFilterSheet, EngineLinkFilterSheet, EngineViewSheet } from "./EngineListSheets";
 import {
   EngineListStates,
@@ -73,7 +88,7 @@ import {
   type EngineListState,
   type EnginePlace,
 } from "./EngineLists";
-import { EngineManyBar, EngineManySheet, useMayChangeMany } from "./EngineMany";
+import { EngineManyBar, EngineManySheet, stepNow, useMayChangeMany } from "./EngineMany";
 import { EnginePinSheet } from "./EnginePin";
 import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
@@ -113,8 +128,14 @@ export interface AvalonEnginePageProps {
   readonly onExport?: ((list: AvalonExportList | null) => void) | undefined;
   /** Brings a spreadsheet's rows into this Space, starting on the kind its first list holds. */
   readonly onImport?: ((kind: string | undefined) => void) | undefined;
+  /** Types one field down a list as its reader has it now. */
+  readonly onFill?:
+    | ((list: { readonly block: string; readonly query: AvalonViewQuery }, field: string) => void)
+    | undefined;
   /** Opens what happened to the record this page is about. */
   readonly onHistory?: (() => void) | undefined;
+  /** The record just added to it. */
+  readonly landed?: AvalonLanded | null;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -153,8 +174,8 @@ function Page(
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
   const { draft, lists, onForm, onOpen, zone } = props;
+  const now = avalonEngineNow(props.page.today, useNowMinuteMs(), zone ?? undefined);
   const acts = useEngineActs(async (commands, was) => {
     const said = await props.send(commands, was);
     // Rows stay still under a finger, but not past the change that finger just made.
@@ -164,7 +185,6 @@ function Page(
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
   const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(NO_NAMES);
-  const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const [choosing, setChoosing] = useState<{
     readonly list: string;
     readonly held: AvalonManyHeld;
@@ -229,6 +249,7 @@ function Page(
           ).look;
     }),
   };
+  const tabs = useAvalonPageTabs(look, props.landed ?? null);
   const clock = avalonWhenParts(now, zone ?? "UTC");
   const two = (value: number) => String(value).padStart(2, "0");
   const unused = draft === undefined ? avalonUnused(page, context) : null;
@@ -237,11 +258,18 @@ function Page(
     { day: (day) => avalonEngineDay(day, context), undated: gt`No date` },
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
     {
-      picked: tabs,
+      picked: tabs.picked,
       searching: typed.trim() !== "",
       narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
     },
   );
+
+  const onScreen = items.flatMap((item) => (item.kind === "head" ? [item.list.id] : [])).join();
+  const openLists = useEffectEvent((ids: string) => {
+    for (const id of ids.split(",")) lists.get(id)?.open();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for what a tab holds once it is open, tapped or turned to by what was just added
+  useEffect(() => openLists(onScreen), [onScreen]);
 
   const typeOf = (name: string) =>
     page.blocks
@@ -260,15 +288,40 @@ function Page(
       .find((one) => one.kind === doable.kind)
       ?.stages.find((stage) => stage.id === doable.to)?.label ?? doable.label;
 
-  const act = (doable: AvalonEngineDoable, row: AvalonEngineRow | null) => {
+  /** Asks first, with how many it would add, which only the record's own page says. */
+  const ask = async (step: AvalonEngineDoable, row: AvalonEngineRow) => {
+    const now = await acts.look(row.id, () =>
+      stepNow(
+        props.target.environmentId,
+        { orgId: props.target.orgId, space: page.space.space, record: row.id },
+        step.id,
+        m,
+      ),
+    );
+    if (now === null) return;
+    if (avalonActIdle(now, engineStageOf(row, page.about)))
+      return Dialog.alert(row.title, avalonActSays(now, m) ?? undefined);
+    act(now.asks.length > 0 ? now : { ...now, confirm: true }, row);
+  };
+  const act = (doable: AvalonEngineDoable, row: AvalonEngineRow | null): void => {
     if (fixed) return;
+    if (doable.adds !== undefined && doable.adds.count === undefined && row !== null)
+      return void ask(doable, row);
     if (doable.asks.length > 0 || doable.id === "edit") return onForm(doable, row);
     const made = avalonFormCommand(doable, {}, row ?? undefined);
     if (!made.ok || made.command === null) return;
     const { command } = made;
     engineConfirmed(
       doable,
-      { title: row?.title ?? doable.label, message: gt`You can't undo this yourself.` },
+      {
+        title: row?.title ?? doable.label,
+        message: [
+          avalonActSays(doable, m),
+          doable.final === true ? gt`You can't undo this yourself.` : null,
+        ]
+          .filter((one) => one !== null)
+          .join(" "),
+      },
       () =>
         void acts
           .run(doable.label, [command], row === null ? undefined : before(row, became(doable)))
@@ -346,18 +399,7 @@ function Page(
   };
 
   const about = page.about ?? null;
-  const first = look.can.main;
-  const leads =
-    first !== null &&
-    (about === null ||
-      avalonActLeads(
-        first,
-        (page.space.kinds.find((one) => one.kind === about.row.kind)?.stages ?? []).map(
-          (one) => one.id,
-        ),
-        about.stage,
-      ));
-  const main = leads ? first : null;
+  const { main } = look.can;
   const pageRow = (doable: AvalonEngineDoable) =>
     about !== null && doable.id !== "add" && doable.kind === about.row.kind ? about.row : null;
   const isAdd = (doable: AvalonEngineDoable) => doable.id === "add";
@@ -366,17 +408,15 @@ function Page(
   const ends = (doable: AvalonEngineDoable) => avalonActEnds(doable, lastStage(doable.kind));
   const menuItem = (doable: AvalonEngineDoable) => ({
     id: `${doable.id}:${doable.kind}`,
-    title: doable.label,
+    title: avalonActLabel(doable, m),
+    disabled: avalonActIdle(doable, about?.stage),
     destructive: ends(doable),
     onPress: () => act(doable, pageRow(doable)),
   });
   // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
   // next step under the title.
-  const adds = about === null && !fixed ? engineActs(look.can).filter(isAdd) : [];
-  const beside =
-    fixed || about === null
-      ? []
-      : [...(first === null || leads ? [] : [first]), ...avalonActsBeside(look.can.more)];
+  const adds = about === null && !fixed ? engineActs(tabs.can).filter(isAdd) : [];
+  const beside = fixed || about === null ? [] : avalonActsBeside(look.can.more);
   const more = fixed
     ? []
     : about === null
@@ -443,8 +483,54 @@ function Page(
               onImport(states.map(({ block }) => block.kind).find((one) => imports.includes(one))),
           },
         ];
+  /** Every linked record's name this page knows: those on the list's rows, and those picked here. */
+  const linked = ({ block }: EngineListState) => {
+    const names = new Map(picked);
+    for (const row of block.rows)
+      for (const cell of Object.values(row.cells))
+        if (cell !== null && typeof cell === "object" && cell._tag === "links")
+          for (const one of cell.to) if (one.id !== null) names.set(one.id, one.title);
+    return names;
+  };
+
+  const looks = items.flatMap((item) => {
+    const state = item.kind === "head" ? lists.get(item.list.id) : undefined;
+    if (item.kind !== "head" || state === undefined) return [];
+    const { list } = item;
+    return [
+      {
+        id: list.id,
+        title: list.label,
+        ...engineListMenu({
+          list,
+          state,
+          people: props.people,
+          picked: linked(state),
+          currency: props.currency,
+          onAsk: (one) => setAsking([list.id, one]),
+          onSelect:
+            fixed || props.place === null || !mayMany
+              ? undefined
+              : () => choose(list.id, AVALON_MANY_NONE),
+          onFill:
+            fixed || props.onFill === undefined || !mayMany
+              ? undefined
+              : (field) => props.onFill?.({ block: list.id, query: state.query }, field),
+          now: new Date(now),
+          zone,
+          today: clock.isoDay,
+          fixed: draft !== undefined,
+          onRecord: about !== null,
+          gt,
+          m,
+        }),
+      },
+    ];
+  });
+  const menuOf = new Map(looks.map((one) => [one.id, one]));
+  const lookItems = engineListMenus(looks);
   const grave = more.filter(ends);
-  const moreItems: ReadonlyArray<AppBarMenuItem> = [
+  const actItems: ReadonlyArray<AppBarMenuItem> = [
     ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
     ...(about === null || draft !== undefined
@@ -461,19 +547,23 @@ function Page(
     ...(exportItems.length === 0
       ? []
       : [{ id: "export", title: gt`Export`, icon: "square.and.arrow.up", items: exportItems }]),
-    ...(props.manage && props.manage.length > 0
-      ? more.length > 0 || importItems.length > 0 || exportItems.length > 0
-        ? [{ id: "govern:group", inline: true, items: props.manage }]
-        : props.manage
-      : []),
+    ...(props.manage ?? []),
     ...(grave.length > 0 ? [{ id: "ends", inline: true, items: grave.map(menuItem) }] : []),
   ];
+  // A Space's page is mostly looked through, and a record's is mostly acted on.
+  const parts = (about === null ? [lookItems, actItems] : [actItems, lookItems]).filter(
+    (part) => part.length > 0,
+  );
+  const moreItems =
+    parts.length < 2
+      ? parts.flat()
+      : parts.map((part, at) => ({ id: `part:${at}`, inline: true, items: part }));
   const menus: ReadonlyArray<AppBarMenu> = [
     ...(adds.length > 1
       ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: adds.map(menuItem) }]
       : []),
     ...(moreItems.length > 0
-      ? [{ title: gt`More actions`, icon: "ellipsis" as const, items: moreItems }]
+      ? [{ title: gt`More`, icon: "ellipsis" as const, items: moreItems }]
       : []),
   ];
   const searches =
@@ -483,23 +573,13 @@ function Page(
     page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
 
-  /** Every linked record's name this page knows: those on the list's rows, and those picked here. */
-  const linked = ({ block }: EngineListState) => {
-    const names = new Map(picked);
-    for (const row of block.rows)
-      for (const cell of Object.values(row.cells))
-        if (cell !== null && typeof cell === "object" && cell._tag === "links")
-          for (const one of cell.to) if (one.id !== null) names.set(one.id, one.title);
-    return names;
-  };
-
   const headButton = (doable: AvalonEngineDoable) => {
     const loading = acts.busy !== null && acts.doing === doable.label;
     return {
       id: `${doable.id}:${doable.kind}`,
-      label: doable.label,
+      label: avalonActLabel(doable, m),
       loading,
-      disabled: acts.busy !== null && !loading,
+      disabled: (acts.busy !== null && !loading) || avalonActIdle(doable, about?.stage),
       onPress: () => act(doable, pageRow(doable)),
     };
   };
@@ -553,22 +633,12 @@ function Page(
           <EngineListHead
             list={item.list}
             tabs={item.tabs}
-            onTab={(place, list) => setTabs((all) => ({ ...all, [place]: list }))}
+            onTab={tabs.pick}
             state={state}
-            people={props.people}
-            picked={linked(state)}
-            currency={props.currency}
-            onAsk={(ask) => setAsking([item.list.id, ask])}
-            onSelect={
-              fixed || props.place === null || !mayMany
-                ? undefined
-                : () => choose(item.list.id, AVALON_MANY_NONE)
-            }
+            chosen={menuOf.get(item.list.id)?.chosen ?? []}
             now={new Date(now)}
             zone={zone}
-            today={clock.isoDay}
             fixed={draft !== undefined}
-            onRecord={about !== null}
           />
         );
       }
@@ -603,7 +673,22 @@ function Page(
         );
       case "empty": {
         const state = lists.get(item.list.id);
-        if (state === undefined || state.loading) return null;
+        if (state === undefined) return null;
+        if (state.failed !== null)
+          return (
+            <Notice
+              message={state.failed.problem}
+              {...(state.failed.retry
+                ? { action: { label: m(AVALON_RETRY), onPress: state.retry } }
+                : {})}
+            />
+          );
+        if (state.loading)
+          return item.list.block.later === true ? (
+            <AvalonSkeletonStatus label={gt`Loading`}>
+              <AvalonWorkRowSkeletons />
+            </AvalonSkeletonStatus>
+          ) : null;
         const { query } = state;
         const narrowed = Boolean(query.search) || Boolean(query.filters?.length);
         return narrowed ? (
@@ -715,7 +800,7 @@ function Page(
             ? (props.bar?.title ?? look.title)
             : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
         }
-        actions={avalonTabActions(tab, actions)}
+        actions={actions}
         menus={menus}
         {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
         {...(searches ? { search: bar } : {})}
@@ -736,7 +821,7 @@ function Page(
             data={unused === null ? items : NOTHING_YET}
             keyExtractor={(item) => item.id}
             getItemType={(item) => item.kind}
-            extraData={{ page, busy: acts.busy, tabs, locale, choosing }}
+            extraData={{ page, busy: acts.busy, tabs: tabs.picked, locale, choosing }}
             estimatedItemSize={64}
             onEndReached={() => {
               if (trailingFoot?.kind !== "foot") return;
@@ -747,22 +832,25 @@ function Page(
             onScrollBeginDrag={hold}
             ListEmptyComponent={
               unused === null ? null : (
-                <View className="px-4">
-                  <EmptyState
-                    variant="plain"
-                    title={unused.title}
-                    detail={unused.detail}
-                    action={
-                      unused.add === null || fixed ? undefined : (
-                        <Button
-                          tone="primary"
-                          icon="plus"
-                          label={unused.add.label}
-                          onPress={() => act(unused.add!, null)}
-                        />
-                      )
-                    }
-                  />
+                <View className="items-center gap-2 px-12 py-8">
+                  <Text textRole="title" className="text-center font-t3-bold text-foreground">
+                    {unused.title}
+                  </Text>
+                  {unused.detail === null ? null : (
+                    <Text textRole="body" className="text-center text-foreground-muted">
+                      {unused.detail}
+                    </Text>
+                  )}
+                  {unused.add === null || fixed ? null : (
+                    <View className="mt-3">
+                      <Button
+                        tone="primary"
+                        icon="plus"
+                        label={unused.add.label}
+                        onPress={() => act(unused.add!, null)}
+                      />
+                    </View>
+                  )}
                 </View>
               )
             }
@@ -859,6 +947,7 @@ function Page(
       )}
       {!changing || choosingIn === undefined ? null : (
         <EngineManySheet
+          now={now}
           target={props.target}
           space={page.space.space}
           pick={avalonManyPick(page.space.space, listOf(choosingIn), chosen)}

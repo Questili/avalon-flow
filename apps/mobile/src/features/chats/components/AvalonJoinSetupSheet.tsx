@@ -6,7 +6,12 @@ import {
   avalonPersonSeed,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonOrgId, AvalonPersonProfile } from "@t3tools/contracts";
+import {
+  AVALON_OWNER_NAME_UNSET,
+  type EnvironmentId,
+  type AvalonOrgId,
+  type AvalonPersonProfile,
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
@@ -24,7 +29,10 @@ import { AvalonAvatar } from "./AvalonAvatar";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { AvalonWorkFieldBox } from "./AvalonWorkPieces";
 
-/** First-join setup sheet: lets a newly joined teammate confirm their name and add a photo. */
+/**
+ * First-join setup sheet: a newly joined teammate confirms their name and adds a photo; an owner
+ * nobody has named yet types theirs.
+ */
 export function AvalonJoinSetupSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
@@ -35,7 +43,8 @@ export function AvalonJoinSetupSheet(props: {
   const m = useMessages();
   const nameField = useRef<ComponentRef<typeof TextInput>>(null);
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
-  const [displayName, setDisplayName] = useState(profile.displayName);
+  const [unnamed] = useState(profile.displayName === AVALON_OWNER_NAME_UNSET);
+  const [displayName, setDisplayName] = useState(unnamed ? "" : profile.displayName);
   const [busy, setBusy] = useState<"saving" | "picture" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [pictureDone, setPictureDone] = useState<string | null>(null);
@@ -109,9 +118,11 @@ export function AvalonJoinSetupSheet(props: {
           gap: 20,
         }}
       >
-        <Text textRole="footnote" className="px-2 text-center text-foreground-muted">
-          {m(AVALON_JOIN_SETUP.subtitle)}
-        </Text>
+        {unnamed ? null : (
+          <Text textRole="footnote" className="px-2 text-center text-foreground-muted">
+            {m(AVALON_JOIN_SETUP.subtitle)}
+          </Text>
+        )}
         <View className="items-center gap-3">
           <AvalonAvatar
             avatar={{

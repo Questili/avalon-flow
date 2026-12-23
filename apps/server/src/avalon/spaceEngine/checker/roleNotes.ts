@@ -2,7 +2,7 @@
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 
-import type { C, Node, Read } from "../lang.ts";
+import { ANY, type C, type Node, type Read } from "../lang.ts";
 import type { Who } from "../types.ts";
 import type { RoleProof } from "./roleProof.ts";
 import { needsOf, opens } from "../roleNeeds.ts";
@@ -13,7 +13,7 @@ import {
   givenBy,
   grantsBy,
   listOpen,
-  maySet,
+  shows,
   standsOnFull,
   topKind,
 } from "../sight.ts";
@@ -54,7 +54,21 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
     // Another of the role's grants on the same records, or on all of them, may show it.
     const shown = c.roles[role]![k]!.filter((one) => !one.see || Equal.equals(one.see, g.see));
     const { title } = c.kinds[k]!;
-    const isNamed = title.some((name) => shown.some(({ show }) => !show || show.has(name)));
+    const read = title.filter((name) => shown.some(({ show }) => !show || show.has(name)));
+    const isNamed = read.length > 0;
+    // Called only by records they can't open, each reads "Private".
+    const shut = read.flatMap((name) => {
+      const ty = c.kinds[k]!.fields[name]?.ty;
+      return (ty?.t === "link" || ty?.t === "links") &&
+        ty.to !== ANY &&
+        grantsBy(c, role, ty.to).length === 0
+        ? [ty.to]
+        : [];
+    });
+    if (isNamed && shut.length === read.length)
+      notice(
+        `${role} will see every one of the ${k} called “Private” until they also hold a role that opens ${[...new Set(shut)].join(" or ")}. Tell the owner to give both, or add something they can read to kinds.${k}.title`,
+      );
     if (title.length > 0 && !isNamed)
       notice(
         `${role} will see ${k} and not what each is called, so every one reads the same. Unless that is meant, add ${title.join(" and ")} to ${g.at}.show`,
@@ -66,35 +80,16 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
         `Which ${k} ${role} can open depends on ${from.join(", ")} they may not be able to open`,
       );
   for (const line of proof.copies) notice(line);
-  for (const [k, g] of own)
-    for (const [move, mk] of Object.entries(c.kinds[k]!.makes)) {
-      const into = c.kinds[mk.kind]!;
-      if (!g.do.has(move) || into.part) continue;
-      const given = grantsBy(c, role, mk.kind);
-      const isFilled = (f: string) =>
-        !!into.fields[f]!.d.auto ||
-        given.some((one) => one.do.has("add") && maySet(c, one, mk.kind, f));
-      const kept = [...mk.with.map(({ name }) => name), ...(mk.link ? [mk.link] : [])].filter(
-        (f) => !isFilled(f),
-      );
-      if (!given.some((one) => one.do.has("add")))
-        notice(
-          `${role} is given ${k}.${move} but it always refuses them: it makes ${mk.kind}, which they may not add. Put add in roles.${role}.${mk.kind}.do, or take ${move} away`,
-        );
-      else if (kept.length)
-        notice(
-          `${role} is given ${k}.${move} but it always refuses them: it fills in ${mk.kind}.${kept.join(", ")}, which they may not set. Show it to them, or make it \`auto: true\``,
-        );
-    }
   if (unshown.length)
     notice(
       `A refusal can tell ${role} one yes or no about fields they aren't shown: ${unshown.join(", ")}`,
     );
   for (const rule of toldBy(c, proof.rests))
     notice(`${role} is told why by ${rule} even when it is about records they can't open`);
+  const silent = silentIn(c, rests);
   if (rests.length)
     notice(
-      `A refusal can tell ${role} one yes or no about records they can't open: ${rests.join(", ")}`,
+      `A refusal can tell ${role} one yes or no about records they can't open: ${rests.join(", ")}${silent.length ? `. ${silent.length === rests.length ? "It" : `For ${silent.join(", ")} it`} only says a rule doesn't allow it. If they may know which, add \`tell: true\` beside its \`say\`` : ""}`,
     );
   for (const l of c.lists)
     if (
@@ -156,6 +151,21 @@ export function needNotes(bare: C): string[] {
     });
   });
 }
+/** Fields a Space adds to another's kind that every role there leaves out, so only owners could use them. */
+export const addedNotes = (c: C): string[] =>
+  Object.values(c.kinds).flatMap((kind) => {
+    const roles = Object.keys(c.roles).filter((role) => grantsBy(c, role, kind.name).length > 0);
+    return Object.values(kind.fields).flatMap(({ name, from, d }) =>
+      from === undefined ||
+      d.auto ||
+      roles.length === 0 ||
+      roles.some((role) => grantsBy(c, role, kind.name).some((g) => shows(c, g, kind.name, name)))
+        ? []
+        : [
+            `Only owners will see or fill in ${kind.name}.${name}, which ${from} adds: no role in ${kind.space} shows it. Unless that is meant, draft ${kind.space} again with ${name} in ${roles.map((role) => `roles.${role.split("/").at(-1)}.${kind.name}.show`).join(" or ")}`,
+          ],
+    );
+  });
 /** The links a kind can still follow for these roles. */
 const stays = (c: C, held: ReadonlyArray<string>, kind: string) => {
   const { follows, fields } = c.kinds[kind]!;
@@ -170,6 +180,7 @@ const toldBy = (c: C, rests: ReadonlySet<string>) => [
       [
         ...k.rules,
         ...Object.values(k.only).flat(),
+        ...k.closings.map((one) => one.rule),
         ...(k.unique ? [{ name: "unique", tell: k.unique.tell }] : []),
         ...(k.apart ? [{ name: "apart", tell: k.apart.tell }] : []),
       ].flatMap(({ name, tell }) => {
@@ -179,6 +190,17 @@ const toldBy = (c: C, rests: ReadonlySet<string>) => [
     ),
   ),
 ];
+
+/** Those of these refusals whose own words nobody hears who can't open what they are about. */
+const silentIn = (c: C, rests: ReadonlyArray<string>) => {
+  const told = toldBy(c, new Set(rests));
+  return rests.filter((at) => {
+    const [kind = "", name = ""] = at.split(".");
+    return (
+      !told.includes(at) && !["needs", "once", "same", "currency"].includes(name) && !!c.kinds[kind]
+    );
+  });
+};
 
 /** What a formula reads: `whole` through a value this role is shown worked out over everything. */
 function readsOf(c: C, role: string, n: Node, k: string): { whole: Read[]; some: Read[] } {

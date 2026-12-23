@@ -215,7 +215,7 @@ describe("avalonMailRuleState: the state → sentence table", () => {
       {
         label: "Paused",
         tone: "quiet",
-        detail: "Paused because Sales was retired. Choose a lead to resume it.",
+        detail: "Paused because Sales was retired. Choose an agent to resume it.",
         needsLead: true,
       },
     ],
@@ -357,7 +357,7 @@ describe("avalonMailRuleRowView: one line per rule under its mailbox", () => {
       { leads: LEADS, now: NOW, words: WORDS },
     );
     expect(row.counts).toBe("0 of 30 this month · hasn't run yet");
-    expect(row.does.startsWith("A lead no longer here: ")).toBe(true);
+    expect(row.does.startsWith("An agent no longer here: ")).toBe(true);
   });
 
   it("says a rule whose only wake was held hasn't run, whatever its last wake was", () => {
@@ -435,7 +435,7 @@ describe("avalonMailRulePageView: one rule's page", () => {
         label: "Kinds of mail",
         value: "Mail from a known contact or automated mail with a file",
       },
-      { label: "Lead", value: "Finance" },
+      { label: "Agent", value: "Finance" },
       { label: "Set by", value: "Rhea" },
       { label: "Created", value: "24 Nov" },
       { label: "Monthly limit", value: "Runs at most 30 times a month · 12 this month" },
@@ -474,7 +474,7 @@ describe("avalonMailRulePageView: one rule's page", () => {
     });
     expect(view.facts.map((fact) => fact.label)).toEqual([
       "Mailbox",
-      "Lead",
+      "Agent",
       "Set by",
       "Created",
       "Monthly limit",
@@ -818,7 +818,6 @@ describe("avalonMailRulesRead: loading, empty, error and an older server", () =>
 });
 
 describe("a rule while the host switches limits off", () => {
-  const off = ["Limits are switched off on Avalon Flow's computer."];
   const all = {
     create: true,
     pause: true,
@@ -849,10 +848,10 @@ describe("a rule while the host switches limits off", () => {
     expect(avalonMailRuleActions(makeRule(), granted).setLimit).toBe(true);
   });
 
-  it("shows this month's count and the line in the limit's place", () => {
-    expect(limitFact(avalonMailRulePageView(makeRule(), { ...options, limitsOff: off }))).toBe(
-      "12 this month\nLimits are switched off on Avalon Flow's computer.",
-    );
+  it("says no limit", () => {
+    expect(
+      limitFact(avalonMailRulePageView(makeRule(), { ...options, limitsOn: false })),
+    ).toBeUndefined();
     expect(limitFact(avalonMailRulePageView(makeRule(), options))).toBe(
       "Runs at most 30 times a month · 12 this month",
     );
@@ -958,7 +957,7 @@ describe("avalonMailRuleHistoryRows: what matched, when, and what happened", () 
         holdReason: "destination_unavailable" as const,
         runOutcome: "held" as const,
       },
-      "Held: its lead or chat was no longer available",
+      "Held: its agent or chat was no longer available",
       "attention",
     ],
     [
@@ -988,7 +987,7 @@ describe("avalonMailRuleHistoryRows: what matched, when, and what happened", () 
       "Held: sender not verified",
       "attention",
     ],
-    [{ runOutcome: "posted_message" as const }, "Ran: the lead answered in the rule's chat", "ok"],
+    [{ runOutcome: "posted_message" as const }, "Ran: the agent answered in the rule's chat", "ok"],
     [
       { outcome: "draft" as const, runOutcome: "raised_card" as const },
       "Ran: a card waits for a tap",
@@ -999,7 +998,7 @@ describe("avalonMailRuleHistoryRows: what matched, when, and what happened", () 
     // Run now, not a mail arriving, started it.
     [
       { manual: true as const, runOutcome: "posted_message" as const },
-      "Run now · Ran: the lead answered in the rule's chat",
+      "Run now · Ran: the agent answered in the rule's chat",
       "ok",
     ],
     [{ manual: true as const, settledAt: NOV_26_1042 + 120_000 }, "Run now · Ran", "ok"],
@@ -1239,7 +1238,7 @@ describe("avalonMailRuleRunNowAnswer", () => {
         eventId: "evt_01JDCXG2",
       }),
     ).toEqual({
-      text: "Queued. The lead answers in the chat where this rule's runs post.",
+      text: "Queued. The agent answers in the chat where this rule's runs post.",
       ran: true,
     });
   });
@@ -1376,7 +1375,7 @@ describe("avalonMailRuleResumeSend: the viewer's own chat with the lead, then Re
           Cause.fail(
             new AvalonChatError({
               reason: "invalid_state",
-              message: "Choose an active lead and your direct chat with that lead.",
+              message: "Choose an active agent and your direct chat with that agent.",
             }),
           ),
         ),
@@ -1388,7 +1387,7 @@ describe("avalonMailRuleResumeSend: the viewer's own chat with the lead, then Re
     expect(resumed).toBe(false);
     expect(outcome).toEqual({
       ok: false,
-      problem: "Choose an active lead and your direct chat with that lead.",
+      problem: "Choose an active agent and your direct chat with that agent.",
     });
   });
 
@@ -1506,7 +1505,7 @@ describe("avalonMailRuleCardView: a lead's proposal card in chat", () => {
     const off = view(cardWidget(cardState({ limitsOn: false })));
     expect(off?.facts).toEqual([
       { label: "Mailbox", value: "Accounts" },
-      { label: "Lead", value: "Finance" },
+      { label: "Agent", value: "Finance" },
     ]);
     for (const on of [{}, { limitsOn: true }])
       expect(view(cardWidget(cardState(on)))?.facts.at(-1)).toEqual({
@@ -1526,15 +1525,15 @@ describe("avalonMailRuleCardView: a lead's proposal card in chat", () => {
         "From junipercold.example or Billing@Bücher.example (billing@xn--bcher-kva.example), subject has “invoice”, with a file",
       facts: [
         { label: "Mailbox", value: "Accounts" },
-        { label: "Lead", value: "Finance" },
+        { label: "Agent", value: "Finance" },
         { label: "Monthly limit", value: "Runs at most 30 times a month" },
       ],
-      whatLabel: "What the lead is asked to do",
+      whatLabel: "What the agent is asked to do",
       what: "File the bill under Juniper Cold Chain\nand tell me the amount.",
       status: "Nothing runs until Turn on is tapped. The card is open until 28 Nov, 12:00.",
       actions: BUTTONS,
       accessibilityLabel:
-        "Mail rule: From junipercold.example or Billing@Bücher.example (billing@xn--bcher-kva.example), subject has “invoice”, with a file. Mailbox: Accounts. Lead: Finance. Monthly limit: Runs at most 30 times a month. What the lead is asked to do: File the bill under Juniper Cold Chain and tell me the amount. Nothing runs until Turn on is tapped. The card is open until 28 Nov, 12:00.",
+        "Mail rule: From junipercold.example or Billing@Bücher.example (billing@xn--bcher-kva.example), subject has “invoice”, with a file. Mailbox: Accounts. Agent: Finance. Monthly limit: Runs at most 30 times a month. What the agent is asked to do: File the bill under Juniper Cold Chain and tell me the amount. Nothing runs until Turn on is tapped. The card is open until 28 Nov, 12:00.",
     });
   });
 
@@ -1703,7 +1702,7 @@ describe("avalonMailRuleCardView: a lead's proposal card in chat", () => {
       "expired without an answer",
       cardWidget(cardState({ expiresAt: NOW })),
       {},
-      "This card expired, so nothing was turned on. Ask the lead for a new one.",
+      "This card expired, so nothing was turned on. Ask the agent for a new one.",
     ],
     [
       "closed without an answer",

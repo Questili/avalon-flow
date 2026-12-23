@@ -62,13 +62,9 @@ export function avalonTaskChatsMatching<
 
 /** What a task's Discuss card and chat say, whole, on web and phone. */
 export const AVALON_TASK_DISCUSS_COPY = {
-  dropped: msg`This task was dropped, so its chat is read only.`,
-  join: msg`You're not in this chat yet. Opening it adds you.`,
-  solo: msg`Only you are on this task. Pick who to talk it over with.`,
-  notOpened: msg`The chat didn't open.`,
-  noMessages: msg`No messages yet.`,
+  dropped: msg`This is closed, so its chat is read only.`,
   /** Under the holder in a task chat's members, where Remove would be. */
-  holderStays: msg`Holds this task, so stays in this chat. Hand the task over first.`,
+  holderStays: msg`Looks after this, so stays in the chat. Hand it over first.`,
 };
 
 /** Said before anyone is added to a task's chat: the host puts them on the task as well. */

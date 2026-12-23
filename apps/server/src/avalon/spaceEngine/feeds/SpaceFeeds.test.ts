@@ -11,6 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import { allTold } from "../../bell/bell.testkit.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
@@ -68,7 +69,6 @@ screens:
 `;
 
 const mails = new Map<string, MailMessage | "down">();
-const notices: Array<{ readonly chatId: string; readonly body: string }> = [];
 const outside = Layer.mergeAll(
   Layer.succeed(AvalonConnections, {
     billMessage: (_org: string, _box: string, id: string) => {
@@ -77,7 +77,6 @@ const outside = Layer.mergeAll(
     },
   } as unknown as AvalonConnections["Service"]),
   Layer.succeed(AvalonChatService, {
-    notice: (input: { chatId: string; body: string }) => Effect.sync(() => notices.push(input)),
     mootAsks: () => Effect.succeed(0),
   } as unknown as AvalonChatService["Service"]),
 );
@@ -99,7 +98,6 @@ const as = (name: string) => [
 
 const seed = Effect.gen(function* () {
   mails.clear();
-  notices.length = 0;
   const sql = yield* SqlClient.SqlClient;
   const at = "2026-12-22T00:00:00.000Z";
   yield* TestClock.setTime(NOW);
@@ -451,9 +449,9 @@ describe("SpaceFeeds", () => {
           "Choose the decimal mark of the amounts.",
         ])
           assert.include(said, words);
-        assert.lengthOf(notices, 1);
-        assert.strictEqual(notices[0]!.chatId, "chat-meera");
-        assert.notInclude(notices[0]!.body, "PX-77");
+        assert.deepStrictEqual(yield* allTold, [
+          "meera: Mail from alerts@larkbank.example · Couldn't become a move on its own. Look in Parcels under Manage, From mail.",
+        ]);
 
         // A changed plan waits for an owner's yes; nothing is made by it before.
         const next: AvalonEngineFeedPlan = {

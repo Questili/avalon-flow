@@ -119,9 +119,14 @@ function ActRow(props: EngineRowProps) {
     !secondCells.some((cell) => cell.text === lead.text)
       ? { text: lead.text, tone: ROW_TONES[lead.tone] }
       : null;
+  // Red alone doesn't say why: "Overdue Dec 11", as on the web.
+  const why =
+    row.late !== null && toned?.tone === "late" && !secondCells.some((one) => one.text === row.late)
+      ? `${row.late} `
+      : "";
   const mark =
     toned?.text != null
-      ? { text: toned.text, tone: ROW_TONES[toned.tone] ?? "quiet" }
+      ? { text: `${why}${toned.text}`, tone: ROW_TONES[toned.tone] ?? "quiet" }
       : said?.tone !== undefined
         ? { text: said.text, tone: said.tone }
         : undefined;
@@ -241,6 +246,10 @@ export function EngineBoard(props: {
   return (
     <BoardLanes
       accessibilityLabel={list.label}
+      startAt={Math.max(
+        0,
+        lanes.findIndex((lane) => lane.count > 0),
+      )}
       lanes={lanes.map((lane, index) => ({
         id: lane.value ?? "",
         title: lane.label,

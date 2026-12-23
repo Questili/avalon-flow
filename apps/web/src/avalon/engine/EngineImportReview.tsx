@@ -4,6 +4,7 @@ import {
   avalonImportRowsNamed,
   avalonImportWithCell,
   avalonImportWithColumn,
+  avalonImportWithNewLinks,
   avalonImportWithRows,
   type AvalonImportAnswers,
 } from "@t3tools/client-runtime/avalon/engine/importing";
@@ -65,6 +66,7 @@ export function EngineImportReview(props: AskProps) {
       ))}
       <Columns {...props} />
       <Formats {...props} />
+      <NewLinks {...props} />
       <Links {...props} onSkip={skip} />
       <LookAlikes {...props} onSkip={skip} />
       <Problems {...props} onSkip={skip} />
@@ -96,9 +98,6 @@ function Columns({ check, busy, onAnswer }: AskProps) {
   return (
     <SpaceSurface className="flex flex-col gap-3 p-4">
       <SpaceHeading title={gt`Match columns`} count={check.columns.length} />
-      <p className="text-xs text-muted-foreground">
-        {gt`Columns were matched by their names and what's in them. Change any that don't line up.`}
-      </p>
       <ul className="flex flex-col divide-y divide-border/70">
         {check.columns.map((column) => {
           const field = check.fields.find((one) => one.name === column.target);
@@ -284,6 +283,36 @@ function Formats({ check, busy, onAnswer }: AskProps) {
       ) : null}
     </>
   );
+}
+
+/** Names a link's column holds that no record here has: each can come in with the rows. */
+function NewLinks({ check, busy, onAnswer }: AskProps) {
+  const m = useMessages();
+  return (check.asks.newLinks ?? []).map(({ adding, count, field, label, names }) => (
+    <SpaceSurface key={field} className="flex flex-col gap-3 p-4" data-engine-import-new={field}>
+      <SpaceHeading title={m(AVALON_IMPORT_FILE.newLinks(label))} count={count} />
+      <p className="text-sm text-foreground wrap-anywhere">
+        {count === names.length
+          ? names.join(", ")
+          : m(AVALON_IMPORT_FILE.moreNames(names.join(", "), count - names.length))}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {adding ? (
+          <p className="text-xs text-muted-foreground">{m(AVALON_IMPORT_FILE.linksAdded)}</p>
+        ) : null}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() =>
+            onAnswer({ mapping: avalonImportWithNewLinks(check.mapping, field, !adding) })
+          }
+        >
+          {m(adding ? AVALON_IMPORT_FILE.dropLinks : AVALON_IMPORT_FILE.addLinks(count))}
+        </Button>
+      </div>
+    </SpaceSurface>
+  ));
 }
 
 type SkipProps = AskProps & { readonly onSkip: (rows: ReadonlyArray<number>) => void };

@@ -15,7 +15,6 @@ import {
   type AvalonEngineFeedTurnInput,
   type AvalonEngineStatementTable,
   type AvalonEngineStatementTableInput,
-  AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
 } from "@t3tools/contracts";
@@ -31,6 +30,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
 import { mailKeyOf } from "../../arrivals/ArrivalStore.ts";
+import { tell } from "../../bell/bell.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { AvalonConnections } from "../../connections/ConnectionsService.ts";
@@ -39,7 +39,6 @@ import { billingSenderOf, normalizeAddress } from "../../connections/MailSignals
 import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
 import { outsideSource } from "../../lead/OutsideContent.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
-import { shortHash } from "../../shortHash.ts";
 import { capText, cutText } from "../../text.ts";
 import { sealWhichAdd, type SpaceWhichPlan } from "../../widgets/cardPlans.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
@@ -53,7 +52,6 @@ import { kindWords } from "../service/words.ts";
 import { transferFields } from "../transfer/columns.ts";
 import { bestTab } from "../transfer/fit.ts";
 import { planImport } from "../transfer/importPlan.ts";
-import { personDirectChat } from "../triggers/deliver.ts";
 import type { Cmd, Company } from "../types.ts";
 import { type FeedMail, mailAsTable, readField } from "./readMail.ts";
 import {
@@ -705,30 +703,23 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  /** In the words of the app only: the mail's own never reach a chat an agent reads. */
-  const tell = Effect.fn("SpaceFeeds.tell")(function* (
-    orgId: AvalonOrgId,
-    feed: Feed,
-    key: string,
-    body: string,
-  ) {
-    if (feed.onBy === null || Option.isNone(chat)) return;
-    const chatId = yield* personDirectChat(orgId, AvalonPersonId.make(feed.onBy));
-    if (chatId === undefined) return;
-    yield* chat.value
-      .notice({
-        orgId,
-        chatId,
-        messageId: AvalonMessageId.make(`space-feed:${shortHash(`${feed.feedId}\0${key}`, 32)}`),
-        body,
-        audience: "chat",
-      })
-      .pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Space feed notice failed", { orgId, error: String(error) }),
-        ),
-      );
-  });
+  /** In the words of the app only, never the mail's own. */
+  const say = (orgId: AvalonOrgId, feed: Feed, key: string, line: string) =>
+    feed.onBy === null
+      ? Effect.void
+      : tell({
+          orgId,
+          personId: feed.onBy,
+          news: [
+            {
+              id: `space-feed:${feed.feedId}:${key}`,
+              about: `${feed.feedId}:feed`,
+              title: `Mail from ${feed.plan.address}`,
+              line,
+              to: { _tag: "space", space: feed.plan.space },
+            },
+          ],
+        });
   const stop = Effect.fn("SpaceFeeds.stop")(function* (
     orgId: AvalonOrgId,
     feed: Feed,
@@ -739,12 +730,7 @@ const make = Effect.gen(function* () {
         updated_at = ${now}
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'on' RETURNING feed_id`;
     if (stopped.length > 0)
-      yield* tell(
-        orgId,
-        feed,
-        `stop:${now}`,
-        `Mail from ${feed.plan.address} stopped becoming records. ${why} Its mail waits until an owner turns it on again.`,
-      );
+      yield* say(orgId, feed, `stop:${now}`, `Stopped becoming records. ${why}`);
   });
 
   type End =
@@ -970,11 +956,11 @@ const make = Effect.gen(function* () {
     if (before === 0 && (yield* heldNow) > asked) {
       const outline = outlinesFor(can.company).find((space) => space.space === feed.plan.space);
       const def = can.company.c.kinds[feed.plan.kind]!.d as { words?: unknown };
-      yield* tell(
+      yield* say(
         orgId,
         feed,
         `held:${due[0]!.itemId}`,
-        `Mail from ${feed.plan.address} is waiting for you: it couldn't become a ${kindWords(feed.plan.kind, def).one.toLowerCase()} on its own. Look in ${outline?.name ?? "the Space"} under Manage, From mail.`,
+        `Couldn't become a ${kindWords(feed.plan.kind, def).one.toLowerCase()} on its own. Look in ${outline?.name ?? "the Space"} under Manage, From mail.`,
       );
     }
   });

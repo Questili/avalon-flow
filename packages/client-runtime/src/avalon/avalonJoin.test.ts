@@ -1,6 +1,7 @@
 import { EnvironmentAuthInvalidError, STORED_ID } from "@t3tools/contracts";
 import {
   credentialMissingError,
+  environmentMismatchError,
   mapRemoteDpopEnvironmentError,
   mapRemoteEnvironmentError,
 } from "../connection/errors.ts";
@@ -26,6 +27,7 @@ import {
   avalonJoinOffersApp,
   avalonJoinStanding,
   avalonJoinTarget,
+  avalonSignInRefused,
   avalonViewerOwnerLevel,
   avalonViewerReachKey,
 } from "./avalonJoin.ts";
@@ -73,8 +75,14 @@ describe("the phone's join form", () => {
 describe("avalonJoinStanding", () => {
   const target = { link, address: "avalon.example.test" };
   const saved = (chatOnly: boolean, connected: boolean, url = "https://avalon.example.test/") => [
-    { environmentId: team, httpBaseUrls: [url], chatOnly, connected },
+    { environmentId: team, httpBaseUrls: [url], chatOnly, connected, refused: false },
   ];
+  const blocked = (lastFailure: ConnectionBlockedError) => ({ phase: "blocked", lastFailure });
+  const refusedBy = (lastFailure: ConnectionBlockedError) =>
+    saved(false, false).map((one) => ({
+      ...one,
+      refused: avalonSignInRefused(blocked(lastFailure)),
+    }));
 
   it.each([
     { label: "an Avalon this phone has never joined", saved: [], expected: { _tag: "new" } },
@@ -97,6 +105,37 @@ describe("avalonJoinStanding", () => {
       label: "a full session, connected or not, which a join must never replace",
       saved: saved(false, false),
       expected: { _tag: "fullAccess", environmentId: team },
+    },
+    {
+      label: "a full session whose company was set up again at the same address",
+      saved: refusedBy(environmentMismatchError({ expected: team, actual: laptop })),
+      expected: { _tag: "new" },
+    },
+    {
+      label: "a full session its host signed out",
+      saved: refusedBy(
+        new ConnectionBlockedError({
+          reason: "authentication",
+          detail: "Signed out.",
+          sessionCredentialRejected: true,
+        }),
+      ),
+      expected: { _tag: "new" },
+    },
+    {
+      label: "a full session blocked by anything but its host's refusal",
+      saved: refusedBy(
+        new ConnectionBlockedError({ reason: "configuration", detail: "No tunnel." }),
+      ),
+      expected: { _tag: "fullAccess", environmentId: team },
+    },
+    {
+      label: "a new sign-in beside the refused one it replaced",
+      saved: [
+        ...refusedBy(environmentMismatchError({ expected: team, actual: laptop })),
+        ...saved(true, true).map((one) => ({ ...one, environmentId: laptop })),
+      ],
+      expected: { _tag: "member", environmentId: laptop },
     },
   ])("is $expected._tag for $label", ({ saved, expected }) => {
     expect(avalonJoinStanding(target, saved)).toEqual(expected);

@@ -13,7 +13,8 @@ import {
   type AvalonImportMapping,
 } from "@t3tools/contracts";
 import { isCurrency } from "../../work/money.ts";
-import { tableOf, type Csv, type CsvRow } from "./table.ts";
+import { atOnce, type Turns } from "../turns.ts";
+import { readTable, type Csv, type CsvRow } from "./table.ts";
 
 /** A spreadsheet saved as CSV: its text, its rows, and the amounts and days in its cells. */
 
@@ -27,6 +28,8 @@ export const TOO_BIG = `The file is over ${AVALON_IMPORT_MAX_FILE_BYTES / MB} MB
 
 const tooManyRows = (rows: string) =>
   `The file has ${rows} rows; Avalon Flow takes up to ${AVALON_IMPORT_MAX_ROWS.toLocaleString(AVALON_TEXT_LOCALE)} at a time. Split it into smaller files and import each.`;
+
+const tooWide = invalid(`The file has more than ${AVALON_IMPORT_MAX_COLUMNS} columns.`);
 
 const NOT_TEXT =
   "Avalon Flow reads files saved as CSV in UTF-8 or UTF-16, and this one is neither. Save it again as CSV UTF-8 and choose it again.";
@@ -56,11 +59,17 @@ const decodeText = (bytes: Uint8Array): string | AvalonChatError => {
   return decode("utf-8", 0);
 };
 
+/** Letters read in one stretch, and the cells of a row no sheet has. */
+const STRETCH = 100_000;
+const FAR_TOO_WIDE = 10_000;
+
 /** The separator the first line with any uses most, outside quotes: comma, semicolon or tab. */
-const separatorOf = (text: string) => {
+const separatorOf = function* (text: string): Turns<"," | ";" | "\t"> {
   const counts = { ",": 0, ";": 0, "\t": 0 };
   let quoted = false;
-  for (const char of text) {
+  for (let index = 0; index < text.length; index += 1) {
+    if (index % STRETCH === STRETCH - 1) yield;
+    const char = text[index]!;
     if (char === '"') quoted = !quoted;
     else if (!quoted && (char === "\n" || char === "\r")) {
       if (Object.values(counts).some((count) => count > 0)) break;
@@ -74,11 +83,11 @@ const separatorOf = (text: string) => {
 };
 
 /** RFC 4180 with any of three separators; a quoted field may hold separators and line breaks. */
-export const readCsv = (bytes: Uint8Array): Csv | AvalonChatError => {
+export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatError> {
   if (bytes.length > AVALON_IMPORT_MAX_FILE_BYTES) return invalid(TOO_BIG);
   const text = decodeText(bytes);
   if (isAvalonError(text)) return text;
-  const separator = separatorOf(text);
+  const separator = yield* separatorOf(text);
   const records: Array<CsvRow> = [];
   let cells: Array<string> = [];
   let cell = "";
@@ -86,6 +95,7 @@ export const readCsv = (bytes: Uint8Array): Csv | AvalonChatError => {
   let line = 1;
   let startLine = 1;
   let dataRows = 0;
+  let stretch = STRETCH;
   const endRecord = () => {
     cells.push(cell);
     cell = "";
@@ -96,6 +106,10 @@ export const readCsv = (bytes: Uint8Array): Csv | AvalonChatError => {
     cells = [];
   };
   for (let index = 0; index < text.length; index += 1) {
+    if (index >= stretch) {
+      stretch = index + STRETCH;
+      yield;
+    }
     const char = text[index]!;
     if (quoted) {
       if (char === '"') {
@@ -115,6 +129,7 @@ export const readCsv = (bytes: Uint8Array): Csv | AvalonChatError => {
     } else if (char === separator) {
       cells.push(cell);
       cell = "";
+      if (cells.length > FAR_TOO_WIDE) return tooWide;
     } else if (char === "\n" || char === "\r") {
       if (char === "\r" && text[index + 1] === "\n") index += 1;
       endRecord();
@@ -131,13 +146,13 @@ export const readCsv = (bytes: Uint8Array): Csv | AvalonChatError => {
     return invalid(
       tooManyRows(`more than ${AVALON_IMPORT_MAX_ROWS.toLocaleString(AVALON_TEXT_LOCALE)}`),
     );
-  const table = tableOf(records);
+  const table = yield* readTable(records);
   if (table === undefined) return invalid("The file is empty.");
-  if (table.headers.length > AVALON_IMPORT_MAX_COLUMNS)
-    return invalid(`The file has more than ${AVALON_IMPORT_MAX_COLUMNS} columns.`);
+  if (table.headers.length > AVALON_IMPORT_MAX_COLUMNS) return tooWide;
   if (table.rows.length === 0) return invalid("The file has a header row and nothing under it.");
   return table;
 };
+export const readCsv = (bytes: Uint8Array) => atOnce(readingCsv(bytes));
 
 /** Symbols that name one currency only: `€`, `£`, `S$`; never a bare `$` or `¥`, which many use. */
 const SYMBOLS: ReadonlyArray<readonly [string, string]> = (() => {

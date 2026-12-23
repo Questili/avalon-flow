@@ -2,14 +2,19 @@ import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrd
 import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hooks";
 import { avalonPickedPart, avalonUploadPart } from "@t3tools/client-runtime/avalon/engine/files";
 import { makeAvalonEngineViewsHooks } from "@t3tools/client-runtime/avalon/engine/views";
-import { avalonPicked } from "@t3tools/client-runtime/avalon/engine/picks";
+import { avalonMadeBy } from "@t3tools/client-runtime/avalon/engine/forms";
+import {
+  makeAvalonEngineMany,
+  makeAvalonStepSend,
+} from "@t3tools/client-runtime/avalon/engine/many";
+import { avalonPicked, avalonPickRead } from "@t3tools/client-runtime/avalon/engine/picks";
 import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import type { AvalonAttachment, AvalonEngineCommand, AvalonFileItem } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { avalonHookApp } from "../state/avalonHookApp";
 import {
@@ -35,8 +40,10 @@ export const {
   useAvalonEngineOptions,
   useAvalonEnginePage,
   useAvalonEngineSpaces,
+  useAvalonEngineTold,
   useAvalonEngineUnseen,
 } = hooks;
+const { manyCalls } = makeAvalonEngineMany(avalonHookApp);
 export const { useAvalonEngineViews } = makeAvalonEngineViewsHooks(avalonHookApp);
 export const avalonBarOrderAtom = makeAvalonBarOrder(avalonClient, avalonEngineShownAtom);
 
@@ -67,7 +74,7 @@ export function useAvalonEngineSpaceOf(target: AvalonWorkTarget, space: string) 
 export function useAvalonEngineChoices(target: AvalonWorkTarget, space: string): EngineChoices {
   const { environmentId, orgId } = target;
   const { people } = useAvalonWorkDirectory(target, true);
-  return async (field, text) => {
+  return async (field, text, near = []) => {
     if (field.type._tag === "person") {
       const words = text.toLocaleLowerCase();
       if (people == null) return null;
@@ -79,21 +86,26 @@ export function useAvalonEngineChoices(target: AvalonWorkTarget, space: string):
     }
     if (field.type._tag !== "link") return null;
     const { kind } = field.type;
-    const found = await avalonListSend({
-      online: () => avalonHostConnected(environmentId),
-      send: () =>
-        runAvalonCommand(registry, listRead, {
-          environmentId,
-          input: {
-            orgId,
-            space,
-            screen: "home",
-            // Every record of a kind this person may open, whichever Space shows it.
-            block: `pick.${kind}`,
-            ...(text === "" ? {} : { search: text }),
-          },
+    const found = await avalonPickRead(
+      (more) =>
+        avalonListSend({
+          online: () => avalonHostConnected(environmentId),
+          send: () =>
+            runAvalonCommand(registry, listRead, {
+              environmentId,
+              input: {
+                orgId,
+                space,
+                screen: "home",
+                // Every record of a kind this person may open, whichever Space shows it.
+                block: `pick.${kind}`,
+                ...(text === "" ? {} : { search: text }),
+                ...more,
+              },
+            }),
         }),
-    });
+      near,
+    );
     if (!found.ok) return null;
     const { options, add, none } = avalonPicked(found.value);
     return { options: options.map(({ name, ...one }) => ({ ...one, text: name })), add, none };
@@ -164,6 +176,8 @@ export const avalonEngineDoneAtom = Atom.make<
       /** Null once taking it back was refused; `text` then says why. */
       readonly back: (() => void) | null;
       readonly at: number;
+      /** The record it added, so its page turns to the list that holds it. */
+      readonly added?: { readonly id: string; readonly kind: string } | undefined;
     })
   | null
 >(null).pipe(Atom.keepAlive);
@@ -172,7 +186,8 @@ export const sayAvalonEngineDone = (
   target: AvalonWorkTarget,
   text: string,
   back: (() => void) | null,
-) => registry.set(avalonEngineDoneAtom, { ...target, text, back, at: Date.now() });
+  added?: { readonly id: string; readonly kind: string },
+) => registry.set(avalonEngineDoneAtom, { ...target, text, back, at: Date.now(), added });
 export const dismissAvalonEngineDone = () => registry.set(avalonEngineDoneAtom, null);
 
 /** Sends what a person does, and keeps the way back for the page to offer. */
@@ -184,8 +199,11 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
     command: AvalonEngineCommand,
     before: EngineBefore,
     done: Parameters<typeof engineEditBack>[2],
-  ): Promise<AvalonEngineCommand | null> => {
-    if (command.do === "edit") return engineEditBack(command, before, done);
+  ): Promise<ReadonlyArray<AvalonEngineCommand> | null> => {
+    if (command.do === "edit") {
+      const edit = engineEditBack(command, before, done);
+      return edit === null ? null : [edit];
+    }
     if (command.do !== "move") return null;
     const page = await avalonListSend({
       online: () => avalonHostConnected(environmentId),
@@ -195,7 +213,11 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
           input: { orgId, space, record: command.id },
         }),
     });
-    return page.ok ? engineMoveBack(before.stage, page.value) : null;
+    const move = page.ok ? engineMoveBack(before.stage, page.value) : null;
+    if (!page.ok || move === null) return null;
+    const ran = page.value.about?.can.find((one) => one.id === command.by);
+    const added = avalonMadeBy(ran, done, before.stage);
+    return added === undefined ? [move] : [move, { do: "reverse", id: added.id }];
   };
   const undo = async (back: ReadonlyArray<AvalonEngineCommand>) => {
     const said = await act(back);
@@ -210,19 +232,34 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
     // The change is saved either way, so nothing waits for its way back to be worked out.
     void backOf(command, before, said).then((back) => {
       if (back === null) return;
-      sayAvalonEngineDone(target, `${before.title}: ${before.label}`, () => void undo([back]));
+      sayAvalonEngineDone(target, `${before.title}: ${before.label}`, () => void undo(back));
     });
     return said;
   };
   /** Says a record was added, with the way back while it is still just as it was added. */
-  const sayAdded = (
-    command: Extract<AvalonEngineCommand, { readonly do: "add" }>,
-    said: Awaited<ReturnType<typeof act>>,
-  ) => {
-    const made =
-      said._tag === "done" ? said.wrote.find((one) => one.kind === command.kind) : undefined;
-    if (made !== undefined)
-      sayAvalonEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]));
+  const sayAdded = (made: { readonly id: string; readonly kind: string }) =>
+    sayAvalonEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]), made);
+  const [takeStep] = useState(() =>
+    makeAvalonStepSend({
+      calls: manyCalls(environmentId),
+      orgId,
+      newId: avalonHookApp.newId,
+    }),
+  );
+  /** Takes a step that adds one for each of a list, with one way back for all it added. */
+  const sendStep = async (command: Parameters<typeof takeStep>[0], became?: string) => {
+    const { answer, undo } = await takeStep(command);
+    if (answer._tag === "done")
+      sayAvalonEngineDone(
+        target,
+        became ?? gt`Added`,
+        undo &&
+          (() =>
+            void undo().then((why) =>
+              why === null ? dismissAvalonEngineDone() : sayAvalonEngineDone(target, why, null),
+            )),
+      );
+    return answer;
   };
-  return { send, sayAdded };
+  return { send, sendStep, sayAdded };
 }

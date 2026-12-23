@@ -82,6 +82,9 @@ const MEMBER = [
   "avalon.app.requirement",
   "avalon.asks.dismissAll",
   "avalon.asks.get",
+  // Their own bell.
+  "avalon.bell.list",
+  "avalon.bell.read",
   // Their own briefs; the service shows and changes only the ones they receive.
   "avalon.briefs.list",
   "avalon.briefs.save",
@@ -186,7 +189,6 @@ const MEMBER = [
   "avalon.groups.rename",
   "avalon.groups.setLead",
   "avalon.lead.instructions",
-  "avalon.lead.instructions.appendLine",
   "avalon.lead.instructions.set",
   "avalon.lead.interrupt",
   "avalon.leads.list",

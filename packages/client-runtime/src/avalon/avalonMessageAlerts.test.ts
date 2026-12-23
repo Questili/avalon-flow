@@ -218,6 +218,12 @@ describe("avalonDesktopNoticeDestination", () => {
     ).toEqual({ _tag: "chat", chatId: "chat-task", messageId: "m-7" });
   });
 
+  it("opens the one thing the bell told of, or the bell when it was several", () => {
+    const to = { _tag: "record", key: "loans:4", kind: "record", space: "loans" };
+    for (const landing of [{ _tag: "bell", to }, { _tag: "bell" }])
+      expect(avalonDesktopNoticeDestination(notice({ orgId: "org-1", landing }))).toEqual(landing);
+  });
+
   it("keeps a subject's message, and a chat alert with neither opens the chat", () => {
     expect(
       avalonDesktopNoticeDestination(

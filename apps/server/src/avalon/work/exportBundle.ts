@@ -38,6 +38,8 @@ import { AvalonMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as SecretScan from "../memory/secretScan.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
+import { chatRecordId } from "../chat/memberAccess.ts";
+import { chatRefsFor, recordChatName } from "../chat/recordChat.ts";
 import { accessSql, isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import { companyName } from "./companyProfile.ts";
 import { dayIn } from "./money.ts";
@@ -453,6 +455,7 @@ const make = Effect.fn("AvalonExport.make")(function* (
         kind: string;
         title: string | null;
         createdAt: string;
+        teamId: string | null;
         taskRecordId: string | null;
       }>`
       SELECT c.chat_id AS "chatId", c.kind, coalesce(nullif(trim(c.title), ''), CASE WHEN c.kind = 'direct' THEN (
@@ -462,12 +465,24 @@ const make = Effect.fn("AvalonExport.make")(function* (
           WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.left_at IS NULL
             AND (m.person_id IS NULL OR m.person_id <> ${personId}) ORDER BY m.member_id LIMIT 1
         ) END) AS title, c.created_at AS "createdAt",
-        c.task_record_id AS "taskRecordId"
+        c.team_id AS "teamId", c.task_record_id AS "taskRecordId"
       FROM avalon_chats c WHERE c.org_id = ${orgId} AND c.chat_id > ${after}
         AND c.archived_at IS NULL AND (c.task_record_id IS NOT NULL OR EXISTS (
           SELECT 1 FROM avalon_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
             AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL))
       ORDER BY c.chat_id LIMIT ${PAGE}`.pipe(
+        Effect.flatMap((rows) => {
+          const about = (row: (typeof rows)[number]) =>
+            chatRecordId(row.teamId, row.taskRecordId) ?? "";
+          return chatRefsFor(orgId, personId, rows.map(about).filter(Boolean)).pipe(
+            Effect.map((refs) =>
+              rows.map(({ teamId, ...row }) => ({
+                ...row,
+                title: recordChatName(row.title, refs.get(about({ teamId, ...row }))),
+              })),
+            ),
+          );
+        }),
         Effect.map(
           (rows) =>
             [rows, rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.chatId)] as const,

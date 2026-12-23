@@ -45,12 +45,14 @@ describe("phone govern design system and platform icons", () => {
       "ScrollViewInstance",
     ]);
     const FROM =
-      /^(\.\/|\.\.\/(useAvalonEngine|useEngineBuild|enginePage|EngineCan|EngineRulesByChat|engineIcon)$|\.\.\/\.\.\/(components|state)\/|\.\.\/\.\.\/avalonHaptics$|\.\.\/\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$)/;
+      /^(\.\/|\.\.\/(useAvalonEngine|useEngineBuild|enginePage|EngineNeedRow|EngineRulesByChat|engineIcon)$|\.\.\/\.\.\/(components|state)\/|\.\.\/\.\.\/avalonHaptics$|\.\.\/\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$)/;
     const LOOKS = [
       /\b(rounded|shadow|font-(sans|mono|\[)|text-(xs|sm|base|lg|xl|\[))/,
       /\bbg-(?!screen\b)/,
       /#[0-9a-f]{3,8}["'\s;]|\b(rgba?|hsla?|oklch)\(/i,
       /\b(StyleSheet|fontSize|fontFamily|fontWeight|borderRadius|boxShadow|elevation|backgroundColor)\b/,
+      // Hermes has none of these, so a screen that calls one crashes on a phone only.
+      /\bIntl\.(ListFormat|RelativeTimeFormat|Segmenter)\b/,
     ];
     const androidSymbols = NodeFS.readFileSync(
       NodePath.resolve(root, "../../../../components/ui/AppSymbol.android.tsx"),

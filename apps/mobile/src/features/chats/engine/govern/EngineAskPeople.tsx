@@ -1,11 +1,11 @@
 import {
+  avalonPickedNames,
   avalonPickNeeds,
   avalonPickRole,
   avalonRolePickChanges,
   type AvalonNeedPicks,
   type AvalonRolePicks,
 } from "@t3tools/client-runtime/avalon/engine/rolePeople";
-import { avalonListed } from "@t3tools/client-runtime/avalon/avalonList";
 import { avalonWorkPrincipalKey } from "@t3tools/client-runtime/avalon/avalonWork";
 import { avalonPeoplePickerChoices } from "@t3tools/client-runtime/avalon/avalonWorkList";
 import { AvalonPersonId } from "@t3tools/contracts";
@@ -45,7 +45,7 @@ export function EngineAskPeople(props: {
   const { target, spaces, online } = props;
   const gt = useGT();
   const locale = useLocale();
-  const m = useMessages();
+  const resolve = useMessages();
   const [picks, setPicks] = useState<AvalonRolePicks>({});
   const [needPicks, setNeedPicks] = useState<AvalonNeedPicks>({});
   const [finding, setFinding] = useState<string | null>(null);
@@ -54,6 +54,7 @@ export function EngineAskPeople(props: {
     spaces[0]!,
     spaces.slice(1),
   );
+  if (people._tag === "loading") return null;
   if (people._tag !== "ready")
     return <GovernGap target={target} state={people} online={online} onRetry={refresh} />;
   const read = people.value;
@@ -65,14 +66,6 @@ export function EngineAskPeople(props: {
   const pickedOf = (role: string) => picks[role] ?? { everyone: false, people: [] };
   const pick = (role: string, person: string | null) =>
     setPicks((was) => avalonPickRole(was, role, person));
-  const nameOf = (who: ReadonlyArray<string | null>) =>
-    who.includes(null)
-      ? null
-      : avalonListed(
-          read.team.filter((one) => who.includes(one.id)).map((one) => one.name),
-          locale,
-          m,
-        );
   const give = async () => {
     if (await setRoles(read, changes)) {
       avalonHaptics.success();
@@ -80,20 +73,17 @@ export function EngineAskPeople(props: {
     } else avalonHaptics.error();
   };
   const found = read.roles.find((one) => one.role === finding);
-  return (
-    <View className="gap-5">
-      <View className="gap-1 px-2">
-        <Text textRole="headline" accessibilityRole="header" className="text-foreground">
-          {names.length === 1
-            ? gt`Who should have ${{ name: names[0]! }}?`
-            : gt`Who should have these?`}
-        </Text>
-        <Text textRole="footnote" className="text-foreground-muted">
-          {names.length === 1
-            ? gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`
-            : gt`Only owners can open them now. Everyone means the whole team, and whoever joins later.`}
-        </Text>
-      </View>
+  const title =
+    names.length === 1 ? gt`Who should have ${{ name: names[0]! }}?` : gt`Who should have these?`;
+  const note = (
+    <Text textRole="footnote" className="text-foreground-muted">
+      {names.length === 1
+        ? gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`
+        : gt`Only owners can open them now. Everyone means the whole team, and whoever joins later.`}
+    </Text>
+  );
+  const roles = (
+    <>
       <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />
       {read.roles.map((role) => {
         const picked = pickedOf(role.role);
@@ -129,7 +119,7 @@ export function EngineAskPeople(props: {
             </ListSection>
             <EngineRoleNeeds
               needs={lacks.map((one) => one.need)}
-              name={nameOf(lacks[0]?.who ?? [])}
+              name={avalonPickedNames(read, lacks[0]?.who ?? [], locale, resolve)}
               picks={needPicks}
               disabled={blocked}
               onPick={(space, one) => setNeedPicks((was) => ({ ...was, [space]: one }))}
@@ -137,22 +127,58 @@ export function EngineAskPeople(props: {
           </View>
         );
       })}
+    </>
+  );
+  const now = (
+    <Button
+      fullWidth
+      tone="primary"
+      label={gt({ context: "button, lets the picked people open a Space" })`Give access`}
+      disabled={blocked || changes.length === 0}
+      loading={busy}
+      onPress={() => void give()}
+    />
+  );
+  const later = (
+    <Button
+      fullWidth
+      tone="secondary"
+      label={gt`Only owners for now`}
+      disabled={busy}
+      onPress={props.onDone}
+    />
+  );
+  const picker =
+    found === undefined ? null : (
+      <AvalonPeoplePicker
+        several
+        choices={avalonPeoplePickerChoices(
+          read.team.map((one) => ({ who: principal(one.id), name: one.name })),
+        )}
+        me={null}
+        agentLine={null}
+        picked={pickedOf(found.role).people.map((id) => avalonWorkPrincipalKey(principal(id)))}
+        disabled={blocked}
+        onPress={(row) => {
+          const who = read.team.find(
+            (one) => avalonWorkPrincipalKey(principal(one.id)) === row.key,
+          );
+          if (who !== undefined) pick(found.role, who.id);
+        }}
+      />
+    );
+  return (
+    <View className="gap-5">
+      <View className="gap-1 px-2">
+        <Text textRole="headline" accessibilityRole="header" className="text-foreground">
+          {title}
+        </Text>
+        {note}
+      </View>
+      {roles}
       <View className="gap-3">
-        <Button
-          fullWidth
-          tone="primary"
-          label={gt({ context: "button, lets the picked people open a Space" })`Give access`}
-          disabled={blocked || changes.length === 0}
-          loading={busy}
-          onPress={() => void give()}
-        />
-        <Button
-          fullWidth
-          tone="secondary"
-          label={gt`Only owners for now`}
-          disabled={busy}
-          onPress={props.onDone}
-        />
+        {now}
+        {later}
       </View>
       {found === undefined ? null : (
         <Sheet title={gt`Give ${{ role: found.name }}`} open onClose={() => setFinding(null)}>
@@ -161,24 +187,7 @@ export function EngineAskPeople(props: {
             keyboardDismissMode="on-drag"
             contentContainerStyle={SHEET_CONTENT}
           >
-            <AvalonPeoplePicker
-              several
-              choices={avalonPeoplePickerChoices(
-                read.team.map((one) => ({ who: principal(one.id), name: one.name })),
-              )}
-              me={null}
-              agentLine={null}
-              picked={pickedOf(found.role).people.map((id) =>
-                avalonWorkPrincipalKey(principal(id)),
-              )}
-              disabled={blocked}
-              onPress={(row) => {
-                const who = read.team.find(
-                  (one) => avalonWorkPrincipalKey(principal(one.id)) === row.key,
-                );
-                if (who !== undefined) pick(found.role, who.id);
-              }}
-            />
+            {picker}
           </SheetScrollView>
         </Sheet>
       )}

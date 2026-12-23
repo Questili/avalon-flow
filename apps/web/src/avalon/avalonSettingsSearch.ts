@@ -10,7 +10,7 @@ import { AVALON_MESSAGE_ALERTS } from "@t3tools/client-runtime/avalon/avalonMess
 import { AVALON_CHAT_OPENS_IN } from "./avalonChatOpensInCopy";
 import { AVALON_WORKDAYS } from "@t3tools/client-runtime/avalon/avalonWorkdays";
 import { msg } from "gt-react";
-import { Building2Icon, CalendarCheckIcon, CircleUserIcon, PlugIcon } from "lucide-react";
+import { Building2Icon, CircleUserIcon, PlugIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type {
@@ -21,13 +21,11 @@ import type {
 /** Avalon's own pages in the app's Settings; while a host runs Avalon, each opens Avalon's Settings. */
 export type AvalonSettingsPath =
   | "/settings/company"
-  | "/settings/check-ins"
   | "/settings/avalon-connections"
   | "/settings/avalon-profile";
 
 export const AVALON_SETTINGS_SECTION_LABELS: Readonly<Record<AvalonSettingsPath, string>> = {
   "/settings/company": msg("Company details"),
-  "/settings/check-ins": msg("Check-ins"),
   "/settings/avalon-connections": msg("Connections"),
   "/settings/avalon-profile": msg("Profile"),
 };
@@ -36,7 +34,6 @@ export const AVALON_SETTINGS_SECTION_ICONS: Readonly<
   Record<AvalonSettingsPath, ComponentType<{ className?: string }>>
 > = {
   "/settings/company": Building2Icon,
-  "/settings/check-ins": CalendarCheckIcon,
   "/settings/avalon-connections": PlugIcon,
   "/settings/avalon-profile": CircleUserIcon,
 };
@@ -45,7 +42,6 @@ export const AVALON_SETTINGS_CATEGORY_SCOPES: Readonly<
   Record<AvalonSettingsPath, SettingsSearchScope | null>
 > = {
   "/settings/company": null,
-  "/settings/check-ins": null,
   "/settings/avalon-connections": null,
   "/settings/avalon-profile": null,
 };
@@ -157,20 +153,13 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["avalon stop pause resume halt emergency all agents switch"],
   },
   {
-    id: "avalon-check-ins",
-    title: "Check-ins",
-    to: "/settings/check-ins",
-    // Its old names, so a search for one lands here.
-    searchTerms: ["brief briefs", "avalon schedule morning afternoon weekly routine time run now"],
-  },
-  {
     // The check-ins that come to you, on Profile; once called briefs.
     id: "avalon-my-check-ins",
     title: msg("Your check-ins"),
     to: "/settings/avalon-profile",
     searchTerms: [
       "brief briefs",
-      "avalon my own morning evening summary routine schedule time days",
+      "avalon my own morning afternoon evening summary routine schedule time days",
     ],
   },
   ...AVALON_PROFILE_SETTINGS_SEARCH_ITEMS,
@@ -225,7 +214,6 @@ export { avalonSettingsPageHolding };
 
 const AVALON_SETTINGS_PATH_PAGES: Readonly<Record<AvalonSettingsPath, AvalonSettingsPage>> = {
   "/settings/company": "company",
-  "/settings/check-ins": "check-ins",
   "/settings/avalon-connections": "connections",
   "/settings/avalon-profile": "profile",
 };

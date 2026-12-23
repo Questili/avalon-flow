@@ -27,7 +27,7 @@ import {
   avalonReviewReceiptTone,
   avalonScheduledTaskCardView,
 } from "./avalonCardPresentation.ts";
-import { AVALON_COUNTRY_ASK } from "./avalonCompanyProfile.ts";
+import { AVALON_COUNTRY_ASK, avalonCountryCardView } from "./avalonCompanyProfile.ts";
 import { avalonDeferralCardView } from "./avalonDeferralPresentation.ts";
 import { avalonHostTroubleCardView } from "./avalonHostCare.ts";
 import {
@@ -51,8 +51,8 @@ import {
   avalonChoiceInlineDirty,
   avalonChoiceInlineView,
   avalonReviewStatusLine,
-  createAvalonHeldPress,
-  avalonMailCancels,
+  avalonReviewStatusSaid,
+  type AvalonChoiceCardView,
   avalonQuotedInZone,
   avalonAddressPieces,
   avalonSendEditFailure,
@@ -87,7 +87,6 @@ import {
   formatAvalonDeferralTime,
   avalonActionFailureNotice,
   avalonCardStatusAfter,
-  avalonDeferralCountdown,
 } from "./avalonDeferralPresentation.ts";
 import { avalonMemoryUndoFailureText } from "./avalonMemoryChangesPresentation.ts";
 
@@ -932,6 +931,21 @@ describe("choice cards", () => {
     expect(avalonChoiceDecidedLine(answeredDifferentHeading, "rhea" as never)).toBe(
       "You chose “Ship it”.",
     );
+    // Folded, only what came of it is said, to whoever reads it.
+    const folded = (view: AvalonChoiceCardView, viewer: string) =>
+      avalonReviewStatusSaid(view, avalonReviewStatusLine(view, viewer as never)!, {
+        question: view.question,
+        ended: null,
+        undone: null,
+      });
+    expect(folded(answeredDifferentHeading, "rhea")).toEqual({
+      status: "Money recorded",
+      summary: null,
+    });
+    expect(folded(answeredWithHeading, "meera")).toEqual({
+      status: "I'll hold off until Friday.",
+      summary: null,
+    });
   });
 
   it("says what an answered card of Avalon's own did, in a past-tense title, not the button", () => {
@@ -1115,12 +1129,6 @@ describe("choice cards", () => {
         },
       });
     const open = mail({});
-    // Cancel on a mail asks first and waits for Undo; Confirm, and other cards' answers, don't.
-    expect([avalonMailCancels(open, "option-2"), avalonMailCancels(open, "option-1")]).toEqual([
-      true,
-      false,
-    ]);
-    expect(avalonMailCancels(choice(), "option-2")).toBe(false);
     // Settled, it says who chose to send it, sent it once it went, or chose not to, to everyone.
     const by = (optionId: string, send: Record<string, unknown> = {}) =>
       mail(send, {
@@ -2322,13 +2330,8 @@ describe("reminder and scheduled task cards", () => {
   it("shows when a scheduled task runs, how the last run went, and its controls", () => {
     const active = avalonScheduledTaskCardView(scheduled({}), zone)!;
     expect(active.lines).toEqual(["Weekdays at 8:00.", "Next run Tue, Nov 10, 8:00 AM."]);
-    expect(active.countdown).toEqual({ to: Date.parse("2026-11-10T02:30:00.000Z"), kind: "run" });
-    expect(active.actions.map((action) => action.id)).toEqual([
-      "run_now",
-      "pause",
-      "edit",
-      "delete",
-    ]);
+    expect(active.countdown).toBeNull();
+    expect(active.actions.map((action) => action.id)).toEqual(["pause", "edit"]);
     expect(avalonScheduledTaskCardView(scheduled({}), "UTC")!.lines[0]).toBe(
       "Weekdays at 8:00 (India Standard Time).",
     );
@@ -2349,7 +2352,7 @@ describe("reminder and scheduled task cards", () => {
       }),
       zone,
     )!;
-    expect(posted.lines.at(-1)).toBe("Last run Tue, Nov 10, 8:00 AM: Three PRs are open.");
+    expect(posted.lines.at(-1)).toBe("Last run Tue, Nov 10, 8:00 AM.");
     for (const note of ["Nothing new to report", "nothing to report."]) {
       const quiet = avalonScheduledTaskCardView(
         scheduled({ lastRun: { at: "2026-11-10T02:30:00.000Z", status: "skipped", note } }),
@@ -2361,7 +2364,7 @@ describe("reminder and scheduled task cards", () => {
       scheduled({ lastRun: { at: "2026-11-10T02:30:00.000Z", status: "running" } }),
       zone,
     )!;
-    expect(running.actions.map((action) => action.id)).toEqual(["pause", "edit", "delete"]);
+    expect(running.actions.map((action) => action.id)).toEqual(["pause", "edit"]);
     expect(running.lines).toContain("Running now.");
     // Held by a trouble on Avalon's computer: it waits, in the trouble card's own words.
     expect(
@@ -2389,12 +2392,7 @@ describe("reminder and scheduled task cards", () => {
       )!.lines,
     ).toEqual(["Weekdays at 8:00.", "Paused after 3 failed runs"]);
     expect(paused.countdown).toBeNull();
-    expect(paused.actions.map((action) => action.id)).toEqual([
-      "run_now",
-      "resume",
-      "edit",
-      "delete",
-    ]);
+    expect(paused.actions.map((action) => action.id)).toEqual(["resume", "delete"]);
     const deleted = avalonScheduledTaskCardView(
       scheduled({ status: "deleted", nextRunAt: null }),
       zone,
@@ -2419,8 +2417,7 @@ describe("reminder and scheduled task cards", () => {
     expect(held(scheduled({ status: "deleted", nextRunAt: null }))?.lines).toEqual(["Deleted."]);
   });
 
-  it("counts down to the next run and says what Avalon did after a tap", () => {
-    expect(avalonDeferralCountdown(3 * 60 * 60_000, 0, "run")).toBe("Next run in 3 h");
+  it("says what Avalon did after a tap", () => {
     expect(avalonCardStatusAfter({ status: "sent" }, "snooze_1h", 2)).toEqual({
       revision: 2,
       notice: { kind: "sent", text: "Snoozed." },
@@ -2448,7 +2445,7 @@ describe("digest cards", () => {
     const view = digest(
       routine([row(), row({ title: "Renew the cert" }), row({ section: "ci_red", title: "main" })]),
     );
-    expect(view.eyebrow).toBe("Morning brief");
+    expect(view.eyebrow).toBe("Morning check-in");
     expect(view.rows.map((r) => r.heading)).toEqual(["Overdue", null, "CI failing"]);
   });
 
@@ -2523,50 +2520,6 @@ describe("memory change card", () => {
         }),
       ),
     ).toBe("This changed again since, so it wasn't undone.");
-  });
-});
-
-describe("a held press", () => {
-  // Timers the test runs by hand: what is set, and what is still waiting.
-  const timers = () => {
-    const set = new Map<number, () => void>();
-    let next = 0;
-    return {
-      set: (run: () => void, _ms: number) => {
-        next += 1;
-        set.set(next, run);
-        return next;
-      },
-      clear: (handle: number) => void set.delete(handle),
-      elapse: () => [...set.values()].forEach((run) => run()),
-      size: () => set.size,
-    };
-  };
-
-  it("sends once when its time runs out, never after Undo, and at once when flushed", () => {
-    const sent: Array<string> = [];
-    const clock = timers();
-    const press = createAvalonHeldPress({
-      delayMs: 5_000,
-      send: () => sent.push("cancel"),
-      timers: clock,
-    });
-    press.hold();
-    press.hold();
-    expect([press.waiting(), clock.size()]).toEqual([true, 1]);
-    press.undo();
-    clock.elapse();
-    expect([sent, press.waiting()]).toEqual([[], false]);
-    press.hold();
-    clock.elapse();
-    clock.elapse();
-    expect(sent).toEqual(["cancel"]);
-    // Leaving the screen sends a waiting press now, and only once.
-    press.hold();
-    press.flush();
-    press.flush();
-    clock.elapse();
-    expect([sent, clock.size()]).toEqual([["cancel", "cancel"], 0]);
   });
 });
 
@@ -2727,6 +2680,18 @@ describe("a settled card's receipt line", () => {
     expect(avalonBillBatchReceipt({ ...bills, needsMore: "And 2 more." })).toBeNull();
     // An older host draws no clean set, so it can't say nothing is left.
     expect(avalonBillBatchReceipt({ ...bills, keepable: null })).toBeNull();
+  });
+
+  it("asks for the country of a company with no name of its own as yours", () => {
+    const ask = (company: string) =>
+      avalonCountryCardView({
+        orgId: "org",
+        widgetId: "w1",
+        closedAt: null,
+        state: { company, round: 1 },
+      } as never)?.question;
+    expect(ask("Avalon Flow")).toMatch(/^Which country is your company in\?/);
+    expect(ask("Ambermill")).toMatch(/^Which country is Ambermill in\?/);
   });
 
   it("reads the country question's not now as declined and a choice as done", () => {

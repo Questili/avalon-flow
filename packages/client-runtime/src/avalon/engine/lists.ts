@@ -194,7 +194,8 @@ export function avalonBoardDrop(
       (one) => one.to !== undefined && one.to === laneValue,
     );
     if (move === undefined) return { _tag: "no" };
-    if (move.confirm || move.asks.length > 0) return { _tag: "ask", doable: move };
+    if (move.confirm || move.asks.length > 0 || move.adds !== undefined)
+      return { _tag: "ask", doable: move };
     return {
       _tag: "send",
       command: {

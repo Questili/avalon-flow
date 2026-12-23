@@ -176,7 +176,7 @@ function Settings(props: {
           action={{ label: gt`Open the draft`, onPress: () => openDraft(view.space) }}
         />
       ) : null}
-      <ListSection title={gt`Name and icon`} footer={gt`Shown wherever people find this Space.`}>
+      <ListSection title={gt`Name and icon`}>
         <AvalonWorkTextField
           label={gt`Space name`}
           value={edits.name}
@@ -244,10 +244,7 @@ function Blocks(props: {
   );
   if (blocks.length === 0) return null;
   return (
-    <ListSection
-      title={gt`Fields shown`}
-      footer={gt`Pick which details appear on each list or page, and in what order.`}
-    >
+    <ListSection title={gt`Fields shown`}>
       {blocks.map(({ screen, block }) => {
         const key = avalonAdjustBlockKey(screen.screen, block.id);
         const mine = form.edits.blocks[key];

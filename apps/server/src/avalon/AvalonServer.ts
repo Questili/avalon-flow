@@ -28,6 +28,7 @@ import type { AvalonPushDevices } from "./push/AvalonPushDevices.ts";
 import type { AvalonDesktopNotices } from "./push/AvalonDesktopNotices.ts";
 import type { AvalonPushPresence } from "./push/AvalonPushPresence.ts";
 import type { AvalonPushSender } from "./push/AvalonPushSender.ts";
+import type { AvalonBell } from "./bell/AvalonBell.ts";
 import type { AvalonPresence } from "./reply/AvalonPresence.ts";
 import type { AvalonDocRenderer } from "./gendocs/render.ts";
 import type { AvalonToolchain } from "./gendocs/toolchain.ts";
@@ -112,6 +113,7 @@ export type Services =
   | AvalonDesktopNotices
   | AvalonPushPresence
   | AvalonPushSender
+  | AvalonBell
   | AvalonPresence
   | AvalonBillPreviews
   | AvalonWorkspace

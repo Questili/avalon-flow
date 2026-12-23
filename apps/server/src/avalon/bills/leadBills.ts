@@ -29,7 +29,7 @@ import { admitted, type Lead, leadTool, sourceOf } from "../work/leadWork.ts";
 
 const Printed = (max: number, description: string) =>
   Schema.optional(AvalonToolText(max, description));
-const PaidBy = Printed(200, 'Use "me" for the author of the message, or the name the author gave.');
+const PaidBy = Printed(200, '"me" for the message\'s author, or the name given.');
 
 export const AddInput = Schema.Struct({ sourceEventId: TurnEvent, paidBy: PaidBy });
 export const AddResult = Schema.Struct({
@@ -82,7 +82,7 @@ export const addAnswer = (counts: {
 export const add = leadTool("AvalonBillTools.add", runAdd);
 
 const ReadEntry = Schema.Struct({
-  bill: AvalonToolText(8, "The bill's id as this turn names it, such as B1."),
+  bill: AvalonToolText(8, "Such as B1."),
   readable: Schema.Boolean.annotate({
     description: "false when it isn't a bill you can read at all.",
   }),
@@ -96,8 +96,7 @@ const ReadEntry = Schema.Struct({
     description: "ISO code of the printed currency; left out when the bill doesn't show one.",
   }),
   currencyMark: AvalonBillRead.fields.currencyMark.annotate({
-    description:
-      "The currency symbol or word exactly as printed, up to 8 characters, when no code is printed.",
+    description: "The symbol or word as printed, when no code is.",
   }),
   tax: Printed(60, "The tax as a plain number, as amount."),
   category: Printed(60, "One of Expenses' categories."),
@@ -221,7 +220,7 @@ const runCut = Effect.fnUntraced(function* (lead: Lead, input: typeof CutInput.T
 export const cut = leadTool("AvalonBillTools.cut", runCut);
 
 const BatchId = Schema.optional(AvalonBillBatchId).annotate({
-  description: "The id of a batch in this chat. Omit for the latest batch.",
+  description: "Omit for the latest batch.",
 });
 const ShortBill = Schema.String.check(
   Schema.isPattern(/^[PF]\d{1,4}(?:@\d{1,5})?(?:\.\d{1,4}){0,2}$/u),
@@ -254,17 +253,17 @@ export const SetInput = Schema.Struct({
   batchId: BatchId,
   sourceEventId: TurnEvent,
   bills: Schema.Array(ShortBill).check(Schema.isMinLength(1), Schema.isMaxLength(2400)).annotate({
-    description: "The names from bills_list, such as P3.2. Each gets the same fields.",
+    description: "From bills_list, such as P3.2. Each gets the same fields.",
   }),
   fields: Schema.Struct({
     vendor: Printed(200, "The payee the person gave."),
     date: Schema.optional(AvalonDay).annotate({
-      description: "The date the person gave, as YYYY-MM-DD.",
+      description: "YYYY-MM-DD.",
     }),
-    amount: Printed(60, "The amount the person gave, as a plain number with a decimal point."),
+    amount: Printed(60, "A plain number."),
     currency: AvalonBillSaid.fields.currency,
-    tax: Printed(60, "The tax the person gave, as a plain number with a decimal point."),
-    category: Printed(60, "The Expenses category the person gave."),
+    tax: Printed(60, "A plain number."),
+    category: Printed(60, "An Expenses category."),
     number: Printed(80, "The bill number the person gave."),
     paidBy: PaidBy,
   }),

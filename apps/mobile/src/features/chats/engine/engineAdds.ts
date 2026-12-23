@@ -1,7 +1,7 @@
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import type { AvalonPickAdd } from "@t3tools/client-runtime/avalon/engine/picks";
 
-/** Opens the kind's own form, with what was typed as its name, and hands back what was made there. */
+/** Adds one from what was typed, asking in the kind's own form when a name isn't enough, and hands it back. */
 export type EngineAdd = (
   add: AvalonPickAdd,
   typed: string,

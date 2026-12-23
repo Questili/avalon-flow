@@ -609,14 +609,6 @@ export function makeAvalonClient<R, ER>(
       tag: "avalon.lead.instructions.set",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.agentId },
     }),
-    instructionsAppendLine: createAvalonRpcCommand(runtime, {
-      label: "avalon:lead:instructions:appendLine",
-      tag: "avalon.lead.instructions.appendLine",
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ input }) => JSON.stringify([input.orgId, input.agentId, input.line]),
-      },
-    }),
     characterSet: createAvalonRpcCommand(runtime, {
       label: "avalon:lead:character",
       tag: "avalon.lead.character.set",
@@ -1340,7 +1332,7 @@ export function makeAvalonClient<R, ER>(
       refreshTrigger: avalonRefreshOn("pulse"),
     }),
     liveViewer,
-    /** What is open for the viewer, one list every Needs you, Waiting on you and badge reads. */
+    /** What is open for the viewer, one list Home and every badge read. */
     openLive: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: AVALON_OPEN_LIVE_LABEL,
       subscribe: (input: Omit<AvalonOpenSubscribeInput, "held">) =>

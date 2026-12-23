@@ -17,6 +17,7 @@ import {
 import {
   AvalonOrgId,
   type EnvironmentId,
+  type AvalonBellTarget,
   type AvalonEmbed,
   type AvalonUiRef,
   type AvalonMessageLink,
@@ -65,13 +66,17 @@ export function useAvalonInlineImages(): MarkdownImageRenderer {
 /** Opens what a name in a message points at, in the app's own screens. */
 export function useAvalonOpenTarget(environmentId: EnvironmentId, orgId: string) {
   const navigation = useNavigation();
-  return (to: AvalonMessageLinkTarget) => {
+  return (to: AvalonBellTarget) => {
     const where = { environmentId, orgId };
     switch (to._tag) {
       case "chat":
         return navigation.navigate("AvalonChat", { ...where, chatId: to.chatId });
       case "person":
         return navigation.navigate("AvalonProfile", { ...where, personId: to.personId });
+      case "device":
+        return navigation.navigate("AvalonDevices", { ...where, personId: to.personId });
+      case "space":
+        return navigation.navigate("AvalonEngine", { ...where, space: to.space });
       case "settings":
         return navigation.navigate("SettingsAvalon");
       case "record":

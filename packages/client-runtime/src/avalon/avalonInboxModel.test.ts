@@ -16,7 +16,6 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  addAvalonChatMessage,
   applyAvalonChatEvent,
   applyAvalonChatHistory,
   applyAvalonInboxEvent,
@@ -386,8 +385,8 @@ describe("avalon chat feed", () => {
   it("tracks the highest contiguous seq, not the highest seen", () => {
     let state = applyAvalonChatEvent(emptyAvalonChat, backlog([message(1), message(2)], 2));
     expect(state.contiguousSeq).toBe(2);
-    // A send reply lands before the stream delivers seq 3.
-    state = addAvalonChatMessage(state, message(4));
+    // Seq 4 lands before the stream delivers seq 3.
+    state = applyAvalonChatEvent(state, { _tag: "message", message: message(4) });
     expect(state.contiguousSeq).toBe(2);
     state = applyAvalonChatEvent(state, { _tag: "message", message: message(3) });
     expect(state.contiguousSeq).toBe(4);

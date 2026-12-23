@@ -100,7 +100,6 @@ import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
-import { AvalonConfirm } from "./AvalonConfirm";
 import { AvalonDocChangesView } from "./AvalonDocChangesView";
 import { AvalonDocReader } from "./AvalonDocReader";
 import { AvalonDocReadersRow } from "./AvalonDocReadersRow";
@@ -209,7 +208,6 @@ export function AvalonDocPage(
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** The version that was latest before a restore, which restoring again undoes. */
   const [undo, setUndo] = useState<number | null>(null);
@@ -558,24 +556,10 @@ export function AvalonDocPage(
               ? (version) => void run({ version, latest: doc.latest.version }, false)
               : null
           }
-          onDelete={canDelete && !deleting ? () => setConfirmDelete(true) : null}
+          onDelete={canDelete && !deleting ? () => void runDelete() : null}
           linked={<AvalonDocLinkedFooter doc={doc} onOpen={openLinked} />}
         />
       )}
-      <AvalonConfirm
-        ask={
-          confirmDelete && doc !== null
-            ? {
-                title: gt`Delete this document?`,
-                detail: gt`${{ title: doc.title }} will move to Trash. You can restore it from Files.`,
-                action: AVALON_DOCS.delete,
-                destructive: true,
-              }
-            : null
-        }
-        onConfirm={() => void runDelete()}
-        onClose={() => setConfirmDelete(false)}
-      />
       {where.history === true && doc !== null ? (
         <AvalonDocHistory
           {...props}

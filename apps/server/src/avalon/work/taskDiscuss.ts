@@ -30,7 +30,12 @@ import {
   RECORD_CHAT_PREFIX,
   taskChatRoleFor,
 } from "../chat/memberAccess.ts";
-import { chatRefOf } from "../chat/recordChat.ts";
+import {
+  chatRefsFor,
+  chatsShownTo,
+  RECORD_CHAT_NAME,
+  type StoredChat,
+} from "../chat/recordChat.ts";
 import { AvalonStop } from "../lead/AvalonStop.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/AvalonAccess.ts";
@@ -41,7 +46,6 @@ import {
   canPersonSeeRecord,
   primaryHolder,
   recordParticipantIds,
-  recordTitle,
   resolveRecordForViewer,
   systemWho,
   whoFor,
@@ -77,8 +81,6 @@ const recordChatIdFor = (orgId: AvalonOrgId, recordId: string) =>
 
 const recordMemberIdFor = (orgId: AvalonOrgId, chatId: AvalonChatId, personId: AvalonPersonId) =>
   AvalonMemberId.make(`tcm-${shortHash(`${orgId}:${chatId}:p:${personId}`, 24)}`);
-
-const chatTitleOf = (rec: ViewedRecord) => recordTitle(rec.cKind, rec.row).slice(0, 120) || rec.id;
 
 /** Active people who belong to a Space record (named in any person/people field or creator) and can open it. */
 const recordPeopleIds = Effect.fn("AvalonRecordDiscuss.peopleIds")(function* (
@@ -445,11 +447,8 @@ export const discussSpaceRecord = Effect.fn("AvalonRecordDiscuss.discuss")(funct
         });
       }
     }
-    return {
-      _tag: "chat" as const,
-      chat: current,
-      created: false,
-    } satisfies AvalonWorkDiscussResult;
+    const [chat] = yield* chatsShownTo(orgId, me, [current]).pipe(workFailure);
+    return { _tag: "chat" as const, chat: chat!, created: false } satisfies AvalonWorkDiscussResult;
   }
 
   const members = yield* recordPeopleIds(orgId, rec, extraPeople);
@@ -461,14 +460,15 @@ export const discussSpaceRecord = Effect.fn("AvalonRecordDiscuss.discuss")(funct
       message: "The people on this record changed. Reopen it to see them.",
     });
   if (members.length <= 1 || pair) {
-    const taskRef = yield* chatRefOf(orgId, rec, nowMs);
+    const task = (yield* chatRefsFor(orgId, me, [rec.id]).pipe(workFailure)).get(rec.id);
+    if (task === undefined) return yield* notFound(keyLabel);
     if (pair) {
       if (withPerson === undefined) return yield* unavailable;
       const chat = yield* withPerson(people, { orgId, personId: other.personId }).pipe(workFailure);
       return {
         _tag: "direct" as const,
         chatId: chat.chatId,
-        task: taskRef,
+        task,
       } satisfies AvalonWorkDiscussResult;
     }
     const holderId = primaryHolder(rec.cKind, rec.row);
@@ -496,7 +496,7 @@ export const discussSpaceRecord = Effect.fn("AvalonRecordDiscuss.discuss")(funct
       _tag: "solo" as const,
       agentChatId: agent.agentChatId,
       agentId: agent.agentId,
-      task: taskRef,
+      task,
     } satisfies AvalonWorkDiscussResult;
   }
 
@@ -511,7 +511,7 @@ export const discussSpaceRecord = Effect.fn("AvalonRecordDiscuss.discuss")(funct
               orgId,
               chatId: candidateChatId,
               kind: "team_group",
-              title: chatTitleOf(rec),
+              title: RECORD_CHAT_NAME,
               teamId: null,
               directKey: null,
               lastMessageAt: null,
@@ -557,9 +557,10 @@ export const discussSpaceRecord = Effect.fn("AvalonRecordDiscuss.discuss")(funct
       });
     }
   }
+  const [shown] = yield* chatsShownTo(orgId, me, [result.chat]).pipe(workFailure);
   return {
     _tag: "chat" as const,
-    chat: result.chat,
+    chat: shown!,
     created: result.created,
   } satisfies AvalonWorkDiscussResult;
 });
@@ -628,7 +629,7 @@ export const planTaskChatForAgent = Effect.fn("AvalonTaskDiscuss.planForAgent")(
     const nowMs = yield* Clock.currentTimeMillis;
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
     const before = yield* repo.getChatByTask({ orgId, taskRecordId: rec.id });
-    let chat: AvalonChat;
+    let chat: StoredChat;
     if (Option.isSome(before) && before.value.archivedAt === null) {
       chat = before.value;
     } else if (Option.isSome(before)) {
@@ -651,7 +652,7 @@ export const planTaskChatForAgent = Effect.fn("AvalonTaskDiscuss.planForAgent")(
         orgId,
         chatId,
         kind: "team_group",
-        title: chatTitleOf(rec),
+        title: RECORD_CHAT_NAME,
         teamId: null,
         directKey: null,
         lastMessageAt: null,

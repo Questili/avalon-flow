@@ -563,7 +563,7 @@ export const connectionNoteShown = (plan: ConnectionNotePlan) =>
             ? `Clear the note on ${plan.label}`
             : `Save this note on ${plan.label}`,
       }
-    : { label: "Keep as it is", line: `${plan.label}'s note stays as it is` };
+    : { label: "Not now", line: `${plan.label}'s note stays as it is` };
 
 /** Posts one Apply card for a connection note change after outside text to an owner or Connections holder. */
 export const holdConnectionNoteCard = Effect.fn("AvalonConnectionRows.holdNoteCard")(function* (

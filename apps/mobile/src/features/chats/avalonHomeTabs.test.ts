@@ -111,15 +111,12 @@ describe("dynamic Spaces phone shell dock", () => {
     { space: "old_desk", name: "Old desk", paused: true },
   ] as const;
 
-  it("draws only Chats, Files, Waiting, and dynamic Spaces, and rejects hard-coded domain tabs", () => {
+  it("draws only Home, Chats, Files, and dynamic Spaces, and rejects hard-coded domain tabs", () => {
     expect(avalonPhoneTabBody({ tab: "chats", accessEnded: false, company: true })).toEqual({
       _tag: "chats",
     });
     expect(avalonPhoneTabBody({ tab: "files", accessEnded: false, company: true })).toEqual({
       _tag: "files",
-    });
-    expect(avalonPhoneTabBody({ tab: "waiting", accessEnded: false, company: true })).toEqual({
-      _tag: "waiting",
     });
     expect(avalonPhoneTabBody({ tab: "engine:clinic", accessEnded: false, company: true })).toEqual(
       {
@@ -140,7 +137,7 @@ describe("dynamic Spaces phone shell dock", () => {
         _tag: "chats",
       });
     }
-    for (const tab of ["chats", "files", "waiting", "engine:clinic"]) {
+    for (const tab of ["chats", "files", "engine:clinic"]) {
       expect(avalonPhoneTabBody({ tab, accessEnded: true, company: true })).toEqual({
         _tag: "accessEnded",
       });
@@ -152,9 +149,9 @@ describe("dynamic Spaces phone shell dock", () => {
     });
   });
 
-  it("builds Chats, Files, Waiting plus up to two chosen Spaces, or the first two of the starting order", () => {
+  it("builds Chats, Files plus up to three chosen Spaces, or the first three of the starting order", () => {
     const empty = avalonPhoneDockLayout({ spaces: [], chosen: null, start: ["clinic"] });
-    expect(empty.tabs).toEqual(["chats", "files", "waiting"]);
+    expect(empty.tabs).toEqual(["chats", "files"]);
     expect(empty.pinnedSpaces).toEqual([]);
     expect(empty.unpinnedSpaces).toEqual([]);
 
@@ -167,13 +164,23 @@ describe("dynamic Spaces phone shell dock", () => {
       chosen: null,
       start: ["clinic", "stock", "old_desk"],
     });
-    expect(byDefault.tabs).toEqual(["chats", "files", "waiting", "engine:clinic", "engine:stock"]);
-    expect(byDefault.titles).toEqual({ "engine:clinic": "Clinic", "engine:stock": "Stock" });
-    expect(byDefault.unpinnedSpaces.map((s) => s.space)).toEqual(["old_desk"]);
+    expect(byDefault.tabs).toEqual([
+      "chats",
+      "files",
+      "engine:clinic",
+      "engine:stock",
+      "engine:old_desk",
+    ]);
+    expect(byDefault.titles).toEqual({
+      "engine:clinic": "Clinic",
+      "engine:stock": "Stock",
+      "engine:old_desk": "Old desk",
+    });
+    expect(byDefault.unpinnedSpaces).toEqual([]);
 
     // Explicit empty choice pins zero Spaces while keeping all live Spaces in the sheet.
     const none = avalonPhoneDockLayout({ spaces, chosen: [], start: ["clinic"] });
-    expect(none.tabs).toEqual(["chats", "files", "waiting"]);
+    expect(none.tabs).toEqual(["chats", "files"]);
     expect(none.unpinnedSpaces.map((s) => s.space)).toEqual([
       "clinic",
       "stock",
@@ -181,14 +188,20 @@ describe("dynamic Spaces phone shell dock", () => {
       "old_desk",
     ]);
 
-    // Custom order drops Spaces the person lost access to and stays capped at 2.
+    // Custom order drops Spaces the person lost access to and stays capped at 3.
     const chosen = avalonPhoneDockLayout({
       spaces,
-      chosen: ["revoked", "repairs", "clinic", "stock"],
+      chosen: ["revoked", "repairs", "clinic", "stock", "old_desk"],
       start: ["stock", "old_desk"],
     });
-    expect(chosen.tabs).toEqual(["chats", "files", "waiting", "engine:repairs", "engine:clinic"]);
-    expect(chosen.pinnedSpaces).toEqual(["repairs", "clinic"]);
+    expect(chosen.tabs).toEqual([
+      "chats",
+      "files",
+      "engine:repairs",
+      "engine:clinic",
+      "engine:stock",
+    ]);
+    expect(chosen.pinnedSpaces).toEqual(["repairs", "clinic", "stock"]);
   });
 
   it("keeps a chosen Space on the bar as what holds it, with one badge, and as itself once out", () => {
@@ -209,7 +222,6 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(
       avalonPhoneDockBadges({
         unread: null,
-        waitingCount: 0,
         spaceCounts: { clinic: 2, stock: 1 },
         places: layout.places,
       }),
@@ -217,13 +229,14 @@ describe("dynamic Spaces phone shell dock", () => {
 
     // Someone who can open one part still finds it under the holder's name.
     const one = avalonPhoneDockLayout({ spaces: [held[1]!], chosen: null, start: ["front"] });
-    expect(one.tabs.slice(3)).toEqual(["engine:front"]);
+    expect(one.tabs.slice(2)).toEqual(["engine:front"]);
     expect(one.places[0]).toMatchObject({ name: "Front", opens: "clinic" });
 
     const out = held.map(({ space, name, paused }) => ({ space, name, paused }));
     expect(avalonPhoneDockLayout({ spaces: out, chosen, start: [] }).pinnedSpaces).toEqual([
       "stock",
       "clinic",
+      "repairs",
     ]);
   });
 
@@ -239,10 +252,10 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(
       avalonPhoneDockMutate({
         spaces,
-        currentPinned: ["clinic", "stock"],
+        currentPinned: ["clinic", "stock", "old_desk"],
         action: { kind: "toggle", space: "repairs" },
       }),
-    ).toEqual({ kind: "full", current: ["clinic", "stock"] });
+    ).toEqual({ kind: "full", current: ["clinic", "stock", "old_desk"] });
 
     expect(
       avalonPhoneDockMutate({
@@ -279,7 +292,7 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(
       avalonPhoneDockActiveReplace({
         target: spaces[2],
-        pinnedSpaces: ["clinic", "stock"],
+        pinnedSpaces: ["clinic", "stock", "old_desk"],
         spaces,
       }),
     ).toBe(spaces[2]);
@@ -292,7 +305,7 @@ describe("dynamic Spaces phone shell dock", () => {
     ).toBeNull();
   });
 
-  it("caches cold-open dynamic dock without allowing legacy domain tabs through, and badges Chats and Waiting", () => {
+  it("caches cold-open dynamic dock without allowing legacy domain tabs through, and badges Chats", () => {
     const normalized = normalizeAvalonPhoneCachedDock({
       v: 1,
       tabs: [
@@ -304,34 +317,35 @@ describe("dynamic Spaces phone shell dock", () => {
         "engine:clinic",
         "engine:stock",
         "engine:extra",
+        "engine:more",
       ],
       titles: { "engine:clinic": "Clinic", "engine:extra": "Extra" },
       icons: { "engine:clinic": "medical", "engine:stock": "nonsense", "engine:extra": "box" },
     });
     expect(normalized).toEqual({
-      tabs: ["chats", "files", "waiting", "engine:clinic", "engine:stock"],
-      titles: { "engine:clinic": "Clinic", "engine:stock": "stock" },
-      icons: { "engine:clinic": "medical" },
+      tabs: ["chats", "files", "engine:clinic", "engine:stock", "engine:extra"],
+      titles: { "engine:clinic": "Clinic", "engine:stock": "stock", "engine:extra": "Extra" },
+      icons: { "engine:clinic": "medical", "engine:extra": "box" },
     });
     expect(
       avalonPhoneColdOpenDock({
         live: null,
         cached: normalizeAvalonPhoneCachedDock(
           buildAvalonPhoneCachedDock({
-            tabs: ["chats", "files", "waiting", "engine:clinic"],
+            tabs: ["chats", "files", "engine:clinic"],
             titles: { "engine:clinic": "Clinic" },
             icons: { "engine:clinic": "medical" },
           }),
         ),
       }),
     ).toEqual({
-      tabs: ["chats", "files", "waiting", "engine:clinic"],
+      tabs: ["chats", "files", "engine:clinic"],
       titles: { "engine:clinic": "Clinic" },
       icons: { "engine:clinic": "medical" },
       known: false,
     });
     expect(avalonPhoneColdOpenDock({ live: null, cached: null })).toEqual({
-      tabs: ["chats", "files", "waiting"],
+      tabs: ["chats", "files"],
       titles: {},
       icons: {},
       known: false,
@@ -339,16 +353,14 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(
       avalonPhoneDockBadges({
         unread: "5",
-        waitingCount: 120,
         spaceCounts: { clinic: 4, stock: 0, gone: 9 },
         places: avalonPhoneDockLayout({ spaces, chosen: null, start: [] }).places,
       }),
     ).toEqual({
       chats: "5",
-      waiting: "99+",
       "engine:clinic": "4",
     });
-    expect(avalonPhoneDockBadges({ unread: null, waitingCount: 0 })).toEqual({});
+    expect(avalonPhoneDockBadges({ unread: null })).toEqual({});
   });
 });
 
@@ -359,7 +371,6 @@ it("draws a badge only on a tab the dock holds", () => {
       tasks: "2",
       "space:proof-studio": "1",
       "space:unpinned": "7",
-      files: "",
     }),
   ).toEqual(
     new Map([

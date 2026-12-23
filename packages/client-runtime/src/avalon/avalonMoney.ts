@@ -1,6 +1,5 @@
 import type { AvalonMoneyTotals } from "@t3tools/contracts";
 
-import { AVALON_CREATE_CHIEF_LABEL } from "./avalonNavCopy.ts";
 import { AVALON_SUGGESTION_NOTE, avalonTotalsText } from "./avalonLists.ts";
 
 /**
@@ -53,7 +52,6 @@ export const AVALON_MONEY = {
   },
   ask: "Ask an agent to start tracking expenses",
   /** Before the first agent exists, the way in is making one. */
-  createChief: AVALON_CREATE_CHIEF_LABEL,
   askMessage: "Start tracking our expenses and invoices.",
   /** Every way Money is refused a teammate says this, whichever read is refused first. */
   onlyOwner: {

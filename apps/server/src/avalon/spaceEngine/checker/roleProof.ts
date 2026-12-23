@@ -10,6 +10,10 @@ import {
   type Read,
   type Rule,
   type Step,
+  takenAgain,
+  takenThrough,
+  takenBy,
+  walk,
 } from "../lang.ts";
 import { type Check, isKept } from "../engine.ts";
 import { allReads, directReads, grantsBy, isLink, maySet, shows } from "../sight.ts";
@@ -88,6 +92,8 @@ const FOLLOWED: Record<Node["op"], true> = {
   days: true,
   workdays: true,
   add_workdays: true,
+  workhours: true,
+  add_workhours: true,
   state_of: true,
   agg: true,
 };
@@ -272,6 +278,12 @@ const linkTo = (k: CKind, field: string): string | undefined => {
 /** Whether a role may take a step that ends with the next one of a repeating record being made. */
 const mayRepeat = (k: CKind, may: (act: string) => boolean) =>
   !!k.repeat?.every && [...Object.keys(k.d.moves ?? {}), "edit"].some(may);
+/** Other kinds whose next one may come of a change to this one, because their `when` goes by it. */
+const bringsNext = (c: C, k: CKind) =>
+  Object.values(c.kinds).filter(
+    ({ repeat }) =>
+      !!repeat?.every && repeat.reads.some((r) => r.kind === k.name && r.steps.length > 0),
+  );
 
 /** Whether the next one of a repeating record may be opened by a `see` this one wasn't. */
 function opensNext(c: C, k: CKind, see: Node): boolean {
@@ -309,6 +321,8 @@ type Fill = {
   readonly from: string;
   /** Set when all of it comes from fields other Spaces added. No role can be shown those, so nobody chose to hide them. */
   readonly added?: string;
+  /** The formula, when it is asked of the very record it fills in. */
+  readonly node?: Node;
 };
 /** Fields the app fills in when this role acts, from something the holder can't open or isn't shown. */
 function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => ReadonlyArray<CGrant>) {
@@ -360,6 +374,7 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
               ? `${act} ${k.name}`
               : `"${act}" ${k.name}`,
         from: listed(from) || "something hidden",
+        ...(on === into ? { node } : {}),
         ...(isAdded
           ? { added: listed([...fields, ...through.flatMap((f) => f.added ?? [])]) }
           : {}),
@@ -377,6 +392,17 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
         // What is on a new record already, they sent themselves or is among the fills.
         if (f.start) note("add", f.name, f.start, () => true, sent);
     }
+    const own0 = (f: string) => by.isGiven(k.name, f, also?.(k.name), grant);
+    const relinks = Object.values(k.fields).filter(
+      (f) =>
+        f.ty.t === "link" &&
+        ((may("edit") && maySet(c, grant, k.name, f.name)) ||
+          Object.keys(k.d.moves ?? {}).some(
+            (move) => may(move) && takenBy(k, move).includes(f.name),
+          )),
+    );
+    const links = new Set(relinks.map(({ name }) => name));
+    for (const { name, node } of takenAgain(k, links)) note("change", name, node, own0, links);
     const isShown = (kind: string) => (f: string) =>
       by.isGiven(kind, f, also?.(kind), kind === k.name ? grant : undefined);
     for (const move of Object.keys(k.d.moves ?? {})) {
@@ -393,22 +419,39 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
           if (f.start && !given.has(f.name))
             note(move, f.name, f.start, () => true, given, { on: into, into });
       };
+      if (mk.each) {
+        const { kind: row, field } = mk.each;
+        const above = new Set(c.kinds[row]!.follows);
+        for (const { name, node } of mk.with) {
+          note(move, name, node, isShown(row), above, { on: row, into: mk.kind });
+          walk(node, (one) => {
+            if (one.op === "this") note(move, name, one.x, own, tied, { into: mk.kind });
+          });
+        }
+        made(mk.kind, [...mk.with.map(({ name }) => name), field, ...(mk.link ? [mk.link] : [])]);
+        continue;
+      }
       for (const { name, node } of mk.with) note(move, name, node, own, tied, { into: mk.kind });
       made(mk.kind, [...mk.with.map(({ name }) => name), ...(mk.link ? [mk.link] : [])]);
       if (!mk.parts) continue;
-      const { from, to, fromField, toField } = mk.parts;
+      const { from, to, fromField, toField, where } = mk.parts;
+      // Which of them were copied shows on what was made, just as a field of it would.
+      if (where)
+        note(move, toField, where, isShown(from), new Set([fromField]), { on: from, into: to });
       for (const { name, node } of mk.parts.with)
         note(move, name, node, isShown(from), new Set([fromField]), { on: from, into: to });
       made(to, [...mk.parts.with.map(({ name }) => name), toField]);
     }
-    if (mayRepeat(k, may)) {
+    for (const next of [...(mayRepeat(k, may) ? [k] : []), ...bringsNext(c, k)]) {
       // The next one takes over what this one holds, and what the app fills in starts afresh. It is new, and theirs.
-      const own = (f: string) => f === "stage" || !!k.facts[f] || isShown(k.name)(f);
-      const every = k.fields[k.repeat!.every!]!;
-      const step: Node = { op: "field", kind: k.name, name: every.name, ty: every.ty };
-      note("repeat", k.repeat!.on, step, own, tied);
-      for (const f of Object.values(k.fields))
-        if (f.start && !isKept(k, f)) note("repeat", f.name, f.start, own, tied);
+      const own = (f: string) => f === "stage" || !!next.facts[f] || isShown(next.name)(f);
+      const above = new Set([...next.follows, ...(next.part ? [next.part.field] : [])]);
+      const every = next.fields[next.repeat!.every!]!;
+      const step: Node = { op: "field", kind: next.name, name: every.name, ty: every.ty };
+      const at = { on: next.name, into: next.name };
+      note("repeat", next.repeat!.on, step, own, above, at);
+      for (const f of Object.values(next.fields))
+        if (f.start && !isKept(next, f)) note("repeat", f.name, f.start, own, above, at);
     }
     // The record that loses its place is one they open and may edit, or the whole request is refused.
     if (k.unique?.takesOver && may("edit"))
@@ -418,6 +461,73 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
   return fills;
 }
 
+/** A test on the record a link leads to, as the record with the link asks it. */
+const liftedTo = (n: Node, link: string, to: string): string | undefined => {
+  const lift = (m: Node): Node | undefined => {
+    if (["lit", "me", "today", "now", "company"].includes(m.op)) return m;
+    if (["field", "stage", "fact", "value"].includes(m.op))
+      return { op: "via", link, to, x: m, ty: m.ty };
+    if (m.op !== "cmp" && m.op !== "has") return undefined;
+    const [a, b] = [lift(m.a), lift(m.b)];
+    return a && b && { ...m, a, b };
+  };
+  const out = lift(n);
+  return out && JSON.stringify(out);
+};
+const testsIn = (n: Node): Node[] => (n.op === "and" ? [...testsIn(n.a), ...testsIn(n.b)] : [n]);
+/** The formula a field was always taken by, when that is how this fill did. */
+const alwaysBy = (k: CKind, fill: Fill) => {
+  const taken = takenThrough(k).find((one) => one.name === fill.field);
+  const isSame = !!fill.node && JSON.stringify(taken?.node) === JSON.stringify(fill.node);
+  return isSame ? taken : undefined;
+};
+/**
+ * Whether what the app took through a link is no news to whoever sees it by this grant: the grant opens
+ * a record only when they open the one its link leads to as well, and are shown there what was taken.
+ * It is always that one's: when the link changes it is taken again.
+ */
+function isTheirs(c: C, held: Holder, grant: CGrant, k: CKind, fill: Fill): boolean {
+  const taken = fill.kind === k.name ? alwaysBy(k, fill) : undefined;
+  if (!taken) return false;
+  const opening = new Set(grant.see ? testsIn(grant.see).map((one) => JSON.stringify(one)) : []);
+  return allReads(c, taken.node, k.name).every((r) => {
+    if (r.name === "today") return true;
+    const [step, more] = r.steps;
+    if (!step) return shows(c, grant, k.name, r.name);
+    if (more || !("up" in step)) return false;
+    const to = c.kinds[step.to]!;
+    if (to.follows.length || to.part) return false;
+    return held.grants(to.name).some((g) => {
+      const see = g.see && liftedTo(g.see, step.up, to.name);
+      return shows(c, g, to.name, r.name) && (!g.see || (!!see && opening.has(see)));
+    });
+  });
+}
+/** The same for a value of the record the link leads to, when it reads only those linking to it. */
+function isOnTheirs(c: C, grant: CGrant, on: CKind, node: Node, fill: Fill): boolean {
+  const taken = alwaysBy(c.kinds[fill.kind]!, fill);
+  if (!taken || taken.links.size !== 1) return false;
+  const isIts = allReads(c, taken.node, fill.kind).every(({ steps: [step, more], kind, name }) =>
+    step
+      ? !more && "up" in step && kind === on.name && shows(c, grant, on.name, name)
+      : name === "today" || taken.links.has(name),
+  );
+  const reading = allReads(c, node, on.name).filter(
+    (r) => r.kind === fill.kind && r.name === fill.field,
+  );
+  return (
+    isIts &&
+    reading.every(
+      ({ steps: [step, more] }) => !more && !!step && "down" in step && taken.links.has(step.link),
+    )
+  );
+}
+
+/** What can shut one of these, or what it is part of. */
+const closingsOver = (c: C, k: CKind): ReadonlyArray<Rule> => [
+  ...k.closings.map((one) => one.rule),
+  ...(k.part ? closingsOver(c, c.kinds[k.part.to]!) : []),
+];
 /** Kinds whose records can stand in the way of removing one of these: they link to it, or to a part of it. */
 const linkedFrom = (c: C, k: CKind): ReadonlyArray<string> =>
   Object.values(c.kinds).flatMap((other) => [
@@ -491,7 +601,10 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
       `${held.roles.find((one) => grantsBy(c, one, kind).includes(g))}'s`;
     for (const fill of fills) {
       const isPart = !!c.kinds[fill.kind]!.part;
-      const shown = held.grants(fill.kind).find((g) => shows(c, g, fill.kind, fill.field));
+      const own = c.kinds[fill.kind]!;
+      const shown = held
+        .grants(fill.kind)
+        .find((g) => shows(c, g, fill.kind, fill.field) && !isTheirs(c, held, g, own, fill));
       if (shown)
         add(
           fill.kind,
@@ -510,7 +623,12 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
         if (k.part) continue;
         for (const g of held.grants(k.name)) {
           for (const v of [...(g.show ?? []), ...g.full])
-            if (k.values[v] && reads(k.values[v].node, k.name))
+            if (
+              k.values[v] &&
+              reads(k.values[v].node, k.name) &&
+              !isTheirs(c, held, g, k, fill) &&
+              !isOnTheirs(c, g, k, k.values[v].node, fill)
+            )
               add(
                 k.name,
                 v,
@@ -572,6 +690,8 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
       ...Object.entries(k.only).flatMap(([step, rules]) => (may(step) ? rules : [])),
       ...(mayRepeat(k, may) && !may("add") ? (k.only.add ?? []) : []),
       ...(may("add") || mayRepeat(k, may) ? k.rules : []),
+      ...closingsOver(c, k),
+      ...bringsNext(c, k).flatMap((next) => [...(next.only.add ?? []), ...next.rules]),
       ...[...when].flatMap(([key, watching]) =>
         key.startsWith(`${k.name}.`) ? watching.map((w) => w.check) : [],
       ),
@@ -622,40 +742,50 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
       linkedFrom(c, k).some((of) => !alone.isOpen(of))
     )
       rests.add(`${k.name}.linked`);
-    if (mayRepeat(k, may)) {
-      const { on, every, when } = k.repeat!;
+    for (const next of [...(mayRepeat(k, may) ? [k] : []), ...bringsNext(c, k)]) {
+      const { on, every, when } = next.repeat!;
       // A move says which step it leads to. An edit only makes the next one when `when` reads more than the step.
       const isByEdit =
-        may("edit") && allReads(c, when!, k.name).some((r) => r.steps.length || r.name !== "stage");
-      // Without a day or a number of days above zero there is no next one.
-      const stops = [on, every!].filter((name) => {
-        const f = k.fields[name]!;
-        return !own(name) && (!f.d.need || f.ty.t === "num");
-      });
-      const hidden = alone.isShaky(when!)
-        ? allReads(c, when!, k.name).flatMap((r) => alone.passes(r.steps))
-        : [];
-      const fields = [
-        ...alone.unshown(when!, k.name, (f) => (f === "stage" && !isByEdit) || own(f)),
-        ...stops.map((name) => `${k.name}.${name}`),
-      ];
-      // Seeing the next one appear, or not, tells what that stands on.
-      if (hidden.length || fields.length)
-        holes.set(`${k.name} repeats`, {
-          at: `roles.${role}.${k.name}`,
-          law: "told",
-          why: `${role} can change ${k.name}, and whether the next one is made turns on ${[...(hidden.length ? [`${listed(hidden)} they can't open`] : []), ...(fields.length ? [`${listed(fields)}, which they aren't shown`] : [])].join(" and ")}. Write \`repeats\` from what ${role} is shown on the record, or show ${role} what it stands on.`,
+        next !== k ||
+        (may("edit") &&
+          allReads(c, when!, k.name).some((r) => r.steps.length || r.name !== "stage"));
+      // Someone who opens none of these is told nothing by one more of them.
+      for (const by of [alone, ...held].filter((one) => one.grants(next.name).length > 0)) {
+        const mine = (name: string) =>
+          next === k && by === alone ? own(name) : by.isGiven(next.name, name);
+        // Without a day or a number of days above zero there is no next one.
+        const stops = [on, every!].filter((name) => {
+          const f = next.fields[name]!;
+          return !mine(name) && (!f.d.need || f.ty.t === "num");
         });
-      for (const both of k.part ? [] : held) {
-        const given = both.given(k.name, also);
-        const names = (g: CGrant) => [...(g.show ?? Object.keys(k.fields)), ...g.full];
+        const hidden = by.isShaky(when!)
+          ? allReads(c, when!, next.name).flatMap((r) => by.passes(r.steps))
+          : [];
+        const fields = [
+          ...by.unshown(when!, next.name, (f) => (f === "stage" && !isByEdit) || mine(f)),
+          ...stops.map((name) => `${next.name}.${name}`),
+        ];
+        const who = by.roles.join(" and ");
+        // Seeing the next one appear, or not, tells what that stands on.
+        if ((hidden.length || fields.length) && !holes.has(`${next.name} repeats`))
+          holes.set(`${next.name} repeats`, {
+            at: `roles.${by.roles.join("+")}.${next.name}`,
+            law: "told",
+            why: `${role} can change ${k.name}, and whether the next one${next === k ? "" : ` of the ${next.name}`} is made turns on ${[...(hidden.length ? [`${listed(hidden)} they can't open`] : []), ...(fields.length ? [`${listed(fields)}, which they aren't shown`] : [])].join(" and ")}. Write \`repeats\` from what ${who} is shown on the record, or show ${who} what it stands on.`,
+          });
+        // Whoever acts opens their own kind already: with a second role they are only shown more.
+        if (by === alone) break;
+      }
+      for (const both of next.part ? [] : held) {
+        const given = both.given(next.name, also);
+        const names = (g: CGrant) => [...(g.show ?? Object.keys(next.fields)), ...g.full];
         const by = both
-          .grants(k.name)
-          .find((g) => g.see && opensNext(c, k, g.see) && !names(g).every(given));
+          .grants(next.name)
+          .find((g) => g.see && opensNext(c, next, g.see) && !names(g).every(given));
         if (!by) continue;
         const other = both.roles[1]!;
-        holes.set(`${k.name} repeats ${other}`, {
-          at: `roles.${both.roles.join("+")}.${k.name}`,
+        holes.set(`${next.name} repeats ${other}`, {
+          at: `roles.${both.roles.join("+")}.${next.name}`,
           law: "told",
           why: `When ${role} changes ${k.name} until the next one is made, someone who is both ${role} and ${other} may open the next one where they couldn't be shown all of this one: ${listed(names(by).filter((name) => !given(name)))}. Write that \`see\` from what stays the same on the next one, or have both roles show the same.`,
         });

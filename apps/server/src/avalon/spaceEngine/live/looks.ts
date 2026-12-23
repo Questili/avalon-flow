@@ -305,7 +305,7 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
         }
       }
 
-      // Filter to genuinely visible changes (non-empty visible diff for edits).
+      // Filter to genuinely visible changes (non-empty visible diff for edits and moves).
       for (const row of candidates) {
         const live = visibleById.get(row.id);
         if (live) {
@@ -316,7 +316,7 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
             asker.who.owner,
             live.cells,
           );
-          if (row.op === "edit" && fields.length === 0) continue;
+          if ((row.op === "edit" || row.op === "move") && fields.length === 0) continue;
           visibleEvents.push({ row, title: live.title, fields });
         } else if (row.op === "reverse") {
           const rev = visibleReversed.get(row.id);

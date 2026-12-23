@@ -3,17 +3,11 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { DAY_MS } from "../../durations.ts";
-import { markTold, SHELL_QUIET_EVENT_PREFIX } from "../../pulse/told.ts";
-import { textLocale } from "../../work/companyProfile.ts";
+import { SHELL_QUIET_EVENT_PREFIX } from "../../pulse/told.ts";
 import { dayIn } from "../../work/money.ts";
-import { spaceWaitSenses } from "../brief/brief.ts";
 import { sweepDone } from "../waits/done.ts";
-import { readWaitHolders } from "../waits/query.ts";
-import { dueFor } from "../waits/remind.ts";
+import { quietLate } from "../waits/quiet.ts";
 import { reachable } from "../waits/tell.ts";
-
-/** Counts as told for reminders, morning pages and check-ins, though nothing was said. */
-const BY_THE_MOVE = `${SHELL_QUIET_EVENT_PREFIX}movein`;
 
 /**
  * What each person was told in the last days about an entry that is due, on the date it has now. The
@@ -62,33 +56,7 @@ export const startQuietly = Effect.fn("SpaceMovein.startQuietly")(function* (inp
 }) {
   const { orgId, now: at, zone } = input;
   const people = yield* reachable(orgId, zone);
-  const look = { orgId, at, companyMoment: input.moment, people };
-  // With nobody to say it, the first look only takes note of what is open.
-  yield* sweepDone({ ...look, by: undefined });
-  const told = { orgId, eventId: BY_THE_MOVE, at };
-  const locale = yield* textLocale(orgId);
-  const heard = yield* toldAlready(orgId, at);
-  let late = 0;
-  for (const [id, kinds] of yield* readWaitHolders(orgId, input.moment)) {
-    const person = people.get(id);
-    if (person === undefined) continue;
-    const due = (yield* dueFor({ ...look, person, kinds, locale })).filter(
-      ({ item }) => item.state === "late" || heard(id, item.id, item.state, person.zone),
-    );
-    const facts = due.map(({ fact }) => ({ ...fact, handled: null }));
-    yield* markTold({ ...told, personId: id, zone: person.zone, facts });
-    late += due.filter(({ item }) => item.state === "late").length;
-  }
-  // Owners hear of everyone's in check-ins, on the company's clock.
-  const all = yield* spaceWaitSenses({ orgId, at, zone });
-  for (const person of people.values()) {
-    if (!person.owner) continue;
-    const facts = all.flatMap((fact) =>
-      fact.key.includes(":soon=") && !heard(person.personId, fact.subject.key, "today", zone)
-        ? []
-        : [{ ...fact, handled: null }],
-    );
-    yield* markTold({ ...told, personId: person.personId, zone, facts });
-  }
-  return late;
+  // The first look only takes note of what is open.
+  yield* sweepDone({ orgId, at, companyMoment: input.moment, people }, false);
+  return yield* quietLate({ ...input, by: "movein", heard: yield* toldAlready(orgId, at) });
 });

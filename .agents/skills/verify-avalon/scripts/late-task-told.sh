@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# A teammate gets one notice of a late task, in their own chat. For the Chief's own late task its
+# A teammate gets one notice of a late task, in their bell. For the Chief's own late task its
 # asker is told, once. Another pass repeats neither. Moving the teammate's due day tells them again.
 source "$(dirname "$0")/lib.sh"
-CHIEF="$(id_of chief)"
 ARJUN="$(id_of arjun)"
 due="$(day -1)"
 # One call makes both, so no pass runs between them.
@@ -16,14 +15,14 @@ agents="$(saved 1)"
 count() { rows "$1" | tail -1; }
 told() { count "select count(*) from avalon_pulse_told where fact_key like 'space_wait:tasks:$1:due:%' and person_id = '$ARJUN'"; }
 notices() {
-  count "select count(*) from avalon_messages m join avalon_chats c on c.chat_id = m.chat_id
-    where c.direct_key = '$ARJUN:$CHIEF' and m.message_id like 'kin-holder-%'
-    and m.body like '%Invented poster $RUN%was due%'"
+  count "select count(*) from avalon_bell where person_id = '$ARJUN' and records_json = '[\"$his\"]' and wait is not null"
 }
-asker_told() { count "select count(*) from avalon_messages where body like '%Invented brochure $RUN% is late%'"; }
+asker_told() { count "select count(*) from avalon_bell where about = '$agents:late'"; }
 is() { [[ "$("${@:2}")" == "$1" ]]; }
 eventually --for 90 is 1 told "$his" || fail "Arjun's late $his wasn't told to him"
-eventually is 1 notices || fail "$his reached Arjun's chat $(notices) times, not once"
+eventually is 1 notices || fail "$his reached Arjun's bell $(notices) times, not once"
+[[ "$(in_bell arjun "Invented poster $RUN" "Was due")" == 1 ]] || fail "Arjun's bell doesn't show it: $(bell arjun)"
+in_no_chat "Invented poster $RUN"
 eventually --for 90 is 1 asker_told || fail "Rhea heard $(asker_told) times, not once, that the Chief's $agents is late"
 
 # One more late task of Arjun's makes another pass run and tell something: the first two stay quiet.
@@ -38,4 +37,5 @@ moved="$(agent_does chief "[{\"do\":\"edit\",\"id\":\"$his\",\"with\":{\"due\":\
 expect_in "$moved" '"ok":true' "couldn't move $his's due day"
 eventually --for 90 is 2 told "$his" || fail "moving $his's due day didn't tell Arjun again"
 eventually is 2 notices || fail "moving $his's due day gave $(notices) notices in all, not two"
-pass "$his reached Arjun's chat once and the Chief's late $agents reached its asker once; no repeats; one more notice when $his moved"
+[[ "$(in_bell arjun "Invented poster $RUN" "Was due")" == 1 ]] || fail "the older notice stayed in his bell beside the newer"
+pass "$his reached Arjun's bell once and the Chief's late $agents reached its asker once; no repeats; one more notice when $his moved"

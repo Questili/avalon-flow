@@ -27,7 +27,7 @@ import { AvalonServer } from "../../AvalonServer.ts";
 import { chatAsker, turnChat } from "../../lead/Audience.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
-import { outsideStamp, turnAllTypedByPerson } from "../../lead/OutsideContent.ts";
+import { outsideStamp, turnAskedBy } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
@@ -70,7 +70,7 @@ const ToolWhen = Schema.Union([
     on: Schema.Literal("figure"),
     figure: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(125)),
     side: Schema.Literals(["above", "below"]),
-    threshold: Schema.Union([Schema.Number, Schema.String]).annotate({
+    threshold: Schema.Union([Schema.Finite, Schema.String]).annotate({
       description: 'Number or amount as people write it, such as "5,000" or 10.',
     }),
     currency: Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/))),
@@ -100,7 +100,7 @@ const ToolAction = Schema.Union([
       description: "Chat id, or omit for the owner's direct chat with that agent.",
     }),
     say: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(800)).annotate({
-      description: "What the agent should do when the trigger fires.",
+      description: "What the agent should do then.",
     }),
   }),
 ]);
@@ -210,7 +210,7 @@ const ownerDirectRequest = Effect.fn("SpaceTriggerTool.ownerDirectRequest")(func
         AND (e.agent_id IS NOT w.agent_id OR json_extract(e.json, '$.chatId') IS NOT c.chat_id))`;
   return (
     row !== undefined &&
-    (yield* turnAllTypedByPerson(lead)) &&
+    (yield* turnAskedBy(lead, personId)) &&
     (yield* chatAsker(lead)) === personId &&
     (yield* outsideStamp(lead)) === undefined
   );
@@ -473,7 +473,7 @@ export const spaceTriggerTool = Tool.make("space_trigger", {
     SqlClient.SqlClient,
   ],
   description:
-    "Set up, list, pause, resume, remove or inspect runs of a Space trigger for an owner: when a record is added, reaches a step, becomes late, or a figure crosses a number, tell a person or chat, or wake an agent with that record. Runs with the owner's access, never more. One with `part` comes from its Space's definition: pause it here, or change it with the Space.",
+    "For an owner: when a record is added, reaches a step or is late, or a figure crosses a number, tell a person or a chat's people on their Home, or wake an agent. Runs with the owner's access. One with `part` comes from its Space's definition: pause it here, change it with the Space.",
   parameters: SpaceTriggerInput,
   success: SpaceTriggerResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
