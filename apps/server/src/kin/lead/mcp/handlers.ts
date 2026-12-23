@@ -58,12 +58,17 @@ const withoutRecordIds = Effect.fn("KinLeadToolkit.withoutRecordIds")(function* 
   orgId: string,
   html: string,
 ) {
-  const ids = [...new Set(Array.from(html.matchAll(/ \(([a-z_]+:\d+)\)/g), ([, id]) => id!))];
+  const ids = [
+    ...new Set(Array.from(html.matchAll(/(?: \(|, )([a-z_]+:\d+)\)/g), ([, id]) => id!)),
+  ];
   if (ids.length === 0) return html;
   const sql = yield* SqlClient.SqlClient;
   const known = yield* sql<{ id: string }>`SELECT id FROM kin_engine_ids
     WHERE org_id = ${orgId} AND id IN ${sql.in(ids)}`;
-  return known.reduce((text, { id }) => text.replaceAll(` (${id})`, ""), html);
+  return known.reduce(
+    (text, { id }) => text.replaceAll(` (${id})`, "").replaceAll(`, ${id})`, ")"),
+    html,
+  );
 });
 
 const isKinChatError = Schema.is(KinChatError);
