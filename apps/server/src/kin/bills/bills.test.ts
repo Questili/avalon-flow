@@ -3623,7 +3623,6 @@ describe("bills in bulk", () => {
           ],
         });
         const typedId = "ok" in typedAct ? typedAct.wrote[0]!.id : "";
-        yield* Bills.answeredByHand(orgId, typedId, [blurred!.file.attachmentId]);
         const byHand = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills[1]!;
         assert.deepStrictEqual([byHand.state, byHand.expense?.key], ["kept", typedId]);
         // The row reads as its Space record stands, not as the bill was read.
@@ -5595,6 +5594,108 @@ kinds:
       assert.strictEqual((yield* bill.shown).state, "duplicate");
       assert.lengthOf(yield* spaceExpenses("supplier_bills"), 1);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a teammate's record with a bill's own file answers it until it is taken back", () =>
+    Effect.gen(function* () {
+      yield* seedBaseOnly("INR");
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.publish(orgId, {
+        sources: [{ space: "clinic_costs", version: 1, body: customSpaceYaml("own") }],
+        over: 0,
+        checkId: "clinic-held",
+        by: rhea,
+      });
+      yield* store.setRoles(orgId, {
+        space: "clinic_costs",
+        person: zoya,
+        roles: ["clerk"],
+        by: rhea,
+      });
+      const { batchId } = yield* Bills.add(
+        as(rhea),
+        {
+          orgId,
+          attachments: [yield* upload("read.png", "read"), yield* upload("blurred.png", "blurred")],
+          clientRequestId: "held",
+        },
+        TEST_UPLOAD_OWNER,
+      );
+      const { wakeupId } = yield* claimTurn(1);
+      const figures = { date: "2026-11-18", amount: "450", currency: "INR" };
+      yield* read({ bill: "B1", vendor: "Apex Diagnostics", ...figures });
+      yield* read({ bill: "B2", readable: false });
+      yield* endTurn(wakeupId);
+      const bills = Bills.list(as(rhea), { orgId, batchId }).pipe(Effect.map((all) => all.bills));
+      const was = (yield* bills).map((bill) => [bill.state, bill.problem]);
+      assert.deepStrictEqual((yield* card(batchId)).awaiting, [rhea]);
+
+      const hub = yield* KinChatHub.KinChatHub;
+      const redrawn = Effect.fnUntraced(function* <A, E, R>(change: Effect.Effect<A, E, R>) {
+        const drawn = yield* (yield* hub.subscribeAll).pipe(
+          Stream.filter((event) => event.type === "widget.updated"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const done = yield* change;
+        yield* Fiber.join(drawn);
+        return done;
+      });
+      yield* Bills.followRecords(orgId).pipe(Effect.forkScoped({ startImmediately: true }));
+
+      // Zoya's own upload of the same photos: other ids in Files, the same bytes.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+          disk_name, disk_key, sha256, created_at, changed_at, changed_by_kind)
+        SELECT org_id, 'F-' || (900 + position), 900 + position, 'file', 'F-1', name, name,
+          name, name, sha256, ${NOW}, ${NOW}, 'person'
+        FROM kin_bill_reads WHERE org_id = ${orgId}`;
+      const files = ["F-900", "F-901"];
+      const clerk = yield* store.who(orgId, { id: zoya, owner: false });
+      const typed = yield* redrawn(
+        store.act(orgId, clerk, {
+          requestId: "typed",
+          via: "rpc",
+          newFiles: new Set(files),
+          commands: files.map((scan, n) => ({
+            do: "add",
+            kind: "supplier_bills",
+            with: {
+              currency: "INR",
+              heading: `Lab ${n}`,
+              payee: "Apex lab",
+              total: { minor: 45_000 + n, currency: "INR" },
+              bill_date: "2026-11-18",
+              scan,
+            },
+          })),
+        }),
+      );
+      const made = "ok" in typed ? typed.wrote.map((one) => one.id) : [];
+      assert.deepStrictEqual(
+        (yield* bills).map((bill) => [bill.state, bill.expense?.key, bill.problem]),
+        made.map((id) => ["kept", id, undefined]),
+      );
+      const drawn = yield* card(batchId);
+      assert.deepStrictEqual([drawn.text, drawn.awaiting], ["2 kept.", []]);
+      assert.isNotNull(drawn.closed);
+      const keep = (clientRequestId: string) =>
+        Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId });
+      assert.deepStrictEqual(yield* keep("again"), { kept: [], skipped: [] });
+      assert.lengthOf(yield* spaceExpenses("supplier_bills"), 2);
+
+      yield* redrawn(
+        store.takeBack(orgId, yield* ownerWho, {
+          via: "rpc",
+          records: made.map((id) => ({ id, rev: 1 })),
+        }),
+      );
+      assert.deepStrictEqual(
+        (yield* bills).map((bill) => [bill.state, bill.problem]),
+        was,
+      );
+      assert.lengthOf((yield* keep("after")).kept, 1);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
   it.effect("gives plain answers when no Space takes bills or the Space is paused", () =>

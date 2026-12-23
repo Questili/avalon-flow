@@ -149,6 +149,13 @@ const enabled = Layer.effect(
       ),
       Effect.forkIn(yield* Effect.scope),
     );
+    yield* Bills.followRecords(owner.orgId).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin stopped matching bills to records", Cause.pretty(cause)),
+      ),
+      Effect.forkIn(yield* Effect.scope),
+    );
     yield* followPublishCards(owner.orgId, chat).pipe(
       Effect.provide(services),
       Effect.catchCause((cause) =>
