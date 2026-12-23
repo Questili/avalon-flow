@@ -72,7 +72,7 @@ async function sharePrintFile(file: AttachmentPreviewFile): Promise<string | nul
   }
 }
 
-/** Preview, share, save, or attach a Space record's A4 PDF to a mail send card on phone. */
+/** Preview, share, save, or attach a Space record's PDF to a mail send card on phone. */
 export function EnginePrintSheet(props: {
   readonly target: KinWorkTarget;
   readonly space: string;

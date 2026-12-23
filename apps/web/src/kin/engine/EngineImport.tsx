@@ -264,6 +264,9 @@ export function EngineImportPanel(props: {
                 <p>{gt`This adds ${{ added: said(coming) }}.`}</p>
               ) : null}
               {review.check.ready ? null : <p>{m(KIN_ENGINE_IMPORT_COPY.addsWhenReady)}</p>}
+              {busy === "importing" ? (
+                <p role="status">{m(KIN_ENGINE_IMPORT_COPY.goesOn)}</p>
+              ) : null}
             </div>
             <Button
               disabled={!review.check.ready || blocked}

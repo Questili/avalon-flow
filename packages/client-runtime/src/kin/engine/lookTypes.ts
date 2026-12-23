@@ -18,6 +18,8 @@ export interface KinLookContext {
   /** The company's time zone, which decides what "today" is. */
   readonly zone?: string | undefined;
   readonly locale?: string | undefined;
+  /** Currencies written with every decimal here, since an amount beside them has some (`kinEvenMoney`). */
+  readonly cents?: ReadonlySet<string> | undefined;
   /** The app's message resolver (`useMessages()`); the source text when left out. */
   readonly m?: M | undefined;
 }

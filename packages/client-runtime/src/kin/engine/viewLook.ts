@@ -9,7 +9,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { kinWorkDueLabel } from "../kinWork.ts";
-import { kinCellText } from "./cells.ts";
+import { kinCellText, kinEvenMoney } from "./cells.ts";
 import { kinBoardLane, type KinViewQuery } from "./lists.ts";
 import type {
   KinLaneLook,
@@ -131,6 +131,10 @@ function dayLanes(
       : [...byDay.keys()]
           .sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
           .map((value) => ({ value, count: byDay.get(value)?.length ?? 0, total: undefined }));
+  const even = kinEvenMoney(
+    context,
+    lanes.map((one) => one.total),
+  );
   return lanes.map(({ value, count, total }) => ({
     value: value === "" ? null : value,
     label:
@@ -144,7 +148,7 @@ function dayLanes(
             )
           : value,
     count,
-    total: total === undefined ? null : kinCellText({ _tag: "money" }, total, context),
+    total: total === undefined ? null : kinCellText({ _tag: "money" }, total, even),
     rows: byDay.get(value) ?? [],
     folded: false,
   }));

@@ -96,7 +96,7 @@ import {
   validBillBox,
   type BillBox,
 } from "./billCutterProtocol.ts";
-import { countryFirst, homeCurrency } from "../work/companyProfile.ts";
+import { countryFirst, homeCurrency, textLocale } from "../work/companyProfile.ts";
 import { billReader } from "./billReader.ts";
 import { currencyDigits, dayIn, farAbove } from "../work/money.ts";
 import { fold } from "../work/nameMatch.ts";
@@ -1315,7 +1315,10 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
 
 /** A time on the company's clock, as the card's words say it. */
 const clockTime = Effect.fn("KinBills.clockTime")(function* (orgId: KinOrgId, at: number) {
-  return formatKinWhen(at, "time", { zone: yield* ownerZone(orgId), locale: KIN_TEXT_LOCALE });
+  return formatKinWhen(at, "time", {
+    zone: yield* ownerZone(orgId),
+    locale: yield* textLocale(orgId),
+  });
 });
 const agentName = Effect.fn("KinBills.agentName")(function* (orgId: KinOrgId, agentId: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -2899,7 +2902,7 @@ const writeBillToSpace = Effect.fn("KinBills.writeBillToSpace")(function* (
     by !== undefined
       ? `Entered by ${by.name} from a bill Avalon Flow couldn't read cleanly.`
       : fromMail
-        ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatKinWhen(row.mailAt, "date", { zone, locale: KIN_TEXT_LOCALE })}.${row.mailUnconfirmed === 1 ? " Sender not confirmed by the mail server." : ""}`
+        ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatKinWhen(row.mailAt, "date", { zone, locale: yield* textLocale(orgId) })}.${row.mailUnconfirmed === 1 ? " Sender not confirmed by the mail server." : ""}`
         : `Read by Avalon Flow from a photo ${adder?.name ?? "someone"} added.`;
   return yield* createBillRecord(orgId, who, target, {
     requestId: how.requestId,

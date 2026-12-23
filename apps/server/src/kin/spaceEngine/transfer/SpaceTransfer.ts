@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -61,6 +62,12 @@ export class SpaceTransfer extends Context.Service<
   }
 >()("t3/kin/spaceEngine/transfer/SpaceTransfer") {}
 
+interface Running extends Pick<KinEngineTransferApplyInput, "orgId" | "space" | "kind"> {
+  readonly personId: string;
+  readonly file: string | null;
+  readonly fiber: Fiber.Fiber<KinEngineTransferApplied, KinChatError>;
+}
+
 const settled = settledAs("Space transfer failed");
 
 const make = Effect.gen(function* () {
@@ -78,14 +85,30 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  const apply = Effect.fn("SpaceTransfer.apply")(
-    function* (people: People, input: KinEngineTransferApplyInput) {
-      const asker = yield* engine.asker(people, input.orgId);
-      return yield* applyImport(asker, input);
-    },
-    settled,
-    withSql,
-  );
+  // An import belongs to the host, not to the page that asked: closing it, or a phone losing its
+  // connection, leaves it going, and asking for it again waits for the one under way.
+  const scope = yield* Effect.scope;
+  const running = new Map<string, Running>();
+  const apply = Effect.fn("SpaceTransfer.apply")(function* (
+    people: People,
+    input: KinEngineTransferApplyInput,
+  ) {
+    const asker = yield* engine.asker(people, input.orgId).pipe(settled, withSql);
+    const { personId } = asker.person;
+    const key = `${input.orgId}\0${personId}\0${input.requestId}`;
+    const already = running.get(key);
+    if (already !== undefined) return yield* Fiber.join(already.fiber);
+    const { kind, orgId, source, space } = input;
+    const file = "name" in source ? (source.name ?? null) : null;
+    const fiber = yield* applyImport(asker, input).pipe(
+      settled,
+      withSql,
+      Effect.ensuring(Effect.sync(() => running.delete(key))),
+      Effect.forkIn(scope),
+    );
+    running.set(key, { orgId, personId, space, kind, file, fiber });
+    return yield* Fiber.join(fiber);
+  });
 
   const fit = Effect.fn("SpaceTransfer.fit")(
     function* (people: People, input: KinEngineTransferFitInput) {
@@ -100,7 +123,16 @@ const make = Effect.gen(function* () {
   const runs = Effect.fn("SpaceTransfer.runs")(
     function* (people: People, input: KinEngineTransferRunsInput) {
       const asker = yield* engine.asker(people, input.orgId);
-      return yield* listTransferRuns(asker, input);
+      const page = yield* listTransferRuns(asker, input);
+      const own = [...running.values()].flatMap((one) =>
+        one.orgId === input.orgId &&
+        one.personId === asker.person.personId &&
+        one.space === input.space &&
+        (input.kind === undefined || one.kind === input.kind)
+          ? [one.file]
+          : [],
+      );
+      return own.length === 0 ? page : { ...page, running: [...new Set(own)] };
     },
     settled,
     withSql,

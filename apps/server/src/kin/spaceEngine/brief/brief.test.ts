@@ -306,7 +306,7 @@ describe("spaceEngine/brief", () => {
           at: MORNING_AT,
           zone: "Pacific/Kiritimati",
         });
-        assert.include(farEast.comingUp[0]!.line, "Fri 25 Dec");
+        assert.include(farEast.comingUp[0]!.line, "Fri, 25 Dec");
         assert.isEmpty(devMorning.figureGroups);
         assert.notInclude(JSON.stringify(devMorning), "HIDDEN");
         assert.notInclude(JSON.stringify(devMorning), "999");

@@ -42,6 +42,8 @@ import {
 } from "./kinInboxModel.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinAskTurnKey, kinPostedReplyWakeup, kinReplyKey, type KinHeldDraft } from "./kinLive.ts";
+import { kinEvenTables } from "./kinEvenTables.ts";
+import { kinDatesAsRead } from "./kinReadDates.ts";
 import { kinSentences } from "./kinScreenState.ts";
 import type { KinSynced } from "./kinStreams.ts";
 
@@ -938,7 +940,7 @@ const BARE_URL = /<?(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])>?/g;
 
 /** Markdown read aloud: link text without its address, no markers, one sentence per line. */
 export function kinPlainText(markdown: string): string {
-  return kinPlainTables(kinThreadLinksAsWords(markdown))
+  return kinDatesAsRead(kinPlainTables(kinThreadLinksAsWords(markdown)))
     .split("\n")
     .filter((line) => !/^\s*(```|~~~)/.test(line))
     .map((line) =>
@@ -1140,8 +1142,9 @@ export function kinBlocksOnOwnLines(body: string): string {
  * bubble has no file of its own to show.
  */
 export const kinBodyMarkdown = (body: string) =>
-  replaceMarkdownImages(kinThreadLinksAsWords(kinBlocksOnOwnLines(body)), (source, _alt, written) =>
-    OUTSIDE_SOURCE.test(source) ? written : null,
+  replaceMarkdownImages(
+    kinDatesAsRead(kinEvenTables(kinThreadLinksAsWords(kinBlocksOnOwnLines(body)))),
+    (source, _alt, written) => (OUTSIDE_SOURCE.test(source) ? written : null),
   ).replace(HTML_IMAGE, (tag) => (HTML_OUTSIDE_SOURCE.test(tag) ? tag : "Image"));
 
 const KIN_DOC_FILE = new RegExp(`^${KIN_VISUAL_FILE_SCHEME}([A-Za-z0-9_-]{1,200})$`, "i");

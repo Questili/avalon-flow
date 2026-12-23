@@ -1,4 +1,4 @@
-import { KIN_DEFAULT_HOME_CURRENCY, KinOrgId } from "@t3tools/contracts";
+import { KIN_DEFAULT_HOME_CURRENCY, KinOrgId, localeOf } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -388,10 +388,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const home = options.home
       ? yield* onceInSession(`home:${org}`, options.home(org))
       : KIN_DEFAULT_HOME_CURRENCY;
+    const details = options.company
+      ? yield* onceInSession(`company:${org}`, options.company(org))
+      : undefined;
     return yield* titlesOf(
       {
         c: live.c,
         home,
+        locale: localeOf(details?.country),
         people: (some) => provide(peopleNames(org, some)),
         files: (some) => provide(filesNamed(org, some)),
         rows: (kind, some, only) =>

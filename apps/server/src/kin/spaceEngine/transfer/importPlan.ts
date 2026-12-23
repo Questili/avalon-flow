@@ -1,6 +1,7 @@
 import {
   KIN_NO_CURRENCY,
   KIN_ENGINE_TRANSFER_MAX_ROWS,
+  KIN_TEXT_LOCALE,
   KinChatError,
   type KinEngineTransferCheck,
   type KinEngineTransferCheckInput,
@@ -14,6 +15,7 @@ import {
   type KinEngineTransferSource,
   type KinImportUpload,
   kinDayName,
+  localeOf,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -108,14 +110,19 @@ export type ImportInput = Omit<KinEngineTransferCheckInput, "source"> & {
     | { readonly _tag: "bytes"; readonly name: string; readonly bytes: Uint8Array };
 };
 
-const TOO_MANY = `Up to ${KIN_ENGINE_TRANSFER_MAX_ROWS} rows can be imported at once. Split the file and import each part.`;
+const count = (rows: number) => rows.toLocaleString(KIN_TEXT_LOCALE);
+const tooMany = (rows: number) =>
+  invalid(
+    `This has ${count(rows)} rows. One import takes up to ${count(KIN_ENGINE_TRANSFER_MAX_ROWS)}, so split it and import each part.`,
+  );
 
 const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
   asker: SpaceAsker,
   source: ImportInput["source"],
 ) {
   if (source._tag === "rows") {
-    if (source.rows.length > KIN_ENGINE_TRANSFER_MAX_ROWS) return yield* invalid(TOO_MANY);
+    if (source.rows.length > KIN_ENGINE_TRANSFER_MAX_ROWS)
+      return yield* tooMany(source.rows.length);
     const csv: Csv = {
       headers: source.headers,
       rows: source.rows.map((cells, at) => ({ cells, line: at + 1 })),
@@ -137,7 +144,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
   }
   const csv = yield* inTurns(readingCsv(bytes));
   if (isKinError(csv)) return yield* csv;
-  if (csv.rows.length > KIN_ENGINE_TRANSFER_MAX_ROWS) return yield* invalid(TOO_MANY);
+  if (csv.rows.length > KIN_ENGINE_TRANSFER_MAX_ROWS) return yield* tooMany(csv.rows.length);
   if (source._tag === "file")
     upload = yield* holdImportFile(asker.orgId, asker.person.personId, bytes, sha256Hex(bytes));
   return { csv, fileName: source.name ?? "Pasted rows", upload };
@@ -1135,7 +1142,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     const one = (part: unknown) => {
       const id = String(part);
       return field.kind === "date" || field.kind === "datetime"
-        ? kinDayName(id)
+        ? kinDayName(id, localeOf(country))
         : (peopleNames.get(id) ??
             linked.get(id) ??
             field.choices?.find((choice) => choice.id === id)?.label ??

@@ -1,4 +1,4 @@
-import { KIN_TEXT_LOCALE, kinMailGapText, KinOrgId } from "@t3tools/contracts";
+import { kinMailGapText, KinOrgId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { textLocale } from "../work/companyProfile.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -344,7 +345,7 @@ const make = Effect.gen(function* () {
                 found.gap,
                 kinMailGapText(
                   { mailbox: connection.account ?? connection.label, ...found.gap },
-                  { zone: yield* ownerZone(orgId), locale: KIN_TEXT_LOCALE },
+                  { zone: yield* ownerZone(orgId), locale: yield* textLocale(orgId) },
                 ),
               );
             yield* connections.changesSeen(orgId, connectionId, found.cursor);

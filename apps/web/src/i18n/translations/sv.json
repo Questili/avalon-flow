@@ -25800,6 +25800,9 @@
     ["count"],
     " rows."
   ],
+  "7437afb950b63fb4": "You can leave this page. The import goes on, and shows here when it's done.",
+  "3e6afc108af573e5": "Adding pasted rows…",
+  "f190c7e222fb2cc8": ["Adding ", ["file"], "…"],
   "30410fc40f995586": ["Undo the import of ", ["label"]],
   "3621b68bdaed7854": "Skipped",
   "3091c49599294498": "Fix",

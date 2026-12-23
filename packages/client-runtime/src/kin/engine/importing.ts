@@ -20,6 +20,7 @@ import type {
   KinEngineTransferUndone,
   KinOrgId,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Redacted from "effect/Redacted";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -463,10 +464,15 @@ export function useKinImportFit(input: {
   return online ? best : [];
 }
 
+const STILL_ADDING_MS = 3_000;
+/** Ten minutes of asking: far past the longest import. */
+const STILL_ADDING_ASKS = 200;
+
 interface HeldRuns {
   readonly key: string;
   readonly runs: ReadonlyArray<KinEngineTransferRun>;
   readonly next: string | undefined;
+  readonly running: ReadonlyArray<string | null>;
 }
 
 /** What was imported into one kind before, newest first. Another `changes` reads it again. */
@@ -500,11 +506,11 @@ export function useKinImportRuns(input: {
     setReading(false);
     if (!answer.ok) return setFailed({ key, problem: answer.problem });
     setFailed(null);
-    const { runs, next } = answer.value;
+    const { runs, next, running = [] } = answer.value;
     setHeld((had) => {
-      if (before === undefined) return { key, runs, next };
+      if (before === undefined) return { key, runs, next, running };
       // Read again from the top meanwhile, so an earlier page of the old list has no place in it.
-      return had?.key === key ? { key, runs: [...had.runs, ...runs], next } : had;
+      return had?.key === key ? { key, runs: [...had.runs, ...runs], next, running } : had;
     });
   };
   const read = (before: string | undefined) => {
@@ -526,8 +532,27 @@ export function useKinImportRuns(input: {
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another import or undo asks for the same read again
   }, [online, key, kind]);
+  const adding = current?.running.length ?? 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host again while an import it goes on with isn't done, since nothing else tells this page
+  useEffect(() => {
+    if (!online || adding === 0) return;
+    let active = true;
+    const stop = scheduleKinBounded(
+      { delayMs: STILL_ADDING_MS, maxRuns: STILL_ADDING_ASKS },
+      () => {
+        first(() => active);
+        return true;
+      },
+    );
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [online, adding]);
 
   return {
+    /** What the host is still adding from an import this person left: each file's name. */
+    running: current?.running ?? [],
     /** Null until the host has answered. */
     runs: current?.runs.filter((one) => one.batch !== input.besides) ?? null,
     problem,

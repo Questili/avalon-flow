@@ -1,7 +1,8 @@
-import { formatKinWhen, KIN_TEXT_LOCALE, type KinOrgId } from "@t3tools/contracts";
+import { formatKinWhen, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
+import { textLocale } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import type { C } from "../lang.ts";
@@ -69,9 +70,10 @@ export const beaten = Effect.fn("SpaceHistory.beaten")(function* (input: {
   const zone = yield* ownerZone(orgId);
   const today = timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 10);
   const when = timeIn(last.at, zone);
+  const locale = yield* textLocale(orgId);
   const said =
     when.slice(0, 10) === today
-      ? `at ${when.slice(11, 16)}`
-      : `on ${formatKinWhen(last.at, "date", { zone, locale: KIN_TEXT_LOCALE })}`;
+      ? `at ${formatKinWhen(last.at, "time", { zone, locale })}`
+      : `on ${formatKinWhen(last.at, "date", { zone, locale })}`;
   return `It is at ${at} now: ${by} moved it there ${said}.${has}`;
 });

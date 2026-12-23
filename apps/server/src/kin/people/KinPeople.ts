@@ -8,7 +8,6 @@ import {
   KIN_INVITE_DEFAULT_TTL_HOURS,
   KinChatError,
   KinInviteId,
-  KIN_TEXT_LOCALE,
   formatKinWhen,
   KinPerson,
   KinPersonId,
@@ -108,7 +107,7 @@ import { accessOf, accessSql, isOwnerHimself, isOwnerLevelSql, ownerLevel } from
 import { awayAt, KIN_NO_QUIET_HOURS, leaveAhead, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
-import { companyMoney, companyName, countryNeeded } from "../work/companyProfile.ts";
+import { companyMoney, companyName, countryNeeded, textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
@@ -497,7 +496,8 @@ export const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("KinPeople.notRemoved")),
     );
-    const day = formatKinWhen(match.removedAt, "date", { zone, locale: KIN_TEXT_LOCALE });
+    const locale = yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const day = formatKinWhen(match.removedAt, "date", { zone, locale });
     return yield* new KinChatError({
       reason: "conflict",
       message: `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back their chats and what they looked after. Then give them their Spaces again.`,

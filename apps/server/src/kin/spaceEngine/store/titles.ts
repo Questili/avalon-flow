@@ -46,6 +46,7 @@ export const titlesOf = Effect.fnUntraced(function* (
   one: {
     readonly c: C;
     readonly home: string;
+    readonly locale: string | undefined;
     readonly people: PeopleNames;
     readonly files: (
       ids: ReadonlyArray<string>,
@@ -86,6 +87,7 @@ export const titlesOf = Effect.fnUntraced(function* (
     people: yield* one.people([...people]),
     files: yield* one.files([...files]),
     home: one.home,
+    locale: one.locale,
   };
   const rows = new Map(found.map((row) => [row.id, row]));
   /** Names what a record is called after first. Taken out as it is named, so a circle ends. */

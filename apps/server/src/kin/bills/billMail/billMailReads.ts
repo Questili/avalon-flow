@@ -1,9 +1,9 @@
+import { textLocale } from "../../work/companyProfile.ts";
 import { sha256Hex } from "../../shortHash.ts";
 
 import {
   formatKinWhen,
   isProviderSendTurnSupportedImageMimeType,
-  KIN_TEXT_LOCALE,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type KinOrgId,
@@ -387,7 +387,7 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
     const at = arrival.receivedAt;
     const date = formatKinWhen(at, "date", {
       zone: yield* ownerZone(orgId),
-      locale: KIN_TEXT_LOCALE,
+      locale: yield* textLocale(orgId),
     });
     const { readable, notRead } = classifyParts(message);
     const files: Array<File> = [];

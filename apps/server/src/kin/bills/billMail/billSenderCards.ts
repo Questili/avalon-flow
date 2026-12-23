@@ -1,6 +1,7 @@
+import { textLocale } from "../../work/companyProfile.ts";
 import { agentWorkLimits } from "../../agentWorkLimits.ts";
 import * as KinBlocks from "../../blocks/KinBlocks.ts";
-import { formatKinWhen, KIN_TEXT_LOCALE, type KinOrgId } from "@t3tools/contracts";
+import { formatKinWhen, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -173,7 +174,7 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
       const approvedSenders = (yield* sql<{ address: string }>`SELECT address FROM kin_bill_senders
         WHERE org_id = ${orgId} AND state = 'approved' ORDER BY address`).map((row) => row.address);
       for (const { address, seenCount, lastSeenAt, knownBiller, unconfirmed } of candidates) {
-        const date = formatKinWhen(lastSeenAt, "date", { zone, locale: KIN_TEXT_LOCALE });
+        const date = formatKinWhen(lastSeenAt, "date", { zone, locale: yield* textLocale(orgId) });
         const seen =
           seenCount === 1
             ? `Avalon Flow saw 1 mail from this address that looks like a bill, on ${date}.`

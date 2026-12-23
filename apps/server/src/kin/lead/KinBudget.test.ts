@@ -553,11 +553,11 @@ describe("KinBudget", () => {
             {
               chatId: "group",
               // On Kabir's clock where he asked; the owner's notice stays on the owner's.
-              body: "Lead will pick this up at 05:30: today's limit for teammates' requests is used up.",
+              body: "Lead will pick this up at 5:30 am: today's limit for teammates' requests is used up.",
             },
             {
               chatId: "owner-chat",
-              body: "Today's limit for teammates' requests is used up, so they wait until 00:00: Lead (1 request). Raise or remove it in Settings to run them now.",
+              body: "Today's limit for teammates' requests is used up, so they wait until 12:00 am: Lead (1 request). Raise or remove it in Settings to run them now.",
             },
           ],
         );
@@ -596,7 +596,7 @@ describe("KinBudget", () => {
         yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY message_id`,
         [
           {
-            body: "Your agents have used 80% of today's limit. At the limit only your own messages run until 00:00. You can raise or remove the limit in Settings.",
+            body: "Your agents have used 80% of today's limit. At the limit only your own messages run until 12:00 am. You can raise or remove the limit in Settings.",
           },
         ],
       );
@@ -632,7 +632,7 @@ describe("KinBudget", () => {
           ? []
           : [
               {
-                body: `Your agents have used ${warnAt}% of today's limit. At the limit only your own messages run until 00:00. You can raise or remove the limit in Settings.`,
+                body: `Your agents have used ${warnAt}% of today's limit. At the limit only your own messages run until 12:00 am. You can raise or remove the limit in Settings.`,
               },
             ],
       );
@@ -646,7 +646,7 @@ describe("KinBudget", () => {
         yield* sql`SELECT body FROM kin_messages WHERE message_id LIKE 'kin-budget:%'`,
         [
           {
-            body: "Today's limit for your agents is used up. Your own messages still run; other work waits until 00:00. Raise or remove the limit in Settings to run it all now.",
+            body: "Today's limit for your agents is used up. Your own messages still run; other work waits until 12:00 am. Raise or remove the limit in Settings to run it all now.",
           },
         ],
       );
@@ -1080,7 +1080,7 @@ describe("KinBudget provider plan notices", () => {
           assert.deepStrictEqual(
             messages.map(({ body }) => body),
             usedPercent === 50
-              ? ["Claude has used 50% of this week's plan. It resets Mon 7 Dec, 09:00."]
+              ? ["Claude has used 50% of this week's plan. It resets Mon, 7 Dec, 9:00 am."]
               : [],
           );
         }
@@ -1136,13 +1136,13 @@ describe("KinBudget provider plan notices", () => {
         );
         assert.deepStrictEqual(yield* notices, [
           {
-            body: "Claude has used 80% of this week's plan. It resets Mon 7 Dec, 09:00.",
+            body: "Claude has used 80% of this week's plan. It resets Mon, 7 Dec, 9:00 am.",
             chat_id: "owner-chat",
             author_kind: "system",
             when_json: JSON.stringify({
               at: "2026-12-07T14:00:00.000Z",
               zone: "America/New_York",
-              text: "Mon 7 Dec, 09:00",
+              text: "Mon, 7 Dec, 9:00 am",
             }),
           },
         ]);
@@ -1178,8 +1178,8 @@ describe("KinBudget provider plan notices", () => {
         assert.deepStrictEqual(
           (yield* notices).map(({ body }) => body),
           [
-            "Claude has used 94% of this week's plan. It resets Mon 14 Dec, 09:00.",
-            "Claude has used 94% of this week's plan. It resets Mon 14 Dec, 09:00.",
+            "Claude has used 94% of this week's plan. It resets Mon, 14 Dec, 9:00 am.",
+            "Claude has used 94% of this week's plan. It resets Mon, 14 Dec, 9:00 am.",
           ],
         );
       }).pipe(Effect.provide(planLayer)),
@@ -1448,11 +1448,11 @@ describe("KinBudget provider plan status", () => {
           }),
         ).pipe(Effect.provide(registry));
         assert.deepInclude(yield* pressures, {
-          sentence: "Claude has used 88% of this month's plan and it resets Mon 7 Dec, 09:00.",
+          sentence: "Claude has used 88% of this month's plan and it resets Mon, 7 Dec, 9:00 am.",
         });
         assert.deepStrictEqual(
           (yield* notices).slice(-1).map(({ body }) => body),
-          ["Claude has used 88% of this month's plan. It resets Mon 7 Dec, 09:00."],
+          ["Claude has used 88% of this month's plan. It resets Mon, 7 Dec, 9:00 am."],
         );
       }).pipe(Effect.provide(planLayer)),
   );

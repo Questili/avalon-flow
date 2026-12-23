@@ -14,6 +14,7 @@ import { overflowFact, SENSE_CAP } from "../../pulse/senses/capped.ts";
 import type { SenseContext, SensedFact } from "../../pulse/senses/shared.ts";
 import { dayIn, timeIn } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
+import { textLocale } from "../../work/companyProfile.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import type { Who } from "../types.ts";
@@ -37,21 +38,22 @@ const overdueText = (days: number) =>
 
 const clockOf = (at: number, zone: string) => timeIn(at, zone).slice(0, 16);
 
-const formatDay = (day: string) =>
+const formatDay = (day: string, locale: string) =>
   formatKinWhen(Date.parse(`${day.slice(0, 10)}T12:00:00Z`), "day", {
     zone: "UTC",
-    locale: KIN_TEXT_LOCALE,
+    locale,
   });
 
 export const formatWaitLine = (
   item: Pick<SpaceWaitItem, "title" | "spaceName" | "say" | "state" | "daysOverdue" | "by">,
+  locale: string,
 ) => {
   const place = `${item.title} (${item.spaceName})`;
   const note = item.say ? `: ${item.say}` : "";
   if (item.state === "late") return `${place}, ${overdueText(item.daysOverdue ?? 0)}${note}.`;
   if (item.state === "today") return `${place}, due today${note}.`;
   if (item.state === "coming" && item.by !== null)
-    return `${place}, due ${formatDay(item.by)}${note}.`;
+    return `${place}, due ${formatDay(item.by, locale)}${note}.`;
   return item.say ? `${place}: ${item.say}.` : `${place}, waiting on you.`;
 };
 
@@ -98,18 +100,19 @@ export const buildPersonMorning = Effect.fn("SpaceBrief.personMorning")(function
     moment: clockOf(input.at, input.zone),
     on: input.personId,
   });
+  const locale = yield* textLocale(input.orgId);
   const today = dayIn(input.at, input.zone);
   const horizon = addDays(today, COMING_DAYS);
   const needsYou = waits
     .filter((item) => item.state === "late" || item.state === "today" || item.state === "open")
     .toSorted(sortNeedsYou)
-    .map((item) => ({ item, line: formatWaitLine(item) }));
+    .map((item) => ({ item, line: formatWaitLine(item, locale) }));
   const comingUp = waits
     .filter(
       (item) => item.state === "coming" && item.by !== null && item.by.slice(0, 10) <= horizon,
     )
     .toSorted(sortComing)
-    .map((item) => ({ item, line: formatWaitLine(item) }));
+    .map((item) => ({ item, line: formatWaitLine(item, locale) }));
   const figureGroups = input.owner
     ? yield* readSpaceBriefFigures({
         orgId: input.orgId,
@@ -249,8 +252,9 @@ export const briefLinesForChat = Effect.fn("SpaceBrief.linesForChat")(function* 
     moment: clockOf(input.now, zone),
     dueBy: dayIn(input.now, zone),
   })).toSorted(sortNeedsYou);
+  const locale = yield* textLocale(input.orgId);
   for (const item of waits.slice(0, SHOWN)) {
-    if (!alreadySaid(item.title)) lines.push(formatWaitLine(item));
+    if (!alreadySaid(item.title)) lines.push(formatWaitLine(item, locale));
   }
   if (waits.length > SHOWN) lines.push(`and ${waits.length - SHOWN} more waiting.`);
   return lines;
@@ -314,9 +318,10 @@ export const buildWeeklySpaceBrief = Effect.fn("SpaceBrief.weekly")(function* (i
       })
     : [];
 
+  const locale = yield* textLocale(input.orgId);
   const overdueItems = waits.filter((item) => item.state === "late").toSorted(sortNeedsYou);
   const overdue = [
-    ...overdueItems.slice(0, WEEKLY_CAP).map((item) => formatWaitLine(item)),
+    ...overdueItems.slice(0, WEEKLY_CAP).map((item) => formatWaitLine(item, locale)),
     ...(overdueItems.length > WEEKLY_CAP ? [`and ${overdueItems.length - WEEKLY_CAP} more`] : []),
   ];
 
@@ -329,7 +334,7 @@ export const buildWeeklySpaceBrief = Effect.fn("SpaceBrief.weekly")(function* (i
     )
     .toSorted(sortComing);
   const comingUp = [
-    ...comingItems.slice(0, WEEKLY_CAP).map((item) => formatWaitLine(item)),
+    ...comingItems.slice(0, WEEKLY_CAP).map((item) => formatWaitLine(item, locale)),
     ...(comingItems.length > WEEKLY_CAP ? [`and ${comingItems.length - WEEKLY_CAP} more`] : []),
   ];
 
@@ -375,7 +380,7 @@ export const buildWeeklySpaceBrief = Effect.fn("SpaceBrief.weekly")(function* (i
 const byDue = (a: SpaceWaitItem, b: SpaceWaitItem) =>
   (a.by ?? "").localeCompare(b.by ?? "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const factsOf = (items: ReadonlyArray<SpaceWaitItem>, at: number, zone: string) =>
-  items.map((item) => waitFact(item, at, zone, formatWaitLine(item)));
+  items.map((item) => waitFact(item, at, zone, formatWaitLine(item, KIN_TEXT_LOCALE)));
 
 /** What the pulse keeps when more is due than it lists: how many it left out. */
 export const WAITS_OVERFLOW = "sense_overflow:space_waits";
