@@ -274,7 +274,7 @@ export const OUTSIDE_TOOLS = {
   doc_restore: "allowed",
   company_profile: "allowed",
   handover: "allowed",
-  // A draft is never live, and building needs a turn with nothing from outside (`chiefRequest`).
+  // A draft is never live, and building needs a turn with nothing from outside (`ownRequest`).
   space_map: "allowed",
   space_guide: "allowed",
   space_draft: "allowed",

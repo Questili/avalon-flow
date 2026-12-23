@@ -30,7 +30,7 @@ import { outsideRead } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
-import { chiefRequest } from "../../work/chiefRequest.ts";
+import { ownRequest } from "../../work/ownRequest.ts";
 import { countryNeeded, countryRefusal, homeCurrency } from "../../work/companyProfile.ts";
 import { askCountryHere } from "../../work/countryAsk.ts";
 import { dayIn } from "../../work/money.ts";
@@ -88,7 +88,7 @@ const refuse = (message: string) => new KinChatError({ reason: "not_allowed", me
 
 export const ENGINE_OFF = "Spaces built from a definition aren't on for this company yet.";
 export const ENGINE_BUILD_REFUSED =
-  "Only an owner or co-owner can have a Space built or changed, by asking the Chief of Staff themselves in their own chat.";
+  "Only an owner or co-owner can have a Space built or changed, by asking themselves in their own chat with an agent.";
 export const ENGINE_SHARED_REFUSED =
   "Others read this chat, and each person sees different records. Ask me again in your own chat with me.";
 
@@ -393,7 +393,7 @@ export type SpaceTurn = {
   readonly orgId: KinOrgId;
   readonly asker: Asker & { readonly home: string };
   /** May see drafts and definitions, when an owner. */
-  readonly chief: boolean;
+  readonly own: boolean;
   /** The agent turn to mark with outside words it reads and writes; null for a coding key. */
   readonly wakeupId: string | null;
   /** Nobody asked: a trigger, a check-in or a reminder woke the agent. */
@@ -426,7 +426,7 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
     build,
     orgId,
     asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
-    chief: asked !== null && (yield* chiefRequest(lead, personId)),
+    own: asked !== null && (yield* ownRequest(lead, personId)),
     wakeupId: lead.wakeupId,
     woken: asked === null,
   } satisfies SpaceTurn;
@@ -438,7 +438,7 @@ const builderOf = Effect.fn("SpaceEngineTools.builder")(function* (
   input: unknown,
 ) {
   const turn = yield* turnOf(lead, tool, input);
-  if (!turn.asker.owner || !turn.chief) return yield* refuse(ENGINE_BUILD_REFUSED);
+  if (!turn.asker.owner || !turn.own) return yield* refuse(ENGINE_BUILD_REFUSED);
   return turn;
 });
 
@@ -560,13 +560,13 @@ export const mapNext = (live: boolean, ready: boolean) =>
   ].join(" ");
 
 export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
-  { build, orgId, asker, chief }: SpaceTurn,
+  { build, orgId, asker, own }: SpaceTurn,
   input: typeof SpaceMapInput.Type,
 ) {
   const company = yield* build.store.company(asker.orgId);
   const who = yield* build.store.who(asker.orgId, { id: asker.personId, owner: asker.owner });
   const map = mapOf(company, rightsOf(company.c, who), input.space);
-  if (!asker.owner || !chief) {
+  if (!asker.owner || !own) {
     if (input.space !== undefined && !map.spaces.length) {
       const open = mapOf(company, rightsOf(company.c, who)).spaces.map((one) => one.space);
       return yield* invalid(

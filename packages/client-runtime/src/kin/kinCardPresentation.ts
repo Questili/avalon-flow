@@ -541,7 +541,6 @@ export function kinScheduledTaskCardView(
           : []),
         ...[kinAskedByLine(card.askedBy, viewer)].filter((line) => line !== null),
       ];
-  const running = card.lastRun?.status === "running";
   const canAct =
     open && (ownerLevel !== false || (viewer !== null && card.askedBy?.personId === viewer));
   return {
@@ -555,12 +554,10 @@ export function kinScheduledTaskCardView(
     lines,
     countdown: null,
     actions: canAct
-      ? [
-          ...(running ? [] : [actions.run_now]),
-          card.status === "paused" ? actions.resume : actions.pause,
-          actions.edit,
-          actions.delete,
-        ]
+      ? // Scheduled has the rest: a run now, and Delete for one that runs.
+        card.status === "paused"
+        ? [actions.resume, actions.delete]
+        : [actions.pause, actions.edit]
       : [],
     accessibilityLabel: kinSentences([`Scheduled task: ${title}`, ...lines]),
   };

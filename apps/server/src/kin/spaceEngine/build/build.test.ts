@@ -2624,7 +2624,7 @@ it.effect("an agent starts from a ready-made Space, with what it stands on, when
       check: () => Stream.empty,
       engine: ENGINE_ID,
     });
-    const turn = { build: fresh, orgId, asker, chief: true, wakeupId: "w", woken: false };
+    const turn = { build: fresh, orgId, asker, own: true, wakeupId: "w", woken: false };
     const read = Effect.map(
       Tools.mapSpaces(turn, {}),
       (one): typeof Tools.SpaceMapResult.Type => one,

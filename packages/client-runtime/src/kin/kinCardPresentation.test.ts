@@ -2296,12 +2296,7 @@ describe("reminder and scheduled task cards", () => {
     const active = kinScheduledTaskCardView(scheduled({}), zone)!;
     expect(active.lines).toEqual(["Weekdays at 8:00.", "Next run Tue, Nov 10, 8:00 AM."]);
     expect(active.countdown).toBeNull();
-    expect(active.actions.map((action) => action.id)).toEqual([
-      "run_now",
-      "pause",
-      "edit",
-      "delete",
-    ]);
+    expect(active.actions.map((action) => action.id)).toEqual(["pause", "edit"]);
     expect(kinScheduledTaskCardView(scheduled({}), "UTC")!.lines[0]).toBe(
       "Weekdays at 8:00 (India Standard Time).",
     );
@@ -2334,7 +2329,7 @@ describe("reminder and scheduled task cards", () => {
       scheduled({ lastRun: { at: "2026-11-10T02:30:00.000Z", status: "running" } }),
       zone,
     )!;
-    expect(running.actions.map((action) => action.id)).toEqual(["pause", "edit", "delete"]);
+    expect(running.actions.map((action) => action.id)).toEqual(["pause", "edit"]);
     expect(running.lines).toContain("Running now.");
     // Held by a trouble on Kin's computer: it waits, in the trouble card's own words.
     expect(
@@ -2362,12 +2357,7 @@ describe("reminder and scheduled task cards", () => {
       )!.lines,
     ).toEqual(["Weekdays at 8:00.", "Paused after 3 failed runs"]);
     expect(paused.countdown).toBeNull();
-    expect(paused.actions.map((action) => action.id)).toEqual([
-      "run_now",
-      "resume",
-      "edit",
-      "delete",
-    ]);
+    expect(paused.actions.map((action) => action.id)).toEqual(["resume", "delete"]);
     const deleted = kinScheduledTaskCardView(
       scheduled({ status: "deleted", nextRunAt: null }),
       zone,

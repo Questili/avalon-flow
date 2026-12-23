@@ -954,7 +954,7 @@ const invoicesAlone = Effect.gen(function* () {
     build,
     orgId,
     asker: { ...rhea, home: "INR" },
-    chief: true,
+    own: true,
     wakeupId: "w",
     woken: false,
   };

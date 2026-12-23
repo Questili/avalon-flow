@@ -143,7 +143,7 @@ Top-level
     clients: {fields: {tier: {type: text}}, values: {owed: "sum(invoices.owed)"}} # or just {}; never need: true; can't alter home rules or roles
   figures:
     paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" BEFORE "where"; allows "in 2026-12" and "by month"
-  roles: # unlisted kinds and fields are hidden; owners see and do all
+  roles: # for people; an agent reads and writes as whoever asked it. Unlisted kinds and fields are hidden; owners see and do all
     staff:
       orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all, show: all; in_full: a total over every record, also ones they can't open; fixed: shown, never set by this role
     crew: # a list gives more on some records
