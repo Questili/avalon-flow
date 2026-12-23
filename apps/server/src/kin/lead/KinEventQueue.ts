@@ -177,14 +177,20 @@ const AUTHOR_OF = `COALESCE(m.author_person_id,
 /**
  * The row aliased `lead` has a turn going on its thread (a queued or active run, or an
  * unfinished provider turn) that no wake-up may claim into yet: the run T3 started for a finished
- * task is the one exception, and waits for the wake-up that takes it over.
+ * task is the one exception, and waits for the wake-up that takes it over. A provider turn a crash
+ * left unfinished under an ended run is never closed, but its session is: then nothing is going.
  */
 const leadThreadBusy = (sql: SqlClient.SqlClient, lead: string) => {
   const thread = sql.literal(`${lead}.thread_id`);
   return sql`(EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
         WHERE r.thread_id = ${thread} AND r.status IN ${sql.in(["queued", ...ACTIVE_RUN_STATUSES])})
       OR EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns t
-        WHERE t.thread_id = ${thread} AND t.completed_at IS NULL))
+        JOIN orchestration_v2_projection_provider_threads p
+          ON p.provider_thread_id = t.provider_thread_id
+        JOIN orchestration_v2_projection_provider_sessions s
+          ON s.provider_session_id = p.provider_session_id
+        WHERE t.thread_id = ${thread} AND t.completed_at IS NULL
+          AND s.status NOT IN ('stopped', 'error')))
     AND NOT EXISTS (SELECT 1 FROM kin_events f WHERE f.org_id = ${sql.literal(`${lead}.org_id`)}
       AND f.agent_id = ${sql.literal(`${lead}.agent_id`)} AND f.tag = 'task.finished'
       AND f.state = 'queued' AND json_extract(f.json, '$.threadId') = ${thread})`;

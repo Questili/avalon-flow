@@ -2792,9 +2792,11 @@ it.effect("beside a running turn, a teammate who owns the agent asks with a team
 );
 
 it.effect.each([
-  ["owner-dm", "its own thread", true],
-  ["mate-dm", "another chat's thread", false],
-] as const)("a message in %s with a run left going on %s waits: %s", ([chat, , waits]) =>
+  ["owner-dm", "its own thread", "running", true],
+  ["mate-dm", "another chat's thread", "running", false],
+  // A crash after its run was stopped: T3 closes the session at the next start, never the turn.
+  ["owner-dm", "its own thread", "stopped", false],
+] as const)("a message in %s with a turn left on %s (%s) waits: %s", ([chat, , session, waits]) =>
   Effect.gen(function* () {
     const { queue, sql, ask, label } = yield* crowd;
     yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
@@ -2804,6 +2806,12 @@ it.effect.each([
     yield* sql`INSERT INTO orchestration_v2_projection_provider_turns (provider_turn_id, thread_id,
         provider_thread_id, node_id, ordinal, status, started_at, payload_json)
       VALUES ('turn', 'thread-owner', 'provider', 'node', 1, 'running', '2026-11-07T00:00:00.000Z', '{}')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, thread_id,
+        provider, provider_session_id, status, updated_at, payload_json)
+      VALUES ('provider', 'thread-owner', 'test', 'session', 'idle', '2026-11-07T00:00:00.000Z', '{}')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_provider_sessions (provider_session_id, provider,
+        status, updated_at, payload_json)
+      VALUES ('session', 'test', ${session}, '2026-11-07T00:00:00.000Z', '{}')`;
     yield* ask("ask", chat);
     yield* TestClock.adjust("20 seconds");
     assert.strictEqual(yield* label(chat), waits ? PHASE_LABELS.queued : PHASE_LABELS.preparing);
