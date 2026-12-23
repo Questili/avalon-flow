@@ -1,4 +1,9 @@
-import { KinOrgId, type KinEngineWaitItem, type KinEngineWaitsResult } from "@t3tools/contracts";
+import {
+  kinDayName,
+  KinOrgId,
+  type KinEngineWaitItem,
+  type KinEngineWaitsResult,
+} from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -13,7 +18,7 @@ import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { PRIVATE } from "../service/shapes.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
-import { kindWords } from "../service/words.ts";
+import { kindWords, optionLabel } from "../service/words.ts";
 import * as Sight from "../sight.ts";
 import { Query, type Statement } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
@@ -410,7 +415,9 @@ const readTitles = Effect.fn("SpaceWaits.titles")(function* (
           ? ids.map((id) => names.get(id) ?? "Someone").join(", ")
           : one.raw === null
             ? ""
-            : String(one.raw).trim();
+            : one.holds === "date"
+              ? `${kindLabel}, ${kinDayName(String(one.raw))}`
+              : String(one.raw).trim();
     return words || kindLabel;
   };
 });
@@ -470,7 +477,13 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               ...(due === null && mayHaveDay
                 ? { state: "undated" as const, daysOverdue: null }
                 : standing(due, moment)),
-              titled: { raw: row.title, holds: title?.ty.t },
+              titled: {
+                raw:
+                  title?.ty.t === "choice" && titleField !== undefined && row.title !== null
+                    ? optionLabel(String(row.title), kind.d.fields[titleField] as never)
+                    : row.title,
+                holds: title?.ty.t,
+              },
             });
         }
       }
