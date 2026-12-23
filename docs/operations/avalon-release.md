@@ -17,7 +17,7 @@ A build with Spaces doesn't show the old lists, so a plain `update.sh <commit>` 
 
 Add `--person <id>` to both when it says it can't tell who the owner is.
 
-The way back is `update.sh --undo-move`. It puts back the lists, the settings and the build from right before the move, starts that build and says so. Everything written after the move is only in the database it moves aside, `statev2.sqlite.failed-<sha>` (with `-2`, `-3` and so on when that name is taken: it never replaces one). Whoever signed in since signs in again. If it is cut off, run it again. Moving again later starts with a new rehearsal. It needs the earlier build, which later updates remove from `~/avalon-builds`, so decide within the next update or two. The copy itself is never pruned.
+The way back is `update.sh --undo-move`. It puts back the lists, the settings and the build from right before the move, starts that build and says so. Everything written after the move is only in the database it moves aside, `statev2.sqlite.after-move-<sha>` (with `-2`, `-3` and so on when that name is taken: it never replaces one). Whoever signed in since signs in again. If it is cut off, run it again. Moving again later starts with a new rehearsal. It needs the earlier build, which later updates remove from `~/avalon-builds`, so decide within the next update or two. The copy itself is never pruned.
 
 ## Cut a desktop release
 

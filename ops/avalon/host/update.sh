@@ -416,10 +416,11 @@ switch_to() {
 
 # Puts back the backup taken before this update; the migrated database is kept beside it as
 # $DB.failed-<sha>, or with the next free number after that: it may be the only copy of somebody's work.
+# The way back from a move says after-move for failed: clean-temp.sh removes old failed ones, never those.
 # Every step is checked: on failure it puts back what it moved and returns 1.
 # Sets MIGRATED to where the migrated database is afterwards.
 restore_db() {
-  local sha="$1" name="$DB.failed-${1:0:12}" kept tmp="$DB.restoring" ext n=1 moved=()
+  local sha="$1" name="$DB.${2:-failed}-${1:0:12}" kept tmp="$DB.restoring" ext n=1 moved=()
   kept="$name"
   while [ -e "$kept" ]; do n=$((n + 1)); kept="$name-$n"; done
   MIGRATED="$DB"
@@ -702,9 +703,9 @@ undo_move() {
   fi
   if [ "$(lists)" = waiting ]; then
     # No glob in the variable: `ls` finds none on a host where the move never got that far.
-    kept="$(ls -1dt "$DB".failed-* 2>/dev/null | grep -Ev -- '-(wal|shm)$' | head -n1 || true)"
+    kept="$(ls -1dt "$DB".after-move-* 2>/dev/null | grep -Ev -- '-(wal|shm)$' | head -n1 || true)"
     say "the lists from before the move are back already."
-  elif restore_db "$(basename "${running:-unknown}")"; then
+  elif restore_db "$(basename "${running:-unknown}")" after-move; then
     kept="$MIGRATED"
   else
     systemctl --user start avalon-server || true

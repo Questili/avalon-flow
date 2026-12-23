@@ -792,7 +792,7 @@ run "$SHA" --agreed 0a1b2c3d >/dev/null
 use "another day in Spaces"
 run --undo-move
 at "back again"
-for kept in "$DB".failed-*; do echo "$(basename "$kept" | sed 's/c\\{12\\}/NEW/'): $(sqlite3 "$kept" "SELECT group_concat(body) FROM notes;")"; done
+for kept in "$DB".after-move-*; do echo "$(basename "$kept" | sed 's/c\\{12\\}/NEW/'): $(sqlite3 "$kept" "SELECT group_concat(body) FROM notes;")"; done
 echo "server $(systemctl --user show -P ActiveState avalon-server)"`);
       expect(out, said).toEqual([
         "The company is in Spaces now.",
@@ -810,8 +810,8 @@ echo "server $(systemctl --user show -P ActiveState avalon-server)"`);
         "asked twice: old, 148, before the update,a day back, a day back",
         "status 0",
         "back again: old, 148, before the update,a day back, a day back",
-        "statev2.sqlite.failed-NEW: before the update,moved,a day in Spaces",
-        "statev2.sqlite.failed-NEW-2: before the update,a day back,moved,another day in Spaces",
+        "statev2.sqlite.after-move-NEW: before the update,moved,a day in Spaces",
+        "statev2.sqlite.after-move-NEW-2: before the update,a day back,moved,another day in Spaces",
         "server active",
       ]);
       expect(said).toContain("update.sh --undo-move");
@@ -836,7 +836,7 @@ use "a day in Spaces"
 use "kept"
 run --undo-move
 at back
-ls "$DB".failed-* | wc -l | tr -d ' '`);
+ls "$DB".after-move-* | wc -l | tr -d ' '`);
       expect(out, said).toEqual([
         "cut off: old, 149, before the update,moved, before",
         "status 0",

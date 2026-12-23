@@ -313,7 +313,7 @@ The host keeps its `kin` account. Every script here accepts it, so where these p
 6. Release the phone app that asks for level 5 or higher right after the update: the older one can only say that it needs an update. Links and unused invites with `/kin/` in them still open. Avalon Flow moves the webhook of a GitHub App it set up by itself, and the old address also works. Scripts that call the `kin` command need `avalon`.
 7. Once the new version has run well for a few days, as root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish`. It deletes the old builds, the old agent sandbox and the `KIN_*` settings, and restarts the server. You can't go back to the old version after this.
 
-To go back before step 7, as `kin`: `~/t3code/ops/avalon/host/update.sh --undo-move`. It starts the version you had, with the lists, files and settings of the moment before the move. To move again, start at step 2.
+To go back before step 7, as `kin`: `~/t3code/ops/avalon/host/update.sh --undo-move`. It starts the version you had, with the lists, files and settings of the moment before the move. What was written after it stays in `~/.t3/userdata/statev2.sqlite.after-move-<sha>`: nothing deletes that file, and the nightly backup leaves it out. To move again, start at step 2.
 
 The data folder `~/.t3/userdata/kin` stays: the server keeps using that name.
 
@@ -329,7 +329,7 @@ AVALON_BACKUP_DEST=/mnt/backup/avalon
 
 The destination must be a mounted volume of its own: `backup.sh` refuses one on the same filesystem as `~/.t3`, or on `/`, which is what an unmounted mountpoint looks like. The encryption override doesn't skip that check.
 
-Each run first removes copies older than 14 days, so a volume that filled up makes its own room, but always keeps the newest copy whose database it can read. The backup leaves out logs, caches and the `statev2.sqlite.failed-*` databases rolled-back updates left.
+Each run first removes copies older than 14 days, so a volume that filled up makes its own room, but always keeps the newest copy whose database it can read. The backup leaves out logs, caches the `statev2.sqlite.failed-*` databases rolled-back updates left, and the `statev2.sqlite.after-move-*` ones `--undo-move` set aside.
 
 The unit skips the backup until `backup.env` exists. Until then `health.sh` fails with `nightly backups are OFF` and `fleet-health.sh` shows `backup=off`. To run it by hand, use `systemctl --user start avalon-backup`. **Back up now** in **Settings → Avalon Flow's computer** checks for the unit and starts the same service. The server waits in the background for up to two hours. If the service is still running then, it can finish later without another check by that request.
 
