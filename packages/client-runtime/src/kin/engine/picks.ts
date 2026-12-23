@@ -10,7 +10,7 @@ import type {
 import { mSource, type M } from "gt-i18n";
 
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
-import type { KinEngineDraft } from "./forms.ts";
+import { kinFormCommand, kinFormStart, type KinEngineDraft } from "./forms.ts";
 import type { KinCellPart } from "./lookTypes.ts";
 
 /** Adding a record of the kind a field points at, from the list it is chosen in. */
@@ -133,6 +133,16 @@ export const kinPickAddForm = ({ can, title }: KinPickAdd, typed: string): KinEn
     asks: can.asks.map((field) => (field.name === title ? { ...field, start: name } : field)),
   };
 };
+
+/** Adds it from its name alone, when that is all it has to have. Null when its form must be asked. */
+export function kinPickAddNow(add: KinPickAdd, typed: string): KinEngineCommand | null {
+  const { can, title } = add;
+  if (typed.trim() === "" || title === null || can.confirm || can.adds !== undefined) return null;
+  if (can.asks.some((field) => field.need && field.name !== title)) return null;
+  const form = kinPickAddForm(add, typed);
+  const made = kinFormCommand(form, kinFormStart(form, undefined), undefined);
+  return made.ok ? made.command : null;
+}
 
 /** The record that form just made, as the field it was opened from holds it. */
 export function kinPickAdded(

@@ -73,19 +73,15 @@ describe("kinWorkTrail", () => {
     });
   });
 
-  it("lets the turn's own progress update speak over its tool label", () => {
+  it("stays hidden while one agent works, whose own words and line the chat already shows", () => {
     const update = {
       messageId: "m1",
       progress: true,
       sourceWakeupId: "w1",
-      status: "posted",
-      body: "Read 12 of 40 bills so far.",
+      body: "Read 12 of 40.",
     } as KinMessage;
     const trail = kinWorkTrail({ ...base, presence: [presence()], messages: [update] });
-    expect(trail.steps[0]?.text).toBe("Read 12 of 40 bills so far.");
-    // One agent on its tool label is what the line under the feed says already.
-    const plain = kinWorkTrail({ ...base, presence: [presence()] });
-    expect([trail.saysMore, plain.saysMore]).toEqual([true, false]);
+    expect([trail.saysMore, trail.steps[0]?.text]).toEqual([false, "Checking email…"]);
   });
 
   it("offers no Stop to someone who may not stop the run, and is empty when nothing works", () => {

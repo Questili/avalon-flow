@@ -14,6 +14,8 @@ export function EngineDayField(props: {
   /** Name, focus and what is wrong, as the form gives them to any control. */
   readonly control: React.ComponentProps<typeof Button>;
   readonly value: string;
+  /** The company's day, "2026-12-22". */
+  readonly today: string;
   readonly onChange: (day: string) => void;
 }) {
   const gt = useGT();
@@ -38,6 +40,7 @@ export function EngineDayField(props: {
       <PopoverPopup align="start" touchBackdrop>
         <Calendar
           mode="single"
+          today={new Date(`${props.today}T00:00:00`)}
           {...(weekStartsOn === undefined ? {} : { weekStartsOn })}
           selected={day}
           {...(day === undefined ? {} : { defaultMonth: day })}

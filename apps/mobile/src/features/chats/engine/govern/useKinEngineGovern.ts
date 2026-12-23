@@ -136,15 +136,22 @@ export function useEngineManageMenuItems(
   const titles = {
     people: gt({ context: "tab, who can open a Space" })`People`,
     icon: gt`Change the icon`,
-    manage: gt`Manage this Space`,
+    manage: gt`All settings`,
   };
   return [
-    ...entries.map((entry) => ({
-      id: entry.id,
-      title: titles[entry.kind],
-      icon: entry.icon,
-      onPress: () => open(entry),
-    })),
-    ...places,
+    {
+      id: "govern",
+      title: gt`Manage Space`,
+      icon: "gearshape",
+      items: [
+        ...entries.map((entry) => ({
+          id: entry.id,
+          title: titles[entry.kind],
+          icon: entry.icon,
+          onPress: () => open(entry),
+        })),
+        ...places,
+      ],
+    },
   ];
 }

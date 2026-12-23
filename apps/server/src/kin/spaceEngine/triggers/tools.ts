@@ -70,7 +70,7 @@ const ToolWhen = Schema.Union([
     on: Schema.Literal("figure"),
     figure: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(125)),
     side: Schema.Literals(["above", "below"]),
-    threshold: Schema.Union([Schema.Number, Schema.String]).annotate({
+    threshold: Schema.Union([Schema.Finite, Schema.String]).annotate({
       description: 'Number or amount as people write it, such as "5,000" or 10.',
     }),
     currency: Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/))),
@@ -100,7 +100,7 @@ const ToolAction = Schema.Union([
       description: "Chat id, or omit for the owner's direct chat with that agent.",
     }),
     say: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(800)).annotate({
-      description: "What the agent should do when the trigger fires.",
+      description: "What the agent should do then.",
     }),
   }),
 ]);
@@ -472,7 +472,7 @@ export const spaceTriggerTool = Tool.make("space_trigger", {
     SqlClient.SqlClient,
   ],
   description:
-    "Set up, list, pause, resume, remove or inspect runs of a Space trigger for an owner: when a record is added, reaches a step, becomes late, or a figure crosses a number, tell a person or a chat's people on their Home, or wake an agent with it. Runs with the owner's access. One with `part` comes from its Space: pause it here, or change it with the Space.",
+    "For an owner: when a record is added, reaches a step or is late, or a figure crosses a number, tell a person or a chat's people on their Home, or wake an agent. Runs with the owner's access. One with `part` comes from its Space's definition: pause it here, change it with the Space.",
   parameters: SpaceTriggerInput,
   success: SpaceTriggerResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

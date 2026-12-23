@@ -4,7 +4,6 @@ import {
   type KinEngineCheckProgress,
   type KinEngineCheckReport,
   type KinEngineDraftCard,
-  type KinEngineCan,
   type KinEngineDraftView,
   type KinEngineNeed,
   type KinEnginePublishCard,
@@ -14,6 +13,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -24,22 +24,29 @@ import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
 import { heldIn, offeredIn } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
-import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
-import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
-import type { CheckAsk, Company, HeldRole, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
+import { drawSpaces } from "../service/pageBuilder.ts";
+import type {
+  CheckAsk,
+  Company,
+  HeldRole,
+  RolesGiven,
+  Source,
+  SpaceNote,
+  SpaceStore,
+  Who,
+} from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
-import { canOf, needsOf } from "./can.ts";
-import { cardLines, questionOf, sideOf, type NeedsLook, type Say, worksAnew } from "./card.ts";
+import { itselfSays, named, needsOf, whoOpens } from "./can.ts";
+import { cardLines, sideOf, type NeedsLook } from "./card.ts";
 import {
-  appendCountInCards,
-  COUNT_IN_YES,
-  countInCandidates,
-  includeInComposite,
-} from "./countIn.ts";
-import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
+  sealOf,
+  type DraftCheck,
+  type DraftStore,
+  type GivenRole,
+  type SpaceDraft,
+} from "./drafts.ts";
 import { placeSays } from "./place.ts";
-import { playInto } from "./played.ts";
 import { keptBeside, secondKinds } from "./reuse.ts";
 import { defsOf, neededDrafts, readWhole, withoutSpace } from "./whole.ts";
 import { makeSpaceGovern, type CompanyPerson } from "./govern.ts";
@@ -88,19 +95,12 @@ const refuse = (message: string) => new KinChatError({ reason: "not_allowed", me
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const kept = settledAs("Building a Space failed", NO_SPACES);
 
-const sameCards = (
-  a: ReadonlyArray<KinEnginePublishCard>,
-  b: ReadonlyArray<KinEnginePublishCard>,
-) => JSON.stringify(a) === JSON.stringify(b);
 const revsOf = (beside: ReadonlyArray<SpaceDraft>) =>
   beside.map(({ space, rev }) => `${space}@${rev}`);
 const NOT_YOURS = "Only an owner or co-owner can build or change a Space.";
 const NO_DRAFT = "There is no draft of that Space.";
 const MOVED =
   "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
-
-export const DIFFERENT_ANSWER =
-  "This Space comes to a different answer. Say what it should be, and your agent will change it.";
 
 type DraftSave = {
   readonly space: string;
@@ -116,7 +116,6 @@ type DraftSave = {
 type DraftTap = {
   readonly draftId: string;
   readonly checkId: string;
-  readonly answer?: string | undefined;
   readonly why?: string | undefined;
 };
 
@@ -134,7 +133,7 @@ export type DraftState = {
   readonly returning: boolean;
 };
 
-/** Money worked out without an example would go live with nobody having agreed what it should say. */
+/** Money worked out without an example would go live with nothing saying what it should come to. */
 const moneyNeedsExample = (def: Def, c: C, before: C): ReadonlyArray<ProblemLine> => {
   const fresh = Object.keys(def.figures ?? {}).filter((name) => {
     const key = `${def.space}__${name}`;
@@ -148,11 +147,9 @@ const moneyNeedsExample = (def: Def, c: C, before: C): ReadonlyArray<ProblemLine
   return fresh
     .filter((name) => !expected.has(name))
     .map((name) =>
-      problem(
-        `figures.${name}`,
-        `No example says what "${name}" should come to. Agree one with the person and add it.`,
-        [`{expect: {${name}: 24000}} as the last step of an example`],
-      ),
+      problem(`figures.${name}`, `No example says what "${name}" should come to. Add one.`, [
+        `{expect: {${name}: 24000}} as the last step of an example`,
+      ]),
     );
 };
 
@@ -173,7 +170,10 @@ const spaceCard = Effect.fn("SpaceBuild.card")(function* (
 });
 
 /** What was given to people still here, by the name a card gives them. Owners hold no role. */
-const namedHolders = (held: ReadonlyArray<HeldRole>, everyone: ReadonlyArray<CompanyPerson>) =>
+export const namedHolders = (
+  held: ReadonlyArray<Pick<HeldRole, "space" | "role" | "person">>,
+  everyone: ReadonlyArray<CompanyPerson>,
+) =>
   held.flatMap(({ space, role, person }) => {
     if (person === null) return [{ space, role, name: "everyone", everyone: true }];
     const them = everyone.find((one) => one.id === person);
@@ -261,10 +261,14 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     check.beside.join() === revsOf(state.beside).join();
   const askedNow = (state: DraftState) => {
     const { asked, check } = state.draft;
-    return asked !== undefined && current(state, check) && asked.checkId === check.checkId
+    return asked !== undefined &&
+      current(state, check) &&
+      asked.checkId === sealOf(check.checkId, asked.gives)
       ? asked
       : undefined;
   };
+  const isNewIn = ({ company }: DraftState, space: string) =>
+    !company.sources.some((one) => one.space === space);
   const isLive = (company: Company, draft: SpaceDraft) =>
     company.sources.some((one) => one.space === draft.space && one.body === draft.body);
   const nameOf = (draft: SpaceDraft) =>
@@ -295,7 +299,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       over: company.sources.find((one) => one.space === draft.space)?.version ?? null,
       ...(back === undefined ? {} : { backTo: back }),
       problems: state.problems,
-      card: asked?.cards.find((card) => !asked.tapped.includes(card.checkId)) ?? null,
+      card: asked?.card ?? null,
     };
   };
 
@@ -421,7 +425,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       const beside = neededDrafts(live.sources, now, yield* drafts.all(state.draft.orgId));
       if (revsOf(beside).join() !== revsOf(state.beside).join()) return;
       if (now.check !== undefined && now.check.definition > state.company.definition) return;
-      if (now.asked !== undefined && now.asked.checkId === checkId) return;
+      if (now.asked !== undefined && now.asked.checkId === sealOf(checkId, now.asked.gives)) return;
       const { asked: _old, ...draft } = now;
       const saved = yield* drafts.save(
         {
@@ -580,31 +584,22 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return out;
   });
 
-  /** Who this lets in by name: nobody for a new Space, or whoever still holds a role that returns. */
+  /** Who gets a role of a live Space back because they still hold one that returns. */
   const peopleOf = Effect.fn("SpaceBuild.peopleOf")(function* (state: DraftState) {
     const { orgId } = state.draft;
     const defs = defsOf(state.sources);
-    const spaces = [state.draft, ...state.beside].map((one) => one.space);
     const held = (yield* store.held(orgId)).filter(
       ({ space, role }) =>
-        spaces.includes(space) &&
+        state.draft.space === space &&
+        !isNewIn(state, space) &&
         defs.get(space)?.roles?.[role] !== undefined &&
         state.company.c.roles[heldIn(space, role)] === undefined,
     );
     const everyone = yield* deps.people(orgId);
-    return [...Map.groupBy(namedHolders(held, everyone), (one) => one.role)].map(
-      ([role, some]): Say => {
-        const who = [...new Set(some.map((one) => one.name))];
-        return some.some((one) => one.everyone)
-          ? {
-              long: `Everyone on the team will have ${roleWord(role)} again.`,
-              short: `Everyone gets ${roleWord(role)} back.`,
-            }
-          : {
-              long: `${listed(who)} will have ${roleWord(role)} again.`,
-              short: `${who.length} ${who.length === 1 ? "person gets" : "people get"} ${roleWord(role)} back.`,
-            };
-      },
+    return [...Map.groupBy(namedHolders(held, everyone), (one) => one.role)].map(([role, some]) =>
+      some.some((one) => one.everyone)
+        ? `Everyone on the team will have ${roleWord(role)} again.`
+        : `${named([...new Set(some.map((one) => one.name))])} will have ${roleWord(role)} again.`,
     );
   });
 
@@ -613,11 +608,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const defs = defsOf(state.sources);
     const fresh = [state.draft, ...state.beside]
       .map((one) => one.space)
-      .filter(
-        (space) =>
-          !state.company.sources.some((one) => one.space === space) &&
-          offeredIn(defs.get(space) ?? {}).length > 0,
-      );
+      .filter((space) => isNewIn(state, space) && offeredIn(defs.get(space) ?? {}).length > 0);
     const people = yield* deps.people(orgId);
     if (!people.some((one) => one.here && !one.owner)) return [];
     const held = namedHolders(yield* store.held(orgId), people);
@@ -632,12 +623,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (owners.length < 2 || !c.automations.some((one) => spaces.includes(one.space))) return [];
     const makers = deps.makers === undefined ? [] : yield* deps.makers(orgId, spaces);
     if (makers.length === 0) return [];
-    const who = listed(makers);
     return [
-      {
-        long: `What it does by itself acts as ${who} now. After this it acts as whoever publishes it.`,
-        short: `Acts as whoever publishes it, not ${who}.`,
-      } satisfies Say,
+      `What it does by itself acts as ${listed(makers)} now. After this it acts as whoever publishes it.`,
     ];
   });
 
@@ -648,103 +635,108 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       agent: undefined,
     });
 
-  /** All these Spaces can do once live, for the end of the last card. */
-  const canNow = Effect.fn("SpaceBuild.can")(function* (state: DraftState, c: C, asker: Asker) {
-    const spaces = [state.draft, ...state.beside].map((one) => one.space);
-    const defs = defsOf(state.sources);
-    const everyone = yield* deps.people(asker.orgId);
-    const held = namedHolders(
-      (yield* store.held(asker.orgId)).filter(
-        (one) => spaces.includes(one.space) && defs.get(one.space)?.roles?.[one.role] !== undefined,
-      ),
-      everyone,
-    );
-    const { needs, agent } = yield* powersOf(
-      asker,
-      needsOf(c.automations.filter((one) => spaces.includes(one.space))),
-    );
-    const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    return { agent, can: canOf({ c, spaces, people: held, home, needs, agent }) };
-  });
-
   /** The view with its card as things stand: an app may have been connected since it was asked for. */
   const viewNow = Effect.fn("SpaceBuild.viewNow")(function* (asker: Asker, state: DraftState) {
     const seen = view(state);
-    const can = seen.card?.can;
-    if (!seen.card || can === undefined || can.connects.length === 0) return seen;
+    if (seen.card === null || seen.card.connects.length === 0) return seen;
     const { needs } = yield* powersOf(
       asker,
-      can.connects.map((one) => one.need),
+      seen.card.connects.map((one) => one.need),
     );
-    return { ...seen, card: { ...seen.card, can: { ...can, connects: needs } } };
+    return { ...seen, card: { ...seen.card, connects: needs.filter((one) => !one.ready) } };
   });
 
-  const cardsOf = (
+  const cardOf = Effect.fn("SpaceBuild.cardOf")(function* (
+    asker: Asker,
     state: DraftState,
-    sides: { def: Def; c: C },
+    sides: { readonly def: Def; readonly c: C },
     checkId: string,
-    look: ReadonlyArray<NeedsLook>,
-    people: ReadonlyArray<Say>,
-    home: string,
-    { can, agent }: { readonly can: KinEngineCan; readonly agent: string | undefined },
-  ) => {
-    const { back } = state.draft;
-    const isNew = !state.company.sources.some((one) => one.space === state.draft.space);
-    // Compiled as the new side is, whose roles go by the names their author gave them.
-    const { c: live } = compileSources(state.company.sources);
-    const before = sideOf(live, state.company.sources);
-    const after = sideOf(sides.c, state.sources);
-    const groups = cardLines({
-      before: isNew && !state.company.sources.length ? undefined : before,
-      after,
-      look,
-      people,
+    gives: ReadonlyArray<GivenRole>,
+  ) {
+    const { draft, beside, company } = state;
+    const defs = defsOf(state.sources);
+    const spaces = [draft, ...beside].map((one) => one.space);
+    const fresh = spaces.filter((space) => isNewIn(state, space));
+    const isNew = fresh.includes(draft.space);
+    const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+    const { needs, agent } = yield* powersOf(
+      asker,
+      needsOf(sides.c.automations.filter((one) => spaces.includes(one.space))),
+    );
+    const everyone = yield* deps.people(asker.orgId);
+    const holders = namedHolders(yield* store.held(asker.orgId), everyone);
+    const given = namedHolders(
+      gives.map((one) => ({ ...one, space: draft.space })),
+      everyone,
+    );
+    const unshared = fresh.filter((space) => space !== draft.space || given.length === 0);
+    const { lines, brief } = cardLines({
+      // Compiled as the new side is, whose roles go by the names their author gave them.
+      before: sideOf(compileSources(company.sources).c, company.sources),
+      after: sideOf(sides.c, state.sources),
+      look: yield* needsLook(state, sides.c, { id: asker.personId, owner: true, roles: [] }),
+      held: new Set(holders.map((one) => heldIn(one.space, one.role))),
+      gives: { space: draft.space, to: Map.groupBy(given, (one) => one.role) },
+      people: [
+        ...(unshared.length
+          ? [
+              whoOpens(
+                unshared.flatMap((space) => defs.get(space) ?? []),
+                holders.filter(
+                  (one) =>
+                    unshared.includes(one.space) &&
+                    defs.get(one.space)?.roles?.[one.role] !== undefined,
+                ),
+                unshared.length === spaces.length,
+              ),
+            ]
+          : []),
+        ...(yield* peopleOf(state)),
+      ],
+      acts: yield* actsAs(state, sides.c),
       places: [
-        ...placeSays(state.company.sources, state.sources),
-        ...[state.draft, ...state.beside].flatMap((one) => {
-          const all = defsOf(state.sources);
-          const def = all.get(one.space);
-          const others = new Map([...all].filter(([other]) => other !== one.space));
-          const was = defsOf(state.company.sources).get(one.space);
+        ...placeSays(company.sources, state.sources),
+        ...[draft, ...beside].flatMap((one) => {
+          const def = defs.get(one.space);
           return def === undefined
             ? []
-            : keptBeside({ draft: def, was, others, keepBoth: one.keepBoth });
+            : keptBeside({
+                draft: def,
+                was: defsOf(company.sources).get(one.space),
+                others: new Map([...defs].filter(([other]) => other !== one.space)),
+                keepBoth: one.keepBoth,
+              });
         }),
       ],
       naming: { home, agent },
     });
-    // An owner agreed to an earlier version's examples when it first went live, and new words change no answer.
-    const question =
-      back === undefined && (isNew || worksAnew(before, after))
-        ? questionOf(sides.def, sides.c, home)
-        : undefined;
-    return {
-      right: question?.right,
-      cards: groups.map((lines, at): KinEnginePublishCard => ({
-        draftId: state.draft.space,
-        checkId: groups.length === 1 ? checkId : `${checkId}:${at + 1}`,
-        name: listed([
-          sides.def.name,
-          ...state.beside.map(({ space }) => defsOf(state.sources).get(space)?.name ?? space),
-        ]),
-        ...(back === undefined ? {} : { backTo: back }),
-        lines: [...lines],
-        ...(groups.length === 1 ? {} : { part: { at: at + 1, of: groups.length } }),
-        ...(at === groups.length - 1 ? { can } : {}),
-        ...(question !== undefined && at === groups.length - 1
-          ? { question: { ask: question.ask, answers: question.answers } }
-          : {}),
-      })),
+    const card: KinEnginePublishCard = {
+      draftId: draft.space,
+      checkId,
+      name: listed([sides.def.name, ...beside.map(({ space }) => defs.get(space)?.name ?? space)]),
+      ...(draft.back === undefined ? {} : { backTo: draft.back }),
+      isNew,
+      lines,
+      itself: itselfSays({ c: sides.c, spaces: fresh, home, agent }),
+      connects: needs.filter((one) => !one.ready),
     };
-  };
+    return { card, brief };
+  });
 
   const askToPublish: (
     asker: Asker,
     space: string,
+    /** Who the same tap gives a role in it. Left out, it stays as it was last asked. */
+    gives?: ReadonlyArray<GivenRole>,
   ) => Effect.Effect<
-    { readonly draft: SpaceDraft; readonly cards: ReadonlyArray<KinEnginePublishCard> },
+    {
+      readonly draft: SpaceDraft;
+      readonly card: KinEnginePublishCard;
+      /** Its lines as far as a chat card holds them. */
+      readonly brief: ReadonlyArray<string>;
+    },
     KinChatError | SqlError
-  > = Effect.fn("SpaceBuild.ask")(function* (asker, space) {
+  > = Effect.fn("SpaceBuild.ask")(function* (asker, space, wanted) {
     const state = yield* loaded(asker, space);
     const had = state.draft.check;
     if (state.problems.length || state.def === undefined || state.c === undefined)
@@ -759,58 +751,43 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           ? "The last check found problems. Fix them and check again before asking."
           : "The last check didn't finish, so it hasn't passed. Check again before asking.",
       );
-    const who: Who = { id: asker.personId, owner: true, roles: [] };
-    const look = yield* needsLook(state, state.c, who);
-    const sides = { def: state.def, c: state.c };
-    const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const people = [...(yield* peopleOf(state)), ...(yield* actsAs(state, state.c))];
-    const { cards: baseCards, right } = cardsOf(
+    const before = askedNow(state);
+    const gives = wanted ?? before?.gives ?? [];
+    const offered = offeredIn(state.def);
+    const everyone = yield* deps.people(asker.orgId);
+    for (const { role, person } of gives) {
+      if (!offered.includes(role))
+        return yield* invalid(
+          `${state.def.name} has no role "${role}" to give. ${offered.length ? `Its roles: ${offered.join(", ")}.` : "It has none yet."}`,
+        );
+      const them = everyone.find((one) => one.id === person);
+      if (person !== null && !them?.here)
+        return yield* invalid("They aren't in this company any more.");
+      if (them?.owner)
+        return yield* invalid(`${them.name} is an owner here and already sees everything.`);
+    }
+    const checkId = sealOf(had.checkId, gives);
+    const { card, brief } = yield* cardOf(
+      asker,
       state,
-      sides,
-      had.checkId,
-      look,
-      people,
-      home,
-      yield* canNow(state, state.c, asker),
+      { def: state.def, c: state.c },
+      checkId,
+      gives,
     );
-    const defs = defsOf(state.sources);
-    const candidates =
-      state.draft.back === undefined
-        ? countInCandidates({
-            company: state.company,
-            draft: state.draft,
-            beside: state.beside,
-            c: state.c,
-            defs,
-          })
-        : [];
-    const { cards, countIn } = appendCountInCards({
-      cards: baseCards,
-      candidates,
-      draftId: state.draft.space,
-      draftName: listed([
-        sides.def.name,
-        ...state.beside.map(({ space }) => defs.get(space)?.name ?? space),
-      ]),
-      checkId: had.checkId,
-    });
+    // Asked again for the very same thing, it stays the card it is.
+    if (before !== undefined && Equal.equals(before.card, card))
+      return { draft: state.draft, card, brief };
     const draft: SpaceDraft = {
       ...state.draft,
       asked: {
-        checkId: had.checkId,
+        checkId,
         by: asker.personId,
-        cards,
-        tapped: [],
-        ...(right === undefined ? {} : { answer: right }),
-        ...(countIn.length === 0 ? {} : { countIn }),
+        ...(gives.length === 0 ? {} : { gives }),
+        card,
       },
     };
-    // Asked again for the very same thing, what was already tapped stays tapped.
-    const before = askedNow(state);
-    if (before !== undefined && sameCards(before.cards, cards))
-      return { draft: state.draft, cards };
-    if (yield* drafts.save(draft, state.draft)) return { draft, cards };
-    return yield* askToPublish(asker, space);
+    if (yield* drafts.save(draft, state.draft)) return { draft, card, brief };
+    return yield* askToPublish(asker, space, wanted);
   });
 
   /**
@@ -827,91 +804,40 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       const live = company.sources.find((one) => one.space === draft.space);
       const asked = askedNow(state);
       if (asked === undefined) {
-        // Told by the body alone, since the tap is written down only after the new version is live.
-        const repeated =
-          draft.asked?.cards.some((one) => one.checkId === input.checkId) === true &&
-          live?.body === draft.body;
+        const repeated = draft.asked?.checkId === input.checkId && live?.body === draft.body;
         const liveCard = repeated ? yield* spaceCard(store, asker, draft.space) : undefined;
         if (liveCard !== undefined) return liveCard;
         return yield* invalid(MOVED);
       }
-      const card = asked.cards.find((one) => one.checkId === input.checkId);
-      if (card === undefined) return yield* invalid(MOVED);
-      // Any order: a chat opens at the last card, and nothing is live until each has been tapped.
-      const countChoice = asked.countIn?.find((one) => one.checkId === card.checkId);
-      if (countChoice !== undefined) {
-        if (input.answer === undefined || !card.question?.answers.includes(input.answer))
-          return yield* invalid("Answer the question on the card first.");
-      } else if (card.question !== undefined && input.answer !== asked.answer)
-        return yield* invalid(
-          input.answer === undefined ? "Answer the question on the card first." : DIFFERENT_ANSWER,
-        );
-      const tapped = [...new Set([...asked.tapped, card.checkId])];
-      const countIn = asked.countIn?.map((one) =>
-        one.checkId === card.checkId ? { ...one, included: input.answer === COUNT_IN_YES } : one,
-      );
-      const answered = {
-        ...draft,
-        asked: { ...asked, tapped, ...(countIn === undefined ? {} : { countIn }) },
-      };
-      if (asked.cards.some((one) => !tapped.includes(one.checkId))) {
-        if (!(yield* drafts.save(answered, draft))) return yield* publish(asker, input);
-        const pretend = makeMemoryStore({
-          sources: state.sources,
-          today: () => "2026-01-01",
-        });
-        const shown = yield* spaceCard(live === undefined ? pretend : store, asker, draft.space);
-        return shown === undefined
-          ? yield* invalid(MOVED)
-          : { ...shown, version: live?.version ?? 0 };
-      }
-      let finalSources = state.sources;
+      if (asked.checkId !== input.checkId) return yield* invalid(MOVED);
       const notes: Array<SpaceNote> = [
         {
           did: "published",
           space: draft.space,
           version: state.sources.find((one) => one.space === draft.space)!.version,
-          // The first version's lines say nothing of these: they are all under "By itself".
-          said: asked.cards.flatMap((one) => [
-            ...one.lines,
-            ...(live === undefined ? (one.can?.itself ?? []) : []),
-          ]),
+          said: [...asked.card.lines, ...asked.card.itself],
           ...(draft.back === undefined ? {} : { backTo: draft.back }),
         },
       ];
-      const chosen = (countIn ?? []).filter((one) => one.included === true);
-      if (chosen.length > 0 && state.c !== undefined) {
-        const updated = new Map<string, Source>();
-        for (const choice of chosen) {
-          const host = finalSources.find((one) => one.space === choice.host);
-          const next = host && includeInComposite(host, choice.kinds, state.c);
-          if (next === undefined) continue;
-          updated.set(next.space, next);
-          notes.push({
-            did: "published",
-            space: next.space,
-            version: next.version,
-            said: [`Included ${card.name}.`],
-            beside: true,
-          });
-        }
-        if (updated.size > 0) {
-          finalSources = finalSources.map((one) => updated.get(one.space) ?? one);
-          const checked = compileSources(finalSources);
-          if (checked.problems.length > 0) return yield* invalid(checked.problems[0]!.message);
-        }
-      }
       const planned = yield* plannedFor(asker, state);
       if (planned?.ok === false) return yield* invalid(planned.say);
       const done = yield* store.publish(asker.orgId, {
-        sources: finalSources,
+        sources: state.sources,
         over: company.definition,
-        checkId: asked.checkId,
+        checkId: draft.check!.checkId,
         by: asker.personId,
         ...(input.why === undefined ? {} : { why: input.why }),
         notes,
         holds: state.returning || company.sources.length > 0,
         ...(planned === undefined ? {} : { moving: planned.moving }),
+        gives: [...Map.groupBy(asked.gives ?? [], (one) => one.person)].map(
+          ([person, some]): RolesGiven => ({
+            space: draft.space,
+            person,
+            roles: (had) => [...new Set([...had, ...some.map((one) => one.role)])],
+            by: asker.personId,
+          }),
+        ),
       });
       if (!done.ok) {
         // Another owner's tap on the same card came first, so this one got what it asked for.
@@ -920,8 +846,6 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         const theirs = twice ? yield* spaceCard(store, asker, draft.space) : undefined;
         return theirs ?? (yield* invalid(done.say));
       }
-      // Only for the draft's own page: whether it is live is told by its words.
-      yield* drafts.save(answered, draft);
       const published = yield* spaceCard(store, asker, draft.space);
       if (published === undefined)
         return yield* invalid("It was published, but can't be shown yet. Open Spaces.");
@@ -929,55 +853,6 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       return { ...published, ...(asks.length === 0 ? {} : { asks }) };
     },
   );
-
-  /** The draft's own page over its examples' records, so nothing real is read or written. */
-  const draftPage = Effect.fn("SpaceBuild.draftPage")(function* (
-    asker: Asker,
-    input: {
-      readonly draftId: string;
-      readonly screen?: string | undefined;
-      readonly record?: string | undefined;
-    },
-  ) {
-    const state = yield* loaded(asker, input.draftId);
-    if (state.problems.length || state.def === undefined)
-      return yield* invalid("Fix the draft's problems to see its page.");
-    const { sources } = state;
-    const defs = defsOf(sources);
-    const used = Object.keys(state.def.uses ?? {});
-    const examples =
-      (state.def.examples?.length ?? 0) > 0
-        ? state.def.examples!
-        : [...defs.values()].flatMap((def) =>
-            def.space !== state.def!.space && used.some((kind) => def.kinds[kind] !== undefined)
-              ? (def.examples?.slice(0, 1) ?? [])
-              : [],
-          );
-    let at = examples[0]?.today ?? "2026-01-01";
-    const { orgId, home = KIN_DEFAULT_HOME_CURRENCY } = asker;
-    const pretend = makeMemoryStore({ sources, today: () => at, home, c: state.c, most: TRIED });
-    yield* playInto(pretend, orgId, { ...state.def, examples }, home, (next) => {
-      at = next;
-    });
-    const page = yield* drawPage(
-      {
-        store: pretend,
-        org: orgId,
-        who: { id: asker.personId, owner: true, roles: [] },
-        today: at.slice(0, 10),
-        ...(at.length > 10 ? { now: at } : {}),
-        home,
-        // An example's people are made up; their ids are their names.
-        people: (ids) => Effect.succeed(new Map(ids.map((id) => [id, capital(id)] as const))),
-      },
-      {
-        space: state.draft.space,
-        ...(input.screen === undefined ? {} : { screen: input.screen }),
-        ...(input.record === undefined ? {} : { record: input.record }),
-      },
-    );
-    return page ?? (yield* invalid("The draft has no such page."));
-  });
 
   const govern = makeSpaceGovern({
     store,
@@ -1041,6 +916,19 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     save: (...args: Parameters<typeof save>) => kept(save(...args)),
     patch: (...args: Parameters<typeof patch>) => kept(patch(...args)),
     askToPublish: (...args: Parameters<typeof askToPublish>) => kept(askToPublish(...args)),
+    /** Whether a publish card would still publish, and if not, whether its draft is live already. */
+    cardStands: (orgId: string, draftId: string, checkId: string) =>
+      kept(
+        Effect.gen(function* () {
+          const draft = yield* drafts.get(orgId, draftId);
+          if (draft === undefined) return "stale" as const;
+          const state = yield* stateOf(draft);
+          if (isLive(state.company, draft)) return "live" as const;
+          return askedNow(state)?.checkId === checkId ? ("open" as const) : ("stale" as const);
+        }),
+      ),
+    /** The company of each draft as it is saved. */
+    draftsMoved: drafts.moved ?? Stream.never,
     /** `kin.engine.draftSave`; `keep` names kinds this person wants beside a similar one. */
     draftSave: (
       asker: Asker,
@@ -1065,8 +953,6 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     /** `kin.engine.draft` */
     draft: (asker: Asker, draftId: string) =>
       kept(Effect.flatMap(loaded(asker, draftId), (state) => viewNow(asker, state))),
-    /** `kin.engine.draftPage` */
-    draftPage: (...args: Parameters<typeof draftPage>) => kept(draftPage(...args)),
     /** `kin.engine.check` */
     check,
     /** `kin.engine.publish` */

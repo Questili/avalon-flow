@@ -34,7 +34,7 @@ import { rightsOf } from "./service/rights.ts";
 import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
-import { canOf } from "./build/can.ts";
+import { itselfSays } from "./build/can.ts";
 import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
@@ -739,15 +739,7 @@ describe("waiting on a role", () => {
 
   it("says on the card and beside the role who is asked", () => {
     const c = company(LEAVE);
-    const { itself } = canOf({
-      c,
-      spaces: ["leave"],
-      people: [],
-      home: "INR",
-      needs: [],
-      agent: undefined,
-    });
-    expect(itself).toEqual([
+    expect(itselfSays({ c, spaces: ["leave"], home: "INR" })).toEqual([
       "Reminds whoever requests wait on: the day before, on the day and once late.",
       "Asks everyone with the role Approver about requests until one of them answers, or the owners when none of them can.",
       "Tells everyone with the role Approver when a request is added.",
@@ -928,8 +920,8 @@ describe("a role that brings another", () => {
         of: "Jobs",
         sees: "Those looked after by them, or with their name under “helpers”, except any marked “owners only”.",
         can: "Add. Edit and use “mark done”, except on those only with their name under “helpers”. Can't change looked after by, helpers or owners only.",
-        hides: "All amounts, asked by, code and phone",
-        hidden: ["Price", "Cost", "Asked by", "Code", "Phone"],
+        hides: "All amounts, asked by, stage, code and phone",
+        hidden: ["Price", "Cost", "Asked by", "Stage", "Code", "Phone"],
       },
       { of: "Notes", sees: "Those whose job they can open." },
     ]);
@@ -2093,15 +2085,9 @@ kinds: {}
   const both = company(marks(), more);
   expect(both.kinds.pupils!.values.hopeful).toMatchObject({ late: true });
   expect(value(both, s, "pupils:1", "hopeful")).toBe("yes");
-  const automations = canOf({
-    c,
-    spaces: ["school"],
-    people: [],
-    home: "INR",
-    needs: [],
-    agent: "",
-  });
-  expect(automations.itself).toEqual(["Asks the owners about marks until one of them answers."]);
+  expect(itselfSays({ c, spaces: ["school"], home: "INR" })).toEqual([
+    "Asks the owners about marks until one of them answers.",
+  ]);
 });
 it("asks whether something that is over should still be given new ones", () => {
   const sites = (stages: string, more = "") =>

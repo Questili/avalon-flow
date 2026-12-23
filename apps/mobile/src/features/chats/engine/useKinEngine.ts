@@ -37,6 +37,7 @@ export const {
   useKinEngineOptions,
   useKinEnginePage,
   useKinEngineSpaces,
+  useKinEngineTold,
   useKinEngineUnseen,
 } = hooks;
 const { manyCalls } = makeKinEngineMany(kinHookApp);

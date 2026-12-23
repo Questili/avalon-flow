@@ -2216,7 +2216,7 @@ it.effect(
         // What the agent is shown: the field's own description isn't advertised for this type.
         assert.include(
           KinLeadToolkit.tools.kin_hand_off.description,
-          "When a teammate asked, they read your request in their chat with that agent",
+          "When a teammate asked, they read your request there",
         );
         yield* mate.ask("meera-event", "Why did the deploy fail?");
         yield* handoff.handOff(scopeFor(chief), {

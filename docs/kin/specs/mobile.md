@@ -6,7 +6,7 @@ Status: draft, 7 Nov 2026. Covers DESIGN.md sections 5, 7 and 8 for the phase 1 
 
 ## Goal
 
-The owner opens Avalon Flow on the phone and sees one chat list, and **Home** beside it with what needs them and what is new. They message their lead in a direct chat. The lead's messages carry native cards: a task card that opens the T3 thread doing the work, and a deferral card with its buttons. The same buttons appear on the notification and the lock screen.
+The owner opens Avalon Flow on the phone and sees one chat list, and **Home** behind the bell with what needs them and what is new. They message their lead in a direct chat. The lead's messages carry native cards: a task card that opens the T3 thread doing the work, and a deferral card with its buttons. The same buttons appear on the notification and the lock screen.
 
 Out of scope for phase 1: groups and the floor manager (phase 2), generated HTML widgets (phase 2), live widgets, Live Activities and the home screen agenda widget (phase 3), the space switcher (phase 5). Phone-signed approvals are retired; historical cards remain read-only.
 
@@ -214,7 +214,7 @@ Every screen handles the same seven states. Each state's copy is fixed below.
 - **Outbox keying.** The outbox is keyed by environment and chat, not by person. That holds while an org has one person per device. Once orgs have more than one person, key entries by person too, so one person's unsent messages never go out under another's session.
 - New messages arrive on the stream, live or in a reconnect backlog. While the reader is at the end, the list follows; otherwise a "New messages" pill counts others' messages past the latest one the reader has had on screen.
 
-**Home (`KinWaitingScreen`), the first tab.** What needs the person, as the same native cards the chat shows, each with its buttons; under it what Avalon Flow told them. The tab counts what needs them; news alone is a dot, and opening the tab reads it. Each card links to its message in the chat: "Open in chat" scrolls to it.
+**Home (`KinWaitingScreen`), behind the bell on Chats, titled Notifications.** What needs the person, as the same native cards the chat shows, each with its buttons; under it what Avalon Flow told them. The bell counts what needs them; news alone is a dot, and opening it reads it. Each card links to its message in the chat: "Open in chat" scrolls to it.
 
 ### Native cards (`features/chats/widgets/`, new)
 

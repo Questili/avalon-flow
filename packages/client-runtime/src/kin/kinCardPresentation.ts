@@ -500,7 +500,8 @@ function lastRunLine(
       // Held by a trouble on Kin's computer: the note is why, as the trouble's own card says it.
       return note === "" ? "Running now." : `Waiting to run: ${note.replace(/\.$/, "")}.`;
     case "posted":
-      return note === "" ? `Last run ${at}.` : `Last run ${at}: ${note}`;
+      // What it said is a message in this chat.
+      return `Last run ${at}.`;
     case "failed":
       return `The run at ${at} didn't finish.`;
     case "skipped":
@@ -552,8 +553,7 @@ export function kinScheduledTaskCardView(
     title,
     agent: null,
     lines,
-    countdown:
-      open && card.status === "active" && nextMs !== null ? { to: nextMs, kind: "run" } : null,
+    countdown: null,
     actions: canAct
       ? [
           ...(running ? [] : [actions.run_now]),

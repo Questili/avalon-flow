@@ -40,9 +40,7 @@ export const ReviewResult = Schema.Struct({
   next: Schema.String,
 });
 export const LinkInput = Schema.Struct({
-  entry: TrimmedNonEmptyString.pipe(
-    Schema.annotateEncoded({ description: "The record's id from space_find." }),
-  ),
+  entry: TrimmedNonEmptyString.pipe(Schema.annotateEncoded({ description: "From space_find." })),
   url: TrimmedNonEmptyString.pipe(
     Schema.annotateEncoded({ description: "A GitHub issue or pull request URL." }),
   ),

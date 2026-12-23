@@ -17,6 +17,7 @@ import { useKinOpenSpaceWaits } from "../useKinSidebarAttention";
 import { useKinCompanyCountry, useKinHomeCurrency } from "../useKinCompany";
 import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { EngineGonePage } from "./EngineArchived";
+import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineManageMenu } from "./EngineManage";
 import {
   LiveListRead,
@@ -35,6 +36,9 @@ interface Opening {
   readonly opensIn: KinChatOpensIn;
   readonly onOpen: (record: string | null, how?: EngineOpening) => void;
   readonly onLeave: (record: string) => void;
+  /** What just went live from here with nobody but owners in it. */
+  readonly asks: ReadonlyArray<string>;
+  readonly onAsked: () => void;
   /** The record the open one was opened from. */
   readonly under: string | undefined;
   readonly onTab: (tab: { readonly space: string; readonly screen?: string }) => void;
@@ -123,6 +127,16 @@ function ViewerPage(props: KinWorkTarget & Opening) {
       host={host}
       main={props.opensIn === "main"}
       place={place}
+      notice={
+        props.asks.length === 0 ? undefined : (
+          <EngineAskPeople
+            target={target}
+            spaces={props.asks}
+            online={host.online}
+            onDone={props.onAsked}
+          />
+        )
+      }
     />
   );
 }

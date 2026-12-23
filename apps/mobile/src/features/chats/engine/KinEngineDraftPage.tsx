@@ -20,10 +20,9 @@ import { useKinListPull } from "../components/useKinListPull";
 import { kinHaptics } from "../kinHaptics";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
-import { EngineDraft, type EngineCardSaid } from "./EngineDraft";
+import { EngineDraft } from "./EngineDraft";
 import { EngineTryAs } from "./EngineTryAs";
 import { EngineWaiting } from "./EngineWaiting";
-import { EngineAskPeople } from "./govern/EngineAskPeople";
 import { useKinEngineOwner } from "./govern/useKinEngineGovern";
 import { KinEnginePage } from "./KinEnginePage";
 import {
@@ -60,9 +59,6 @@ export function KinEngineDraftPage(props: {
   /** Goes up when someone else saves the draft, whose made-up records then start again. */
   const [version, setVersion] = useState(0);
   const [changed, setChanged] = useState<string | null>(null);
-  /** What just went live with nobody but owners in it. */
-  const [asks, setAsks] = useState<ReadonlyArray<string>>([]);
-  const [said, setSaid] = useState<EngineCardSaid | null>(null);
 
   const held = useKinEngineDraft(target, draftId);
   const { draft } = held;
@@ -109,6 +105,8 @@ export function KinEngineDraftPage(props: {
   });
 
   const back = () => navigation.goBack();
+  const openLive = (space: string, asks?: ReadonlyArray<string>) =>
+    navigation.dispatch(StackActions.replace("KinEngine", { ...target, space, asks }));
   if (draft._tag === "refused")
     return (
       <KinWorkFrame title={gt`Draft`} onBack={back}>
@@ -145,33 +143,20 @@ export function KinEngineDraftPage(props: {
           problem={publish.problem ?? held.problem}
           chief={chief}
           zone={zone}
-          said={said}
-          onSaid={setSaid}
           onCheck={check}
-          onPublish={(card, answer, why) =>
-            void publish.publish(card, answer, why).then((result) => {
-              if (result.ok) {
-                kinHaptics.success();
-                setAsks(result.asks ?? []);
-              } else kinHaptics.error();
-              again();
+          onPublish={(card, why) =>
+            void publish.publish(card, why).then((result) => {
+              if (!result.ok) {
+                kinHaptics.error();
+                return again();
+              }
+              kinHaptics.success();
+              openLive(value.space, result.asks);
             })
           }
           onConnect={() => navigation.navigate("KinConnections", { ...target })}
-          onOpenLive={() =>
-            navigation.dispatch(
-              StackActions.replace("KinEngine", { ...target, space: value.space }),
-            )
-          }
+          onOpenLive={() => openLive(value.space)}
         />
-        {asks.length === 0 ? null : (
-          <EngineAskPeople
-            target={target}
-            spaces={asks}
-            online={online}
-            onDone={() => setAsks([])}
-          />
-        )}
         {value.live === true || value.problems.length > 0 || studio === null ? null : (
           <>
             <EngineTryAs roles={studio.roles} role={role} onRole={setRole} />

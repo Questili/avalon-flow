@@ -131,6 +131,49 @@ const blank = (value: KinDraftValue | undefined) => {
   return typeof value === "string" ? value.trim() === "" : value.length === 0;
 };
 
+const pickedOn = (draft: KinEngineDraft, link: string) => {
+  const held = draft[link];
+  return typeof held === "object" ? (held[0]?.id ?? null) : null;
+};
+/** The records picked on a new one's form that others of its fields start from, by the link's name. */
+export const kinFormTells = (
+  doable: KinEngineDoable,
+  draft: KinEngineDraft,
+): ReadonlyMap<string, string | null> => {
+  const start = kinFormStart(doable);
+  return new Map(
+    doable.asks.flatMap(({ from }) => {
+      if (doable.id !== "add" || from === undefined) return [];
+      const id = pickedOn(draft, from);
+      return id === pickedOn(start, from) ? [] : [[from, id] as const];
+    }),
+  );
+};
+/** What those fields start as now. `forms` is this form as it opens on each record picked. */
+export const kinFormTold = (
+  doable: KinEngineDoable,
+  forms: ReadonlyMap<string, KinEngineDoable | undefined>,
+): KinEngineDraft =>
+  Object.fromEntries(
+    doable.asks.flatMap(({ name, from }) =>
+      from === undefined || !forms.has(from)
+        ? []
+        : [
+            [
+              name,
+              kinDraftValue(forms.get(from)?.asks.find((field) => field.name === name)?.start),
+            ],
+          ],
+    ),
+  );
+
+/** What a step's form starts as once the record says: `form` is the same step as that record begins it. */
+export const kinFormBegun = (form: KinEngineDoable | undefined): KinEngineDraft =>
+  Object.fromEntries(
+    (form?.asks ?? []).flatMap(({ name, start }) =>
+      start === undefined ? [] : [[name, kinDraftValue(start)]],
+    ),
+  );
 /** The word on a form's button: its title already says what is being done. */
 export const kinFormSave = (doable: KinEngineDoable, m: M = mSource): string =>
   doable.confirm || doable.asks.length === 0

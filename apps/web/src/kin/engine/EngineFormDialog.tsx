@@ -1,3 +1,4 @@
+import { kinEngineToday } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinActSays, type KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
@@ -16,6 +17,7 @@ import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import {
   kinPickAdded,
   kinPickAddForm,
+  kinPickAddNow,
   kinPickNear,
   kinRowBeside,
   type KinPickAdd,
@@ -39,7 +41,7 @@ import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surface
 import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import { EngineField } from "./EngineForm";
 import type { EngineHost } from "./engineHost";
-import { useKinEngineUnseen } from "./kinEngineHooks";
+import { useKinEngineTold, useKinEngineUnseen } from "./kinEngineHooks";
 
 /** What an amount is counted in stands right after the first amount, not at the form's end. */
 const besideAmount = (fields: KinEngineDoable["asks"]): KinEngineDoable["asks"] => {
@@ -79,7 +81,8 @@ export function EngineFormDialog(props: {
   const m = useMessages();
   const start = kinFormStart(can, row);
   const [typed, setTyped] = useState<KinEngineDraft>({});
-  const draft = { ...start, ...typed };
+  const told = useKinEngineTold(host.target, can, { ...start, ...typed }, row);
+  const draft = { ...start, ...told, ...typed };
   const parts = kinFormParts(can, start, props.about, draft);
   const isBlank = (field: KinEngineDoable["asks"][number]) => start[field.name] === "";
   // What still has to be said, else the first thing there is to type over.
@@ -171,11 +174,26 @@ export function EngineFormDialog(props: {
     setTyped((held) => ({ ...held, [name]: next }));
     if (answer !== null) setAnswer(null);
   };
-  const link = ({ field }: Adding, made: KinCellPart) => {
+  const link = ({ field }: Pick<Adding, "field">, made: KinCellPart) => {
     const held = draft[field.name];
     const many = "many" in field.type && field.type.many && typeof held === "object";
     put(field.name, many ? [...held.filter((one) => one.id !== made.id), made] : [made]);
     setAdding(null);
+  };
+  const addTo = async (field: Adding["field"], add: Adding["add"], words: string) => {
+    const now = kinPickAddNow(add, words);
+    if (now !== null) {
+      setBusy(true);
+      const next = await host.act([now], []);
+      setBusy(false);
+      const made = next._tag === "done" ? kinPickAdded(add, next, [now], m) : null;
+      if (made !== null) {
+        link({ field }, made);
+        return requestAnimationFrame(() => focus(field.name));
+      }
+    }
+    // Its own form says what stood in the way.
+    setAdding({ field, add, can: kinPickAddForm(add, words) });
   };
   return (
     <KinSettingsFormDialog
@@ -256,6 +274,7 @@ export function EngineFormDialog(props: {
             mark={markOf(field)}
             currency={amountCurrency(field)}
             country={host.country}
+            today={kinEngineToday(host)}
             busy={busy}
             first={can.id === "add" && begin !== undefined ? field === begin : at === 0}
             stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}
@@ -265,7 +284,7 @@ export function EngineFormDialog(props: {
             space={props.space}
             saves={host.saves}
             near={kinPickNear(can.asks, draft, field.name)}
-            onAdd={(add, words) => setAdding({ field, add, can: kinPickAddForm(add, words) })}
+            onAdd={(add, words) => void addTo(field, add, words)}
             onChange={(next) => put(field.name, next)}
           />
         ))}
@@ -288,7 +307,11 @@ export function EngineFormDialog(props: {
       </div>
       {refusal === null || named !== null ? null : (
         // Opening one from here would throw away the form underneath.
-        <Refusal answer={refusal} onOpen={onChoose === undefined ? open : undefined} />
+        <Refusal
+          answer={refusal}
+          said={shown.some((field) => field.name === refusal.field)}
+          onOpen={onChoose === undefined ? open : undefined}
+        />
       )}
       {same === null ? null : <LooksTheSame answer={same} onOpen={open} onChoose={onChoose} />}
     </KinSettingsFormDialog>
@@ -298,14 +321,18 @@ export function EngineFormDialog(props: {
 /** Why it wasn't done, and the records that would let it through. */
 export function Refusal(props: {
   readonly answer: KinRefusal;
+  /** The field it is about already says why, so only what would let it through is left to say. */
+  readonly said?: boolean;
   readonly onOpen: ((row: KinEngineRow) => void) | undefined;
 }) {
   const gt = useGT();
   return (
     <div className="flex flex-col gap-3" data-engine-refusal>
-      <Alert variant="warning">
-        <AlertDescription>{props.answer.say}</AlertDescription>
-      </Alert>
+      {props.said === true ? null : (
+        <Alert variant="warning">
+          <AlertDescription>{props.answer.say}</AlertDescription>
+        </Alert>
+      )}
       {props.answer.fix.length === 0 ? null : (
         <FixRows
           label={gt`Change one of these first`}

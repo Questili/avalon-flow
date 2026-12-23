@@ -322,18 +322,14 @@ it.effect(
 
       // Publish card names the migration!
       const asked = yield* build.askToPublish(OWNER, "pipeline");
-      assert.isTrue(asked.cards.length >= 1);
-      const allLines = asked.cards.flatMap((c) => c.lines).join(" ");
+      const allLines = asked.card.lines.join(" ");
       assert.isTrue(allLines.includes("Deciding") || allLines.includes("proposal"), allLines);
 
       // Tapping publish migrates both deals to "deciding" and publishes v2!
-      for (const card of asked.cards) {
-        yield* build.publish(OWNER, {
-          draftId: card.draftId,
-          checkId: card.checkId,
-          ...(card.question ? { answer: asked.draft.asked?.answer } : {}),
-        });
-      }
+      yield* build.publish(OWNER, {
+        draftId: asked.card.draftId,
+        checkId: asked.card.checkId,
+      });
 
       const list = yield* store.list(ORG, OWNER_WHO, { kind: "deals" });
       assert.strictEqual(list?.count, 2);
@@ -435,13 +431,10 @@ it.effect(
       }
 
       const asked = yield* build.askToPublish(OWNER, "pipeline");
-      for (const card of asked.cards) {
-        yield* build.publish(OWNER, {
-          draftId: card.draftId,
-          checkId: card.checkId,
-          ...(card.question ? { answer: asked.draft.asked?.answer } : {}),
-        });
-      }
+      yield* build.publish(OWNER, {
+        draftId: asked.card.draftId,
+        checkId: asked.card.checkId,
+      });
 
       const list = yield* store.list(ORG, OWNER_WHO, { kind: "deals" });
       assert.strictEqual(list!.rows[0]!.cells.category, "build");
@@ -582,13 +575,10 @@ it.effect("works on the real shipped starter Spaces (deals, tasks, clients, spen
     assert.strictEqual(appliedDeals._tag, "draft");
     yield* Stream.runCollect(build.check(OWNER, "deals"));
     const askedDeals = yield* build.askToPublish(OWNER, "deals");
-    for (const card of askedDeals.cards) {
-      yield* build.publish(OWNER, {
-        draftId: card.draftId,
-        checkId: card.checkId,
-        ...(card.question ? { answer: askedDeals.draft.asked?.answer } : {}),
-      });
-    }
+    yield* build.publish(OWNER, {
+      draftId: askedDeals.card.draftId,
+      checkId: askedDeals.card.checkId,
+    });
     const dealRows = yield* store.list(ORG, OWNER_WHO, { kind: "deals" });
     assert.strictEqual(dealRows!.rows[0]!.stage, "deciding");
 
@@ -612,13 +602,10 @@ it.effect("works on the real shipped starter Spaces (deals, tasks, clients, spen
     assert.strictEqual(appliedSpend._tag, "draft");
     yield* Stream.runCollect(build.check(OWNER, "spending"));
     const askedSpend = yield* build.askToPublish(OWNER, "spending");
-    for (const card of askedSpend.cards) {
-      yield* build.publish(OWNER, {
-        draftId: card.draftId,
-        checkId: card.checkId,
-        ...(card.question ? { answer: askedSpend.draft.asked?.answer } : {}),
-      });
-    }
+    yield* build.publish(OWNER, {
+      draftId: askedSpend.card.draftId,
+      checkId: askedSpend.card.checkId,
+    });
     const expRows = yield* store.list(ORG, OWNER_WHO, { kind: "expenses" });
     assert.strictEqual(expRows!.rows[0]!.cells.category, "office");
   }),
@@ -710,13 +697,10 @@ it.effect("persists looks+undo and stage migration end-to-end on real SQLite tab
     if (last?._tag === "finished") assert.strictEqual(last.report.result, "passed");
 
     const asked = yield* build.askToPublish(OWNER, "pipeline");
-    for (const card of asked.cards) {
-      yield* build.publish(OWNER, {
-        draftId: card.draftId,
-        checkId: card.checkId,
-        ...(card.question ? { answer: asked.draft.asked?.answer } : {}),
-      });
-    }
+    yield* build.publish(OWNER, {
+      draftId: asked.card.draftId,
+      checkId: asked.card.checkId,
+    });
 
     const rows = yield* store.list(ORG, OWNER_WHO, { kind: "deals" });
     assert.strictEqual(rows?.count, 1);
@@ -855,12 +839,10 @@ it.effect(
       assert.isDefined(before);
       assert.isUndefined(readBody("pipeline", before!.body).def?.kinds.deals?.stages?.proposal);
 
-      const { cards, draft } = yield* build.askToPublish(OWNER, "pipeline");
-      const card = cards.at(-1)!;
+      const { card } = yield* build.askToPublish(OWNER, "pipeline");
       const tap = build.publish(OWNER, {
         draftId: card.draftId,
         checkId: card.checkId,
-        ...(card.question ? { answer: draft.asked?.answer } : {}),
       });
       const refused = yield* Effect.flip(tap);
       assert.include(refused.message, "Late");

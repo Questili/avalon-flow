@@ -1,9 +1,11 @@
+import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinMadeBy } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import {
   kinPickAdded,
   kinPickAddForm,
+  kinPickAddNow,
   type KinPickAdd,
 } from "@t3tools/client-runtime/kin/engine/picks";
 import type { KinEngineDoable, KinEngineRow } from "@t3tools/contracts";
@@ -34,6 +36,8 @@ type Params = {
   readonly space: string;
   readonly doable: KinEngineDoable;
   readonly row: KinEngineRow | null;
+  /** The company's day, as the page that opened this was told it. */
+  readonly today?: string | undefined;
   /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
   readonly about?: KinEngineRow;
   /** Of the record this is about: a payment on a dollar invoice is typed in dollars. */
@@ -56,7 +60,6 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const navigation = useNavigation();
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
   const [typed, setTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const leave = useKinAskBeforeDiscard(typed && !busy);
@@ -71,6 +74,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const home = useKinHomeCurrency(target);
   const country = useKinCompanyCountry(target);
   const { zone } = useKinWorkZone(target);
+  const now = kinEngineNow(params.today, useNowMinuteMs(), zone ?? undefined);
   const { send, sendStep, sayAdded } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
@@ -110,7 +114,13 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
           give(kinPickAdded(into.add, said, commands, m));
         return said;
       }}
-      onAdd={(add, words, picked) => {
+      onAdd={async (add, words, picked) => {
+        const now = kinPickAddNow(add, words);
+        if (now !== null) {
+          const said = await send([now]);
+          const part = said._tag === "done" ? kinPickAdded(add, said, [now], m) : null;
+          if (part !== null) return picked(part);
+        }
         awaitEngineAdd(key, picked);
         navigation.dispatch(
           StackActions.push("KinEngineForm", {
@@ -118,6 +128,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
             space: params.space,
             doable: kinPickAddForm(add, words),
             row: null,
+            today: params.today,
             into: { key, add },
           }),
         );

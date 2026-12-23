@@ -430,11 +430,21 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     own !== undefined && says(own)
       ? own
       : (cells.findLast((one) => one.column.type._tag === "money" && says(one)) ?? own);
+  // "7.5 hrs" beside "40 hrs" has to say which is which.
+  const isTwin = ({ name, column: { type } }: KinCellLook) =>
+    type._tag === "number" &&
+    type.unit !== undefined &&
+    plan.block.columns.some(
+      (other) =>
+        other.name !== name && other.type._tag === "number" && other.type.unit === type.unit,
+    );
+  const named = (one: KinCellLook) =>
+    isTwin(one) && one.text !== null ? `${one.label} ${one.text}` : labelled(one);
   // Beside another amount, or in place of the list's own, an amount has to say which it is.
   const isOneOfSome =
     last?.name !== plan.trailing?.name ||
     cells.filter((one) => one.column.type._tag === "money" && says(one)).length > 1;
-  const trailing = last && isOneOfSome ? { ...last, text: labelled(last) } : last;
+  const trailing = last && (isOneOfSome || isTwin(last)) ? { ...last, text: named(last) } : last;
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
@@ -481,7 +491,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
         !(whole === "said" && one.name === block.facts?.level?.left) &&
         !(saysNothing(one, row.cells[one.name]) && one.name !== level && !isNoneLeft(one)) &&
         // One with no number yet goes by such words of its own: "Orbit · Booking app".
-        !(one.text !== null && [title, ...title.split(" · ")].includes(one.text)) &&
+        !(one.text !== null && [title, ...title.split(PARTED)].includes(one.text)) &&
         one !== last &&
         one.name !== led &&
         one.name !== plan.group &&
@@ -502,13 +512,13 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
               ? m(COPY.left(one.text ?? ""))
               : isNamedDay(one)
                 ? namedDay(one, context)
-                : labelled(one),
+                : named(one),
     }));
   const spoken = [
     leadSpoken(lead, context),
     title,
     ...second.filter((one) => one.name !== level).map((one) => one.text),
-    last === undefined || last.name === level ? null : labelled(last),
+    last === undefined || last.name === level ? null : named(last),
     // Three facts may leave no room for the word itself.
     late !== null && second.some((one) => one.text === late) ? null : late,
   ].filter((one) => one !== null);
@@ -533,6 +543,8 @@ const trailingOf = ({ columns, totals }: KinEngineListBlock) =>
   columns.findLast((one) => one.type._tag === "money") ??
   columns.findLast((one) => one.type._tag === "number" && one.type.unit !== undefined);
 
+/** What stands between the parts of a title. */
+const PARTED = " · ";
 /** The column a row's title is written from: the same text in every row that has it filled. */
 function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
   if (block.rows.length === 0) return block.columns.find((one) => one.type._tag === "text") ?? null;
@@ -540,15 +552,29 @@ function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
     const cell = row.cells[column.name];
     if (cell === null || cell === undefined) return null;
     if (column.type._tag === "date" && typeof cell === "string")
-      return row.title.endsWith(kinDayName(cell));
+      return !row.title.includes(PARTED) && row.title.endsWith(kinDayName(cell));
     return cell === row.title || kinCellText(column.type, cell, context) === row.title;
   };
-  return (
-    block.columns.find((column) => {
-      const answers = block.rows.map((row) => says(column, row));
-      return answers.includes(true) && !answers.includes(false);
-    }) ?? null
+  const whole = block.columns.find((column) => {
+    const answers = block.rows.map((row) => says(column, row));
+    return answers.includes(true) && !answers.includes(false);
+  });
+  if (whole !== undefined) return whole;
+  // Known by several things, each with a column of its own: the first names it, the rest are beside it.
+  const titles = block.rows.map((row) => row.title.split(PARTED));
+  const shown = titles[0]!.map((_, at) =>
+    block.columns.find((column) =>
+      block.rows.every((row, index) => {
+        const cell = row.cells[column.name] ?? null;
+        const part = titles[index]![at];
+        return column.type._tag === "date" && typeof cell === "string"
+          ? part === kinDayName(cell)
+          : part !== undefined && kinCellText(column.type, cell, context) === part;
+      }),
+    ),
   );
+  const isEach = titles.every((one) => one.length === shown.length);
+  return isEach && shown.every((one) => one !== undefined) ? (shown[0] ?? null) : null;
 }
 
 const linksTo = (row: KinEngineRow, name: string, id: string) => {
@@ -1036,7 +1062,8 @@ export function kinUnused(
   readonly add: KinEngineDoable | null;
 } | null {
   const m = resolver(context);
-  // Every list and number this page has is closed to them, and a blank page would look broken.
+  // A total over the records they may open is left out while there are none, and a blank page would
+  // look broken.
   if (page.unused !== true)
     return page.about === undefined && page.blocks.every((one) => one._tag === "buttons")
       ? { title: m(COPY.pageClosed), detail: m(COPY.pageClosedAsk), add: null }

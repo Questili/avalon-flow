@@ -74,7 +74,7 @@ The full list is in [Who sees and does what](./kin.md#who-sees-and-does-what).
 ## 6. Make it yours
 
 Each person arranges their own Spaces. On the web, use the **…** beside a Space in the sidebar to move
-it or hide it. On the phone, open **All Spaces** and pin up to two to the bottom bar. It doesn't
+it or hide it. On the phone, open **All Spaces** and pin up to three to the bottom bar. It doesn't
 change anyone else's.
 
 Owners can ask the Chief of staff for new Spaces in their own direct chat with

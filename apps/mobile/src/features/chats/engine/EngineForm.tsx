@@ -31,7 +31,7 @@ import { EngineAnswerBody } from "./EngineSheets";
 import { engineCurrencyOf } from "./enginePage";
 import type { EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
-import { useKinEngineUnseen } from "./useKinEngine";
+import { useKinEngineTold, useKinEngineUnseen } from "./useKinEngine";
 
 /** Above what was typed there is room to name this many records. */
 const NAMED_AT_MOST = 3;
@@ -74,7 +74,9 @@ export function EngineForm(props: EngineFormProps) {
   const m = useMessages();
   const { doable, context } = props;
   const row = props.row ?? undefined;
-  const [draft, setDraft] = useState<KinEngineDraft>(() => kinFormStart(doable, row));
+  const [typed, setTyped] = useState<KinEngineDraft>({});
+  const begun = { ...kinFormStart(doable, row), ...typed };
+  const draft = { ...begun, ...useKinEngineTold(props.target, doable, begun, row), ...typed };
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
@@ -168,7 +170,7 @@ export function EngineForm(props: EngineFormProps) {
   const rows = doable.id === "add" && props.onChoose === undefined && props.about !== undefined;
   const saved = () => {
     if (!again.current) return props.onSaved();
-    setDraft(kinFormStart(doable, row));
+    setTyped({});
     setChecked(false);
     props.onTyped(false);
     setShow({ field: null });
@@ -236,7 +238,7 @@ export function EngineForm(props: EngineFormProps) {
         onUploading={(on) => setUploading((count) => count + (on ? 1 : -1))}
         onAdd={props.onAdd}
         onChange={(value) => {
-          setDraft((held) => ({ ...held, [field.name]: value }));
+          setTyped((held) => ({ ...held, [field.name]: value }));
           if (answer?._tag === "same") acts.clear();
           props.onTyped(true);
         }}

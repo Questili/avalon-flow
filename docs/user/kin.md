@@ -10,8 +10,8 @@ A coding agent you set up earlier has Avalon Flow under the name `kin` in its se
 working, so there is no need to add it again under the new name.
 
 A [Space](./kin-spaces.md) holds what your company keeps track of, such as jobs, orders or bills.
-On your phone, tap **All Spaces** (the grid at the top of Home) to open any Space you can see, and
-**Being built** drafts for owners. Pin up to two there to keep them in the bottom bar, after
+On your phone, tap **All Spaces** (the grid at the top of Notifications, behind the bell on Chats) to open any Space you can see, and
+**Being built** drafts for owners. Pin up to three there to keep them in the bottom bar, after
 **Home**, **Chats** and **Files**. Until you choose, the bar has the two with the most waiting on you.
 
 To search on your phone, pull down at the top of Chats and type. It finds conversations; tap

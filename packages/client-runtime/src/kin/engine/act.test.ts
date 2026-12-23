@@ -1,4 +1,9 @@
-import type { KinEngineActResult, KinEngineCommand, KinEngineListBlock } from "@t3tools/contracts";
+import type {
+  KinEngineActResult,
+  KinEngineCommand,
+  KinEngineDoable,
+  KinEngineListBlock,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -11,6 +16,8 @@ import {
   kinFormCommand,
   kinFormParts,
   kinFormStart,
+  kinFormTells,
+  kinFormTold,
   kinSameChoices,
   kinUndo,
 } from "./forms.ts";
@@ -20,6 +27,7 @@ import {
   kinPickAdded,
   kinPickAddForm,
   kinPickAddLabel,
+  kinPickAddNow,
   kinPicked,
   kinPickNear,
   kinPickRead,
@@ -66,6 +74,41 @@ it("leads with the next step, not with a way out that jumps past others", () => 
   expect(kinActLeads(move("approved"), stages, "asked")).toBe(true);
   expect(kinActLeads(move("cancelled"), stages, "approved")).toBe(false);
   expect(kinActLeads(move("done"), ["open", "doing", "done"], "doing")).toBe(true);
+});
+
+it("starts fields again from the record picked on a new one, and blank while nothing says", () => {
+  const sale = (item: string | null, price: number | null): KinEngineDoable => ({
+    id: "add",
+    kind: "sales",
+    label: "Add sale",
+    confirm: false,
+    asks: [
+      {
+        name: "item",
+        label: "Item",
+        type: { _tag: "link", kind: "items", many: false },
+        need: true,
+        ...(item === null ? {} : { start: { _tag: "links", to: [{ id: item, title: item }] } }),
+      },
+      {
+        name: "each",
+        label: "Each",
+        type: { _tag: "number", places: 0 },
+        need: true,
+        from: "item",
+        ...(price === null ? {} : { start: price }),
+      },
+    ],
+  });
+  const opened = sale("items:1", 450);
+  const start = kinFormStart(opened);
+  expect(kinFormTells(opened, start)).toEqual(new Map());
+  const tells = kinFormTells(opened, { ...start, item: [{ id: "items:2", text: "Two" }] });
+  expect(tells).toEqual(new Map([["item", "items:2"]]));
+  expect(kinFormTold(opened, new Map([["item", sale("items:2", 600)]]))).toEqual({ each: "600" });
+  // Never the price of the one picked before.
+  expect(kinFormTold(opened, new Map([["item", undefined]]))).toEqual({ each: "" });
+  expect(kinFormTold(opened, new Map())).toEqual({});
 });
 
 describe("a tap", () => {
@@ -306,6 +349,12 @@ describe("adding what a field points at", () => {
     const form = kinPickAddForm(picked.add!, " Heron ");
     const made = kinFormCommand(form, kinFormStart(form));
     if (!made.ok || made.command === null) throw new Error("not sent");
+    expect(kinPickAddNow(picked.add!, " Heron ")).toEqual(made.command);
+    expect(kinPickAddNow(picked.add!, " ")).toBeNull();
+    const [name] = picked.add!.can.asks;
+    const length = { ...name!, name: "length", need: true };
+    const more = { ...picked.add!.can, asks: [name!, length] };
+    expect(kinPickAddNow({ ...picked.add!, can: more }, "Heron")).toBeNull();
     const wrote = [{ id: "boats:2", kind: "boats", rev: 1 }];
     expect(kinPickAdded(picked.add!, { _tag: "done", seq: 2, wrote }, [made.command])).toEqual({
       id: "boats:2",

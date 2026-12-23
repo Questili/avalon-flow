@@ -97,7 +97,7 @@ export interface GovernMenuEntry {
   readonly kind: "people" | "icon" | "manage";
 }
 
-/** What an owner's menu on a live Space offers: the two they come for most, then everything. */
+/** What an owner's menu on a live Space offers: the two they come for most, then the rest. */
 export const governMenuEntries = (
   owner: boolean,
   space: Pick<KinEngineCard, "space"> | null,

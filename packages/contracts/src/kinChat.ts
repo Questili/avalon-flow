@@ -872,6 +872,8 @@ export const KinChoiceCardState = Schema.Struct({
           subscriptions: Schema.optionalKey(Schema.Literal(true)),
         }),
       ),
+      /** The Space the tap put live, for the card to open. */
+      space: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(200))),
       /** Spaces the tap put live with nobody but owners in them: whoever tapped is asked who gets them. */
       unheld: Schema.optionalKey(
         Schema.Array(KinTrimmedText.check(Schema.isMaxLength(200))).check(Schema.isMaxLength(50)),

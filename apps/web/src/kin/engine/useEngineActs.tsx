@@ -21,7 +21,7 @@ import { useRef, useState } from "react";
 
 import { randomUUID } from "../../lib/utils";
 import { KinSettingsDialog } from "../settings/KinSettingsControls";
-import { toastKinDone, toastKinUndo } from "../kinUndoToast";
+import { closeKinUndo, toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
 import { manyCalls, stepNow } from "./engineManyCalls";
@@ -197,6 +197,10 @@ export function useEngineActs(input: {
     refocus(row.id);
     return answer._tag === "done";
   };
+  const ask = (next: Asking) => {
+    closeKinUndo();
+    setAsking(next);
+  };
   const run = async (can: KinEngineDoable, row: KinEngineRow | undefined): Promise<boolean> => {
     if (can.adds !== undefined && can.adds.count === undefined && row !== undefined) {
       setBusy(row.id);
@@ -207,7 +211,7 @@ export function useEngineActs(input: {
         m,
       );
       setBusy(null);
-      if (now.ok) setAsking({ can: now.can, row });
+      if (now.ok) ask({ can: now.can, row });
       else toastKinDone("", now.problem);
       return now.ok;
     }
@@ -216,14 +220,14 @@ export function useEngineActs(input: {
         .columns(row.kind)
         .filter((one) => one.editable && !one.worked)
         .map((one) => ({ name: one.name, label: one.label, type: one.type, need: false }));
-      setAsking({ can: { ...can, asks }, row });
+      ask({ can: { ...can, asks }, row });
       return true;
     }
     if (row !== undefined && !can.confirm && can.asks.length === 0 && can.id !== "add") {
       const made = kinFormCommand(can, {}, row);
       if (made.ok && made.command !== null) return send([made.command], row, can);
     }
-    setAsking({ can, row });
+    ask({ can, row });
     return true;
   };
   const dialog = (

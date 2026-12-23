@@ -231,6 +231,7 @@ const restoring = (action?: string) =>
 function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArray<string>) {
   if (place.id === "recovery-code" && words?.includes("password"))
     return "Avalon Flow has no passwords. You get back in with a linked device or a recovery code under Settings › Profile › Your devices (teammates without a linked device ask the owner or a co-owner for a new link).";
+  if (place.id === "home") return "On the phone, the bell on Chats.";
   if (place.id === "bottom-bar")
     return `${placeWords(place.web)} › … beside the Space › Move up, Move down or Hide for me`;
   const adding = opensForm(action);
@@ -498,7 +499,7 @@ const enabled = McpToolAccess.threadBoundGate(() => {
 
 const PlaceText = Schema.String.check(Schema.isMaxLength(80));
 const About = PlaceText.annotate({
-  description: "What the person wants to find or do, in their own words (≤80 characters).",
+  description: "Their own words (≤80 characters).",
 });
 export const PlaceInput = Schema.Struct({
   about: Schema.optional(About),
@@ -520,7 +521,7 @@ export function placeQueryText(input: typeof PlaceInput.Type): string | undefine
 export const KinPlaceToolkit = Toolkit.make(
   Tool.make("kin_place", {
     description:
-      "Where something lives in Avalon Flow, for a person to do it themselves (settings, export, download, backup, copy of data, where is…): the place on web and phone as Avalon Flow's own map gives it. Ask here before saying something cannot be done here. Only for what no tool of yours does. about: their words. A near list is not an answer: if none fits, say you couldn't find it.",
+      "Where something lives in Avalon Flow, for a person to do it themselves (settings, export, download, backup, where is…). Ask here before saying something cannot be done here. Only for what no tool of yours does. A near list is not an answer: if none fits, say you couldn't find it.",
     parameters: PlaceParameters,
     success: PlaceResult,
     failure: KinChatError,

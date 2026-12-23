@@ -32,7 +32,7 @@ export interface KinWorkTrailStep {
 }
 
 export interface KinWorkTrail {
-  /** More than the line under the feed says: several steps, a hand-off, or the agent's own words. */
+  /** More than the line under the feed says: several steps, a hand-off or a worker. */
   readonly saysMore: boolean;
   readonly steps: ReadonlyArray<KinWorkTrailStep>;
   /** When the earliest step still moving started, for one elapsed timer; null when none moves. */
@@ -54,11 +54,7 @@ const EMPTY_TRAIL: KinWorkTrail = {
   stoppable: null,
 };
 
-/**
- * Presence, hand-offs, working task cards and progress updates as one plain-English trail. An
- * agent's own progress update says more than its tool label, so it wins; the label reads as
- * "-ing" words otherwise.
- */
+/** Presence, hand-offs and working task cards as one plain-English trail, in "-ing" words. */
 export function kinWorkTrail(input: {
   readonly presence: ReadonlyArray<KinPresence>;
   readonly widgets: ReadonlyArray<KinWidget>;
@@ -81,15 +77,12 @@ export function kinWorkTrail(input: {
         : [],
     ),
   );
-  let saysMore = items.length > 1;
+  const saysMore = items.length > 1 || items.some((item) => item.kind !== "agent");
   const steps = items.map((item): KinWorkTrailStep => {
     const presence = item.agentId === null ? undefined : byAgent.get(item.agentId);
-    const label = presence?.label?.trim() || null;
-    const ownWords = item.doing === label ? null : item.doing;
-    if (item.kind !== "agent" || ownWords !== null) saysMore = true;
     const text =
       item.kind === "agent" && presence !== undefined
-        ? (ownWords ?? kinWorkTrailText(presence, input.now) ?? item.state)
+        ? (kinWorkTrailText(presence, input.now) ?? item.state)
         : item.held
           ? item.state
           : `${item.state}…`;

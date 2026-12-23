@@ -84,10 +84,6 @@ export class SpaceBuilding extends Context.Service<
     ) => Answer<KinEngineDraftView>;
     readonly drafts: (asker: SpaceAsker) => Answer<ReadonlyArray<KinEngineDraftCard>>;
     readonly draft: (asker: SpaceAsker, input: Draft) => Answer<KinEngineDraftView>;
-    readonly draftPage: (
-      asker: SpaceAsker,
-      input: Draft & { readonly screen?: string | undefined; readonly record?: string | undefined },
-    ) => Answer<KinEnginePageView>;
     readonly check: (
       asker: SpaceAsker,
       input: Draft,
@@ -96,7 +92,6 @@ export class SpaceBuilding extends Context.Service<
       asker: SpaceAsker,
       input: Draft & {
         readonly checkId: string;
-        readonly answer?: string | undefined;
         readonly why?: string | undefined;
       },
     ) => Answer<KinEnginePublished>;

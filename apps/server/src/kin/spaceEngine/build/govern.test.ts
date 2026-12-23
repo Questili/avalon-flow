@@ -169,13 +169,10 @@ const started = Effect.gen(function* () {
   const putLive = Effect.fnUntraced(function* (space: string) {
     const report = yield* saidBy(space);
     assert.strictEqual(report.result, "passed", JSON.stringify(report.problems));
-    const { draft, cards } = yield* build.askToPublish(rhea, space);
-    for (const card of cards) {
-      const answer = card.question === undefined ? {} : { answer: draft.asked?.answer };
-      const live = yield* build.publish(rhea, { draftId: space, checkId: card.checkId, ...answer });
-      asks.push(live.asks);
-    }
-    return cards.flatMap((card) => card.lines);
+    const { card } = yield* build.askToPublish(rhea, space);
+    const live = yield* build.publish(rhea, { draftId: space, checkId: card.checkId });
+    asks.push(live.asks);
+    return card.lines;
   });
   const publishBody = Effect.fnUntraced(function* (space: string, body: string) {
     const { problems } = yield* build.draftSave(rhea, { space, body });
@@ -551,8 +548,8 @@ it.effect("goes back and forward without losing a payment, and archives and retu
 
     yield* done("rhea", { do: "move", id: signs!, by: "close" });
     assert.deepEqual((yield* goBack(1)).problems, []);
-    const card = yield* putLive("orders");
-    assert.include(card.join(" "), "how on payments", "the card says what is taken away");
+    const said = yield* putLive("orders");
+    assert.include(said.join(" "), "how on payments", "the card says what is taken away");
     assert.include((yield* build.versions(rhea, "orders")).versions[0], { version: 3, backTo: 1 });
     assert.notProperty(yield* cells(first!), "how");
 
@@ -571,10 +568,10 @@ it.effect("goes back and forward without losing a payment, and archives and retu
     // An order packed after the card was made: the tap itself is refused.
     assert.deepEqual((yield* goBack(1)).problems, []);
     assert.strictEqual((yield* saidBy("orders")).result, "passed");
-    const { cards } = yield* build.askToPublish(rhea, "orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
     yield* done("rhea", { do: "move", id: menus!, by: "pack" });
     const late = yield* Effect.flip(
-      build.publish(rhea, { draftId: "orders", checkId: cards.at(-1)!.checkId }),
+      build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
     );
     assert.include(late.message, "“Menus”");
 
@@ -966,7 +963,7 @@ examples:
     });
     const report = yield* saidBy("calls");
     assert.strictEqual(report.result, "passed", JSON.stringify(report.problems));
-    const { cards } = yield* build.askToPublish(rhea, "calls");
-    assert.include(cards.flatMap((card) => card.lines).join(" "), "Zoya will have Sales again.");
+    const { card } = yield* build.askToPublish(rhea, "calls");
+    assert.deepEqual(card.lines, ["Owners and Zoya (Sales) can open them."]);
   }).pipe(Effect.provide(layer)),
 );

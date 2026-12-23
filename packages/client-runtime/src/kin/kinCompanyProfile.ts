@@ -336,13 +336,32 @@ const stored = (profile: KinCompanyProfile, id: KinCompanyFieldId): string | nul
   }
 };
 
-/** This device's region, such as GB from en-GB; null where its locale names none. */
+const ALPHABET = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+const keepsZone = (region: string, zone: string): boolean => {
+  const locale: Intl.Locale & { getTimeZones?: () => ReadonlyArray<string> | undefined } =
+    new Intl.Locale(`und-${region}`);
+  // An old code (UK, DD) reads as the country it is now.
+  return locale.region === region && locale.getTimeZones?.()?.includes(zone) === true;
+};
+const regionsByZone = new Map<string, string | null>();
+
+/**
+ * This device's country: where its clock is, since many computers outside the US are set to US
+ * English; else the one its locale names, such as GB from en-GB. Null where neither says.
+ */
 export function kinDeviceRegion(): string | null {
   try {
-    const locale =
-      (typeof navigator === "undefined" ? undefined : navigator.language) ??
-      Intl.DateTimeFormat().resolvedOptions().locale;
-    return /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(locale)?.[1] ?? null;
+    const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const language = (typeof navigator === "undefined" ? undefined : navigator.language) ?? locale;
+    const named = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(language)?.[1] ?? null;
+    if (named !== null && keepsZone(named, timeZone)) return named;
+    let zoned = regionsByZone.get(timeZone);
+    if (zoned === undefined) {
+      const codes = ALPHABET.flatMap((first) => ALPHABET.map((second) => first + second));
+      zoned = codes.find((code) => keepsZone(code, timeZone)) ?? null;
+      regionsByZone.set(timeZone, zoned);
+    }
+    return zoned ?? named;
   } catch {
     return null;
   }

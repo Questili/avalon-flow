@@ -1,3 +1,4 @@
+import { kinEngineToday } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import {
   KIN_MANY_ALL,
@@ -246,6 +247,7 @@ export function EngineManyDialog(props: {
           problem={form.problems[field.name] ?? null}
           currency={host.currency}
           country={host.country}
+          today={kinEngineToday(host)}
           busy={form.saving}
           first={at === 0}
           stray="leaves"

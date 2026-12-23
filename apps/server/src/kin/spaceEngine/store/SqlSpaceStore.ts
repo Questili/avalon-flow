@@ -90,7 +90,7 @@ import { linkingTo } from "./linking.ts";
 import { saveRecords } from "./save.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
-import { peopleNames, titlesOf } from "./titles.ts";
+import { everyoneNamed, peopleNames, titlesOf } from "./titles.ts";
 import { CurrentReadSession, sharedPassPlans, type ActiveReadSession } from "./readSession.ts";
 
 const PAGE = 50;
@@ -355,7 +355,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const { cursor, size: _, ...same } = ask;
         const asked = fingerprint([same, live.definition]).slice(0, 12);
         const after = cursor === undefined ? undefined : fromCursor(cursor, asked);
-        const plan = query().list(ask, after, size);
+        const people = ask.search?.trim() ? yield* provide(everyoneNamed(org)) : [];
+        const plan = query().list(ask, after, size, people);
         if (!plan) return undefined;
         const [page, sums] = pageAndSums(yield* run(plan.asked));
         const shown = page.slice(0, size);
@@ -1185,6 +1186,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             .filter((source) => !isKept(source) && !said.some((one) => one.space === source.space))
             .map(({ space, version }) => ({ did: "published" as const, space, version, said: [] }));
           yield* logged(org, "publish", ask.by, definition, [...unsaid, ...said]);
+          for (const one of ask.gives ?? [])
+            if (!(yield* setOne(org, one))) return yield* new Stale();
           return { ok: true as const, definition };
         }),
       )
@@ -1192,6 +1195,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         Effect.catchTags({
           "SpaceStore.Undone": ({ misfits }) =>
             Effect.succeed({ ok: false as const, say: misfits.map((one) => one.say).join(" ") }),
+          "SpaceStore.Stale": () =>
+            Effect.succeed({
+              ok: false as const,
+              say: "Someone it gives a role to has left, so nothing was published. Ask again.",
+            }),
         }),
       );
 

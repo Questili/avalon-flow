@@ -399,6 +399,83 @@ examples:
       "hand will see rooms and not what each is called, so every one reads the same. Unless that is meant, add name to roles.hand.rooms.show",
     ]);
   });
+  it("says a field another Space adds is shown to nobody, and where its example belongs", () => {
+    const shop = (show: ReadonlyArray<string>) =>
+      ({
+        space: "shop",
+        name: "Shop",
+        kinds: {
+          visits: {
+            title: "why",
+            fields: { why: { type: "text", need: true } },
+            stages: { booked: {}, done: {} },
+            moves: { finish: { from: ["booked"], to: "done" } },
+          },
+        },
+        roles: { desk: { visits: { see: "all", show, do: ["add"] } } },
+        examples: [
+          { say: "One.", today: "2026-12-22", steps: [{ add: "visits", with: { why: "Cut" } }] },
+        ],
+      }) as unknown as Def;
+    const passes = {
+      space: "passes",
+      name: "Passes",
+      uses: { visits: { fields: { pass: { type: "link", to: "passes" } } } },
+      kinds: {
+        passes: {
+          title: "name",
+          fields: { name: { type: "text", need: true } },
+          values: { used: "count(visits where stage = 'done')" },
+          rules: { few: { say: "Used up.", is: "used <= 1" } },
+        },
+      },
+    } as unknown as Def;
+    const said = (show: ReadonlyArray<string>) =>
+      check([shop(show), passes], { limits: SMALL }).notices.filter((one) =>
+        one.startsWith("Only owners"),
+      );
+    expect(said(["why", "stage"])).toEqual([
+      "Only owners will see or fill in visits.pass, which passes adds: no role in shop shows it. Unless that is meant, draft shop again with pass in roles.desk.visits.show",
+    ]);
+    expect(said(["why", "stage", "pass"])).toEqual([]);
+    const report = fullCheck({
+      sources: [shop(["why", "stage", "pass"]), passes].map((def) => ({
+        space: def.space!,
+        version: 1,
+        body: JSON.stringify(def),
+      })),
+      before: [],
+      depth: "full",
+    });
+    const used = report.problems.find((one) => one.place === "passes: kinds.passes.values.used");
+    expect(used?.say).toContain("Paste under examples of passes (");
+  });
+  it("says when everything a role sees is called by records it can't open", () => {
+    const def = (opens: boolean) =>
+      ({
+        space: "gate",
+        name: "Gate",
+        kinds: {
+          homes: { title: "name", fields: { name: { type: "text", need: true } } },
+          reads: {
+            title: "home",
+            fields: { home: { type: "link", to: "homes", need: true }, at: { type: "date" } },
+          },
+        },
+        roles: {
+          desk: {
+            reads: { see: "all", do: ["add"] },
+            ...(opens ? { homes: { see: "all", do: [] } } : {}),
+          },
+        },
+      }) as unknown as Def;
+    const said = (opens: boolean) =>
+      check(def(opens), { limits: SMALL }).notices.filter((line) => line.includes("Private"));
+    expect(said(true)).toEqual([]);
+    expect(said(false)).toEqual([
+      "desk will see every one of the reads called “Private” until they also hold a role that opens homes. Tell the owner to give both, or add something they can read to kinds.reads.title",
+    ]);
+  });
   it("says a role shows nothing by itself, with a fix that works as pasted", () => {
     const flats = {
       space: "flats",
@@ -435,6 +512,31 @@ examples:
     expect(note).toContain('{"clear":["kinds.visits.follows"]}');
     expect(said(site({}))).toEqual([]);
     expect(said(follows, follows)).toEqual([]);
+  });
+  it("takes one answer each on a posted kind as meant, and still asks about a plain double", () => {
+    const poll = (unique: ReadonlyArray<string>) =>
+      ({
+        space: "polls",
+        name: "Polls",
+        kinds: {
+          questions: { title: "what", fields: { what: { type: "text", need: true } } },
+          answers: {
+            title: "who",
+            posted: true,
+            fields: {
+              question: { type: "link", to: "questions", need: true },
+              who: { type: "person", need: true, start: "me" },
+              said: { type: "choice", of: ["for", "against"], need: true },
+            },
+            unique: { fields: unique, say: "Already answered." },
+          },
+        },
+        roles: {},
+      }) as unknown as Def;
+    const alike = (unique: ReadonlyArray<string>) =>
+      check(poll(unique), { limits: SMALL }).found.filter((one) => one.law === "alike");
+    expect(alike(["question", "who"])).toEqual([]);
+    expect(alike(["question", "who", "said"])).toHaveLength(1);
   });
   it("does not pass while a rule never refused anything", () => {
     const def = kennel();

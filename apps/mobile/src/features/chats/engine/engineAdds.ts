@@ -1,7 +1,7 @@
 import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
 
-/** Opens the kind's own form, with what was typed as its name, and hands back what was made there. */
+/** Adds one from what was typed, asking in the kind's own form when a name isn't enough, and hands it back. */
 export type EngineAdd = (
   add: KinPickAdd,
   typed: string,

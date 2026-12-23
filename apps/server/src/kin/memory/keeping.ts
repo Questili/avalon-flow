@@ -1,7 +1,3 @@
-/** What memory is for, written once: `memory_write` carries it and the nightly pass extracts by it. */
-export const MEMORY_RULE =
-  'Save only what will still matter weeks from now and you could not cheaply find out again: a lasting fact about the company, a client, a person or a project; how the owner wants things done; a decision with its reason; a promise made to or by someone, with its date as due. One item holds one thing, in a few sentences. Something to do later today, a follow-up or reminder minutes or hours away ("remind me in two hours", "get back to them after the pause"), or a promise due in under a day belongs in kin_defer rather than a memory commitment (memory items never fire reminders). A promise further out is an item, plus a reminder only if you must act on the day. Where work stands, progress and what you are waiting for are not memory (kin_journal takes what nothing else records), and neither is anything you can read again where it lives (a repo, a PR, a check, your access), small talk or a one-off request.';
-
 /** Fewer folded characters than this match almost any message, unless they are all of it. */
 const QUOTE_MIN = 12;
 

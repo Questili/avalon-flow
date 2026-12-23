@@ -52,11 +52,11 @@ export function DraftRoleBar(props: {
             </ToggleGroup>
           </div>
         </div>
-        {props.onReset === undefined ? null : (
+        {props.onReset === undefined || props.dirty !== true ? null : (
           <Button
             size="xs"
             variant="outline"
-            disabled={props.dirty !== true || props.resetting === true}
+            disabled={props.resetting === true}
             aria-busy={props.resetting === true}
             onClick={props.onReset}
           >
@@ -66,9 +66,7 @@ export function DraftRoleBar(props: {
         )}
       </div>
 
-      {active === undefined ? null : active.id === KIN_DRAFT_OWNER ? (
-        <p className="text-sm text-muted-foreground">{gt`Sees and can do everything in this Space.`}</p>
-      ) : (
+      {active === undefined || active.id === KIN_DRAFT_OWNER ? null : (
         <EngineRoleLines key={active.id} lines={active.says} />
       )}
 
@@ -97,9 +95,7 @@ export function DraftRoleBar(props: {
       ) : null}
 
       {props.interactive === true ? (
-        <p className="text-xs text-muted-foreground">
-          {gt`Try adding, editing or moving sample records below. Nothing real is changed.`}
-        </p>
+        <p className="text-xs text-muted-foreground">{gt`Sample records. Nothing real changes.`}</p>
       ) : null}
     </SpaceSurface>
   );

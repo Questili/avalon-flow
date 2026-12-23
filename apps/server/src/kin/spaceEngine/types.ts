@@ -403,6 +403,8 @@ export interface SpaceStore {
       readonly paused?: ReadonlyArray<string>;
       /** Records that change with it: both are saved, or neither. */
       readonly moving?: Moving;
+      /** Roles given with it: both, or neither. */
+      readonly gives?: ReadonlyArray<RolesGiven>;
     },
   ) => Io<
     | { readonly ok: true; readonly definition: number }

@@ -7,11 +7,10 @@ export type KinPhoneTabBody =
   | { readonly _tag: "accessEnded" }
   | { readonly _tag: "chats" }
   | { readonly _tag: "files" }
-  | { readonly _tag: "waiting" }
   | { readonly _tag: "engine"; readonly space: string };
 
 /**
- * What a phone dock tab draws: Home (`waiting`), Chats, Files, or one of the company's own Spaces.
+ * What a phone dock tab draws: Chats, Files, or one of the company's own Spaces.
  * Once access ends, every tab says so and nothing held on the phone is drawn.
  */
 export function kinPhoneTabBody(input: {
@@ -22,7 +21,6 @@ export function kinPhoneTabBody(input: {
   if (input.accessEnded) return { _tag: "accessEnded" };
   if (!input.company) return { _tag: "chats" };
   if (input.tab === "files") return { _tag: "files" };
-  if (input.tab === "waiting") return { _tag: "waiting" };
   const space = kinPhoneSpaceId(input.tab);
   if (space !== null) return { _tag: "engine", space };
   return { _tag: "chats" };

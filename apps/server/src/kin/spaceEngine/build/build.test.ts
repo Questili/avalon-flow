@@ -51,7 +51,7 @@ import { ENGINE_ID } from "../checker/engineId.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
 import { fullCheck } from "../checker/full.ts";
 import { playExamples } from "../examples.ts";
-import { compile, type Def } from "../lang.ts";
+import { compile } from "../lang.ts";
 import { parse, Problem } from "../parse.ts";
 import { iconOf } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
@@ -63,8 +63,7 @@ import type { Cmd, SpaceStore } from "../types.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
-import { cardLines, questionOf, sideOf } from "./card.ts";
-import { yaml } from "../yaml.ts";
+import { cardLines, sideOf } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
 import * as Tools from "./tools.ts";
@@ -238,13 +237,18 @@ const identity = Layer.succeed(KinIdentity, {
     }),
 } as unknown as KinIdentity["Service"]);
 /** Keeps each card's buttons, as the chat does, so a test can tap one. */
-let posted: Array<{ widgetId: string; options: ReadonlyArray<{ label: string }>; detail: string }> =
-  [];
+let posted: Array<{
+  widgetId: string;
+  question: string;
+  options: ReadonlyArray<{ label: string }>;
+  detail: string;
+}> = [];
 const ask: KinLevelGate["Service"]["ask"] = (_agent, input, bind) =>
   Effect.gen(function* () {
     const widget = { widgetId: `card-${posted.length + 1}` } as never as KinWidget;
     posted.push({
       widgetId: widget.widgetId,
+      question: input.question,
       options: input.options,
       detail: input.detail ?? "",
     });
@@ -391,15 +395,13 @@ const callOn = Effect.fnUntraced(function* (
 });
 const call = (name: string, args: Record<string, unknown>) => callOn(build, name, args);
 const owner = { orgId, personId: rhea, owner: true };
-const small = (cards: ReadonlyArray<ReadonlyArray<string>>) => {
-  for (const lines of cards) {
-    assert.isAtMost(lines.length, 5);
-    assert.isAtMost(
-      lines.reduce((sum, line) => sum + wordCount(line), 0),
-      40,
-      lines.join(" / "),
-    );
-  }
+const small = (lines: ReadonlyArray<string>) => {
+  assert.isAtMost(lines.length, 7);
+  assert.isAtMost(
+    lines.reduce((sum, line) => sum + wordCount(line), 0),
+    70,
+    lines.join(" / "),
+  );
 };
 it.effect("an agent builds, fixes and uses a Space from the tools' answers alone", () =>
   Effect.gen(function* () {
@@ -459,45 +461,41 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.strictEqual(check.json.result, "passed", check.text);
     const asked = yield* call("space_publish_ask", { space: "visits" });
     assert.isTrue(asked.json.asked, asked.text);
-    small(asked.json.cards);
-    assert.strictEqual(asked.json.cards[0][0], "Sales will see some visits.");
-    assert.include(asked.text, "Say how many hours it took.");
-    assert.include(asked.text, "New totals: hours spent.");
-    assert.include(asked.text, "Only owners, until you give someone a role.");
+    // Nobody holds a role in it yet, so what a role may do is news to nobody.
+    assert.deepStrictEqual(asked.json.card, [
+      "Only owners can open it until you share it.",
+      "By itself, as you:",
+      "- Reminds whoever visits wait on: the day before, on the day and once late.",
+    ]);
     const [shown] = posted;
     assert.lengthOf(posted, 1);
-    assert.isTrue(shown!.detail?.startsWith(`${asked.json.cards[0].join("\n")}\n\n`));
-    assert.match(shown!.detail ?? "", /\nWhat should .+ say then\?$/);
+    assert.strictEqual(shown!.question, "Publish Site visits?");
+    assert.include(shown!.detail, asked.json.card[0]);
+    assert.deepStrictEqual(
+      shown!.options.map((option) => option.label),
+      ["Publish", "Not now"],
+    );
     const sql = yield* SqlClient.SqlClient;
     const plans = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
-      WHERE widget_id = ${shown!.widgetId} ORDER BY option_id`;
-    const sealed = plans.map((one) => JSON.parse(one.plan));
-    assert.deepStrictEqual(
-      sealed.map((plan) => plan.answer),
-      shown!.options.slice(0, -1).map((option) => option.label),
-    );
-    const page = yield* build.draftPage(owner, { draftId: "visits" });
-    assert.include(JSON.stringify(page), "Measure the shop");
+      WHERE widget_id = ${shown!.widgetId}`;
+    assert.lengthOf(plans, 1);
+    const sealed = JSON.parse(plans[0]!.plan);
 
-    // Nothing is live before the owner's tap, and a wrong answer doesn't publish.
+    // Nothing is live before the owner's tap.
     assert.lengthOf((yield* store.company(orgId)).sources, 1);
-    const card = (yield* build.draft(owner, "visits")).card!;
-    assert.include(card.question!.answers, "3");
-    const tap = (plan: (typeof sealed)[number], personId = rhea) =>
-      publishFromCard({ orgId, personId }, plan).pipe(Effect.provideService(SpaceBuildHost, build));
-    const right = sealed.find((plan) => plan.answer === "3");
-    for (const plan of [...sealed.filter((one) => one !== right), right!]) {
-      const isRight = plan === right;
-      if (isRight)
-        assert.isTrue("refused" in (yield* tap(plan, zoya)), "only an owner's tap counts");
-      const result = yield* tap(plan);
-      assert.strictEqual("refused" in result, !isRight, JSON.stringify(result));
-      // The chat asks whoever tapped who should have it; a refused tap has nothing to give out.
-      assert.deepStrictEqual(
-        "unheld" in result ? result.unheld : null,
-        isRight ? ["visits"] : null,
+    const tap = (personId: KinPersonId) =>
+      publishFromCard({ orgId, personId }, sealed).pipe(
+        Effect.provideService(SpaceBuildHost, build),
       );
-    }
+    assert.isTrue("refused" in (yield* tap(zoya)), "only an owner's tap counts");
+    assert.lengthOf((yield* store.company(orgId)).sources, 1);
+    // The tap opens the Space, which asks who should have it.
+    assert.deepStrictEqual(yield* tap(rhea), {
+      title: "Site visits is live",
+      text: "Only owners can open it until you share it.",
+      space: "visits",
+      unheld: ["visits"],
+    });
     assert.lengthOf((yield* store.company(orgId)).sources, 2);
 
     const saved = yield* call("space_do", {
@@ -513,7 +511,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.isTrue(saved.json.ok, saved.text);
     const visit = saved.json.saved[1];
     // It is hers and she has no role that opens it: saved, and the agent can tell the owner.
-    assert.include(saved.json.note, `Zoya can't open ${visit.id}. It is saved`);
+    assert.include(saved.json.note, `Zoya can't open ${visit.id}. Say so`);
 
     // The same call sent twice is one act; the same words after the record moved on are a new one.
     const say = (why: string) =>
@@ -581,11 +579,22 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const rechecked = yield* call("space_check", { space: "visits" });
     assert.strictEqual(rechecked.json.result, "passed", rechecked.text);
     const again = yield* call("space_publish_ask", { space: "visits" });
-    small(again.json.cards);
-    const lines: ReadonlyArray<string> = again.json.cards.flat();
-    assert.strictEqual(lines[0], "Sales will see all visits.");
-    assert.strictEqual(lines[1], "Adds place to visits.");
-    assert.include(lines[2], "Plan visits from today on.");
+    small(again.json.card);
+    assert.deepStrictEqual(again.json.card, [
+      "New rule: “Plan visits from today on.”",
+      "Adds place to visits.",
+    ]);
+    assert.strictEqual(posted.at(-1)!.question, "Update Site visits?");
+    assert.strictEqual(posted.at(-1)!.options[0]!.label, "Update");
+    // Who should have it goes with the same tap, named as an owner said it.
+    const share = (role: string, person: string) =>
+      call("space_publish_ask", { space: "visits", give: [{ role, person }] });
+    assert.include((yield* share("boss", "everyone")).text, "has no role");
+    assert.isTrue((yield* share("sales", "Nobody Here")).failed);
+    assert.include((yield* share("sales", "Rhea")).text, "is an owner here");
+    const shared = yield* share("sales", "everyone");
+    assert.match(shared.json.card[0], /^Everyone, now and later, will see .*visits/);
+
     // Someone publishes something else first: the card no longer counts.
     yield* store.setRoles(orgId, { space: "clients", person: zoya, roles: ["sales"], by: rhea });
     const stale = yield* build.draft(owner, "visits");
@@ -684,10 +693,11 @@ it("a card says what a removed step takes away, and that a list no longer follow
     .replace("waiting: {}, ", "")
     .replace("      wait: {from: [planned], to: waiting}\n", "")
     .replace("[planned, waiting]", "[planned]");
-  const [lines = []] = cardLines({
+  const { lines } = cardLines({
     before: side(live),
     after: side(next),
     look: [{ kind: "visits", count: 2, why: "Waiting is going away" }],
+    held: new Set(["visits/sales"]),
     naming: { home: "INR" },
   });
   assert.deepStrictEqual(lines, [
@@ -716,6 +726,7 @@ roles:
   desk:
     jobs: {see: all, show: [what, seats]}
 `;
+  const held = new Set(["jobs/desk"]);
   const side = (body: string) => {
     const { c, sources } = readWhole([], { space: "jobs", body });
     return sideOf(c!, sources);
@@ -726,46 +737,50 @@ roles:
       before: side(live),
       after: side(live.replace(from, to)),
       look: [],
+      held,
       naming: { home: "INR" },
-    });
+    }).lines;
   };
   const rule = `    rules:\n      some: {say: "Add a seat.", is: "seats > 0"}\n`;
-  assert.deepStrictEqual(said(rule, ""), [["No longer stopped: “Add a seat.”"]]);
+  assert.deepStrictEqual(said(rule, ""), ["No longer stopped: “Add a seat.”"]);
   assert.deepStrictEqual(said("seats > 0", "seats > -9"), [
-    ["Stops different things: “Add a seat.”"],
+    "Stops different things: “Add a seat.”",
   ]);
   assert.deepStrictEqual(said('start: "8"', 'start: "10"'), [
-    ["Changes how seats is filled in on jobs."],
+    "Changes how seats is filled in on jobs.",
   ]);
   assert.deepStrictEqual(said(", tap: true", ""), [
-    ["An agent may now do this without a person: hand back."],
+    "An agent may now do this without a person: hand back.",
   ]);
   assert.deepStrictEqual(said("[what, seats]", "[what]"), [
-    ["Desk will no longer see seats on jobs."],
+    "Desk will no longer see seats on jobs.",
   ]);
   // More of it on some records only, and then on the rest.
   const own = (first: string) =>
     `jobs: [{see: all, show: [${first}]}, {see: "seats > 9", show: [what, seats], do: [edit]}]`;
   assert.deepStrictEqual(said("jobs: {see: all, show: [what, seats]}", own("what")), [
-    ["Desk can edit some jobs.", "Desk will no longer see seats on some jobs."],
+    "Desk can edit some jobs.",
+    "Desk will no longer see seats on some jobs.",
   ]);
   const wider = cardLines({
     before: side(live.replace("jobs: {see: all, show: [what, seats]}", own("what"))),
     after: side(live.replace("jobs: {see: all, show: [what, seats]}", own("what, seats"))),
     look: [],
+    held,
     naming: { home: "INR" },
   });
-  assert.deepStrictEqual(wider, [["Desk will see seats on other jobs."]]);
+  assert.deepStrictEqual(wider.lines, ["Desk will see seats on other jobs."]);
   const fixed = "[what, seats], fixed: [seats], do: [add, edit]";
   const freed = cardLines({
     before: side(live.replace("[what, seats]", fixed)),
     after: side(live.replace("[what, seats]", fixed.replace("fixed: [seats], ", ""))),
     look: [],
+    held,
     naming: { home: "INR" },
   });
-  assert.deepStrictEqual(freed, [["Desk can change seats on jobs."]]);
+  assert.deepStrictEqual(freed.lines, ["Desk can change seats on jobs."]);
   assert.deepStrictEqual(said("name: Jobs", "name: Work"), [
-    ["Changes only words or how pages are laid out."],
+    "Changes only words or how pages are laid out.",
   ]);
 });
 
@@ -798,6 +813,7 @@ kinds: {}
 figures:
   taken: "sum(payments.amount)"
 `;
+  const held = new Set(Array.from({ length: 10 }, (_, at) => `till/desk_${at}`));
   const side = (body: string, beside = board) => {
     const { c, sources, problems } = readWhole([{ space: "board", version: 1, body: beside }], {
       space: "till",
@@ -807,34 +823,156 @@ figures:
     return sideOf(c!, sources);
   };
   const said = (after: ReturnType<typeof side>) =>
-    cardLines({ before: side(live), after, look: [], naming: { home: "INR" } });
+    cardLines({ before: side(live), after, look: [], held, naming: { home: "INR" } }).lines;
   const changed = (from: string, to: string) => {
     assert.include(live, from);
     return said(side(live.replaceAll(from, to)));
   };
   assert.deepStrictEqual(changed(", tap: true", ""), [
-    ["An agent may now do this without a person: set bank on sales."],
+    "An agent may now do this without a person: set bank on sales.",
   ]);
   assert.deepStrictEqual(changed("    posted: true\n", ""), [
-    [
-      "An agent may now do this without a person: add payments. Payments can now be changed or removed.",
-    ],
+    "An agent may now do this without a person: add payments.",
+    "Payments can now be changed or removed.",
   ]);
   assert.deepStrictEqual(changed("{locks: true}", "{}"), [
-    ["Sales at shut can now be changed or removed."],
+    "Sales at shut can now be changed or removed.",
   ]);
   assert.deepStrictEqual(changed(`{name: "'Shut'"}`, `{name: "'Open to all'"}`), [
-    ["Changes how sales move: shut."],
+    "“shut” does something different on sales.",
   ]);
-  const [[everyRole = ""] = []] = changed(
+  const everyRole = changed(
     "{see: all, show: [name, stage]}",
     "{see: all, do: [add, edit, shut]}",
-  );
+  ).join(" ");
   for (let at = 0; at < 10; at += 1) assert.include(everyRole, `Desk ${at}`);
   const told = said(
     side(live, `${board}automations:\n  paid: {when: {figure: taken, above: 100}, tell: me}\n`),
   );
-  assert.match(told.flat().join(" "), /^New by itself: /);
+  assert.deepStrictEqual(told, ["Tells you when Taken goes above ₹100."]);
+});
+
+it("a card for a changed Space says what is new to its people, and nothing that was true before", () => {
+  const live = GUIDE_EXAMPLE;
+  const next = live
+    .replace(
+      "      photos:",
+      "      deposit: {type: money}\n      deposit_back: {type: money, auto: true}\n      photos:",
+    )
+    .replace(
+      "{out: {}, returned: {locks: true}}",
+      "{out: {}, not_chasing: {}, returned: {locks: true}}",
+    )
+    .replace(
+      "give_back: {from: [out], to: returned}",
+      "give_back: {from: [out, not_chasing], to: returned}\n      let_go: {from: [out], to: not_chasing}",
+    )
+    .replace("done: \"stage = 'returned'\"", "done: \"stage = 'returned' and deposit = 0\"")
+    .replace("  lent_now:", '  deposits: "sum(loans.deposit)"\n  lent_now:')
+    .replace(
+      "examples:",
+      "automations:\n  tell_late: {when: {late: loans, by: 2}, tell: me}\nexamples:",
+    );
+  const side = (body: string) => {
+    const { c, sources, problems } = readWhole([], { space: "loans", body });
+    assert.deepStrictEqual(problems, []);
+    return sideOf(c!, sources);
+  };
+  const said = (held: ReadonlyArray<string>, from = live, to = next) =>
+    cardLines({
+      before: side(from),
+      after: side(to),
+      look: [],
+      held: new Set(held),
+      naming: { home: "INR" },
+    }).lines;
+  const lines = [
+    "Only loans at “returned” and where “deposit” is 0 now count as finished.",
+    "Tells you when a loan is 2 days late.",
+    "Adds deposit to loans.",
+  ];
+  // Nobody holds the role yet, so nobody will see anything.
+  assert.deepStrictEqual(said([]), lines);
+  assert.deepStrictEqual(said(["loans/team"]), [
+    "Team will see deposit and deposit back on loans.",
+    ...lines,
+  ]);
+  assert.deepStrictEqual(said([], next, live), [
+    "Takes away the step not chasing on loans, deposit on loans and deposit back on loans.",
+    "Only loans at “returned” now count as finished.",
+    "No longer shown: deposits.",
+    "Stops: Tells you when a loan is 2 days late.",
+  ]);
+});
+
+it("names everything a role isn't shown on what it opens, money first", () => {
+  const hiring = (viewer: string, more = "") => `space: hiring
+name: Hiring
+kinds:
+  roles:
+    fields:
+      name: {type: text, need: true}
+  candidates:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      interview_notes: {type: text}
+      pay: {type: money, words: Pay offered}
+      reason: {type: text, words: Why turned down}
+      notes: {type: text}
+${more}    stages: {applied: {}, hired: {}}
+    moves:
+      hire: {from: [applied], to: hired}
+roles:
+  hiring_viewer:
+    roles: {see: all, do: []}
+${viewer}`;
+  const sees = (show: string) => `    candidates: {see: all, show: ${show}, do: []}\n`;
+  const side = (body: string) => {
+    const { c, sources, problems } = readWhole([], { space: "hiring", body });
+    assert.deepStrictEqual(problems, []);
+    return sideOf(c!, sources);
+  };
+  const said = (from: string, to: string) =>
+    cardLines({
+      before: side(from),
+      after: side(to),
+      look: [],
+      held: new Set(["hiring/hiring_viewer"]),
+      naming: { home: "INR" },
+    });
+  const good = hiring(sees("[name, stage]"));
+  const cant = "Can't see pay offered, interview notes, why turned down and notes on candidates.";
+  assert.deepStrictEqual(said(hiring(""), good).brief, [
+    `Hiring viewer will see all candidates. ${cant}`,
+  ]);
+  // One that forgot to hide the notes reads differently.
+  assert.deepStrictEqual(said(hiring(""), hiring(sees("[name, stage, notes]"))).brief, [
+    "Hiring viewer will see all candidates. Can't see pay offered, interview notes and why turned down on candidates.",
+  ]);
+  assert.deepStrictEqual(said(good, hiring(sees("all"))).lines, [
+    "Hiring viewer will see pay offered, interview notes, why turned down and notes on candidates.",
+  ]);
+  assert.deepStrictEqual(said(hiring(sees("all")), good).lines, [
+    "Hiring viewer will no longer see pay offered, interview notes, why turned down and notes on candidates.",
+  ]);
+  const more = "      phone: {type: text}\n      email: {type: text}\n";
+  assert.deepStrictEqual(said(good, hiring(sees("[name, stage]"), more)).lines, [
+    "Adds phone and email to candidates.",
+    "Hiring viewer can't see phone and email on candidates.",
+  ]);
+  // More than a line holds is counted, never left out.
+  const five = "[name, stage, phone, email, reason]";
+  const long =
+    more + "      agency: {type: text}\n      fee: {type: money}\n      visa: {type: text}\n";
+  assert.deepStrictEqual(said(hiring("", long), hiring(sees(five), long)).brief, [
+    "Hiring viewer will see all candidates. Can't see all amounts, interview notes, notes, agency and visa on candidates.",
+  ]);
+  const six = `${long}      school: {type: text}\n      city: {type: text}\n`;
+  assert.deepStrictEqual(said(hiring("", six), hiring(sees(five), six)).brief, [
+    "Hiring viewer will see all candidates. Can't see all amounts, interview notes, notes, agency and 3 other details on candidates.",
+    "Look at it first for the rest.",
+  ]);
 });
 
 it("parse refusals include snippets and space_check lists every missed slip with pasteable examples", () => {
@@ -1189,57 +1327,6 @@ roles:
       for (const entry of zoyaView.json.history)
         assert.isUndefined(entry.changed.secret_note, JSON.stringify(entry));
     }).pipe(Effect.provide(layer)),
-);
-
-it.effect("draftPage advances its day on story day steps", () =>
-  Effect.gen(function* () {
-    const build = makeSpaceBuild({
-      store: makeMemoryStore({ sources: [], today: () => "2026-12-22" }),
-      drafts: memoryDrafts(),
-      people: () => Effect.succeed([]),
-      check: () => Stream.empty,
-      engine: ENGINE_ID,
-    });
-    const body = `space: warranties
-name: Warranties
-kinds:
-  warranties:
-    title: item
-    fields:
-      item: {type: text, need: true}
-      expires: {type: date, need: true}
-      owner: {type: person, need: true, start: "me"}
-    stages: {active: {}, closed: {}}
-    moves:
-      close: {from: [active], to: closed}
-      reopen: {from: [closed], to: active}
-    values:
-      expired: "if(stage = 'active' and expires < today, 'yes', 'no')"
-    done: "stage = 'closed'"
-    waits: {on: owner, by: expires, while: "stage = 'active'"}
-figures:
-  expired_count: "count(warranties where expired = 'yes')"
-screens:
-  home:
-    now: {figures: [expired_count]}
-    all: {list: warranties, show: [item, expires, stage], sort: expires}
-examples:
-  - say: A warranty expires once its day has passed.
-    today: 2026-12-22
-    me: rhea
-    steps:
-      - {add: warranties, as: lap, with: {item: Studio laptop, expires: 2026-12-24}}
-      - {day: 2026-12-26}
-      - {expect: {expired_count: 1, lap.expired: "yes"}}
-`;
-    const asker = { orgId, personId: rhea, owner: true };
-    yield* build.draftSave(asker, { space: "warranties", body });
-    const preview = yield* build.draftPage(asker, { draftId: "warranties" });
-    const figures = preview.blocks.find((block) => block._tag === "figures");
-    const list = preview.blocks.find((block) => block._tag === "list");
-    assert.strictEqual(figures?._tag === "figures" ? figures.items[0]?.value : undefined, 1);
-    assert.strictEqual(list?._tag === "list" ? list.rows[0]?.late : undefined, true);
-  }),
 );
 
 it.effect(
@@ -2093,13 +2180,11 @@ kinds:
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "checks and publishes a uses+screens Space, then asks whether a new matching Space should count in it",
-  () =>
-    Effect.gen(function* () {
-      const org = KinOrgId.make("org-together");
-      const rheaAsker = { orgId: org, personId: rhea, owner: true };
-      const bills = `space: bills
+it.effect("checks and publishes a Space that only shows what others keep", () =>
+  Effect.gen(function* () {
+    const org = KinOrgId.make("org-together");
+    const rheaAsker = { orgId: org, personId: rhea, owner: true };
+    const bills = `space: bills
 name: Bills
 kinds:
   bills:
@@ -2133,7 +2218,7 @@ examples:
       - {move: b, by: pay}
       - {expect: {owed: 0, b.done: true}}
 `;
-      const dues = `space: dues
+    const dues = `space: dues
 name: Dues
 kinds:
   dues:
@@ -2167,42 +2252,42 @@ examples:
       - {move: d, by: settle}
       - {expect: {left: 0, d.done: true}}
 `;
-      const store = makeMemoryStore({
-        sources: [
-          { space: "bills", version: 1, body: bills },
-          { space: "dues", version: 1, body: dues },
-        ],
-        today: () => "2026-12-22",
-      });
-      const localBuild = makeSpaceBuild({
-        store,
-        drafts: memoryDrafts(),
-        engine: ENGINE_ID,
-        people: () => Effect.succeed([{ id: rhea, name: "Rhea", owner: true, here: true }]),
-        check: (ask) =>
-          Stream.make({
-            _tag: "finished" as const,
-            checkId: `chk-${ask.sources.length}-${ask.sources.map((s) => `${s.space}@${s.version}`).join(",")}`,
-            report: fullCheck(ask),
-          }),
-      });
+    const store = makeMemoryStore({
+      sources: [
+        { space: "bills", version: 1, body: bills },
+        { space: "dues", version: 1, body: dues },
+      ],
+      today: () => "2026-12-22",
+    });
+    const localBuild = makeSpaceBuild({
+      store,
+      drafts: memoryDrafts(),
+      engine: ENGINE_ID,
+      people: () => Effect.succeed([{ id: rhea, name: "Rhea", owner: true, here: true }]),
+      check: (ask) =>
+        Stream.make({
+          _tag: "finished" as const,
+          checkId: `chk-${ask.sources.length}-${ask.sources.map((s) => `${s.space}@${s.version}`).join(",")}`,
+          report: fullCheck(ask),
+        }),
+    });
 
-      // Missing `uses` for a cross-Space figure or list is refused honestly.
-      const missingUses = `space: home_money
+    // Missing `uses` for a cross-Space figure or list is refused honestly.
+    const missingUses = `space: home_money
 name: Money home
 screens:
   home:
     now: {figures: [bills.owed]}
 `;
-      const bad = yield* localBuild.draftSave(rheaAsker, {
-        space: "home_money",
-        body: missingUses,
-      });
-      assert.isNotEmpty(bad.problems);
-      assert.include(bad.problems[0]!.say, "uses");
+    const bad = yield* localBuild.draftSave(rheaAsker, {
+      space: "home_money",
+      body: missingUses,
+    });
+    assert.isNotEmpty(bad.problems);
+    assert.include(bad.problems[0]!.say, "uses");
 
-      // A Space with ONLY `uses:` and `screens:` drafts cleanly, previews, passes fullCheck, and publishes.
-      const composite = `space: home_money
+    // A Space with ONLY `uses:` and `screens:` drafts cleanly, previews, passes fullCheck, and publishes.
+    const composite = `space: home_money
 name: Money home
 uses:
   bills: {}
@@ -2213,165 +2298,22 @@ screens:
     bills: {list: bills, where: "stage = 'open'", show: [vendor, due, amount], sort: due, total: amount}
     dues: {list: dues, where: "stage = 'open'", show: [filing, deadline, tax], sort: deadline, total: tax}
 `;
-      const saved = yield* localBuild.draftSave(rheaAsker, {
-        space: "home_money",
-        body: composite,
-      });
-      assert.deepStrictEqual(saved.problems, []);
-      const preview = yield* localBuild.draftPage(rheaAsker, { draftId: "home_money" });
-      assert.strictEqual(preview.space.space, "home_money");
-      assert.isUndefined(preview.unused);
-      const checked = yield* Stream.runCollect(localBuild.check(rheaAsker, "home_money"));
-      const finalStep = [...checked].at(-1);
-      assert.strictEqual(finalStep?._tag, "finished");
-      if (finalStep?._tag === "finished") assert.strictEqual(finalStep.report.result, "passed");
-      const askedComposite = yield* localBuild.askToPublish(rheaAsker, "home_money");
-      assert.lengthOf(askedComposite.cards, 1);
-      const liveComposite = yield* localBuild.publish(rheaAsker, {
-        draftId: "home_money",
-        checkId: askedComposite.cards[0]!.checkId,
-      });
-      assert.strictEqual(liveComposite.space, "home_money");
-
-      // A new Space with money + date asks whether it should count in Money home.
-      const leases = `space: leases
-name: Studio leases
-kinds:
-  leases:
-    title: place
-    words: {one: Lease, many: Leases}
-    fields:
-      place: {type: text, need: true}
-      landlord: {type: text}
-      rent: {type: money, need: true}
-      renews: {type: date, need: true}
-    stages: {active: {}, ended: {locks: true}}
-    moves:
-      end: {from: [active], to: ended}
-    rules:
-      positive: {say: "Rent must be above zero.", is: "rent > 0"}
-    done: "stage = 'ended'"
-roles: {}
-screens:
-  home:
-    all: {list: leases, show: [place, renews, rent], sort: renews, total: rent}
-examples:
-  - say: A studio lease closes cleanly.
-    today: 2026-12-22
-    me: rhea
-    steps:
-      - {refuse: {add: leases, with: {place: Loft, rent: 0, renews: 2026-12-30}}, because: positive}
-      - {add: leases, as: e, with: {place: Loft, rent: 1200, renews: 2026-12-30}}
-      - {expect: {e.done: false}}
-      - {move: e, by: end}
-      - {expect: {e.done: true}}
-`;
-      const retainers = `space: retainers
-name: Retainers
-kinds:
-  retainers:
-    title: client_name
-    words: {one: Retainer, many: Retainers}
-    fields:
-      client_name: {type: text, need: true}
-      scope: {type: text}
-      monthly_fee: {type: money, need: true}
-      bill_on: {type: date, need: true}
-    stages: {live: {}, paused: {locks: true}}
-    moves:
-      stop: {from: [live], to: paused}
-    rules:
-      positive: {say: "Fee must be above zero.", is: "monthly_fee > 0"}
-    done: "stage = 'paused'"
-roles: {}
-screens:
-  home:
-    all: {list: retainers, show: [client_name, bill_on, monthly_fee], sort: bill_on, total: monthly_fee}
-examples:
-  - say: A retainer stops cleanly.
-    today: 2026-12-22
-    me: rhea
-    steps:
-      - {refuse: {add: retainers, with: {client_name: Lumen, monthly_fee: 0, bill_on: 2026-12-30}}, because: positive}
-      - {add: retainers, as: e, with: {client_name: Lumen, monthly_fee: 2400, bill_on: 2026-12-30}}
-      - {expect: {e.done: false}}
-      - {move: e, by: stop}
-      - {expect: {e.done: true}}
-`;
-      // Answering "No, keep it separate" leaves Money home unchanged at version 1.
-      yield* localBuild.draftSave(rheaAsker, { space: "leases", body: leases });
-      yield* Stream.runDrain(localBuild.check(rheaAsker, "leases"));
-      const leasesAsked = yield* localBuild.askToPublish(rheaAsker, "leases");
-      const leasesCountCard = leasesAsked.cards.find((card) =>
-        card.question?.ask.includes("Money home show"),
-      );
-      assert.isDefined(leasesCountCard);
-      assert.deepStrictEqual(leasesCountCard?.question?.answers, [
-        "Yes, include it",
-        "No, keep it separate",
-      ]);
-      for (const card of leasesAsked.cards)
-        yield* localBuild.publish(rheaAsker, {
-          draftId: "leases",
-          checkId: card.checkId,
-          ...(card === leasesCountCard ? { answer: "No, keep it separate" } : {}),
-        });
-      const afterNo = (yield* store.company(org)).sources.find((s) => s.space === "home_money");
-      assert.strictEqual(afterNo?.version, 1);
-      assert.notInclude(afterNo?.body ?? "", "leases");
-
-      // Answering "Yes, include it" atomically adds the new Space to Money home (version 2).
-      yield* localBuild.draftSave(rheaAsker, { space: "retainers", body: retainers });
-      yield* Stream.runDrain(localBuild.check(rheaAsker, "retainers"));
-      const retainersAsked = yield* localBuild.askToPublish(rheaAsker, "retainers");
-      const retainersCountCard = retainersAsked.cards.find((card) =>
-        card.question?.ask.includes("Money home show"),
-      );
-      assert.isDefined(retainersCountCard);
-      for (const card of retainersAsked.cards)
-        yield* localBuild.publish(rheaAsker, {
-          draftId: "retainers",
-          checkId: card.checkId,
-          ...(card === retainersCountCard ? { answer: "Yes, include it" } : {}),
-        });
-      const afterYes = (yield* store.company(org)).sources.find((s) => s.space === "home_money");
-      assert.strictEqual(afterYes?.version, 2);
-      assert.include(afterYes?.body ?? "", "retainers");
-
-      // A Space without money does NOT ask whether to count in Money home.
-      const notes = `space: notes
-name: Notes
-kinds:
-  notes:
-    title: what
-    words: {one: Note, many: Notes}
-    fields:
-      what: {type: text, need: true}
-    stages: {open: {}, archived: {locks: true}}
-    moves:
-      archive: {from: [open], to: archived}
-    done: "stage = 'archived'"
-roles: {}
-screens:
-  home:
-    all: {list: notes, show: [what]}
-examples:
-  - say: A note can be archived.
-    today: 2026-12-22
-    me: rhea
-    steps:
-      - {add: notes, as: n, with: {what: Hello}}
-      - {expect: {n.done: false}}
-      - {move: n, by: archive}
-      - {expect: {n.done: true}}
-`;
-      yield* localBuild.draftSave(rheaAsker, { space: "notes", body: notes });
-      yield* Stream.runDrain(localBuild.check(rheaAsker, "notes"));
-      const notesAsked = yield* localBuild.askToPublish(rheaAsker, "notes");
-      assert.isUndefined(
-        notesAsked.cards.find((card) => card.question?.ask.includes("Money home show")),
-      );
-    }),
+    const saved = yield* localBuild.draftSave(rheaAsker, {
+      space: "home_money",
+      body: composite,
+    });
+    assert.deepStrictEqual(saved.problems, []);
+    const checked = yield* Stream.runCollect(localBuild.check(rheaAsker, "home_money"));
+    const finalStep = [...checked].at(-1);
+    assert.strictEqual(finalStep?._tag, "finished");
+    if (finalStep?._tag === "finished") assert.strictEqual(finalStep.report.result, "passed");
+    const askedComposite = yield* localBuild.askToPublish(rheaAsker, "home_money");
+    const liveComposite = yield* localBuild.publish(rheaAsker, {
+      draftId: "home_money",
+      checkId: askedComposite.card.checkId,
+    });
+    assert.strictEqual(liveComposite.space, "home_money");
+  }),
 );
 
 it.effect(
@@ -2437,7 +2379,7 @@ it.effect(
     }),
 );
 
-it.effect("the publish card ends with who sees it, what it does by itself and what it needs", () =>
+it.effect("the publish card says who can open it, what it does by itself and what it needs", () =>
   Effect.gen(function* () {
     const rheaAsker = { orgId, personId: rhea, owner: true };
     const loans = (automations: string) =>
@@ -2491,144 +2433,34 @@ it.effect("the publish card ends with who sees it, what it does by itself and wh
     const asked = yield* put(
       loans(`${chase}  new: {when: {added: loans}, tell: [me, holder, team]}\n`),
     );
-    const can = asked.cards.at(-1)!.can;
-    assert.deepStrictEqual(can, {
-      sees: "Only owners, until you give someone a role.",
-      itself: [
-        "Reminds whoever loans wait on: the day before, on the day and once late.",
-        "Asks Chief when a loan is 3 days late: “Draft a reminder.”",
-        "Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
-        "Anything an agent would change or send waits for your tap.",
-      ],
-      connects: [{ need: "mail", label: "mail", ready: false }],
-    });
+    assert.isTrue(asked.card.isNew);
+    assert.deepStrictEqual(asked.card.lines, ["Only owners can open it until you share it."]);
+    assert.deepStrictEqual(asked.card.itself, [
+      "Reminds whoever loans wait on: the day before, on the day and once late.",
+      "Asks Chief when a loan is 3 days late: “Draft a reminder.”",
+      "Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
+      "Anything an agent would change or send waits for your tap.",
+    ]);
+    assert.deepStrictEqual(asked.card.connects, [{ need: "mail", label: "mail", ready: false }]);
     // Connected meanwhile: the same card says so, without being asked for again.
-    const seen = local.draft(rheaAsker, "loans");
-    const last = asked.cards.at(-1)!.checkId;
-    for (const card of asked.cards) {
-      connected = card.checkId === last;
-      if (connected) assert.isTrue((yield* seen).card?.can?.connects.every((one) => one.ready));
-      const answer = asked.draft.asked?.answer;
-      yield* local.publish(rheaAsker, {
-        draftId: "loans",
-        checkId: card.checkId,
-        ...(card.question === undefined || answer === undefined ? {} : { answer }),
-      });
-    }
+    connected = true;
+    const seen = yield* local.draft(rheaAsker, "loans");
+    assert.isEmpty(seen.card?.connects);
+    const { checkId } = asked.card;
+    yield* local.publish(rheaAsker, { draftId: "loans", checkId });
     yield* store.setRoles(orgId, { space: "loans", person: zoya, roles: ["team"], by: rhea });
     makers = ["Ana"];
     const next = yield* put(loans(chase.replace("by: 3", "by: 5")));
-    assert.deepStrictEqual(
-      next.cards.flatMap((card) => card.lines),
-      [
-        "What it does by itself acts as Ana now. After this it acts as whoever publishes it.",
-        "Different by itself: Asks Chief when a loan is 5 days late: “Draft a reminder.” No longer by itself: Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
-      ],
-    );
-    assert.strictEqual(next.cards.at(-1)!.can?.sees, "Owners, Zoya (Team).");
+    assert.isFalse(next.card.isNew);
+    assert.deepStrictEqual(next.card.lines, [
+      "Now asks Chief when a loan is 5 days late: “Draft a reminder.”",
+      "Stops: Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
+      "What it does by itself acts as Ana now. After this it acts as whoever publishes it.",
+    ]);
+    assert.isEmpty(next.card.itself);
+    assert.isEmpty(next.card.connects);
   }),
 );
-
-it("asks about the owner's own story, with every step the answer rests on", () => {
-  const body = `space: site
-name: Site
-kinds:
-  orders:
-    title: what
-    fields:
-      what: { type: text, need: true }
-      price: { type: money, need: true }
-      how_many: { type: number, places: 0, need: true, start: "2" }
-      crew: { type: person, many: true }
-    stages: { open: {}, billed: {} }
-    moves:
-      bill: { from: [open], to: billed, makes: { kind: bills, link: order, with: { amount: "price * how_many" } } }
-    values: { back: "sum(bills.refund)" }
-  bills:
-    fields:
-      order: { type: link, to: orders, need: true }
-      amount: { type: money, need: true }
-      refund: { type: money }
-figures:
-  billed: "sum(bills.amount)"
-  owed: "sum(bills.amount) - sum(bills.refund)"
-examples:
-  - say: Settles figures.billed
-    today: 2026-12-22
-    steps:
-      - { add: orders, as: orders_1, with: { what: orders what 1, price: 100, how_many: 1 } }
-      - { move: orders_1, by: bill }
-      - { expect: { billed: 100 } }
-  - say: Rhea bills the gate and gives a little back.
-    today: 2026-12-22
-    steps:
-      - { add: orders, as: gate, with: { what: Gate, price: 450, crew: [asha, dev] } }
-      - { move: gate, by: bill, as: first }
-      - { edit: first, with: { refund: 50 } }
-      - { expect: { owed: 850 } }
-  - say: A door and nothing else.
-    today: 2026-12-22
-    steps:
-      - { add: orders, as: door, with: { what: Door, price: 70, how_many: 1 } }
-      - { move: door, by: bill }
-      - { expect: { billed: 70 } }
-`;
-  const { c, problems } = compileSources([{ space: "site", body }]);
-  assert.deepStrictEqual(problems, []);
-  assert.strictEqual(
-    questionOf(yaml(body) as unknown as Def, c, "INR")!.ask,
-    [
-      "Say this happens:",
-      "- New orders “Gate”, price ₹450, crew Asha and Dev, how many 2.",
-      "- Gate: bill.",
-      "- The bills: refund ₹50.",
-      "What should “owed” say then?",
-    ].join("\n"),
-  );
-});
-
-it("tells the story behind its question with what each record belongs to", () => {
-  const def = {
-    space: "rooms",
-    name: "Rooms",
-    kinds: {
-      houses: { title: "name", fields: { name: { type: "text", need: true } } },
-      rooms: {
-        title: "house",
-        fields: {
-          house: { type: "link", to: "houses", need: true, words: "In" },
-          beds: { type: "number", places: 0 },
-        },
-      },
-      guests: {
-        fields: { room: { type: "link", to: "rooms", need: true }, nights: { type: "number" } },
-      },
-    },
-    figures: { nights: "sum(guests.nights)" },
-    roles: {},
-    examples: [
-      {
-        say: "Two stay.",
-        today: "2026-12-22",
-        steps: [
-          { add: "houses", as: "hill", with: { name: "Hill" } },
-          { add: "rooms", as: "blue", with: { house: "hill", beds: 2 } },
-          { add: "guests", as: "ana", with: { room: "blue", nights: 3 } },
-          { add: "guests", as: "ben", with: { room: "blue", nights: 4 } },
-          { expect: { nights: 7 } },
-        ],
-      },
-    ],
-  } as unknown as Def;
-  const asked = questionOf(def, compile([def]).c, "INR")!.ask;
-  assert.include(asked, "- New rooms “Hill”, beds 2.");
-  assert.include(asked, "- New guests, room Hill, nights 3.");
-  assert.notInclude(asked, "Today is");
-  // What is late depends on the story's own day, which isn't the day the owner reads it.
-  const loans = compileSources([{ space: "loans", body: GUIDE_EXAMPLE }]);
-  const late = questionOf(loans.c.def, loans.c, "INR")!.ask;
-  assert.include(late, "Say this happens:\n- Today is Tue, 22 Dec 2026.\n");
-});
 
 it.effect("an agent starts from a ready-made Space, with what it stands on, when it fits", () =>
   Effect.gen(function* () {

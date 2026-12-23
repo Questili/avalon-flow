@@ -183,9 +183,7 @@ function KinWaitingDismissMenu(props: {
   const gt = useGT();
   return (
     <Menu>
-      <MenuTrigger
-        render={<Button size="icon-sm" variant="ghost" aria-label={gt`Waiting actions`} />}
-      >
+      <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={gt`Home actions`} />}>
         <EllipsisIcon />
       </MenuTrigger>
       <MenuPopup align="end">

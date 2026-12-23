@@ -1,3 +1,4 @@
+import { kinEngineToday } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -161,6 +162,7 @@ function FieldEditor(props: {
       <div className="-ms-2 min-w-0">
         <EngineDayField
           control={{ id: props.id, variant: "ghost", size: "sm", disabled: busy }}
+          today={kinEngineToday({ ...kit.view, now: kit.now })}
           value={value}
           onChange={(next) => void save(next)}
         />
