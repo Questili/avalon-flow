@@ -13,6 +13,7 @@ import {
 import { mSource, type M } from "gt-i18n";
 
 import { kinMoneyDraft } from "../kinLists.ts";
+import type { KinEngineAnswer } from "./act.ts";
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
 import { kinDraftUploads, kinFilePart } from "./files.ts";
 import type { KinCellPart, KinLaneLook, KinListLook, KinRowLook } from "./lookTypes.ts";
@@ -448,6 +449,20 @@ function backPath(
   }
   return null;
 }
+
+/**
+ * What a step added beside changing its record. When the record stayed at the stage it was in,
+ * adding it is all the step did, so the app opens it.
+ */
+export const kinMadeBy = (
+  ran: KinEngineDoable | undefined,
+  answer: KinEngineAnswer,
+  stage: string | undefined,
+): { readonly id: string; readonly kind: string; readonly alone: boolean } | undefined => {
+  if (ran?.makes === undefined || answer._tag !== "done") return undefined;
+  const made = answer.wrote.find((one) => one.kind === ran.makes);
+  return made && { id: made.id, kind: made.kind, alone: ran.to === stage };
+};
 
 /** How a saved move or change is taken back, or null when this person has no way to. */
 export function kinUndo(input: {

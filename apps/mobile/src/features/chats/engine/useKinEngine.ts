@@ -2,6 +2,7 @@ import { makeKinBarOrder } from "@t3tools/client-runtime/kin/engine/barOrder";
 import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
 import { kinPickedPart, kinUploadPart } from "@t3tools/client-runtime/kin/engine/files";
 import { makeKinEngineViewsHooks } from "@t3tools/client-runtime/kin/engine/views";
+import { kinMadeBy } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinPicked } from "@t3tools/client-runtime/kin/engine/picks";
 import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
@@ -181,8 +182,11 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
     command: KinEngineCommand,
     before: EngineBefore,
     done: Parameters<typeof engineEditBack>[2],
-  ): Promise<KinEngineCommand | null> => {
-    if (command.do === "edit") return engineEditBack(command, before, done);
+  ): Promise<ReadonlyArray<KinEngineCommand> | null> => {
+    if (command.do === "edit") {
+      const edit = engineEditBack(command, before, done);
+      return edit === null ? null : [edit];
+    }
     if (command.do !== "move") return null;
     const page = await kinListSend({
       online: () => kinHostConnected(environmentId),
@@ -192,7 +196,11 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
           input: { orgId, space, record: command.id },
         }),
     });
-    return page.ok ? engineMoveBack(before.stage, page.value) : null;
+    const move = page.ok ? engineMoveBack(before.stage, page.value) : null;
+    if (!page.ok || move === null) return null;
+    const ran = page.value.about?.can.find((one) => one.id === command.by);
+    const added = kinMadeBy(ran, done, before.stage);
+    return added === undefined ? [move] : [move, { do: "reverse", id: added.id }];
   };
   const undo = async (back: ReadonlyArray<KinEngineCommand>) => {
     const said = await act(back);
@@ -207,19 +215,19 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
     // The change is saved either way, so nothing waits for its way back to be worked out.
     void backOf(command, before, said).then((back) => {
       if (back === null) return;
-      sayKinEngineDone(target, `${before.title}: ${before.label}`, () => void undo([back]));
+      sayKinEngineDone(target, `${before.title}: ${before.label}`, () => void undo(back));
     });
     return said;
   };
   /** Says a record was added, with the way back while it is still just as it was added. */
-  const sayAdded = (
-    command: Extract<KinEngineCommand, { readonly do: "add" }>,
-    said: Awaited<ReturnType<typeof act>>,
-  ) => {
-    const made =
-      said._tag === "done" ? said.wrote.find((one) => one.kind === command.kind) : undefined;
+  const sayAdded = (kind: string, said: Awaited<ReturnType<typeof act>>, goesBack = true) => {
+    const made = said._tag === "done" ? said.wrote.find((one) => one.kind === kind) : undefined;
     if (made !== undefined)
-      sayKinEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]));
+      sayKinEngineDone(
+        target,
+        gt`Added`,
+        goesBack ? () => void undo([{ do: "reverse", id: made.id }]) : null,
+      );
   };
   return { send, sayAdded };
 }

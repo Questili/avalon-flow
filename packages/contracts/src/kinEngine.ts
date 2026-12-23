@@ -145,6 +145,8 @@ export const KinEngineDoable = Schema.Struct({
   confirm: Schema.Boolean,
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
+  /** The kind a move also adds one of, when this person may open it. */
+  makes: Schema.optional(Name),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */

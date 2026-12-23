@@ -809,3 +809,74 @@ kinds:
     assert.deepEqual((yield* company({ country: "GB" })).daysOff, [0, 6]);
   }).pipe(Effect.provide(STORES.database)),
 );
+
+it.effect(
+  "a step that also adds a record is offered to who may add it, and asks first only where it can't be undone",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { definition } = yield* store.company(orgId);
+      const body = `space: school
+name: School
+kinds:
+  groups:
+    title: name
+    fields:
+      name: { type: text, need: true }
+    stages: { on: {}, resting: {}, over: {} }
+    moves:
+      take_names: { from: [on], to: on, makes: { kind: days, link: group } }
+      rest: { from: [on], to: resting, makes: { kind: days, link: group } }
+      go_on: { from: [resting], to: on }
+      end: { from: [on], to: over, makes: { kind: days, link: group } }
+  days:
+    title: day
+    fields:
+      group: { type: link, to: groups, need: true }
+      day: { type: date, need: true, start: today }
+roles:
+  teacher:
+    groups: { see: all, do: [take_names, rest, go_on, end] }
+    days: { see: all, do: [add] }
+  helper:
+    groups: { see: all, do: [take_names, go_on] }
+    days: { see: all }
+`;
+      const published = yield* store.publish(orgId, {
+        sources: [...sources, { space: "school", version: 1, body }],
+        over: definition,
+        checkId: "school",
+        by: "rhea",
+      });
+      assert.isTrue(published.ok);
+      yield* store.setRoles(orgId, {
+        space: "school",
+        person: "dev",
+        roles: ["teacher"],
+        by: "rhea",
+      });
+      yield* store.setRoles(orgId, {
+        space: "school",
+        person: "nita",
+        roles: ["helper"],
+        by: "rhea",
+      });
+      const added = yield* act("rhea", [
+        { do: "add", kind: "groups", as: "one", with: { name: "Physics" } },
+      ]);
+      const id = idOf(added, "one");
+      const can = (yield* page("dev", "school", id)).about!.can;
+      const step = (name: string) => can.find((one) => one.id === name);
+      assert.deepInclude(step("take_names"), { makes: "days", confirm: false });
+      assert.deepInclude(step("rest"), { makes: "days", confirm: false, back: { on: "go_on" } });
+      assert.strictEqual(step("end")?.confirm, true);
+      const helps = (yield* page("nita", "school", id)).about!.can.map((one) => one.id);
+      assert.deepEqual(helps, []);
+      const taken = yield* act("dev", [{ do: "move", id, by: "take_names" }]);
+      const made =
+        taken._tag === "done" ? taken.wrote.find((one) => one.kind === "days") : undefined;
+      const undone = yield* act("dev", [{ do: "reverse", id: made!.id }]);
+      assert.strictEqual(undone._tag, "done");
+    }).pipe(Effect.provide(STORES.database)),
+);

@@ -453,6 +453,11 @@ const backPaths = (
 const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | undefined => {
   const move = kind.d.moves?.[id];
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
+  const adds = move.makes?.kind;
+  // It would always be refused: what it adds isn't this person's to add.
+  if (adds !== undefined && !asking.rights.may(adds, "add")) return;
+  const removes = adds !== undefined && asking.rights.may(adds, "reverse");
+  const stays = move.from.every((stage) => stage === move.to);
   const backs = Object.entries(kind.d.moves ?? {}).filter(
     ([other, one]) =>
       move.to !== "previous" &&
@@ -461,13 +466,16 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       asking.rights.may(kind.name, other),
   );
   const paths =
-    move.tap === true || move.makes !== undefined || move.to === "previous"
+    move.tap === true || (adds !== undefined && !removes) || move.to === "previous"
       ? {}
       : backPaths(asking, kind, move.to, move.from);
   const direct = Object.entries(paths).flatMap(([stage, path]) =>
     path.length === 1 && path[0] !== undefined ? ([[stage, path[0]]] as const) : [],
   );
   const multi = Object.entries(paths).filter(([, path]) => path.length > 1);
+  // Undo also removes what it added, so it needs a way back from wherever it was.
+  const undoes =
+    removes && (stays || move.from.every((stage) => stage === move.to || paths[stage]));
   return {
     id,
     kind: kind.name,
@@ -477,10 +485,11 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       const isNeeded = move.asks?.includes(name) === true;
       return formField(asking, kind.name, name, isNeeded, startsWith(begin(field), asking), null);
     }),
-    // A move that makes a record can't be taken back by moving this one, so it asks first.
     confirm:
-      move.tap === true || move.makes !== undefined || (backs.length === 0 && multi.length === 0),
+      move.tap === true ||
+      (adds !== undefined ? !undoes : backs.length === 0 && multi.length === 0),
     ...(move.to === "previous" ? {} : { to: move.to }),
+    ...(adds === undefined || !asking.rights.opens(adds) ? {} : { makes: adds }),
     ...(direct.length === 0 ? {} : { back: Object.fromEntries(direct) }),
     ...(multi.length === 0 ? {} : { backSteps: Object.fromEntries(multi) }),
   };

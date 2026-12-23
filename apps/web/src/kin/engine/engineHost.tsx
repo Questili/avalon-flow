@@ -67,7 +67,18 @@ export interface EngineHost {
   readonly saved?: () => void;
   /** How often something was saved from here, so a list shows it at once. */
   readonly saves: number;
-  readonly open: (row: Pick<KinEngineRow, "id" | "kind"> | null) => void;
+  /** Null goes back to what the open record was opened from, or closes it with `all`. */
+  readonly open: (row: Pick<KinEngineRow, "id" | "kind"> | null, how?: EngineOpening) => void;
+  /** Leaves this record if it is the one open now. */
+  readonly leave?: (id: string) => void;
+  /** The record the open one was opened from. */
+  readonly under?: string | undefined;
+}
+
+export interface EngineOpening {
+  /** Opened from this record, which Back then returns to. */
+  readonly over?: string;
+  readonly all?: true;
 }
 
 /** A list the host narrows, sorts, groups and pages. */
