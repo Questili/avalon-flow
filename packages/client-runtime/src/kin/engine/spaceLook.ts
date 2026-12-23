@@ -288,6 +288,18 @@ const saysNothing = (cell: KinCellLook, value: KinEngineRow["cells"][string] | u
 const labelled = (cell: KinCellLook) =>
   bare(cell) ? `${cell.label} ${cell.text}` : (cell.text ?? "");
 
+/**
+ * What a definition calls the thing it marks: a choice such as "Overdue", the name of what is a
+ * "Yes", or a count with its name. Nothing when what it marks is a day, which "Late" says.
+ */
+function markWord(cells: ReadonlyArray<KinCellLook>, marks: ReadonlySet<string>) {
+  const said = cells.filter((one) => marks.has(one.name));
+  const choice = said.find((one) => one.column.type._tag === "choice");
+  if (choice) return isYesNo(choice) ? choice.label : (choice.text ?? undefined);
+  const count = said.find((one) => one.column.type._tag === "number");
+  return count && labelled(count);
+}
+
 function rowTitle(plan: ListPlan, row: KinEngineRow, cells: ReadonlyArray<KinCellLook>): string {
   const m = resolver(plan.context);
   const { titleColumn } = plan;
@@ -368,9 +380,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
       ? { ...cell, text: null, tone: "quiet" as const }
       : cell;
   });
-  // A choice such as "Overdue" is the word for it, and so is the name of what is a "Yes".
-  const marked = cells.find((one) => saysSo.has(one.name) && one.column.type._tag === "choice");
-  const word = marked && isYesNo(marked) ? marked.label : marked?.text;
+  const word = markWord(cells, saysSo);
   const late = isLate ? (word ?? m(COPY.late)) : null;
   const title = rowTitle(plan, row, cells);
   // A row whose own amount is blank, or works out to nothing, says another it does have.
@@ -396,7 +406,8 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     one.column.type._tag === "date" &&
     one.column.worked &&
     ![due, block.on, plan.leadColumn?.name].includes(one.name);
-  const isLateWord = (one: KinCellLook) => late !== null && isYesNo(one) && one.label === late;
+  const isLateWord = (one: KinCellLook) =>
+    late !== null && (isYesNo(one) ? one.label : labelled(one)) === late;
   // Beside a warning, none left is what it is about.
   const isNoneLeft = (one: KinCellLook) =>
     late !== null && one.column.type._tag === "number" && row.cells[one.name] === 0;
@@ -875,6 +886,14 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
   const days = isLate && typeof due === "string" ? kinDaysFrom(due, kinEngineToday(context)) : 0;
   const m = resolver(context);
   if (lead._tag === "none" && !isLate && key.length === 0) return null;
+  const said = markWord(
+    columns.map((one) => kinCellLook(one, row.cells[one.name], context, "late")),
+    saysSo,
+  );
+  // The step's place or a number at the top already says it, in red.
+  const isSaid =
+    (said !== undefined && lead._tag === "stage" && lead.text === said) ||
+    key.some((one) => saysSo.has(one.name) && !isYesNo(one) && one !== status);
   return {
     lead,
     key: key.filter(
@@ -883,7 +902,13 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
         !(isYesNo(one) && saysNothing(one, row.cells[one.name])),
     ),
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
-    late: !isLate ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
+    late: !isLate
+      ? null
+      : days > 0
+        ? m(COPY.daysLate(days))
+        : isSaid
+          ? null
+          : (said ?? m(COPY.late)),
   };
 }
 
@@ -1003,8 +1028,11 @@ export function spaceLook(page: KinEnginePageView, context: KinLookContext): Kin
         return [];
       case "record":
         return [recordLook(page, block, context)];
-      case "list":
-        return [kinListLook(block, context, { about })];
+      case "list": {
+        const look = kinListLook(block, context, { about });
+        // A list from the Space the reader is already in doesn't name it.
+        return [look.from === page.space.name ? { ...look, from: null } : look];
+      }
     }
   });
   return {

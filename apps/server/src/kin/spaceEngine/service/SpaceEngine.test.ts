@@ -882,6 +882,9 @@ roles:
   helper:
     groups: { see: all, do: [take_names, go_on] }
     days: { see: all }
+  door:
+    groups: { see: all, show: [name], do: [take_names] }
+    days: { see: all, do: [add] }
 `;
       const published = yield* store.publish(orgId, {
         sources: [...sources, { space: "school", version: 1, body }],
@@ -913,6 +916,15 @@ roles:
       assert.strictEqual(step("end")?.confirm, true);
       const helps = (yield* page("nita", "school", id)).about!.can.map((one) => one.id);
       assert.deepEqual(helps, []);
+      // Her card doesn't show the stage, so the page can't rule her step out.
+      yield* store.setRoles(orgId, {
+        space: "school",
+        person: "nita",
+        roles: ["door"],
+        by: "rhea",
+      });
+      const blind = (yield* page("nita", "school", id)).about!;
+      assert.deepEqual([blind.stage, blind.row.can], [undefined, ["take_names"]]);
       const taken = yield* act("dev", [{ do: "move", id, by: "take_names" }]);
       const made =
         taken._tag === "done" ? taken.wrote.find((one) => one.kind === "days") : undefined;

@@ -204,6 +204,8 @@ export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
   const plain = kindWords(kind.name, kind.d as never).one;
   if (type === undefined || value === null || value === undefined) return plain;
   if (type.t === "date" && typeof value === "string") return `${plain}, ${kinDayName(value)}`;
+  if (type.t === "choice" && name !== undefined)
+    return optionLabel(String(value), kind.d.fields[name] as { words?: unknown } | undefined);
   const cell = cellOf(type, value, row.currency, lookup);
   if (typeof cell === "string" || typeof cell === "number") return String(cell);
   if (cell !== null && typeof cell === "object" && cell._tag === "links")
@@ -585,8 +587,8 @@ export const fitting = (
     if (id === "reverse" && kind.d.posted) return [id];
     if (id === "edit" || (id === "reverse" && !kind.d.posted))
       return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];
-    return row.stage !== null &&
-      kind.d.moves?.[id]?.from.includes(row.stage) &&
+    // A role that isn't shown the stage may still take the step: the act itself answers.
+    return (row.stage === null || kind.d.moves?.[id]?.from.includes(row.stage)) &&
       !refusedNow(c, kind, id, row, asker)
       ? [id]
       : [];

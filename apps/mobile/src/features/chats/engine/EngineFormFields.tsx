@@ -7,6 +7,7 @@ import {
   type KinPickAdd,
   type KinPickOption,
 } from "@t3tools/client-runtime/kin/engine/picks";
+import { kinAmountTyped } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinPlaces, kinPlacesLike, type KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -273,6 +274,7 @@ export function EngineFormField(props: {
         return (
           <KinWorkTextField
             label={props.currency === undefined ? label : `${label}, ${props.currency}`}
+            hint={kinAmountTyped(text, props.currency) ?? undefined}
             value={text}
             onChangeText={onChange}
             disabled={disabled}

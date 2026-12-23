@@ -1,7 +1,7 @@
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
-import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
+import { kinAmountTyped, type SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import { kinPlaces, type KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useId } from "react";
@@ -68,6 +68,8 @@ export function EngineField(props: {
       : [];
   const hold = (next: ReadonlyArray<SpaceOption>) =>
     onChange(next.map((one) => ({ id: one.id, text: one.name })));
+  const amount = type._tag === "money" ? kinAmountTyped(text, props.currency) : null;
+  const hint = several ? m(KIN_ENGINE_COPY.several) : amount;
   const control = {
     id,
     name: field.name,
@@ -75,7 +77,7 @@ export function EngineField(props: {
     autoFocus: props.first,
     "aria-invalid": said !== null || undefined,
     "aria-required": field.need || undefined,
-    "aria-describedby": said === null && !several ? undefined : why,
+    "aria-describedby": said === null && hint === null ? undefined : why,
   };
   let input: React.ReactNode;
   if (type._tag === "yesno")
@@ -218,9 +220,9 @@ export function EngineField(props: {
         <p id={why} className="text-xs text-destructive-foreground">
           {said}
         </p>
-      ) : several ? (
-        <p id={why} className="text-xs text-muted-foreground">
-          {m(KIN_ENGINE_COPY.several)}
+      ) : hint !== null ? (
+        <p id={why} className="text-xs text-muted-foreground tabular-nums">
+          {hint}
         </p>
       ) : null}
       {props.note == null ? null : (
