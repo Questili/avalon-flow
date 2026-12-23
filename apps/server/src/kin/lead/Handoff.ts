@@ -192,6 +192,8 @@ export const leftNote = (
   asker: string,
 ) =>
   `Left for ${name}'s next check-in (${next.title}, ${next.when} on ${name}'s clock), which Avalon Flow gives it to tell once; if none tells it by the day after, it is sent as a message. Tell ${asker} ${name} hears it then.`;
+const LEFT_OUT = (name: string) =>
+  `They stated more than this says, and ${name} can't open this chat to read it. Send it again with every rule and figure they gave, in their words, but not what they want kept from ${name}.`;
 /** Longer than this it states things, and a summary of it drops some. */
 const STATES_THINGS = 160;
 const figuresIn = (text: string): ReadonlyArray<string> => text.match(/\d[\d.,:/]*\d|\d/g) ?? [];
@@ -1341,13 +1343,24 @@ const make = Effect.gen(function* () {
     }
     const chatId = theirChat;
     const quoted = (text: string) => `"${flat(text).replace(/"/g, "'")}"`;
-    // The owner may open the chat they typed it in. A co-owner may not, so nothing more is shown there.
+    // Nobody else can open the chat they typed it in. So their own words go whole only from the card
+    // that shows them exactly what is sent; else the agent hears once that it left things out.
+    const alreadyTold =
+      (yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${ctx.orgId}
+        AND message_id = ${`${relayPrefix(ctx.wakeupId)}${hash}`} LIMIT 1`).length > 0;
     const typed =
-      original === undefined && to.personId === self.owner
+      original === undefined && toOwnerSide && !alreadyTold
         ? yield* typedIn(ctx, input.sourceEventId, asker)
         : undefined;
-    const theirs =
-      typed !== undefined && leavesOut(flat(input.text), flat(typed)) ? typed : original?.body;
+    const isShort = typed !== undefined && leavesOut(flat(input.text), flat(typed));
+    if (isShort && !held) {
+      const told = yield* sql`INSERT INTO kin_lead_tool_calls
+          (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${ctx.orgId}, ${ctx.wakeupId}, ${`relay:left-out:${hash}`}, '1')
+        ON CONFLICT DO NOTHING RETURNING call_key`;
+      if (told.length > 0) return yield* refuse(LEFT_OUT(to.name));
+    }
+    const theirs = isShort && held ? typed : original?.body;
     // Their words, quoted and named as theirs: a request to decide, never the owner's instruction.
     // Where theirs say more, or a routed request stored them, the agent's own are named as its.
     const body =

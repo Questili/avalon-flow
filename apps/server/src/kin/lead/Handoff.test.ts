@@ -1752,7 +1752,7 @@ it.effect(
             {
               chatId: ctx.chiefChat,
               personId: owner.personId,
-              body: 'Zoya Sheikh asked:\n"Can W-7 move to 1 Feb? I\'m on leave 20 to 29 January."\nChief of staff suggests: The kickoff moved to Tue 1 Dec, 11:00.',
+              body: 'Zoya Sheikh asked Chief of staff:\n"The kickoff moved to Tue 1 Dec, 11:00."',
             },
           ],
         );
@@ -3692,32 +3692,32 @@ it.effect("two agents in a group each relay about the same group message, as bef
 );
 
 it.effect(
-  "a teammate's request keeps every rule and figure they stated, whatever the agent wrote",
+  "an agent hears once that it left out what a teammate stated, and nothing private goes",
   () =>
     runTeammate(({ ctx, handoff, mate }) =>
       Effect.gen(function* () {
         const { sql, orgId } = ctx;
         yield* sql`UPDATE kin_people SET display_name = 'Zoya' WHERE org_id = ${orgId} AND person_id = ${mate.meera.personId}`;
         yield* TestClock.setTime(Date.UTC(1970, 0, 1, 12));
-        const typed =
-          "Start with sales tax. Franklin 8%, Licking 7.25%. Repairs: parts AND labor. New installs none.";
-        yield* mate.ask("zoya-event", typed);
-        yield* handoff.relay(
-          scopeFor(chief),
-          {
-            to: yield* ownerName(ctx),
-            text: "Build a place for sales tax, so it's worked out once.",
-            sourceEventId: "zoya-event",
-          },
-          () => Effect.die("unused"),
+        yield* mate.ask(
+          "zoya-event",
+          "Sales tax: Franklin 8%, Licking 7.25%. Not a word on my raise.",
         );
+        const me = yield* ownerName(ctx);
+        const send = (text: string) =>
+          handoff.relay(scopeFor(chief), { to: me, text, sourceEventId: "zoya-event" }, () =>
+            Effect.die("unused"),
+          );
+        const first = yield* Effect.flip(send("Build a place for sales tax."));
+        assert.include(first.message, "They stated more than this says");
+        const whole = "Build a place for sales tax: Franklin 8%, Licking 7.25%.";
+        yield* send(whole);
         const history = yield* personHistory(ctx, ctx.chiefChat);
-        const relayed = history.messages.find(
-          (message) => message.relay?.personId === mate.meera.personId,
-        );
-        assert.equal(
-          relayed?.body,
-          `Zoya asked:\n"${typed}"\nChief of staff suggests: Build a place for sales tax, so it's worked out once.`,
+        assert.deepEqual(
+          history.messages.flatMap((message) =>
+            message.relay?.personId === mate.meera.personId ? [message.body] : [],
+          ),
+          [`Zoya asked Chief of staff:\n"${whole}"`],
         );
       }),
     ),
