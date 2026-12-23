@@ -8,7 +8,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { recordKeptToOwners } from "../../access/recordSight.ts";
 import { docFileGone, docVisible } from "../../docs/access.ts";
 import * as Docs from "../../docs/docs.ts";
-import { recordIdFor } from "../../docs/writer.ts";
 import { KinServer } from "../../KinServer.ts";
 import { effectiveAudience } from "../../lead/Audience.ts";
 import { shortHash } from "../../shortHash.ts";
@@ -59,16 +58,24 @@ const docOf = Effect.fn("KinRecordPdf.doc")(function* (
   page: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  for (let n = 0; ; n += 1) {
-    const origin = `${whose}:${n}:${page}`;
-    const [doc] = yield* sql<{ gone: number; version: number; key: string; says: string }>`
-      SELECT (r.state = 'dropped' OR ${docFileGone(sql)}) AS gone, v.version, v.origin_key AS key,
-        json_extract(v.file_json, '$.inputsHash') AS says
-      FROM kin_docs r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
-      WHERE r.org_id = ${orgId} AND r.record_id = ${recordIdFor(orgId, origin)}
-      ORDER BY v.version DESC LIMIT 1`;
-    if (doc === undefined || doc.gone === 0) return { origin, last: doc };
-  }
+  const rows = yield* sql<{
+    origin: string;
+    gone: number;
+    version: number;
+    key: string;
+    says: string;
+  }>`SELECT r.origin_key AS origin, (r.state = 'dropped' OR ${docFileGone(sql)}) AS gone,
+      v.version, v.origin_key AS key, json_extract(v.file_json, '$.inputsHash') AS says
+    FROM kin_docs r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+    WHERE r.org_id = ${orgId} AND instr(r.origin_key, ${`${whose}:`}) = 1
+      AND substr(r.origin_key, -length(${page})) = ${page}
+      AND v.version = (SELECT MAX(l.version) FROM kin_doc_versions l
+        WHERE l.org_id = r.org_id AND l.record_id = r.record_id)`;
+  const made = new Map(rows.map((row) => [row.origin, row]));
+  const originOf = (n: number) => `${whose}:${n}:${page}`;
+  const all = Array.from({ length: made.size + 1 }, (_, n) => originOf(n));
+  const origin = all.find((one) => made.get(one)?.gone !== 1)!;
+  return { origin, last: made.get(origin) };
 });
 
 type Ask = { readonly record: string; readonly print?: string | undefined };
