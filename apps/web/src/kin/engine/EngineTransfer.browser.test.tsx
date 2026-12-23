@@ -132,6 +132,7 @@ function directory() {
           : [
               {
                 row: 2,
+                rows: [2],
                 line: 3,
                 field: "email",
                 fieldLabel: "Email",
