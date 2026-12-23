@@ -133,6 +133,10 @@ describe("a form", () => {
     expect(asked({ how: "call", place: "Office" })).toEqual(["how", "place"]);
     // This person's form doesn't ask what it goes by, so nothing tells it to hide.
     expect(asked({ place: "" })).toEqual(["how", "place"]);
+    // One it begins with by itself was filled in by nobody.
+    const begun = { ...visit, asks: [how, { ...place, start: "Office" }] };
+    const start = kinFormStart(begun);
+    expect(kinFormParts(begun, start).first.map((one) => one.name)).toEqual(["how"]);
   });
 
   it("never tucks away the only field asked for", () => {
