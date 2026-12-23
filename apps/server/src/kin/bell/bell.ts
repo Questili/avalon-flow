@@ -19,6 +19,7 @@ import { addDate } from "../spaceEngine/reader.ts";
 import type { FigureAsk } from "../spaceEngine/types.ts";
 import {
   EVERYTHING,
+  inOnePicture,
   readRecordWords,
   readSpaceWaits,
   type SpaceWaitItem,
@@ -147,6 +148,8 @@ type Row = {
 const COLUMNS = `seq, at, title, line, records_json AS "recordsJson", wait, unfinished,
   ask_json AS "askJson", to_json AS "toJson", urgent, read_at IS NULL AS unread`;
 
+const namedIn = (row: Row) => (row.recordsJson === null ? [] : decodeIds(row.recordsJson));
+
 const dueWords = (item: SpaceWaitItem, today: string, locale: string) => {
   const by = item.by ?? today;
   const time = by.length > 10 ? ` at ${by.slice(11, 16)}` : "";
@@ -157,13 +160,12 @@ const dueWords = (item: SpaceWaitItem, today: string, locale: string) => {
       : `Due tomorrow${time}`;
 };
 
-/** Of these rows, those that still say something to this person, in words they may read now. */
-const shown = Effect.fn("KinBell.shown")(function* (
+/** What decides which of these rows still say something to this person, and in what words. */
+const standing = Effect.fn("KinBell.standing")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   rows: ReadonlyArray<Row>,
 ) {
-  if (rows.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
   const store = yield* spaceStore();
   const who = yield* whoFor(orgId, personId);
@@ -174,7 +176,7 @@ const shown = Effect.fn("KinBell.shown")(function* (
   const today = moment.slice(0, 10);
   const company = yield* momentIn(orgId);
   const locale = yield* textLocale(orgId);
-  const named = rows.map((row) => (row.recordsJson === null ? [] : decodeIds(row.recordsJson)));
+  const named = rows.map(namedIn);
   const words = yield* readRecordWords({ orgId, who, moment, ids: [...new Set(named.flat())] });
   // Something finished by a record they can't open still looks open to them.
   const truly = yield* readRecordWords({
@@ -196,6 +198,17 @@ const shown = Effect.fn("KinBell.shown")(function* (
     for (const item of yield* readSpaceWaits({ ...ask, who, moment, dueBy: tomorrow }))
       if (stand.has(`${item.id}\0${item.wait}`)) waits.set(`${item.id}\0${item.wait}`, item);
   }
+  const figures = new Set<string>();
+  for (const ask of new Set(rows.flatMap((row) => row.askJson ?? [])))
+    if ((yield* store.figure(orgId, who, decodeAsk(ask))) !== undefined) figures.add(ask);
+  return { words, truly, waits, figures, today, locale };
+}, inOnePicture);
+
+/** Of these rows, those that still say something to this person, in words they may read now. */
+const shown = (
+  rows: ReadonlyArray<Row>,
+  { words, truly, waits, figures, today, locale }: Effect.Success<ReturnType<typeof standing>>,
+) => {
   type Shown = Omit<KinBellItem, "line"> & {
     readonly urgent: boolean;
     readonly of: string;
@@ -204,15 +217,12 @@ const shown = Effect.fn("KinBell.shown")(function* (
   };
   // One row a record: its two newest are said together, and what was read before gives way.
   const out = new Map<string, Shown>();
-  for (const [at, row] of rows.entries()) {
-    const ids = named[at]!;
+  for (const row of rows) {
+    const ids = namedIn(row);
     const open = ids.filter((id) => words.has(id));
     if (ids.length > 0 && open.length === 0) continue;
     if (row.unfinished === 1 && !ids.some((id) => truly.get(id)?.done === false)) continue;
-    if (row.askJson !== null) {
-      const answer = yield* store.figure(orgId, who, decodeAsk(row.askJson));
-      if (answer === undefined) continue;
-    }
+    if (row.askJson !== null && !figures.has(row.askJson)) continue;
     const [id] = ids;
     const record = ids.length === 1 && id !== undefined ? words.get(id) : undefined;
     let line = row.line;
@@ -245,7 +255,7 @@ const shown = Effect.fn("KinBell.shown")(function* (
     ...item,
     line: [of, ...said].filter((part) => part !== "").join(" · "),
   }));
-});
+};
 
 const PAGE = 50;
 
@@ -267,7 +277,8 @@ export const unreadBell = Effect.fn("KinBell.unread")(function* (
   personId: KinPersonId,
   only: "all" | number = "all",
 ) {
-  return yield* shown(orgId, personId, yield* unreadRows(orgId, personId, only));
+  const rows = yield* unreadRows(orgId, personId, only);
+  return rows.length === 0 ? [] : shown(rows, yield* standing(orgId, personId, rows));
 });
 
 /** One page of what this person was told, newest first, with how many in all are unread. */
@@ -278,19 +289,26 @@ export const readBell = Effect.fn("KinBell.read")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const items: Array<KinBellItem> = [];
+  const waiting = yield* unreadRows(orgId, personId, "all");
   let from = before;
   let next: number | undefined;
+  let unread = 0;
   // Rows that no longer stand are passed over, so a page is only short at the end.
-  for (;;) {
+  for (let first = true; ; first = false) {
     const rows = yield* sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM kin_bell
       WHERE org_id = ${orgId} AND person_id = ${personId} AND replaced = 0 AND seq < ${from}
       ORDER BY seq DESC LIMIT ${PAGE}`;
-    for (const { urgent: _, ...item } of yield* shown(orgId, personId, rows)) items.push(item);
+    const here = new Set(rows.map((row) => row.seq));
+    const all = first ? [...rows, ...waiting.filter((row) => !here.has(row.seq))] : rows;
+    if (all.length > 0) {
+      const now = yield* standing(orgId, personId, all);
+      if (first) unread = shown(waiting, now).length;
+      for (const { urgent: _, ...item } of shown(rows, now)) items.push(item);
+    }
     from = rows.at(-1)?.seq ?? 0;
     next = rows.length < PAGE ? undefined : from;
     if (next === undefined || items.length >= PAGE) break;
   }
-  const unread = (yield* unreadBell(orgId, personId)).length;
   return { items, unread, ...(next === undefined ? {} : { next }) } satisfies KinBellPage;
 });
 

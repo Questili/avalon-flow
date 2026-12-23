@@ -75,7 +75,12 @@ import { saveRecords } from "./save.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
 import { peopleNames, titlesOf } from "./titles.ts";
-import { CurrentReadSession, sharedPassPlans, type ActiveReadSession } from "./readSession.ts";
+import {
+  CurrentReadSession,
+  onceInSession,
+  sharedPassPlans,
+  type ActiveReadSession,
+} from "./readSession.ts";
 
 const PAGE = 50;
 const MOST = 2000;
@@ -253,7 +258,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     query: () => Query,
     kind: string,
   ) {
-    if (!session) return;
+    if (!session?.uses) return;
     const plan = sharedPassPlans(live.c).get(kind);
     if (!plan) return;
     const lensId = who.owner ? "open" : "shown";
@@ -301,7 +306,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     ids: ReadonlyArray<string>,
   ) {
     const query = yield* asking(org, live, who);
-    const home = options.home ? yield* options.home(org) : KIN_DEFAULT_HOME_CURRENCY;
+    const home = options.home
+      ? yield* onceInSession(`home:${org}`, options.home(org))
+      : KIN_DEFAULT_HOME_CURRENCY;
     return yield* titlesOf(
       {
         c: live.c,
@@ -1191,7 +1198,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     NodeSqliteClient.readOnly(sql<
       Omit<SpaceVersion, "said" | "backTo"> & { note: string | null }
     >`SELECT v.version, v.body, v.by_id AS "by", v.at, v.why, (SELECT became FROM kin_engine_changes
-          WHERE org_id = v.org_id AND rid IS NULL AND op = 'publish'
+          WHERE +org_id = v.org_id AND rid IS NULL AND op = 'publish'
             AND json_extract(became, '$.did') = 'published'
             AND json_extract(became, '$.space') = v.space
             AND json_extract(became, '$.version') = v.version LIMIT 1) AS note

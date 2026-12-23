@@ -482,8 +482,9 @@ const make = Effect.gen(function* () {
           WHERE t.org_id = ${orgId} AND t.part IS NOT NULL`;
         const had = new Map(rows.map((row) => [row.triggerId, row]));
         for (const { space } of company.sources) {
+          // `+` leaves only the few changes with no record to look through, not all of history.
           const [live] = yield* sql<{ seq: number; by: string }>`SELECT seq, by_id AS "by"
-            FROM kin_engine_changes WHERE org_id = ${orgId} AND rid IS NULL
+            FROM kin_engine_changes WHERE +org_id = ${orgId} AND rid IS NULL
               AND op = 'publish' AND json_extract(became, '$.space') = ${space}
               AND json_extract(became, '$.beside') IS NULL
             ORDER BY seq DESC LIMIT 1`;
@@ -970,7 +971,7 @@ const make = Effect.gen(function* () {
         json_array(json_extract(c.was, ${path})) AS was,
         json_array(json_extract(c.became, ${path})) AS became
       FROM kin_engine_changes c JOIN kin_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
-      WHERE c.org_id = ${orgId} AND c.seq <= ${seq}
+      WHERE +c.org_id = ${orgId} AND +c.seq <= ${seq}
         AND (c.op = 'add' OR json_type(c.became, ${path}) IS NOT NULL)
         AND c.rid IN (SELECT n.rid FROM kin_engine_changes n
           JOIN kin_engine_kinds k ON k.org_id = n.org_id AND k.kind = n.kind

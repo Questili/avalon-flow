@@ -315,7 +315,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     ),
   ];
   for (const kind of Object.keys(room.c.kinds))
-    session?.uses.set(
+    session?.uses?.set(
       kind,
       uses.flatMap((one) => (one.kind === kind ? [one.where] : [])),
     );

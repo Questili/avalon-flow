@@ -1,5 +1,4 @@
 import { KinOrgId, type KinEngineWaitItem, type KinEngineWaitsResult } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -7,6 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { DAY_MS } from "../../durations.ts";
 import { holdsFor, type Hold } from "../../pulse/holds.ts";
 import { ownerLevelPeople } from "../../people/KinAccess.ts";
+import { kindOfId } from "../engine.ts";
 import { ANY, asksWho, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
@@ -18,6 +18,7 @@ import * as Sight from "../sight.ts";
 import { Query, SHOWN, type Lens, type Statement } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
 import { holding } from "../store/held.ts";
+import { onceInSession, withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
 import type { Company, SpaceStore, Who } from "../types.ts";
 
@@ -55,7 +56,7 @@ const decodeAbout = Schema.decodeSync(
 
 const catalogs = new WeakMap<C, Catalog>();
 /** What every statement here needs, read in one picture of the database. */
-const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: SpaceStore) {
+const readRoom = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: SpaceStore) {
   const sql = yield* SqlClient.SqlClient;
   const company = yield* store.company(orgId);
   let catalog = catalogs.get(company.c);
@@ -93,12 +94,12 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
       ),
   };
 });
+const roomFor = (orgId: string, store: SpaceStore) =>
+  onceInSession(`waits:${orgId}`, readRoom(orgId, store));
 type Room = Effect.Success<ReturnType<typeof roomFor>>;
 
-const inOnePicture = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) =>
-    NodeSqliteClient.readOnly(sql.withTransaction(effect)),
-  );
+export const inOnePicture = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) => withReadSession(sql, effect, true));
 
 /** The live kinds whose records can wait on someone, leaving out paused Spaces. */
 const waitingKinds = (company: Company, catalog: Catalog) => {
@@ -169,6 +170,8 @@ const over = (
         `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${q.bind(names.kind(kind.name))} AND id IN (SELECT value FROM json_each(${q.bind(encodeIds(ids))})))`,
     ],
     [...lenses].map(([node, lens]) => ({ node, lens })),
+    // Sums are worked out for the records these leave, never for the whole kind.
+    { filtered: true },
   );
   const at = src.place;
   const shownIf = (node: Node, text: (lens: Lens | undefined) => string) => {
@@ -218,16 +221,22 @@ const waitingOver = (
   ids?: ReadonlyArray<string>,
   /** Leaves `while` to `askedOver`, which asks it of each person in turn. */
   asked = false,
+  /** Only what waits on one of these. */
+  on?: ReadonlyArray<string>,
 ) => {
+  const heldBy: Node | undefined =
+    on &&
+    wait.who &&
+    ({ op: "in", not: false, a: wait.who, of: [...on], ty: { t: "bool" } } satisfies Node);
   const src = over(
     room,
     who,
     moment,
     kind,
-    [kind.done, wait.who, wait.while],
+    [kind.done, wait.who, wait.while, heldBy],
     [wait.until, ...told],
     ids,
-    { holds: asked ? [] : [wait.while], over: kind.done },
+    { holds: asked ? [heldBy] : [wait.while, heldBy], over: kind.done },
   );
   if (src === undefined) return undefined;
   const holder = wait.who && src.is(wait.who);
@@ -238,6 +247,7 @@ const waitingOver = (
       `COALESCE(${src.is(kind.done!)}, 0) <> 1`,
       !asked && wait.while !== undefined && `COALESCE(${src.is(wait.while)}, 0) = 1`,
       holder !== undefined && `${holder} IS NOT NULL`,
+      heldBy !== undefined && src.is(heldBy),
     ],
   };
 };
@@ -325,6 +335,7 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   const none = { rows: [] as ReadonlyArray<WaitRow>, mayHaveDay: false };
   if (asked !== undefined && ids!.length === 0) return none;
   const isAsked = wait.while !== undefined && asked !== undefined && asksWho(room.c, wait.while);
+  const shutOut = room.shutOut(kind.name);
   const src = waitingOver(
     room,
     who,
@@ -334,26 +345,16 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
     [input.title, ...(input.about ?? [])],
     ids,
     isAsked,
+    on === undefined ? undefined : [on, ...(room.owners.has(on) ? shutOut : [])],
   );
   if (src === undefined) return none;
   const by = src.maybe(wait.until);
-  const shutOut = room.shutOut(kind.name);
-  const isOn = (person: string) => {
-    const itself = `${src.holder} = ${src.q.bind(person)}`;
-    return shutOut.size > 0 && room.owners.has(person)
-      ? `(${itself} OR ${src.holder} IN (SELECT value FROM json_each(${src.q.bind(encodeIds([...shutOut]))})))`
-      : itself;
-  };
   const rows = yield* run<
     Omit<WaitRow, "holders" | "about"> & { readonly holder: string | null; readonly about: string }
   >(
     src.select(
       `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${by} AS due, ${src.words(input.title)} AS title, json_array(${(input.about ?? []).map(src.words).join(", ")}) AS about`,
-      [
-        ...src.open,
-        on !== undefined && src.holder !== undefined && isOn(on),
-        dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`,
-      ],
+      [...src.open, dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`],
     ),
   );
   return {
@@ -473,6 +474,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
 }) {
   const { orgId, who, moment } = input;
   const store = yield* spaceStore();
+  const asked = input.ids && new Set(input.ids.map(kindOfId));
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -484,6 +486,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
       > = [];
       for (const { kind, spaceName, kindLabel } of waitingKinds(room.company, room.catalog)) {
         if (input.kinds !== undefined && !input.kinds.has(kind.name)) continue;
+        if (asked !== undefined && !asked.has(kind.name)) continue;
         for (const wait of kind.waits) {
           if (input.dueBy !== undefined && wait.until === undefined) continue;
           const nodeOf = (field: string) =>
@@ -848,6 +851,13 @@ export const readRecordWords = Effect.fn("SpaceWaits.recordWords")(function* (in
         JOIN kin_engine_kinds k ON k.org_id = i.org_id AND k.kind = i.kind
         WHERE i.org_id = ${orgId}
           AND i.id IN (SELECT value FROM json_each(${encodeIds(input.ids)}))`;
+      const read: Array<{
+        readonly id: string;
+        readonly kind: CKind;
+        readonly titled: Titled;
+        readonly about: ReadonlyArray<Titled>;
+        readonly done: boolean;
+      }> = [];
       for (const { name } of kinds) {
         const kind = room.c.kinds[name];
         if (kind === undefined || !room.catalog.has(name)) continue;
@@ -857,7 +867,7 @@ export const readRecordWords = Effect.fn("SpaceWaits.recordWords")(function* (in
         const about = aboutFields(kind).map(nodeOf);
         const src = over(room, who, moment, kind, [], [title, kind.done, ...about], input.ids);
         if (src === undefined) continue;
-        const rows = (yield* run<{
+        const rows = yield* run<{
           id: string;
           title: string | number | null;
           about: string;
@@ -867,30 +877,33 @@ export const readRecordWords = Effect.fn("SpaceWaits.recordWords")(function* (in
             `${idOf(src.a)} AS id, ${src.words(title)} AS title, json_array(${about.map(src.words).join(", ")}) AS about, ${src.maybe(kind.done)} AS done`,
             [],
           ),
-        )).map((row) => ({
-          ...row,
-          titled: titledBy(kind, title, row),
-          about: decodeAbout(row.about).map((raw): Titled => ({ raw, holds: "link" })),
-        }));
-        const words = yield* readTitles(
-          store,
-          orgId,
-          who,
-          rows.flatMap((row) => [row.titled, ...row.about]),
         );
-        const kindLabel = kindWords(name, kind.d as never).one;
-        for (const row of rows) {
-          const of = row.about
-            .map((one) => words(one, ""))
-            .find((said) => said !== "" && said !== PRIVATE);
-          found.set(row.id, {
-            title: words(row.titled, kindLabel),
-            space: kind.space,
-            spaceName: spaces.get(kind.space) ?? kind.space,
-            ...(of === undefined ? {} : { of }),
+        for (const row of rows)
+          read.push({
+            id: row.id,
+            kind,
+            titled: titledBy(kind, title, row),
+            about: decodeAbout(row.about).map((raw): Titled => ({ raw, holds: "link" })),
             done: row.done === 1,
           });
-        }
+      }
+      const words = yield* readTitles(
+        store,
+        orgId,
+        who,
+        read.flatMap((row) => [row.titled, ...row.about]),
+      );
+      for (const { id, kind, titled, about, done } of read) {
+        const of = about
+          .map((one) => words(one, ""))
+          .find((said) => said !== "" && said !== PRIVATE);
+        found.set(id, {
+          title: words(titled, kindWords(kind.name, kind.d as never).one),
+          space: kind.space,
+          spaceName: spaces.get(kind.space) ?? kind.space,
+          ...(of === undefined ? {} : { of }),
+          done,
+        });
       }
       return found;
     }),
