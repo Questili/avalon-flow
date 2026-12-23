@@ -22,6 +22,8 @@ export type Cell = {
   readonly right?: number;
   /** A spreadsheet's own number, kept so a date stored as a serial reads as that date. */
   readonly serial?: number;
+  /** What the sheet shows, where that isn't `text`: a day, 18%, Yes. */
+  readonly shown?: string;
 };
 export type Line = ReadonlyArray<Cell>;
 
