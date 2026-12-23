@@ -706,8 +706,7 @@ export function makeKinClient<R, ER>(
   /**
    * One shared `kin.leads.list` read per `(environment, company)`. Asking `includeRetired: true`
    * lets owners and co-owners share one read across pickers and retired-agent views, while the host
-   * ignores `includeRetired` for teammates. Only agent-owned task changes (or non-row hosts) move a
-   * lead's In hand line, so unrelated human task edits do not refetch `kin.leads.list`.
+   * ignores `includeRetired` for teammates.
    */
   const leadsAll = createKinQueryAtomFamily(runtime, {
     label: "kin:leads",
@@ -715,58 +714,7 @@ export function makeKinClient<R, ER>(
       return yield* readLeads({ orgId: input.orgId, includeRetired: true });
     }),
     staleTimeMs: 30_000,
-    refreshTrigger: (
-      target: {
-        readonly environmentId: EnvironmentId;
-        readonly input: { readonly orgId: KinOrgId };
-      },
-      cache: Atom.Atom<
-        AsyncResult.AsyncResult<Effect.Success<ReturnType<typeof readLeads>>, unknown>
-      >,
-    ) => {
-      let lastArrival = 0;
-      let lastEpoch: number | undefined;
-      let agentWorkMoved = 0;
-      const seenAgentKeys = new Set<string>();
-      const trigger = kinWorkRefreshOn(["work"], kinRefreshOn("leads"), (held, get) => {
-        if (held.rows === null) {
-          return Math.max(held.unnamed, held.unlisted, held.lists["work"] ?? 0);
-        }
-        const currentLeads = Option.getOrUndefined(AsyncResult.value(get.once(cache)));
-        const trackedKeys = new Set(
-          currentLeads?.leads.flatMap((lead) =>
-            (lead.tracking ?? []).flatMap((item) => (item.key === undefined ? [] : [item.key])),
-          ) ?? [],
-        );
-        // A new epoch starts its arrivals, move high-water mark, and seen agent keys over.
-        if (held.rows.epoch !== lastEpoch) {
-          lastEpoch = held.rows.epoch;
-          lastArrival = 0;
-          agentWorkMoved = 0;
-          seenAgentKeys.clear();
-        }
-        let nextArrival = lastArrival;
-        for (const entry of held.rows.entries.values()) {
-          if (entry.arrival <= lastArrival) continue;
-          if (entry.arrival > nextArrival) nextArrival = entry.arrival;
-          if (entry.list !== null && entry.list !== "work") continue;
-          const isAgent = entry.record?.owner._tag === "agent";
-          if (
-            entry.record === null ||
-            isAgent ||
-            trackedKeys.has(entry.key) ||
-            seenAgentKeys.has(entry.key)
-          ) {
-            agentWorkMoved = Math.max(agentWorkMoved, entry.seq);
-            if (isAgent) seenAgentKeys.add(entry.key);
-            else seenAgentKeys.delete(entry.key);
-          }
-        }
-        lastArrival = nextArrival;
-        return Math.max(agentWorkMoved, held.unnamed, held.unlisted);
-      });
-      return trigger(target);
-    },
+    refreshTrigger: kinRefreshOn("leads"),
   });
   const liveLeadsFamily = Atom.family((key: string) => {
     const [environmentId, orgId] = JSON.parse(key) as [EnvironmentId, KinOrgId];

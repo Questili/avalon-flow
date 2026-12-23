@@ -16,7 +16,6 @@ import type {
   KinPushToken,
   KinPushTopic,
   KinPushWithdrawn,
-  KinRecordKey,
   KinWidgetId,
 } from "@t3tools/contracts";
 import type { KinWhyCode, KinWhyPushOutcome } from "../agentReasons/schema.ts";
@@ -25,7 +24,6 @@ import {
   KIN_DEVICE_LINKED_NOTICE,
   KIN_PUSH_TOPICS_MAX,
   KinPushError,
-  KinPushLanding as PushLandingSchema,
   KinChoiceCardState,
   KinMessageId,
   KinMessageRelay,
@@ -33,7 +31,6 @@ import {
   kinGreeting,
   kinIsBrief,
   kinIsPeopleChat,
-  kinMessageSubject,
   kinPageGist,
   kinPageShape,
   kinNoticeWords,
@@ -58,30 +55,25 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { personCanReadChat } from "../chat/memberAccess.ts";
-import { withLinks } from "../chat/messageLinks.ts";
 import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { visibleToPeople } from "../chat/sharing.ts";
 import { MemoryCache } from "../memory/MemoryCache.ts";
-import { isHolderNotice } from "../pulse/holderNotice.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordSight.ts";
 import { aboutOf } from "./pushAbout.ts";
-import { taskMoveNews, taskNewsBanner } from "../work/assignNotices.ts";
 import { KinApnsTransport } from "./Apns.ts";
 import { KinFcmTransport } from "./Fcm.ts";
 import { KinPushDevices, kinPushDeviceId, type KinPushDevice } from "./KinPushDevices.ts";
 import { KinDesktopNotices } from "./KinDesktopNotices.ts";
 import { KinPushPresence } from "./KinPushPresence.ts";
 import {
-  bundleTopic,
   cardTopic,
   chatTopic,
   kinTopicCollapseId,
   makeKinPushTopics,
   noticeTopic,
   questionTopic,
-  taskTopic,
   troubleTopic,
   uniqueTopic,
   type KinPushSentRow,
@@ -107,7 +99,6 @@ export type KinPushNotification =
   /** A person linked one more device themself: their other phones hear of it, every time. */
   | { readonly _tag: "device"; readonly orgId: KinOrgId; readonly sessionId: string }
   /** Task news held for one person from one mover (`deliverHeld`): one banner, opening Tasks. */
-  | { readonly _tag: "tasks"; readonly orgId: KinOrgId; readonly holdIds: ReadonlyArray<string> }
   /** A teammate's messages held from one reader's quiet hours (`deliverHeld`): one banner. */
   | { readonly _tag: "dm"; readonly orgId: KinOrgId; readonly holdIds: ReadonlyArray<string> }
   /**
@@ -171,10 +162,7 @@ type Push = {
   readonly countTitle?: string;
   /** A chat's topic: the newest message position the banner covers, which settles it once read. */
   readonly seq?: number;
-  /** What a bundle is about (`task:<record key>`): it stands while any of them does. */
-  readonly about?: ReadonlyArray<string>;
   readonly data: KinPushData;
-  readonly setOverflowNotice?: Extract<KinPushLanding, { _tag: "notice" }>;
   readonly recipients: ReadonlyArray<Recipient>;
   /** A device the push is about, which needs no word of itself. */
   readonly exceptSession?: string;
@@ -396,7 +384,6 @@ const kinNoticeChoices = (state: unknown, asked: boolean) => {
 };
 
 const HOLDER_ID = "kin-holder-";
-const ASSIGN_ID = "kin-assign-";
 const TAKEN_ID = "kin-default-taken:";
 /** A default-taken note posted as a card (`tellTaken`), as its stored client id reads. */
 const TAKEN_CARD = `send:${TAKEN_ID}`;
@@ -427,21 +414,6 @@ const postingTurn = (sql: SqlClient.SqlClient) =>
 
 export const kinPushChatLink = (environmentId: EnvironmentId, orgId: KinOrgId, chatId: KinChatId) =>
   `/kin/${segment(environmentId)}/${segment(orgId)}/chats/${segment(chatId)}`;
-/** A notice about the reader's tasks opens the one it names, or their Tasks when it names more. */
-export const kinTasksSubject = (keys: ReadonlyArray<KinRecordKey>): KinPushSubject | undefined => {
-  const unique = [...new Set(keys)];
-  if (unique.length === 0) return undefined;
-  return unique.length === 1
-    ? { _tag: "record", key: unique[0]!, kind: "task" }
-    : { _tag: "tasks" };
-};
-type PushSet = Extract<KinPushLanding, { _tag: "set" }>;
-const isLanding = Schema.is(PushLandingSchema);
-const setLanding = (records: PushSet["records"], title: string) => {
-  if (records.length < 2) return undefined;
-  const landing = { _tag: "set", records, title } satisfies PushSet;
-  return isLanding(landing) ? landing : undefined;
-};
 // One per message, not per chat: iOS and Android make it the notification's identifier, and a
 // phone acts once per identifier, so a shared id left every later tap from that chat dead.
 /** Fits `apns-collapse-id`'s 64 bytes whatever the ids' length. */
@@ -606,94 +578,20 @@ const make = Effect.gen(function* () {
     return row?.personId;
   });
 
-  const holderTaskKeys = Effect.fn("KinPushSender.holderTaskKeys")(function* (
-    orgId: KinOrgId,
-    messageId: KinMessageId,
-    personId: KinPersonId,
-  ) {
-    const facts = yield* aboutOf(orgId, messageId, "fact:").pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
-    if (facts.length === 0) return [];
-    const rows = yield* sql<{ key: KinRecordKey; recordId: string }>`SELECT DISTINCT
-      r.key, r.record_id AS "recordId" FROM kin_pulse_facts f
-      JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.subject_record_id
-      WHERE f.org_id = ${orgId} AND f.fact_key IN ${sql.in(facts)}
-        AND f.cleared_at IS NULL AND r.register_id = 'work'
-      ORDER BY r.key`;
-    const visible = [];
-    for (const row of rows) {
-      if (
-        yield* canHearRecord(orgId, personId, row.recordId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        )
-      )
-        visible.push(row.key);
-    }
-    return visible;
-  });
-
   /**
-   * What Kin's own notice `messageId` is about for `personId`, from the names in it they may open.
-   * None for anyone else's line, or when it can't be read: the push opens the chat at the message.
+   * What Kin's own notice `messageId` opens for `personId`: its card, or the device it warns of.
+   * Any other line opens the chat at itself, where each record it names is a tap away.
    */
   const subjectFor = Effect.fn("KinPushSender.subjectFor")(
     function* (orgId: KinOrgId, messageId: KinMessageId, personId: KinPersonId) {
       const message = yield* chats.getMessage({ orgId, messageId });
-      if (Option.isNone(message)) return undefined;
-      const reader = { _tag: "person", personId } as const;
-      const fallback = { chatId: message.value.chatId, messageId };
-      const notice = { _tag: "notice", ...fallback } as const;
-      const moves =
-        message.value.author._tag === "system"
-          ? yield* taskMoveNews(orgId, personId, messageId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            )
-          : [];
-      const [move] = moves;
-      if (message.value.author._tag === "system") {
-        const deviceId = kinDeviceNoticeSession(messageId, message.value.chatId);
-        if (deviceId !== undefined && (yield* linkedDevicePerson(orgId, deviceId)) === personId)
-          return { subject: undefined, landing: { _tag: "device", personId, deviceId } as const };
-        if (moves.length === 1 && move?.kind === "taken")
-          return { subject: undefined, landing: notice };
-      }
-      // Kin's notice of someone's late or due work names only their tasks: it opens them.
-      if (
-        message.value.author._tag === "system" &&
-        (yield* isHolderNotice(orgId, messageId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ))
-      ) {
-        const [listed] = yield* withLinks(orgId, reader, [{ ...message.value, kind: "text" }]).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        );
-        const listedKeys = (listed?.links ?? []).flatMap(({ to }) =>
-          to._tag === "record" && to.kind === "task" ? [to.key] : [],
-        );
-        const factKeys = yield* holderTaskKeys(orgId, messageId, personId);
-        const keys = [...new Set([...listedKeys, ...factKeys])];
-        return {
-          subject: kinTasksSubject(listedKeys),
-          landing: setLanding(
-            keys.map((key) => ({ recordKind: "task", key })),
-            "Your tasks",
-          ),
-        };
-      }
-      // A person's or agent's line may want an answer, so it opens at itself, never at a record
-      // it names (an invoice would open Money). Only Kin's notice of work opens that work.
-      if (message.value.author._tag !== "system") return undefined;
-      const [linked] = yield* withLinks(orgId, reader, [message.value]).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-      const subject = linked === undefined ? undefined : (kinMessageSubject(linked) ?? undefined);
-      if (subject?._tag !== "record") return { subject, landing: undefined };
-      if (subject.kind !== "task" && subject.kind !== "project") return undefined;
-      return {
-        subject,
-        landing: { _tag: "record", recordKind: subject.kind, key: subject.key, fallback } as const,
-      };
+      if (Option.isNone(message) || message.value.author._tag !== "system") return undefined;
+      const deviceId = kinDeviceNoticeSession(messageId, message.value.chatId);
+      if (deviceId !== undefined && (yield* linkedDevicePerson(orgId, deviceId)) === personId)
+        return { landing: { _tag: "device", personId, deviceId } as const };
+      return message.value.widgetId === null
+        ? undefined
+        : { subject: { _tag: "message", messageId } as const };
     },
     Effect.catch((error) =>
       Effect.logWarning("Kin push couldn't read its subject.", { error: error._tag }).pipe(
@@ -703,7 +601,7 @@ const make = Effect.gen(function* () {
   );
 
   /**
-   * Kin's own notice about the reader's work ("work": given to them, due, late) or a default it
+   * Kin's own notice about the reader's work ("work": due, late, done) or a default it
    * took for them ("decided"), posted now or after a hold (`deliverHeld`); else undefined.
    */
   const ownNotice = Effect.fn("KinPushSender.ownNotice")(function* (
@@ -716,7 +614,7 @@ const make = Effect.gen(function* () {
       : [];
     const kind = held?.kind ?? messageId;
     if (kind.startsWith(TAKEN_ID)) return "decided" as const;
-    return kind.startsWith(HOLDER_ID) || kind.startsWith(ASSIGN_ID) ? ("work" as const) : undefined;
+    return kind.startsWith(HOLDER_ID) ? ("work" as const) : undefined;
   });
 
   /** The Chats list's unread total, from the same read, so the icon and the list agree. */
@@ -854,6 +752,11 @@ const make = Effect.gen(function* () {
       row.client_message_id?.startsWith(TAKEN_CARD) === true
         ? ("decided" as const)
         : yield* ownNotice(orgId, messageId);
+    // A reminder of what waits on them; news that something is done names nothing to do.
+    const about =
+      own === "work"
+        ? yield* aboutOf(orgId, messageId, "").pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        : [];
     const ownerTimed = row.timed !== null;
     const turnCards = yield* decodeTurnCards(row.turn_cards);
     if (row.is_card === 1 && body === "") return undefined;
@@ -909,8 +812,8 @@ const make = Effect.gen(function* () {
           ? kinBriefKind(row.check_in, greeting)
           : own === "decided"
             ? "Decided for you"
-            : own === "work"
-              ? "Your tasks"
+            : about.length > 0
+              ? "Waiting on you"
               : row.timed === "reminder" || row.card_type === "reminder"
                 ? "Reminder"
                 : row.timed === "scheduled_task" || row.card_type === "scheduled_task"
@@ -989,8 +892,8 @@ const make = Effect.gen(function* () {
       const card = turnCards.find((one) => one.awaiting.includes(recipient.personId));
       const target:
         | {
-            readonly subject?: KinPushSubject | undefined;
-            readonly landing?: KinPushLanding | undefined;
+            readonly subject?: Extract<KinPushSubject, { _tag: "message" }>;
+            readonly landing?: KinPushLanding;
           }
         | undefined = chat.taskChat
         ? undefined
@@ -1004,13 +907,11 @@ const make = Effect.gen(function* () {
         ...(target?.subject === undefined ? {} : { subject: target.subject }),
         landing:
           target?.landing ??
-          (target?.subject?._tag === "record" || target?.subject?._tag === "tasks"
-            ? undefined
-            : {
-                _tag: "chat" as const,
-                chatId: row.chat_id,
-                messageId: target?.subject?.messageId ?? messageId,
-              }),
+          ({
+            _tag: "chat",
+            chatId: row.chat_id,
+            messageId: target?.subject?.messageId ?? messageId,
+          } as const),
       };
       recipients.push(
         recipient.muted
@@ -1026,15 +927,12 @@ const make = Effect.gen(function* () {
                 },
       );
     }
-    const told = recipients.find((recipient) => recipient.subject !== undefined)?.subject;
     const topic =
       trouble !== undefined
         ? troubleTopic(trouble.cause)
-        : own === "work" && told?._tag === "record"
-          ? taskTopic(told.key)
-          : own === "work" && told?._tag === "tasks"
-            ? noticeTopic(messageId)
-            : chatTopic(row.chat_id);
+        : about.length > 0
+          ? noticeTopic(messageId)
+          : chatTopic(row.chat_id);
     const push: Push = {
       category: "kin.message",
       channel: brief ? "kin.briefs" : "kin.messages",
@@ -1434,11 +1332,9 @@ const make = Effect.gen(function* () {
       ...(version === undefined ? {} : { version }),
     };
     const overflowNotice =
-      landing?._tag === "set"
-        ? push.setOverflowNotice
-        : landing?._tag === "record" && landing.fallback !== undefined
-          ? { _tag: "notice" as const, ...landing.fallback }
-          : undefined;
+      landing?._tag === "record" && landing.fallback !== undefined
+        ? { _tag: "notice" as const, ...landing.fallback }
+        : undefined;
     const overflowData = overflowNotice === undefined ? data : { ...data, landing: overflowNotice };
     const collapseId = topical
       ? kinTopicCollapseId(environmentId, orgId, push.topic)
@@ -1669,7 +1565,6 @@ const make = Effect.gen(function* () {
                   chatId: push.chatId,
                   messageId: push.source,
                   seq: push.seq,
-                  about: push.about,
                 })
                 .pipe(
                   Effect.tap(() => Effect.sync(() => reserved.add(recipient.personId))),
@@ -2028,85 +1923,6 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * What someone did to the recipient's tasks on their own screen, as Kin's own words: in no chat,
-   * so it leaves the badge as it is. Their mute of the chat it once came in leaves only the badge, and
-   * like any unprompted post it rings once per half hour.
-   */
-  const tasksPush = Effect.fn("KinPushSender.tasksPush")(function* (
-    orgId: KinOrgId,
-    holdIds: ReadonlyArray<string>,
-  ) {
-    const news = yield* taskNewsBanner(orgId, holdIds).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
-    if (news === undefined) return undefined;
-    const muted =
-      news.chatId !== undefined &&
-      (yield* chatPeople(orgId, news.chatId)).some(
-        (person) => person.personId === news.personId && person.muted,
-      );
-    const subject: KinPushSubject =
-      news.opens === undefined
-        ? { _tag: "tasks" }
-        : { _tag: "record", key: news.opens.key, kind: news.opens.project ? "project" : "task" };
-    const base = `/kin/${host}/${segment(orgId)}`;
-    const fallback =
-      news.notice !== undefined &&
-      (yield* sql.withTransaction(
-        topics.sourceVisible(
-          orgId,
-          news.personId,
-          news.notice.chatId,
-          news.notice.messageId,
-          false,
-        ),
-      ))
-        ? news.notice
-        : undefined;
-    const only = news.count === 1 && !news.taken ? news.records[0] : undefined;
-    const landing: KinPushLanding | undefined =
-      only !== undefined
-        ? { _tag: "record", ...only, ...(fallback === undefined ? {} : { fallback }) }
-        : ((news.records.length === news.count ? setLanding(news.records, news.body) : undefined) ??
-          (fallback === undefined ? undefined : { _tag: "notice", ...fallback }));
-    return {
-      category: "kin.message",
-      channel: "kin.messages",
-      title: "Tasks",
-      body: news.body,
-      chatId: undefined,
-      source: undefined,
-      // Several tasks: tracked by which, so it goes once the last no longer stands for them.
-      topic: news.opens === undefined ? bundleTopic(holdIds) : taskTopic(news.opens.key),
-      ...(news.opens === undefined ? { about: news.tasks.map((key) => `task:${key}`) } : {}),
-      ...(landing?._tag === "set" && fallback !== undefined
-        ? { setOverflowNotice: { _tag: "notice", ...fallback } }
-        : {}),
-      data: {
-        kin: 1,
-        orgId,
-        ...(landing === undefined ? {} : { landing }),
-        deepLink:
-          news.opens === undefined
-            ? `${base}/work`
-            : `${base}/${news.opens.project ? "projects" : "work"}/${segment(news.opens.key)}`,
-      },
-      recipients: [
-        {
-          personId: news.personId,
-          // Task news is an agent's unprompted line: quiet in quiet hours, off hours and away.
-          delivery: muted
-            ? "badge"
-            : (yield* holdNow(orgId, news.personId)) !== undefined
-              ? "quiet"
-              : "ring",
-          subject,
-        },
-      ],
-    } satisfies Push;
-  });
-
-  /**
    * A teammate's direct messages that landed in the reader's quiet hours (`later`), as one banner
    * when those end: the one message, or how many, of those still unread.
    */
@@ -2185,20 +2001,12 @@ const make = Effect.gen(function* () {
       FROM kin_held_posts h
       JOIN kin_messages m ON m.org_id = h.org_id AND m.chat_id = h.chat_id
         AND m.message_id = CASE WHEN json_valid(h.body)
-          THEN COALESCE(json_extract(h.body, '$.messageId'), json_extract(h.body, '$')) END
+          THEN json_extract(h.body, '$') END
         AND m.status = 'posted'
       JOIN kin_chat_members member ON member.org_id = m.org_id AND member.chat_id = m.chat_id
         AND member.person_id = h.person_id AND member.left_at IS NULL
       LEFT JOIN kin_widgets w ON w.org_id = m.org_id AND w.message_id = m.message_id
       WHERE h.org_id = ${orgId} AND h.hold_id IN ${sql.in(holdIds)}
-        AND CASE json_type(CASE WHEN json_valid(h.body) THEN h.body END, '$.assignmentIds')
-          WHEN 'array'
-          THEN EXISTS (
-            SELECT 1 FROM json_each(h.body, '$.assignmentIds') assignment
-            JOIN kin_records r ON r.org_id = h.org_id AND r.record_id = assignment.value
-            WHERE r.owner_kind = 'person' AND r.owner_id = h.person_id
-              AND r.state NOT IN ('done', 'dropped')
-          ) ELSE 1 END
         AND m.seq > COALESCE((SELECT last_read_seq FROM kin_read_state
           WHERE org_id = m.org_id AND chat_id = m.chat_id AND member_id = member.member_id), 0)
       ORDER BY h.held_at, h.rowid`;
@@ -2319,15 +2127,13 @@ const make = Effect.gen(function* () {
       const push =
         notification._tag === "device"
           ? yield* devicePush(notification.orgId, notification.sessionId)
-          : notification._tag === "tasks"
-            ? yield* tasksPush(notification.orgId, notification.holdIds)
-            : notification._tag === "message"
-              ? yield* messagePush(notification.orgId, notification.messageId)
-              : yield* widgetPush(
-                  notification.orgId,
-                  notification.widgetId,
-                  notification.covered ?? [],
-                );
+          : notification._tag === "message"
+            ? yield* messagePush(notification.orgId, notification.messageId)
+            : yield* widgetPush(
+                notification.orgId,
+                notification.widgetId,
+                notification.covered ?? [],
+              );
       if (push === undefined || push.recipients.length === 0) return nothing;
       const outcome: KinPushOutcome = {
         status,

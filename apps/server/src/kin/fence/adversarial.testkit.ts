@@ -87,7 +87,7 @@ import { recordOutsideLabels } from "../memory/sensitivity.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
-import { KinSalesToolkit } from "../sales/mcp.ts";
+import { KinWebPageToolkit } from "../lead/mcp/webPageTool.ts";
 import { webPage } from "../sales/read.ts";
 import { KinWebPages } from "../sales/webPage.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
@@ -100,8 +100,6 @@ import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { handlers as docHandlers } from "../docs/mcp/docHandlers.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { acpFake } from "../lead/turn/providers/acp.testkit.ts";
 import { KinSessions } from "../lead/turn/session.ts";
 import { started } from "../questions/KinAsks.testkit.ts";
@@ -149,7 +147,7 @@ export const adversarialBaseLayer = Kin.layer.pipe(
   Layer.provideMerge(settings()),
 );
 
-const webTools = Toolkit.make(KinSalesToolkit.tools.web_page);
+const webTools = Toolkit.make(KinWebPageToolkit.tools.web_page);
 const webHandlers = McpToolAccess.toLayer(webTools, {
   web_page: McpToolAccess.reads((input) =>
     McpInvocationContext.pipe(
@@ -187,7 +185,6 @@ const registrations = Layer.mergeAll(
     ),
     leadHandlers,
   ),
-  selected(Toolkit.make(KinWorkToolkit.tools.project_note), workHandlers),
   selected(
     Toolkit.make(KinDocsToolkit.tools.doc_create, KinDocsToolkit.tools.doc_read),
     docHandlers,

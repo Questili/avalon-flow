@@ -1,10 +1,11 @@
-import { KIN_RECORD_STATE_WORDS, KinChatError, KinRecordState } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { KIN_RECORD_STATE_WORDS, KinChatError, KinRecordState } from "@t3tools/contracts";
 
 export const ListStateMove = Schema.Struct({
   from: KinRecordState,
   to: KinRecordState,
 });
+
 export type ListStateMove = typeof ListStateMove.Type;
 
 export type MoveListDef = {
@@ -154,28 +155,3 @@ export const checkStateMove = (
       : `${key} can't move from ${shownFrom} to ${shownTo}. From ${shownFrom}, it can move to ${next.map((state) => namedState(def.stateLabels, state)).join(", ")}.`,
   );
 };
-
-/** Plain-language lines for the owner's proposal card, using the list's own status labels. */
-export const moveLines = (
-  def: Pick<MoveListDef, "states" | "defaultState" | "stateLabels" | "moves">,
-): ReadonlyArray<string> => {
-  if (def.moves === undefined || def.moves.length === 0) return [];
-  const states = [...new Set(def.states)];
-  const start = labelOf(def.stateLabels, def.defaultState);
-  return [
-    `Only these status moves are allowed (starts as ${start}):`,
-    ...states.flatMap((from) => {
-      const targets = allowedNextStates(def, from);
-      return targets.length === 0
-        ? []
-        : [
-            `${labelOf(def.stateLabels, from)} → ${targets.map((to) => labelOf(def.stateLabels, to)).join(", ")}`,
-          ];
-    }),
-  ];
-};
-
-export const shownMoves = (
-  moves: ReadonlyArray<ListStateMove> | undefined,
-): ReadonlyArray<string> | undefined =>
-  moves === undefined ? undefined : moves.map((move) => `${move.from} -> ${move.to}`);

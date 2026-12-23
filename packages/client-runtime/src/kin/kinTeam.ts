@@ -141,7 +141,7 @@ export interface KinTeammate {
   readonly roles: string;
   /** "3 open, 1 late": what they hold now; empty when the host doesn't say. */
   readonly load: string;
-  /** Their places and the projects they lead; null for the owner-level and invites. */
+  /** Their places; null for the owner-level and invites. */
   readonly places: KinPersonPlaces | null;
   /** Their access was removed; a new link lets them back in. */
   readonly removed: boolean;
@@ -252,14 +252,6 @@ export const kinInviteTyped = (draft: {
   draft.name.trim() !== "" ||
   KIN_PLACE_SWITCHES.some(({ place }) => draft.sees[place] !== KIN_NEW_TEAMMATE_SEES[place]);
 
-/** "Leads Atlas, Billing": the projects someone leads, a label, or nothing; `leads` from an older host. */
-const kinLeadsLine = (places: KinPersonPlaces | null, resolve: M) => {
-  const led = places === null ? [] : (places.leading ?? places.leads);
-  if (led.length === 0) return "";
-  const projects = led.map((project) => project.title).join(", ");
-  return resolve(msg`Leads ${{ projects }}`);
-};
-
 const dayFormat = kinWhenFormat("date");
 
 /** "18 Nov": the last day an invite link works. */
@@ -285,14 +277,11 @@ const kinTeammateLine = (
   roles: string,
   state: KinTeammateState,
   access: KinPersonAccess | undefined,
-  places: KinPersonPlaces | null,
   resolve: M,
 ) => {
   const kind =
     access !== undefined && state !== "no_access" ? resolve(KIN_ACCESS_LABELS[access]) : "";
-  return [state === "you" ? resolve(msg("You")) : "", kind, roles || kinLeadsLine(places, resolve)]
-    .filter(Boolean)
-    .join(" · ");
+  return [state === "you" ? resolve(msg("You")) : "", kind, roles].filter(Boolean).join(" · ");
 };
 
 /** Everyone on the team, joined or not, with the owner first. */
@@ -356,7 +345,7 @@ export function kinTeamView(
       backAs,
       line: [
         namesake ?? "",
-        kinTeammateLine(roleLine, state, person.access, places, resolve),
+        kinTeammateLine(roleLine, state, person.access, resolve),
         you && soleOwner && kinOwnerLevel(access)
           ? resolve(msg("You’re the last owner. Choose a teammate to make them an owner too."))
           : "",
@@ -377,7 +366,7 @@ export function kinTeamView(
           : state === "owner"
             ? resolve(KIN_ACCESS_LABELS.owner)
             : state === "joined"
-              ? `${access === "co_owner" ? resolve(KIN_ACCESS_LABELS.co_owner) : kinLeadsLine(places, resolve) || "Joined"}${
+              ? `${access === "co_owner" ? resolve(KIN_ACCESS_LABELS.co_owner) : "Joined"}${
                   invite === undefined
                     ? ""
                     : `. A link for another device hasn't been opened; it works until ${until}.`

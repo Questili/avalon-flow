@@ -137,16 +137,11 @@ export const startedBy = Effect.fn("KinPrivateTurn.startedBy")(function* (
 
 /** In a private turn nobody asked in person: reads, and only into that person's own chat. */
 const WOKEN_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
-  "records_query",
-  "record_get",
-  "client_read",
+  "space_map",
+  "space_find",
   "pulse_read",
   "people_read",
   "kin_leads",
-  "dates_query",
-  "deal_stages",
-  "money_summary",
-  "pipeline_read",
   "docs_search",
   "doc_read",
   "doc_history",
@@ -158,13 +153,13 @@ const WOKEN_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   "kin_chat_post",
   "kin_widget_upsert",
   "kin_ask",
-  "money_propose",
+  // Nobody asked, so a change waits for their tap.
+  "space_do",
   "kin_react",
   "kin_send",
   "kin_skip",
   "kin_chart",
   "kin_visual",
-  "kin_ui",
   "kin_connection_tools",
   "kin_connection_call",
   // A reminder in their own chat, which runs private to them too (`inheritPrivacy`).

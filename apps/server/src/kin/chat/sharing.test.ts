@@ -52,8 +52,8 @@ import { layerTrusting } from "../push/KinPushPresence.testkit.ts";
 import * as PushSender from "../push/KinPushSender.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import * as Records from "../work/KinRecords.ts";
-import * as Search from "../work/search.ts";
-import { KIN_OWNER_LEVEL, viewerOfPeople, viewVisible } from "../work/teamView.ts";
+import { searchDocs } from "../docs/search.ts";
+import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import * as Hub from "./KinChatHub.ts";
 import * as Repository from "./KinChatRepository.ts";
 import * as Service from "./KinChatService.ts";
@@ -650,14 +650,14 @@ it.effect(
       assert.isNotEmpty(apnsSent.filter((p) => p.token === priyaToken));
 
       // 5g. Search: owner-only doc written during away interval is invisible to Priya, visible to owner.
-      const priyaHits = yield* Search.search(orgId, {
+      const priyaHits = yield* searchDocs(orgId, {
         text: "SecretMarginBrief",
         limit: 10,
         viewer: "team",
         scope: viewerOfPeople([priya.personId]),
       });
       assert.isEmpty(priyaHits.hits);
-      const ownerHits = yield* Search.search(orgId, {
+      const ownerHits = yield* searchDocs(orgId, {
         text: "SecretMarginBrief",
         limit: 10,
         viewer: "owner",
@@ -842,7 +842,7 @@ it.effect(
   () => {
     const { layer } = makeHarness();
     return Effect.gen(function* () {
-      const { sql, groups, records, owner, orgId, tech, priya, activeMemberId } = yield* seed;
+      const { sql, groups, owner, orgId, tech, priya, activeMemberId } = yield* seed;
 
       const group = yield* groups.create([owner], {
         orgId,
@@ -864,17 +864,7 @@ it.effect(
       yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, held_at)
         VALUES (${orgId}, 'mem-owner-1', ${NOW})`;
 
-      // Owner-only task record & doc written during the owner-only interval.
-      const { row: task } = yield* records.create(
-        orgId,
-        ownerWriter(owner.personId, group.chatId),
-        {
-          list: "work",
-          title: "ConfidentialAcquisitionTask",
-          owner: { _tag: "person", personId: owner.personId },
-          originKey: "conf-acq-task",
-        },
-      );
+      // Owner-only doc written during the owner-only interval.
       const { row: doc } = yield* createDoc(orgId, ownerWriter(owner.personId, group.chatId), {
         title: "ConfidentialCapTable",
         owner: { _tag: "person", personId: owner.personId },
@@ -894,11 +884,10 @@ it.effect(
       assert.isTrue(Sensitivity.reaches("owner_only", memoryItem, labels));
       assert.isFalse(Sensitivity.reaches("shared", memoryItem, labels));
 
-      assert.isFalse(yield* viewVisible(orgId, [priya.personId], task.recordId));
       assert.isFalse(yield* docVisible(orgId, [priya.personId], doc.recordId));
       assert.isFalse(yield* docVersionVisible(orgId, [priya.personId], doc.recordId, 1));
-      const hits = yield* Search.search(orgId, {
-        text: "ConfidentialAcquisitionTask",
+      const hits = yield* searchDocs(orgId, {
+        text: "ConfidentialCapTable",
         limit: 10,
         viewer: "team",
         scope: viewerOfPeople([priya.personId]),
@@ -2676,10 +2665,10 @@ it.effect(
         WHERE org_id = ${orgId} AND chat_id = ${yield* shut("Archived")}`;
       assert.deepStrictEqual(yield* counted(meera, "quokka"), { hits: [], reads: 0, read: 0 });
       assert.deepStrictEqual(yield* counted(priya, "quokka"), { hits: [], reads: 0, read: 0 });
-      // The words do match: the owner opens the task chat.
+      // The words do match: the owner opens both record chats.
       assert.sameMembers(
         (yield* find(owner, "quokka")).map((hit) => hit.chat),
-        ["Task"],
+        ["Task", "Invoice"],
       );
       // A removed person: nothing, not even chats they were in.
       assert.lengthOf(yield* find(sam, "zebra board"), 1);

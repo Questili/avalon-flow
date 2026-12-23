@@ -8,17 +8,19 @@ import { typedSql } from "../chat/keySent.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { ensureNotesSchema } from "../spaceEngine/notes/store.ts";
+import { canPersonSeeRecord, currentRecordId, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { EVERYTHING, readSpaceWaits } from "../spaceEngine/waits/query.ts";
 import { timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { holdId, spaceTitles, titlesFor, wordMessages, type WordTurn } from "./holds.ts";
+import { holdId, wordMessages, type WordTurn } from "./holds.ts";
 
 const PREFIX = "declined:";
 const encodeKeys = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 export const isDeclineKey = (key: string) => key.startsWith(PREFIX);
 
-type Decline = { holdId: string; recordKey: string; title: string; name: string };
+type Standing = { holdId: string; recordKey: string; name: string };
+type Decline = Standing & { title: string };
 
 export const declineLine = ({ recordKey, title, name }: Omit<Decline, "holdId">) =>
   `${recordKey} ${title}: ${name} turned down a nudge about it, so no more nudges to ${name} about it until it changes or ${name} brings it up.`.replace(
@@ -67,18 +69,15 @@ const liveRows = Effect.fn("KinDeclines.live")(function* (
   where: Statement.Fragment,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [any] = yield* sql`SELECT 1 FROM kin_holds h WHERE h.org_id = ${orgId}
-    AND h.decline_json IS NOT NULL AND h.lifted_at IS NULL AND ${where} LIMIT 1`;
-  if (any === undefined) return [];
-  yield* ensureNotesSchema();
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      const rows = yield* sql<Omit<Decline, "title"> & { was: string | null; raised: number }>`
+      yield* ensureNotesSchema();
+      const rows = yield* sql<Standing & { was: string | null; raised: number }>`
       WITH nudges AS (${postedNudges(sql, orgId)})
       SELECT h.hold_id AS "holdId", h.record_id AS "recordKey", p.display_name AS name,
-        json_extract(h.decline_json, '$.was') AS was,
-        (EXISTS (SELECT 1 FROM kin_engine_record_notes c
-            WHERE c.org_id = h.org_id AND c.record_id = h.record_id
+          json_extract(h.decline_json, '$.was') AS was,
+          (EXISTS (SELECT 1 FROM kin_engine_record_notes c
+            WHERE c.org_id = h.org_id AND c.record_id = h.record_id AND c.removed_at IS NULL
               AND c.author_kind = 'person' AND c.author_id = h.for_person_id
               AND c.created_at > h.set_at AND c.created_at <= ${at})
           OR EXISTS (SELECT 1 FROM kin_chats tc JOIN kin_messages tm
@@ -109,22 +108,33 @@ const liveRows = Effect.fn("KinDeclines.live")(function* (
         JOIN kin_messages d ON d.org_id = h.org_id AND d.message_id = json_extract(h.decline_json, '$.messageId')
         WHERE h.org_id = ${orgId} AND h.decline_json IS NOT NULL AND h.lifted_at IS NULL AND ${where}
         ORDER BY h.set_at, h.hold_id`;
-      if (rows.length === 0) return [];
-      const titles = yield* spaceTitles(
-        orgId,
-        rows.map((row) => row.recordKey),
-      );
-      const live: Array<Decline> = [];
-      for (const { was, raised, ...row } of rows) {
-        const title = titles.get(row.recordKey);
-        if (raised || title === undefined || (yield* standingOf(orgId, row.recordKey, at)) !== was)
+      const live: Array<Standing> = [];
+      for (const { was, raised, ...row } of rows)
+        if (raised || (yield* standingOf(orgId, row.recordKey, at)) !== was)
           yield* sql`UPDATE kin_holds SET lifted_at = ${at} WHERE org_id = ${orgId}
           AND hold_id = ${row.holdId} AND lifted_at IS NULL`;
-        else live.push({ ...row, title });
-      }
+        else live.push(row);
       return live;
     }),
   );
+});
+
+/** These declines with their records' titles as `readerId` may know them, less what they can't open. */
+const asRead = Effect.fn("KinDeclines.asRead")(function* (
+  orgId: KinOrgId,
+  readerId: KinPersonId,
+  rows: ReadonlyArray<Standing>,
+) {
+  if (rows.length === 0) return [];
+  const titles = yield* (yield* spaceStore()).titles(
+    orgId,
+    yield* whoFor(orgId, readerId),
+    rows.map((row) => row.recordKey),
+  );
+  return rows.flatMap((row): Array<Decline> => {
+    const title = titles.get(row.recordKey);
+    return title === undefined ? [] : [{ ...row, title }];
+  });
 });
 
 const appliesTo = (sql: SqlClient.SqlClient, recordId: string, personId: KinPersonId) =>
@@ -152,23 +162,27 @@ type Target = {
   readonly people: ReadonlyArray<KinPersonId> | undefined;
 };
 
-const findRecord = Effect.fn("KinDeclines.record")(function* (orgId: KinOrgId, target: Target) {
+/** The record a nudge was about, when everyone this turn answers can open it. */
+const findRecord = Effect.fn("KinDeclines.record")(function* (
+  orgId: KinOrgId,
+  target: Target,
+  personId: KinPersonId,
+) {
   const sql = yield* SqlClient.SqlClient;
-  let recordId = target.recordKey;
-  if (target.factKey !== undefined) {
-    const [stored] = yield* sql<{ id: string | null }>`SELECT subject_record_id AS id
-      FROM kin_pulse_facts WHERE org_id = ${orgId} AND fact_key = ${target.factKey}`;
-    recordId =
-      target.current.find((fact) => fact.key === target.factKey)?.subject.recordId ??
-      stored?.id ??
-      undefined;
-  }
-  if (recordId === undefined) return undefined;
-  const titles = yield* target.people === undefined
-    ? spaceTitles(orgId, [recordId])
-    : titlesFor(orgId, target.people, [recordId]);
-  const title = titles.get(recordId);
-  return title === undefined ? undefined : { recordId, title };
+  const { factKey, recordKey } = target;
+  const [stored] =
+    factKey === undefined
+      ? []
+      : yield* sql<{ recordId: string | null }>`SELECT subject_record_id AS "recordId"
+          FROM kin_pulse_facts WHERE org_id = ${orgId} AND fact_key = ${factKey}`;
+  const recordId =
+    factKey === undefined
+      ? yield* currentRecordId(orgId, recordKey ?? "")
+      : (target.current.find((fact) => fact.key === factKey)?.subject.recordId ?? stored?.recordId);
+  if (recordId == null) return undefined;
+  for (const reader of new Set([personId, ...(target.people ?? [])]))
+    if (!(yield* canPersonSeeRecord(orgId, reader, recordId))) return undefined;
+  return recordId;
 });
 
 const refused = () =>
@@ -186,10 +200,10 @@ export const recordDecline = Effect.fn("KinDeclines.recordDecline")(function* (i
     Effect.gen(function* () {
       const word = yield* wordMessages(input);
       if (word === null) return yield* refused();
-      const record = yield* findRecord(orgId, input);
-      if (record === undefined) return yield* refused();
+      const recordId = yield* findRecord(orgId, input, word.personId);
+      if (recordId === undefined) return yield* refused();
       const facts = input.current
-        .filter((fact) => fact.subject.recordId === record.recordId)
+        .filter((fact) => fact.subject.recordId === recordId)
         .map(({ key }) => key);
       const [answer] = yield* sql<{
         messageId: string;
@@ -215,22 +229,25 @@ export const recordDecline = Effect.fn("KinDeclines.recordDecline")(function* (i
         AND ${input.factKey === undefined ? sql`1 = 1` : sql`n.fact_key = ${input.factKey}`}
         AND (n.fact_key IN ${sql.in(facts.length === 0 ? [""] : facts)}
           OR EXISTS (SELECT 1 FROM kin_pulse_facts f WHERE f.org_id = a.org_id
-            AND f.fact_key = n.fact_key AND f.subject_record_id = ${record.recordId}))
+            AND f.fact_key = n.fact_key AND f.subject_record_id = ${recordId}))
       ORDER BY a.created_at DESC, a.seq DESC, a.message_id LIMIT 1`;
       if (answer === undefined) return yield* refused();
-      const id = holdId([orgId, record.recordId, word.personId, "declined", answer.messageId]);
-      const [live] = yield* liveRows(orgId, at, appliesTo(sql, record.recordId, word.personId));
-      if (live !== undefined) return { ...live, title: record.title };
-      const was = yield* standingOf(orgId, record.recordId, at);
+      const id = holdId([orgId, recordId, word.personId, "declined", answer.messageId]);
+      const standing = liveRows(orgId, at, appliesTo(sql, recordId, word.personId)).pipe(
+        Effect.flatMap((rows) => asRead(orgId, word.personId, rows)),
+        Effect.map(([row]) => row),
+      );
+      const live = yield* standing;
+      if (live !== undefined) return live;
+      const was = yield* standingOf(orgId, recordId, at);
       const created = yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id,
         set_by_kind, set_by_id, on_word_of, set_at, decline_json)
-      VALUES (${id}, ${orgId}, ${record.recordId}, ${word.personId}, 'agent',
-        ${input.agentId}, ${word.personId}, ${answer.at}, json_object('was', ${was},
+      VALUES (${id}, ${orgId}, ${recordId}, ${word.personId}, 'agent',
+        ${input.agentId}, ${word.personId}, ${answer.at}, json_object(
+          'was', ${was},
           'messageId', ${answer.messageId}, 'nudgeMessageId', ${answer.nudgeMessageId}))
       ON CONFLICT DO NOTHING RETURNING hold_id`;
-      if (created.length === 0) return null;
-      const [standing] = yield* liveRows(orgId, at, appliesTo(sql, record.recordId, word.personId));
-      return standing === undefined ? null : { ...standing, title: record.title };
+      return created.length === 0 ? null : ((yield* standing) ?? null);
     }),
   );
 });
@@ -242,13 +259,17 @@ export const liftDecline = Effect.fn("KinDeclines.lift")(function* (input: Chang
     Effect.gen(function* () {
       const word = yield* wordMessages(input);
       if (word === null) return null;
-      const record = yield* findRecord(orgId, input);
-      if (record === undefined) return null;
-      const [decline] = yield* liveRows(orgId, at, appliesTo(sql, record.recordId, word.personId));
+      const recordId = yield* findRecord(orgId, input, word.personId);
+      if (recordId === undefined) return null;
+      const [decline] = yield* asRead(
+        orgId,
+        word.personId,
+        yield* liveRows(orgId, at, appliesTo(sql, recordId, word.personId)),
+      );
       if (decline === undefined) return null;
       yield* sql`UPDATE kin_holds SET lifted_at = ${at}, lifted_by_kind = 'agent', lifted_by_id = ${input.agentId}
       WHERE org_id = ${orgId} AND hold_id = ${decline.holdId} AND lifted_at IS NULL`;
-      return { ...decline, title: record.title };
+      return decline;
     }),
   );
 });
@@ -260,12 +281,15 @@ export const openDeclines = Effect.fn("KinDeclines.open")(function* (input: {
   readonly replacing: ReadonlyArray<string>;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const live = yield* liveRows(
+  const live = yield* asRead(
     input.orgId,
-    input.at,
-    sql`
-    EXISTS (SELECT 1 FROM kin_people reader WHERE reader.org_id = h.org_id
+    input.personId,
+    yield* liveRows(
+      input.orgId,
+      input.at,
+      sql`EXISTS (SELECT 1 FROM kin_people reader WHERE reader.org_id = h.org_id
       AND reader.person_id = ${input.personId} AND ${sql.literal(isOwnerLevelSql("reader"))})`,
+    ),
   );
   if (live.length === 0) return live;
   const keys = yield* encodeKeys(live.map(({ holdId }) => PREFIX + holdId));
@@ -292,6 +316,7 @@ export const reserveDeclines = Effect.fn("KinDeclines.reserve")(function* (
 
 export const givenDeclines = Effect.fn("KinDeclines.given")(function* (
   orgId: KinOrgId,
+  readerId: KinPersonId,
   at: number,
   keys: ReadonlySet<string>,
 ) {
@@ -299,5 +324,9 @@ export const givenDeclines = Effect.fn("KinDeclines.given")(function* (
   if (ids.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
   const encoded = yield* encodeKeys(ids);
-  return yield* liveRows(orgId, at, sql`h.hold_id IN (SELECT value FROM json_each(${encoded}))`);
+  return yield* asRead(
+    orgId,
+    readerId,
+    yield* liveRows(orgId, at, sql`h.hold_id IN (SELECT value FROM json_each(${encoded}))`),
+  );
 });

@@ -20,6 +20,7 @@ import {
   KinWorkPageFields,
 } from "./kinSchemas.ts";
 import {
+  KinRecordName,
   KinAgentId,
   KinAttachment,
   KinChat,
@@ -120,7 +121,8 @@ export type KinPartyKind = typeof KinPartyKind.Type;
 /** Another entry, as it is now, to open it by key. */
 export const KinRecordRef = Schema.Struct({
   recordId: KinRecordId,
-  key: KinRecordKey,
+  /** A doc's key, or the id of a Space's record. */
+  key: KinRecordName,
   title: KinTrimmedText,
 });
 export type KinRecordRef = typeof KinRecordRef.Type;
@@ -1157,7 +1159,7 @@ export const KinWorkDiscussInput = Schema.Struct({
   /** Open a separate Finance group, never a task chat or the direct Finance chat. */
   invoice: Schema.optional(Schema.Literal(true)),
   orgId: KinOrgId,
-  key: KinRecordKey,
+  key: KinRecordName,
   /** Opt into direct chats for pairs. A pick is nested so old hosts never treat it as an invite. */
   direct: Schema.optional(Schema.Struct({ personId: Schema.optional(KinPersonId) })),
   /** Older clients opening a task group with someone already able to see the task. */

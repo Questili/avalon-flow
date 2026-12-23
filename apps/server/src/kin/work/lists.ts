@@ -1,3 +1,5 @@
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import {
   formatKinMoney,
   KIN_DOC_KINDS,
@@ -9,9 +11,6 @@ import {
   type KinRecordState,
   type KinWorkListName,
 } from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-
 import { withArticle } from "../article.ts";
 
 /**
@@ -24,6 +23,7 @@ import { withArticle } from "../article.ts";
  * only through `deals.ts`.
  */
 export type ListName = KinWorkListName | "docs" | "deals";
+
 type List = {
   readonly name: string;
   readonly prefix: string;
@@ -162,16 +162,11 @@ export const LISTS: Record<ListName, List> = {
     fields: ["home"],
   },
 };
+
 export const PRESET_IDS = ["expenses", "invoices", "dates", "receipts", "quotes"] as const;
+
 export const TEAM_LIST_RESERVED = [...Object.keys(LISTS), ...KIN_LISTS_NEVER_TEAM];
 
-export const listOf = (registerId: string): ListName =>
-  registerId in LISTS ? (registerId as ListName) : "work";
-/** A list clients older than Docs and Deals know; callers keep docs out of what they return. */
-export const workListOf = (registerId: string): KinWorkListName => {
-  const list = listOf(registerId);
-  return list === "docs" || list === "deals" ? "work" : list;
-};
 /** The true list, for a client that knows lists newer than `workListOf` reads them as. */
 export const listNameOf = (registerId: string) =>
   registerId === "deals" ? { listName: "deals" as const } : {};
@@ -187,23 +182,30 @@ export const sensitiveFields = (list: ListName): ReadonlyArray<string> =>
         : [];
 
 export type FieldValue = KinFieldValue;
+
 export const isBuiltIn = (id: string): id is ListName => Object.hasOwn(LISTS, id);
 
 export type FieldValues = Readonly<Record<string, FieldValue>>;
+
 const FieldsJson = Schema.fromJsonString(Schema.Record(Schema.String, KinFieldValue));
+
 const decodeFields = Schema.decodeUnknownOption(FieldsJson);
+
 export const encodeFieldValues = Schema.encodeEffect(FieldsJson);
+
 export const parseFields = (json: string): FieldValues =>
   Option.getOrElse(decodeFields(json), () => ({}));
-export const accountsForTax = (fields: FieldValues) => fields.accountsForTax === "true";
+
 export const fieldText = (fields: FieldValues, key: string) => {
   const value = fields[key];
   return typeof value === "string" ? value : null;
 };
+
 export const fieldList = (fields: FieldValues, key: string): ReadonlyArray<string> => {
   const value = fields[key];
   return Array.isArray(value) ? (value as ReadonlyArray<string>) : [];
 };
+
 /** How a field's value reads in the change log. */
 export const shownField = (value: FieldValue | null | undefined) =>
   value === null || value === undefined
@@ -213,6 +215,7 @@ export const shownField = (value: FieldValue | null | undefined) =>
       : isMoney(value)
         ? formatKinMoney(value.minor, value.currency, { cents: "always" })
         : value.join(", ");
+
 export const isMoney = (value: FieldValue): value is KinMoney =>
   typeof value === "object" && "currency" in value;
 
@@ -263,4 +266,5 @@ const PEOPLE_FIELDS = [
   ["members", "Who is on a project"],
   ["attendees", "Who is at a meeting"],
 ] as const;
+
 const PRINCIPAL_TEXT = /^(person|agent):[^\s:]+$/;

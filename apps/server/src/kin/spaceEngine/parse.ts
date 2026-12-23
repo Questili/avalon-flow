@@ -301,7 +301,13 @@ export function parse(src: string, place: string): Plain {
         };
         const PARTS = ["on", "from", "to", "where", "by", "as"];
         const missing = (what: string, after: string, fit: string) => {
-          if (toks[i] === undefined || is(")") || PARTS.some(is))
+          // A field may be called "from" or "to": it is one when the sentence goes on after it.
+          const next = toks[i + 1]?.v;
+          const isNamed =
+            after === "from"
+              ? next === "to"
+              : next === ")" || (next !== undefined && PARTS.slice(3).includes(next));
+          if (toks[i] === undefined || is(")") || (PARTS.some(is) && !isNamed))
             throw new Problem(place, `Expected ${what} after "${after}" in: ${src}.`, [fit]);
         };
         while (!is(")")) {

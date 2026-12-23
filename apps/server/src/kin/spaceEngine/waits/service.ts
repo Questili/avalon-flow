@@ -13,7 +13,6 @@ import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { KinPushSender } from "../../push/KinPushSenderService.ts";
-import { personIn } from "../../spaces/KinSpaces.ts";
 import { validZone } from "../../triggers/quietHold.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
@@ -22,6 +21,7 @@ import { readMySpaceWaits } from "./query.ts";
 import { liveHolds } from "../../pulse/holds.ts";
 import { sweepOrg, type SweepSummary } from "./sweep.ts";
 import { settledAs } from "../settled.ts";
+import { activePersonIn } from "../service/chatRefs.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -61,7 +61,7 @@ const make = Effect.gen(function* () {
 
   const waits = Effect.fn("SpaceWaits.waits")(
     function* (people: People, orgId: KinOrgId) {
-      const person = yield* personIn(people, orgId);
+      const person = yield* activePersonIn(people, orgId);
       const owner = yield* ownerLevel(orgId, person.personId);
       const who = yield* store.who(orgId, { id: person.personId, owner });
       const [row] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people

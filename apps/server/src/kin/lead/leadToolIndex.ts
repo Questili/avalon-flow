@@ -18,13 +18,12 @@ import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
-import { KinSalesToolkit } from "../sales/mcp.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
-import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { KinHelpersToolkit } from "./helpersMcp.ts";
+import { KinCompanyToolkit } from "./mcp/companyTools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
+import { KinWebPageToolkit } from "./mcp/webPageTool.ts";
 import type { LeadToolName } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { isCore, type KIN_CORE, summarizeToolDescription } from "./toolCatalog.ts";
@@ -32,9 +31,8 @@ import { isCore, type KIN_CORE, summarizeToolDescription } from "./toolCatalog.t
 export const KIN_TOOLKITS = [
   KinChatToolkit,
   KinLeadToolkit,
-  KinWorkToolkit,
+  KinCompanyToolkit,
   KinPlaceToolkit,
-  KinStatementToolkit,
   KinBillToolkit,
   KinDocsToolkit,
   KinFilesReadToolkit,
@@ -42,7 +40,7 @@ export const KIN_TOOLKITS = [
   KinDocumentToolkit,
   KinConnectionsToolkit,
   KinPulseToolkit,
-  KinSalesToolkit,
+  KinWebPageToolkit,
   KinHelpersToolkit,
 ] as const;
 
@@ -75,18 +73,14 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   bill_set: "Set fields a person stated on unkept bills",
   bills_add: "Read sent bill or receipt files into expenses",
   bills_list: "List a batch's bills not kept yet",
-  budget_set: "Set a monthly spending limit, as the owner said",
   company_profile: "Read or set legal name, address, tax, bank, logo",
-  company_sections: "Turn an app section on or off, or rename it",
-  dates_query: "List what is due or dated between two days",
-  deal_stages: "List the stages a deal can be in",
   delegate_task:
     "Run deep multi-source research, comparisons, synthesis or code in a child thread; its result wakes you",
   device_list: "List simulators and emulators you can open",
   doc_link: "Link a doc to entries (W-12) or docs (D-3)",
   doc_move: "Re-file a doc, change its kind or owner, or trash it",
   doc_rewrite: "Replace most or all of a doc's body",
-  docs_search: "Search docs, tasks, clients, contacts, deals",
+  docs_search: "Search docs by words or key",
   files_list: "List or search Files, or the bin",
   files_make_folder: "Make a folder in Files",
   files_move: "Move a file or folder to another folder",
@@ -112,11 +106,9 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   kin_github_watch: "List watched repos, or start or stop watching one",
   kin_hand_off: "Pass a request to the agent who owns it",
   kin_helpers: "Start research helpers for a long read",
-  kin_issue: "Number and issue a draft invoice, or void one",
   kin_journal: "Note what you saw, did or skipped",
   kin_place: "Find where in the app a person does something",
   kin_react: "React to a message with an emoji",
-  kin_receipt: "Make a numbered receipt for money received",
   kin_recipe_undo: "Undo the last change to a document recipe",
   kin_recipes: "List the recipes documents are made from",
   kin_relay: "Message one person, or pass their answer back",
@@ -132,39 +124,22 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   memory_write: "Save, update or retire a memory item",
   message_replace: "Correct a message of yours nobody answered",
   message_withdraw: "Take back a message of yours nobody answered",
-  money_in_check: "Compare money received with the bank",
-  money_propose: "Propose a payment, bill or repayment to record",
-  numbers_watch: "Propose numbers to watch, with limits",
   orchestrator_capabilities: "List providers and models for delegate_task",
-  payment_record: "Propose an invoice payment for the owner to record",
-  pipeline_read: "Read deals, prospects and win rates",
   preview_dialog: "Answer a page's dialog",
   preview_snapshot: "See the page: elements, state, screenshot",
   preview_status: "Report open tabs and any dialog",
   preview_wait_for: "Wait for text, an element or a URL",
-  project_note: "Set the note shown on all a project's tasks",
   pulse_handle: "Mark a pulse fact dealt with, or set it aside",
   pulse_nudge: "Nudge a teammate about one of their open tasks",
   pulse_read: "See what needs attention: late, overdue, stuck",
   read_pull_request_guide: "Read a PR's review guide",
-  record_assign: "Give tasks to people or agents",
-  record_comment: "Removed; use kin_chat_post",
-  record_update: "Change fields or state of entries",
   request_secret: "Ask for a password or key on a private card",
   space_check: "Test a drafted Space fully before asking to publish",
-  space_do: "Add, edit or move records in a built Space",
   space_draft: "Build or change a Space to keep track of something",
-  space_find: "Find records or read a figure in a built Space",
   space_guide: "How to write a Space, with a whole example",
   space_manage_ask: "Ask an owner to change a Space's roles, pause or archive it",
-  space_map: "What the company keeps: Spaces, kinds, links, figures",
   space_publish_ask: "Ask an owner to publish a checked draft",
   space_trigger: "Set up, pause, remove or check Space triggers",
-  space_catalogue: "List a Space's possible columns, sort, board, fields",
-  space_read: "Read a Space's layout and counts",
-  space_shape: "Edit built-in/team columns, sort, board, fields; pin your bottom bar",
-  statement_read: "Read a bank or card statement someone sent",
-  statement_rows: "See a read statement's rows and matches",
   t3_attachment_prepare_upload: "Get an upload URL for a file",
   t3_background_wait: "Keep the thread open for a background command",
   t3_environment_links: "List the user's other linked machines",
@@ -174,7 +149,6 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   t3_thread_send_attachments: "Send uploaded files to a thread",
   t3_worktree_handoff: "Move this thread into a new git worktree",
   t3_worktree_list: "List a workspace's branches and checkouts",
-  touch_log: "Log a call, meeting or mail with a client",
   unlink_pull_requests: "Unlink a thread's PRs by state",
   watch_pull_request: "Watch a PR; you are woken when it changes",
   web_page: "Read a public web page by its https address",

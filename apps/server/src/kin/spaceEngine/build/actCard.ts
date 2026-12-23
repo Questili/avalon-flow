@@ -30,7 +30,7 @@ import { rightsOf } from "../service/rights.ts";
 import { UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { peopleNames } from "../store/titles.ts";
-import { labelOf as wordLabel, optionLabel, readable } from "../service/words.ts";
+import { labelOf as wordLabel, optionLabel, partLabel } from "../service/words.ts";
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { treeOf } from "./body.ts";
@@ -117,8 +117,7 @@ const stageWord = (held: CKind, stage: string): string =>
 
 const fieldLabel = (held: CKind, name: string): string => {
   if (name === "stage") return "Step";
-  const field = held.fields[name];
-  return field === undefined ? readable(name) : wordLabel(name, field.d);
+  return partLabel(held, name);
 };
 
 type FormatLookup = {
@@ -131,7 +130,7 @@ type FormatLookup = {
 /** The part of a record its values are read with. */
 type Holder = Pick<RawRow, "kind" | "currency">;
 
-const formatValue = (
+export const formatValue = (
   { c, home, people, titles, files }: FormatLookup,
   { kind, currency }: Holder,
   name: string,
@@ -174,7 +173,7 @@ const formatValue = (
 };
 
 /** The names of every person and record these cells point to, as `who` may read them. */
-const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
+export const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
   store: SpaceStore,
   orgId: KinOrgId,
   who: Who,

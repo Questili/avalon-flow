@@ -298,6 +298,7 @@ describe("kinFileSendChats", () => {
   });
   const task = (state: "open" | "dropped") => ({
     key: "W-12",
+    space: "tasks",
     title: "Brief the client",
     state,
     dueAt: null,

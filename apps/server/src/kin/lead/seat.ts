@@ -90,7 +90,7 @@ const renderLine = (fragments: ReadonlyArray<Fragment | undefined>, nowPrefix = 
 
 /**
  * Who this agent is and who it works with, compactly, for every turn. A turn others read gets the
- * character's voice without its examples (they may carry figures), and no loads, focus or seat.
+ * character's voice without its examples (they may carry figures), and no loads or seat.
  */
 /** The day a stamp falls on in the company's zone; a bare day is already one. */
 const companyDay = (stamp: string, zone: string) => {
@@ -134,7 +134,7 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
   const colleagues = all
     .filter((one) => one.agentId !== agentId)
     .map((one) => {
-      const held = load?.("agent", one.agentId);
+      const held = load?.(one.agentId);
       const counts =
         held === undefined
           ? undefined
@@ -170,20 +170,6 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
               AND b.person_id = p.person_id AND b.revoked_at IS NULL)`)[0]?.n ?? 0) - PEOPLE_CAP
       : 0;
   const people = found.slice(0, PEOPLE_CAP);
-  // What each is on now: their newest task in progress that isn't private. Owner-only turns.
-  const focus = ownerOnly
-    ? new Map(
-        (yield* sql<{ id: string; title: string }>`SELECT r.owner_id AS id, r.title
-          FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'work'
-            AND r.owner_kind = 'person' AND r.state = 'doing' AND r.sensitive = 0
-          ORDER BY r.updated_at ASC`).map((row) => [row.id, row.title]),
-      )
-    : new Map<string, string>();
-  const led = ownerOnly
-    ? yield* sql<{ id: string; title: string }>`SELECT owner_id AS id, title FROM kin_records
-        WHERE org_id = ${orgId} AND register_id = 'projects' AND owner_kind = 'person'
-          AND state NOT IN ('done', 'dropped') ORDER BY lower(title)`
-    : [];
   const company = people.some((person) => person.away !== null) ? yield* ownerZone(orgId) : "UTC";
   const displayNames = people.map((person) => cutLine(person.name, 80));
   const nameTotals = new Map<string, number>();
@@ -193,8 +179,7 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
     const away = stillAway(person.away, validZone(person.timeZone) ?? company, now);
     const tags = decodeTags(person.roleTags);
     const hours = storedWorkHours(person.workHours);
-    const held = load?.("person", person.id);
-    const leads = led.filter((row) => row.id === person.id).map((row) => row.title);
+    const held = load?.(person.id);
     const base = displayNames[index] ?? cutLine(person.name, 80);
     const ordinal = (nameSeen.get(base) ?? 0) + 1;
     nameSeen.set(base, ordinal);
@@ -204,7 +189,6 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
       ACCESS_WORDS[person.access ?? "member"] ?? "member",
       ...(tags._tag === "Some" ? tags.value : []),
     ].join(", ");
-    const leading = leads.length === 0 ? undefined : `leads ${leads.slice(0, 2).join(", ")}`;
     const absence = away ? `away until ${person.away}` : undefined;
     const status =
       hours === undefined || person.timeZone === null || away
@@ -216,13 +200,9 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
       held === undefined
         ? undefined
         : `${held.open} open${held.late > 0 ? `, ${held.late} late` : ""}${held.overloaded ? ", overloaded" : ""}`;
-    const task = focus.has(person.id)
-      ? `on ${JSON.stringify(cutLine(focus.get(person.id) ?? "", 60))}`
-      : undefined;
     return renderLine(
       [
         standing(name + access),
-        leading === undefined ? undefined : live(", ", leading),
         absence === undefined ? undefined : live("; ", absence),
         hours === undefined
           ? undefined
@@ -231,7 +211,6 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
             ),
         status === undefined ? undefined : live(", ", status),
         counts === undefined ? undefined : live("; ", counts),
-        task === undefined ? undefined : live("; ", task),
         person.talk.trim() === ""
           ? undefined
           : standing(`; talk: ${JSON.stringify(cutLine(person.talk, 120))}`),
@@ -245,7 +224,7 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
   const self = all.find((one) => one.agentId === agentId)?.name ?? "";
   const seat: Array<ReturnType<typeof renderLine>> = [];
   if (ownerOnly) {
-    const held = load?.("agent", agentId);
+    const held = load?.(agentId);
     if (held !== undefined) {
       const counts = `${held.open} open${held.late > 0 ? `, ${held.late} late` : ""}${held.dueThisWeek > 0 ? `, ${held.dueThisWeek} due this week` : ""}`;
       seat.push(renderLine([live("- You hold ", counts, ".")], "- You: "));

@@ -1,111 +1,94 @@
 import { assert, it } from "@effect/vitest";
-import { KinOrgId } from "@t3tools/contracts";
+import { KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Statement from "effect/sql/Statement";
 
+import { inStudio, openStudio } from "../connections/studio.testkit.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { registerRecordKey } from "../spaceEngine/search/keys.ts";
 import { rowsFor } from "./ArrivalStore.ts";
+import { classify } from "./classify.ts";
 
 const orgId = KinOrgId.make("org");
+const owner = KinPersonId.make("owner");
 
-const contact = (
-  id: string,
-  fields: object,
-  more: { readonly state?: string; readonly party?: string } = {},
-) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, party_id, fields_json, created_at, updated_at, created_by_kind, created_by_id,
-        origin_key)
-      VALUES (${orgId}, ${id}, 'contacts', ${id.toUpperCase()}, ${`Contact ${id}`},
-        ${more.state ?? "open"}, 'person', 'owner', ${more.party ?? null}, ${JSON.stringify(fields)},
-        0, 0, 'person', 'owner', ${id})`;
-  });
-
-/** What a pass reads for these senders among `filler` other contacts, and the plan it ran. */
-const passWith = (filler: number) =>
+it.effect("a mail-feed pass finds its senders and the papers it names in any Space", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Fixture', '2026-01-01T00:00:00.000Z')`;
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'clients', 'Clients', 'CL', 1, 0), (${orgId}, 'contacts', 'Contacts', 'CT', 1, 0)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, created_at, updated_at, created_by_kind, created_by_id, origin_key)
-      VALUES (${orgId}, 'client-1', 'clients', 'CL-1', 'Brightwell', 'person', 'owner', 0, 0,
-        'person', 'owner', 'client-1')`;
-    yield* contact("alpha", { email: "Alpha@Example.com" }, { party: "client-1" });
-    yield* contact("beta", {
-      email: "beta@example.com",
-      emails: ["beta@example.com", "b2@example.com"],
+    yield* openStudio(orgId, owner);
+    const person = (name: string, emails: ReadonlyArray<string>, client?: string) => ({
+      do: "add" as const,
+      kind: "contacts",
+      with: { name, emails, ...(client === undefined ? {} : { client }) },
     });
-    yield* contact("gamma", { email: "gamma@example.com" }, { state: "done" });
-    // Alpha's address kept as another contact's second one: the main address wins.
-    yield* contact("delta", {
-      email: "other@example.com",
-      emails: ["other@example.com", "alpha@example.com"],
+    const paper = (what: string) => ({
+      do: "add" as const,
+      kind: "invoices",
+      with: { what, total: { minor: 5900000, currency: "INR" } },
     });
-    for (let i = 0; i < filler; i++)
-      yield* contact(
-        `filler-${i}`,
-        i % 3 === 0
-          ? {
-              email: `filler-${i}@example.com`,
-              emails: [`filler-${i}@example.com`, `f${i}@x.test`],
-            }
-          : { email: `filler-${i}@example.com` },
-      );
-    const ran: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+    yield* inStudio(
+      orgId,
+      owner,
+      { do: "add", kind: "clients", with: { name: "Brightwell" } },
+      // Alpha's address kept as another contact's second one: the first address wins.
+      person("Delta", ["other@example.com", "alpha@example.com"]),
+    );
+    yield* inStudio(
+      orgId,
+      owner,
+      person("Alpha", ["Alpha@Example.com"], "clients:1"),
+      person("Beta", ["beta@example.com", "b2@example.com"]),
+      person("Gamma", ["gamma@example.com"]),
+      paper("November"),
+      paper("December"),
+    );
+    yield* inStudio(orgId, owner, { do: "move", id: "contacts:4", by: "leave" });
+    yield* inStudio(orgId, owner, { do: "move", id: "invoices:1", by: "issue" });
+    yield* registerRecordKey(orgId, "invoices:2", "INV-7");
+    const subjects = ["Paid INV/26-27/001", "Re: INV-7", "About invoices:2", "INV/26-27/0011"];
     const rows = yield* rowsFor(
       orgId,
       "mailbox",
       [],
       ["alpha@example.com", "b2@example.com", "gamma@example.com", "nobody@example.com"],
-    ).pipe(
-      Effect.provideService(Statement.CurrentTransformer, (statement) =>
-        Effect.sync(() => {
-          const [text, params] = statement.compile();
-          if (/AS email/.test(text)) ran.push([text, params]);
-          return statement;
-        }),
-      ),
+      subjects,
     );
-    assert.lengthOf(ran, 1);
-    const [text, params] = ran[0]!;
-    const plan = (yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${text}`, params)).map(
-      (row) => row.detail,
+    assert.deepStrictEqual(Object.fromEntries(rows.contacts), {
+      "alpha@example.com": {
+        said: "contact contacts:2 Alpha",
+        of: "client clients:1 Brightwell",
+      },
+      "b2@example.com": { said: "contact contacts:3 Beta", of: null },
+    });
+    const reasons = subjects.map(
+      (subject) =>
+        classify(
+          {
+            threadId: "t",
+            from: "x@far.example",
+            fromAddress: "x@far.example",
+            to: [],
+            cc: [],
+            subject,
+            authResults: [],
+            listUnsubscribe: false,
+            precedence: null,
+            autoSubmitted: null,
+            bulk: false,
+            hasFile: false,
+          },
+          rows,
+        ).reason,
     );
-    return { contacts: [...rows.contacts.entries()], plan };
-  }).pipe(Effect.provide(makeMigratedSqliteLayer()));
-
-it.effect("a mail-feed pass reads its senders' contacts, never every contact", () =>
-  Effect.gen(function* () {
-    const few = yield* passWith(3);
-    const many = yield* passWith(300);
-    assert.deepStrictEqual(many.contacts, few.contacts);
-    assert.deepStrictEqual(
-      few.contacts.map(([email, row]) => [email, row.key, row.clientKey]),
-      [
-        ["b2@example.com", "BETA", null],
-        ["alpha@example.com", "ALPHA", "CL-1"],
-      ],
-    );
-    for (const { plan } of [few, many]) {
-      // The main address by its index; other addresses only among contacts keeping several.
-      assert.include(
-        plan,
-        "SEARCH r2 USING INDEX idx_kin_records_contact_email (org_id=? AND <expr>=?)",
-      );
-      assert.include(plan, "SEARCH r2 USING INDEX idx_kin_records_contact_emails (org_id=?)");
-      assert.isFalse(
-        plan.some((step) =>
-          /\b(SCAN|SEARCH) r\b(?! USING INDEX sqlite_autoindex_kin_records_1 \(org_id=\? AND record_id=\?\))/.test(
-            step,
-          ),
-        ),
-        plan.join(" | "),
-      );
-    }
-  }),
+    assert.deepStrictEqual(reasons, [
+      "names invoice INV/26-27/001 (invoices:1)",
+      "names invoice invoices:2",
+      "names invoice invoices:2",
+      "no rule matched",
+    ]);
+    // A void one is closed, and a mail about it wakes nobody.
+    yield* inStudio(orgId, owner, { do: "move", id: "invoices:1", by: "void" });
+    assert.deepStrictEqual((yield* rowsFor(orgId, "mailbox", [], [], [subjects[0]!])).money, []);
+  }).pipe(Effect.provide(makeMigratedSqliteLayer())),
 );

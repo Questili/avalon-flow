@@ -1,3 +1,5 @@
+import type { C, CKind } from "../lang.ts";
+
 type Worded = { readonly words?: unknown } | undefined;
 
 const held = (of: Worded): Readonly<Record<string, unknown>> =>
@@ -34,6 +36,14 @@ export const labelOf = (name: string, of: Worded) => {
     readable(name)
   );
 };
+/** What a field or a worked-out value is called. */
+export const partLabel = (kind: Pick<CKind, "d">, name: string) => {
+  const from = kind.d.fields[name] ?? kind.d.values?.[name];
+  return labelOf(name, typeof from === "object" ? from : undefined);
+};
+/** What a figure is called, without the Space it is kept in. Takes "space__figure" or "space.figure". */
+export const figureLabel = (c: Pick<C, "figures">, key: string) =>
+  labelOf(key.split(/__|\./).at(-1) ?? key, c.figures[key.replace(".", "__")]);
 /** What a choice or a stage is called: its field's own words, else its name. */
 export const optionLabel = (option: string, of: Worded) => {
   const options = held(of).options as Readonly<Record<string, unknown>> | undefined;

@@ -60,14 +60,16 @@ const isPlainLine = Schema.makeFilter((value: string) => !/\p{Cc}/u.test(value),
 /** A name or label shown to clients and in agents' prompts: one line, no control characters. */
 export const KinLabelText = KinTrimmedText.check(isPlainLine);
 
-/** The sheet an entry opens in. */
-const KinRecordLinkKind = Schema.Literals(["task", "client", "project", "doc", "entry"]);
+/** What opens it: `record` in its Space, a doc in Files; the others were kept before Spaces. */
+const KinRecordLinkKind = Schema.Literals(["record", "doc", "task", "client", "project", "entry"]);
 /** A doc section's id: its heading as a slug, unique in the doc; `top` is the text before any. */
 export const KinDocSectionId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/));
 export type KinDocSectionId = typeof KinDocSectionId.Type;
 // Docs' and records' keys, such as `D-12` or `INV-16`; `KinRecordKey` lives in kinWork, which imports this file.
 const KinRefKey = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}$/));
 const KinSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+/** A doc's key, or the id of a record in a Space, such as `task:12`. */
+export const KinRecordName = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
 /** What a person points at from the composer: a doc section, a record, or a Space. */
 export const KinDocMessageRefInput = Schema.TaggedStruct("doc", {
   key: KinRefKey,
@@ -75,7 +77,7 @@ export const KinDocMessageRefInput = Schema.TaggedStruct("doc", {
   section: Schema.NullOr(KinDocSectionId),
 });
 export const KinRecordMessageRefInput = Schema.TaggedStruct("record", {
-  key: KinRefKey,
+  key: KinRecordName,
 });
 export const KinSpaceMessageRefInput = Schema.TaggedStruct("space", {
   space: KinSpaceRefId,
@@ -94,9 +96,11 @@ export const KinDocMessageRef = Schema.TaggedStruct("doc", {
   sectionTitle: Schema.NullOr(KinText),
 });
 export const KinRecordMessageRef = Schema.TaggedStruct("record", {
-  key: KinRefKey,
+  key: KinRecordName,
   title: KinTrimmedText,
   kind: KinRecordLinkKind,
+  /** The Space it opens in, for a `record`. */
+  space: Schema.optional(KinSpaceRefId),
   number: Schema.optional(TrimmedNonEmptyString),
 });
 export const KinSpaceMessageRef = Schema.TaggedStruct("space", {
@@ -143,13 +147,15 @@ export const KinMessageFileChip = Schema.Union([
 ]);
 export type KinMessageFileChip = typeof KinMessageFileChip.Type;
 
-/** Where a name in a message goes: a chat, a teammate's profile, an entry by its key, or Settings. */
+/** Where a name in a message goes: a chat, a teammate's profile, a record, or Settings. */
 export const KinMessageLinkTarget = Schema.Union([
   Schema.TaggedStruct("chat", { chatId: TrimmedNonEmptyString }),
   Schema.TaggedStruct("person", { personId: TrimmedNonEmptyString }),
   Schema.TaggedStruct("record", {
-    key: KinRefKey,
+    key: KinRecordName,
     kind: KinRecordLinkKind,
+    /** The Space it opens in, for a `record`. */
+    space: Schema.optional(KinSpaceRefId),
   }),
   Schema.TaggedStruct("settings", {}),
 ]);
@@ -162,7 +168,7 @@ export const KinMessageLink = Schema.Struct({
   text: KinTrimmedText,
   to: KinMessageLinkTarget,
   note: Schema.NullOr(KinText),
-  /** Where `text` is an entry's key: what this reader calls it (its number, else its title). */
+  /** Where `text` is a record's id or key: what this reader calls it (its number, else its title). */
   name: Schema.optional(KinTrimmedText),
 });
 export type KinMessageLink = typeof KinMessageLink.Type;
@@ -192,9 +198,10 @@ export const KinPrincipal = Schema.Union([
 ]);
 export type KinPrincipal = typeof KinPrincipal.Type;
 
-/** Live reference to the task a task-discussion chat belongs to, for pinning on top and settling. */
+/** Live reference to the record a chat is about, for pinning on top and settling. */
 export const KinChatTaskRef = Schema.Struct({
-  key: KinRefKey,
+  key: KinRecordName,
+  space: KinSpaceRefId,
   title: Schema.String,
   state: KinChatTaskState,
   dueAt: Schema.NullOr(IsoDateTime),
@@ -212,8 +219,8 @@ export const KinChatTaskRef = Schema.Struct({
 export type KinChatTaskRef = typeof KinChatTaskRef.Type;
 
 export const KinChatRecordRef = Schema.Struct({
-  registerId: KinTrimmedText,
-  key: KinRefKey,
+  key: KinRecordName,
+  space: KinSpaceRefId,
   title: Schema.String,
 });
 export type KinChatRecordRef = typeof KinChatRecordRef.Type;
@@ -398,11 +405,10 @@ export const KIN_TURN_CHANGES_SHOWN = 5;
  * phrase ("given to Finance"); `change` is what `kin.lead.undoChange` takes with the org.
  */
 export const KinTurnChange = Schema.Struct({
-  key: KinRefKey,
-  // Absent from an older host.
-  kind: Schema.optional(KinRecordLinkKind),
-  /** A contact's client, whose page lists it, when this reader sees it; absent from an older host. */
-  party: Schema.optional(KinRefKey),
+  key: KinRecordName,
+  kind: KinRecordLinkKind,
+  /** The Space it opens in, for a `record`. */
+  space: Schema.optional(KinSpaceRefId),
   title: Schema.String,
   what: Schema.String,
   change: Schema.Struct({ agentId: KinAgentId, seq: PositiveInt }),
@@ -1016,7 +1022,7 @@ export const KIN_TASK_PROGRESS_MAX = 200;
 export const KIN_TASK_STEER_MAX = 2000;
 
 export const KinTaskCardState = Schema.Struct({
-  workKey: Schema.optional(KinRefKey),
+  workKey: Schema.optional(KinRecordName),
   workRecordId: Schema.optional(TrimmedNonEmptyString),
   progress: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(KIN_TASK_PROGRESS_MAX))),
   taskId: NodeId,
@@ -1700,45 +1706,21 @@ export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatErr
 export const KinChatPinId = kinEntityId("KinChatPinId");
 export type KinChatPinId = typeof KinChatPinId.Type;
 
-const KinChatPinState = KinChatTaskState;
 const KinChatPinMeta = {
   pinId: KinChatPinId,
   pinnedAt: IsoDateTime,
   pinnedBy: Schema.String,
 };
 export const KinChatPin = Schema.Union([
-  Schema.TaggedStruct("task", {
+  Schema.TaggedStruct("record", {
     ...KinChatPinMeta,
-    key: KinRefKey,
+    key: KinRecordName,
+    space: KinSpaceRefId,
     title: Schema.String,
-    state: KinChatPinState,
+    state: KinChatTaskState,
     dueAt: Schema.NullOr(IsoDateTime),
     dueAllDay: Schema.Boolean,
-    steps: Schema.optionalKey(Schema.Struct({ done: NonNegativeInt, total: PositiveInt })),
     late: Schema.Boolean,
-  }),
-  Schema.TaggedStruct("project", {
-    ...KinChatPinMeta,
-    key: KinRefKey,
-    name: Schema.String,
-    state: KinChatPinState,
-    targetAt: Schema.NullOr(IsoDateTime),
-    targetAllDay: Schema.Boolean,
-    done: NonNegativeInt,
-    total: NonNegativeInt,
-    late: NonNegativeInt,
-  }),
-  Schema.TaggedStruct("goal", {
-    ...KinChatPinMeta,
-    key: KinRefKey,
-    title: Schema.String,
-    state: Schema.Literals(["open", "done", "dropped"]),
-    measure: Schema.Literals(["clients_won", "tasks_done", "manual"]),
-    unit: Schema.optionalKey(Schema.String),
-    current: Schema.Finite,
-    target: Schema.Finite,
-    dueOn: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[1-9]\d{3}-\d{2}-\d{2}$/))),
-    behind: Schema.Boolean,
   }),
   Schema.TaggedStruct("gone", {
     pinId: KinChatPinId,
@@ -1751,7 +1733,7 @@ export type KinChatPin = typeof KinChatPin.Type;
 
 export const KinChatPinsInput = Schema.Struct({ orgId: KinOrgId, chatId: KinChatId });
 export type KinChatPinsInput = typeof KinChatPinsInput.Type;
-export const KinChatPinInput = Schema.Struct({ ...KinChatPinsInput.fields, key: KinRefKey });
+export const KinChatPinInput = Schema.Struct({ ...KinChatPinsInput.fields, key: KinRecordName });
 export type KinChatPinInput = typeof KinChatPinInput.Type;
 export const KinChatUnpinInput = Schema.Struct({ ...KinChatPinsInput.fields, pinId: KinChatPinId });
 export type KinChatUnpinInput = typeof KinChatUnpinInput.Type;

@@ -39,7 +39,8 @@ import {
   valueType,
   type Lookup,
 } from "./shapes.ts";
-import { kindWords, labelOf, readable } from "./words.ts";
+import { type CompanyDetailName, companyDetailValue } from "../companyDetails.ts";
+import { figureLabel, kindWords, labelOf, readable } from "./words.ts";
 import { groupsOf } from "./groups.ts";
 import { pickNone } from "./pickNone.ts";
 
@@ -135,13 +136,22 @@ const PERIODS: Readonly<Record<string, (today: string) => { from: string; before
 
 const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) {
   const company: Company = yield* drawing.store.company(drawing.org);
+  const details = drawing.store.details && (yield* drawing.store.details(drawing.org));
   const outlines = outlinesFor(company);
   const rights = rightsOf(company.c, drawing.who);
   const home = drawing.home ?? KIN_DEFAULT_HOME_CURRENCY;
   const holders = holdersOf(outlines, company.paused);
-  return { ...drawing, home, company, c: company.c, outlines, holders, rights };
+  return { ...drawing, home, details, company, c: company.c, outlines, holders, rights };
 });
 type Room = Effect.Success<ReturnType<typeof begin>>;
+const askingOf = ({ c, rights, who, today, now, details, home }: Room) => ({
+  c,
+  rights,
+  me: who.id,
+  today,
+  now,
+  company: (name: CompanyDetailName) => companyDetailValue(details, today, home, name),
+});
 
 const askerOf = (room: Room) => ({
   me: room.who.id,
@@ -400,7 +410,7 @@ const readList = Effect.fnUntraced(function* (
     about.stage !== null &&
     c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true;
   const draw = (lookup: Lookup): KinEngineListBlock => {
-    const asking = { c, rights, me: room.who.id, today: room.today, now: room.now, lookup };
+    const asking = { ...askingOf(room), lookup };
     const add = spec.withAdd ? addDoable(asking, spec.kind, about) : undefined;
     const can: ReadonlyArray<KinEngineDoable> = [
       ...(add === undefined ? [] : [add]),
@@ -485,7 +495,7 @@ const rowView = (
 };
 
 const readFigure = Effect.fnUntraced(function* (room: Room, space: string, written: string) {
-  const { fromSpace, name, key, how, period } = figureRef(space, written);
+  const { fromSpace, key, how, period } = figureRef(space, written);
   const figure = room.c.figures[key];
   if (figure === undefined || !room.rights.figure(key)) return;
   const span = how === "in" ? PERIODS[period]?.(room.today) : undefined;
@@ -509,7 +519,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
       : room.outlines.find((outline) => outline.space === fromSpace)?.name;
   const drawn: KinEngineFigure = {
     name: written,
-    label: readable(name),
+    label: figureLabel(room.c, key),
     ...(source === undefined ? {} : { from: source }),
     type: valueType(type),
     value: cell(answer.value),
@@ -580,7 +590,7 @@ const openPage = Effect.fnUntraced(function* (room: Room, input: PageInput) {
 const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lookup: Lookup) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
-  const asking = { c, rights, me: room.who.id, today: room.today, now: room.now, lookup };
+  const asking = { ...askingOf(room), lookup };
   const adds = buttons
     .filter((button) => button.startsWith("add "))
     .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
@@ -697,11 +707,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
       rows: [],
       draw: (lookup) => {
         const asking = {
-          c: room.c,
-          rights: room.rights,
-          me: room.who.id,
-          today: room.today,
-          now: room.now,
+          ...askingOf(room),
           lookup,
         };
         const adds = buttons

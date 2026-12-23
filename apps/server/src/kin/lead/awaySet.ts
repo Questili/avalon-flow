@@ -14,8 +14,10 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { profileSets } from "../people/profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
-import { ownerZone, startOfDay } from "../work/recordRows.ts";
-import { personSees } from "../work/teamView.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { readSpaceWaits } from "../spaceEngine/waits/query.ts";
+import { timeIn } from "../work/money.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { turnAsker } from "./Audience.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import type { resolveLead } from "./LeadMemory.ts";
@@ -42,7 +44,6 @@ export const AwaySetResult = Schema.Struct({
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 const NOT_THEIRS =
   "Only the person who is away sets it, by saying so in their own chat with you, so nothing was saved. Ask them to say it there.";
-const OPEN_STATES = ["open", "doing", "waiting"];
 const KEYS_SHOWN = 5;
 
 const noon = (day: string) => DateTime.makeUnsafe(`${day}T12:00:00.000Z`);
@@ -162,15 +163,6 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
         );
         yield* refresh.touch(lead.orgId, "people");
       }
-      const due =
-        back === null
-          ? []
-          : yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
-              WHERE r.org_id = ${lead.orgId} AND r.register_id = 'work'
-                AND r.owner_kind = 'person' AND r.owner_id = ${personId}
-                AND r.state IN ${sql.in(OPEN_STATES)} AND r.due_at >= ${now}
-                AND r.due_at < ${startOfDay(back, zone)} AND ${personSees(sql, personId)}
-              ORDER BY r.due_at, r.key`;
       return {
         waits,
         personId,
@@ -179,8 +171,9 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
         today,
         until,
         back,
+        now,
         after: stamp ?? null,
-        result: {
+        words: {
           person: person.name,
           until,
           saved: waits
@@ -188,8 +181,6 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
             : until === null || back === null
               ? `${person.name} is not away.`
               : `${person.name} is away through ${written(until, today)} and back on ${written(back, today)}, on ${zone} time.`,
-          dueWhileAway: due.length,
-          keys: due.slice(0, KEYS_SHOWN).map((row) => row.key),
         },
       };
     }),
@@ -210,5 +201,22 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
       ],
       after: outcome.after,
     });
-  return outcome.result;
+  const due =
+    outcome.back === null
+      ? []
+      : [
+          ...new Set(
+            (yield* readSpaceWaits({
+              orgId: lead.orgId,
+              who: yield* whoFor(lead.orgId, outcome.personId),
+              moment: timeIn(outcome.now, outcome.zone).slice(0, 16),
+              on: outcome.personId,
+              dueBy: dayAfter(outcome.back, { days: -1 }),
+            }))
+              .filter((one) => one.state !== "late")
+              .toSorted((a, b) => (a.by! < b.by! ? -1 : a.by! > b.by! ? 1 : 0))
+              .map((one) => one.id),
+          ),
+        ];
+  return { ...outcome.words, dueWhileAway: due.length, keys: due.slice(0, KEYS_SHOWN) };
 });

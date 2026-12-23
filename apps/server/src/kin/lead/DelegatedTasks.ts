@@ -43,8 +43,7 @@ const workLink = Effect.fn("KinDelegatedTasks.workLink")(function* (
   task: OrchestrationV2Subagent,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  if (lead.workKey !== null && lead.workRecordId !== null)
-    return { workKey: lead.workKey, workRecordId: lead.workRecordId };
+  if (lead.recordId !== null) return { workKey: lead.recordId, workRecordId: lead.recordId };
   if (task.runId === null) return undefined;
   const [wake] = yield* wakeupOfRun(
     sql,
@@ -54,12 +53,11 @@ const workLink = Effect.fn("KinDelegatedTasks.workLink")(function* (
   if (wake === undefined) return undefined;
   // Never guess which task a batched turn meant, or use a later wake-up on this thread.
   const links = yield* sql<{ workKey: string; workRecordId: string }>`
-    SELECT DISTINCT r.key AS "workKey", r.record_id AS "workRecordId" FROM kin_events e
-      LEFT JOIN kin_chats c ON c.org_id = e.org_id AND c.chat_id = json_extract(e.json, '$.chatId')
-      JOIN kin_records r ON r.org_id = e.org_id AND r.register_id = 'work'
-        AND r.record_id = CASE WHEN e.tag = 'record.changed' THEN json_extract(e.json, '$.recordId')
-          ELSE c.task_record_id END
-      WHERE e.org_id = ${lead.orgId} AND e.agent_id = ${lead.agentId} AND e.wakeup_id = ${wake.wakeupId}
+    SELECT DISTINCT c.task_record_id AS "workKey", c.task_record_id AS "workRecordId"
+      FROM kin_events e
+      JOIN kin_chats c ON c.org_id = e.org_id AND c.chat_id = json_extract(e.json, '$.chatId')
+      WHERE e.org_id = ${lead.orgId} AND e.agent_id = ${lead.agentId}
+        AND e.wakeup_id = ${wake.wakeupId} AND c.task_record_id IS NOT NULL
       LIMIT 2`;
   return links.length === 1 ? links[0] : undefined;
 });

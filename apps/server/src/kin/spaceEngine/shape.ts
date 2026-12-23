@@ -85,7 +85,7 @@ const MOVE: Shape = {
   },
   need: ["from", "to"],
 };
-/** A formula, or a formula with what it counts in and when its answer means late. */
+/** A formula, or a formula with its name, what it counts in and when its answer means late. */
 const WORKED: Shape = {
   either: [
     "formula",
@@ -93,12 +93,13 @@ const WORKED: Shape = {
       keys: {
         is: "formula",
         unit: "text",
+        words: WORDS,
         late: { either: ["flag", "names"], say: "true, or the choices that mean late" },
       },
       need: ["is"],
     },
   ],
-  say: "a formula, or `is` with `unit` or `late`",
+  say: "a formula, or `is` with `words`, `unit` or `late`",
 };
 const lineKeys = { show: "text", words: WORDS, called: "text" } as const;
 const lines = (more: Record<string, Shape> = {}): Shape => ({
@@ -350,7 +351,13 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
       say(`There is nothing called "${k}" here.`, near(k, known));
     else look(v, inner, under(k), out);
   }
-  for (const k of shape.need ?? []) if (!(k in x)) say(`This needs \`${k}\`.`);
+  for (const k of shape.need ?? [])
+    if (!(k in x))
+      say(
+        k === "see"
+          ? 'Say which ones they open: `see: all`, or a test such as `see: "holder = me"`.'
+          : `This needs \`${k}\`.`,
+      );
 }
 /** What is wrong with how a definition is written, before any name in it is looked up. */
 export const shapeProblems = (def: unknown, alone: boolean): Problem[] => {

@@ -9,6 +9,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { setAway } from "./awaySet.ts";
 
 const orgId = KinOrgId.make("ambermill");
@@ -97,19 +98,15 @@ const setup = Effect.fn(function* (name: keyof typeof TURNS) {
           ${JSON.stringify({ ...event, orgId, agentId, eventId: ids[index], receivedAt: at, dedupeKey: null })},
           0, 0, 'claimed', ${`wake-${name}`})`;
   }
-  yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-    VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)`;
   // Zoya's: due Friday, due next week, done. Arjun's private one, due Friday, she can't see.
-  for (const [id, key, owner, state, due, sensitive] of [
-    ["r1", "W-1", "zoya", "open", Date.UTC(2026, 10, 20, 9), 0],
-    ["r2", "W-2", "zoya", "doing", Date.UTC(2026, 10, 27, 9), 0],
-    ["r3", "W-3", "zoya", "done", Date.UTC(2026, 10, 20, 9), 0],
-    ["r4", "W-4", "arjun", "open", Date.UTC(2026, 10, 20, 9), 1],
-  ] as const)
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, due_at, sensitive)
-      VALUES (${orgId}, ${id}, 'work', ${key}, 'Invented task', ${state}, 'person', ${owner},
-        'person', 'rhea', ${`o-${id}`}, 0, 0, ${due}, ${sensitive})`;
+  const owner = KinPersonId.make("rhea");
+  const task = (ownerId: string, dueAt: number, also = {}) =>
+    addTask(orgId, owner, { title: "Invented task", ownerId, dueAt, also });
+  yield* task("zoya", Date.UTC(2026, 10, 20, 9));
+  yield* task("zoya", Date.UTC(2026, 10, 27, 9));
+  const done = yield* task("zoya", Date.UTC(2026, 10, 20, 9));
+  yield* writeAs(orgId, owner, [{ do: "move", id: done, by: "finish" }]);
+  yield* task("arjun", Date.UTC(2026, 10, 20, 9), { private: "yes" });
 });
 
 const turn = (name: string) => ({
@@ -140,7 +137,7 @@ describe("away_set", () => {
         saved:
           "Zoya Sheikh is away through Mon 23 Nov and back on Tue 24 Nov, on Asia/Kolkata time.",
         dueWhileAway: 1,
-        keys: ["W-1"],
+        keys: ["tasks:1"],
       });
       const saved = yield* awayDates();
       assert.deepStrictEqual(

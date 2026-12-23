@@ -35,7 +35,6 @@ export const {
   useKinPickerSearch,
   useKinWorkForm,
   useKinWorkChanges,
-  useKinTaskPinToggle,
   useKinMilestoneSetting,
   useKinMilestoneLinks,
   useKinWorkZone,

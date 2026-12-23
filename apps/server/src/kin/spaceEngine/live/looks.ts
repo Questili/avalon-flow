@@ -18,7 +18,7 @@ import type { C } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import { kindWords, labelOf, readable } from "../service/words.ts";
+import { kindWords, labelOf, partLabel, readable } from "../service/words.ts";
 import { fieldFor } from "../sight.ts";
 import type { Catalog } from "../store/catalog.ts";
 import { openViewer } from "../store/viewer.ts";
@@ -147,10 +147,7 @@ const summarizeChange = (
   const labels = fields
     .filter((f) => f !== "stage")
     .slice(0, 2)
-    .map((f) => {
-      const def = k?.fields[f]?.d;
-      return def ? labelOf(f, def as never).toLowerCase() : readable(f).toLowerCase();
-    });
+    .map((f) => (k === undefined ? readable(f) : partLabel(k, f)).toLowerCase());
   if (labels.length === 0) return `${actor} updated ${subject}`;
   return `${actor} changed ${labels.join(" and ")} on ${subject}`;
 };

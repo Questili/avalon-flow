@@ -16,7 +16,6 @@ import {
   KinPersonId,
   KinTrimmedText,
   KinWidgetId,
-  type KinMessageLink,
 } from "./kinChat.ts";
 import { KinRecordKey } from "./kinWork.ts";
 
@@ -126,27 +125,10 @@ export function kinDeviceNoticeSession(messageId: KinMessageId, chatId: KinChatI
 const isSessionId = Schema.is(AuthSessionId);
 
 /**
- * What a message is about for the reader its `links` were worked out for: its card, else the one
- * entry it names. Null when it names none or several. The push and the web's notice both use it.
- */
-export function kinMessageSubject(message: {
-  readonly messageId: KinMessageId;
-  readonly widgetId: KinWidgetId | null;
-  readonly links?: ReadonlyArray<KinMessageLink> | undefined;
-}): KinPushSubject | null {
-  if (message.widgetId !== null) return { _tag: "message", messageId: message.messageId };
-  const records = new Map<string, KinPushSubject>();
-  for (const { to } of message.links ?? [])
-    if (to._tag === "record") records.set(to.key, { _tag: "record", key: to.key, kind: to.kind });
-  const [only, ...more] = records.values();
-  return only !== undefined && more.length === 0 ? only : null;
-}
-
-/**
  * The one stable thing a push is about, which a newer push about it replaces and which is
  * withdrawn once it no longer needs the person: `c:` a chat's messages, `w:` a card, `q:` an open
- * question, `a:` an approval, `r:` a task, `f:` Kin's notice of several, `b:` task news held
- * through quiet hours, `t:` a trouble on Kin's computer, `u:` nothing else (never replaced). Ids only.
+ * question, `a:` an approval, `f:` Kin's notice of what waits on them, `t:` a trouble on Kin's
+ * computer, `u:` nothing else (never replaced). Ids only.
  */
 export const KinPushTopic = Schema.String.check(
   Schema.makeFilter((value: string) => /^[a-z]:\S{1,200}$/.test(value), {
