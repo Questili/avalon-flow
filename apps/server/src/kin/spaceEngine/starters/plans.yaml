@@ -58,6 +58,12 @@ kinds:
       for_something:
         { say: "Pick a category or a project.", is: "not blank(category) or not blank(project)" }
       right_way_round: { say: "A budget ends on or after it starts.", is: "month_ends >= month" }
+      # Beside `unique`, which leaves out a budget with a project or without a category.
+      once_a_project:
+        {
+          say: "This project already has this budget for this period.",
+          is: "blank(project) or count(budgets where project = this.project and month = this.month and (category = this.category or (blank(category) and blank(this.category)))) <= 1",
+        }
   goals:
     title: what
     words: { one: Goal, many: Goals, add: New goal }
@@ -544,6 +550,61 @@ examples:
           with: { expense: rent, how: company paid, amount: 65000, paid_on: 2026-12-05 },
         }
       - { expect: { kept in 2026-12: -17800, kept: -17800 } }
+  - say: A project has one budget of a kind for a month. Another kind, another month or another project is fine.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: site, with: { name: Website } }
+      - { add: projects, as: app, with: { name: Booking app } }
+      - {
+          add: budgets,
+          as: whole,
+          with: { project: site, limit: 90000, month: 2026-12-01, month_ends: 2026-12-31 },
+        }
+      - {
+          refuse:
+            {
+              add: budgets,
+              with: { project: site, limit: 50000, month: 2026-12-01, month_ends: 2026-12-31 },
+            },
+          because: once_a_project,
+        }
+      - {
+          add: budgets,
+          with:
+            {
+              project: site,
+              category: travel,
+              limit: 10000,
+              month: 2026-12-01,
+              month_ends: 2026-12-31,
+            },
+        }
+      - {
+          refuse:
+            {
+              add: budgets,
+              with:
+                {
+                  project: site,
+                  category: travel,
+                  limit: 5000,
+                  month: 2026-12-01,
+                  month_ends: 2026-12-31,
+                },
+            },
+          because: once_a_project,
+        }
+      - {
+          add: budgets,
+          with: { project: site, limit: 90000, month: 2027-01-01, month_ends: 2027-01-31 },
+        }
+      - {
+          add: budgets,
+          as: other,
+          with: { project: app, limit: 90000, month: 2026-12-01, month_ends: 2026-12-31 },
+        }
+      - { refuse: { edit: other, with: { project: site } }, because: once_a_project }
   - say: A second travel budget, a budget of nothing, and a money goal without an amount are refused.
     today: 2026-12-22
     me: rhea
