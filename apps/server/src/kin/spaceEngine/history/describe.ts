@@ -54,6 +54,7 @@ const SOURCES = new Map([
   ["feed", "Feed"],
   ["mail", "Mail"],
   ["adjust", "Settings"],
+  ["repeats", "Repeats"],
   ["bill", "Bills"],
   ["bills.check", "Bills"],
 ]);

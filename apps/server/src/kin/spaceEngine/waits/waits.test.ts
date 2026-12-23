@@ -413,6 +413,77 @@ const noticesFor = Effect.fn("test.noticesFor")(function* (personId: KinPersonId
     ORDER BY m.rowid ASC`;
 });
 
+describe("what a day brings by itself", () => {
+  const BILLS = `
+space: clinic
+name: Rent
+kinds:
+  bills:
+    title: tenant
+    fields:
+      tenant: { type: text, need: true }
+      amount: { type: number, need: true }
+      due: { type: date, need: true }
+      every: { type: choice, of: [month] }
+    stages: { open: {}, paid: {} }
+    moves: { pay: { from: [open], to: paid } }
+    done: "stage = 'paid'"
+    waits: { on: added_by, by: due }
+    repeats: { on: due, every: every, when: "due <= today" }
+roles:
+  front_desk: { bills: { see: all, do: [add, pay] } }
+  doctor_role: { bills: { see: all } }
+`;
+  const bills = Effect.fn("test.bills")(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    const list = yield* store.list(
+      orgId,
+      { id: rhea, owner: true, roles: [] },
+      { kind: "bills", sort: { name: "due" } },
+    );
+    return list!.rows.map(({ cells }) => `${cells.tenant} ${cells.due}`);
+  });
+
+  it.effect("adds next month's once its day comes, and says nothing changed on this one", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(BILLS, false);
+      const old = ["2026-10-24", "2026-11-24", "2026-12-24"].map((due): KinEngineCommand => ({
+        do: "add",
+        kind: "bills",
+        with: { tenant: "Orbit", amount: 5, due, every: "month" },
+      }));
+      const { wrote } = yield* actAs(zoya, old);
+      yield* sweepOrg(orgId);
+      assert.lengthOf(yield* bills(), 3);
+      const sweepAfter = Effect.fnUntraced(function* (days: number) {
+        yield* TestClock.setTime(BASE_MS + days * DAY_MS);
+        yield* sweepOrg(orgId);
+      });
+      for (const days of [2, 2.01, 3]) yield* sweepAfter(days);
+      assert.deepStrictEqual(yield* bills(), [
+        "Orbit 2026-10-24",
+        "Orbit 2026-11-24",
+        "Orbit 2026-12-24",
+        "Orbit 2027-01-24",
+      ]);
+      const store = yield* SpaceRecords.SpaceRecords;
+      const owner: Who = { id: rhea, owner: true, roles: [] };
+      const last = wrote.at(-1)!.id;
+      assert.lengthOf((yield* store.history(orgId, owner, last))!, 1);
+      // Whoever publishes a Space is who it acts as.
+      const [made] = (yield* store.history(orgId, owner, "bills:4"))!;
+      assert.include(made, { by: rhea, via: "repeats", op: "add" });
+      // Off for two months: each of them still comes.
+      yield* sweepAfter(68);
+      assert.deepStrictEqual((yield* bills()).slice(3), [
+        "Orbit 2027-01-24",
+        "Orbit 2027-02-24",
+        "Orbit 2027-03-24",
+      ]);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+});
+
 describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () => {
   it.effect(
     "feeds Waiting on you, KinOpen counts, and per-Space badges across live Spaces without leaks",

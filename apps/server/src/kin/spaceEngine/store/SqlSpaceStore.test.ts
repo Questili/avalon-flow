@@ -204,6 +204,47 @@ const DEPOT: Source = {
     },
   }),
 };
+/** Dues that payments settle, so what one kind adds brings the next of another, up to a ceiling. */
+const DUES: Source = {
+  space: "dues",
+  version: 1,
+  body: JSON.stringify({
+    space: "dues",
+    name: "Dues",
+    kinds: {
+      members: {
+        title: "name",
+        fields: { name: { type: "text", need: true } },
+        values: { open: "count(dues where n_paid = 0)" },
+        rules: { few: { say: "Too many open.", is: "open <= 3" } },
+      },
+      dues: {
+        fields: {
+          member: { type: "link", to: "members", need: true },
+          n: { type: "number", places: 0, need: true },
+          on: { type: "date", need: true },
+          every: { type: "choice", of: ["week", "month"] },
+        },
+        values: { n_paid: "sum(paid.n)" },
+        repeats: { every: "every", on: "on", when: "n_paid >= n" },
+      },
+      paid: {
+        posted: true,
+        fields: {
+          due: { type: "link", to: "dues", need: true },
+          n: { type: "number", places: 0, need: true },
+        },
+      },
+    },
+    roles: {
+      desk: {
+        members: { see: "all" },
+        dues: { see: "all", do: ["add"] },
+        paid: { see: "all", do: ["add", "reverse"] },
+      },
+    },
+  }),
+};
 /** Hires that stay paid, whole and few once they are settled, whoever changes what that stands on. */
 const HIRES: Source = {
   space: "hires",
@@ -287,6 +328,7 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   desk: [DESK],
   depot: [DEPOT],
   hires: [HIRES],
+  dues: [DUES],
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),

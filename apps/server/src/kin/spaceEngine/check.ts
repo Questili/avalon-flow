@@ -32,6 +32,7 @@ import {
   type Answer,
   type Cmd,
   type Who,
+  type Rec,
   type State,
   type View,
 } from "./engine.ts";
@@ -50,12 +51,14 @@ import {
   spans,
   nothingYet,
   traits,
+  TODAY,
   worldOf,
   type Slice,
 } from "./world.ts";
 import { hasItsDay, holdersOf, movedBy } from "./checker/always.ts";
 import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
+import { goesByDay, rounds } from "./rounds.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { needNotes, roleNotes } from "./checker/roleNotes.ts";
@@ -335,9 +338,19 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     bit = new Set<string>(),
     moved = new Set<string>();
   // What the examples show working need not be found again: a rule about thirty steps never fits a small world.
+  /** Whether what was written shows a repeating kind at work: one that isn't ready for its next when new, and one that is. */
+  const seeRepeats = (s: State, wrote: ReadonlyArray<Rec>) => {
+    for (const one of wrote) {
+      const { when } = c.kinds[one.kind]!.repeat ?? {};
+      if (!when) continue;
+      if (one.repeated) used.add(`${one.kind}.repeats`);
+      if (one.rev === 1 && run(cx(c, s, "owner"), when, one) !== true) used.add(`${one.kind}.new`);
+    }
+  };
   playExamples(c, c.def, {
     refused: (rule) => bit.add(rule),
-    done: (cmds, wrote) => {
+    done: (cmds, wrote, s) => {
+      seeRepeats(s, wrote);
       for (const cmd of cmds) if (cmd.do === "move") used.add(`${kindOfId(cmd.id)}.${cmd.by}`);
       for (const one of wrote) {
         if (one.rev > 1) continue;
@@ -384,6 +397,15 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     );
   };
 
+  const byDay = Object.values(c.kinds).some(goesByDay);
+  /** With what the day itself brings, as far as this world has room for it. */
+  const lived = (s: State, sl: Slice): State => {
+    if (!byDay) return s;
+    const next = rounds(c, s, OWNER, `${TODAY}T00:00`);
+    if (next === s) return s;
+    seeRepeats(next, Object.values(next.by).flat());
+    return sl.kinds.every((kind) => next.by[kind]!.length <= sl.limit[kind]! + 1) ? next : s;
+  };
   /** Days that change nothing are passed over, or the search would stop at the first of them. */
   const nextDay = (s: State, sl: Slice): string | undefined => {
     const like = likeness(c, s, sl);
@@ -639,6 +661,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
           return;
         }
         const undone = n!.undos + Number(cmd.do === "reverse");
+        seeRepeats(a.state, a.wrote);
         const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
         used.add(cmd.do === "move" ? `${kind}.${cmd.by}` : `${kind}.${cmd.do}`);
         if (cmd.do === "move" && c.kinds[kind]!.makes[cmd.by]) {
@@ -726,7 +749,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
         ) {
           return;
         }
-        visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone);
+        visit(lived(a.state, sl), at, cmd, n!.depth + 1, n!.ticks, undone);
       };
       for (const cmd of commands(c, n!.s, sl)) {
         if (cmd.do === "reverse" && n!.undos >= lim.undos) continue;
@@ -736,7 +759,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
         const to = nextDay(n!.s, sl);
         if (to)
           visit(
-            { ...n!.s, today: to },
+            lived({ ...n!.s, today: to }, sl),
             at,
             { do: "day", to },
             n!.depth + 1,
@@ -1044,6 +1067,19 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
             `.moves.${m}`,
             `"${m}" never happened in anything we tried. Add an example where it does.`,
           );
+      if (k.repeat?.every) {
+        if (!used.has(`${k.name}.new`))
+          add(
+            ".repeats",
+            `\`when\` is so already on every new one, so nothing ever brings the next. Say what has to happen first, as in "stage = 'paid'", or let its day bring it: "${k.repeat.on} <= today".`,
+          );
+        else if (!used.has(`${k.name}.repeats`))
+          out.push({
+            of: [...new Set([k.name, ...k.repeat.reads.flatMap((r) => (r.kind ? [r.kind] : []))])],
+            at: `kinds.${k.name}.repeats`,
+            why: "The next one never came in anything we tried. Add an example where it does.",
+          });
+      }
       for (const f of k.d.posted ? Object.values(k.fields) : [])
         if (f.ty.t === "choice" && sls.some((sl) => sl.live[k.name]?.has(f.name)))
           for (const o of f.ty.of)

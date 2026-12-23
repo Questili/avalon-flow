@@ -134,7 +134,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   done: "stage = 'paid'"                                # every stage must be able to reach done
   waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}. on: a person field, or a role here: everyone who holds it until one of them acts, or the owners when nobody can
   # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and on the move only_if "who != me". me = whoever is asked, so nobody is asked about their own. No by: it shows at once.
-  repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
+  repeats: {on: due, every: every, when: "owed = 0"}    # makes the next one, once, when \`when\` comes to be so by any save, on this record or another. "owed = 0 or due <= today" also brings it by itself on its day, paid or not. every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
   follows: client                                       # or [client, project]; hides record if viewer can't open linked one. A role that doesn't open clients too then shows none of these: say so to the owner, who gives both in one tap
 
 One place for several Spaces (top-level holds)

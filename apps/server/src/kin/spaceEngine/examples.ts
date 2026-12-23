@@ -1,6 +1,7 @@
 // Runs a definition's own stories through decide() and the formula reader.
 import type { CompanyDetails } from "./companyDetails.ts";
 import type { C, Def, Node, T } from "./lang.ts";
+import { rounds } from "./rounds.ts";
 import { WEEK } from "./workdays.ts";
 import {
   curAt,
@@ -16,6 +17,7 @@ import {
   byMonth,
   nextMonth,
   kindOfId,
+  momentOf,
   run,
   type Answer,
   type Bag,
@@ -76,7 +78,7 @@ type Example = NonNullable<Def["examples"]>[number];
 /** Told of each rule a story shows refusing, by the kind it sits on and its name, and of all it shows happening. */
 type Seen = {
   refused?: (rule: string) => void;
-  done?: (cmds: ReadonlyArray<Cmd>, wrote: ReadonlyArray<Rec>) => void;
+  done?: (cmds: ReadonlyArray<Cmd>, wrote: ReadonlyArray<Rec>, s: State) => void;
 };
 /** What is wrong with the days off and holidays a story gives its company. */
 const restProblem = (given: Given): string | undefined => {
@@ -168,6 +170,21 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
       return { do: "reverse", id };
     });
   };
+  const began = momentOf(s);
+  /** What the day itself then brings. */
+  const live = () => {
+    const next = rounds(c, s, who, began);
+    if (next === s) return;
+    const had = new Set(Object.values(s.by).flat());
+    s = next;
+    seen?.done?.(
+      [],
+      Object.values(s.by)
+        .flat()
+        .filter((rec) => !had.has(rec)),
+      s,
+    );
+  };
   const answer = (st: Step): Answer => decide(c, s, who, request(st.together ?? [st]));
   const read = (name: string, want: unknown): Cell | undefined => {
     const told = (ty: T, v: Cell, currency: string) =>
@@ -221,6 +238,7 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
           return [...wrong, `${at}: "${later}" isn't a later day than ${s.now ?? s.today}.`];
         const { now: _was, ...rest } = s;
         s = { ...rest, today: day, ...(later.length > 10 ? { now: later } : {}) };
+        live();
         continue;
       }
       if (st.expect) {
@@ -259,8 +277,9 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
         else if (a.at) seen?.refused?.(`${a.at}.${a.rule}`);
       } else if ("ok" in a) {
         s = a.state;
-        seen?.done?.(cmds, a.wrote);
+        seen?.done?.(cmds, a.wrote, s);
         Object.assign(ids, a.names);
+        live();
       } else {
         const why = "no" in a ? `refused (${a.rule}: ${a.no})` : "asked if it is the same one";
         return [...wrong, `${at}: ${why}`];

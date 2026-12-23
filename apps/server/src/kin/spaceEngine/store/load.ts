@@ -9,6 +9,7 @@ import {
   grantsOf,
   isKept,
   kindOfId,
+  nextLike,
   whole,
   type Rec,
 } from "../engine.ts";
@@ -461,6 +462,35 @@ export class Loader {
     return [...commands, ...parts];
   }
 
+  /** The next one of each repeating record among `own`, and of those whose `when` goes by one that is written. */
+  *#comingAgain(own: ReadonlyArray<string>, written: Ids, judge: Judge): Reads<void> {
+    const kindNow = (id: string) => this.#fresh.get(id)?.kind ?? kindOf(id);
+    for (const k of Object.values(this.c.kinds)) {
+      const { every, when, reads } = k.repeat ?? { reads: [] };
+      if (!every || !when) continue;
+      const again = new Set(own.filter((id) => kindNow(id) === k.name));
+      for (const { kind, steps } of reads) {
+        if (steps.length === 0) continue;
+        const some = new Set([...written].filter((id) => kindNow(id) === kind));
+        for (const id of yield* this.#back(some, steps, k.name)) again.add(id);
+      }
+      yield* this.#formula(again, when, k.name);
+      for (const id of again) {
+        const kept: Values = new Map();
+        for (const field of Object.values(k.fields))
+          if (isKept(k, field)) kept.set(field.name, new Set(this.#holds(id, field.name)));
+        yield* this.#added(`${k.name}:rep ${id}`, k.name, kept, judge);
+      }
+    }
+  }
+  /** One repeating record, and any that may be its next one already. */
+  *round(id: string): Reads<void> {
+    const k = this.c.kinds[kindOf(id)];
+    if (!k?.repeat?.every) return;
+    yield* this.load([{ do: "edit", id, with: {} }]);
+    yield* this.#alike(new Set([id]), k.name, nextLike(k));
+  }
+
   *load(asked: ReadonlyArray<Cmd>, numbers: Numbers = {}): Reads<void> {
     const { c } = this;
     const commands = yield* this.#removed(asked);
@@ -615,17 +645,14 @@ export class Loader {
           yield* this.#added(`${to}:made ${at}`, to, copied, judge);
         }
       }
-      if (k.repeat?.every && (cmd.do === "move" || cmd.do === "edit")) {
-        if (k.repeat.when) yield* this.#formula(self, k.repeat.when, k.name);
-        const repId = `${k.name}:rep ${at}`;
-        if (cmd.do === "move" && cmd.as !== undefined && !k.makes[cmd.by])
-          as.set(`$${cmd.as}`, repId);
-        const kept: Values = new Map();
-        for (const field of Object.values(k.fields))
-          if (isKept(k, field)) kept.set(field.name, new Set(this.#holds(idOf[at]!, field.name)));
-        yield* this.#added(repId, k.name, kept, judge);
-      }
+      if (k.repeat?.every && cmd.do === "move" && cmd.as !== undefined && !k.makes[cmd.by])
+        as.set(`$${cmd.as}`, `${k.name}:rep ${idOf[at]}`);
     }
+    yield* this.#comingAgain(
+      commands.flatMap((cmd, at) => (cmd.do === "reverse" || !kindAt(at) ? [] : [idOf[at]!])),
+      new Set([...touched, ...this.#fresh.keys()]),
+      judge,
+    );
     for (const [n, ids] of judged) {
       const check = all[Number(n)]!;
       if (ids.size === 0) continue;

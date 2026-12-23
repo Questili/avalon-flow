@@ -849,6 +849,33 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
+  const round = Effect.fn("SpaceStore.round")(function* (
+    org: string,
+    who: Who,
+    { via, id, since }: { readonly via: string; readonly id: string; readonly since: string },
+  ) {
+    const live = yield* liveOf(org);
+    if (live.paused.has(live.c.kinds[kindOf(id)]?.space ?? "")) return [];
+    const loader = new Loader(sql, org, live.c, live.catalog, who);
+    yield* Effect.gen(() => loader.round(id));
+    const state = yield* loadedState(org, live.c, loader);
+    const answer = decide(live.c, state, who, [], undefined, { id, since });
+    if ("no" in answer)
+      yield* Effect.logWarning("The next one of a repeating record was refused", {
+        org,
+        id,
+        rule: answer.rule,
+      });
+    if (!("ok" in answer) || answer.wrote.length === 0) return [];
+    yield* write(org, live, loader, state, answer, who, { via });
+    return answer.wrote.flatMap((rec) => (rec.id === id ? [] : [rec.id]));
+  });
+  const rounds: SpaceStore["rounds"] = (org, who, { ids, ...ask }) =>
+    Effect.map(
+      Effect.forEach(ids, (id) => sql.withTransaction(round(org, who, { ...ask, id }))),
+      (made) => made.flat(),
+    );
+
   const bumped = Effect.fn("SpaceStore.bumped")(function* (org: string) {
     const [row] = yield* sql<{ definition: number }>`INSERT INTO kin_engine_companies
         (org_id, definition) VALUES (${org}, 1)
@@ -1266,6 +1293,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     putBack,
     sift,
     keepPrint,
+    rounds,
     history,
     publish,
     misfits,

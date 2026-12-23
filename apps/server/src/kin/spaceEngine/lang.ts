@@ -352,6 +352,8 @@ export type Repeat = {
   readonly on: string;
   readonly every?: string | undefined;
   readonly when?: Node | undefined;
+  /** What `when` reads. Where that is the day, the app makes the next one by itself when it comes. */
+  reads: Read[];
 };
 export type Makes = {
   readonly kind: string;
@@ -1932,7 +1934,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (typeof rep === "string") {
           if (ck.fields[rep]?.ty.t !== "date")
             throw new Problem(rp, "`repeats` names the date field that moves on.");
-          ck.repeat = { on: rep };
+          ck.repeat = { on: rep, reads: [] };
           return;
         }
         if (d.posted) throw new Problem(rp, "A posted kind doesn't repeat on a move.");
@@ -1962,7 +1964,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             rp,
             "`repeats` needs `when` (or `done` on the kind) so the app knows when to make the next one.",
           );
-        ck.repeat = { on: rep.on, every: rep.every, when };
+        ck.repeat = { on: rep.on, every: rep.every, when, reads: [] };
       });
     }
     for (const f of Object.values(ck.fields))
@@ -2348,12 +2350,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
                 ])
               : []),
           ];
+      if (ck.repeat?.when) ck.repeat.reads = reads(c, ck.repeat.when, ck.name);
       const always = [
         ...ck.rules.map((r) => [r.at, r.reads] as const),
         ["unique", ck.unique?.reads ?? []] as const,
         [ck.d.apart ? "apart" : "unique", ck.apart?.reads ?? []] as const,
         ["same", ck.same?.reads ?? []] as const,
-        ...(ck.repeat?.when ? ([["repeats", reads(c, ck.repeat.when, ck.name)]] as const) : []),
       ];
       for (const [name, rs] of always)
         if (rs.some((r) => r.name === "today"))

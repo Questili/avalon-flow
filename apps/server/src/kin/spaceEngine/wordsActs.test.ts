@@ -3,10 +3,13 @@ import * as Effect from "effect/Effect";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { check } from "./check.ts";
+import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
-import { decide, empty, type Cmd, type State, type Who } from "./engine.ts";
+import { checksOf, decide, empty, type Cmd, type State, type Who } from "./engine.ts";
 import { playExamples } from "./examples.ts";
+import type { C } from "./lang.ts";
 import { parity } from "./parity.ts";
+import { rounds } from "./rounds.ts";
 import { makeSqlSpaceStore } from "./store/SqlSpaceStore.ts";
 import type { Source } from "./types.ts";
 
@@ -401,6 +404,152 @@ describe("G8: move to previous stage and clears", () => {
       assert.strictEqual(rec?.cells.reason, null);
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
+});
+
+/** Fees that payments settle, and that come every month whether or not anybody pays. */
+const FEES = (when: string) => `space: tuition
+name: Tuition
+kinds:
+  students:
+    title: name
+    fields: { name: { type: text, need: true } }
+  fees:
+    title: student
+    fields:
+      student: { type: link, to: students, need: true }
+      amount: { type: money, need: true }
+      due: { type: date, need: true }
+      every: { type: choice, of: [month] }
+    values: { owed: "amount - sum(payments.amount)" }
+    done: "owed = 0"
+    repeats: { on: due, every: every, when: "${when}" }
+  payments:
+    posted: true
+    fields:
+      fee: { type: link, to: fees, need: true }
+      amount: { type: money, need: true }
+    same: [fee, amount]
+figures:
+  charged: "sum(fees.amount)"
+  fees_now: "count(fees)"
+roles:
+  desk:
+    students: { see: all }
+    fees: { see: all, do: [] }
+    payments: { see: all, do: [add] }
+`;
+const compiled = (body: string) => {
+  const { c, problems } = compileSources([{ space: /^space: (\w+)/.exec(body)![1]!, body }]);
+  expect(problems.map((p) => `${p.place}: ${p.message}`)).toEqual([]);
+  return c;
+};
+const stateAfter = (c: C, s: State, who: Who, ...cmds: Cmd[]): State => {
+  const answer = decide(c, s, who, cmds);
+  if (!("ok" in answer)) throw new Error(JSON.stringify(answer));
+  return answer.state;
+};
+
+describe("the next one of a record that repeats", () => {
+  const firstFee: Cmd[] = [
+    { do: "add", kind: "students", as: "ana", with: { name: "Ana" } },
+    {
+      do: "add",
+      kind: "fees",
+      as: "jan",
+      with: { student: "$ana", amount: 50_000, due: "2027-01-31", every: "month" },
+    },
+  ];
+  const duesOf = (s: State) => s.by.fees!.filter((r) => !r.undone).map((r) => r.f.due);
+
+  it("comes when another record settles this one, once however often that is undone", () => {
+    const c = compiled(FEES("owed = 0"));
+    const desk: Who = { id: "zoya", owner: false, roles: ["desk"] };
+    const pay = (amount: number): Cmd => ({
+      do: "add",
+      kind: "payments",
+      with: { fee: "fees:1", amount },
+    });
+    let s = stateAfter(c, empty(c, "2027-01-10"), OWNER, ...firstFee);
+    s = stateAfter(c, s, desk, pay(20_000));
+    expect(duesOf(s)).toEqual(["2027-01-31"]);
+    s = stateAfter(c, s, desk, pay(30_000));
+    expect(duesOf(s)).toEqual(["2027-01-31", "2027-02-28"]);
+    s = stateAfter(c, s, OWNER, { do: "reverse", id: "payments:2" });
+    s = stateAfter(c, s, desk, pay(30_000));
+    expect(duesOf(s)).toEqual(["2027-01-31", "2027-02-28"]);
+    // Settled in the very save that adds it.
+    s = stateAfter(c, empty(c, "2027-01-10"), OWNER, ...firstFee, {
+      do: "add",
+      kind: "payments",
+      with: { fee: "$jan", amount: 50_000 },
+    });
+    expect(duesOf(s)).toEqual(["2027-01-31", "2027-02-28"]);
+  });
+
+  it("comes by itself when its day comes, for a fee nobody pays", () => {
+    const c = compiled(FEES("owed = 0 or due <= today"));
+    const since = "2026-12-01T09:00";
+    const on = (s: State, day: string) => rounds(c, { ...s, today: day }, OWNER, since);
+    const start = stateAfter(c, empty(c, "2027-01-10"), OWNER, ...firstFee);
+    expect(duesOf(on(start, "2027-01-30"))).toEqual(["2027-01-31"]);
+    const feb = on(start, "2027-01-31");
+    expect(duesOf(feb)).toEqual(["2027-01-31", "2027-02-28"]);
+    expect(on(feb, "2027-02-01")).toEqual({ ...feb, today: "2027-02-01" });
+    // A host that was off for two months makes up for them.
+    expect(duesOf(on(start, "2027-04-02"))).toEqual([
+      "2027-01-31",
+      "2027-02-28",
+      "2027-03-31",
+      "2027-04-30",
+    ]);
+    // One paid early has made its next one, and its day brings no second.
+    const paid = stateAfter(c, start, OWNER, {
+      do: "add",
+      kind: "payments",
+      with: { fee: "fees:1", amount: 50_000 },
+    });
+    expect(duesOf(on(paid, "2027-01-31"))).toEqual(["2027-01-31", "2027-02-28"]);
+  });
+
+  it("leaves old ones that came in together alone, but for the last", () => {
+    const c = compiled(FEES("due <= today"));
+    const old = (due: string): Cmd => ({
+      do: "add",
+      kind: "fees",
+      with: { student: "$ana", amount: 50_000, due, every: "month" },
+    });
+    const dues = ["2026-10-05", "2026-11-05", "2026-12-05"];
+    const s = stateAfter(c, empty(c, TODAY), OWNER, firstFee[0]!, ...dues.map(old));
+    const next = rounds(c, s, OWNER, "2026-12-01T09:00");
+    expect(duesOf(next)).toEqual([...dues, "2027-01-05"]);
+    // One somebody added already is the next one.
+    const both = stateAfter(c, s, OWNER, {
+      ...(old("2027-01-05") as Extract<Cmd, { do: "add" }>),
+      with: { student: "students:1", amount: 60_000, due: "2027-01-05", every: "month" },
+    });
+    expect(duesOf(rounds(c, both, OWNER, "2026-12-01T09:00"))).toEqual([...dues, "2027-01-05"]);
+  });
+
+  it("tells nobody what they aren't shown", () => {
+    const holes = (body: string) => {
+      const c = compiled(body);
+      return proveRole(c, "desk", checksOf(c).when).holes.map((one) => one.at);
+    };
+    const body = FEES("owed = 0");
+    expect(holes(body)).toEqual([]);
+    // The next fee comes only when it is set to repeat, which this role would learn by paying one.
+    expect(
+      holes(body.replace("fees: { see: all, do: [] }", "fees: { see: all, show: [due, owed] }")),
+    ).toContain("roles.desk.fees");
+  });
+
+  it("is a problem for the check when nothing could ever bring it", () => {
+    const wrong = (when: string) =>
+      check(compiled(FEES(when)).def).found.filter((one) => one.at === "kinds.fees.repeats");
+    expect(wrong("amount >= 0")).toHaveLength(1);
+    expect(wrong("owed = 0")).toEqual([]);
+    expect(wrong("owed = 0 or due <= today")).toEqual([]);
+  });
 });
 
 const REPEAT_SPACE = `space: chores

@@ -534,6 +534,17 @@ export const makeMemoryStore = (options: {
       if (answer.wrote.length > 0) yield* write(room, answer, who, via);
       return true;
     }),
+    rounds: Effect.fn("MemoryStore.rounds")(function* (org, who, { via, ids, since }) {
+      const room = roomOf(org);
+      const made: Array<string> = [];
+      for (const id of ids) {
+        const answer = decide(room.company.c, room.state, who, [], undefined, { id, since });
+        if (!("ok" in answer) || answer.wrote.length === 0) continue;
+        yield* write(room, answer, who, via);
+        made.push(...answer.wrote.flatMap((rec) => (rec.id === id ? [] : [rec.id])));
+      }
+      return made;
+    }),
     history: (org, who, id) =>
       Effect.sync(() => {
         const room = roomOf(org);

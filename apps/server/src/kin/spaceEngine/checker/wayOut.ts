@@ -408,7 +408,8 @@ export function waysOut(now: C, live?: C): WaysOut {
           if (no) return no;
         }
         if (act.do === "add") {
-          const no = add(kind, act.of, given) ?? saved(v0);
+          // What it brings may finish the record it is about, and so bring the next of that.
+          const no = add(kind, act.of, given) ?? comesAgain(k, "r", v0) ?? saved(v0);
           if (no) return no;
           continue;
         }

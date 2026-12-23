@@ -111,6 +111,11 @@ checked and versioned with everything else, and written out in words on the publ
 - **`needs`** names the kind of connected app an agent can't do without. Until that person or the
   company has it, the automation waits; it doesn't fail or pile up work. What happened while it
   waited is counted in its history and not replayed.
+- **A repeating record is the one thing it adds by itself.** The next comes once, when `repeats.when`
+  comes to be so: in the save that made it so, whichever record that was, or by the day when it reads
+  `today`. The day is looked at by the same sweep that reminds people (`waits/rounds.ts`), and it is
+  done by the owner who published the Space. Of old ones brought in together only the last goes on,
+  and one somebody added already counts as the next.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
   (`triggers/deliver.ts`). That can't be read off a definition, because it depends on what the agent

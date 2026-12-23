@@ -176,6 +176,7 @@ export function slice(
   for (const k of kinds) {
     const ck = c.kinds[k];
     for (const n of formulasOf(ck!)) touch(n, k);
+    if (ck!.repeat?.every) for (const name of [ck!.repeat.on, ck!.repeat.every]) live[k]!.add(name);
     for (const mk of Object.values(ck!.makes)) {
       if (mk.link) live[mk.kind]?.add(mk.link);
       if (mk.parts) {
