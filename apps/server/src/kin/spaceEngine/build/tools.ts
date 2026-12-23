@@ -44,6 +44,7 @@ import { near } from "../parse.ts";
 import { saysAmount } from "../service/companyFacts.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
+import { isWholeFigure, opensAll } from "../sight.ts";
 import { givenTo } from "../service/unseen.ts";
 import { triggerMaker } from "../triggers/wake.ts";
 import type { SpaceActFile } from "../../widgets/cardPlans.ts";
@@ -311,6 +312,7 @@ export const SpaceFindResult = Schema.Union([
     parts: Schema.optional(
       Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
     ),
+    leftOut: Schema.optional(Schema.Array(Schema.String)),
   }),
 ]);
 
@@ -971,6 +973,10 @@ const showRows = Effect.fnUntraced(function* (
   return yield* shownRows(store, orgId, who, c, rows);
 });
 
+/** Without this, an answer from what one person may open is told as all there is. */
+const ONLY_THEIRS =
+  "Counts only what this person can open. There may be more they can't, so say it covers what they can see, never that there is nothing else.";
+
 export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
   turn: SpaceTurn,
   input: typeof SpaceFindInput.Type,
@@ -1013,6 +1019,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
             })),
           }
         : {}),
+      ...(isWholeFigure(c, who, name) ? {} : { leftOut: [ONLY_THEIRS] }),
     };
   }
   const kinds = Object.keys(c.kinds).filter(rights.opens);
@@ -1148,11 +1155,13 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
     ...(filters.length ? { filters } : {}),
   };
   const found = yield* store.list(orgId, who, ask);
-  if (found === undefined) return { rows: [], count: 0 };
+  const partly = opensAll(c, who, kind) ? {} : { leftOut: [ONLY_THEIRS] };
+  if (found === undefined) return { rows: [], count: 0, ...partly };
   return {
     rows: yield* showRows(turn, store, who, c, found.rows),
     count: found.count,
     ...(found.next === undefined ? {} : { next: found.next }),
+    ...partly,
   };
 });
 

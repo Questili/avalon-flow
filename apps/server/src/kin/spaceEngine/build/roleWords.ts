@@ -2,7 +2,8 @@ import type { KinEngineRoleLine } from "@t3tools/contracts";
 
 import type { C, CGrant } from "../lang.ts";
 import { heldIn } from "../roles.ts";
-import { allReads, givenBy, maySet } from "../sight.ts";
+import { figureLabel } from "../service/words.ts";
+import { allReads, givenBy, maySet, totalsOf } from "../sight.ts";
 import { covers, isYesNo, NAMES_THEM, orElse, whichOf, type Which } from "./ruleWords.ts";
 import {
   capital,
@@ -351,7 +352,17 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<KinEn
     if (same) same.many.push(many);
     else lines.push({ many: [many], key, line });
   }
-  return lines.map(({ many, line }) => ({ of: capital(listed(many)), ...line }));
+  const { whole, partly } = totalsOf(c, [role, ...brings], space);
+  const labels = (keys: ReadonlyArray<string>) =>
+    capital(listed(keys.map((key) => figureLabel(c, key).toLowerCase())));
+  const totals = [
+    ...(whole.length ? [`${labels(whole)}, over every record.`] : []),
+    ...(partly.length ? [`${labels(partly)}, over only what they can open.`] : []),
+  ];
+  return [
+    ...lines.map(({ many, line }) => ({ of: capital(listed(many)), ...line })),
+    ...(totals.length ? [{ of: "Totals", sees: totals.join(" ") }] : []),
+  ];
 }
 
 /** What is hidden as one sentence, on every card alike. */

@@ -372,11 +372,13 @@ const textBlock = (text: string, heading?: true): KinAskBlock => ({
 
 const detailOf = (sections: ReadonlyArray<Section>) =>
   sections
-    .flatMap((section) => [
-      ...(sections.length > 1 || section.lines.length === 0 ? [section.heading] : []),
-      ...section.lines.map(lineText),
-    ])
-    .join("\n");
+    .map((section) =>
+      [
+        ...(sections.length > 1 || section.lines.length === 0 ? [section.heading] : []),
+        ...section.lines.map(lineText),
+      ].join("\n"),
+    )
+    .join("\n\n");
 
 /** What fits a card's table is a table. What doesn't is written out: a person agrees to all of it. */
 const blocksOf = (sections: ReadonlyArray<Section>): ReadonlyArray<KinAskBlock> => {

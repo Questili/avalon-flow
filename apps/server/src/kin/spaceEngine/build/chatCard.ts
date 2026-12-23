@@ -21,10 +21,12 @@ import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { sealPlans, type SpaceActFile } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
+import { unreadableBy } from "../../work/teamView.ts";
 import type { Cmd } from "../types.ts";
 import { prepareActCard } from "./actCard.ts";
 import { SpaceBuildHost } from "./build.ts";
 import type { ManageChange, Proposed } from "./govern.ts";
+import { listed } from "./words.ts";
 
 /** Publish cards of one draft nobody has answered yet: a new ask replaces them. */
 const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
@@ -293,6 +295,15 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     files,
   });
   const { question, detail, button, line } = prepared;
+  // The chat would hide this card from the one person it waits for (`canPersonReadCard`).
+  if (!owner) {
+    const shut = yield* unreadableBy(orgId, askerId, [question, detail, line].join("\n"));
+    if (shut !== undefined)
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: `Nothing was saved, and no card was posted: ${shut} in a chat. Save the rest without it, and ask them to add this one themselves with the buttons in ${listed(prepared.plan.spaces.map((one) => one.name))}.`,
+      });
+  }
   const plan = more === true ? { ...prepared.plan, more } : prepared.plan;
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* KinLevelGate;

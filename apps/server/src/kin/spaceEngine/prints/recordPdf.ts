@@ -14,6 +14,7 @@ import { shortHash } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { admitted, type Lead, viewOf, viewWriter, writerFor } from "../../work/leadWork.ts";
 import { turnOf } from "../build/tools.ts";
+import { manyOf } from "../build/words.ts";
 import { resolveRecordRef } from "../service/chatRefs.ts";
 import { rightsOf } from "../service/rights.ts";
 import { SpacePrints } from "./SpacePrints.ts";
@@ -106,11 +107,29 @@ export const fileRecordPdf = Effect.fn("KinRecordPdf.file")(function* (
         () => Effect.fail(noRecord(input.record)),
       ),
     );
-  const rights = rightsOf(
-    (yield* build.store.company(orgId)).c,
-    yield* build.store.who(orgId, { id: asker.personId, owner: asker.owner }),
-  );
+  const { c } = yield* build.store.company(orgId);
+  const who = yield* build.store.who(orgId, { id: asker.personId, owner: asker.owner });
+  const rights = rightsOf(c, who);
   const { fields, values } = ref.cKind;
+  // A page nobody laid out holds the record and its parts, never what else is linked to it.
+  const linked = printsOf(ref.cKind.d, ref.kind).size
+    ? []
+    : Object.values(c.kinds).flatMap((kind) =>
+        kind.part || !rights.opens(kind.name)
+          ? []
+          : Object.values(kind.fields)
+              .filter(
+                ({ name, ty }) =>
+                  ty.t === "link" && ty.to === ref.kind && rights.reads(kind.name, name),
+              )
+              .slice(0, 1)
+              .map(({ name }) => ({ kind: kind.name, field: name })),
+      );
+  const leavesOut = (yield* Effect.forEach(linked, ({ kind, field }) =>
+    build.store
+      .list(orgId, who, { kind, linked: { field, to: ref.id }, size: 1 })
+      .pipe(Effect.map((found) => (found?.count ? [manyOf(c.def, kind)] : []))),
+  )).flat();
   const showsMoney = [
     ...Object.values(fields).map(({ name, ty }) => ({ name, ty })),
     ...Object.entries(values).map(([name, { node }]) => ({ name, ty: node.ty })),
@@ -174,7 +193,7 @@ export const fileRecordPdf = Effect.fn("KinRecordPdf.file")(function* (
       );
       if (view !== undefined && !(yield* docVisible(orgId, view.people, written.row.recordId)))
         return yield* NOT_HERE;
-      return { written, sensitive };
+      return { written, sensitive, leavesOut };
     }),
   );
 });
