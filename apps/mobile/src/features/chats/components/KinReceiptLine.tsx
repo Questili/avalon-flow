@@ -27,7 +27,6 @@ export function KinReceiptLine(props: {
   readonly summary?: string | null;
   /** The tap still open on a settled card, such as Undo or Start again. */
   readonly action?: ReactNode;
-  readonly lesson?: ReactNode;
   /** A tap's outcome, shown under the line even while it is folded. */
   readonly notice?: ReactNode;
   readonly children?: ReactNode;
@@ -93,13 +92,6 @@ export function KinReceiptLine(props: {
           <View accessible accessibilityLabel={props.accessibilityLabel} className={PILL}>
             {line}
           </View>
-        )}
-        {props.lesson == null ? null : typeof props.lesson === "string" ? (
-          <Text textRole="caption" className="shrink text-foreground-muted">
-            {props.lesson}
-          </Text>
-        ) : (
-          props.lesson
         )}
         {props.action}
       </View>

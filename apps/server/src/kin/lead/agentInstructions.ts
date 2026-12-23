@@ -2,7 +2,6 @@ import {
   KIN_AGENT_INSTRUCTIONS_MAX,
   KinChatError,
   type KinAgentId,
-  type KinAgentInstructionsAppendLineInput,
   type KinAgentInstructionsSetInput,
   type KinOrgId,
 } from "@t3tools/contracts";
@@ -45,7 +44,7 @@ export const writeInstructions = Effect.fn("KinAgentInstructions.write")(functio
   orgId: KinOrgId,
   agentId: string,
   personId: string,
-  body: string | { readonly line: string },
+  body: string,
   basedOn?: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -55,12 +54,7 @@ export const writeInstructions = Effect.fn("KinAgentInstructions.write")(functio
       if (basedOn !== undefined && (current?.updatedAt ?? 0) !== basedOn)
         return { outcome: "moved" as const, body: current?.body ?? "" };
       const prior = current?.body ?? "";
-      const text =
-        typeof body === "string"
-          ? body.trim()
-          : prior.split("\n").includes(body.line)
-            ? prior
-            : [prior.trimEnd(), body.line].filter(Boolean).join("\n");
+      const text = body.trim();
       if (text.length > KIN_AGENT_INSTRUCTIONS_MAX) return yield* tooLong;
       if (prior === text) return { outcome: "unchanged" as const, body: text };
       if (text === "") {
@@ -112,17 +106,12 @@ export const ownInstructions = Effect.fn("KinAgentInstructions.own")(function* (
   return { agentId: input.agentId, body: row?.body ?? "" };
 });
 
-/** Replace, clear, or append to the caller's own instructions for this agent. */
+/** Replace or clear the caller's own instructions for this agent. */
 export const setOwnInstructions = Effect.fn("KinAgentInstructions.setOwn")(function* (
   people: ReadonlyArray<PersonIdentity>,
-  input: KinAgentInstructionsSetInput | KinAgentInstructionsAppendLineInput,
+  input: KinAgentInstructionsSetInput,
 ) {
   const personId = yield* callerAndAgent(people, input.orgId, input.agentId);
-  const written = yield* writeInstructions(
-    input.orgId,
-    input.agentId,
-    personId,
-    "body" in input ? input.body : input,
-  );
+  const written = yield* writeInstructions(input.orgId, input.agentId, personId, input.body);
   return { agentId: input.agentId, body: written.body };
 });

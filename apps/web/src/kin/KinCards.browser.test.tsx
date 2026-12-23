@@ -912,22 +912,9 @@ describe("an agent's open question", () => {
     await expect.element(page.getByRole("button", { name: /^Dismiss/ })).not.toBeInTheDocument();
   });
 
-  it("opens an inline Why prompt before a mail's Don't send, lets the user back out, and submits once confirmed", async () => {
+  it("Don't send answers a mail's card at once", async () => {
     setup();
     await using _screen = await render(view());
-    await userEvent.click(page.getByRole("button", { name: "Don't send" }));
-    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
-    await expect.element(page.getByLabelText("Why?")).toBeVisible();
-    expect(state.acted).toHaveLength(0);
-
-    // Backing out keeps the card open without answering.
-    await userEvent.click(page.getByRole("button", { name: "Back" }));
-    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
-    await expect.element(page.getByRole("button", { name: "Don't send" })).toBeVisible();
-    expect(state.acted).toHaveLength(0);
-
-    // Confirming it sends the negative option once.
-    await userEvent.click(page.getByRole("button", { name: "Don't send" }));
     await userEvent.click(page.getByRole("button", { name: "Don't send" }));
     await vi.waitFor(() => expect(state.acted).toHaveLength(1));
     expect(state.acted[0]).toMatchObject({ widgetId: "choice:m1", value: "option-2" });

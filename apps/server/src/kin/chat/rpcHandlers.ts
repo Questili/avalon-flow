@@ -718,7 +718,6 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
         Effect.catchDefect(defect),
       ),
     "kin.lead.instructions.set": saveInstructions,
-    "kin.lead.instructions.appendLine": saveInstructions,
     "kin.lead.pause": (input) => setLeadPaused(input, true),
     "kin.lead.resume": (input) => setLeadPaused(input, false),
     "kin.agents.defaults": (input) =>

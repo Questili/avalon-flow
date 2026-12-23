@@ -9,7 +9,6 @@ import {
 import { formatAttachmentSize } from "../state/attachments.ts";
 import { kinNow } from "./kinNow.ts";
 import {
-  KIN_AGENT_INSTRUCTIONS_MAX,
   KIN_CHOICE_CARD_ACTION,
   KIN_CHOICE_DISMISS_ACTION,
   KIN_CHOICE_UNDISMISS_ACTION,
@@ -380,7 +379,7 @@ export const KIN_SEND_EDIT_COPY = {
 
 export const KIN_SEND_COPY = {
   noBank:
-    "The company has no bank details yet, so this invoice doesn't say how to pay. Add them on your computer, in Settings → Company details, then make its PDF again.",
+    "The company has no bank details yet, so this doesn't say how to pay. Add them in Settings → Company details.",
   readAll: "Read the whole email",
   hideAll: "Hide the email",
 } as const;
@@ -1628,11 +1627,6 @@ export function kinChoiceInlineDirty(
   );
 }
 
-export function kinChoiceLessonLine(reason: string): string | null {
-  const line = `- ${reason.replace(/\s+/gu, " ")}`;
-  return line.length > KIN_AGENT_INSTRUCTIONS_MAX ? null : line;
-}
-
 /** Shared copy: resolve each with the app's `m`. */
 export const KIN_CHOICE_INLINE_COPY = {
   dockHeading: {
@@ -1641,13 +1635,8 @@ export const KIN_CHOICE_INLINE_COPY = {
   },
   feedbackUnavailable: msg("This device can’t send feedback."),
   feedbackFailed: msg("Couldn’t send feedback."),
-  lessonFailed: msg("Lesson not saved"),
-  lessonSaving: msg("Saving lesson…"),
-  lessonSaved: msg("Lesson saved"),
   replyInChat: msg("Reply in chat"),
   sendEdits: msg("Send with edits"),
-  why: msg("Why?"),
-  whyHint: msg("Say why, so the agent learns for next time (optional)"),
 } as const;
 
 export type KinReviewStatusTone = "done" | "declined" | "failed" | "dismissed" | "lapsed";

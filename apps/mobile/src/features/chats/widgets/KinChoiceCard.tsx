@@ -89,7 +89,6 @@ import {
   kinChoiceInlineView,
   kinChoiceInlineDirty,
   KIN_CHOICE_INLINE_COPY,
-  kinChoiceLessonLine,
   kinSendEditControls,
   kinSendEditedLine,
   kinSendEditHeld,
@@ -761,16 +760,12 @@ const reviewState = Atom.family((key: string) =>
     editing: KinSendEditing | null;
     busy: KinSendEditBusy;
     ack: KinSendEditAck | null;
-    lesson: string | null;
-    why: string | null;
     feedback: string;
     sentRevision: number | null;
   }>({
     editing: kinSendEditHeld(key),
     busy: null,
     ack: null,
-    lesson: null,
-    why: null,
     feedback: "",
     sentRevision: null,
   }),
@@ -834,44 +829,11 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   const sendEdited = useAtomCommand(kinClient.connectionSendEdited, { reportFailure: false });
   const saveEdited = useAtomCommand(kinClient.connectionSaveEdited, { reportFailure: false });
   const atom = reviewState(heldKey);
-  const { editing, busy: editBusy, ack, lesson, why, sentRevision } = useAtomValue(atom);
+  const { editing, busy: editBusy, ack, sentRevision } = useAtomValue(atom);
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
     appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
   const setEditing = (next: KinSendEditing | null) => updateReview({ editing: next });
-  const setWhy = (text: string | null) => updateReview({ why: text });
-  const saveInstructions = useAtomCommand(kinClient.instructionsAppendLine, {
-    reportFailure: false,
-  });
   const inline = kinChoiceInlineView(choice);
-  const decline = inline.actions.decline;
-  const saveLesson = async (reason: string) => {
-    const failed = messages(KIN_CHOICE_INLINE_COPY.lessonFailed);
-    const chat = appAtomRegistry.get(
-      kinClient.chat({ environmentId, input: { chatId: choice.chatId } }),
-    );
-    const author = Option.getOrNull(AsyncResult.value(chat))?.value.messages.find(
-      (message) => message.messageId === choice.messageId,
-    )?.author;
-    if (
-      author?._tag !== "agent" ||
-      !appAtomRegistry.get(kinClient.instructionsAppendLine.permissionAtom(environmentId))
-    )
-      return updateReview({ lesson: failed });
-    const input = { orgId: choice.orgId, agentId: author.agentId };
-    const note = kinChoiceLessonLine(reason);
-    if (note === null) return updateReview({ lesson: failed });
-    updateReview({ lesson: messages(KIN_CHOICE_INLINE_COPY.lessonSaving) });
-    const result = await saveInstructions({
-      environmentId,
-      input: { ...input, line: note },
-    });
-    updateReview({
-      lesson:
-        AsyncResult.isSuccess(result) && result.value.body.split("\n").includes(note)
-          ? messages(KIN_CHOICE_INLINE_COPY.lessonSaved)
-          : failed,
-    });
-  };
   const [lastStatus, setLastStatus] = useState<KinChoiceCardStatus>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`kinSendTicked`).
@@ -930,7 +892,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   const busy = switching || pending !== null || editBusy !== null;
   const choose = (id: string) => {
     if (busy) return;
-    if (id === decline?.id && choice.send !== null && why === null) return setWhy("");
     if (id === inline.actions.confirm?.id && dirty) return void sendEdit();
     void press(id);
   };
@@ -963,10 +924,9 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           setLastStatus(next);
           if (next?.behind) props.onTapped?.();
           if (!next?.holding) return;
-          if (next.optionId === decline?.id && why?.trim()) void saveLesson(why.trim());
           if (choice.send !== null) {
             kinSendEditHold(heldKey, null);
-            updateReview({ why: null, editing: null, feedback: "" });
+            updateReview({ editing: null, feedback: "" });
           }
           props.onTapped?.();
         },
@@ -1173,11 +1133,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     canAct &&
     sendTapOwner === null &&
     status?.behind !== true;
-  const declining = why !== null && decline !== null;
-  const prompt = messages(KIN_CHOICE_INLINE_COPY.why);
-  const submit = () => {
-    if (declining) choose(decline.id);
-  };
   const grouped = fromPicker === null && shownEdit === null && choice.draft?.open == null;
   return (
     <>
@@ -1188,7 +1143,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         question={question}
         outcome={undone ?? ended?.outcome ?? null}
         undo={undoButton}
-        lesson={lesson}
         notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
       >
         <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
@@ -1404,8 +1358,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 <View className="flex-row flex-wrap items-center gap-2">
                   {stopOptions.map((option) => {
                     const confirm = option.id === inline.actions.confirm?.id;
-                    const negative = choice.send !== null && option.id === decline?.id;
-                    if (declining && negative) return null;
                     return (
                       <Button
                         key={option.id}
@@ -1420,7 +1372,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                         loading={pending === option.id || (confirm && editBusy === "sending")}
                         disabled={
                           busy ||
-                          declining ||
                           (confirm && dirty
                             ? controls?.send.disabled
                             : kinSendCheckPending(choice, ticked, option.id))
@@ -1433,7 +1384,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                       />
                     );
                   })}
-                  {dirty && controls !== null && !declining ? (
+                  {dirty && controls !== null ? (
                     <>
                       <Button
                         label={controls.save.label}
@@ -1455,37 +1406,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
               )}
             </>
           )}
-          {openForViewer && declining ? (
-            <View className="flex-row flex-wrap items-center gap-2">
-              <SendField
-                label={prompt}
-                className="w-full flex-row items-center gap-2 rounded-xl bg-subtle px-3"
-                accessibilityLabel={prompt}
-                value={why ?? ""}
-                editable={!busy}
-                placeholder={messages(KIN_CHOICE_INLINE_COPY.whyHint)}
-                onChangeText={setWhy}
-                onSubmitEditing={submit}
-                returnKeyType="send"
-                maxLength={240}
-              />
-              <Button
-                label={decline.label}
-                tone="outline"
-                size="compact"
-                loading={pending === decline.id}
-                disabled={busy}
-                onPress={submit}
-              />
-              <Button
-                label={gt`Back`}
-                tone="text"
-                size="compact"
-                disabled={busy}
-                onPress={() => setWhy(null)}
-              />
-            </View>
-          ) : null}
           {openForViewer && dismissible ? (
             <Button
               label={KIN_CHOICE_DISMISS_COPY.dismiss}

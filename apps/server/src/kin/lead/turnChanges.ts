@@ -94,7 +94,9 @@ const turnRows = Effect.fn("KinAgentChanges.turnRows")(function* (
   const docs = yield* docChangeRows(
     viewer,
     (sql) =>
-      sql`c.org_id = ${orgId} AND c.wakeup_id IN (SELECT value FROM json_each(${encodeIds(wakeups)}))`,
+      // A record's own PDF is on its card already, and changed nothing.
+      sql`c.org_id = ${orgId} AND c.wakeup_id IN (SELECT value FROM json_each(${encodeIds(wakeups)}))
+        AND d.origin_key NOT GLOB 'print*:*'`,
     limit,
   );
   const spaces = yield* recentChangesFor(viewer, { orgId, wakeups, limit });

@@ -1226,7 +1226,7 @@ it.effect("the card's Pause, Run now and Delete act on the native task", () => {
     const decodeCard = Schema.decodeUnknownEffect(KinScheduledTaskCard);
     const heldState = yield* decodeCard(heldWidget.state);
     assert.strictEqual(heldState.status, "paused");
-    assert.include(heldState.pauseNote ?? "", "tap Resume");
+    assert.include(heldState.pauseNote ?? "", "tap Start");
     const heldTaskId = KinSchedules.scheduleTaskId(orgId, heldId);
     const fireHeld = Effect.gen(function* () {
       const next = (yield* tasks.list()).tasks.find((t) => t.id === heldTaskId)!.nextRunAt!;

@@ -15,7 +15,6 @@ export interface KinReviewStatusLineProps {
   readonly now: Date;
   readonly question: string;
   readonly outcome: string | null;
-  readonly lesson: string | null;
   readonly undo: ReactNode;
   readonly notice: ReactNode;
   readonly children: ReactNode;
@@ -34,7 +33,6 @@ export function KinReviewStatusLine(props: KinReviewStatusLineProps) {
       tone={kinReviewReceiptTone(line.tone, warning !== null)}
       status={status}
       summary={summary}
-      lesson={props.lesson}
       action={props.undo}
       notice={props.notice}
     >

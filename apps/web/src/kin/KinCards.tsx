@@ -41,7 +41,6 @@ import {
   kinChoiceInlineView,
   kinChoiceInlineDirty,
   KIN_CHOICE_INLINE_COPY,
-  kinChoiceLessonLine,
   kinChoicePhase,
   kinChoiceUndoneLine,
   kinChoiceUndoOffer,
@@ -992,16 +991,12 @@ const reviewState = Atom.family((key: string) =>
     editing: KinSendEditing | null;
     busy: KinSendEditBusy;
     ack: KinSendEditAck | null;
-    lesson: string | null;
-    why: string | null;
     feedback: string;
     sentRevision: number | null;
   }>({
     editing: kinSendEditHeld(key),
     busy: null,
     ack: null,
-    lesson: null,
-    why: null,
     feedback: "",
     sentRevision: null,
   }),
@@ -1062,44 +1057,11 @@ function KinChoiceCard(props: {
   const sendEdited = useAtomCommand(kinClient.connectionSendEdited, { reportFailure: false });
   const saveEdited = useAtomCommand(kinClient.connectionSaveEdited, { reportFailure: false });
   const atom = reviewState(heldKey);
-  const { editing, busy: editBusy, ack, lesson, why, sentRevision } = useAtomValue(atom);
+  const { editing, busy: editBusy, ack, sentRevision } = useAtomValue(atom);
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
     appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
   const setEditing = (next: KinSendEditing | null) => updateReview({ editing: next });
-  const setWhy = (text: string | null) => updateReview({ why: text });
-  const saveInstructions = useAtomCommand(kinClient.instructionsAppendLine, {
-    reportFailure: false,
-  });
   const inline = kinChoiceInlineView(choice);
-  const decline = inline.actions.decline;
-  const saveLesson = async (reason: string) => {
-    const failed = m(KIN_CHOICE_INLINE_COPY.lessonFailed);
-    const chat = appAtomRegistry.get(
-      kinClient.chat({ environmentId, input: { chatId: choice.chatId } }),
-    );
-    const author = Option.getOrNull(AsyncResult.value(chat))?.value.messages.find(
-      (message) => message.messageId === choice.messageId,
-    )?.author;
-    if (
-      author?._tag !== "agent" ||
-      !appAtomRegistry.get(kinClient.instructionsAppendLine.permissionAtom(environmentId))
-    )
-      return updateReview({ lesson: failed });
-    const input = { orgId: choice.orgId, agentId: author.agentId };
-    const note = kinChoiceLessonLine(reason);
-    if (note === null) return updateReview({ lesson: failed });
-    updateReview({ lesson: m(KIN_CHOICE_INLINE_COPY.lessonSaving) });
-    const result = await saveInstructions({
-      environmentId,
-      input: { ...input, line: note },
-    });
-    updateReview({
-      lesson:
-        AsyncResult.isSuccess(result) && result.value.body.split("\n").includes(note)
-          ? m(KIN_CHOICE_INLINE_COPY.lessonSaved)
-          : failed,
-    });
-  };
   const [lastStatus, setLastStatus] = useState<KinChoiceCardStatus>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`kinSendTicked`).
@@ -1148,7 +1110,6 @@ function KinChoiceCard(props: {
   const busy = switching || pending !== null || editBusy !== null;
   const choose = (id: string) => {
     if (busy) return;
-    if (id === decline?.id && choice.send !== null && why === null) return setWhy("");
     if (id === inline.actions.confirm?.id && dirty) return void sendEdit();
     void press(id);
   };
@@ -1180,10 +1141,9 @@ function KinChoiceCard(props: {
           setLastStatus(next);
           if (next?.behind) props.onTapped?.();
           if (!next?.holding) return;
-          if (next.optionId === decline?.id && why?.trim()) void saveLesson(why.trim());
           if (choice.send !== null) {
             kinSendEditHold(heldKey, null);
-            updateReview({ why: null, editing: null, feedback: "" });
+            updateReview({ editing: null, feedback: "" });
           }
           props.onTapped?.();
         },
@@ -1332,17 +1292,6 @@ function KinChoiceCard(props: {
         )
       : null;
   const question = blocks?.question ?? choice.question;
-  const openForViewer =
-    phase === "open" &&
-    answered === null &&
-    canAct &&
-    sendTapOwner === null &&
-    status?.behind !== true;
-  const declining = why !== null && decline !== null;
-  const prompt = m(KIN_CHOICE_INLINE_COPY.why);
-  const submit = () => {
-    if (declining) choose(decline.id);
-  };
   return (
     <>
       <KinReviewStatusLine
@@ -1352,7 +1301,6 @@ function KinChoiceCard(props: {
         question={question}
         outcome={undone ?? ended?.outcome ?? null}
         undo={undoButton}
-        lesson={lesson}
         notice={
           phase === "open" ? null : <CardNotice notice={undoOffer?.notice ?? status?.notice} />
         }
@@ -1537,8 +1485,6 @@ function KinChoiceCard(props: {
                 <div className="flex flex-wrap items-center gap-2">
                   {stopOptions.map((option) => {
                     const confirm = option.id === inline.actions.confirm?.id;
-                    const negative = choice.send !== null && option.id === decline?.id;
-                    if (declining && negative) return null;
                     return (
                       <Button
                         key={option.id}
@@ -1548,7 +1494,6 @@ function KinChoiceCard(props: {
                         aria-busy={pending === option.id || (confirm && editBusy === "sending")}
                         disabled={
                           busy ||
-                          declining ||
                           (confirm && dirty
                             ? controls?.send.disabled
                             : kinSendCheckPending(choice, ticked, option.id))
@@ -1559,7 +1504,7 @@ function KinChoiceCard(props: {
                       </Button>
                     );
                   })}
-                  {dirty && controls !== null && !declining ? (
+                  {dirty && controls !== null ? (
                     <>
                       <Button
                         variant="ghost-muted"
@@ -1608,44 +1553,6 @@ function KinChoiceCard(props: {
               )}
             </>
           )}
-          {openForViewer && declining ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-muted-foreground">{prompt}</span>
-              <div className="min-w-24 flex-1">
-                <Input
-                  aria-label={prompt}
-                  size="sm"
-                  value={why ?? ""}
-                  disabled={busy}
-                  maxLength={240}
-                  placeholder={m(KIN_CHOICE_INLINE_COPY.whyHint)}
-                  onChange={(event) => setWhy(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      submit();
-                    }
-                    if (event.key === "Escape") setWhy(null);
-                  }}
-                />
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-busy={pending === decline.id}
-                disabled={busy}
-                onClick={submit}
-              >
-                {decline.label}
-              </Button>
-              <Button
-                variant="ghost-muted"
-                size="xs"
-                disabled={busy}
-                onClick={() => setWhy(null)}
-              >{gt`Back`}</Button>
-            </div>
-          ) : null}
           {decided === null ? null : <p className="text-xs text-muted-foreground">{decided}</p>}
           {props.ask?.told == null ? null : (
             <p className="text-xs text-muted-foreground">{props.ask.told}</p>

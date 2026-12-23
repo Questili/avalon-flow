@@ -206,7 +206,7 @@ it.effect("Run now refuses a paused task and keeps one active native run", () =>
     yield* service.pause(owner, item);
     assert.include(yield* service.runNow(owner, item).pipe(Effect.flip), {
       reason: "not_allowed",
-      message: "Resume this item before running it now.",
+      message: "Start this item before running it now.",
     });
     yield* service.resume(owner, item);
 

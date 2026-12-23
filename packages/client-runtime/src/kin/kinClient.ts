@@ -598,14 +598,6 @@ export function makeKinClient<R, ER>(
       tag: "kin.lead.instructions.set",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.agentId },
     }),
-    instructionsAppendLine: createKinRpcCommand(runtime, {
-      label: "kin:lead:instructions:appendLine",
-      tag: "kin.lead.instructions.appendLine",
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ input }) => JSON.stringify([input.orgId, input.agentId, input.line]),
-      },
-    }),
     characterSet: createKinRpcCommand(runtime, {
       label: "kin:lead:character",
       tag: "kin.lead.character.set",

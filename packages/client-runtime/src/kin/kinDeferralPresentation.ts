@@ -173,8 +173,8 @@ export const KIN_DEFERRAL_ACTIONS: Record<KinDeferralActionId, KinDeferralAction
   },
   resume: {
     id: "resume",
-    label: "Resume",
-    accessibilityLabel: "Resume this scheduled task",
+    label: "Start",
+    accessibilityLabel: "Start this scheduled task",
     tone: "secondary",
   },
   edit: {
@@ -662,7 +662,7 @@ const SERVER_DONE: Partial<Record<KinDeferralActionId, string>> = {
     return mSource(msg("Started again."));
   },
   pause: "Paused.",
-  resume: "Resumed.",
+  resume: "Started.",
   delete: "Deleted.",
 };
 

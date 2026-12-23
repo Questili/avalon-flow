@@ -373,16 +373,6 @@ export const KinAgentInstructionsSetInput = Schema.Struct({
   body: TrimmedString.check(Schema.isMaxLength(20_000)),
 });
 export type KinAgentInstructionsSetInput = typeof KinAgentInstructionsSetInput.Type;
-export const KinAgentInstructionsAppendLineInput = Schema.Struct({
-  orgId: KinOrgId,
-  agentId: KinAgentId,
-  line: TrimmedString.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(KIN_AGENT_INSTRUCTIONS_MAX),
-    Schema.isPattern(/^[^\r\n]+$/),
-  ),
-});
-export type KinAgentInstructionsAppendLineInput = typeof KinAgentInstructionsAppendLineInput.Type;
 export const KinAgentDefaultsInput = Schema.Struct({ orgId: KinOrgId });
 export type KinAgentDefaultsInput = typeof KinAgentDefaultsInput.Type;
 /**

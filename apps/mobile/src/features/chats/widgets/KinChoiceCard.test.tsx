@@ -167,7 +167,6 @@ vi.mock("../state/kinClient", () => {
       connectionSendEdited: command,
       connectionSaveEdited: command,
       send: command,
-      instructionsAppendLine: command,
       chat: () => harness.atoms.chat,
       people: () => harness.atoms.people,
       chatMembers: ({ input }: { readonly input: { readonly chatId: string } }) => ({

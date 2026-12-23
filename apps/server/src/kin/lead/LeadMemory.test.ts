@@ -4089,7 +4089,7 @@ it.effect(
         const [held] = yield* sql<{ note: string }>`SELECT note FROM kin_scheduled_control
           WHERE org_id = ${orgId} AND id = ${`native:${planted.sched.itemId}`}
             AND paused_at IS NOT NULL AND paused_by IS NULL AND paused_by_owner = 0`;
-        assert.include(held?.note ?? "", "tap Resume");
+        assert.include(held?.note ?? "", "tap Start");
 
         yield* seedNative(
           planted.sched.itemId,

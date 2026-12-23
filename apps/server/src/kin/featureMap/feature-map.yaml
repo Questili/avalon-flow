@@ -239,7 +239,7 @@ features:
     phone: [KinWaiting, card:Choice]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [kin_ask]
-    rpcs: [kin.asks.get, kin.asks.dismissAll, kin.lead.instructions.appendLine]
+    rpcs: [kin.asks.get, kin.asks.dismissAll]
     note: >-
       kin_ask puts one person's question on a card in their chat with the agent (a member's work
       approval in a group posts there, only they can tap): choices, fields to fill, or their own

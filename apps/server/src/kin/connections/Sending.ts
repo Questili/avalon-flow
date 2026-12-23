@@ -48,7 +48,9 @@ import {
 } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { kindWords, readable } from "../spaceEngine/service/words.ts";
+import { momentOf } from "../spaceEngine/triggers/moment.ts";
 import type { RawRow, Who } from "../spaceEngine/types.ts";
+import { EVERYTHING, readDone } from "../spaceEngine/waits/query.ts";
 import { readProfile, type TextClock } from "../work/companyProfile.ts";
 import { formatMoney, timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -443,7 +445,17 @@ export const attachmentOf = Effect.fn("KinSending.attachment")(function* (
       .join(" · ");
     if (printsBank(entry.cKind)) {
       const bank = (yield* readProfile(orgId)).bank;
-      bankMissing = bank.accountNumber === null && bank.upi === null;
+      bankMissing =
+        bank.accountNumber === null &&
+        bank.upi === null &&
+        // Once it is done there is nothing left to pay.
+        !(yield* readDone({
+          orgId,
+          who: EVERYTHING,
+          moment: yield* momentOf(orgId),
+          kind: entry.kind,
+          ids: [entry.row.id],
+        })).has(entry.row.id);
     }
   }
 

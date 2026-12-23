@@ -9,7 +9,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
-import { instructionsOf, setOwnInstructions, writeInstructions } from "./agentInstructions.ts";
+import { instructionsOf, writeInstructions } from "./agentInstructions.ts";
 import { runInstructionsCard } from "./characterCard.ts";
 import { updatePeople } from "./peopleUpdate.ts";
 import { buildSeat } from "./seat.ts";
@@ -90,23 +90,6 @@ const seatOf = (wakeupId: string) =>
   );
 
 describe("a person's own instructions for an agent", () => {
-  it.effect("appending a preference preserves existing instructions, including on retry", () =>
-    Effect.gen(function* () {
-      yield* setup();
-      const person = { _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") };
-      yield* setOwnInstructions([person], { orgId, agentId, body: HINDI });
-      for (let i = 0; i < 2; i++) {
-        const saved = yield* setOwnInstructions([person], {
-          orgId,
-          agentId,
-          line: "Keep it short.",
-        });
-        assert.strictEqual(saved.body, HINDI + "\nKeep it short.");
-      }
-      assert.isUndefined(yield* instructionsOf(orgId, agentId, "dev"));
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("are carried only in turns that are that person's alone, and clear", () =>
     Effect.gen(function* () {
       yield* setup();

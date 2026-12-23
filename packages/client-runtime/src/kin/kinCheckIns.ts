@@ -24,7 +24,7 @@ export const KIN_CHECK_INS = {
   editMenu: "Edit…",
   changeTime: "Change time",
   pause: "Pause",
-  resume: "Resume",
+  resume: "Start",
   removeMenu: "Remove…",
   runNowPending: "Starting…",
   turnOff: "Turn off",
