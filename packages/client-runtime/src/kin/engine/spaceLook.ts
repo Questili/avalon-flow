@@ -317,9 +317,13 @@ function rowTitle(plan: ListPlan, row: KinEngineRow, cells: ReadonlyArray<KinCel
       : kinCellText(titleColumn.type, row.cells[titleColumn.name], plan.context);
   const { leadColumn, trailing } = plan;
   // What the lead and the end already say isn't said again; then the row does without a name.
-  const other = cells.find(
+  const others = cells.filter(
     (one) => one.text !== null && one.name !== leadColumn?.name && one.name !== trailing?.name,
   );
+  // Whoever looks after it isn't its name; "Draft" is nearer.
+  const isKeeper = (one: KinCellLook) =>
+    one.column.type._tag === "person" && !row.title.includes(one.text ?? "");
+  const other = others.find((one) => !isKeeper(one)) ?? others[0];
   return own ?? other?.text ?? (leadColumn === undefined ? m(COPY.untitled) : "");
 }
 
@@ -760,10 +764,8 @@ function barsLook(
 }
 
 /**
- * One button stands out. A change of fields never does, nor does an act that asks first and ends
- * the record, such as cancelling it. Once a record is done, adding to it, correcting it and ending
- * it don't either: a paid invoice asks for nothing. Making the next record from it still does.
- * A step on comes before a step back, and a way out that jumps past others is never urged.
+ * One button stands out: a step on before a step back, never an edit or a way out. A done record
+ * asks for nothing (a paid invoice), but to make the next record from it until the page lists one.
  */
 function pageActions(page: KinEnginePageView): KinActionsLook {
   const { about } = page;
@@ -780,7 +782,10 @@ function pageActions(page: KinEnginePageView): KinActionsLook {
   const settled = (one: KinEngineDoable) =>
     done &&
     (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about?.stage));
-  const next = done ? distinct([...buttons, ...all.filter((one) => one.makes !== undefined)]) : all;
+  const isMade = (kind: string) =>
+    page.blocks.some((one) => one._tag === "list" && one.kind === kind && one.count > 0);
+  const makes = all.filter((one) => one.makes !== undefined && !isMade(one.makes));
+  const next = done ? distinct([...buttons, ...makes]) : all;
   const open = next.filter(
     (one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one),
   );
