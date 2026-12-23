@@ -760,6 +760,12 @@ screens:
     assert.strictEqual(card.beside!.yes, "Give both");
     assert.strictEqual(card.beside!.only, "Only Crew");
     assert.deepEqual(card.beside!.roles, [{ space: "flats", version: 1, role: "team" }]);
+    // Asked for together they are one card, and what it needs is there already.
+    const asked = yield* build.propose(rhea, "site", give, [{ space: "flats", role: "team" }]);
+    assert.strictEqual(asked.question, "Give Zoya Crew in Site and Team in Flats?");
+    assert.deepEqual(asked.also, card.beside!.roles);
+    assert.isUndefined(asked.beside);
+    assert.notInclude(asked.detail, "can't open flats");
     yield* build.manage(rhea, "site", 1, give);
     assert.deepEqual(yield* sees(), ["tape"], "alone it shows only what names no flat");
     yield* build.setRoles(

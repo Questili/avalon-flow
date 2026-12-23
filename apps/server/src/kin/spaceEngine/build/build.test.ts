@@ -619,6 +619,11 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.include(toAll.json.card, "Give everyone the role Sales in Site visits?");
     assert.include(toAll.json.card, "Agents and guests don't get it.");
     assert.lengthOf(posted, before + 2);
+    const several = yield* call("space_manage_ask", {
+      ...give,
+      also: [{ space: "clients", role: "boss" }],
+    });
+    assert.include(several.text, "clients has no role");
     const holds = () =>
       Effect.map(build.people(owner, { space: "visits" }), (seen) =>
         seen.roles.flatMap((role) => role.people.map((one) => one.name)),

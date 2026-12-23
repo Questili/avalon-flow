@@ -233,6 +233,11 @@ export const SpaceManageAskInput = Schema.Struct({
   person: Schema.optional(Schema.String).annotate({
     description: "Whose, by name, or everyone for the whole team now and later.",
   }),
+  also: Schema.optional(
+    Schema.Array(Schema.Struct({ space: SpaceId, role: Schema.String })).check(
+      Schema.isMaxLength(10),
+    ),
+  ).annotate({ description: "give_role: other Spaces to give them on the same card." }),
 });
 export const SpaceManageAskResult = Schema.Struct({
   asked: Schema.Literal(true),
@@ -927,7 +932,7 @@ const runManageAsk = Effect.fnUntraced(function* (
     return { do: input.change, role, person: yield* whose(orgId, person) } satisfies ManageChange;
   });
   const change: ManageChange = yield* changeOf();
-  const shown = yield* build.propose(asker, space, change);
+  const shown = yield* build.propose(asker, space, change, input.also);
   yield* postManageCard(lead, orgId, space, change, shown);
   return {
     asked: true as const,

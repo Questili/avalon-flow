@@ -49,6 +49,22 @@ export type ManageChange =
   | { readonly do: "move_into"; readonly into: string }
   | { readonly do: "take_out" | "pause" | "resume" | "archive" | "bring_back" };
 
+/** A card that asks an owner for one of these. */
+export type Proposed = {
+  readonly version: number;
+  readonly question: string;
+  readonly detail: string;
+  readonly yes: string;
+  /** Roles of other Spaces that were asked for on the same card. */
+  readonly also?: ReadonlyArray<GivenBeside>;
+  /** Roles of other Spaces it can give in the same tap, or leave out. */
+  readonly beside?: {
+    readonly yes: string;
+    readonly only: string;
+    readonly roles: ReadonlyArray<GivenBeside>;
+  };
+};
+
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const NO_SPACE = "There is no Space like that here any more.";
 
@@ -619,7 +635,9 @@ export const makeSpaceGovern = (deps: Governing) => {
     asker: Asker,
     space: string,
     change: ManageChange,
-  ) {
+    /** Roles in other Spaces to give the same person on the same card. */
+    also: ReadonlyArray<Omit<GivenBeside, "version">> = [],
+  ): Effect.fn.Return<Proposed, KinChatError | SqlError> {
     yield* owners(asker);
     const { orgId } = asker;
     if (change.do === "bring_back") {
@@ -659,9 +677,33 @@ export const makeSpaceGovern = (deps: Governing) => {
         if (them?.owner === true)
           return yield* invalid(`${who} is an owner here and already sees everything.`);
         if (has) return yield* invalid(`${capital(who)} already has ${seen.name} in ${def.name}.`);
-        const needs = seen.in
-          .flatMap((part) => part.needs ?? [])
-          .filter((one) => (them === null ? one.everyone : one.people.includes(them.id)));
+        const others = yield* Effect.forEach(also, (one) =>
+          Effect.gen(function* () {
+            const roles = (yield* peopleIn(asker, [one.space])).roles;
+            const found = roles.find(({ role }) => role === one.role);
+            const [part] = found?.in ?? [];
+            if (found === undefined || part === undefined)
+              return yield* invalid(
+                `${one.space} has no role "${one.role}". It has ${roles.map(({ role }) => role).join(", ") || "none"}.`,
+              );
+            if (them === null ? found.everyone : found.people.some(({ id }) => id === them.id))
+              return yield* invalid(
+                `${capital(who)} already has ${found.name} in ${part.name}. Leave it out.`,
+              );
+            return { found, part };
+          }),
+        );
+        const needs = [seen, ...others.map((one) => one.found)]
+          .flatMap((one) => one.in.flatMap((part) => part.needs ?? []))
+          .filter((one) => (them === null ? one.everyone : one.people.includes(them.id)))
+          // What the same card gives already opens it.
+          .filter(
+            (one) =>
+              !others.some(
+                ({ found, part }) =>
+                  part.space === one.space && one.roles.some(({ role }) => role === found.role),
+              ),
+          );
         const first = [
           ...new Map(
             needs.flatMap((one) =>
@@ -673,13 +715,24 @@ export const makeSpaceGovern = (deps: Governing) => {
         ];
         return {
           version,
-          question: `Give ${who} the role ${seen.name} in ${def.name}?`,
+          question:
+            others.length === 0
+              ? `Give ${who} the role ${seen.name} in ${def.name}?`
+              : `Give ${who} ${listed([
+                  `${seen.name} in ${def.name}`,
+                  ...others.map(({ found, part }) => `${found.name} in ${part.name}`),
+                ])}?`,
+          also: others.map(({ found, part }): GivenBeside => ({
+            space: part.space,
+            version: part.version,
+            role: found.role,
+          })),
           ...(first.length === 0
             ? {}
             : {
                 beside: {
-                  yes: first.length === 1 ? "Give both" : "Give all",
-                  only: `Only ${seen.name}`,
+                  yes: first.length + others.length === 1 ? "Give both" : "Give all",
+                  only: others.length === 0 ? `Only ${seen.name}` : "Only what was asked",
                   roles: first.map((one): GivenBeside => ({
                     space: one.in.space,
                     version: one.in.version,
@@ -704,7 +757,9 @@ export const makeSpaceGovern = (deps: Governing) => {
                   ),
               ].join(" "),
             ),
-            ...seen.in.flatMap((part) => roleText(part.says)),
+            ...[...seen.in, ...others.map((one) => one.part)].flatMap((part) =>
+              roleText(part.says),
+            ),
             ...first.flatMap((one) => [
               `${one.name} in ${one.in.name} gives this:`,
               ...roleText(one.says),

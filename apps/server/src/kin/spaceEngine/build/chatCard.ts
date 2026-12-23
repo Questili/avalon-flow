@@ -24,7 +24,7 @@ import type { Lead } from "../../work/leadWork.ts";
 import type { Cmd } from "../types.ts";
 import { prepareActCard } from "./actCard.ts";
 import { SpaceBuildHost } from "./build.ts";
-import type { ManageChange } from "./govern.ts";
+import type { ManageChange, Proposed } from "./govern.ts";
 
 /** Publish cards of one draft nobody has answered yet: a new ask replaces them. */
 const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
@@ -100,20 +100,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   orgId: KinOrgId,
   space: string,
   change: ManageChange,
-  shown: {
-    readonly version: number;
-    readonly question: string;
-    readonly detail: string;
-    readonly yes: string;
-    /** Roles of other Spaces it can give in the same tap, or leave out. */
-    readonly beside?:
-      | {
-          readonly yes: string;
-          readonly only: string;
-          readonly roles: NonNullable<Extract<ManageChange, { readonly role: string }>["beside"]>;
-        }
-      | undefined;
-  },
+  shown: Proposed,
 ) {
   const chat = yield* turnChat(lead);
   if (chat === undefined)
@@ -124,13 +111,15 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* KinLevelGate;
   const chatId = KinChatId.make(chat.chatId);
-  const { version, question, detail, yes, beside } = shown;
+  const { version, question, detail, yes, beside, also = [] } = shown;
+  const giving = (roles: NonNullable<Proposed["also"]>) =>
+    "role" in change && roles.length > 0 ? { ...change, beside: roles } : change;
   const taps =
-    beside === undefined || !("role" in change)
-      ? [{ label: yes, change }]
+    beside === undefined
+      ? [{ label: yes, change: giving(also) }]
       : [
-          { label: beside.yes, change: { ...change, beside: beside.roles } },
-          { label: beside.only, change },
+          { label: beside.yes, change: giving([...also, ...beside.roles]) },
+          { label: beside.only, change: giving(also) },
         ];
   const which = "person" in change ? `${change.role}:${change.person}` : "";
   yield* gate.ask(
