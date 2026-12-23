@@ -26,6 +26,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/chat/messageLinks.ts": [1, 0, 0, SHOWN],
   "kin/chat/messageSearch.ts": [4, 0, 0, SHOWN],
   "kin/chat/messageView.ts": [1, 0, 0, SHOWN],
+  // An agent's answer to what someone wrote stays; nothing is trusted for it.
+  "kin/chat/ownMessages.ts": [1, 0, 0, SHOWN],
   "kin/chat/systemNotice.ts": [1, 2, 0, SHOWN],
   "kin/connections/Sending.ts": [1, 0, 0, SHOWN],
   "kin/connections/privateTurn.ts": [0, 2, 0, OWN_WORD],
