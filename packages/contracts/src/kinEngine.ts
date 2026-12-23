@@ -198,7 +198,16 @@ export const KinEngineFigure = Schema.Struct({
   type: KinEngineValueType,
   value: KinEngineCell,
   period: Schema.optional(Words),
-  parts: Schema.optional(Schema.Array(Schema.Struct({ key: Schema.String, value: KinEngineCell }))),
+  parts: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        key: Schema.String,
+        /** What a choice, a person or a record is called. A month, a day and a text say themselves. */
+        label: Schema.optional(Words),
+        value: KinEngineCell,
+      }),
+    ),
+  ),
   /** It counts something late, and there is some now. */
   late: Schema.optional(Schema.Boolean),
   /** This person opens records it leaves out: what it adds up is hidden from them there. */

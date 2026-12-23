@@ -773,6 +773,10 @@ kinds:
     values: { overdue: { is: "if(by + 7 < today, 'yes', 'no')", late: true } }
     done: "stage = 'closed'"
     waits: { on: who, by: by, while: "stage = 'open'", say: Answer }
+figures: { asked: "count(asks)" }
+screens:
+  home:
+    now: { figures: [asked, asked by who] }
 `;
       const published = yield* store.publish(orgId, {
         sources: [...sources, { space: "desk", version: 1, body }],
@@ -792,6 +796,14 @@ kinds:
         Effect.map(page("rhea", "desk", idOf(added, name)), (one) => one.about?.row.late),
       );
       assert.deepEqual(late, [undefined, true]);
+      // A split stands as bars with people's names, though nobody asked for bars.
+      const { blocks } = yield* page("rhea", "desk");
+      const drawn = blocks.flatMap((one) => (one._tag === "bars" ? one.series : []));
+      assert.deepEqual(
+        drawn.flatMap((one) => (one.parts ?? []).map(({ label, value }) => [label, value])),
+        [["Rhea", 2]],
+      );
+      assert.isTrue(blocks.some((one) => one._tag === "figures" && one.items.length === 1));
     }).pipe(Effect.provide(STORES.database)),
 );
 

@@ -677,21 +677,20 @@ export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext):
   const text = kinCellText(type, figure.value, context);
   const amounts = kinAmountTexts(figure.value, context);
   // Split by month and drawn as one number, it is the sum of all of them.
-  const inAll = figure.period ?? (figure.parts ? resolver(context)(COPY.inAll) : null);
   const partly = figure.partly ? resolver(context)(COPY.someHidden) : null;
   return {
     name: figure.name,
     label: figure.label,
     text,
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
-    period: inAll,
+    period: figure.period ?? null,
     partly,
     from: figure.from ?? null,
     late: figure.late === true,
     spoken: [
       figure.from,
       figure.label,
-      inAll,
+      figure.period,
       text ?? resolver(context)(COPY.none),
       partly ?? undefined,
       figure.late ? resolver(context)(COPY.late) : undefined,
@@ -717,7 +716,7 @@ function barsLook(
     );
     const scales: ReadonlyArray<string | null> = currencies.size === 0 ? [null] : [...currencies];
     return scales.map((currency) => {
-      const sizes = parts.map(({ key, value }) => {
+      const sizes = parts.map(({ key, label, value }) => {
         const size =
           value !== null && typeof value === "object" && value._tag === "money"
             ? (value.amounts.find((one) => one.currency === currency)?.minor ?? 0)
@@ -728,7 +727,7 @@ function barsLook(
           currency === null
             ? size
             : { _tag: "money" as const, amounts: [{ minor: size, currency }] };
-        return { key, size, text: kinCellText(figure.type, cell, context) ?? "" };
+        return { key, label, size, text: kinCellText(figure.type, cell, context) ?? "" };
       });
       const most = Math.max(...sizes.map((one) => Math.abs(one.size)), 0);
       const base =
@@ -740,7 +739,7 @@ function barsLook(
         label: scales.length > 1 && currency !== null ? `${base}, ${currency}` : base,
         total: kinCellText(figure.type, figure.value, context),
         bars: sizes.map((one) => {
-          const label = MONTH.test(one.key) ? kinMonthLabel(one.key, true) : one.key;
+          const label = one.label ?? (MONTH.test(one.key) ? kinMonthLabel(one.key, true) : one.key);
           return {
             key: one.key,
             label,
