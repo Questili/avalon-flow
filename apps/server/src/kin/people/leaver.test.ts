@@ -843,23 +843,13 @@ it.effect(
           ctx.keys.map(() => zoyaId),
         );
 
-        // Back with a new link, they are hers again; each says she left and came back.
+        // Back with a new link, they are hers again.
         yield* bringBack(ctx, "Zoya", zoyaId);
         assert.deepStrictEqual(
           yield* holders(ctx),
           ctx.keys.map(() => zoyaId),
         );
         assert.deepStrictEqual(yield* shellRow, shellBefore);
-        for (const key of ctx.keys) {
-          const [back, gone] = yield* activity(ctx, key);
-          assert.deepStrictEqual(
-            [back, gone],
-            [
-              { actor: zoyaId, fields: ["accessBack"] },
-              { actor: ctx.owner.personId, fields: ["accessRemoved"] },
-            ],
-          );
-        }
 
         // Removed again, a new card; back before anyone answers, it is no longer needed.
         yield* TestClock.adjust("1 hour");

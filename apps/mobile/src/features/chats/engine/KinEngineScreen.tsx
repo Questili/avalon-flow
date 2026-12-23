@@ -7,6 +7,7 @@ import {
 } from "@react-navigation/native";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import { useKinCheckOnArrival } from "@t3tools/client-runtime/kin/engine/adjustForm";
 import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -61,6 +62,8 @@ type Params = {
   readonly record?: string;
   /** A draft nobody has published: its page over made-up records. */
   readonly draft?: string;
+  /** The draft's revision that Settings just made. */
+  readonly made?: number;
 };
 type PageProps = { readonly target: KinWorkTarget; readonly params: Params };
 
@@ -291,6 +294,13 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
   };
   const pull = useKinListPull(false, again);
   const { draft } = held;
+  useKinCheckOnArrival({
+    made: params.made ?? null,
+    draft: draft._tag === "ready" ? draft.value : null,
+    online: kinHostLink(useKinHostAt(target.environmentId)) === "connected",
+    refresh: held.refresh,
+    check: held.check,
+  });
   const page = record === undefined ? held.home : held.opened;
   if (draft._tag !== "ready")
     return <Waiting state={draft} title={gt`Draft`} onRetry={held.refresh} />;

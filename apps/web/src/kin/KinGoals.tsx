@@ -8,7 +8,7 @@ import {
   kinGoalsSummary,
   type KinGoalDraft,
 } from "@t3tools/client-runtime/kin/kinAttention";
-import { KIN_PINS_COPY, kinGoalPinnable } from "@t3tools/client-runtime/kin/kinPins";
+import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
   type EnvironmentId,
@@ -120,7 +120,7 @@ export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
       <ul className="flex flex-col gap-1">
         {list.map((goal) => {
           const view = kinGoalView(goal, now);
-          const canPinGoal = pinActions.canPin && kinGoalPinnable(goal);
+          const canPinGoal = pinActions.canPin;
           const body = (
             <>
               <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -220,7 +220,7 @@ export function KinGoalSheet(props: {
     environmentId: props.environmentId,
     orgId: props.orgId,
   });
-  const canPinHere = goal !== null && kinGoalPinnable(goal) && pinActions.canPin;
+  const canPinHere = goal !== null && pinActions.canPin;
   const ids = {
     name: useId(),
     measure: useId(),

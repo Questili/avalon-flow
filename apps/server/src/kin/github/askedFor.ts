@@ -20,7 +20,7 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import { commentFailKey, ownerFlagKey } from "./boundIssue.ts";
 import { blocksKey, headKey, receiptOf } from "./boundReview.ts";
 import { companyRepo } from "./githubWatchStore.ts";
-import { CHECKS_OFFER, claimChecksOffer } from "./headChecks.ts";
+import { claimChecksWords } from "./headChecks.ts";
 
 /** A trigger's key as handled for an ask whose turn didn't finish: asking again retries it. */
 export const UNFINISHED = "unfinished";
@@ -344,6 +344,10 @@ export const settleReviews = Effect.fn("KinGitHubReviewAsk.settle")(function* (
       !KinLevels.atLeast(yield* KinLevels.effectiveLevel({ orgId, agentId, chatId }), "L1")
     )
       continue;
+    const words =
+      receipt._tag === "posted" && event.offer === 1
+        ? yield* claimChecksWords(orgId, event.repo)
+        : undefined;
     yield* notice(
       { repo: deps.repo.value, hub: deps.hub },
       {
@@ -354,7 +358,7 @@ export const settleReviews = Effect.fn("KinGitHubReviewAsk.settle")(function* (
           receipt._tag === "posted"
             ? `${postedLine(ref, event.head ?? "", receipt.url)}${
                 event.checks === null ? "" : `\n\n${event.checks}`
-              }${event.offer === 1 && (yield* claimChecksOffer(orgId, event.repo)) ? `\n\n${CHECKS_OFFER}` : ""}`
+              }${words === undefined ? "" : `\n\n${words}`}`
             : receipt._tag === "unknown"
               ? unsureLine(ref)
               : event.accessRefused === 1

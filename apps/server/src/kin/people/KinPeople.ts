@@ -106,7 +106,7 @@ import { advanceSharedFloor, recordJoin } from "../chat/sharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { KinPushSender } from "../push/KinPushSender.ts";
-import { KinRecords, type Writer } from "../work/KinRecords.ts";
+import { loads } from "../lead/peopleRead.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
 import { ledProjects, placesOf } from "../work/teamView.ts";
 import { accessOf, accessSql, isOwnerHimself, isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
@@ -328,7 +328,6 @@ export const make = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(KinAttachmentStore);
   const chats = yield* Effect.serviceOption(KinChatService);
   const groups = yield* Effect.serviceOption(KinGroups);
-  const records = yield* Effect.serviceOption(KinRecords);
   const push = yield* Effect.serviceOption(KinPushSender);
   // Kin's clock, as chat writes use it: when they leave sits on the same clock as what was said.
   const instanceClock = yield* Clock.Clock;
@@ -340,9 +339,6 @@ export const make = Effect.gen(function* () {
    */
   const scopesMoved = (orgId: KinOrgId, operation: string) =>
     scopes.syncMemberships(orgId).pipe(Effect.mapError(toPersistenceSqlError(operation)));
-  /** Work's live streams re-read what this person may see once the change commits. */
-  const viewMoved = (orgId: KinOrgId, personId: KinPersonId) =>
-    Option.isSome(records) ? records.value.peopleMoved(orgId, [personId]) : Effect.void;
   const level = (orgId: KinOrgId, personId: KinPersonId) =>
     ownerLevel(orgId, personId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const holdsPeople = (orgId: KinOrgId, personId: KinPersonId) =>
@@ -698,7 +694,6 @@ export const make = Effect.gen(function* () {
       yield* closeUngranted({ repo, hub, presence }, orgId, personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-    yield* viewMoved(orgId, personId);
     yield* refresh.touch(orgId, "leads");
     // A co-owner talks to every agent in their own chat with it, as `setAccess` opens them.
     if (Option.isSome(chats) && (yield* level(orgId, personId))) {
@@ -714,8 +709,6 @@ export const make = Effect.gen(function* () {
           { orgId, agentId: lead.agentId },
         );
     }
-    if (Option.isSome(records))
-      yield* noteTasks(records.value, personId, { orgId, personId }, "accessBack");
     if (Option.isSome(chats))
       yield* leaverBack(orgId, yield* person(orgId, personId), chats.value).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
@@ -1704,10 +1697,7 @@ export const make = Effect.gen(function* () {
                   reason: { kind: "person_removed", personId: input.personId },
                 })
                 .pipe(Effect.mapError(sqlError("KinPeople.removeAccessAsks")));
-            yield* viewMoved(input.orgId, input.personId);
             if (gone.access === "co_owner") yield* closeStranded(input.orgId, gone);
-            if (Option.isSome(records))
-              yield* noteTasks(records.value, caller.personId, input, "accessRemoved");
             if (Option.isSome(chats))
               yield* leaverCards({ orgId: input.orgId, gone, removedAt: now }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
@@ -1882,34 +1872,6 @@ export const make = Effect.gen(function* () {
       )
       .pipe(Effect.mapError(sqlError("KinPeople.removeAccess")));
   });
-  /**
-   * Each open task, deal and client the person holds says, in its history, that `by` removed their
-   * access or that they came back; it stays theirs either way, so no agent starts on it.
-   */
-  const noteTasks = Effect.fn("KinPeople.noteTasks")(function* (
-    tasks: KinRecords["Service"],
-    by: KinPersonId,
-    input: { readonly orgId: KinOrgId; readonly personId: KinPersonId },
-    field: "accessRemoved" | "accessBack",
-  ) {
-    const held = yield* sql<{ key: string; registerId: string }>`SELECT key,
-        register_id AS "registerId" FROM kin_records
-      WHERE org_id = ${input.orgId} AND owner_kind = 'person' AND owner_id = ${input.personId}
-        AND ((register_id = 'work' AND state NOT IN ('done', 'dropped'))
-          OR (register_id = 'deals' AND state = 'open')
-          OR (register_id = 'clients' AND category IN ('client', 'prospect') AND state = 'open'))
-      ORDER BY key`.pipe(Effect.mapError(toPersistenceSqlError("KinPeople.heldTasks")));
-    const writer: Writer = { actor: { _tag: "person", personId: by }, via: "owner", askedBy: by };
-    for (const task of held)
-      yield* tasks.update(
-        input.orgId,
-        task.registerId === "deals" ? { ...writer, deal: true } : writer,
-        task.key,
-        {},
-        undefined,
-        [{ field, from: `person:${input.personId}`, to: null }],
-      );
-  });
   /** In the change that took their owner-level: the mail asks it left unconfirmable close. */
   const closeStranded = Effect.fn("KinPeople.closeStranded")(function* (
     orgId: KinOrgId,
@@ -2022,7 +1984,6 @@ export const make = Effect.gen(function* () {
             yield* Handovers.forget(input.orgId, input.personId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             );
-          yield* viewMoved(input.orgId, input.personId);
           if (before === "co_owner" && input.access === "member") {
             yield* closeStranded(input.orgId, was);
             // A member can't invite: what they sent as a co-owner and nobody used goes, from any
@@ -2193,8 +2154,6 @@ export const make = Effect.gen(function* () {
             Effect.provideService(KinChatRepository, repo),
             Effect.provideService(KinChatHub, hub),
             Effect.provideService(KinRefreshObserver, refresh),
-            (e) =>
-              Option.isSome(records) ? Effect.provideService(e, KinRecords, records.value) : e,
           );
           if (!changed) return yield* missing;
           return yield* placesFor(input.orgId, input.personId);
@@ -2331,24 +2290,15 @@ export const make = Effect.gen(function* () {
         quietHours,
       };
     // The Team list's open and late counts: owner-level, as people_read's load is.
-    const now = yield* Clock.currentTimeMillis;
-    const held = yield* sql<{ personId: string; open: number; late: number }>`SELECT
-        owner_id AS "personId", COUNT(*) AS open,
-        SUM(due_at IS NOT NULL AND due_at < ${now}) AS late
-      FROM kin_records WHERE org_id = ${orgId} AND register_id = 'work' AND owner_kind = 'person'
-        AND state NOT IN ('done', 'dropped')
-      GROUP BY owner_id ORDER BY owner_id`.pipe(
-      Effect.mapError(toPersistenceSqlError("KinPeople.load")),
+    const load = yield* loads(orgId, yield* Clock.currentTimeMillis).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(sqlError("KinPeople.load")),
     );
-    const load = new Map(held.map((row) => [row.personId, row]));
     return {
-      profiles: rows.map((profile) => ({
-        ...withEdit(profile),
-        load: {
-          open: load.get(profile.personId)?.open ?? 0,
-          late: load.get(profile.personId)?.late ?? 0,
-        },
-      })),
+      profiles: rows.map((profile) => {
+        const { open, late } = load(profile.personId);
+        return { ...withEdit(profile), load: { open, late } };
+      }),
       ownerPersonId: identity.owner.personId,
       quietHours,
     };

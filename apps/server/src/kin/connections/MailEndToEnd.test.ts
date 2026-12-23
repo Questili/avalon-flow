@@ -113,6 +113,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
+import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { docOpen } from "../docs/access.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
@@ -10571,6 +10572,14 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   it.effect("a quote or invoice from a person's own mailbox needs the owner level", () =>
     setUp(() =>
       Effect.gen(function* () {
+        const task = yield* addTask(orgId, owner, { title: "Send the plan" });
+        const [bill] = yield* writeAs(orgId, owner, [
+          {
+            do: "add",
+            kind: "invoices",
+            with: { what: "Design sprint", typed_total: { minor: 50_000, currency: "INR" } },
+          },
+        ]);
         const invoice = {
           _tag: "email" as const,
           to: ["ravi@lumen.example"],
@@ -10591,7 +10600,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               mimeType: "application/pdf",
               bytes: 1,
               label: null,
-              entryRecordId: "rec_inv",
+              entryRecordId: bill!,
             },
           ],
         };
@@ -10602,6 +10611,12 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         ) => Connections.confirmRefusal(orgId, { personId: mailbox }, by, prepared);
         assert.strictEqual(yield* rule(member, member), Connections.MONEY_CONFIRM);
         assert.isNull(yield* rule(member, member, { ...invoice, attachments: [] }));
+        assert.isNull(
+          yield* rule(member, member, {
+            ...invoice,
+            attachments: invoice.attachments.map((one) => ({ ...one, entryRecordId: task })),
+          }),
+        );
         assert.isNull(yield* rule(coOwner, coOwner));
         assert.strictEqual(yield* rule(coOwner, owner), OWN_CONFIRM_ONLY);
         assert.isNull(yield* rule(null, coOwner));
