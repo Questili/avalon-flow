@@ -404,6 +404,59 @@ describe("SpaceHistory", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("takes back what the step added by itself, or says what of it stays", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const undo = (record: string) =>
+        engine.undo(as("rhea"), { orgId, requestId: nextReq("undo"), record });
+      const madeBy = (result: KinEngineActResult, from: string) => {
+        if (result._tag !== "done") throw new Error(JSON.stringify(result));
+        return result.wrote.find((one) => one.id !== from)!.id;
+      };
+
+      const task = idOf(
+        yield* act("rhea", [
+          {
+            do: "add",
+            kind: "tasks",
+            as: "task",
+            with: { what: "Pay the rent", due: "2026-12-31", repeat_every: "month" },
+          },
+        ]),
+        "task",
+      );
+      // Finished among others, so only its own next one is its doing.
+      const finished = yield* act("rhea", [
+        { do: "move", id: task, by: "finish" },
+        { do: "add", kind: "tasks", as: "other", with: { what: "Pay the water bill" } },
+      ]);
+      const other = idOf(finished, "other");
+      if (finished._tag !== "done") throw new Error(JSON.stringify(finished));
+      const next = finished.wrote.find((one) => one.id !== task && one.id !== other)!.id;
+      const back = yield* undo(task);
+      assert.strictEqual(back._tag, "undone", JSON.stringify(back));
+      assert.isUndefined("stays" in back ? back.stays : undefined);
+      assert.isUndefined(yield* store.record(orgId, rhea, next));
+      assert.isDefined(yield* store.record(orgId, rhea, other));
+      // Done again, it brings its next one again.
+      const again = madeBy(yield* act("rhea", [{ do: "move", id: task, by: "finish" }]), task);
+      assert.strictEqual((yield* store.record(orgId, rhea, again))?.cells.due, "2027-01-31");
+
+      // Somebody has worked on it since, so it is theirs to keep.
+      yield* act("rhea", [{ do: "edit", id: again, with: { notes: "Ask for a receipt" } }]);
+      const kept = yield* undo(task);
+      yield* sendUndo(kept);
+      assert.deepInclude(kept, {
+        _tag: "undone",
+        stays: "Task “Pay the rent” stays. Remove it if you don't need it.",
+      });
+      assert.isDefined(yield* store.record(orgId, rhea, again));
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("names a coding agent's key only to whoever made it and to owners", () =>
     Effect.gen(function* () {
       const { project, task } = yield* seed;
