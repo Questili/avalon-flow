@@ -32,7 +32,7 @@ import type { CKind } from "../lang.ts";
 import { alikeText, compared, cx, empty, givers, NUMBER_USED, run, type Rec } from "../engine.ts";
 import { numberFields } from "../serials.ts";
 import { countryBeforeAmounts } from "../service/companyFacts.ts";
-import { outlinesFor } from "../service/compose.ts";
+import { governingSpaces, outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -1210,7 +1210,18 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         ]),
       ),
     })),
-    fingerprint: sha256Hex(keyOf([company.definition, input.space, commands, brought])),
+    // Another Space going live changes nothing here; one these rows answer to does.
+    fingerprint: sha256Hex(
+      keyOf([
+        governingSpaces(
+          company,
+          new Set([kind.name, ...commands.flatMap((one) => (one.do === "add" ? [one.kind] : []))]),
+        ).map((one) => [one.space, one.version]),
+        input.space,
+        commands,
+        brought,
+      ]),
+    ),
   };
   return { check, commands, numbers: brought, fileName, upload, kindLabel, rows: csv.rows };
 });

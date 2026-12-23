@@ -25,6 +25,7 @@ import { starterSources } from "../starters/starters.ts";
 import { escapeCsvCell } from "./csv.ts";
 import { exportTransfer } from "./exportCsv.ts";
 import { bestTab } from "./fit.ts";
+import { nameFinder } from "./matching.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
 import * as SpaceSearch from "../search/SpaceSearch.ts";
 import * as SpaceTransfer from "./SpaceTransfer.ts";
@@ -685,6 +686,20 @@ describe("SpaceTransfer", () => {
         assert.isTrue(kept.ready, JSON.stringify(kept.asks));
       }).pipe(Effect.provide(testLayer)),
   );
+
+  it("finds a record by one whole part of its name among more than it may compare", () => {
+    const names = ["26-1 · Hotel boiler", "26-2 · Hotel boiler", "26-3"].map((name) => ({
+      id: name,
+      key: name,
+      name,
+    }));
+    const finder = nameFinder(names, { left: 0, missed: false });
+    const found = ["26-1", "26-2", "hotel boiler", "26-9"].map((typed) => {
+      const match = finder.match(typed);
+      return match._tag === "found" ? match.item.id : match._tag;
+    });
+    assert.deepStrictEqual(found, [names[0]!.id, names[1]!.id, "ambiguous", "none"]);
+  });
 
   it.effect("finds a record by the name of what it is called after, and its second name", () =>
     Effect.gen(function* () {

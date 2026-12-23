@@ -3349,6 +3349,15 @@ it.effect(
       assert.strictEqual(yield* count, 0);
       const [open] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_events`;
       yield* askedBy(rhea);
+      // A Space these rows have nothing to do with goes live first: the card still says what it adds.
+      const live = yield* kept.company(orgId);
+      const beside = yield* kept.publish(orgId, {
+        sources: [...live.sources, SHOP],
+        over: live.definition,
+        checkId: "check",
+        by: rhea,
+      });
+      assert.isTrue(beside.ok);
       assert.include(yield* tapOn(rhea), { title: "Added 3 hires. 2 out" });
       assert.strictEqual(yield* count, 3 + 3 + 2 + 3);
       const [after] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_events`;
