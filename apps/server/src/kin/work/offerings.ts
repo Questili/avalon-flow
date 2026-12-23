@@ -22,7 +22,7 @@ import { openToAll } from "../docs/homes.ts";
 
 export const OFFERINGS_ORIGIN = "kin-offerings";
 const OFFERINGS_TITLE = "What we sell";
-const OFFERINGS_OUTLINE = `# What we sell
+export const OFFERINGS_OUTLINE = `# What we sell
 
 ## Who is a good customer for us
 The kind of business, size, signs they'll do well with us, signs they won't, who usually decides.

@@ -198,7 +198,7 @@ import {
   CHIEF_OF_STAFF_SET_UP,
   defaultCharacterFor,
 } from "../../apps/server/src/kin/lead/characterDefaults.ts";
-import { offeringsWithAnswer } from "../../apps/server/src/kin/work/offerings.ts";
+import { OFFERINGS_OUTLINE } from "../../apps/server/src/kin/work/offerings.ts";
 import { characterForTurn, colleagueLine } from "../../apps/server/src/kin/lead/characters.ts";
 import {
   CAPTION_PROMPT,
@@ -1605,14 +1605,14 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   kinOwnRefusal: (input: { sink: keyof typeof KIN_OWN_REFUSAL }) => ({
     $error: { _tag: "KinChatError", reason: "not_allowed", message: KIN_OWN_REFUSAL[input.sink] },
   }),
-  // doc_read's answer for a What we sell a new company started from its answer, as Kin writes it.
+  // doc_read's answer for a What we sell started from the old set-up question; companies still hold these.
   whatWeSellDoc: (input: { key: string; at: string; by: string; owner: string; sells: string }) =>
     docReadAnswer({
       key: input.key,
       title: "What we sell",
       version: 1,
       updated: { at: input.at, by: input.by, summary: "Started from the set-up question" },
-      body: offeringsWithAnswer(input.sells),
+      body: OFFERINGS_OUTLINE.replace("# What we sell\n", `# What we sell\n\n${input.sells}\n`),
       owner: input.owner,
     }),
   // doc_create's and doc_edit's answer from the body written, as writeResult builds it.
