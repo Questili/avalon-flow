@@ -456,7 +456,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "People, then every agent the viewer may message (not retired, not restricted), each with what teammates see about it. A chat between two people: only those two read it, not the owner or a co-owner, and the chat says so at its top. A chat with an agent is the viewer's own, which the workspace's owner can see. Starting either again opens the same chat. A person's chat is also opened from their profile.",
+    "note": "People, then every agent the viewer may message (not retired, not restricted), each with what teammates see about it. A chat between two people: only those two read it, not the owner or a co-owner, and the chat says so at its top. A chat with an agent is the viewer's own: nobody else can open it, an owner included; whoever runs Avalon Flow's computer holds its data. Starting either again opens the same chat. A person's chat is also opened from their profile.",
     "form": false
   },
   {

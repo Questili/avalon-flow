@@ -329,7 +329,8 @@ them. If you open the chat from a link, it shows its history and takes no new me
 back.
 
 **Message someone** also lists every agent you may message, with what teammates see about it. Your
-chat with an agent is your own; whoever runs the workspace can see it.
+chat with an agent is your own: nobody else can open it, not even an owner. Whoever runs Avalon Flow's
+computer holds the data stored on it.
 
 Everyone can message every agent and everyone else, unless an owner restricts a pair.
 Restrict a person and an agent from either one's page (**Who can message** on the agent, or the

@@ -781,3 +781,20 @@ describe("kin_place", () => {
     expect(placeQueryText({ query: "   " })).toBeUndefined();
   });
 });
+
+it("answers who can read a chat and where data goes, and still finds what only sounds like it", () => {
+  const note = (about: string) => {
+    const said = placeAnswer(about, "member");
+    return "matches" in said && said.matches.length === 0 ? said.note : undefined;
+  };
+  for (const about of [
+    "who can read this chat",
+    "is what I write private",
+    "can owners see my messages",
+  ])
+    expect(note(about)).toContain("Nobody else can open a person's chat with an agent");
+  for (const about of ["where does our data go", "where our data is stored, privacy, backup"])
+    expect(note(about)).toContain("sends nobody usage data");
+  for (const about of ["download all our data", "Message someone", "Who can message"])
+    expect(note(about) ?? "").not.toContain("Nobody else can open");
+});

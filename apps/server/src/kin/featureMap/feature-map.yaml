@@ -407,8 +407,9 @@ features:
       People, then every agent the viewer may message (not retired, not restricted), each with
       what teammates see about it. A chat between two people: only those two read it, not the
       owner or a co-owner, and the chat says so at its top. A chat with an agent is the viewer's
-      own: nobody else can open it, an owner included. Starting either again opens the same chat. A
-      person's chat is also opened from their profile.
+      own: nobody else can open it, an owner included; whoever runs Avalon Flow's computer holds
+      its data. Starting either again opens the same chat. A person's chat is also opened from
+      their profile.
     depth_reason: >-
       Picking the teammate is a one-tap list that closes as it opens the chat it made, as making a
       group does; the chat is where the person was going, not a page opened from the picker.

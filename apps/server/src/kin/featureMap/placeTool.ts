@@ -478,10 +478,33 @@ function nearPlaces(about: string, role: Role) {
     });
 }
 
+/** What people ask about the app itself that no place answers: every word a question needs, and the truth. */
+const ANSWERS = [
+  {
+    asks: [
+      /\b(?:chats?|messages?|conversations?|write|type)\b/i,
+      /\b(?:who|anyone|anybody|else|private|privacy|owners?)\b/i,
+      /\b(?:reads?|sees?|opens?|private|privacy)\b/i,
+    ],
+    answer:
+      "Nobody else can open a person's chat with an agent, an owner included. A group is read by its members, and a chat between two people by those two. Whoever runs Avalon Flow's computer holds its data.",
+  },
+  {
+    asks: [
+      /\b(?:data|information|telemetry|analytics)\b/i,
+      /\b(?:where|goes?|stored?|kept|privacy|private|usage|collects?|shares?|telemetry|analytics)\b/i,
+    ],
+    answer:
+      "Everything is kept on Avalon Flow's computer. What an agent works on also goes to the AI company it runs on, its web searches go out, and a connected service gets what is sent to it. Avalon Flow sends nobody usage data.",
+  },
+] as const;
+
 /** The tool's answer: exact matches as `findPlaces` gives them, else the near places, else none. */
 export function placeAnswer(about: string, role: Role): typeof PlaceResult.Type {
   const exact = findPlaces(about, role);
   if (exact !== NO_PLACE) return exact;
+  const known = ANSWERS.find(({ asks }) => asks.every((one) => one.test(about)));
+  if (known !== undefined) return { matches: [], note: known.answer };
   const near = nearPlaces(about, role);
   return near.length === 0 ? exact : { note: NEAR_NOTE, near };
 }
@@ -521,7 +544,7 @@ export function placeQueryText(input: typeof PlaceInput.Type): string | undefine
 export const KinPlaceToolkit = Toolkit.make(
   Tool.make("kin_place", {
     description:
-      "Where something lives in Avalon Flow, for a person to do it themselves (settings, export, download, backup, where is…). Ask here before saying something cannot be done here. Only for what no tool of yours does. A near list is not an answer: if none fits, say you couldn't find it.",
+      "Where something lives in Avalon Flow, for a person to do it themselves (settings, export, download, backup, where is…), who can read a chat, and where data goes. Ask here before saying something cannot be done here. Only for what no tool of yours does. A near list is not an answer: if none fits, say you couldn't find it.",
     parameters: PlaceParameters,
     success: PlaceResult,
     failure: KinChatError,

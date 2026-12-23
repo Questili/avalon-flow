@@ -1229,7 +1229,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
       );
     if (kind !== undefined)
       return yield* invalid(
-        `There is no kind "${kind}" you can open. Available: ${kinds.join(", ")}.${
+        `"${kind}" isn't a kind they can open: say that, never that there are none. Available: ${kinds.join(", ")}.${
           pick ? ` Try space_find({"kind": "${pick}"}).` : ""
         }`,
       );
