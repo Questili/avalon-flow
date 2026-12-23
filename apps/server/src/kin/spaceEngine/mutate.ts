@@ -163,7 +163,7 @@ function places(c: C): Place[] {
   }
   return out;
 }
-export function breaks(c: C): Break[] {
+function breaks(c: C): Break[] {
   const out: Break[] = [];
   for (const place of places(c)) {
     if (place.rule && !["unique", "apart"].includes(place.rule))
@@ -302,7 +302,7 @@ const yamlFlow = (v: unknown): string => {
   return yamlScalar(v);
 };
 /** Renders a verified example as ready-to-paste YAML under `examples:`. */
-export const formatExampleYaml = (ex: Example): string =>
+const formatExampleYaml = (ex: Example): string =>
   [
     `- say: ${yamlScalar(ex.say)}`,
     `  today: ${yamlScalar(ex.today)}`,

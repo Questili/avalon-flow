@@ -16,7 +16,7 @@ import { readSpaceWaits, readWaitHolders, type SpaceWaitItem, type Waiting } fro
 import { formatDueDay, mayTellNow, type Reachable } from "./tell.ts";
 
 /** "Asha (Clinic) is due tomorrow at 09:30." for an item that has a date. */
-export const reminderLine = (
+const reminderLine = (
   item: Pick<SpaceWaitItem, "title" | "spaceName" | "state"> & { readonly by: string },
   today: string,
   locale: string,

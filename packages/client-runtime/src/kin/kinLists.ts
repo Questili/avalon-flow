@@ -1,13 +1,10 @@
 import type {
   KinListDefinition,
   KinListGroupBy,
-  KinListId,
   KinMoney,
   KinMoneyTotals,
-  KinOrgId,
   KinRecord,
   KinRecordState,
-  KinWorkListInput,
 } from "@t3tools/contracts";
 import { formatKinMoney, kinCurrency } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -163,22 +160,15 @@ export function kinListName(
 /** How many digits follow the point in `currency`: 2 for rupees, 0 for yen. */
 export const kinMinorDigits = (currency: string) => kinCurrency(currency).decimals;
 
-/**
- * What a person calls an entry: its issued number (INV/26-27/004), else its key while it has none.
- * `number` is a ref's own, or an entry's `fields.number`.
- */
-export const kinRecordName = (key: string, number: unknown) =>
-  typeof number === "string" && number.trim() !== "" ? number.trim() : key;
-
 /** An exact amount: "₹4,20,000", with paise only when there are some unless `paise` keeps them. */
 export const kinMoneyText = (money: KinMoney, paise = false) =>
   formatKinMoney(money.minor, money.currency, { cents: paise ? "always" : "some", minus: "−" });
 
 /** One line per currency. Currencies are never added together. */
-export const kinTotalsLines = (totals: KinMoneyTotals, paise = false): ReadonlyArray<string> =>
+const kinTotalsLines = (totals: KinMoneyTotals, paise = false): ReadonlyArray<string> =>
   totals.map((money) => kinMoneyText(money, paise));
 
-export const KIN_MONEY_NOTHING = "Nothing";
+const KIN_MONEY_NOTHING = "Nothing";
 
 const readableCategory = (category: string) => {
   const [first] = category;
@@ -190,10 +180,6 @@ export const kinCategoryLabel = (
   category: string,
   def?: Pick<KinListDefinition, "categoryLabels"> | null,
 ) => def?.categoryLabels?.[category] ?? readableCategory(category);
-
-/** "Today" reads as "today" after a label; a date keeps its capitals. */
-export const afterLabel = (when: string) =>
-  /^(Today|Tomorrow|Yesterday)/.test(when) ? when.charAt(0).toLowerCase() + when.slice(1) : when;
 
 /** Totals in a sentence: "₹4,20,000 and $13", or "Nothing". */
 export const kinTotalsText = (totals: KinMoneyTotals, nothing = KIN_MONEY_NOTHING) =>
@@ -227,12 +213,12 @@ export interface KinPeriod {
   readonly to: string;
 }
 
-export const KIN_SUGGESTED = msg("Suggested");
+const KIN_SUGGESTED = msg("Suggested");
 /**
  * An entry nobody with the right has kept or dropped, whatever its state or amount: it waits on
  * Keep. The host counts it in no figure.
  */
-export const kinSuggestion = (record: Pick<KinRecord, "confirmed" | "state">) =>
+const kinSuggestion = (record: Pick<KinRecord, "confirmed" | "state">) =>
   !record.confirmed && record.state !== "dropped";
 export const KIN_SUGGESTION_NOTE = "Not in any Money figure until you keep it.";
 /** Lists whose Waiting is issued or sent, which nobody made a suggestion. */
@@ -280,41 +266,6 @@ export interface KinListFilter {
   readonly groupBy: KinListGroupBy;
 }
 
-export function kinListQuery(
-  orgId: KinOrgId,
-  list: KinListId,
-  filter: KinListFilter,
-): KinWorkListInput {
-  const text = filter.text.trim();
-  return {
-    orgId,
-    list,
-    ...(filter.show === "all"
-      ? {}
-      : filter.show === "notClosed"
-        ? { open: true }
-        : { states: [filter.show] }),
-    ...(filter.late ? { late: true } : {}),
-    ...(filter.noCategory
-      ? { listCategory: null }
-      : filter.category === null
-        ? {}
-        : { listCategory: filter.category as NonNullable<KinWorkListInput["listCategory"]> }),
-    ...(filter.period === null ? {} : { dateFrom: filter.period.from, dateTo: filter.period.to }),
-    ...(filter.paid === null ? {} : { paidFrom: filter.paid.from, paidTo: filter.paid.to }),
-    ...(filter.spent === null ? {} : { spentFrom: filter.spent.from, spentTo: filter.spent.to }),
-    ...(filter.noParty
-      ? { party: null }
-      : filter.party === null
-        ? {}
-        : { party: filter.party.key }),
-    ...(filter.project === null ? {} : { project: filter.project.key }),
-    ...(filter.kept === null ? {} : { kept: filter.kept }),
-    ...(text === "" ? {} : { text }),
-    totalsBy: filter.groupBy,
-  };
-}
-
 /** An amount as someone would type it back: "50000.50", with its code when it isn't the list's. */
 export function kinMoneyDraft(money: KinMoney, listCurrency: string): string {
   const number = formatKinMoney(money.minor, money.currency, { bare: true });
@@ -334,7 +285,7 @@ export type KinListOutcome<A> =
       readonly slip?: string;
     };
 
-export const KIN_AMOUNT_SLIP = {
+const KIN_AMOUNT_SLIP = {
   far: (list: string, largest: string) =>
     `That is far above anything in ${list} so far (the largest is ${largest}). Save it anyway?`,
   empty: (list: string) => `That is far above what ${list} holds so far. Save it anyway?`,
@@ -342,7 +293,7 @@ export const KIN_AMOUNT_SLIP = {
 };
 
 /** The line a form asks when the host found its amount far above its list; null for other errors. */
-export function kinAmountSlipLine(error: unknown): string | null {
+function kinAmountSlipLine(error: unknown): string | null {
   if (!isKinChatError(error) || error.farAbove === undefined) return null;
   const { list, largest } = error.farAbove;
   return largest === null

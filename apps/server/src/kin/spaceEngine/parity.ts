@@ -74,7 +74,7 @@ export type Random = ReturnType<typeof randomly>;
 const DAYS = ["2026-11-14", "2026-11-15", "2026-12-01", "2026-12-21", "2026-12-22", "2027-01-31"];
 const FAR_DAYS = ["0000-01-01", "2024-02-29", "9999-12-31"];
 /** Records of every kind with any value a field can hold, whether or not a request could make them so. */
-export function madeUp(c: C, seed: number, today: string): State {
+function madeUp(c: C, seed: number, today: string): State {
   const { below, chance, one } = randomly(seed);
   // Half the states keep to everyday amounts: beside one that no longer fits, a total is only blank.
   const huge = seed % 2 === 1;

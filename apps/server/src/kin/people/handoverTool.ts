@@ -199,7 +199,7 @@ const runChange = Effect.fn("KinHandoverTool.change")(function* (
 });
 
 /** `list` reads only, so it needs no chat service. */
-export const handoverList = leadTool(
+const handoverList = leadTool(
   "KinHandoverTool.runList",
   Effect.fnUntraced(function* (lead: Lead, input: typeof HandoverInput.Type) {
     yield* admitted(lead, "handover", input);

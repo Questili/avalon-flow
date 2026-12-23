@@ -186,7 +186,7 @@ export const playbookThreshold = Effect.fn("KinPlaybooks.threshold")(function* (
  * `playbookThreshold` for many keys and clients over one read of the playbooks, for a sweep that
  * asks once per client or project.
  */
-export const playbookThresholds = Effect.fn("KinPlaybooks.thresholds")(function* (orgId: KinOrgId) {
+const playbookThresholds = Effect.fn("KinPlaybooks.thresholds")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   return thresholdsOf(yield* livePlaybooks(sql, orgId));
 });

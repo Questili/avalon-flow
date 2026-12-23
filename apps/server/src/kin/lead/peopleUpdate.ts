@@ -59,7 +59,7 @@ const profileSubject = (plan: Pick<ProfilePlan, "personId" | "asker" | "name" | 
     ? `${plan.name}'s ${plan.summary}`
     : `your ${plan.summary}`;
 
-export const profileShown = (plan: ProfilePlan) => {
+const profileShown = (plan: ProfilePlan) => {
   const subject = profileSubject(plan);
   return plan.kind === "profile_apply"
     ? { label: "Apply", line: `Save ${subject}` }

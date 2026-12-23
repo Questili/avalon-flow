@@ -29,7 +29,7 @@ export const normalizeAddress = (value: string | null | undefined) => {
 };
 
 /** A reply or forward cannot be authorized as a fresh message from a sender. */
-export const isReplyOrForward = (subject: string) => /^\s*(?:re|fwd?)\s*:/i.test(subject);
+const isReplyOrForward = (subject: string) => /^\s*(?:re|fwd?)\s*:/i.test(subject);
 
 export type BillingSenderCheck = "passed" | "not_checked" | "failed";
 

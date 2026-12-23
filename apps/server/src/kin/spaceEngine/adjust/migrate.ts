@@ -44,7 +44,7 @@ type Way = { readonly by: ReadonlyArray<string>; readonly fills: ReadonlyArray<s
  * for a tap or gives a number, and no locked step. Only a single move may fill in fields, since the
  * card says which.
  */
-export function wayBetween(kind: CKind, from: string, to: string): Way | undefined {
+function wayBetween(kind: CKind, from: string, to: string): Way | undefined {
   const numbers = new Set(
     Object.values(kind.fields).flatMap(({ d }) =>
       d.type === "serial" && d.at !== undefined ? [d.at] : [],

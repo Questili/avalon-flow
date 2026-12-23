@@ -9,7 +9,7 @@ import { kinViewerReachKey } from "./kinJoin.ts";
 import type { KinScreenTarget } from "./kinScreenReads.ts";
 import { kinSessionEnds } from "./kinSessionEnd.ts";
 
-export function kinLiveViewer(
+function kinLiveViewer(
   target: KinScreenTarget,
   me: KinAccessMeResult,
   sessionId = kinSessionEnds.namespaceOf(target.environmentId).sessionId,

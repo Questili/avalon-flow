@@ -85,10 +85,10 @@ const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
-export const ENGINE_OFF = "Spaces built from a definition aren't on for this company yet.";
+const ENGINE_OFF = "Spaces built from a definition aren't on for this company yet.";
 export const ENGINE_BUILD_REFUSED =
   "Only an owner or co-owner can have a Space built or changed, by asking the Chief of Staff themselves in their own chat.";
-export const ENGINE_SHARED_REFUSED =
+const ENGINE_SHARED_REFUSED =
   "Others read this chat, and each person sees different records. Ask me again in your own chat with me.";
 
 const SpaceId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/)).annotate({
@@ -830,7 +830,7 @@ const TELLS_NOTHING_TO_DO =
   /^(?:The check can't know |Only one of the |A refusal can tell |Tried with up to |What people could do was tried |A formula compares a number )|tried only together with what changed\.$| is told why by /;
 
 /** What space_check answers: what to do next, and what that rests on. Pure, so the evals answer with it too. */
-export const checked = ({
+const checked = ({
   result,
   problems,
   notices,

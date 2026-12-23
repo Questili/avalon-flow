@@ -38,7 +38,7 @@ import {
 
 const SCREEN_CAP = 200;
 /** How long a burst of Space changes on `kin.pulse.subscribe` gathers into one read. */
-export const KIN_PULSE_SETTLE = Duration.millis(50);
+const KIN_PULSE_SETTLE = Duration.millis(50);
 
 /** A failed read of Kin's rows reaches a client as Kin being unavailable, logged here. */
 const unavailableOn = (cause: unknown) =>

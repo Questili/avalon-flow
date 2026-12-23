@@ -21,7 +21,7 @@ const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1
 const NoteId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 
 export const KIN_ENGINE_NOTE_BODY_MAX = 4_000;
-export const KIN_ENGINE_NOTE_FILES_MAX = 10;
+const KIN_ENGINE_NOTE_FILES_MAX = 10;
 
 export const KinEngineNoteAuthor = Schema.Struct({
   kind: Schema.Literals(["person", "agent"]),

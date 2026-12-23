@@ -45,7 +45,7 @@ import type { Opened, RoleGiven } from "./members.ts";
  * The ledger lines whose records and figures a check reads in full from both sides, by the ledgers'
  * own numbers: W for WORK.md, M for MONEY.md. Screens, actions and refusals are proven elsewhere.
  */
-export const COVERS = {
+const COVERS = {
   "tasks: what each one says": [
     "W.T13",
     "W.T14",
@@ -96,19 +96,6 @@ export const COVERS = {
   "money: figures": ["M.M4", "M.M5", "M.M9", "M.M11", "M.I17", "M.P5", "M.P9"],
   "money: partners": ["M.M7"],
 } as const satisfies Record<string, ReadonlyArray<string>>;
-/** Lines read only in part, with what is still unread: none of these is proven yet. */
-export const PARTLY: Readonly<Record<string, string>> = {
-  "W.T20": "the deal a task is filed under",
-  "W.C1": "what is next, and the last contact",
-  "W.C8": "a campaign as the source",
-  "W.P1": "the next day",
-  "W.P3": "the reasons given",
-  "W.D2": "promises, quote and activity",
-  "W.D4": "notes and quote",
-  "W.D14": "concerns, which no seeded deal has",
-  "W.D15": "months, win rate and the week",
-  "M.R3": "which receipts are unused",
-};
 export type CheckName = keyof typeof COVERS;
 
 export type Difference = {

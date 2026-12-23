@@ -127,7 +127,7 @@ export function kinManySays(
       : [check.undo.why]),
   ];
 }
-export const kinManyStayed = (check: Pick<KinEngineManyCheck, "stays">) =>
+const kinManyStayed = (check: Pick<KinEngineManyCheck, "stays">) =>
   check.stays.reduce((sum, group) => sum + group.count, 0);
 
 /** The names of those that stay for one reason, as many as fit on a line or two. */
@@ -196,9 +196,7 @@ export interface KinManyWay {
   readonly does: "set" | "move" | "remove";
   readonly asks: KinEngineDoable["asks"];
 }
-export const kinManyWays = ({
-  can,
-}: Pick<KinEngineManyOptions, "can">): ReadonlyArray<KinManyWay> =>
+const kinManyWays = ({ can }: Pick<KinEngineManyOptions, "can">): ReadonlyArray<KinManyWay> =>
   can.flatMap((one): ReadonlyArray<KinManyWay> => {
     if (one.id === "reverse") return [{ id: "remove", label: one.label, does: "remove", asks: [] }];
     if (one.id !== "edit")
@@ -213,7 +211,7 @@ type Asked =
   | { readonly ok: true; readonly change: KinEngineManyChange }
   | { readonly ok: false; readonly problems: Readonly<Record<string, string>> };
 /** The change as the host takes it, or what is wrong with what was typed. */
-export function kinManyChange(
+function kinManyChange(
   way: KinManyWay,
   draft: KinEngineDraft,
   context: KinFormContext = {},

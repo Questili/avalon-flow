@@ -5,88 +5,6 @@ import type {
   KinPulseOutline,
   KinPulseScreenRead,
 } from "./kinPulse.ts";
-import type { KinRecord, KinRecordCan, KinRecordCompact, KinWorkListResult } from "./kinWork.ts";
-
-// Opt-in wire shapes (`acceptCompactRows`, `acceptSlimLatest`): the server sends them only to a
-// client that asked, and the client restores them before any screen reads the answer.
-
-const canKey = (can: KinRecordCan) =>
-  JSON.stringify([
-    can.states,
-    can.edit,
-    can.party,
-    can.project,
-    can.clearProject,
-    can.give,
-    can.takeBack,
-    can.mark,
-    can.unmark,
-    can.share,
-    can.confirm,
-  ]);
-
-/** The `can` most rows carry, sent once; none when a row has no `can` to fall back from. */
-function sharedCan(records: ReadonlyArray<KinRecord>): KinRecordCan | undefined {
-  const counts = new Map<string, { can: KinRecordCan; count: number }>();
-  for (const record of records) {
-    if (record.can === undefined) return undefined;
-    const key = canKey(record.can);
-    const held = counts.get(key);
-    counts.set(key, { can: record.can, count: (held?.count ?? 0) + 1 });
-  }
-  let best: { can: KinRecordCan; count: number } | undefined;
-  for (const one of counts.values()) if (best === undefined || one.count > best.count) best = one;
-  return best?.can;
-}
-
-function compactRecord(record: KinRecord, shared: string | undefined): KinRecordCompact {
-  const {
-    orgId: _orgId,
-    waitingOn,
-    category,
-    dueAt,
-    dueAllDay,
-    late,
-    confirmed,
-    sensitive,
-    working,
-    pullRequest,
-    closedAt,
-    can,
-    ...rest
-  } = record;
-  return {
-    ...rest,
-    ...(waitingOn === null ? {} : { waitingOn }),
-    ...(category === null ? {} : { category }),
-    ...(dueAt === null ? {} : { dueAt }),
-    ...(dueAllDay ? { dueAllDay: true as const } : {}),
-    ...(late ? { late: true as const } : {}),
-    ...(confirmed ? {} : { confirmed: false as const }),
-    ...(sensitive ? { sensitive: true as const } : {}),
-    ...(working ? { working: true as const } : {}),
-    ...(pullRequest === null ? {} : { pullRequest }),
-    ...(closedAt === null ? {} : { closedAt }),
-    ...(can === undefined || canKey(can) === shared ? {} : { can }),
-  };
-}
-
-/** One row as a stream sends it: compact, with its own `can`. */
-export const kinCompactRecord = (record: KinRecord): KinRecordCompact =>
-  compactRecord(record, undefined);
-
-/** The server's side of `acceptCompactRows`. */
-export function kinCompactWorkList(result: KinWorkListResult): KinWorkListResult {
-  const { records, ...rest } = result;
-  const can = sharedCan(records);
-  const shared = can === undefined ? undefined : canKey(can);
-  return {
-    ...rest,
-    records: [],
-    rows: records.map((record) => compactRecord(record, shared)),
-    ...(can === undefined ? {} : { can }),
-  };
-}
 
 /** The server's side of `acceptSlimLatest`: what a row's line says, and no more. */
 export const kinSlimDocRow = (row: KinDocRow): KinDocListRow => ({
@@ -113,7 +31,7 @@ export const KIN_PULSE_URGENT: ReadonlySet<KinPulseFact["sense"]> = new Set<KinP
 ]);
 
 /** The task a fact's row opens, when it opens one. */
-export const kinPulseFactRecord = (fact: KinPulseFact): string | null =>
+const kinPulseFactRecord = (fact: KinPulseFact): string | null =>
   fact.family === "goals" || fact.subject.kind !== "record" ? null : fact.subject.key;
 
 /**

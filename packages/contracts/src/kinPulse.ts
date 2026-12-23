@@ -14,7 +14,7 @@ import { KinRecordId, KinRecordKey } from "./kinWork.ts";
  */
 
 /** The senses the promises feature adds: a contract's notice day (`notice_due`). */
-export const KIN_PROMISE_SENSES = ["notice_due"] as const;
+const KIN_PROMISE_SENSES = ["notice_due"] as const;
 const KIN_PULSE_SENSES = [
   "task_late",
   "task_due_soon",

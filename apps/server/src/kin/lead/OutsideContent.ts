@@ -104,8 +104,6 @@ export const REPO_READ_REFUSAL = (name: string | undefined) =>
     ? "This turn read a repo for this chat, so it can only answer here: do that. Anything else waits for the next message."
     : `This turn read a repo for ${name}, so it can only answer ${name} here: do that. Anything else waits for ${name}'s next message.`;
 
-const EXPENSE_FILE_REFUSAL = "This turn read a file or photo. Use bills_add to enter the expense.";
-
 // A read is not visible work and must not suppress recovery of an interrupted wake.
 const fileReadKey = (wakeupId: string) => `read-file:${wakeupId}`;
 
@@ -124,13 +122,6 @@ export const markFileRead = Effect.fn("KinOutsideContent.markFileRead")(function
 /** What this turn read from a file someone attached: "file" or "photo", else undefined. */
 export const fileReadThisTurn = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
   storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
-
-export const expenseFileRefusal = Effect.fn("KinOutsideContent.expenseFileRefusal")(function* (
-  turn: Pick<Turn, "orgId" | "wakeupId">,
-) {
-  const read = yield* storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
-  return read === undefined ? undefined : EXPENSE_FILE_REFUSAL;
-});
 
 const field = (args: unknown, name: string) =>
   Predicate.hasProperty(args, name) ? args[name] : undefined;
@@ -480,18 +471,6 @@ export const stampReads = (stamp: string): ReadonlyArray<OutsideReadItem> => {
     }
   }
   return [keyRead(stampKey(stamp))];
-};
-
-/** A full stamp may have dropped later reads, so it can't establish a sole source. */
-export const ownMailSources = (stamp: string, personId: string) => {
-  const reads = stampReads(stamp);
-  const ids: string[] = [];
-  if (reads.length >= READS_MAX) return ids;
-  for (const read of reads) {
-    if (read.k !== "mail" || read.own !== personId || read.id === undefined) return [];
-    ids.push(read.id);
-  }
-  return ids;
 };
 
 const readKey = (read: OutsideReadItem) => JSON.stringify(read);

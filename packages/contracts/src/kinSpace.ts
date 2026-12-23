@@ -36,7 +36,7 @@ const Label = KinTrimmedText;
 const Value = KinTrimmedText;
 
 /** The lists a source may read; each is read and written by its own governed code on the host. */
-export const KIN_SPACE_LISTS = ["clients", "deals", "work", "projects", "invoices"] as const;
+const KIN_SPACE_LISTS = ["clients", "deals", "work", "projects", "invoices"] as const;
 export const KinSpaceRegister = Schema.TemplateLiteral([Schema.Literal("list:"), KinListId]).check(
   Schema.isPattern(/^list:[a-z][a-z0-9_]{1,39}$/),
 );
@@ -129,7 +129,7 @@ const Fields = Schema.Array(KinSpaceFieldName).check(Schema.isMinLength(1));
 const PageId = PartId;
 
 /** How a list draws its records; `views` are the ones a reader may pick for themselves. */
-export const KIN_SPACE_LAYOUTS = ["rows", "table", "board", "calendar"] as const;
+const KIN_SPACE_LAYOUTS = ["rows", "table", "board", "calendar"] as const;
 export type KinSpaceLayout = (typeof KIN_SPACE_LAYOUTS)[number];
 const listBase = {
   ...outer,
@@ -264,8 +264,6 @@ export const KIN_SPACE_COMMANDS = {
 export type KinSpaceCommand = keyof typeof KIN_SPACE_COMMANDS;
 export const kinSpaceIsCommand = (slot: string): slot is KinSpaceCommand =>
   Object.hasOwn(KIN_SPACE_COMMANDS, slot);
-export const kinSpaceIsHomeSlot = (slot: string): slot is KinSpaceNativeSlot | KinSpaceCommand =>
-  kinSpaceIsNativeSlot(slot) || kinSpaceIsCommand(slot);
 
 /** These use only the record opened by the reader, never a layout-supplied key. */
 export const KIN_SPACE_RECORD_SLOTS = {
@@ -456,7 +454,7 @@ export const KinSpaceCustomField = Schema.Struct({
 export type KinSpaceCustomField = typeof KinSpaceCustomField.Type;
 
 /** Pieces of a built-in space's home that the clients draw themselves and a person may hide. */
-export const KIN_SPACE_HOME_PARTS = [
+const KIN_SPACE_HOME_PARTS = [
   "tasks",
   "projects",
   "clients",
@@ -476,7 +474,7 @@ const HiddenParts = Schema.Array(KinSpaceHomePart).check(
   Schema.isMaxLength(KIN_SPACE_HOME_PARTS.length),
 );
 
-export const KIN_SPACE_ICONS = [
+const KIN_SPACE_ICONS = [
   "tasks",
   "money",
   "clients",
@@ -623,7 +621,6 @@ export const KinSpaceBlockSummary = Schema.Struct({
 export type KinSpaceBlockSummary = typeof KinSpaceBlockSummary.Type;
 
 const ChildId = KinTrimmedText.check(Schema.isMaxLength(100));
-export const kinSpaceChildId = ({ from, via }: { from: string; via: string }) => from + ":" + via;
 
 export const KinSpaceOpenedRecord = Schema.Struct({
   discussion: Schema.optional(Schema.Boolean),
@@ -733,31 +730,6 @@ export const KinSpaceView = Schema.Struct({
 });
 export type KinSpaceView = typeof KinSpaceView.Type;
 
-/** Primary Spaces keep their destination IDs so saved links and native dock badges still work. */
-export function kinPrimarySpace(id: string | undefined) {
-  return id === "tasks" || id === "money" || id === "clients" ? id : null;
-}
-
-/**
- * Older bars could pin both the full view and its Space, Deals once Prospects exists, or Clients
- * once a project-only viewer has the Projects Space. Keep the first position.
- */
-export function kinBarOrder(
-  order: readonly string[],
-  collapse: { readonly deals: boolean; readonly clients: boolean },
-) {
-  return [
-    ...new Set(
-      order.map((tab) => {
-        const canonical = tab.startsWith("space:") ? (kinPrimarySpace(tab.slice(6)) ?? tab) : tab;
-        if (canonical === "deals" && collapse.deals) return "space:prospects";
-        if (canonical === "clients" && collapse.clients) return "space:projects";
-        return canonical;
-      }),
-    ),
-  ];
-}
-
 function walkBlocks(
   blocks: ReadonlyArray<KinSpaceBlock>,
   onlyVisible: boolean,
@@ -828,10 +800,10 @@ const BLOCK_SCHEMAS = {
   slot: [KinSpaceSlot],
 } as const;
 export type KinSpaceBlockType = keyof typeof BLOCK_SCHEMAS;
-export const KIN_SPACE_BLOCK_TYPES = Object.keys(BLOCK_SCHEMAS) as ReadonlyArray<KinSpaceBlockType>;
+const KIN_SPACE_BLOCK_TYPES = Object.keys(BLOCK_SCHEMAS) as ReadonlyArray<KinSpaceBlockType>;
 
 /** The props a block of this type takes, read from its schema; `?` marks the ones it may leave out. */
-export function kinSpacePropsOf(type: KinSpaceBlockType): ReadonlyArray<string> {
+function kinSpacePropsOf(type: KinSpaceBlockType): ReadonlyArray<string> {
   const members = BLOCK_SCHEMAS[type];
   const names = [...new Set(members.flatMap((member) => Object.keys(member.fields)))];
   // Required only where every shape of the block requires it, as a board's groupBy is not.
@@ -965,7 +937,7 @@ export interface KinSpaceContext {
 }
 
 /** Missing input is not a blank value. An unresolved reference makes the whole clause false. */
-export function kinSpaceFilterValue(
+function kinSpaceFilterValue(
   { op, value }: KinSpaceWhere,
   context: Pick<KinSpaceContext, "me" | "param">,
 ): KinSpaceWhere["value"] | null {
@@ -1029,10 +1001,7 @@ const matches = (
 };
 
 /** Bucket granularity for a date axis chosen automatically from the span of the data. */
-export const kinSpaceDateBucket = (
-  rows: ReadonlyArray<KinSpaceRow>,
-  groupBy: string,
-): KinSpaceBucket => {
+const kinSpaceDateBucket = (rows: ReadonlyArray<KinSpaceRow>, groupBy: string): KinSpaceBucket => {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (const row of rows) {

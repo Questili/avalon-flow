@@ -47,7 +47,7 @@ export const kinActLeads = (
 
 type Adding = Pick<KinEngineDoable, "adds" | "label" | "to">;
 /** What a step that adds one for each of a list would add now: "95 fees". Null for any other. */
-export const kinActAdds = ({ adds }: Adding, m: M): string | null =>
+const kinActAdds = ({ adds }: Adding, m: M): string | null =>
   adds?.count === undefined ? null : adds.count === 0 ? m(COPY.nothingToAdd) : adds.what;
 /** A step's button, with what it would add: "Make fees · 95 fees". */
 export const kinActLabel = (act: Adding, m: M): string =>

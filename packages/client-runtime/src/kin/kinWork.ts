@@ -34,7 +34,7 @@ import {
   kinLastUpdated,
   type KinAvatarView,
 } from "./kinScreenState.ts";
-export const KIN_WORK_NEW = "New task";
+const KIN_WORK_NEW = "New task";
 export const KIN_WORK_STALE = "Offline. Showing the last update.";
 export const KIN_WORK_REFRESH_FAILED = "Avalon Flow isn't answering. Showing the last update.";
 

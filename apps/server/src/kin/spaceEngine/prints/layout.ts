@@ -124,7 +124,7 @@ export interface PrintDocumentData extends PrintBody {
 }
 
 /** Safe PDF filename derived from the record's serial or title. */
-export const printFileName = (heading: string, serial: string | null, title: string): string => {
+const printFileName = (heading: string, serial: string | null, title: string): string => {
   const stem = (serial && serial.trim() !== "" ? serial : `${heading}-${title}`)
     .trim()
     .replaceAll(/[/\\:*?"<>|]+/g, "-")
@@ -165,7 +165,7 @@ export const saidLists = (c: C, kind: CKind, said: PrintDef): ReadonlyArray<Prin
 
 export type Printing = ReturnType<typeof printing>;
 /** What both ways of laying out a page read the record with. */
-export const printing = (ctx: PrintContext) => {
+const printing = (ctx: PrintContext) => {
   const { c, rights, row, lookup, locale, zone } = ctx;
   const kind = c.kinds[row.kind]!;
   const reads = (name: string) => rights.reads(kind.name, name) && row.cells[name] !== undefined;

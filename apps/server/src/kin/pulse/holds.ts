@@ -78,7 +78,7 @@ const holdRows = Effect.fn("KinHolds.rows")(function* (orgId: KinOrgId, where: S
 });
 
 /** Titles in the company's own truth: `KinPulse` says them again as the reader may know them. */
-export const spaceTitles = Effect.fn("KinHolds.spaceTitles")(function* (
+const spaceTitles = Effect.fn("KinHolds.spaceTitles")(function* (
   orgId: KinOrgId,
   ids: ReadonlyArray<string>,
 ) {

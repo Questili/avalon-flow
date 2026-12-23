@@ -39,6 +39,7 @@
         "kin-model.ts",
         "kin-served-brand.ts",
         "kin-verify.ts",
+        "kin-verify/engine-seed.ts",
         "kin-verify/phoneTap.ts",
         "kin-verify/recorder.ts",
         "kin-verify/script-agent.ts",
@@ -65,6 +66,9 @@
       "entry": [
         "src/bin.ts!",
         "src/claude-history-worker.ts!",
+        // The one-time move out of the old company pages keeps its own copy of their readers whole,
+        // and goes in one piece once every company has moved.
+        "src/kin/spaceEngine/movein/**/*.ts",
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/kin-fake-mail.ts",

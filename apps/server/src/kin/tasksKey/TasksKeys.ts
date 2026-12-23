@@ -30,7 +30,7 @@ import { isTasksKey, TasksKeyAudience } from "./audience.ts";
 import { iso } from "../dayText.ts";
 
 /** The session subject used by keys issued before reach was selectable. */
-export const KIN_TASKS_KEY_SUBJECT = "kin-coding-agent";
+const KIN_TASKS_KEY_SUBJECT = "kin-coding-agent";
 // The old endpoint refuses the new subject, so rolling back can't widen a tasks key.
 const subjectForReach = {
   spaces: "kin-coding-agent-spaces",

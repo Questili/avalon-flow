@@ -89,7 +89,7 @@ interface HeldRows {
 }
 
 /** Client RPC bindings for building and trying Spaces (starters, sandbox, watch). */
-export function makeKinEngineBuildClient<R, ER>(
+function makeKinEngineBuildClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
   const readStarters = kinGuardedRead(

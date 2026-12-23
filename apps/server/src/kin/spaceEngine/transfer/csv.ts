@@ -55,7 +55,7 @@ export const formatMinorExact = (minor: number, currency: string): string => {
 };
 
 /** Exact integer minor units from a normalized decimal string ("1250.5"). */
-export const decimalToMinor = (amountText: string, currency: string): number | undefined => {
+const decimalToMinor = (amountText: string, currency: string): number | undefined => {
   const trimmed = amountText.trim();
   const match = /^(-)?(\d+)(?:\.(\d+))?$/.exec(trimmed);
   if (match === null) return undefined;

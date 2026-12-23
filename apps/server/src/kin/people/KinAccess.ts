@@ -55,11 +55,6 @@ export const ownerInChatSql = (
 export const ownerSideSql = (member: string) =>
   `(${member}.role = 'owner' AND ${member}.principal_kind = 'person' AND ${ownerLevelSql(`${member}.org_id`, `${member}.person_id`)})`;
 
-/** SQL over trusted column names, for `sql.literal`: `person` is the company's owner now. */
-export const companyOwnerSql = (org: string, person: string) =>
-  `EXISTS (SELECT 1 FROM kin_people co WHERE co.org_id = ${org} AND co.person_id = ${person}
-    AND ${accessSql("co")} = 'owner')`;
-
 const decodeAccess = Schema.decodeUnknownOption(KinPersonAccess);
 
 export const accessOf = Effect.fn("KinAccess.accessOf")(
@@ -90,18 +85,6 @@ const mayDo = Effect.fn("KinAccess.mayDo")(function* (
 export const ownerLevel = Effect.fn("KinAccess.ownerLevel")(
   (orgId: KinOrgId, personId: KinPersonId) => mayDo(orgId, personId, "owner_level"),
 );
-
-export const mayActForAgentOwner = Effect.fn("KinAccess.mayActForAgentOwner")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  agentOwner: KinPersonId | undefined,
-) {
-  return (
-    agentOwner !== undefined &&
-    (yield* ownerLevel(orgId, personId)) &&
-    (personId === agentOwner || (yield* ownerLevel(orgId, agentOwner)))
-  );
-});
 
 /**
  * Whether an owner-level person asked this turn in person: every event that woke it is their own

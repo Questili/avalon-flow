@@ -93,7 +93,7 @@ export type ListSpec = {
 };
 export type Grouped = { readonly type: T; readonly values: ReadonlyArray<Raw> };
 
-export const FIRST_PAGE = 40;
+const FIRST_PAGE = 40;
 const SHORT_PAGE = 10;
 export const PICK = "pick.";
 const LINKED = "linked.";

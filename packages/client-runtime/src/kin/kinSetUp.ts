@@ -1,7 +1,7 @@
 import { kinCharacterSeat } from "@t3tools/contracts";
 
 /** A lead in the Chief of staff's seat, by the same reading of its area as the host's. */
-export const kinIsChiefOfStaff = (domain: string) => kinCharacterSeat(domain) === "chief-of-staff";
+const kinIsChiefOfStaff = (domain: string) => kinCharacterSeat(domain) === "chief-of-staff";
 
 /** The live Chief of staff the action asks, by id so every client picks the same one. */
 export const kinSetUpChief = <

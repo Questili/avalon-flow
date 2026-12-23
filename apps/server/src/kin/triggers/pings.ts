@@ -105,9 +105,6 @@ const aboutChase = (itemId: string) => `kin-chase:${itemId}`;
  * parses as no markup and reads to an agent as quoted words, never as Kin's own.
  */
 const quotedStep = (step: string) => `“${kinCodeSpan(plainStep(step))}”`;
-export function quoted(value: string) {
-  return `> ${kinCodeSpan(value)}`;
-}
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

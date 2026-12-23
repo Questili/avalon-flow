@@ -71,14 +71,7 @@ export type PrintDef = {
 };
 
 /** What a page may carry from the company's own details, beside its name and logo. */
-export const PRINT_COMPANY = [
-  "address",
-  "tax_number",
-  "state",
-  "bank",
-  "upi",
-  "signature",
-] as const;
+const PRINT_COMPANY = ["address", "tax_number", "state", "bank", "upi", "signature"] as const;
 
 export const lineOf = (line: PrintLineDef): PrintLine =>
   typeof line === "string" ? { show: line } : line;

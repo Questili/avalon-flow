@@ -25,7 +25,6 @@ export const cardTopic = (widgetId: KinWidgetId) => `w:${widgetId}` as KinPushTo
 export const questionTopic = (questionId: string) => `q:${questionId}` as KinPushTopic;
 export const bellTopic = (ring: number) => `b:${ring}` as KinPushTopic;
 export const troubleTopic = (cause: string) => `t:${cause}` as KinPushTopic;
-export const uniqueTopic = (id: string) => `u:${id}` as KinPushTopic;
 
 /**
  * `apns-collapse-id` and Android's `tag` for a topic: a newer push with it replaces the shown one.

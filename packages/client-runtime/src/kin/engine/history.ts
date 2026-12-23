@@ -18,7 +18,7 @@ import { kinEngineMoment } from "./cells.ts";
 import type { KinLookContext } from "./lookTypes.ts";
 
 /** Entries shown before folding into "Earlier changes". */
-export const KIN_ENGINE_HISTORY_SHOWN = 3;
+const KIN_ENGINE_HISTORY_SHOWN = 3;
 
 export type KinEngineUndoOutcome =
   | KinEngineUndoResult
@@ -129,7 +129,7 @@ type PageRead =
   | { readonly ok: false; readonly problem: string; readonly retry?: boolean };
 
 /** What was read so far with the page before it, as one page that ends where that one does. */
-export function kinEngineHistoryMore(
+function kinEngineHistoryMore(
   held: KinEngineHistoryPage,
   earlier: KinEngineHistoryPage,
 ): KinEngineHistoryPage {

@@ -29,7 +29,7 @@ type HeldRule = {
 
 const mails = (count: number) => (count === 1 ? "1 email" : `${count} emails`);
 
-export const ruleHeldShown = (plan: RuleHeldPlan) =>
+const ruleHeldShown = (plan: RuleHeldPlan) =>
   plan.why === "sender_failed"
     ? plan.kind === "rule_held_run"
       ? {

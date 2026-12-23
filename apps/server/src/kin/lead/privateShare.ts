@@ -43,7 +43,7 @@ import { turnThreadSql } from "./turnThread.ts";
 type Turn = Omit<AgentIdentity, "wakeupId"> & { readonly wakeupId: string };
 export type ShareTo = { readonly chatId: KinChatId };
 
-export const privateShareShown = (plan: Pick<PrivateSharePlan, "kind" | "toName">) =>
+const privateShareShown = (plan: Pick<PrivateSharePlan, "kind" | "toName">) =>
   plan.kind === "private_send"
     ? {
         label: capText(`Send to ${plan.toName}`, 80),

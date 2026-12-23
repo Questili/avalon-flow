@@ -144,7 +144,7 @@ export const formatMorningSections = (sections: {
   ].join("\n\n");
 };
 
-export const isOwnerPerson = Effect.fn("SpaceBrief.isOwner")(function* (
+const isOwnerPerson = Effect.fn("SpaceBrief.isOwner")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {

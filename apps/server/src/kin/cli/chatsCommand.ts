@@ -61,7 +61,7 @@ const DRY_RUN_MARKER = "kin-clear-all-dry-run";
 export type ManagedRoot = { readonly label: string; readonly path: string };
 
 /** Pending migrations change the schema this command reads, so the server must run them first. */
-export const requireCurrentSchema = Effect.fn("kin.chats.requireCurrentSchema")(function* () {
+const requireCurrentSchema = Effect.fn("kin.chats.requireCurrentSchema")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const [kin] = yield* sql<{ latest: number | null }>`SELECT MAX(migration_id) AS latest
     FROM kin_sql_migrations`.pipe(Effect.orElseSucceed(() => [{ latest: null }]));

@@ -39,7 +39,7 @@ type Script = Array<{ i: number; readonly n: number; readonly of?: unknown }>;
 
 const IMPOSSIBLE = new Error("no such company");
 export const TOO_MUCH = new Error("too much to go through");
-export const NOTHING: Lin = { c: 0, t: new Map() };
+const NOTHING: Lin = { c: 0, t: new Map() };
 export const count = (n: number): Num => ({ lin: { c: Math.round(n * UNIT), t: new Map() } });
 export const word = (v: string): Sym => ({ sym: `'${v}` });
 const isWord = (key: string) => key.startsWith("'");

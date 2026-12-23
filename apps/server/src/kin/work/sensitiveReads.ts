@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatError, type KinOrgId } from "@t3tools/contracts";
 
 /** Built-in lists and the money templates; `files/agentSave.test.ts` checks it against both. */
-export const BUILT_IN_LISTS: ReadonlySet<string> = new Set([
+const BUILT_IN_LISTS: ReadonlySet<string> = new Set([
   "work",
   "clients",
   "contacts",

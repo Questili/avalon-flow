@@ -114,7 +114,7 @@ export function kinNoteMentionTargets(
 }
 
 /** Mention names for highlighting confirmed mentions on a stored comment. */
-export function kinNoteMentionNames(
+function kinNoteMentionNames(
   mentions: ReadonlyArray<KinEngineNoteMention>,
 ): ReadonlyArray<KinMentionName> {
   const out: Array<KinMentionName> = [];
@@ -177,7 +177,7 @@ interface NotesAsk {
   readonly viewer: string;
 }
 
-export function makeKinEngineNotesClient<R, ER>(
+function makeKinEngineNotesClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
   const readNotes = kinGuardedRead(

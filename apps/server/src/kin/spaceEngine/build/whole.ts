@@ -31,7 +31,7 @@ export const defsOf = (sources: ReadonlyArray<Source>): ReadonlyMap<string, Def>
   );
 
 /** `last` holds the newest version ever published of each Space, so an archived one counts on. */
-export const withDraft = (
+const withDraft = (
   live: ReadonlyArray<Source>,
   draft: Written,
   last: ReadonlyMap<string, number> = new Map(),

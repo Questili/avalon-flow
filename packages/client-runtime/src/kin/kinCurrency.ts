@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format a rate's day for React render, outside an Effect runtime.
-import { kinImpliedRate, kinRateShown, kinWhenFormat } from "@t3tools/contracts";
+import { kinWhenFormat } from "@t3tools/contracts";
 import type { KinCurrencyRate, KinMoney } from "@t3tools/contracts";
 
 import { kinMinorDigits, kinMoneyText } from "./kinLists.ts";
@@ -71,7 +71,7 @@ const dayFormat = kinWhenFormat("dateYear", { zone: "UTC" });
 export const kinRateDay = (day: string) => dayFormat.format(new Date(`${day}T00:00:00Z`));
 
 /** "₹84.25 per $1, as of 10 Nov 2026". */
-export function kinRateLine(rate: KinCurrencyRate, home: string): string {
+function kinRateLine(rate: KinCurrencyRate, home: string): string {
   const unit = kinMoneyText({
     minor: 10 ** kinMinorDigits(rate.currency),
     currency: rate.currency,
@@ -110,36 +110,6 @@ export interface KinSettledView {
   readonly implied: string;
   readonly difference: string | null;
   readonly impliedRate: KinRateDraft;
-}
-
-export function kinSettled(
-  invoice: KinMoney,
-  bank: KinMoney,
-  bankDay: string,
-  rates: KinRates | null,
-  storedRate?: string,
-): KinSettledView | null {
-  if (invoice.currency === bank.currency || invoice.minor === 0) return null;
-  const exact = storedRate ?? kinImpliedRate(invoice, bank);
-  const rate = exact.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
-  const impliedRate = { currency: invoice.currency, rate, asOf: bankDay };
-  const estimate = rates === null ? null : kinEstimate(invoice, rates);
-  const gap =
-    estimate === null || estimate.money.currency !== bank.currency
-      ? null
-      : bank.minor - estimate.money.minor;
-  return {
-    received: kinMoneyText(bank),
-    // Said as the invoice's payment row and the card say it: "a rate of 83.50".
-    implied: `a rate of ${kinRateShown(exact)}`,
-    difference:
-      gap === null || estimate === null
-        ? null
-        : gap === 0
-          ? `The same as the estimate at your rate.`
-          : `${kinMoneyText({ minor: Math.abs(gap), currency: bank.currency })} ${gap > 0 ? "more" : "less"} than the estimate at your rate (${estimate.text.replace(/^about /, "")}).`,
-    impliedRate,
-  };
 }
 
 /** "US Dollar (USD)", or the code alone where this device can't name it. */

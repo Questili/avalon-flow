@@ -535,7 +535,7 @@ export const KinRecipeLabelInput = Schema.Struct({
 export type KinRecipeLabelInput = typeof KinRecipeLabelInput.Type;
 
 /** The money lists one search box looks through, by the rules the Money place reads them. */
-export const KIN_MONEY_SEARCH_KINDS = ["invoices", "quotes", "expenses", "receipts"] as const;
+const KIN_MONEY_SEARCH_KINDS = ["invoices", "quotes", "expenses", "receipts"] as const;
 /**
  * What one search box looks through: Work and the light CRM's entries, and docs; with
  * `everything`, money entries and, for the owner level, what the agents remember (`memory`).

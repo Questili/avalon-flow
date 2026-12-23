@@ -78,7 +78,7 @@ export const kinPastedLines = (text: string): ReadonlyArray<string> =>
     .map((line) => (line.split("\t")[0] ?? "").trim());
 
 /** A copied cell as this field holds it, or why it can't be. */
-export function kinPastedValue(
+function kinPastedValue(
   { type }: Pick<KinEngineColumn, "type">,
   text: string,
   m: M,
@@ -116,7 +116,7 @@ export const kinColumnLeft = (key: string): string | undefined => kept.get(key)?
 export const kinColumnForget = (key: string) => void kept.delete(key);
 
 /** The newest rows in the order already on screen, so nothing moves under who types. */
-export function kinColumnRows(
+function kinColumnRows(
   shown: ReadonlyArray<KinEngineRow>,
   newest: ReadonlyArray<KinEngineRow>,
 ): ReadonlyArray<KinEngineRow> {

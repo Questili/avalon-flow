@@ -55,7 +55,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
  * company's set-up applies with no card. A set-up turn's changes, and a co-owner's first word, are
  * the agent's own suggestions, so they keep their cards.
  */
-export const ownerTypedAsk = Effect.fn("KinOwnerCards.ownerTypedAsk")(function* (lead: Lead) {
+const ownerTypedAsk = Effect.fn("KinOwnerCards.ownerTypedAsk")(function* (lead: Lead) {
   if ((yield* outsideStamp(lead)) !== undefined) return undefined;
   if ((yield* fileReadThisTurn(lead)) === "file") return undefined;
   const typed = yield* ownTypedTurn(lead);
@@ -71,7 +71,7 @@ export const ownerTypedAsk = Effect.fn("KinOwnerCards.ownerTypedAsk")(function* 
   return setUp ? undefined : personId;
 });
 
-export const askOwner = Effect.fn("KinOwnerCards.ask")(function* (
+const askOwner = Effect.fn("KinOwnerCards.ask")(function* (
   lead: Lead,
   input: {
     readonly chatId: string;

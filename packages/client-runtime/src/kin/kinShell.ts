@@ -24,7 +24,7 @@ const held = (shell: KinShell | null | undefined, id: KinSectionId) =>
   shell?.sections.find((section) => section.id === id);
 
 /** The section's own switch as stored, whatever the sections it needs say. */
-export function kinSectionSwitchOn(shell: KinShell | null | undefined, id: KinSectionId): boolean {
+function kinSectionSwitchOn(shell: KinShell | null | undefined, id: KinSectionId): boolean {
   return held(shell, id)?.on ?? true;
 }
 
@@ -40,18 +40,18 @@ export function kinSectionOn(shell: KinShell | null | undefined, id: KinSectionI
 }
 
 /** The section's name as this company says it: "Patients" for a renamed Clients. */
-export function kinSectionName(shell: KinShell | null | undefined, id: KinSectionId): string {
+function kinSectionName(shell: KinShell | null | undefined, id: KinSectionId): string {
   return (id === "clients" ? held(shell, id)?.name : undefined) ?? KIN_NAMES[id];
 }
 
 /** One of the section's records in a sentence: "client", or "patient" once renamed. */
-export function kinSectionNoun(shell: KinShell | null | undefined, id: "clients"): string {
+function kinSectionNoun(shell: KinShell | null | undefined, id: "clients"): string {
   const section = held(shell, id);
   return section?.noun ?? (section?.name === undefined ? "client" : lowerFirst(section.name));
 }
 
 /** Whether the company calls Clients something of its own. */
-export const kinSectionRenamed = (shell: KinShell | null | undefined): boolean =>
+const kinSectionRenamed = (shell: KinShell | null | undefined): boolean =>
   held(shell, "clients")?.name !== undefined;
 
 const upperFirst = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);

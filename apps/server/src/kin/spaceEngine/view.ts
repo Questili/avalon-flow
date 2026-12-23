@@ -194,7 +194,7 @@ const readInSight = (e: Eyes, kind: string, node: Node, r: Rec) => {
   return run(mine, node, r);
 };
 /** Everyone this record is waiting on, worked out only from what this viewer may know. */
-export const visibleWaits = (e: Eyes, k: CKind, r: Rec): Waiting[] => {
+const visibleWaits = (e: Eyes, k: CKind, r: Rec): Waiting[] => {
   if (r.undone || !k.waits.length || !k.done || (e.see && !e.see(r))) return [];
   const done = readInSight(e, k.name, k.done, r);
   if (done === undefined || done === true) return [];
@@ -234,4 +234,3 @@ export const waitsFor = (x: Cx, k: CKind, r: Rec): Waiting[] =>
           by: w.until ? run(x, w.until, r) : null,
           ...(w.say ? { say: w.say } : {}),
         }));
-export const waiting = (x: Cx, k: CKind, r: Rec): boolean => waitsFor(x, k, r).length > 0;

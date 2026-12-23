@@ -78,7 +78,7 @@ export const actCardVia = (wakeupId: string, agentId: string, agentName: string)
   `card:${wakeupId}:${agentId}:${agentName.trim() || agentId}`;
 
 /** Deterministic request id for a card tap so tapping twice acts once. */
-export const actCardRequestId = (widgetId: string, commands: ReadonlyArray<SpaceActCmd>) =>
+const actCardRequestId = (widgetId: string, commands: ReadonlyArray<SpaceActCmd>) =>
   `space-act:${widgetId}:${shortHash(toJson(commands), 16)}`;
 
 /** Resolves the live `SpaceStore` from context (`SpaceRecords`, `SpaceBuildHost`, or `KinServer`). */

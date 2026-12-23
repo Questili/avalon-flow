@@ -313,7 +313,7 @@ const rescaled = (text: string, from: number, to: number) => {
  * held to it, so what goes into a step always fits; past 64 bits SQLite gives a fraction of about
  * the right size, which this leaves blank too. It names the text once, so nesting doesn't grow.
  */
-export const exactly = (n: string, places: number) => {
+const exactly = (n: string, places: number) => {
   const past = BigInt(largest(places)) + 1n;
   return `nullif(nullif(max(-${past}, min(${past}, ${n})), ${past}), -${past})`;
 };

@@ -56,7 +56,7 @@ import { whoIs } from "./them.ts";
  * How far one agent turn may lead to another through Spaces. What a woken agent changes waits for a
  * tap (`triggerMaker`), so this holds only for a turn a person joined.
  */
-export const MAX_CHAIN_DEPTH = 2;
+const MAX_CHAIN_DEPTH = 2;
 /** More than this in one look is one notice with the count. */
 export const ONE_BY_ONE = 5;
 /** What one trigger may do in an hour. Past it, what comes waits and is told together. */
@@ -74,7 +74,7 @@ const isQueueRefusal = Schema.is(
   ]),
 );
 /** An answer that trying again won't change. Anything else is trouble that passes. */
-export const isRefusal = (error: unknown) =>
+const isRefusal = (error: unknown) =>
   isQueueRefusal(error) || (isChatError(error) && error.reason !== "unavailable");
 
 export type ChainInfo = {
@@ -122,7 +122,7 @@ export const traceChain = Effect.fn("SpaceTriggers.traceChain")(function* (
   return { depth: maxDepth, triggers: [...triggers] };
 });
 
-export const loopReason = (triggerId: string, chain: ChainInfo): string | undefined => {
+const loopReason = (triggerId: string, chain: ChainInfo): string | undefined => {
   if (chain.triggers.includes(triggerId)) {
     return "Skipped: it was set off by its own work, which would go round in a loop.";
   }

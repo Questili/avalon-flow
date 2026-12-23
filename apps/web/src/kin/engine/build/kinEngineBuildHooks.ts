@@ -2,7 +2,7 @@ import { makeKinEngineBuildHooks } from "@t3tools/client-runtime/kin/engine/buil
 
 import { kinHookApp } from "../../kinHookApp";
 
-export const kinEngineBuildHooks = makeKinEngineBuildHooks(kinHookApp);
+const kinEngineBuildHooks = makeKinEngineBuildHooks(kinHookApp);
 export const {
   useKinEngineStarters,
   useKinEngineStarterPage,

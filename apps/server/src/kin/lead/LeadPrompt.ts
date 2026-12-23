@@ -145,7 +145,6 @@ export {
   KinLeadPromptError,
   type KinLeadPromptInput,
   ownMailboxLine,
-  PASSED_ON_SPEAKER,
   PROMPT_HEADINGS,
   QUOTE_LABELS,
   REPLY_SHAPE,

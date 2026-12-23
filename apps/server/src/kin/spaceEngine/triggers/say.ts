@@ -57,7 +57,7 @@ export const whenSays = (c: C, space: string, when: KinEngineTriggerWhen, home: 
 };
 
 /** Whom a definition tells, with `me` as whoever reads or runs it. */
-export const whoSays = (
+const whoSays = (
   c: C,
   space: string,
   when: Automation["when"],

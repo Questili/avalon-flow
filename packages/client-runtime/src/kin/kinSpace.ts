@@ -11,8 +11,6 @@ import {
   kinSpaceIsBuiltin,
   type KinSpaceBlock,
   type KinSpaceContainer,
-  type KinSpaceList,
-  type KinSpaceView,
 } from "@t3tools/contracts";
 import { mSource, msg, type M } from "gt-i18n";
 
@@ -117,10 +115,6 @@ export const KIN_SPACE_COPY = {
   openRecord: msg("Open the record"),
   stepFailed: msg("These steps changed since you opened them. Reload the record to see them."),
 } as const;
-
-/** The lists' fields and rows the host sent, by list. */
-export const kinSpaceListView = (view: KinSpaceView, list: KinSpaceList) =>
-  view.lists.find((one) => one.list === list) ?? { list, fields: [], rows: [], more: 0 };
 
 /** A company-zoned calendar day for a Space cell, omitting the current year. */
 export function kinSpaceDay(

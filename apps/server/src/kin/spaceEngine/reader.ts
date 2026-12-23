@@ -146,7 +146,7 @@ export const back = (n: number | bigint, places: number) =>
     ? (places ? Number(n) / scale(places) : Number(n)) || 0
     : null;
 /** Adds without losing a digit on the way: a total may pass the largest and come back. */
-export const adding = (total: number | bigint, v: number): number | bigint => {
+const adding = (total: number | bigint, v: number): number | bigint => {
   if (typeof total === "bigint") return total + BigInt(v);
   const next = total + v;
   return Number.isSafeInteger(next) ? next : BigInt(total) + BigInt(v);
@@ -161,7 +161,7 @@ const plus = (a: number, pa: number, b: number, pb: number, sign: number, p: num
 const times = (a: number, pa: number, b: number, pb: number) =>
   back(whole(a, pa) * whole(b, pb), pa + pb);
 /** Whole-number division, half away from zero. */
-export const divide = (top: bigint, under: bigint): bigint => {
+const divide = (top: bigint, under: bigint): bigint => {
   const minus = top < 0n !== under < 0n;
   const t = top < 0n ? -top : top;
   const u = under < 0n ? -under : under;
@@ -271,7 +271,6 @@ const FACT = {
   changed_at: "changed",
   stage_since: "since",
 } as const;
-export const fact = (r: Rec, name: keyof typeof FACT): string => r[FACT[name]];
 
 const compare = (o: string, p: Cell, q: Cell): boolean => {
   const [a, b] = [p as number, q as number];

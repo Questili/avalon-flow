@@ -165,7 +165,7 @@ export const pageComing = Effect.fn("KinPulse.pageComing")(function* (
 });
 
 /** One morning page's body: only sections with something to say. */
-export const morningBody = (sections: {
+const morningBody = (sections: {
   readonly needsYou: ReadonlyArray<string>;
   readonly figureGroups?: ReadonlyArray<SpaceBriefFigureGroup>;
   readonly comingUp: ReadonlyArray<string>;
