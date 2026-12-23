@@ -849,6 +849,13 @@ const seedEveryday = Effect.gen(function* () {
     ...day("2026-11-07"),
     fields: { vendor: "Cloudmill", paidWith: "card" },
   });
+  // A draft whoever leads the project works on.
+  yield* make("Second batch", {
+    list: "invoices",
+    state: "open",
+    projectId: KinRecordId.make(site!.id),
+    amount: { minor: 250_000, currency: "INR" },
+  });
   // Its day has passed and nobody has paid it yet.
   yield* make("Domain", {
     list: "subscriptions",
@@ -1445,6 +1452,7 @@ describe("Space movein one-time transfer", () => {
         assert.deepStrictEqual(said("sees_less"), []);
         assert.deepStrictEqual(said("changes_less"), []);
         assert.deepStrictEqual(said("changes_more"), [
+          "Dev: take one out of its project in Invoices (1)",
           "Dev: take one out of its project in Work (1)",
           "Zoya: take one out of its project in Work (1)",
         ]);
