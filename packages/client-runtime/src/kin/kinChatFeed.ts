@@ -42,6 +42,7 @@ import {
 } from "./kinInboxModel.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinAskTurnKey, kinPostedReplyWakeup, kinReplyKey, type KinHeldDraft } from "./kinLive.ts";
+import { kinEvenTables } from "./kinEvenTables.ts";
 import { kinDatesAsRead } from "./kinReadDates.ts";
 import { kinSentences } from "./kinScreenState.ts";
 import type { KinSynced } from "./kinStreams.ts";
@@ -1142,7 +1143,7 @@ export function kinBlocksOnOwnLines(body: string): string {
  */
 export const kinBodyMarkdown = (body: string) =>
   replaceMarkdownImages(
-    kinDatesAsRead(kinThreadLinksAsWords(kinBlocksOnOwnLines(body))),
+    kinDatesAsRead(kinEvenTables(kinThreadLinksAsWords(kinBlocksOnOwnLines(body)))),
     (source, _alt, written) => (OUTSIDE_SOURCE.test(source) ? written : null),
   ).replace(HTML_IMAGE, (tag) => (HTML_OUTSIDE_SOURCE.test(tag) ? tag : "Image"));
 
