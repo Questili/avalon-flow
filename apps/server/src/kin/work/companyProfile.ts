@@ -342,6 +342,12 @@ const profileOf = (stored: Effect.Success<ReturnType<typeof storedProfile>>) => 
   } satisfies KinCompanyProfile;
 };
 
+/** The days a company works, 0 for Sunday: those of anyone who hasn't said their own. */
+export const workingDays = Effect.fn("KinCompanyProfile.workingDays")(function* (orgId: KinOrgId) {
+  const { daysOff } = profileOf(yield* storedProfile(orgId));
+  return [0, 1, 2, 3, 4, 5, 6].filter((day) => !daysOff.includes(day));
+});
+
 /** The reference rates a company with them on reads, into its home currency. */
 const withReference = Effect.fn("KinCompanyProfile.withReference")(function* (
   stored: Effect.Success<ReturnType<typeof storedProfile>>,

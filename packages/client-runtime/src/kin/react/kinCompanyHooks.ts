@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { KinBillSendersResult, KinCompanyProfile, KinMessageRef } from "@t3tools/contracts";
+import {
+  KIN_NO_CURRENCY,
+  type KinBillSendersResult,
+  type KinCompanyProfile,
+  type KinMessageRef,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -82,7 +87,8 @@ export function makeKinCompanyHooks<R, ER>(
 
   /** The company's home currency, which a form starts amounts in: every member reads it, rates or not. */
   function useKinHomeCurrency(target: KinScreenTarget) {
-    return useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.homeCurrency;
+    const home = useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.homeCurrency;
+    return home === KIN_NO_CURRENCY ? undefined : home;
   }
 
   /** Whether the company was made new and its country is not chosen: no money is recorded until it is. */
@@ -90,7 +96,7 @@ export function makeKinCompanyHooks<R, ER>(
     return useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.countryNeeded === true;
   }
 
-  /** The company's country, which decides whether forms ask for India's tax fields. */
+  /** The company's country, which decides the tax fields its forms ask for. */
   function useKinCompanyCountry(target: KinScreenTarget) {
     return useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.country;
   }

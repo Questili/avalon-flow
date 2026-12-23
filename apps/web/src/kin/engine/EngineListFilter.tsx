@@ -861,7 +861,7 @@ function RangeFilterEditor(props: {
   return (
     <>
       <div className="text-xs font-medium text-muted-foreground">
-        {isMoney ? `${column.label} (${currency})` : column.label}
+        {isMoney && currency !== KIN_NO_CURRENCY ? `${column.label} (${currency})` : column.label}
       </div>
       <form
         className="flex flex-col gap-2"

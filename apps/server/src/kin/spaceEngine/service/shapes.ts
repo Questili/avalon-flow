@@ -1,4 +1,5 @@
 import {
+  KIN_NO_CURRENCY,
   kinDayName,
   type KinEngineCell,
   type KinEngineColumn,
@@ -322,7 +323,10 @@ export const toldBy = (field: CKind["fields"][string] | undefined) => {
 };
 
 /** What a form offers beside the company's own. All of them in every form would double a page. */
-const OFFERED = ["USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY"];
+const OFFERED =
+  "USD EUR GBP AED SGD AUD CAD JPY BHD BRL CHF CNY DKK HKD INR KWD MXN NOK NZD OMR PLN QAR SAR SEK ZAR".split(
+    " ",
+  );
 
 type Asking = {
   readonly c: C;
@@ -490,18 +494,21 @@ export const addDoable = (
       about?.currency === asking.lookup.home;
     return !here && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
   });
-  if (kind.cur === "@" && asks.some((field) => field.type._tag === "money"))
+  if (kind.cur === "@" && asks.some((field) => field.type._tag === "money")) {
+    // A company whose country isn't chosen has none to start from, so it is asked up front.
+    const { home } = asking.lookup;
+    const known = home === KIN_NO_CURRENCY ? [] : [home];
     asks.push({
       name: "currency",
       label: "Currency",
       type: {
         _tag: "choice",
-        of: [...new Set([asking.lookup.home, ...OFFERED])].map((id) => ({ id, label: id })),
+        of: [...new Set([...known, ...OFFERED])].map((id) => ({ id, label: id })),
       },
       need: true,
-      start: asking.lookup.home,
-      more: true,
+      ...(known.length === 0 ? {} : { start: home, more: true }),
     });
+  }
   const label = kindWords(kindName, kind.d as never).add;
   const holds = heldBy(asking, kindName);
   return {

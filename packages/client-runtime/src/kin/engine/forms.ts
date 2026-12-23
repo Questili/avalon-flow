@@ -305,7 +305,8 @@ export function kinFieldSent(
       const held = currencyOf(field.start);
       const currency = held ?? context.currency;
       const read = parseKinMoney(size, currency ?? "");
-      if ("error" in read) return problem(COPY.badAmount);
+      if ("error" in read)
+        return problem(currency === undefined ? COPY.noCurrency : COPY.badAmount);
       const { minor, currency: typed } = read.money;
       // A guess may be wrong: then what the person typed goes, and the host says if it can't be.
       const sure = held !== undefined || context.sure === true;
