@@ -50,8 +50,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { personCanReadChat } from "../chat/memberAccess.ts";
+import { chatRecordId, personCanReadChat } from "../chat/memberAccess.ts";
 import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
+import { chatRefsFor, recordChatName } from "../chat/recordChat.ts";
 import { visibleToPeople } from "../chat/sharing.ts";
 import { MemoryCache } from "../memory/MemoryCache.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
@@ -159,6 +160,11 @@ type Push = {
   readonly topic: KinPushTopic;
   /** A chat's name, titled "<name> · 3 new" when the reader has more than one unread there. */
   readonly countTitle?: string;
+  /** The record its chat is about: each reader's titles have that by the name they are shown. */
+  readonly about?: {
+    readonly recordId: string;
+    readonly called: (name: string) => Pick<Push, "title" | "countTitle">;
+  };
   /** A chat's topic: the newest message position the banner covers, which settles it once read. */
   readonly seq?: number;
   readonly data: KinPushData;
@@ -547,10 +553,46 @@ const make = Effect.gen(function* () {
       people,
       taskChat,
       taskRecordId,
+      recordId: row === undefined ? null : chatRecordId(row.team_id, taskRecordId),
       twoPersonTask,
       name: row?.title ?? (direct ? (row?.agent ?? "Avalon Flow") : "Group"),
     };
   });
+
+  /** A push's titles, for whoever its chat is called this by. */
+  const titled = (
+    chat: Effect.Success<ReturnType<typeof chatName>>,
+    called: (name: string) => Pick<Push, "title" | "countTitle">,
+  ) => ({
+    ...called(chat.name),
+    ...(chat.recordId === null
+      ? {}
+      : {
+          about: {
+            recordId: chat.recordId,
+            called: (name: string) => called(recordChatName(chat.name, { title: name })),
+          },
+        }),
+  });
+  /** The titles this reader is sent, read as it goes out. Unread, it keeps the chat's own name. */
+  const titlesFor = Effect.fn("KinPushSender.titlesFor")(
+    function* (orgId: KinOrgId, personId: KinPersonId, { title, countTitle, about }: Push) {
+      const ref =
+        about === undefined
+          ? undefined
+          : (yield* chatRefsFor(orgId, personId, [about.recordId])).get(about.recordId);
+      return ref === undefined ? { title, countTitle } : about!.called(ref.title);
+    },
+    (effect, _orgId, _personId, { title, countTitle }) =>
+      effect.pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.catch((error) =>
+          Effect.logWarning("Kin couldn't read what a push's chat is about.", {
+            error: error._tag,
+          }).pipe(Effect.as({ title, countTitle })),
+        ),
+      ),
+  );
 
   /** Whether `personId` is currently in their quiet hours (alerts muted), on their own clock. */
   const holdNow = (orgId: KinOrgId, personId: KinPersonId) =>
@@ -909,15 +951,18 @@ const make = Effect.gen(function* () {
     const push: Push = {
       category: "kin.message",
       channel: brief ? "kin.briefs" : "kin.messages",
-      title: kinBannerTitle(chat, author, kind(answersAnyone)),
+      ...titled(chat, (name) => ({
+        title: kinBannerTitle({ ...chat, name }, author, kind(answersAnyone)),
+        ...(topic === chatTopic(row.chat_id)
+          ? { countTitle: chat.direct ? (author ?? name) : name }
+          : {}),
+      })),
       body: kinBodyAfterKind(chat, body, kind(answersAnyone)) || "New message",
       chatId: row.chat_id,
       source: messageId,
       collapseId: kinPushCollapseId(orgId, row.chat_id, messageId),
       topic,
-      ...(topic === chatTopic(row.chat_id)
-        ? { countTitle: chat.direct ? (author ?? chat.name) : chat.name, seq: row.seq }
-        : {}),
+      ...(topic === chatTopic(row.chat_id) ? { seq: row.seq } : {}),
       data: {
         kin: 1,
         orgId,
@@ -1103,7 +1148,9 @@ const make = Effect.gen(function* () {
     return {
       ...kind,
       channel: greeting !== undefined ? "kin.briefs" : kinCardChannel(cardKind),
-      title: kinBannerTitle(chat, row.author_name, cardKind),
+      ...titled(chat, (name) => ({
+        title: kinBannerTitle({ ...chat, name }, row.author_name, cardKind),
+      })),
       body: kinBodyAfterKind(chat, kind.body, cardKind),
       chatId: row.chat_id,
       source: row.message_id,
@@ -1198,6 +1245,8 @@ const make = Effect.gen(function* () {
       readonly delivery: KinPushDelivery;
       readonly quietReCheck: boolean | undefined;
       readonly reason: KinWhyCode | undefined;
+      readonly title: string;
+      readonly countTitle?: string | undefined;
       readonly badge: number;
       readonly subject: KinPushSubject | undefined;
       readonly landing: KinPushLanding | undefined;
@@ -1283,10 +1332,10 @@ const make = Effect.gen(function* () {
       topical &&
       recipient.unread > 1 &&
       recipient.firstUnread !== undefined &&
-      push.countTitle !== undefined &&
+      recipient.countTitle !== undefined &&
       push.chatId !== undefined
         ? {
-            title: `${push.countTitle} · ${recipient.unread} new`,
+            title: `${recipient.countTitle} · ${recipient.unread} new`,
             landing: {
               _tag: "chat" as const,
               chatId: push.chatId,
@@ -1304,7 +1353,7 @@ const make = Effect.gen(function* () {
     const collapseId = topical
       ? kinTopicCollapseId(environmentId, orgId, push.topic)
       : push.collapseId;
-    const title = recap?.title ?? push.title;
+    const title = recap?.title ?? recipient.title;
     for (let pass = 0; pass < 2; pass += 1) {
       quietNow = false;
       if (device.platform === "android") {
@@ -1488,6 +1537,8 @@ const make = Effect.gen(function* () {
         delivery: KinPushDelivery;
         quietReCheck: boolean | undefined;
         reason: KinWhyCode | undefined;
+        title: string;
+        countTitle?: string | undefined;
         badge: number;
         subject: KinPushSubject | undefined;
         landing: KinPushLanding | undefined;
@@ -1510,6 +1561,7 @@ const make = Effect.gen(function* () {
         delivery: recipient.delivery,
         quietReCheck: recipient.quietReCheck,
         reason: recipient.reason,
+        ...(yield* titlesFor(orgId, recipient.personId, push)),
         badge: yield* badgeFor(orgId, recipient.personId),
         subject: recipient.subject,
         landing: recipient.landing,
@@ -1544,11 +1596,11 @@ const make = Effect.gen(function* () {
     }
     if (push.desktop !== false && (yield* desktop.listeningIn(orgId))) {
       const notices = [];
-      for (const [personId, { delivery, subject, landing }] of recipients) {
+      for (const [personId, { delivery, title, subject, landing }] of recipients) {
         if (delivery === "badge" || !(yield* desktop.listening(orgId, personId))) continue;
         // Check the source again before sending, just as sendTo does for phones.
         if (!(yield* sql.withTransaction(sourceCurrent(orgId, personId, push, true)))) continue;
-        notices.push({ personId, delivery, subject, landing });
+        notices.push({ personId, delivery, title, subject, landing });
       }
       yield* desktop.offer(orgId, push, notices);
     }

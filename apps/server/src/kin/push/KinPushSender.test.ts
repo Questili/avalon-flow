@@ -43,6 +43,7 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import { layerKinAuthTest, repairProofKey } from "../auth/ProofKeySessions.testkit.ts";
 import { deviceBlockState, letBackIn } from "../auth/ProofKeySessions.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { RECORD_CHAT_NAME } from "../chat/recordChat.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinApnsTransport, type KinApnsPush, type KinApnsResult } from "./Apns.ts";
@@ -53,6 +54,7 @@ import { KinPushDevices, type KinPushCaller } from "./KinPushDevices.ts";
 import { KinPushPresence } from "./KinPushPresence.ts";
 import * as Devices from "./KinPushDevices.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { addHalfShown } from "../spaceEngine/tasks.testkit.ts";
 import { layerTrusting, watcher } from "./KinPushPresence.testkit.ts";
 import { markBellRead, tell, type News } from "../bell/bell.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
@@ -2262,6 +2264,40 @@ describe("KinPushSender", () => {
       yield* sql`UPDATE auth_sessions SET revoked_at = ${T} WHERE session_id = 'sess-member'`;
       assert.deepStrictEqual(yield* recipients(null, null), []);
     }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("a chat about a record rings each person by the name they are shown", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${owner}`;
+      const record = yield* addHalfShown(orgId, owner, member);
+      yield* sql`UPDATE kin_chats SET title = ${RECORD_CHAT_NAME}, task_record_id = ${record}
+        WHERE chat_id = 'chat_team'`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('h_dev', 'org_01', 'dev', 'Dev', ${T}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+          person_id, role, joined_at)
+        VALUES ('m_dev', 'org_01', 'chat_team', 'person', 'h_dev', 'member', ${T})`;
+      const desktop = yield* DesktopNotices.KinDesktopNotices;
+      const laptop = yield* desktop.listen(orgId, member, AuthSessionId.make("sess-laptop"));
+      const messageId = yield* postMessage(
+        sql,
+        { personId: KinPersonId.make("h_dev"), memberId: "m_dev" },
+        "posted",
+        { mentions: ["m_owner", "m_priya"] },
+      );
+      yield* notify({ _tag: "message", orgId, messageId });
+      const titles = new Map(
+        apns.sent.map(({ token: phone, payload }) => [
+          phone,
+          (payload as { aps: { alert: { title: string } } }).aps.alert.title,
+        ]),
+      );
+      assert.strictEqual(titles.get(ownerPhone), "Mug · Andheri · Dev");
+      assert.strictEqual(titles.get(memberPhone), "Mug · Dev");
+      assert.strictEqual((yield* Queue.take(laptop)).title, "Mug · Dev");
+    }).pipe(Effect.scoped, Effect.provide(build(apns)));
   });
 
   it.effect("a phone whose session expired hears nothing until it signs in again", () => {

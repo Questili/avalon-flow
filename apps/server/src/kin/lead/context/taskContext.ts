@@ -25,9 +25,14 @@ export const taskContext: LeadContextProvider = {
   requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.liveTurn],
   entries: Effect.fnUntraced(function* (ctx) {
     const chat = ctx.laneChat;
-    if (chat?.task === undefined || chat.archivedAt !== null || chat.chatId !== ctx.lane?.chatId)
+    if (
+      chat == null ||
+      chat.taskRecordId === null ||
+      chat.archivedAt !== null ||
+      chat.chatId !== ctx.lane?.chatId
+    )
       return [];
-    const recordId = chat.task.key;
+    const recordId = chat.taskRecordId;
     const { orgId, clip } = ctx;
     const block = yield* Effect.gen(function* () {
       const behind = ctx.ownerOnly ? undefined : yield* turnPeople(ctx.input);
@@ -42,22 +47,23 @@ export const taskContext: LeadContextProvider = {
       );
       const [first, ...others] = views;
       if (first === undefined || others.some((view) => view === undefined)) return null;
-      const facts = Object.values(first.cKind.fields)
-        .filter((field) =>
-          views.every((view) => view !== undefined && field.name in view.row.cells),
-        )
-        .flatMap((field) => {
-          const value = first.row.cells[field.name];
-          if (value === null || value === undefined || value === "") return [];
-          return [[field.name, typeof value === "string" ? clip(value, 600) : value] as const];
-        });
+      const cells = Object.fromEntries(
+        Object.entries(first.row.cells).filter(([name]) =>
+          views.every((view) => view !== undefined && name in view.row.cells),
+        ),
+      );
+      const facts = Object.values(first.cKind.fields).flatMap((field) => {
+        const value = cells[field.name];
+        if (value === null || value === undefined || value === "") return [];
+        return [[field.name, typeof value === "string" ? clip(value, 600) : value] as const];
+      });
       const turn = { orgId, wakeupId: ctx.input.wakeupId };
       yield* sensitiveShown(turn);
       const store = yield* spaceStore();
       for (const who of readers) yield* markShown(turn, store, who, [first.id]);
       return quote("Record this chat is about", {
         id: first.id,
-        title: clip(recordTitle(first.cKind, first.row), 200),
+        title: clip(recordTitle(first.cKind, { id: first.id, cells }), 200),
         space: first.space,
         kind: first.kind,
         facts: Object.fromEntries(facts.slice(0, FACTS_SHOWN)),
