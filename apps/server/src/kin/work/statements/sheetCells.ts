@@ -1,5 +1,7 @@
 import * as DateTime from "effect/DateTime";
 
+import { DAY_MS } from "../../durations.ts";
+
 /** What a spreadsheet shows for a stored number: a day, a time, a percentage, or the number itself. */
 
 // Formats every spreadsheet knows by number and never writes down (ECMA-376, 18.8.30).
@@ -20,8 +22,6 @@ const isBuiltInDay = (id: number) =>
 
 export const formatCode = (id: number, own: ReadonlyMap<number, string>) =>
   own.get(id) ?? (isBuiltInDay(id) ? "d/m/y" : (BUILT_IN[id] ?? ""));
-
-const DAY_MS = 86_400_000;
 
 export const shownNumber = (value: number, code: string, from1904: boolean) => {
   // Only the first part is for a number above nothing; words, colours and escapes aren't codes.

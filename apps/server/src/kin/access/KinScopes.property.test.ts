@@ -311,10 +311,7 @@ const install = (w: World) =>
         crew: w.projects[at]!.members.map(seeded.person),
       });
     // A project can't take on someone who has left, so they leave while still named on it.
-    for (const [at, id] of NAMES.entries())
-      if (peopleOf(w)[at]!.removed)
-        yield* seeded.sql`UPDATE kin_people SET removed_at = 1
-          WHERE person_id = ${seeded.person(id)}`;
+    for (const [at, id] of NAMES.entries()) if (peopleOf(w)[at]!.removed) yield* seeded.leave(id);
     yield* seeded.scopes.syncMemberships(seeded.orgId);
     for (const id of PROJECTS) yield* seeded.scopes.openWithRecord(seeded.orgId, seeded.record(id));
     const scope = (key: ScopeKey): KinScopeId =>
