@@ -780,7 +780,9 @@ roles:
   };
   const rule = `    rules:\n      some: {say: "Add a seat.", is: "seats > 0"}\n`;
   assert.deepStrictEqual(said(rule, ""), ["Removed rule: “Add a seat.”"]);
-  assert.deepStrictEqual(said("seats > 0", "seats > -9"), ["Rule changed: “Add a seat.”"]);
+  assert.deepStrictEqual(said("seats > 0", "seats > -9"), [
+    "Changes what this rule checks: “Add a seat.”",
+  ]);
   assert.deepStrictEqual(said('start: "8"', 'start: "10"'), [
     "Changes how seats is filled in on jobs.",
   ]);

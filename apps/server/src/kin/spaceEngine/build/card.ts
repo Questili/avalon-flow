@@ -477,6 +477,8 @@ function stopsOf(before: Side, after: Side, isNew: IsNew, holds: Holds) {
   }
   const rules = new Set<string>();
   const dropped = new Set<string>();
+  /** Same words, another test: nothing else on the card would say it. */
+  const changed = new Set<string>();
   const told = new Set<string>();
   const inside = new Set<string>();
   for (const kind of new Set([...Object.keys(after.def.kinds), ...Object.keys(before.def.kinds)])) {
@@ -488,7 +490,7 @@ function stopsOf(before: Side, after: Side, isNew: IsNew, holds: Holds) {
     for (const one of fresh) {
       const { part } = one;
       const ofNew = part && before.def.kinds[kind]?.[part.in]?.[part.name] === undefined;
-      if (old.some((was) => was.say === one.say)) inside.add(`Rule changed: “${one.say}”`);
+      if (old.some((was) => was.say === one.say)) changed.add(one.say);
       else if (ofNew) inside.add(`New rule: “${one.say}”`);
       else rules.add(one.say);
     }
@@ -506,7 +508,7 @@ function stopsOf(before: Side, after: Side, isNew: IsNew, holds: Holds) {
     }
   }
   const quoted = (title: string, says: ReadonlySet<string>) =>
-    `${title}${says.size === 1 ? "" : "s"}: ${[...says].map(quote).join(" ")}`;
+    `${says.size === 1 ? title : title.replace("this rule checks", "these rules check").replace(/rule$/, "rules")}: ${[...says].map(quote).join(" ")}`;
   const both = rules.size > 2 ? [...rules].slice(0, 2) : [...rules];
   return {
     more: told.size
@@ -519,14 +521,17 @@ function stopsOf(before: Side, after: Side, isNew: IsNew, holds: Holds) {
       ...allNamed("Removes", gone, true),
       ...(dropped.size ? must([quoted("Removed rule", dropped)]) : []),
     ],
-    stops: rules.size
-      ? [
-          {
-            say: quoted("New rule", rules),
-            short: `${quoted("New rule", new Set(both))}${both.length < rules.size ? ` and ${rules.size - both.length} more` : ""}`,
-          },
-        ]
-      : [],
+    stops: [
+      ...(changed.size ? must([quoted("Changes what this rule checks", changed)]) : []),
+      ...(rules.size
+        ? [
+            {
+              say: quoted("New rule", rules),
+              short: `${quoted("New rule", new Set(both))}${both.length < rules.size ? ` and ${rules.size - both.length} more` : ""}`,
+            },
+          ]
+        : []),
+    ],
     inside: [...inside],
   };
 }
