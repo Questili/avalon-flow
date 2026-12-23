@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# With the owner's GitHub connected, Kin watches it on its own. A teammate's PR gets one signed review
-# and one line to the owner. A teammate's "/avalon" on it gets an answer in the thread from a turn that
+# With the owner's GitHub connected, Kin watches it on its own. A teammate's PR gets one signed review.
+# The owner hears only that it blocks: chatter about it stays on GitHub. A teammate's "/avalon" on it gets an answer in the thread from a turn that
 # has no shell, so nothing is pushed for them. The owner's avalon label on their own issue gets a PR
 # that closes it. A stranger's "/kin" and the agent's own signed words start nothing, and a restart
 # neither loses what happened while the server was down nor handles anything twice. All on the fake GitHub.
@@ -40,8 +40,8 @@ SIGN_DIR="$(dirname "$(find "$(dirname "$VERIFY")" -type f -path '*kin/gh-sign/g
 AGENT_ENV="export PATH=\"$SIGN_DIR:$FAKE:\$PATH\" KIN_AGENT_NAME=\"Chief of staff\" KIN_FAKE_GH=\"$FAKE/state\";"
 turn() { jq -nc --argjson calls "$2" '{calls:$calls,reply:""}' >"$VERIFY/turns/$1.json"; } # <id> <calls>
 shell() { jq -nc --arg command "$AGENT_ENV $1" '{name:"shell",arguments:{command:$command}}'; }
-review() { jq -nc --arg repo "$REPO" --argjson number "$1" --arg body "$2" '{name:"kin_github_review",arguments:{$repo,$number,$body}}'; }
-line() { jq -nc --arg text "$1" '{name:"kin_send",arguments:{$text,level:"quiet"}}'; }
+review() { jq -nc --arg repo "$REPO" --argjson number "$1" --arg body "$2" --arg event "${3:-COMMENT}" '{name:"kin_github_review",arguments:{$repo,$number,$body,$event}}'; }
+line() { jq -nc --arg text "$1" --arg level "$2" '{name:"kin_send",arguments:{$text,$level}}'; }
 ran() { # <id> <what>
   for _ in $(seq 1 120); do [[ -f "$VERIFY/turns/$1.result.json" ]] && return 0; sleep 1; done
   fail "$2"
@@ -57,20 +57,21 @@ signed_review() {
 before=$(woke)
 next_number() { world show | jq --arg repo "$REPO" '[.items[] | select(.repo == $repo)] | length + 1'; }
 
-# 1. A teammate opens a PR: one review, signed, the 👀 on it, and one line to the owner.
+# 1. A teammate opens a PR: one review, signed, the 👀 on it, and one line to the owner as it blocks.
 PR="$(next_number)"
-turn "rev-$RUN" "[$(review "$PR" "Looks right: one small naming nit ($RUN)."),$(line "Reviewed the hello PR ($RUN).")]"
+turn "rev-$RUN" "[$(review "$PR" "It logs everyone out ($RUN)." REQUEST_CHANGES),$(line "Reviewed the hello PR ($RUN)." quiet),$(line "Add hello logs everyone out: hold the merge ($RUN)." now)]"
 opened=$(world open "{\"repo\":\"$REPO\",\"pull\":true,\"author\":\"dev-teammate\",\"association\":\"MEMBER\",\"title\":\"Add hello\",\"body\":\"Adds hello.js [kv:rev-$RUN]\",\"headRef\":\"rename-$RUN\"}")
 [[ "$opened" == "$PR" ]] || fail "the PR is #$opened, not #$PR"
 wait_for "select count(*) from kin_github_handled where trigger_key = 'review:${REPO}#$PR'" 1 \
   "the teammate's PR wasn't taken up for review"
 ran "rev-$RUN" "the teammate's PR didn't start a turn"
 [[ "$(reviews)" == 1 ]] || fail "the PR got $(reviews) reviews, not one: $(cat "$VERIFY/turns/rev-$RUN.result.json")"
-signed_review "Looks right: one small naming nit ($RUN)." ||
+signed_review "It logs everyone out ($RUN)." ||
   fail "the review isn't signed with the agent's line and marker: $(world show | jq -c .reviews)"
 expect_in "$(world show)" "\"on\":\"$REPO/issues/$PR/reactions\",\"content\":\"eyes\"" "no 👀 on the PR"
-wait_for "select count(*) from kin_messages where author_kind = 'agent' and body = 'Reviewed the hello PR ($RUN).'" 1 \
-  "the owner wasn't told once, in one line"
+wait_for "select count(*) from kin_messages where author_kind = 'agent' and body = 'Add hello logs everyone out: hold the merge ($RUN).'" 1 \
+  "the owner wasn't told once that the PR is blocked"
+expect_no_row "select body from kin_messages where body = 'Reviewed the hello PR ($RUN).'" "the owner's chat got chatter about a review"
 
 # 2. A teammate's "/avalon …" on that PR: answered in the thread, from a turn that can't run a command.
 turn "call-$RUN" "[$(shell "touch '$WORK/ran'"),$(review "$PR" "helloName is read in hello.js only ($RUN).")]"
@@ -105,7 +106,7 @@ _Chief of staff, via Avalon Flow_
 # 5. Restart: what happens while Kin is down is handled once it's back, and nothing twice.
 woke_before=$(woke)
 kv down >/dev/null
-turn "after-$RUN" "[$(line "They ask for a test too ($RUN).")]"
+turn "after-$RUN" "[$(line "They ask for a test too ($RUN)." now)]"
 world comment "{\"repo\":\"$REPO\",\"number\":$ISSUE,\"author\":\"dev-teammate\",\"association\":\"MEMBER\",\"body\":\"Chief of staff, add a test for it too [kv:after-$RUN]\"}" >/dev/null
 kv up >/dev/null
 ran "after-$RUN" "a call made while Kin was down was lost"
@@ -114,4 +115,4 @@ looked
 [[ "$(woke)" == $((woke_before + 1)) ]] || fail "after the restart $(($(woke) - woke_before)) things woke an agent, not one"
 [[ "$(woke)" == $((before + 4)) ]] || fail "the run woke an agent $(($(woke) - before)) times, not 4"
 [[ "$(events)" == "$(woke)" ]] || fail "$(events) GitHub events for $(woke) handled triggers"
-pass "a teammate's PR was reviewed once, signed; their /avalon was answered in the thread with no command run; the owner's avalon label opened a PR that closes the issue; a stranger's /kin and the agent's own words started nothing; a call made while Kin was down was handled once after the restart"
+pass "a teammate's PR was reviewed once, signed, and the owner heard only that it blocks; their /avalon was answered in the thread with no command run; the owner's avalon label opened a PR that closes the issue; a stranger's /kin and the agent's own words started nothing; a call made while Kin was down was handled once after the restart"
