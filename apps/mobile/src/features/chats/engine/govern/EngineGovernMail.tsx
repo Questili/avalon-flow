@@ -37,7 +37,11 @@ export function EngineGovernMail(props: {
   const gt = useGT();
   const { feeds, refresh, ...acts } = useKinEngineFeeds(target, props.space);
   return (
-    <GovernPage title={gt`Records from mail`} spaceName={props.spaceName} refresh={refresh}>
+    <GovernPage
+      title={gt({ context: "tab, mail that becomes records of a Space" })`From mail`}
+      spaceName={props.spaceName}
+      refresh={refresh}
+    >
       {(onProblem) =>
         feeds._tag !== "ready" ? (
           <GovernGap target={target} state={feeds} online={online} onRetry={refresh} />

@@ -96,9 +96,6 @@ function Columns({ check, busy, onAnswer }: AskProps) {
   return (
     <SpaceSurface className="flex flex-col gap-3 p-4">
       <SpaceHeading title={gt`Match columns`} count={check.columns.length} />
-      <p className="text-xs text-muted-foreground">
-        {gt`Columns were matched by their names and what's in them. Change any that don't line up.`}
-      </p>
       <ul className="flex flex-col divide-y divide-border/70">
         {check.columns.map((column) => {
           const field = check.fields.find((one) => one.name === column.target);

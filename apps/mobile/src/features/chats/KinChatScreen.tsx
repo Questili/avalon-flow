@@ -128,7 +128,7 @@ import {
   type KinComposerHandle,
 } from "./components/KinComposer";
 import { KinEmptyChat } from "./components/KinEmptyChat";
-import { KinFilesUndoToast as KinUndoToast } from "./components/KinFilesUndoToast";
+import { KinUndoToast } from "./components/KinUndoToast";
 import { KinFeedReveal } from "./components/kinFeedReveal";
 import { KinOutsideMediaPlaceContext } from "./components/kinOutsidePlace";
 import { askForKinNotifications } from "./notifications/installKinNotifications";

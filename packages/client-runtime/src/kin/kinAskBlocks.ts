@@ -326,9 +326,19 @@ export function kinAskView(
   const asked = who(state, viewer, card);
   const blocks = state.blocks === undefined ? null : decodeKinAskBlocks(state.blocks);
   if (blocks === null || blocks.v > KIN_ASK_BLOCKS_VERSION) return { ...asked, kind: "legacy" };
+  const indexOf = (does: KinAskButtonView["does"]) =>
+    blocks.buttons.findIndex((button) => doesOf(button) === does);
   const marked = blocks.buttons.findIndex((button) => button.main === true);
+  // Several answers stand level: the first is no better than the rest unless the ask says so.
+  const isChoice = blocks.buttons.filter((button) => doesOf(button) === "answer").length > 1;
   const main =
-    marked !== -1 ? marked : blocks.buttons.findIndex((button) => doesOf(button) !== "action");
+    marked !== -1
+      ? marked
+      : indexOf("submit") !== -1
+        ? indexOf("submit")
+        : isChoice
+          ? -1
+          : indexOf("answer");
   const ownerLevel = kinOwnerLevel(viewer.access ?? undefined);
   const buttons = blocks.buttons.map((button, index): KinAskButtonView => ({
     id: button.id,

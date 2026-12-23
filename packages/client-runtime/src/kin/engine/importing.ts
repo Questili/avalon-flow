@@ -448,6 +448,8 @@ export function useKinImportRuns(input: {
   readonly space: string;
   readonly kind: string;
   readonly changes: number;
+  /** The import just made, while the page says so itself with its own Undo. */
+  readonly besides: string | undefined;
   readonly online: boolean;
   readonly calls: Pick<KinImportCalls, "runs">;
 }) {
@@ -500,7 +502,7 @@ export function useKinImportRuns(input: {
 
   return {
     /** Null until the host has answered. */
-    runs: current?.runs ?? null,
+    runs: current?.runs.filter((one) => one.batch !== input.besides) ?? null,
     problem,
     reading,
     /** Reads on, or null at the end of them. */

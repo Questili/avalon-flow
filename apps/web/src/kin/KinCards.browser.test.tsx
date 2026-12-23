@@ -2145,7 +2145,7 @@ describe("version-pinned PDF doc card", () => {
 
     await expect.element(screen.getByText("PDF", { exact: true })).toBeVisible();
     expect(screen.getByRole("link", { name: "See changes" }).query()).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    await userEvent.click(screen.getByRole("button", { name: /1 page/ }));
     expect(opened).toEqual([
       {
         environmentId: EnvironmentId.make("env-1"),
@@ -2189,7 +2189,7 @@ describe("version-pinned PDF doc card", () => {
       { router: "/kin/env-1/org-1/cos-rhea" },
     );
     expect(screen.getByText("Newer version available").query()).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    await userEvent.click(screen.getByRole("button", { name: /1 page/ }));
     await expect.element(screen.getByText("Newer version available")).toBeVisible();
     expect(opened.map((file) => file.attachmentId)).toEqual(["att-draft-v2"]);
     await userEvent.click(screen.getByRole("button", { name: "Open latest" }));
@@ -2199,7 +2199,7 @@ describe("version-pinned PDF doc card", () => {
   it("offers nothing newer when this reader can't read the doc", async () => {
     setup();
     await using screen = await render(view(pdfCard()), { router: "/kin/env-1/org-1/cos-rhea" });
-    await userEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    await userEvent.click(screen.getByRole("button", { name: /1 page/ }));
     await vi.waitFor(() => expect(screen.getByText("Draft · v2").query()).not.toBeNull());
     expect(screen.getByText("Newer version available").query()).toBeNull();
   });

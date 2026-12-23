@@ -23,7 +23,7 @@ type Said = { readonly of: string; readonly has: string };
 type Link = { readonly kind: string; readonly name: string };
 /** One thing a rule asks. `path` is the links from the record to where it is asked. */
 type Asked = { readonly path: ReadonlyArray<Link>; readonly key: string } & (
-  | { readonly t: "mine"; readonly field: string; readonly many: boolean }
+  | { readonly t: "mine"; readonly field: string }
   | { readonly t: "said"; readonly yes: Said; readonly no: Said }
   /** Stands alone whatever the path: "where “type” is promise". */
   | { readonly t: "where"; readonly what: string; readonly yes: string; readonly no: string }
@@ -207,8 +207,7 @@ const reader = (c: C) => {
     }
     if (found.node.op !== "field" && found.node.op !== "value") return unsaid();
     const field = label(kind, found.node.name);
-    const many = found.node.ty.t !== "person";
-    return { t: "one", is: true, one: { t: "mine", path, key: `me ${field}`, field, many } };
+    return { t: "one", is: true, one: { t: "mine", path, key: `me ${field}`, field } };
   };
 
   const compared = (node: Extract<Node, { op: "cmp" }>, place: Place): Test => {
@@ -316,7 +315,7 @@ const reader = (c: C) => {
     });
 
   type Mine = Extract<Asked, { t: "mine" }>;
-  /** Being named in a record: "asked or given by them", "with them as lead or in people". */
+  /** Being named in a record: "asked or given by them", "with their name under “lead” or “people”". */
   const theirs = (all: ReadonlyArray<Mine>): ReadonlyArray<{ yes: Said; no: Said }> => {
     const towards = (one: Mine) => /^(?:(.+) )?(by|to|with|for)$/.exec(one.field);
     const ends = Map.groupBy(
@@ -324,7 +323,7 @@ const reader = (c: C) => {
       (one) => towards(one)![2]!,
     );
     const held = all.filter((one) => towards(one) === null);
-    const as = either(held.map((one) => `${one.many ? "in" : "as"} ${named(one.field)}`));
+    const under = `their name under ${either(held.map((one) => quoted(one.field)))}`;
     return [
       ...[...ends].map(([end, same]) => {
         const words = `${either(same.flatMap((one) => towards(one)![1] ?? []))} ${end} them`.trim();
@@ -337,8 +336,8 @@ const reader = (c: C) => {
         ? []
         : [
             {
-              yes: { of: `with them ${as}`, has: `has them ${as}` },
-              no: { of: `without them ${as}`, has: `doesn't have them ${as}` },
+              yes: { of: `with ${under}`, has: `has ${under}` },
+              no: { of: `without ${under}`, has: `doesn't have ${under}` },
             },
           ]),
     ];
@@ -358,7 +357,7 @@ const reader = (c: C) => {
     const [words] = theirs([one]);
     return { path: one.path, said: test.is ? words!.yes : words!.no };
   };
-  /** Being named in the same record is said once: "with them as lead or in people". */
+  /** Being named in the same record is said once: "with their name under “lead” or “people”". */
   const gathered = (tests: ReadonlyArray<Test>): ReadonlyArray<Test> => {
     const out: Array<Test> = [];
     const mines = Map.groupBy(tests, (test) =>
@@ -512,7 +511,7 @@ const reader = (c: C) => {
     return { marks, more: marks.length < all.length };
   };
 
-  /** A test as words after "those": "with them in “owner”, marked “shared”, or whose client is …". */
+  /** A test as words after "those": "with their name under “owner”, marked “shared”, or whose client is …". */
   function phrase(test: Test): string {
     if (test.t === "one") return alternatives([test]);
     if (test.t !== "and" && test.t !== "or") return test.t === "always" ? "" : unsaid();

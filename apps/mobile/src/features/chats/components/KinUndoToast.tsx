@@ -9,43 +9,47 @@ import { Toast } from "../../../components/ui/Toast";
 import { useAppActive } from "../../../lib/appState";
 
 /**
- * A change with a way back, such as Mark done or a new due date: its Undo, for eight seconds.
- * Over the dock at `bottom`, or in place above a screen's footer when `bottom` is null.
+ * What was just done, with its Undo, for eight seconds: under a list, or floating `over` a page
+ * at `bottom`.
  */
-export function KinTasksUndoToast(props: {
+export function KinUndoToast(props: {
   readonly text: string;
-  readonly bottom: number | null;
+  readonly bottom: number;
+  readonly over?: boolean;
+  /** Stays while its Undo is on its way. */
+  readonly paused?: boolean;
   readonly onUndo: (() => void) | null;
   readonly onDismiss: () => void;
 }) {
-  const { onDismiss, onUndo } = props;
+  const { bottom, onDismiss, onUndo } = props;
   const focused = useIsFocused();
   const active = useAppActive();
+  const waits = !focused || !active || props.paused === true;
   const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0));
   const dismiss = useEffectEvent(onDismiss);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- give Undo its full window again after a sheet or the app switcher covered it
   useEffect(() => {
-    if (!focused || !active) return;
+    if (waits) return;
     return scheduleKinBounded({ delayMs: KIN_UNDO_MS, maxRuns: 1 }, () => dismiss());
-  }, [focused, active]);
-  const toast = (
-    <Toast
-      opaque
-      message={props.text}
-      {...(onUndo === null ? {} : { action: { label: KIN_WORK_COPY.undo, onPress: onUndo } })}
-      dismissMode="swipe"
-      onDismiss={onDismiss}
-    />
-  );
-  if (props.bottom === null) return <View className="px-4 pb-2">{toast}</View>;
+  }, [waits]);
   return (
     <View
       collapsable={false}
-      className="absolute right-4 left-4 z-[100]"
-      style={{ bottom: Math.max(props.bottom, keyboard + 12) }}
+      className={props.over === true ? "absolute right-4 left-4 z-[100]" : "px-4 pt-2"}
+      style={
+        props.over === true
+          ? { bottom: Math.max(bottom, keyboard + 12) }
+          : { paddingBottom: bottom }
+      }
       pointerEvents="box-none"
     >
-      {toast}
+      <Toast
+        opaque
+        message={props.text}
+        {...(onUndo === null ? {} : { action: { label: KIN_WORK_COPY.undo, onPress: onUndo } })}
+        dismissMode="swipe"
+        onDismiss={onDismiss}
+      />
     </View>
   );
 }

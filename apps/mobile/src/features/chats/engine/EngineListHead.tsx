@@ -526,7 +526,9 @@ export function EngineListHead(props: {
   const title =
     tabs === null ? [list.label, home].filter(Boolean).join(" · ") : (home ?? list.label);
   const detail =
-    tabs === null ? [String(list.count), list.total].filter(Boolean).join(" · ") : list.total;
+    tabs === null && list.count > 0
+      ? [String(list.count), list.total].filter(Boolean).join(" · ")
+      : list.total;
   const { on } = block;
   const from = on === undefined ? undefined : engineFilterOf(query, on)?.from;
   // Beside tabs, a line that would only repeat the open one is left out.
@@ -564,7 +566,7 @@ export function EngineListHead(props: {
               label={gt`Lists here`}
               tabs={tabs.lists.map((one) => ({
                 id: one.id,
-                label: `${one.label} · ${one.count}`,
+                label: one.count === 0 ? one.label : `${one.label} · ${one.count}`,
                 selected: one.id === list.id,
                 onPress: () => props.onTab(tabs.id, one.id),
               }))}

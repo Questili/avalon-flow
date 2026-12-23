@@ -138,6 +138,17 @@ const buttonOpen = (room: Room, button: string, ofKind: string | undefined) => {
   return ofKind !== undefined && room.rights.may(ofKind, button);
 };
 
+/** Rows can be brought in where the Space's own pages add or list them; what only a record's page holds goes in there. */
+export const takesRows = ({ screens }: SpaceOutline, kind: string) =>
+  Object.values(screens).some(
+    ({ of, ...blocks }) =>
+      of === undefined &&
+      Object.values(blocks).some((held) => {
+        const block = held as BlockDef | null | undefined;
+        return block?.list === kind || block?.buttons?.includes(`add ${kind}`) === true;
+      }),
+  );
+
 export const cardOf = (
   room: Room,
   outline: SpaceOutline,
@@ -164,7 +175,13 @@ export const cardOf = (
       const held = room.c.kinds[kind]!;
       const { one, many } = kindWords(kind, held.d as never);
       const stages = room.rights.reads(kind, "stage") ? stageLabels(held, room.c) : [];
-      return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
+      return {
+        kind,
+        one,
+        many,
+        stages,
+        ...(room.rights.may(kind, "add") && takesRows(outline, kind) ? { add: true } : {}),
+      };
     }),
     paused: room.company.paused.has(outline.space),
     ...(holder === undefined

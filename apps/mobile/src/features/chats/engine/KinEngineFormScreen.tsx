@@ -61,8 +61,8 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const [busy, setBusy] = useState(false);
   const leave = useKinAskBeforeDiscard(typed && !busy);
   const saved = useRef(false);
-  /** What the step made, when making it is all the step does: its page takes this form's place. */
-  const made = useRef<ReturnType<typeof kinMadeBy>>(undefined);
+  /** What was made, when its own page is what comes next: that page takes this form's place. */
+  const made = useRef<{ readonly id: string; readonly kind: string }>(undefined);
   // A save is only known to be over at the next render, after the form asks to close.
   useKinPreventRemove(busy, ({ data }) => {
     if (saved.current) navigation.dispatch(data.action);
@@ -98,11 +98,14 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
         const [added, another] = commands;
         if (params.doable.adds !== undefined && added?.do === "move") return sendStep(added);
         const said = await send(commands, before, files);
-        if (into === undefined && added?.do === "add" && another === undefined)
-          sayAdded(added.kind, said);
         const by = kinMadeBy(params.doable, said, params.stage);
         made.current = by?.alone === true ? by : undefined;
-        if (made.current !== undefined) sayAdded(made.current.kind, said, !params.doable.confirm);
+        if (into === undefined && added?.do === "add" && another === undefined) {
+          const row =
+            said._tag === "done" ? said.wrote.find((one) => one.kind === added.kind) : undefined;
+          if (params.doable.holds !== undefined) made.current = row;
+          else if (row !== undefined) sayAdded(row);
+        }
         if (said._tag === "done" && into !== undefined)
           give(kinPickAdded(into.add, said, commands, m));
         return said;

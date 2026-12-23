@@ -3,7 +3,7 @@ import { useIsFocused } from "@react-navigation/native";
 
 import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useKinBottomInset } from "../components/KinScrollView";
-import { KinTasksUndoToast } from "../components/KinTasksUndoToast";
+import { KinUndoToast } from "../components/KinUndoToast";
 import type { KinWorkTarget } from "../state/useKinWork";
 import { dismissKinEngineDone, kinEngineDoneAtom } from "./useKinEngine";
 
@@ -16,7 +16,8 @@ export function EngineDoneToast({ target }: { readonly target: KinWorkTarget }) 
     !focused ||
     done.environmentId !== target.environmentId ||
     done.orgId !== target.orgId ? null : (
-    <KinTasksUndoToast
+    <KinUndoToast
+      over
       key={done.at}
       text={done.text}
       bottom={bottom}

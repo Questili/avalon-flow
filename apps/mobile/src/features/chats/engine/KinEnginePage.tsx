@@ -33,6 +33,7 @@ import type {
   KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import { kinUnused, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { useKinPageTabs, type KinLanded } from "@t3tools/client-runtime/kin/engine/tabHooks";
 import { kinViewLook } from "@t3tools/client-runtime/kin/engine/viewLook";
 import {
   KIN_DEFAULT_HOME_CURRENCY,
@@ -62,6 +63,7 @@ import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
+import { AppText as Text } from "../../../components/ui/AppText";
 import { AppBar } from "../components/KinAppBar";
 import { KinTabChips } from "../components/KinTabChips";
 import { KinKeyboardRoom } from "../components/KinKeyboardRoom";
@@ -123,6 +125,8 @@ export interface KinEnginePageProps {
     | undefined;
   /** Opens what happened to the record this page is about. */
   readonly onHistory?: (() => void) | undefined;
+  /** The record just added to it. */
+  readonly landed?: KinLanded | null;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -172,7 +176,6 @@ function Page(
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
   const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(NO_NAMES);
-  const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const [choosing, setChoosing] = useState<{
     readonly list: string;
     readonly held: KinManyHeld;
@@ -233,6 +236,7 @@ function Page(
           }).look;
     }),
   };
+  const tabs = useKinPageTabs(look, props.landed ?? null);
   const clock = kinWhenParts(now, zone ?? "UTC");
   const two = (value: number) => String(value).padStart(2, "0");
   const unused = draft === undefined ? kinUnused(page, context) : null;
@@ -241,7 +245,7 @@ function Page(
     { day: (day) => kinEngineDay(day, context), undated: gt`No date` },
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
     {
-      picked: tabs,
+      picked: tabs.picked,
       searching: typed.trim() !== "",
       narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
     },
@@ -277,9 +281,9 @@ function Page(
     if (now === null) return;
     if (kinActIdle(now, engineStageOf(row, page.about)))
       return Dialog.alert(row.title, kinActSays(now, m) ?? undefined);
-    act(now.asks.length > 0 ? now : { ...now, confirm: true }, row, !now.confirm);
+    act(now.asks.length > 0 ? now : { ...now, confirm: true }, row);
   };
-  const act = (doable: KinEngineDoable, row: KinEngineRow | null, goesBack = false): void => {
+  const act = (doable: KinEngineDoable, row: KinEngineRow | null): void => {
     if (fixed) return;
     if (doable.adds !== undefined && doable.adds.count === undefined && row !== null)
       return void ask(doable, row);
@@ -291,7 +295,10 @@ function Page(
       doable,
       {
         title: row?.title ?? doable.label,
-        message: [kinActSays(doable, m), goesBack ? null : gt`You can't undo this yourself.`]
+        message: [
+          kinActSays(doable, m),
+          doable.final === true ? gt`You can't undo this yourself.` : null,
+        ]
           .filter((one) => one !== null)
           .join(" "),
       },
@@ -388,7 +395,7 @@ function Page(
   });
   // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
   // next step under the title.
-  const adds = about === null && !fixed ? engineActs(look.can).filter(isAdd) : [];
+  const adds = about === null && !fixed ? engineActs(tabs.can).filter(isAdd) : [];
   const beside = fixed || about === null ? [] : kinActsBeside(look.can.more);
   const more = fixed
     ? []
@@ -566,7 +573,7 @@ function Page(
           <EngineListHead
             list={item.list}
             tabs={item.tabs}
-            onTab={(place, list) => setTabs((all) => ({ ...all, [place]: list }))}
+            onTab={tabs.pick}
             state={state}
             people={props.people}
             picked={linked(state)}
@@ -752,7 +759,7 @@ function Page(
             data={unused === null ? items : NOTHING_YET}
             keyExtractor={(item) => item.id}
             getItemType={(item) => item.kind}
-            extraData={{ page, busy: acts.busy, tabs, locale, choosing }}
+            extraData={{ page, busy: acts.busy, tabs: tabs.picked, locale, choosing }}
             estimatedItemSize={64}
             onEndReached={() => {
               if (trailingFoot?.kind !== "foot") return;
@@ -763,22 +770,25 @@ function Page(
             onScrollBeginDrag={hold}
             ListEmptyComponent={
               unused === null ? null : (
-                <View className="px-4">
-                  <EmptyState
-                    variant="plain"
-                    title={unused.title}
-                    detail={unused.detail}
-                    action={
-                      unused.add === null || fixed ? undefined : (
-                        <Button
-                          tone="primary"
-                          icon="plus"
-                          label={unused.add.label}
-                          onPress={() => act(unused.add!, null)}
-                        />
-                      )
-                    }
-                  />
+                <View className="items-center gap-2 px-12 py-8">
+                  <Text textRole="title" className="text-center font-t3-bold text-foreground">
+                    {unused.title}
+                  </Text>
+                  {unused.detail === null ? null : (
+                    <Text textRole="body" className="text-center text-foreground-muted">
+                      {unused.detail}
+                    </Text>
+                  )}
+                  {unused.add === null || fixed ? null : (
+                    <View className="mt-3">
+                      <Button
+                        tone="primary"
+                        icon="plus"
+                        label={unused.add.label}
+                        onPress={() => act(unused.add!, null)}
+                      />
+                    </View>
+                  )}
                 </View>
               )
             }

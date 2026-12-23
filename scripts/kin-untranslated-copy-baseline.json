@@ -63,7 +63,7 @@
   "apps/web/src/kin/KinAgentRetire.tsx": 5,
   "apps/web/src/kin/KinBills.tsx": 3,
   "apps/web/src/kin/KinBrand.tsx": 3,
-  "apps/web/src/kin/KinCards.tsx": 6,
+  "apps/web/src/kin/KinCards.tsx": 5,
   "apps/web/src/kin/KinChatList.tsx": 5,
   "apps/web/src/kin/KinChatView.tsx": 13,
   "apps/web/src/kin/KinDevices.tsx": 6,

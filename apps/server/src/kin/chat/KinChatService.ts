@@ -3253,7 +3253,7 @@ const make = Effect.gen(function* () {
     if (chat.task?.state === "dropped")
       return yield* new KinChatError({
         reason: "invalid_state",
-        message: "This task was dropped, so its discussion chat is read-only.",
+        message: "This is closed, so its chat is read only.",
       });
     // A chat with someone whose access was removed keeps its history and takes nothing new, as
     // opening a chat with them doesn't (`KinGroups.withPerson`).

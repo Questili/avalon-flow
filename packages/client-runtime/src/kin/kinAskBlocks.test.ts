@@ -102,12 +102,15 @@ describe("kinAskView", () => {
       rows: [{ label: "Received", value: "25,000", was: "20,000" }],
     });
 
-    // Unmarked, the first answer or submit is the main one.
+    // Unmarked, the only answer is the main one, and of several none is.
     const unmarked = {
       ...payment,
       buttons: payment.buttons.map(({ main: _main, ...button }) => button),
     };
     expect(blocksOf(kinAskView(card(unmarked), rhea, to("rhea"))).buttons[0]?.id).toBe("not-now");
+    const days = ["Monday", "Wednesday"].map((label) => ({ id: label, label, does: "answer" }));
+    const level = blocksOf(kinAskView(card({ ...payment, buttons: days }), rhea, to("rhea")));
+    expect(level.buttons.map((button) => button.main)).toEqual([false, false]);
   });
 
   it("offers a personal ask to its person only, and an owner-level ask to any owner or co-owner", () => {

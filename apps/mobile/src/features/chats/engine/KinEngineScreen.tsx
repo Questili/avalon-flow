@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
@@ -33,7 +34,12 @@ import { EngineWaiting } from "./EngineWaiting";
 import { useEnginePlace } from "./useEnginePlace";
 import type { EngineSend } from "./useEngineActs";
 import { useEngineOpenFile } from "./useEngineOpenFile";
-import { useKinEnginePage, useKinEngineSend, useKinEngineSpaceOf } from "./useKinEngine";
+import {
+  kinEngineDoneAtom,
+  useKinEnginePage,
+  useKinEngineSend,
+  useKinEngineSpaceOf,
+} from "./useKinEngine";
 
 type Params = {
   readonly environmentId: string;
@@ -112,7 +118,8 @@ function LivePage({ target, params }: PageProps) {
   });
   const spaceOf = useKinEngineSpaceOf(target, space);
   const { zone } = useKinWorkZone(target);
-  const { send, sendStep, sayAdded } = useKinEngineSend(target, space);
+  const { send, sendStep } = useKinEngineSend(target, space);
+  const done = useAtomValue(kinEngineDoneAtom);
   const link = kinHostLink(useKinHostAt(target.environmentId));
   const pull = useKinListPull(false, refresh);
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
@@ -143,6 +150,8 @@ function LivePage({ target, params }: PageProps) {
     );
   }
   const page = state.value;
+  const doneHere =
+    done?.environmentId === target.environmentId && done.orgId === target.orgId ? done : null;
   const open = (row: Pick<KinEngineRow, "id" | "kind">) =>
     navigation.dispatch(
       StackActions.push("KinEngineRecord", {
@@ -163,7 +172,6 @@ function LivePage({ target, params }: PageProps) {
     const said = await send(commands, before, uploads);
     const made = kinMadeBy(ran, said, before.stage);
     if (made?.alone !== true) return said;
-    sayAdded(made.kind, said, ran?.confirm !== true);
     open(made);
     return said;
   };
@@ -177,6 +185,7 @@ function LivePage({ target, params }: PageProps) {
         send={sendHere}
         manage={manage}
         bar={bar}
+        landed={doneHere?.added === undefined ? null : { ...doneHere.added, at: doneHere.at }}
         onPrint={setPrinting}
         onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         onImport={
