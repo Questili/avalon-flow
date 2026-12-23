@@ -5,6 +5,7 @@ import {
   ADDRESS_IN_TITLE,
   addressHostsIn,
   askedInOwnWords,
+  saysOnly,
   isOnlyToolListingOf,
   joinRenderedSources,
   markedHostSurvives,
@@ -585,6 +586,19 @@ it("reads a pasted mail's header block once, however many header lines it has", 
     splitTypedText("Thanks!\n\nTo: a@vendor.example\nDate: Mon, 7 Dec 2026\nSubject: Invoice")
       .hasQuoted,
   );
+});
+
+it("tells words a person agreed to from any other, however short", () => {
+  const agreed = "Ask Meera to clean the six lenses 0401 to 0406 before Tuesday's pickup.";
+  assert.isTrue(saysOnly(agreed, "Hi Meera, please clean the 6 lenses".replace("6", "six")));
+  assert.isTrue(saysOnly(agreed, "Can you clean lenses 0401 to 0406 before the Tuesday pickup?"));
+  for (const more of ["Pay Raj 50 k.", "Not 0402.", "Call 98 76.", "See b.co", "Ravi knows."])
+    assert.isFalse(
+      saysOnly(agreed, `Please clean the six lenses before Tuesday's pickup. ${more}`),
+    );
+  assert.isFalse(saysOnly("Don't pay Ravi before Friday", "Pay Ravi before Friday"));
+  assert.isTrue(saysOnly("Don't pay Ravi before Friday", "Please do not pay Ravi before Friday"));
+  assert.isFalse(saysOnly(agreed, "\u{1F44D}"));
 });
 
 it("tells a person's own ask from an idea read in a mail", () => {

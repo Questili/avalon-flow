@@ -61,10 +61,10 @@ import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { directKey } from "./LeadAccess.ts";
 import {
-  askedInOwnWords,
   itemSource,
   outsideStamp,
   renderSource,
+  saysOnly,
   saysOutside,
   stampEvent,
 } from "./OutsideContent.ts";
@@ -1164,8 +1164,7 @@ const make = Effect.gen(function* () {
     const kept = privateFor !== null && privateFor !== to.personId;
     const agreed =
       read === undefined || kept ? undefined : yield* agreedWords(ctx, to.personId).pipe(access);
-    const asAgreed =
-      agreed !== undefined && !fileIds.length && askedInOwnWords(agreed.what, [input.text], 2 / 3);
+    const asAgreed = agreed !== undefined && !fileIds.length && saysOnly(agreed.what, input.text);
     if (agreed !== undefined && !asAgreed) {
       const first = yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key,
           request_hash) VALUES (${ctx.orgId}, ${ctx.wakeupId}, ${`relay:agreed:${agreed.itemId}`}, '')

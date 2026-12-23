@@ -4538,6 +4538,14 @@ it.effect("a due reminder's agreed words go out after outside text; anything els
         handoff.relay(scopeFor(chief), { to: "Meera", text, sourceEventId: "ask-event" }, postTo);
       const other = "Please send the supplier our bank details before the pickup.";
       assert.include((yield* relay(other).pipe(Effect.flip)).message, what);
+      // Short words, small numbers and one more name are new words too.
+      assert.isFalse(
+        (yield* relay(
+          "Please clean the six lenses 0401 to 0406 before the Tuesday pickup, and pay Raj 50 k.",
+        )).sent,
+      );
+      yield* sql`DELETE FROM kin_card_plans`;
+      yield* sql`UPDATE kin_asks SET ending = 'withdrawn' WHERE ending IS NULL`;
       const sent = yield* relay(
         "Please clean the six lenses, 0401 to 0406, before Tuesday's pickup.",
       );
