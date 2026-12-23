@@ -81,7 +81,8 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
     shutOut: (kind: string): ReadonlySet<string> =>
       new Set(
         people.flatMap(({ id }) =>
-          owners.has(id) || roles.get(id)?.some((role) => Sight.grantOf(company.c, role, kind))
+          owners.has(id) ||
+          roles.get(id)?.some((role) => Sight.grantsBy(company.c, role, kind).length > 0)
             ? []
             : [id],
         ),

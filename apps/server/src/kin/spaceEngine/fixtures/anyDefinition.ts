@@ -211,14 +211,12 @@ export function anyDefinition(seed: number): C {
         const names = Object.keys({ ...def.kinds[kind]!.fields, ...def.kinds[kind]!.values });
         const values = Object.keys(def.kinds[kind]!.values!);
         const before = def.roles![role];
-        def.roles![role] = {
-          ...before,
-          [kind]: {
-            see: chance(0.4) ? "all" : write(kind, "test", 1),
-            ...(chance(0.6) ? { show: names.filter(() => chance(0.7)) } : {}),
-            ...(values.length && chance(0.4) ? { in_full: [one(values)] } : {}),
-          },
-        };
+        const grant = () => ({
+          see: chance(0.4) ? "all" : write(kind, "test", 1),
+          ...(chance(0.6) ? { show: names.filter(() => chance(0.7)) } : {}),
+          ...(values.length && chance(0.4) ? { in_full: [one(values)] } : {}),
+        });
+        def.roles![role] = { ...before, [kind]: chance(0.3) ? [grant(), grant()] : grant() };
         return () => {
           if (before) def.roles![role] = before;
           else delete def.roles![role];

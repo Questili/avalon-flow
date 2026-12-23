@@ -253,7 +253,11 @@ const HIRES: Source = {
     },
     roles: {
       desk: {
-        hires: { see: "all", do: ["add", "edit", "settle", "reopen"] },
+        // Everyone's by name, and one's own with its money.
+        hires: [
+          { see: "all", show: ["name", "stage", "until"], do: ["add"] },
+          { see: "lead = me", show: "all", do: ["add", "edit", "settle", "reopen"] },
+        ],
         yards: { see: "all", do: ["add"] },
       },
       till: { money: { see: "all", do: ["add", "reverse"] } },

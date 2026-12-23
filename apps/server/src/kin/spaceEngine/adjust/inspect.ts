@@ -112,7 +112,7 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
 
   for (const figure of Object.values(company.figures)) inspectNode(figure.node, "used by a total");
   for (const grants of Object.values(company.roles))
-    for (const grant of Object.values(grants))
+    for (const grant of Object.values(grants).flat())
       if (grant.see) inspectNode(grant.see, "used by who can open records");
   for (const list of company.lists)
     if (list.where) inspectNode(list.where, "Used to filter a list");

@@ -33,7 +33,9 @@ export const toRow = (
       ...(who.owner
         ? {}
         : {
-            through: asked.roles.filter((_, at) => row[`r${at}`] === 1),
+            through: asked.grants.flatMap(({ at: place }, at) =>
+              row[`r${at}`] === 1 ? [place] : [],
+            ),
             asAdded: row.as_added === 1,
           }),
     },

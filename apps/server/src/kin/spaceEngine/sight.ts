@@ -21,12 +21,17 @@ export const topKind = (c: C, kind: string): string => {
   const part = c.kinds[kind]!.part;
   return part ? topKind(c, part.to) : kind;
 };
-/** What one role gives on a kind. */
-export const grantOf = (c: C, role: string, kind: string): CGrant | undefined =>
-  c.roles[role]?.[topKind(c, kind)];
+/** What one role gives on a kind: none when it doesn't open it. */
+export const grantsBy = (c: C, role: string, kind: string): ReadonlyArray<CGrant> =>
+  c.roles[role]?.[topKind(c, kind)] ?? [];
+/** All a role gives, each grant with the kind it is on. */
+export const givenBy = (c: C, role: string): ReadonlyArray<readonly [string, CGrant]> =>
+  Object.entries(c.roles[role] ?? {}).flatMap(([kind, grants]) =>
+    grants.map((grant) => [kind, grant] as const),
+  );
 /** What each of a person's roles gives on a kind. */
 export const grantsOf = (c: C, who: Asker, kind: string): CGrant[] =>
-  who.roles.flatMap((role) => grantOf(c, role, kind) ?? []);
+  who.roles.flatMap((role) => grantsBy(c, role, kind));
 
 const isPart = (c: C, kind: string) => !!c.kinds[kind]!.part;
 /** Whether a role's card shows this field or value. */

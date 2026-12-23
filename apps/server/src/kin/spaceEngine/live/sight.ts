@@ -284,10 +284,11 @@ const whyPersonSees = (
   const personWho: Who = { id: person.id, owner: false, roles: person.roles };
   const grants = eyes(c, state, personWho).through(rec);
   const top = topKind(c, rec.kind);
-  const matchingRoles = person.roles.flatMap((held) => {
-    const grant = c.roles[held]?.[top];
-    return grant && grants.includes(grant) ? [{ held, grant }] : [];
-  });
+  const matchingRoles = person.roles.flatMap((held) =>
+    (c.roles[held]?.[top] ?? [])
+      .filter((grant) => grants.includes(grant))
+      .map((grant) => ({ held, grant })),
+  );
   for (const { grant } of matchingRoles) {
     if (grant.see) {
       const specific = matchedSeeReason(c, state, caller, personWho, rec, grant.see);

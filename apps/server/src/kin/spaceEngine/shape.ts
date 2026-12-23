@@ -285,6 +285,16 @@ const AUTOMATION: Shape = {
   },
   need: ["when"],
 };
+const GRANT: Shape = {
+  keys: {
+    see: "formula",
+    show: { either: ["text", "names"], say: "`all`, or a list of names" },
+    in_full: "names",
+    fixed: "names",
+    do: "names",
+  },
+  need: ["see"],
+};
 const DEF: Shape = {
   keys: {
     space: "text",
@@ -297,16 +307,7 @@ const DEF: Shape = {
     roles: {
       map: {
         beside: { also: "names" },
-        map: {
-          keys: {
-            see: "formula",
-            show: { either: ["text", "names"], say: "`all`, or a list of names" },
-            in_full: "names",
-            fixed: "names",
-            do: "names",
-          },
-          need: ["see"],
-        },
+        map: { either: [GRANT, { list: GRANT }], say: "what they see and do, or a list of those" },
       },
     },
     screens: { map: { map: { either: ["text", BLOCK], say: "a block" } } },
@@ -365,8 +366,12 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
       return found;
     });
     if (tries.some((t) => !t.length)) return;
-    const deep = tries.find((t) => t.some((p) => p.place !== place));
-    return void (deep && isMap(x) ? out.push(...deep) : say(`This needs ${shape.say}.`));
+    const maps = tries.filter((_, i) => {
+      const one = shape.either[i]!;
+      return isMap(x) && typeof one === "object" && ("keys" in one || "map" in one);
+    });
+    const deep = maps.length === 1 ? maps[0] : tries.find((t) => t.some((p) => p.place !== place));
+    return void (deep && !isPlain(x) ? out.push(...deep) : say(`This needs ${shape.say}.`));
   }
   if ("list" in shape) {
     if (!Array.isArray(x)) return say(SAYS.names!);

@@ -1,7 +1,7 @@
 // changes.ts: what a new version takes away or opens up, compared with the one that is live.
-import { show, type C, type CGrant, type CKind, type Field } from "../lang.ts";
+import { show, type C, type CKind, type Field } from "../lang.ts";
 import { print } from "../formula.ts";
-import { asOffered } from "../roles.ts";
+import { asOffered, givesName, isWhole, joined, widened } from "../roles.ts";
 
 export type Changes = {
   readonly problems: ReadonlyArray<{ readonly at: string; readonly say: string }>;
@@ -20,11 +20,11 @@ const without = (a: Iterable<string>, b: ReadonlySet<string>) => [...a].filter((
 function access(was: C, now: C, role: string, kind: string): string[] {
   const who = words([role]);
   const things = words([kind]);
-  const before: CGrant | undefined = was.roles[role]?.[kind];
-  const after: CGrant | undefined = now.roles[role]?.[kind];
-  if (!before && !after) return [];
-  if (!before) return [`${who} can now open ${things}.`];
-  if (!after) return [`${who} can no longer open ${things}.`];
+  const [had, has] = [was.roles[role]?.[kind], now.roles[role]?.[kind]];
+  if (!had && !has) return [];
+  if (!had) return [`${who} can now open ${things}.`];
+  if (!has) return [`${who} can no longer open ${things}.`];
+  const [before, after] = [joined(had), joined(has)];
   const out: string[] = [];
   const names = (c: C) =>
     new Set([
@@ -36,7 +36,9 @@ function access(was: C, now: C, role: string, kind: string): string[] {
   const shownAfter = after.show ?? names(now);
   const seesMore = without(shownAfter, shownBefore);
   const seesLess = without(shownBefore, shownAfter).filter((name) => names(now).has(name));
-  if (seesMore.length) out.push(`${who} can now see ${words(seesMore)} on ${things}.`);
+  const some = (isAll: boolean) => (isAll ? things : `some of the ${things}`);
+  for (const [on, more] of Map.groupBy(seesMore, (name) => some(isWhole(has, givesName(name)))))
+    out.push(`${who} can now see ${words(more)} on ${on}.`);
   if (seesLess.length) out.push(`${who} can no longer see ${words(seesLess)} on ${things}.`);
   const wholeMore = without(after.full, before.full);
   const wholeLess = without(before.full, after.full).filter((name) => shownAfter.has(name));
@@ -50,8 +52,22 @@ function access(was: C, now: C, role: string, kind: string): string[] {
     );
   const doesMore = without(after.do, before.do);
   const doesLess = without(before.do, after.do);
-  if (doesMore.length) out.push(`${who} can now do this with ${things}: ${words(doesMore)}.`);
+  for (const [on, more] of Map.groupBy(doesMore, (act) =>
+    some(isWhole(has, (one) => one.do.has(act))),
+  ))
+    out.push(`${who} can now do this with ${on}: ${words(more)}.`);
   if (doesLess.length) out.push(`${who} can no longer do this with ${things}: ${words(doesLess)}.`);
+  const stayed = [...names(now)].filter((name) => names(was).has(name));
+  const wider = widened(had, has, stayed, print);
+  const fewer = widened(has, had, stayed, print);
+  if (wider.shows.length)
+    out.push(`${who} can now see ${words(wider.shows)} on more of the ${things}.`);
+  if (wider.does.length)
+    out.push(`${who} can now do this with more of the ${things}: ${words(wider.does)}.`);
+  if (fewer.shows.length)
+    out.push(`${who} can no longer see ${words(fewer.shows)} on some of the ${things}.`);
+  if (fewer.does.length)
+    out.push(`${who} can no longer do this with some of the ${things}: ${words(fewer.does)}.`);
   const [from, to] = [before.see && print(before.see), after.see && print(after.see)];
   if (from && !to) out.push(`${who} can now open all ${things}, not only those where ${from}.`);
   else if (!from && to) out.push(`${who} can now open only the ${things} where ${to}.`);

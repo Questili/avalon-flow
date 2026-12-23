@@ -217,7 +217,10 @@ export const alsoIn = (def: Pick<Def, "roles">, role: string): ReadonlyArray<str
   return Array.isArray(also) ? also : [];
 };
 /** A role's own grants, without what else is written beside them. */
-export const grantsIn = (def: Pick<Def, "roles">, role: string): ReadonlyArray<[string, Grant]> =>
+export const grantsIn = (
+  def: Pick<Def, "roles">,
+  role: string,
+): ReadonlyArray<[string, Grant | Grant[]]> =>
   Object.entries(def.roles?.[role] ?? {}).filter(([kind]) => kind !== ALSO);
 const MOST_LEAD = 3;
 /** One block of a screen: a list, some figures, some buttons or a record's own fields. */
@@ -253,8 +256,11 @@ export type Def = {
   >;
   kinds: Record<string, KindDef>;
   figures?: Record<string, Worked>;
-  /** What each role sees and does, by kind. Beside the kinds may stand `also`: read it with `alsoIn`. */
-  roles?: Record<string, Record<string, Grant>>;
+  /**
+   * What each role sees and does, by kind. A list opens some records one way and others another, as
+   * one's own with more of them shown. Beside the kinds may stand `also`: read it with `alsoIn`.
+   */
+  roles?: Record<string, Record<string, Grant | Grant[]>>;
   screens?: Record<string, Record<string, unknown> | null>;
   /** What it does by itself, as whoever published it. */
   automations?: Record<string, AutomationDef>;
@@ -374,6 +380,8 @@ export type CKind = {
   cur: string;
 };
 export type CGrant = {
+  /** Where its role says it, as `roles.staff.orders`, or `roles.staff.orders.2` in a list of them. */
+  at: string;
   see?: Node | undefined;
   show?: Set<string> | undefined;
   full: Set<string>;
@@ -397,7 +405,8 @@ export type C = {
     string,
     { node: Node; dated: boolean; splits: string[]; late?: Late; words?: Words }
   >;
-  roles: Record<string, Record<string, CGrant>>;
+  /** What each role gives on a kind: every grant for its own records, as if each were held apart. */
+  roles: Record<string, Record<string, ReadonlyArray<CGrant>>>;
   /** The roles each brings with it, by its name and by its name in its Space. Read through `roles.ts`. */
   also: Record<string, ReadonlyArray<string>>;
   lists: CList[];
@@ -1975,55 +1984,65 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   const roles: C["roles"] = named();
   for (const [r, grants] of Object.entries(def.roles ?? {})) {
     roles[r] = named();
-    for (const [k, g] of Object.entries(grants))
-      guard(() => {
-        const p = `roles.${r}.${k}`,
-          ck = kindOf(k, p),
-          d = def.kinds[k]!;
-        const can = [
-          ...(d.posted ? ["add", "reverse"] : ["add", "edit"]),
-          ...Object.keys(d.moves ?? {}),
-        ];
-        for (const x of g.do ?? [])
-          if (!can.includes(x))
-            throw new Problem(p + ".do", `${k} has nothing called "${x}".`, near(x, can));
-        if (typeof g.show === "string" && g.show !== "all")
-          throw new Problem(p + ".show", "`show` is all, or a list of names.", ["all"]);
-        if (Array.isArray(g.show))
-          for (const x of g.show)
-            if (!names(k).includes(x))
-              throw new Problem(p + ".show", `${k} has no "${x}".`, near(x, names(k)));
-        const full = g.in_full ?? [];
-        for (const x of full)
-          if (!ck.values[x])
+    for (const [k, given] of Object.entries(grants)) {
+      if (Array.isArray(given) && given.length === 0)
+        problems.push(
+          new Problem(`roles.${r}.${k}`, `Say which ${k} they open, or leave ${k} out.`),
+        );
+      for (const [at, g] of [given].flat().entries())
+        guard(() => {
+          const p = `roles.${r}.${k}${Array.isArray(given) ? `.${at + 1}` : ""}`,
+            ck = kindOf(k, p),
+            d = def.kinds[k]!;
+          const can = [
+            ...(d.posted ? ["add", "reverse"] : ["add", "edit"]),
+            ...Object.keys(d.moves ?? {}),
+          ];
+          for (const x of g.do ?? [])
+            if (!can.includes(x))
+              throw new Problem(p + ".do", `${k} has nothing called "${x}".`, near(x, can));
+          if (typeof g.show === "string" && g.show !== "all")
+            throw new Problem(p + ".show", "`show` is all, or a list of names.", ["all"]);
+          if (Array.isArray(g.show))
+            for (const x of g.show)
+              if (!names(k).includes(x))
+                throw new Problem(p + ".show", `${k} has no "${x}".`, near(x, names(k)));
+          const full = g.in_full ?? [];
+          for (const x of full)
+            if (!ck.values[x])
+              throw new Problem(
+                p + ".in_full",
+                `${k} has no worked-out value "${x}".`,
+                near(x, Object.keys(ck.values)),
+              );
+          for (const x of g.fixed ?? [])
+            if (!ck.fields[x] || (Array.isArray(g.show) && !g.show.includes(x)))
+              throw new Problem(
+                p + ".fixed",
+                `${r} is shown no field "${x}" of ${k} to keep as it is.`,
+                near(x, Array.isArray(g.show) ? g.show : Object.keys(ck.fields)),
+              );
+          if (ck.part)
             throw new Problem(
-              p + ".in_full",
-              `${k} has no worked-out value "${x}".`,
-              near(x, Object.keys(ck.values)),
+              p,
+              `${k} are part of ${ck.part.to}, so leave them out here: a role that opens ${ck.part.to} opens them, and one that may edit ${ck.part.to} may add and change them. For a role that may only add them, use follows instead of part.`,
             );
-        for (const x of g.fixed ?? [])
-          if (!ck.fields[x] || (Array.isArray(g.show) && !g.show.includes(x)))
-            throw new Problem(
-              p + ".fixed",
-              `${r} is shown no field "${x}" of ${k} to keep as it is.`,
-              near(x, Array.isArray(g.show) ? g.show : Object.keys(ck.fields)),
-            );
-        if (ck.part)
-          throw new Problem(
-            p,
-            `${k} are part of ${ck.part.to}, so leave them out here: a role that opens ${ck.part.to} opens them, and one that may edit ${ck.part.to} may add and change them. For a role that may only add them, use follows instead of part.`,
-          );
-        roles[r]![k] = {
-          see:
-            g.see === "all"
-              ? undefined
-              : want(formula(g.see, p + ".see", k), "bool", { place: p, stack: [] }, "`see`"),
-          show: Array.isArray(g.show) ? new Set([...g.show, ...full]) : undefined,
-          full: new Set(full),
-          fixed: new Set(g.fixed ?? []),
-          do: new Set(g.do ?? []),
-        };
-      });
+          roles[r]![k] = [
+            ...(roles[r]![k] ?? []),
+            {
+              at: p,
+              see:
+                g.see === "all"
+                  ? undefined
+                  : want(formula(g.see, p + ".see", k), "bool", { place: p, stack: [] }, "`see`"),
+              show: Array.isArray(g.show) ? new Set([...g.show, ...full]) : undefined,
+              full: new Set(full),
+              fixed: new Set(g.fixed ?? []),
+              do: new Set(g.do ?? []),
+            },
+          ];
+        });
+    }
   }
   const also: C["also"] = named();
   for (const d of defs)

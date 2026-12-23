@@ -10,9 +10,9 @@ import {
   forEveryone,
   rolesFor,
 } from "../compare/members.ts";
-import type { C } from "../lang.ts";
+import type { C, CGrant } from "../lang.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
-import { grantOf, shows } from "../sight.ts";
+import { grantsBy, shows } from "../sight.ts";
 import { Query } from "../sql.ts";
 import type { Row } from "../store/answers.ts";
 import { type Catalog, namesOf } from "../store/catalog.ts";
@@ -154,10 +154,10 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
         asked.map((one) => heldIn(one.space, one.role)),
       ),
     };
-    /** The records each role opens, and through them the values its card shows. */
-    const opens = new Map<string, Array<string>>();
+    /** The records each grant opens, and through them the values its card shows. */
+    const opens = new Map<string, Array<CGrant>>();
     for (const [kind, rids] of ridsOf) {
-      if (!who.roles.some((role) => grantOf(c, role, kind) !== undefined)) continue;
+      if (!who.roles.some((role) => grantsBy(c, role, kind).length > 0)) continue;
       const query = new Query(
         c,
         namesOf(catalog),
@@ -167,17 +167,16 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
         undefined,
       ).records(kind, { rids }, []);
       for (const row of yield* sql.unsafe<Row>(query.text, query.values as ReadonlyArray<unknown>))
-        for (const [at, role] of query.roles.entries())
+        for (const [at, grant] of query.grants.entries())
           if (row[`r${at}`] === 1) {
             const list = opens.get(String(row.id)) ?? [];
             if (list.length === 0) opens.set(String(row.id), list);
-            list.push(role);
+            list.push(grant);
           }
     }
-    /** For each role, each record it would open too far, and what of it. */
-    const leaking = new Map<string, Map<string, ReadonlyArray<string>>>();
-    const cellsOf = (id: string, want: Want, role: string) => {
-      const grant = grantOf(c, role, want.kind)!;
+    /** For each grant, each record it would open too far, and what of it. */
+    const leaking = new Map<CGrant, Map<string, ReadonlyArray<string>>>();
+    const cellsOf = (want: Want, grant: CGrant) => {
       const names = [...want.cells].filter(([name, { value }]) => {
         if (value === null || (Array.isArray(value) && value.length === 0)) return false;
         return shows(c, grant, want.kind, name);
@@ -193,18 +192,18 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
         return to.length === 0 || to.some((one) => opens.has(one));
       });
     };
-    for (const [id, roles] of opens) {
+    for (const [id, grants] of opens) {
       const want = wantOf.get(id)!;
-      for (const role of roles) {
-        const bad = cellsOf(id, want, role).flatMap(([name, { from }]) => {
+      for (const grant of grants) {
+        const bad = cellsOf(want, grant).flatMap(([name, { from }]) => {
           checked += 1;
           return from.length > 0 && !from.every(could) ? [wordsOf(want.kind, name)] : [];
         });
         if (want.key !== null && !could({ row: want.row, at: "title" }))
           bad.unshift("that it is there");
         if (bad.length > 0) {
-          const of = leaking.get(role) ?? new Map<string, ReadonlyArray<string>>();
-          leaking.set(role, of.set(want.name, bad));
+          const of = leaking.get(grant) ?? new Map<string, ReadonlyArray<string>>();
+          leaking.set(grant, of.set(want.name, bad));
         }
       }
     }
@@ -222,11 +221,11 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
     const reads = new Set<string>();
     const openNow = new Set<string>();
     const factAt = (fact: Fact) => `${fact.row}|${fact.at}`;
-    for (const [id, roles] of opens)
-      for (const role of roles) {
+    for (const [id, grants] of opens)
+      for (const grant of grants) {
         const want = wantOf.get(id)!;
         openNow.add(want.row);
-        for (const [, { from }] of cellsOf(id, want, role))
+        for (const [, { from }] of cellsOf(want, grant))
           for (const fact of from) reads.add(factAt(fact));
       }
     now.set(member.id, { roles: who.roles, opens });

@@ -18,7 +18,6 @@ import {
   listOpen,
   usualSort,
   run,
-  topKind,
   type Eyes,
   type Rec,
   type State,
@@ -114,7 +113,6 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     if (value !== undefined) cells[name] = value;
   }
   const grants = at.through(record);
-  const top = topKind(c, record.kind);
   return {
     id: record.id,
     kind: record.kind,
@@ -125,10 +123,7 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     ...(at.who.owner
       ? {}
       : {
-          through: at.who.roles.filter((role) => {
-            const grant = c.roles[role]?.[top];
-            return grant !== undefined && grants.includes(grant);
-          }),
+          through: grants.map((grant) => grant.at),
           asAdded: isAsAdded(record, at.who),
         }),
   };

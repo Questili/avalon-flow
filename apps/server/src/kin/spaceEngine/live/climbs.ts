@@ -27,8 +27,7 @@ export const climbsFrom = (
     const ty = k.fields[link]?.ty;
     return ty?.t === "link" ? [{ to: ty.to, hops: [{ kind, link }] }] : [];
   });
-  for (const role of roles) {
-    const see = c.roles[role]?.[kind]?.see;
+  for (const { see } of [...roles].flatMap((role) => c.roles[role]?.[kind] ?? [])) {
     if (!see) continue;
     for (const read of allReads(c, see, kind)) {
       const hops: Array<Hop> = [];

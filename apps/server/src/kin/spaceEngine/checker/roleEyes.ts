@@ -15,7 +15,7 @@ import {
   type Who,
 } from "../engine.ts";
 import { type Rec } from "../reader.ts";
-import { allReads, grantOf, standsOnFull, topKind } from "../sight.ts";
+import { allReads, grantsBy, standsOnFull, topKind } from "../sight.ts";
 import type { RoleProof } from "./roleProof.ts";
 
 const J = JSON.stringify;
@@ -39,8 +39,9 @@ function heldUp(c: C, role: string, s: State, see: (r: Rec) => boolean): Set<str
   const out = new Set<string>();
   for (const [kind, rs] of Object.entries(s.by)) {
     const k = c.kinds[kind]!;
-    const see1 = k.part ? undefined : grantOf(c, role, kind)?.see;
-    const paths = see1 ? allReads(c, see1, kind).filter((r) => r.steps.length) : [];
+    const paths = (k.part ? [] : grantsBy(c, role, kind)).flatMap(({ see: test }) =>
+      test ? allReads(c, test, kind).filter((r) => r.steps.length) : [],
+    );
     for (const r of rs) if (see(r)) for (const read of paths) follow(s, r, read.steps, out);
   }
   const above = (r: Rec) => {
@@ -111,7 +112,7 @@ export function* leaks(
       for (const f of Object.keys(r)) {
         if (J(r[f]) === J(b.records[k]![i]![f])) continue;
         const v = c.kinds[k]!.values[f];
-        if (v && (grantOf(c, role, k)?.full.has(f) || isFull(v.node, k))) continue;
+        if (v && (grantsBy(c, role, k).some((g) => g.full.has(f)) || isFull(v.node, k))) continue;
         yield {
           law: "hidden",
           at: `kinds.${k}.${f}`,
@@ -132,7 +133,7 @@ export function* leaks(
   const see = seer(c, s, who)!;
   for (const cmd of cmds) {
     const k = cmd.do === "add" ? cmd.kind : cmd.id.slice(0, cmd.id.lastIndexOf(":"));
-    if (!grantOf(c, role, k) || (cmd.do !== "add" && !see(find(s, cmd.id)!))) continue;
+    if (!grantsBy(c, role, k).length || (cmd.do !== "add" && !see(find(s, cmd.id)!))) continue;
     const p = engine.decide(s, who, cmd);
     const q = engine.decide(bare, who, cmd);
     if ("ok" in p && "ok" in q) {
@@ -149,7 +150,7 @@ export function* leaks(
         ...(opened ? [] : Object.keys(c.kinds[k]!.values)),
       ]) {
         const v = c.kinds[k]!.values[f];
-        if (v && (grantOf(c, role, k)?.full.has(f) || isFull(v.node, k))) continue;
+        if (v && (grantsBy(c, role, k).some((g) => g.full.has(f)) || isFull(v.node, k))) continue;
         const [now, then] = [fieldFor(eye, made, f), fieldFor(less, other, f)];
         if (now === undefined || J(now) === J(then)) continue;
         yield {

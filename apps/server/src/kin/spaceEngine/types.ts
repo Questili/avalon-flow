@@ -115,7 +115,7 @@ export type RawRow = {
   readonly currency: string | null;
   /** Every field and value the asker may read, shown on a list or not. One they may not read is absent. */
   readonly cells: Readonly<Record<string, Raw>>;
-  /** The asker's roles that show them this record, so the page offers only what those roles may do. Absent for an owner. */
+  /** Which of the asker's grants open this record to them, by where a role says it, so the page offers only what those allow. Absent for an owner. */
   readonly through?: ReadonlyArray<string>;
   /** The asker added it and nobody has changed it, so they may still remove it. Absent for an owner. */
   readonly asAdded?: boolean;
