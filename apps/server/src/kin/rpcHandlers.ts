@@ -267,7 +267,6 @@ const outsideFamilies = [
   "github",
   "social",
   "docs",
-  "bankSenders",
   "billSenders",
   "bills",
 ] as const;

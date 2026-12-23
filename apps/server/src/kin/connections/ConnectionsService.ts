@@ -9304,6 +9304,7 @@ const make = Effect.gen(function* () {
     );
     for (const connectionId of yield* secrets.stored())
       if (!live.has(connectionId)) yield* secrets.remove(connectionId);
+    yield* secrets.removeStatementPasswords();
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("Kin connection key sweep failed", { cause })),
   );

@@ -1,0 +1,12 @@
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+/** Feeds took bank mail over and a statement's password is typed once: neither list is read. */
+export default Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DROP TABLE IF EXISTS kin_bank_senders`;
+  yield* sql`DROP TABLE IF EXISTS kin_statement_passwords`;
+  yield* sql`DROP TABLE IF EXISTS kin_statement_password_budget`;
+  // Set aside until someone said the address was the bank's, which nobody can say now.
+  yield* sql`DELETE FROM kin_bank_alerts WHERE outcome = 'held'`;
+});

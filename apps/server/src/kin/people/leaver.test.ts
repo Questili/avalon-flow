@@ -1192,8 +1192,6 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_arrivals: "agent_id",
   // Removal moots personal asks; an owner-level ask still belongs to the current owner level.
   kin_asks: "agent_id person_id",
-  // Past decisions stay company history; they are not ongoing authority for the decider.
-  kin_bank_senders: "decided_by_person_id",
   kin_bank_statements: "agent_id applied_by",
   // Who asked for a mail's read stays its record; the drain adds as the first live owner-level person.
   kin_bill_mail: "asked_by_person_id",
