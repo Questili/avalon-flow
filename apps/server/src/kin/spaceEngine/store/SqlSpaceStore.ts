@@ -17,6 +17,8 @@ import {
   canHave,
   decide,
   empty,
+  eyes,
+  fieldFor,
   kindOfId,
   knows,
   topAggs,
@@ -478,7 +480,6 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* announce(org, { seq, kinds: [], definition: true });
   });
 
-  /** What a loader found, as the engine reads it. */
   /** What an answer goes by beside the records: the moment, the company's currency and its details. */
   const around = Effect.fn("SpaceStore.around")(function* (org: string) {
     const now = yield* options.moment(org);
@@ -486,6 +487,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const company = options.company ? yield* options.company(org) : undefined;
     return { now, ...(home === undefined ? {} : { home }), ...(company ? { company } : {}) };
   });
+  /** What a loader found, as the engine reads it. */
   const loadedState = Effect.fn("SpaceStore.loadedState")(function* (
     org: string,
     c: C,
@@ -504,61 +506,67 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return state;
   });
   /**
-   * The first file these commands put on a record that the asker can't open. One that was on that
-   * record before may always go back, so undo works for whoever took it off.
+   * Whether this person can see that this very field of this record holds this, or held it until
+   * someone took it off, and who that was. Their own history of the record says no more.
+   */
+  const seenThere = Effect.fn("SpaceStore.seenThere")(function* (
+    live: Live,
+    { loader, state }: { readonly loader: Loader; readonly state: State },
+    who: Who,
+    one: { record: string; kind: string; field: string; id: string },
+  ) {
+    const had = loader.recs.get(one.record);
+    if (had === undefined || fieldFor(eyes(live.c, state, who), had.rec, one.field) === undefined)
+      return undefined;
+    if ([had.rec.f[one.field]].flat().includes(one.id)) return { offBy: undefined };
+    const at = `$."${live.catalog.get(one.kind)!.live.get(one.field)!.field}"`;
+    const [last] = yield* sql<{ offBy: string }>`SELECT c.by_id AS "offBy"
+      FROM kin_engine_changes c, json_each(c.was, ${at}) held
+      WHERE c.rid = ${had.rid} AND held.value = ${one.id} ORDER BY c.seq DESC LIMIT 1`;
+    return last;
+  });
+  type Read = Parameters<typeof seenThere>[1];
+  /**
+   * The first file these commands put on a record that the asker can't open. One they took off
+   * themselves may go back, so undo works, and one somebody else took off stays off.
    */
   const shutFile = Effect.fn("SpaceStore.shutFile")(function* (
     org: string,
     live: Live,
+    read: Read,
     who: Who,
     commands: ReadonlyArray<Cmd>,
     made: ReadonlySet<string> | undefined,
   ) {
     if (options.filesOpen === undefined) return undefined;
-    const put = filesIn(live.c, commands).flatMap((one) =>
-      made?.has(one.file)
-        ? []
-        : [{ ...one, at: live.catalog.get(one.kind)!.live.get(one.field)!.field }],
-    );
+    const put = filesIn(live.c, commands).filter((one) => !made?.has(one.file));
     if (put.length === 0) return undefined;
-    const before = yield* sql<{ step: number; file: string }>`SELECT p.value ->> 'step' AS step,
-        h.file_id AS file FROM json_each(${asJson(put)}) p
-      JOIN kin_engine_ids i ON i.org_id = ${org} AND i.id = p.value ->> 'record'
-      JOIN kin_engine_files h ON h.rid = i.rid AND h.field = p.value ->> 'at'
-        AND h.file_id = p.value ->> 'file'`;
-    const had = new Set(before.map((one) => `${one.step} ${one.file}`));
-    const fresh = put.filter((one) => !had.has(`${one.step} ${one.file}`));
-    if (fresh.length === 0) return undefined;
-    const open = yield* options.filesOpen(
-      org,
-      who,
-      fresh.map((one) => one.file),
-    );
-    return fresh.find((one) => !open.has(one.file));
+    const files = put.map((one) => one.file);
+    const open = yield* options.filesOpen(org, who, files);
+    for (const one of put) {
+      if (open.has(one.file)) continue;
+      const there = yield* seenThere(live, read, who, { ...one, id: one.file });
+      if (there === undefined || (there.offBy ?? who.id) !== who.id) return one;
+    }
+    return undefined;
   });
   /**
-   * The first one named by these commands who isn't in the company. Someone who left may go back on
-   * a record that once named them, so undo works.
+   * The first one named by these commands who isn't in the company. Someone who left may go back
+   * where they were, so undo works.
    */
   const stranger = Effect.fn("SpaceStore.stranger")(function* (
     org: string,
     live: Live,
-    loader: Loader,
+    read: Read,
+    who: Who,
     commands: ReadonlyArray<Cmd>,
   ) {
     if (options.peopleHere === undefined) return undefined;
     const named = peopleIn(live.c, commands);
     if (named.length === 0) return undefined;
     const here = yield* options.peopleHere(org, [...new Set(named.map((one) => one.id))]);
-    for (const one of named) {
-      if (here.has(one.id)) continue;
-      const had = loader.recs.get(one.record);
-      if (had === undefined) return one;
-      if ([had.rec.f[one.field]].flat().includes(one.id)) continue;
-      const once = yield* sql`SELECT 1 FROM kin_engine_changes WHERE rid = ${had.rid}
-        AND (instr(was, ${one.id}) > 0 OR instr(became, ${one.id}) > 0) LIMIT 1`;
-      if (once.length === 0) return one;
-    }
+    for (const one of named)
+      if (!here.has(one.id) && (yield* seenThere(live, read, who, one)) === undefined) return one;
     return undefined;
   });
   /** The one way records are written: saved, logged and told to whoever is looking. */
@@ -730,7 +738,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             : yield* deciding(org, live, who, ask.commands, ask.numbers);
           if (!("answer" in decided)) return decided;
           const { loader, state, answer } = decided;
-          const shut = yield* shutFile(org, live, who, ask.commands, ask.newFiles);
+          const shut = yield* shutFile(org, live, decided, who, ask.commands, ask.newFiles);
           if (shut)
             return {
               no: "You can't open this file.",
@@ -738,7 +746,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               step: shut.step,
               field: shut.field,
             } satisfies Outcome;
-          const unknown = yield* stranger(org, live, loader, ask.commands);
+          const unknown = yield* stranger(org, live, decided, who, ask.commands);
           if (unknown)
             return {
               no: "This person isn't in the company.",
