@@ -832,6 +832,15 @@ it.effect("holds a link to any record to its own company, and lists what links t
         { do: "add", kind: "notes", with: { about: "$j" } },
       ]),
     );
+    // A change to a saved record says what it is worth with all that counts towards it.
+    const dry = yield* store.act("a", owner, {
+      requestId: "dry",
+      via: "app",
+      commands: [{ do: "edit", id: client!.id, with: { name: "In A" } }],
+      dry: true,
+      shown: { clients: ["notes"] },
+    });
+    assert.strictEqual("ok" in dry && dry.would?.[0]?.cells.notes, 1);
     const linkedTo = (to: string) =>
       store.list("a", owner, { kind: "notes", linked: { field: "about", to } });
     assert.deepStrictEqual(
