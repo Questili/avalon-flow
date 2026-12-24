@@ -136,7 +136,7 @@ it.each(["UTC", "Asia/Kolkata", "America/New_York"])(
                 DateTime.makeZonedUnsafe(now, { timeZone: host }),
               )!,
             );
-          let every = movedTo(undefined, null, own, host, start, around)!;
+          let every = movedTo(undefined, { nextRunAt: null }, own, host, start, around)!;
           let next = native(every, start);
           const ran: Array<number> = [];
           // What the page says a minute ahead must be when it runs.
@@ -155,7 +155,7 @@ it.each(["UTC", "Asia/Kolkata", "America/New_York"])(
               ran.push(goes);
               next = native(every, now);
             }
-            const to = movedTo(kept, iso(next), own, host, now, around);
+            const to = movedTo(kept, { nextRunAt: iso(next) }, own, host, now, around);
             if (to !== undefined && (to.at !== every.at || to.days.join() !== every.days.join())) {
               every = to;
               next = native(every, now);
@@ -178,3 +178,23 @@ it.each(["UTC", "Asia/Kolkata", "America/New_York"])(
     assert.deepStrictEqual(wrong.slice(0, 3), []);
   },
 );
+
+it("a check-in slept through the day before clocks change can still be caught up", () => {
+  const zone = "America/New_York";
+  const own = { at: "09:30", days: [0, 1, 2, 3, 4, 5, 6], zone };
+  const kept = { own, zone, host: { at: "14:30", days: own.days }, around: true };
+  const move = (lastRunAt: string, now: string) =>
+    movedTo(
+      kept,
+      { nextRunAt: "2027-03-14T14:25:00Z", lastRunAt },
+      own,
+      "UTC",
+      Date.parse(now),
+      true,
+      true,
+    )?.at;
+  // Moving it is a new save, after which that morning's window never existed.
+  assert.isUndefined(move("2027-03-12T14:25:00Z", "2027-03-13T16:00:00Z"));
+  assert.equal(move("2027-03-13T14:25:00Z", "2027-03-13T16:00:00Z"), "13:30");
+  assert.equal(move("2027-03-12T14:25:00Z", "2027-03-14T03:00:00Z"), "13:30");
+});

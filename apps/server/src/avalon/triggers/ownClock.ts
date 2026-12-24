@@ -141,21 +141,40 @@ export const runsNext = (clock: OwnClock, native: number, now: number) => {
 export const runsNextIso = (clock: OwnClock | undefined, native: string | null, now: number) =>
   clock === undefined || native === null ? native : iso(runsNext(clock, Date.parse(native), now));
 
+/** How long a check-in the host slept through may still be caught up (`checkInCatchUp.ts`). */
+export const LATE_MS = 12 * HOUR_MS;
+/** Whether today's check-in may still be caught up: a save now would count as a new schedule. */
+const isCatchable = (clock: OwnClock, ranAt: string | null, now: number) => {
+  const lead = leadMs(clock.host.at, clock.around);
+  const run = nextRun(clock.own, clock.zone, now + lead - LATE_MS);
+  return (
+    run !== undefined &&
+    run.at - lead <= now &&
+    // News only on its own day.
+    avalonWhenParts(run.at, clock.zone).isoDay === avalonWhenParts(now, clock.zone).isoDay &&
+    (ranAt === null || Date.parse(ranAt) < run.at - lead - SHIFT_MS)
+  );
+};
+
 /**
- * The host time a schedule kept at `own` should have by now. Undefined while T3's timer still has a
- * run whose own time passed as the host slept: it comes late, not never.
+ * The host time a schedule kept at `own` should have by now. Undefined while its last run is still
+ * to come or to be caught up, since the host slept: it comes late, not never.
  */
 export const movedTo = (
   kept: OwnClock | undefined,
-  native: string | null,
+  task: { readonly nextRunAt: string | null; readonly lastRunAt?: string | null },
   own: MemoryItemEvery & { readonly zone: string },
   host: string,
   now: number,
   around: boolean,
-) =>
-  native !== null &&
-  kept?.zone === own.zone &&
-  kept.own.at === own.at &&
-  isOwed(kept, Date.parse(native), now)
-    ? undefined
-    : hostEvery({ at: own.at, days: own.days }, own.zone, host, now, around);
+  checkIn = false,
+) => {
+  if (
+    kept?.zone === own.zone &&
+    kept.own.at === own.at &&
+    ((task.nextRunAt !== null && isOwed(kept, Date.parse(task.nextRunAt), now)) ||
+      (checkIn && isCatchable(kept, task.lastRunAt ?? null, now)))
+  )
+    return undefined;
+  return hostEvery({ at: own.at, days: own.days }, own.zone, host, now, around);
+};

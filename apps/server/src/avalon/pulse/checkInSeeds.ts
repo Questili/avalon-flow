@@ -206,14 +206,7 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
     );
     if (!seeded.includes(current.days.join())) continue;
     const own = { at: seed.at, days: [...daysOf(seed, work)], zone };
-    const every = movedTo(
-      AvalonSchedules.ownClockOf(row, task),
-      task.nextRunAt,
-      own,
-      host,
-      now,
-      true,
-    );
+    const every = movedTo(AvalonSchedules.ownClockOf(row, task), task, own, host, now, true, true);
     if (every === undefined) continue;
     if (every.at === current.at && every.days.join() === current.days.join()) continue;
     yield* schedules.save({
@@ -257,11 +250,12 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
     const around = AvalonSchedules.isAround(task, row.looseAt);
     const every = movedTo(
       AvalonSchedules.ownClockOf(row, task),
-      task.nextRunAt,
+      task,
       { at: own.at, days: [...own.days], zone },
       host,
       now,
       around,
+      row.checkIn === 1,
     );
     if (every === undefined) continue;
     if (
