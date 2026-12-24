@@ -16,9 +16,9 @@ const host = vi.hoisted(() => ({
 
 // Only who is looking is set here; the lines are the shared ones.
 
-vi.mock(import("./AvalonNewLeadButton"), async (importOriginal) => ({
+vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
   ...(await importOriginal()),
-  avalonNewLeadTarget: () => ({ environmentId: "env-1", orgId: "org-1", lead: null }) as never,
+  avalonHostKeptTarget: () => ({ environmentId: "env-1", orgId: "org-1" }) as never,
 }));
 
 vi.mock(import("./avalonClient"), async (importOriginal) => {

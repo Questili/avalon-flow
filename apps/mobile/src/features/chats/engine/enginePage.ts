@@ -7,7 +7,7 @@ import type {
   AvalonRowLook,
   AvalonTabsLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { avalonPageTabs } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import { avalonListHolds, avalonPageTabs } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import {
   isAvalonCurrency,
   type AvalonChartSpec,
@@ -201,8 +201,8 @@ export function enginePageItems(
   const head: ReadonlyArray<EngineItem> =
     record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
   const isEmpty = (list: AvalonListLook) =>
-    list.count === 0 && !searching && reader.narrowed?.(list.id) !== true;
-  const holds = look.blocks.some((one) => one._tag === "list" && one.count > 0);
+    !avalonListHolds(list) && !searching && reader.narrowed?.(list.id) !== true;
+  const holds = look.blocks.some((one) => one._tag === "list" && avalonListHolds(one));
   const begins: AvalonEngineDoable[] = [];
   const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
     const tabs = place._tag === "tabs" ? place : null;

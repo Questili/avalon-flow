@@ -11,8 +11,7 @@ import { AvalonMailRulePage, AvalonMailRulesBlock } from "./AvalonMailRules";
 import { avalonClient } from "../avalonClient";
 import { AvalonMyMailbox } from "../AvalonMyMailbox";
 import { AvalonOwnConnections } from "../AvalonOwnConnections";
-import { avalonNewLeadTarget } from "../AvalonNewLeadButton";
-import { useAvalonHost } from "../useAvalonHost";
+import { avalonHostKeptTarget, useAvalonHost } from "../useAvalonHost";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { AvalonSettingsPage } from "./AvalonSettingsLayout";
 import { AvalonSettingsSubpage } from "./AvalonSettingsSubpage";
@@ -22,7 +21,7 @@ import { AvalonSettingsSubpage } from "./AvalonSettingsSubpage";
  * teammate's holds only their own mailboxes, their mail rules and key connections.
  */
 export function AvalonConnectionsPage() {
-  const target = avalonNewLeadTarget(useAvalonHost());
+  const target = avalonHostKeptTarget(useAvalonHost());
   return target === null ? <AvalonConnectionsSettings /> : <ConnectionsFor {...target} />;
 }
 

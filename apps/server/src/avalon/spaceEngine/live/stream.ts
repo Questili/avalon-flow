@@ -16,6 +16,7 @@ import { allReads, canHave } from "../sight.ts";
 import { Query } from "../sql.ts";
 import { toRow, type Row } from "../store/answers.ts";
 import { columnOf, namesOf, readCatalog, tableOf, type Catalog } from "../store/catalog.ts";
+import { inTurn } from "../store/readTurns.ts";
 import type { Company, Raw, SpaceNote, Who } from "../types.ts";
 import { climbsFrom, reaches, recordsBelow } from "./climbs.ts";
 import type { LiveCursorCodec } from "./cursor.ts";
@@ -261,9 +262,11 @@ const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(fun
         [],
       );
       const nowVisible = new Set(
-        (yield* sql.unsafe<{ rid: number }>(
-          asked.text,
-          asked.values as ReadonlyArray<unknown>,
+        (yield* inTurn(
+          sql,
+          org,
+          sql.unsafe<{ rid: number }>(asked.text, asked.values as ReadonlyArray<unknown>),
+          true,
         )).map((one) => one.rid),
       );
       const loader = yield* loadSightRecords(org, c, catalog, [
@@ -515,7 +518,12 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
         );
         const query = new Query(c, names, asker.who, moment, codes, facts);
         const asked = query.records(kindName, { rids }, [...new Set([...touched.values()].flat())]);
-        const found = yield* sql.unsafe<Row>(asked.text, asked.values as ReadonlyArray<unknown>);
+        const found = yield* inTurn(
+          sql,
+          asker.org,
+          sql.unsafe<Row>(asked.text, asked.values as ReadonlyArray<unknown>),
+          true,
+        );
         const seesNow = new Map(
           found.map((one) => {
             const { rid, row } = toRow(c, asker.who, kindName, asked, one);

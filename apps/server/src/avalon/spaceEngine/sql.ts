@@ -1,4 +1,5 @@
 import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
+import { GO_ON } from "@t3tools/shared/nodeSqliteClient";
 
 import { isListed } from "./asleep.ts";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
@@ -204,6 +205,15 @@ const standsAlone = (n: Agg): n is Agg & { readonly link: string } =>
   n.by === undefined &&
   !isPick(n) &&
   onItsRow(n).length === 0;
+/**
+ * The nearest row outside a sum that its SQL reads, for each of which SQLite works it out again: a
+ * place to stop a long read. One that reads none is worked out once, and asking would undo that.
+ */
+const outerRead = (at: Place | undefined, text: string): string | undefined => {
+  for (let place = at; place !== undefined; place = place.outer)
+    if (place.a !== "" && new RegExp(`\\b${place.a}\\.`).test(text)) return place.a;
+  return undefined;
+};
 /** Values a formula reads on its own record, not those behind a link or of the records a sum adds. */
 const valuesIn = (nodes: ReadonlyArray<Node>, out: Array<Value> = []): Array<Value> => {
   for (const n of nodes) {
@@ -1654,7 +1664,9 @@ export class Query {
     if (n.by) columns.push(`${this.expr(n.by, row, { lens })} AS g`);
     if (split === "month") columns.push(`${on ? `substr(${on}, 1, 7)` : "NULL"} AS m`);
     else if (bucket) columns.push(`${this.#groupKeyExpr(bucket, row, lens)} AS m`);
-    const select = `SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`;
+    const body = `SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`;
+    const again = outerRead(at, `${src.with}${body}`);
+    const select = again === undefined ? body : `${body} AND ${GO_ON}(${again}.rid)`;
     return { mixed, with: src.with, ctes: src.ctes, select, text: `${src.with}${select}` };
   }
   /** `count(…) > 0` and `count(…) = 0` need only the first record, not how many there are. */

@@ -84,8 +84,7 @@ import { avalonChatRecordPlace } from "./avalonPlaces";
 import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import type { AvalonAgentPageTarget } from "./avalonAgentPageLink";
 import { AvalonLoadFailed } from "./AvalonWorkParts";
-import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
-import { useAvalonHost, useAvalonWorkingAgents } from "./useAvalonHost";
+import { avalonHostKeptTarget, useAvalonHost, useAvalonWorkingAgents } from "./useAvalonHost";
 import { useAvalonWorkDirectory } from "./useAvalonWork";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { Skeleton } from "../components/ui/skeleton";
@@ -112,7 +111,7 @@ export function AvalonAgentPageHost() {
   const { agent } = useSearch({ from: "/_chat/avalon" });
   const params = useParams({ strict: false });
   // The bare Chats screen names no place: the link opens on this Avalon's own host, as the nav does.
-  const host = avalonNewLeadTarget(useAvalonHost());
+  const host = avalonHostKeptTarget(useAvalonHost());
   const environmentId = params.environmentId ?? host?.environmentId;
   const orgId = params.orgId ?? host?.orgId;
   if (agent === undefined || environmentId === undefined || orgId === undefined) return null;
@@ -121,7 +120,7 @@ export function AvalonAgentPageHost() {
     orgId: AvalonOrgId.make(orgId),
     agentId: agent,
   };
-  return <AvalonAgentSheet key={agent} target={target} />;
+  return <AvalonAgentSheet key={`${environmentId}:${orgId}:${agent}`} target={target} />;
 }
 
 function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {

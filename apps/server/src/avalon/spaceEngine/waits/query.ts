@@ -109,8 +109,8 @@ const roomFor = (orgId: string, store: SpaceStore) =>
   onceInSession(`waits:${orgId}`, readRoom(orgId, store));
 type Room = Effect.Success<ReturnType<typeof roomFor>>;
 
-export const inOnePicture = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => withReadSession(sql, effect, true));
+export const inOnePicture = <A, E, R>(effect: Effect.Effect<A, E, R>, orgId: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) => withReadSession(sql, orgId, effect, true));
 
 /** The live kinds whose records can wait on someone, leaving out paused Spaces. */
 const waitingKinds = (company: Company, catalog: Catalog) => {
@@ -607,6 +607,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         };
       });
     }),
+    orgId,
   );
 });
 
@@ -760,6 +761,7 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
         }
       return holders;
     }),
+    orgId,
   );
 });
 
@@ -803,6 +805,7 @@ export const readWaitLoads = Effect.fn("SpaceWaits.loads")(function* (
         ]),
       );
     }),
+    orgId,
   );
 });
 
@@ -845,6 +848,7 @@ export const readOpenRecords = Effect.fn("SpaceWaits.open")(function* (
       }
       return { open, looked, kinds: new Set(Object.keys(room.c.kinds)) };
     }),
+    orgId,
   );
 });
 
@@ -891,6 +895,7 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
         });
       return done;
     }),
+    orgId,
   );
 });
 
@@ -980,6 +985,7 @@ export const readRecordWords = Effect.fn("SpaceWaits.recordWords")(function* (in
       }
       return found;
     }),
+    orgId,
   );
 });
 
@@ -1022,5 +1028,6 @@ export const readLinkedChange = Effect.fn("SpaceWaits.linkedChange")(function* (
       );
       return change;
     }),
+    orgId,
   );
 });
