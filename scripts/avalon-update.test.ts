@@ -1074,6 +1074,33 @@ ls "$DB".after-move-* | wc -l | tr -d ' '`);
       expect(said).toContain("the lists from before the move are back already");
     });
 
+    it("keeps the copy and starts nothing when it can't tell whether the lists moved", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+eval "seen_$(declare -f lists)"
+lists() { if [ -f "$HOME/held" ] && grep -q -e "--apply" "$HOME/calls"; then echo unreadable; else seen_lists; fi; }
+sleep() { :; }
+touch "$HOME/held"
+run "$SHA" --agreed 0a1b2c3d
+echo "started $(grep -c "start avalon-server$" "$HOME/calls")"
+for kept in "$BACKUP_DIR"/before-spaces-*.sqlite; do echo "kept: $(sqlite3 "$kept" "SELECT title FROM avalon_records;")"; done
+rm "$HOME/held"
+run "$SHA" --agreed 0a1b2c3d
+at moved
+run --undo-move
+at back`);
+      expect(out, said).toEqual([
+        "The company is in Spaces now.",
+        "status 1",
+        "started 0",
+        "kept: Old task",
+        "status 0",
+        "moved: ccc, 149, before the update,moved, before",
+        "status 0",
+        "back: old, 148, before the update, before",
+      ]);
+      expect(said).toContain("the database from before the move is kept");
+    });
+
     it("runs the previous build on the old lists and settings again when anything fails", () => {
       for (const [fails, says] of [
         ["MOVES=0", "nothing changed; the server runs"],
