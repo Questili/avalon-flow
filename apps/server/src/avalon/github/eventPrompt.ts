@@ -40,7 +40,11 @@ const partial = (trigger: AvalonGithubTrigger) => (showsWhole(trigger) ? "" : PA
 /** The calls a review turn always makes, spelled out: looking a tool up costs a whole step. */
 const CALLS = (repo: string, trigger: AvalonGithubTrigger, chatOnly = false) =>
   `Make these through tool_call without looking them up first. ${
-    showsWhole(trigger) ? "" : `avalon_github_diff: {"from":30000}, from as the diff names it. `
+    trigger.pull?.diff === undefined
+      ? "avalon_github_diff: {} for the start, then from as its answer names it. "
+      : showsWhole(trigger)
+        ? ""
+        : `avalon_github_diff: {"from":30000}, from as the diff names it. `
   }${
     chatOnly
       ? ""
