@@ -949,7 +949,7 @@ const enrichCheckProblem = (
     return {
       ...one,
       fits: [
-        'examples: [{say: "...", today: "2026-12-22", steps: [{add: kind, as: a, with: {...}}, {expect: {a.done: false}}]}]',
+        'examples: [{say: "...", today: "2026-12-22", me: ravi, people: {ravi: <role>}, steps: [{add: kind, as: a, with: {...}}, {expect: {a.done: false}}]}]',
       ],
     };
   if (one.place.endsWith("examples") && /refused by (\w+), the story says (\w+)/i.test(one.say))
