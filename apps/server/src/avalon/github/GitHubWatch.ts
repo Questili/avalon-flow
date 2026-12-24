@@ -1087,9 +1087,24 @@ export const wholeDiff = (
 export const pieceEnd = (text: string, at: number) =>
   at > 0 && at < text.length && /[\uD800-\uDBFF]/.test(text[at - 1]!) ? at - 1 : at;
 
-/** Where a diff a turn reads goes on past its prompt: `avalon_github_diff` reads on from there. */
-export const diffGoesOn = (rest: number, from: number) =>
-  `…[the diff goes on for ${rest} more characters: read them with avalon_github_diff, from ${from}]`;
+/** The most pieces of a diff to read in one step: about 50,000 tokens. */
+const DIFF_PIECES = 6;
+/** Where each of the next pieces of a diff starts, reading on from `from`. */
+export const diffStarts = (text: string, from: number) => {
+  const starts: number[] = [];
+  let at = from;
+  while (at < text.length && starts.length < DIFF_PIECES) {
+    starts.push(at);
+    at = pieceEnd(text, Math.min(text.length, at + DIFF_CAP));
+  }
+  return starts;
+};
+/**
+ * Where a diff a turn reads goes on past its prompt. Every step sends the whole turn again, so it
+ * names all the calls to make at once.
+ */
+export const diffGoesOn = (rest: number, starts: ReadonlyArray<number>) =>
+  `…[the diff goes on for ${rest} more characters: read on with avalon_github_diff${starts.length > 1 ? ", all in one step" : ""}: ${starts.map((from) => `{"from":${from}}`).join(", ")}]`;
 /** Where Avalon's read of a diff stopped short of its end. */
 const DIFF_CUT_SHORT =
   "…[GitHub's answer stopped here, so Avalon Flow couldn't read the rest of this diff: your review is partial]";
@@ -1098,7 +1113,7 @@ const promptDiff = (text: string, partial: boolean, canReadOn = true) => {
   if (text.length > DIFF_CAP) {
     const cut = pieceEnd(text, DIFF_CAP);
     const note = canReadOn
-      ? diffGoesOn(text.length - cut, cut)
+      ? diffGoesOn(text.length - cut, diffStarts(text, cut))
       : "…[Avalon Flow only shows the first part of this diff here.]";
     return `${text.slice(0, cut)}\n${note}`;
   }

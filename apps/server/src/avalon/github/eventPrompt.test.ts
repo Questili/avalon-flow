@@ -60,6 +60,18 @@ const pull = {
   },
 } satisfies AvalonGithubTrigger;
 
+it.each([
+  ["no diff could be shown", undefined, "avalon_github_diff: {} for the start"],
+  ["the diff is cut", "+fixed\n…[the diff goes on]", 'avalon_github_diff: {"from":30000}'],
+  ["the whole diff is shown", "+fixed", undefined],
+])("starts a review's reading where its prompt stops: %s", (_name, diff, call) => {
+  const text = githubTriggerText(REPO, {
+    ...pull,
+    pull: { ...pull.pull, headSha: "a".repeat(40), diff },
+  } as AvalonGithubTrigger);
+  expect(text.match(/avalon_github_diff: \{.*?\}( for the start)?/)?.[0]).toBe(call);
+});
+
 it("only suggests gh or running tests when the owner authored the wake", () => {
   const writer = githubTriggerText(REPO, pull);
   expect(writer).toContain("This turn has no shell");
