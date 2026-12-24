@@ -60,6 +60,15 @@ in `still`. Only a move opens it again, given to a role like any other.
 and is taken again when the link itself does. That is what lets a role be shown a kept rate exactly
 where it is shown the rate it came from, while whoever recorded it is shown neither.
 
+**A page that went out reads the company as it was then.** A record goes out at the move that gives its
+number (`at`). From then on its pages, and every formula behind them, read the company's details as they
+were at that change, so nothing about the company is copied onto a record and no definition lists what to
+keep. `avalon_company_profile_past` holds what the details said up to which change, written by a trigger
+whoever changes them. A record from before that table, or brought over from the old app, reads the first
+details kept: those there were when it came. A correction is a change like any other, so what went out
+stays as it was sent. A formula on another record reads the company as of that other record, which is why
+an invoice still keeps what its taxes were called, for a credit note made after the company moved.
+
 **Rules may not read today's date.** Such a rule would start failing at midnight with nobody doing
 anything. "Late" is a value. A condition that matters only at the moment of an add or move is
 `only_if`, which may read `today` or `now`.

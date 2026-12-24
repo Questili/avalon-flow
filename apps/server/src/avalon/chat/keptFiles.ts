@@ -168,6 +168,8 @@ export const heldFiles = Effect.fn("AvalonKeptFiles.heldFiles")(function* (
       WHERE org_id = ${orgId} AND avatar_attachment_id IN ${wanted}
     UNION SELECT json_extract(profile_json, '$.logo.attachmentId') FROM avalon_company_profile
       WHERE org_id = ${orgId} AND json_extract(profile_json, '$.logo.attachmentId') IN ${wanted}
+    UNION SELECT json_extract(profile_json, '$.logo.attachmentId') FROM avalon_company_profile_past
+      WHERE org_id = ${orgId} AND json_extract(profile_json, '$.logo.attachmentId') IN ${wanted}
     UNION SELECT json_extract(media_json, '$.attachmentId') FROM avalon_social_posts
       WHERE org_id = ${orgId} AND json_extract(media_json, '$.attachmentId') IN ${wanted}`;
   const held = new Set(rows.map((row) => row.id));

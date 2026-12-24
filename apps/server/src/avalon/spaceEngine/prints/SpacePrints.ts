@@ -49,7 +49,7 @@ import { AvalonDocRenderer } from "../../gendocs/render.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { AvalonAsks } from "../../questions/AvalonAsks.ts";
 import { sha256Hex } from "../../shortHash.ts";
-import { companyName, readProfile, textLocale } from "../../work/companyProfile.ts";
+import { CompanyAsOf, companyName, readProfile, textLocale } from "../../work/companyProfile.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import * as SpaceFiles from "../files/SpaceFiles.ts";
 import { factsOfProfile } from "../service/companyFacts.ts";
@@ -58,9 +58,11 @@ import { rightsOf } from "../service/rights.ts";
 import { mentioned } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { settledAs } from "../settled.ts";
+import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, RawRow, Who } from "../types.ts";
 import { guessedLists } from "./guess.ts";
 import { buildPrintDocument, saidLists, type PrintListRows } from "./layout.ts";
+import { numberedAt } from "./numberedAt.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
 import { printOptionsOf, printsOf } from "./words.ts";
 
@@ -174,8 +176,8 @@ const make = Effect.gen(function* () {
     });
   });
 
-  /** The document of one record as this person may read it. */
-  const documentFor = Effect.fn("SpacePrints.document")(function* (
+  /** The document of one record as this person may read it, with the company as `CompanyAsOf` has it. */
+  const documentNow = Effect.fn("SpacePrints.document")(function* (
     asker: SpaceAsker,
     who: Who,
     input: AvalonEnginePrintInput,
@@ -299,6 +301,23 @@ const make = Effect.gen(function* () {
       zone,
       country: profile.country,
     };
+  });
+
+  /**
+   * One given out with its number says of the company, in its letterhead and in every value that reads
+   * the company's details, what was so then. Until then it follows the company.
+   */
+  const documentFor = Effect.fn("SpacePrints.documentFor")(function* (
+    asker: SpaceAsker,
+    who: Who,
+    input: AvalonEnginePrintInput,
+  ) {
+    const asOf = yield* numberedAt(asker.store, asker.org, input.record);
+    return yield* documentNow(asker, who, input).pipe(
+      Effect.provideService(CompanyAsOf, asOf),
+      // What a read around this one looked up of the company is of today.
+      Effect.provideService(CurrentReadSession, undefined),
+    );
   });
 
   /**

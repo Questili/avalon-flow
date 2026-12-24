@@ -17,6 +17,7 @@ import {
   usualDaysOff,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -145,11 +146,28 @@ export const newCompanyProfileJson = encodeProfile({
   countryPending: true,
 });
 
+/**
+ * The change of a record (`avalon_engine_changes.seq`) that everything here reads the company as of,
+ * its details, currency and locale alike. Undefined is now. Never write inside one.
+ */
+export const CompanyAsOf = Context.Reference<number | undefined>(
+  "t3/avalon/work/companyProfile/CompanyAsOf",
+  { defaultValue: () => undefined },
+);
+
 const storedProfile = Effect.fn("AvalonCompanyProfile.stored")(function* (orgId: AvalonOrgId) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ json: string; rev: number; updatedAt: number }>`
+  const asOf = yield* CompanyAsOf;
+  const [past] =
+    asOf === undefined
+      ? []
+      : yield* sql<{ json: string; rev: number; updatedAt: number }>`
+        SELECT profile_json AS json, 0 AS rev, 0 AS "updatedAt" FROM avalon_company_profile_past
+        WHERE org_id = ${orgId} AND until_seq >= ${asOf} ORDER BY until_seq LIMIT 1`;
+  const [now] = yield* sql<{ json: string; rev: number; updatedAt: number }>`
     SELECT profile_json AS json, rev, updated_at AS "updatedAt" FROM avalon_company_profile
     WHERE org_id = ${orgId}`;
+  const row = past ?? now;
   if (row === undefined)
     return {
       data: EMPTY,
