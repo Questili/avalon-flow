@@ -478,7 +478,16 @@ features:
 
   - id: agent-manage
     name: Pause, resume, retire or restore one agent
-    synonyms: [Pause one agent, Turn one agent off, Retire an agent]
+    synonyms:
+      [
+        Pause an agent,
+        Turn one agent off,
+        Retire an agent,
+        Remove an agent,
+        Delete an agent,
+        Archive an agent,
+        Get rid of an agent,
+      ]
     tab: chats
     web: [chat, sheet:Agent]
     phone: [tab:chats, AvalonChat, AvalonLead]

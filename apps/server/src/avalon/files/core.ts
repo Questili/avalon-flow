@@ -3766,7 +3766,9 @@ export function build(
     if ("id" in target && (row.kind !== "file" || row.recordId !== null || row.sourceKey !== null))
       return yield* refused("Change the source document instead of replacing this file.");
     if (!chain.some((node) => roleRecord(node.role) !== undefined))
-      return yield* refused("Save this file in a client or project folder.");
+      return yield* refused(
+        "Save this file in a record's own folder, or write it as a company doc.",
+      );
     // A file of that name already there, which this turn sees, is the one it saves over; one it
     // can't see is passed over, never chosen and then dropped.
     const same =

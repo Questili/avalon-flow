@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { stampEvent } from "../../lead/OutsideContent.ts";
 import type { BroughtOver } from "../compare/bringOver.ts";
 import { changeKey } from "../build/outside.ts";
+import type { C } from "../lang.ts";
 
 /**
  * For each old entry an agent wrote after reading something from outside, where it came from.
@@ -26,14 +27,24 @@ export const outsideMarks = Effect.fn("SpaceMovein.outsideMarks")(function* (org
   );
 });
 
+/** Whether a record says anything in words: a payment with no note is a sum and a day. */
+export const saysWords = (c: C, kind: string, cells: Readonly<Record<string, unknown>>) =>
+  Object.values(c.kinds[kind]!.fields).some(
+    ({ name, ty }) =>
+      (ty.t === "text" || ty.t === "texts") &&
+      [cells[name]].flat().some((one) => typeof one === "string" && one !== ""),
+  );
+
 /**
  * Marks every change of the records made from those entries, so agents go on not trusting them. The
  * old log can't say which words of a record came from outside, so all of them count until rewritten.
+ * Says every record made from one, marked or not.
  */
 export const carryMarks = Effect.fn("SpaceMovein.carryMarks")(function* (
   orgId: AvalonOrgId,
   brought: BroughtOver,
   marks: ReadonlyMap<string, string>,
+  c: C,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const marked: Array<string> = [];
@@ -41,6 +52,7 @@ export const carryMarks = Effect.fn("SpaceMovein.carryMarks")(function* (
     const stamp = marks.get(rec.from.recordId);
     if (stamp === undefined) continue;
     marked.push(rec.id);
+    if (!saysWords(c, rec.kind, rec.cells)) continue;
     for (const { seq } of yield* sql<{ seq: number }>`SELECT c.seq FROM avalon_engine_changes c
         JOIN avalon_engine_ids i ON i.rid = c.rid WHERE i.org_id = ${orgId} AND i.id = ${rec.id}`)
       yield* stampEvent(orgId, changeKey(rec.id, seq), stamp);

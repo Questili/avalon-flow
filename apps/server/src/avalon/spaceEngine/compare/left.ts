@@ -19,7 +19,18 @@ export const LEFT = {
   suggestions: say(
     "first",
     "Suggestions nobody has kept or dropped",
-    "Keep or drop each one first. One left open doesn't move.",
+    "Keep or drop each one first. One you leave open stays with the old lists.",
+  ),
+  suggestions_named: say(
+    "changed",
+    "Suggested clients and projects that something you kept is about",
+    "Each came over as if you had kept it, so nothing loses its client or project.",
+    "Drop one after the move if you don't want it.",
+  ),
+  suggestions_dropped: say(
+    "stays",
+    "Suggestions that were dropped",
+    "They are kept with the old lists.",
   ),
   statements_unread: say(
     "first",
@@ -70,7 +81,7 @@ export const LEFT = {
   link_lost: say(
     "changed",
     "Links to something that stays behind or was deleted",
-    "The record came over without the link.",
+    "Each came over without that link.",
   ),
   link_words: say(
     "changed",
@@ -292,8 +303,8 @@ export const LEFT = {
   ),
   old_words: say(
     "changed",
-    "Old changes the history tells in fewer words",
-    "It says who made each of these and when, but not what was changed.",
+    "Kinds of old change the history can't say in full",
+    "It still says who made each one and when. The words are kept with the old lists.",
   ),
   outside_comments: say(
     "changed",
@@ -305,7 +316,7 @@ export const LEFT = {
   reminders_off: say(
     "changed",
     "Reminders put off until a day",
-    "One on a client or a project put off everything under it, and now only itself. The rest are asked again.",
+    "Each still holds for the client or project itself. What is under it reminds people again.",
   ),
   chat_promises: say(
     "stays",
@@ -321,9 +332,9 @@ export const LEFT = {
   ),
   watches: say(
     "stays",
-    "Watches on a list",
-    "They stop.",
-    "Ask for a trigger in the Space instead.",
+    "Things an agent was keeping an eye on",
+    "It stops looking.",
+    "Ask for the same in the Space, in your own words.",
   ),
   processes: say(
     "stays",
@@ -333,8 +344,8 @@ export const LEFT = {
   ),
   ledger_entries: say(
     "stays",
-    "Lines of the old money book",
-    "No screen shows them after the move.",
+    "Lines of the old money book that no invoice or bill stands for",
+    "No screen showed them before either.",
   ),
   recommendations: say(
     "stays",
@@ -344,15 +355,15 @@ export const LEFT = {
   ),
   screens: say(
     "stays",
-    "How you arranged the old screens, and who could",
-    "Spaces have screens of their own.",
-    "If you miss something, arrange it there.",
+    "Screens arranged your way",
+    "Everything on them came over, but each Space starts with a screen of its own.",
+    "Ask for what you miss there.",
   ),
   sees_less: say(
     "sight",
     "What someone can read today and can't after the move",
     "They can still open the rest.",
-    "Give each person a role in the Space if they need it.",
+    "If someone needs one of these, ask for it in the Space, whose roles say who reads what.",
   ),
   changes_more: say(
     "sight",
@@ -363,7 +374,7 @@ export const LEFT = {
     "sight",
     "What someone can change today and can't after the move",
     "They can still open these.",
-    "Give each person a role in the Space that lets them, if they need it.",
+    "If someone needs one, ask for it in the Space, whose roles say who does what.",
   ),
 } as const satisfies Readonly<Record<string, Say>>;
 export type Topic = keyof typeof LEFT;

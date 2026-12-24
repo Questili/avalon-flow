@@ -234,6 +234,10 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
   if (place.id === "home") return "On the phone, the bell on Chats.";
   if (place.id === "bottom-bar")
     return `${placeWords(place.web)} › … beside the Space › Move up, Move down or Hide for me`;
+  if (place.id === "agent-manage")
+    return restoring(action)
+      ? "Settings › Agents › the agent › Restore"
+      : "the agent's chat › its name";
   const adding = opensForm(action);
   const last = place.web.at(-1);
   const steps =
@@ -424,7 +428,12 @@ const phrasesOf = (place: { readonly name: string; readonly synonyms?: ReadonlyA
   [place.name, ...(place.synonyms ?? [])].map(nearWordsOf).filter((words) => words.size > 0);
 const nearPhrases = AVALON_PLACES.map((place) => {
   const destructive = wordsOf(place.name).some((word) => DESTRUCTIVE.has(word));
-  return { place, phrases: phrasesOf(place), destructive };
+  // A synonym that only pauses isn't held to the verb its place's name destroys with.
+  const phrases = phrasesOf(place).map((words) => ({
+    words,
+    destructive: destructive && !words.has("pause"),
+  }));
+  return { place, phrases };
 });
 
 function nearScore(phrase: ReadonlySet<string>, asked: ReadonlySet<string>, destructive: boolean) {
@@ -449,12 +458,12 @@ function nearPlaces(about: string, role: Role) {
   const asked = nearWordsOf(about);
   const action = wordsOf(about).find((word) => ACTIONS.has(word));
   return nearPhrases
-    .flatMap(({ place, phrases, destructive }, order) => {
+    .flatMap(({ place, phrases }, order) => {
       const reach = place.roles[role];
       if (reach !== "both" && reach !== "web") return [];
       let best = { words: 0, actions: 0, fit: 0 };
       for (const phrase of phrases) {
-        const score = nearScore(phrase, asked, destructive);
+        const score = nearScore(phrase.words, asked, phrase.destructive);
         if (
           score !== undefined &&
           (score.words > best.words ||
@@ -469,7 +478,13 @@ function nearPlaces(about: string, role: Role) {
       return GENERIC_PATHS.has(say) ? [] : [{ place, say, order, ...best }];
     })
     .toSorted(
-      (a, b) => b.words - a.words || b.actions - a.actions || b.fit - a.fit || a.order - b.order,
+      (a, b) =>
+        // A place whose whole phrase was said, verb and all, comes before one that shares more.
+        Number(b.fit === 1 && b.actions > 0) - Number(a.fit === 1 && a.actions > 0) ||
+        b.words - a.words ||
+        b.actions - a.actions ||
+        b.fit - a.fit ||
+        a.order - b.order,
     )
     .slice(0, NEAR_SHOWN)
     .map(({ place, say }) => {

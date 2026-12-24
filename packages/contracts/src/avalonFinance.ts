@@ -620,7 +620,7 @@ export const AVALON_EXPORT_ROUTE = "/api/avalon/export";
 export const AVALON_EXPORT_HOLDS =
   "The ZIP includes the Spaces you can open: every list as a spreadsheet, how each Space is set up, notes on records with their files, and every change to a record. It includes current docs, earlier doc versions, and the files and folders you can open. You also get teammates, their roles and access, the chats and attachments you can open, and company memory with the standing rules. It also holds schedules and check-ins, agents and their characters, company settings, and which services are connected.";
 export const AVALON_EXPORT_LEAVES =
-  "It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and the company's full bank details stay out, and so do records in archived Spaces, archived chats, other people's private chats, private memory, personal mailboxes and the Trash. See README.txt for details.";
+  "It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and the company's full bank details stay out, and so do records in archived Spaces, archived chats, other people's private chats, private memory, personal mailboxes and the Trash.";
 export const AvalonExportLinkInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonExportLinkInput = typeof AvalonExportLinkInput.Type;
 /** A relative link, good for minutes and for the session that asked for it. */

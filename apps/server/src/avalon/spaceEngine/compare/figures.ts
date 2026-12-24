@@ -204,7 +204,7 @@ export const compareFigures = (input: {
         exact: mailed
           ? [
               [
-                "Today it takes in what the bank mailed you. A Space counts statements only, so send the newest one.",
+                "Today it takes in what the bank mailed you. A Space counts statements only, so send it your newest one.",
                 plus(statements, { [currency]: -Number(shown.balance.minor) }),
               ],
             ]
@@ -331,7 +331,12 @@ export const compareFigures = (input: {
       plain(`${name}, how near its limit`, one.status, String(level.is));
   }
 
-  for (const { id, name, is } of today.projects)
+  const behind = new Set(
+    input.leftOut.flatMap((one) =>
+      one.topic === "suggestions" || one.topic === "suggestions_dropped" ? one.ids : [],
+    ),
+  );
+  for (const { id, name, is } of today.projects.filter((one) => !behind.has(one.id)))
     for (const [what, value, was, told] of [
       ["quoted", "quoted", is.quoted, []],
       ["quotes waiting for a yes", "awaiting_answer", is.awaitingAcceptance, []],

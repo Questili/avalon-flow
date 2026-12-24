@@ -124,9 +124,14 @@ export const exact = (value: string) =>
   placesIn(value) <= MOST_PLACES &&
   Math.abs(Number(value)) * 10 ** MOST_PLACES <= Number.MAX_SAFE_INTEGER;
 
+/** An amount with the currency it is in, said once: `USD $45.30`, `AED 315.00`. */
+export const moneyWords = ({ minor, currency }: AvalonMoney) => {
+  const said = formatAvalonMoney(BigInt(minor), currency, { cents: "always" });
+  return said.includes(currency) ? said : `${currency} ${said}`;
+};
 const plainText = (one: Given): string =>
   one.is === "money"
-    ? `${one.value.currency} ${formatAvalonMoney(BigInt(one.value.minor), one.value.currency, { cents: "always" })}`
+    ? moneyWords(one.value)
     : Array.isArray(one.value)
       ? one.value.join(", ")
       : String(one.value);
@@ -177,6 +182,11 @@ export const fieldFor = (
       def: { words, type: "person", agents: true, many: true },
       read: (one) => (Array.isArray(one.value) ? [...one.value] : [String(one.value)]),
     };
+  if (sorts.has("files") && [...sorts].every((one) => one === "files" || one === "file"))
+    return {
+      def: { words, type: "file", many: true },
+      read: (one) => (Array.isArray(one.value) ? [...one.value] : [String(one.value)]),
+    };
   const days = [...sorts].every((one) => one === "day" || one === "moment");
   if (days)
     return {
@@ -201,11 +211,6 @@ export const fieldFor = (
       };
     case "yesno":
       return { def: { words, type: "choice", of: ["yes", "no"] }, read: plainText };
-    case "files":
-      return {
-        def: { words, type: "file", many: true },
-        read: (one) => (Array.isArray(one.value) ? [...one.value] : [String(one.value)]),
-      };
     case "money":
       return {
         def: { words, type: "money", signed: true },
@@ -609,7 +614,7 @@ export const givenBy = (
       ? { is: "money", value }
       : type === "person"
         ? { is: "people", value: value.map(bare) }
-        : { is: "texts", value };
+        : { is: type === "file" ? "files" : "texts", value };
   if (type === "number") return { is: "number", value };
   if (type === "yesno" && (value === "yes" || value === "no")) return { is: "yesno", value };
   if (type === "file") return { is: "file", value };

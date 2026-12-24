@@ -2,7 +2,7 @@ import { formatAvalonMoney } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import type { LeftOut, Topic } from "../compare/left.ts";
-import { NEEDS_A_FIX, type TransferResult } from "./transfer.ts";
+import { NEEDS_A_FIX, type Transferred, type TransferResult } from "./transfer.ts";
 import { SIGHT, STUCK } from "./verify.ts";
 
 const KIND_LABELS: Readonly<Record<string, string>> = {
@@ -20,8 +20,9 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   bank_lines: "Bank lines",
   explanations: "What a bank line was for",
 };
-const labelOf = (kind: string) => {
-  const words = KIND_LABELS[kind] ?? kind.replaceAll("_", " ");
+/** A list goes by the name the company gave it. */
+const labels = (called: Transferred["called"]) => (kind: string) => {
+  const words = KIND_LABELS[kind] ?? called[kind] ?? kind.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 /** A record that arrives stuck is often why other checks differ too, so it isn't a fault yet. */
@@ -72,6 +73,7 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
     ].join("\n");
   }
   const { verification, leftOut } = result;
+  const labelOf = labels(result.called);
   const lines: Array<string> = [];
   let folded = false;
   const list = (heading: string, items: ReadonlyArray<LeftOut>, say: (one: LeftOut) => string) => {

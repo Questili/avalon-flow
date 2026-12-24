@@ -102,7 +102,7 @@ const ToolAction = Schema.Union([
       description: "Chat id, or omit for the owner's direct chat with that agent.",
     }),
     say: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(800)).annotate({
-      description: "What the agent should do then.",
+      description: "What the agent should do then. People read it on the card: names, not ids.",
     }),
   }),
 ]);

@@ -966,11 +966,11 @@ ${body}`;
         const orders = zip.get("Spaces/Shop floor/Orders.csv")!.toString().trimEnd().split("\r\n");
         assert.lengthOf(orders, 232);
         assert.lengthOf(new Set(orders), 232);
-        assert.strictEqual(orders[0], "Id,What,Stage,Buyer,Held by,Amount,Note");
+        assert.strictEqual(orders[0], "Id,What,Stage,Buyer,Held by,Amount (INR),Note");
         // Nothing a spreadsheet would run as a formula.
         assert.include(
           orders,
-          `${order},'=Desk lamps,Sent,Invented Acme,Zoya,61234.50 INR,Three boxes`,
+          `${order},'=Desk lamps,Sent,Invented Acme,Zoya,61234.50,Three boxes`,
         );
         assert.include(
           zip.get("Spaces/Shop floor/Buyers.csv")!.toString(),

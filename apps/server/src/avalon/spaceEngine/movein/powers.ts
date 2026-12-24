@@ -39,12 +39,17 @@ const DEAL = words("name client value expected keeper source campaign notes clos
 /** What a holder of Company fills in on a goal (`AvalonGoals.save`). */
 const GOAL = words("what target_number starts due unit so_far counts");
 const NOBODY = words("shared suggested deal");
+/** What only an owner changes of an entry on the team's list (`teamListEdit`). */
+const LIST_KEEPS = words("due date ends category waiting_on repository");
 
-const asTeam = (can: AvalonRecordCan, row: { closed: boolean; inTheirs: boolean }): Power => ({
+const asTeam = (
+  can: AvalonRecordCan,
+  row: { closed: boolean; inTheirs: boolean; onTeamList: boolean },
+): Power => ({
   states: can.states,
   keepsProject: can.clearProject !== true,
   sets: (field) => {
-    if (NOBODY.has(field)) return false;
+    if (NOBODY.has(field) || (row.onTeamList && LIST_KEEPS.has(field))) return false;
     if (field === "client") return can.party;
     // Whoever is on one project alone has no other to put it in.
     if (field === "project")
@@ -137,6 +142,7 @@ export const todaysPowers = Effect.fn("SpaceMovein.todaysPowers")(function* (
         {
           closed: row.state === "done" || row.state === "dropped",
           inTheirs: row.project !== null && on.has(row.project),
+          onTeamList: teams.has(row.list),
         },
       ]),
     );

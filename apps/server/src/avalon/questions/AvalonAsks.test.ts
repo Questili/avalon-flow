@@ -309,7 +309,7 @@ it.effect(
         fill: [{ label: "Shipment code" }],
       });
       const fillCard = decode((yield* chat.readAsk([rhea], fill.askId)).widget.state);
-      assert.deepInclude(fillCard.options[0], { label: "Answer in the chat" });
+      assert.deepInclude(fillCard.options[0], { label: "Answer" });
       const noValues = yield* chat
         .act(rhea, tap((yield* chat.readAsk([rhea], fill.askId)).widget))
         .pipe(Effect.flip);

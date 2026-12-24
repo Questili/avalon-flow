@@ -301,9 +301,6 @@ export const AVALON_AGENT_CHANGES = {
   linkedSinceDetail:
     "It has links now, so Avalon Flow won't take it back on its own. Open it to change it.",
   linkGone: "Already removed.",
-  manualDetail:
-    "Avalon Flow can't put this one back on its own, such as an amount or a doc's text.",
-  manualAddDetail: "Avalon Flow can't take this one back on its own. Open it to change it.",
   unseenEnd: "an entry you can't see",
   failed: "Couldn't undo that.",
 } as const;
@@ -395,7 +392,8 @@ export function avalonAgentChangeLine(
 }
 
 /**
- * What the row offers: Undo and what it says once done, or the sentence saying why not.
+ * What the row offers: Undo and what it says once done, or why a later change stops it. A row
+ * that never had an Undo says nothing.
  * `undoneHere`: this person's Undo of it just went through, so it keeps saying that.
  */
 export const avalonAgentChangeOffer = (change: Change, undoneHere = false) =>
@@ -415,23 +413,15 @@ export const avalonAgentChangeOffer = (change: Change, undoneHere = false) =>
                 ? AVALON_AGENT_CHANGES.linkUndone
                 : AVALON_AGENT_CHANGES.linkGone,
         } as const)
-      : change.kind === "linked"
-        ? ({ kind: "none" } as const)
-        : change.since
-          ? ({
-              kind: "since",
-              text:
-                change.linkedSince === true
-                  ? AVALON_AGENT_CHANGES.linkedSinceDetail
-                  : AVALON_AGENT_CHANGES.sinceDetail,
-            } as const)
-          : ({
-              kind: "manual",
-              text:
-                change.kind === "created"
-                  ? AVALON_AGENT_CHANGES.manualAddDetail
-                  : AVALON_AGENT_CHANGES.manualDetail,
-            } as const);
+      : change.kind !== "linked" && change.since
+        ? ({
+            kind: "since",
+            text:
+              change.linkedSince === true
+                ? AVALON_AGENT_CHANGES.linkedSinceDetail
+                : AVALON_AGENT_CHANGES.sinceDetail,
+          } as const)
+        : ({ kind: "none" } as const);
 
 /** Under "Your instructions": who sees them and where they apply, from the person's side. */
 export const avalonInstructionsDetail = (name: string) =>
