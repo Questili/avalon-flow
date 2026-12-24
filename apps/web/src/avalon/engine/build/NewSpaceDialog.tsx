@@ -29,13 +29,19 @@ import { cn } from "../../../lib/utils";
 import { retryAvalonAccess } from "../../avalonClient";
 import { useAvalonAskChief } from "../../avalonNavSpaces";
 import { engineIcon } from "../engineIcon";
+import { avalonLazy, AvalonLazy } from "../../AvalonLazy";
 import { AvalonLoadFailed } from "../../AvalonWorkParts";
+import { SpaceSkeleton } from "../../space/SpaceSkeleton";
 import { SPACE_RAISED, SPACE_ROW_STATES, SpaceHeading } from "../../space/surfaces";
 import { useAvalonHostAt } from "../../useAvalonHost";
 import { useAvalonOwnerLevel } from "../../useAvalonOwnerLevel";
 import type { AvalonWorkTarget } from "../../useAvalonWork";
 import { useAvalonEngineStarters, useAvalonEngineStarterUse } from "./avalonEngineBuildHooks";
-import { StarterPreview } from "./StarterPreview";
+
+// It draws a whole Space page, which the sidebar this dialog sits in must not load at the start.
+const StarterPreview = avalonLazy(() =>
+  import("./StarterPreview").then((module) => ({ default: module.StarterPreview })),
+);
 
 /** The "+" flow beside Spaces: describe what to track or preview and start a ready-made Space. */
 export function NewSpaceDialog(props: {
@@ -313,12 +319,14 @@ export function NewSpaceDialog(props: {
                     <AlertDescription>{sendError}</AlertDescription>
                   </Alert>
                 )}
-                <StarterPreview
-                  key={picked.space}
-                  target={target}
-                  starter={picked}
-                  online={online}
-                />
+                <AvalonLazy fallback={<SpaceSkeleton />}>
+                  <StarterPreview
+                    key={picked.space}
+                    target={target}
+                    starter={picked}
+                    online={online}
+                  />
+                </AvalonLazy>
               </div>
             </DialogPanel>
             <DialogFooter>

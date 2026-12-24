@@ -16,7 +16,7 @@ import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonOpenSpaceWaits } from "../useAvalonSidebarAttention";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
-import { EngineGonePage } from "./EngineArchived";
+import { EngineGonePage } from "./EngineGonePage";
 import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineManageMenu } from "./EngineManage";
 import {
