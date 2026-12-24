@@ -156,7 +156,9 @@ export function avalonSpaceWaitRows(
   const sent = new Map<string, number>();
   for (const { space } of items) sent.set(space, (sent.get(space) ?? 0) + 1);
   const isWhole = (space: string) => (bySpace[space] ?? 0) <= sent.get(space)!;
-  const alike = (item: AvalonEngineWaitItem) => `${item.space}:${item.kind}:${item.wait}`;
+  // Those with a day of their own and those without fold apart, or one's rows hide the other's.
+  const alike = (item: AvalonEngineWaitItem) =>
+    `${item.space}:${item.kind}:${item.wait}${item.by === undefined ? ":undated" : ""}`;
   const counts = new Map<string, number>();
   for (const item of items) counts.set(alike(item), (counts.get(alike(item)) ?? 0) + 1);
   const seen = new Map<string, number>();

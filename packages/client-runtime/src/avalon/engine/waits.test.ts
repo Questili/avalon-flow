@@ -157,6 +157,13 @@ it("shows many alike without a day of their own as one row, and counts what Home
   expect(rows[0]).toMatchObject({ title: "Pay them back", detail: "55 · Clinic" });
   expect(avalonOpenSpaceWaitCount(readWith(all))).toBe(rows.length);
   expect(avalonSpaceWaitRows(all, new Set([rows[0]!.key]), {})).toHaveLength(56);
+  // One of them has a day: it stands by itself, and the rest are still there.
+  const mixed = [{ ...item(), ...undated, by: "2026-11-20", recordId: "expenses:late" }, ...owed];
+  expect(avalonSpaceWaitRows(mixed, new Set(), {}).map((row) => row._tag)).toEqual([
+    "wait",
+    "alike",
+  ]);
+  expect(avalonSpaceWaitRows(mixed.slice(0, 4), new Set(), {})).toHaveLength(4);
 });
 
 it("starts the bar with what waits most, a place counting what it holds, and never moves a held one", () => {
