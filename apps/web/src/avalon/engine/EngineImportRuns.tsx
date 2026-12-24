@@ -156,18 +156,20 @@ export function EngineImportUndone({ undone }: { readonly undone: AvalonEngineTr
     >
       <AlertDescription>
         <div className="flex flex-col gap-1.5">
-          <span>
-            {stayed !== undefined
-              ? null
-              : undone.removed === 1
-                ? gt`Removed 1 imported record.`
-                : gt`Removed ${{ count: undone.removed }} imported records.`}{" "}
-            {undone.left === 0
-              ? null
-              : undone.left === 1
-                ? gt`1 is still here:`
-                : gt`${{ count: undone.left }} are still here:`}
-          </span>
+          {undone.left === 0 && stayed !== undefined ? null : (
+            <span>
+              {stayed !== undefined
+                ? null
+                : undone.removed === 1
+                  ? gt`Removed 1 imported record.`
+                  : gt`Removed ${{ count: undone.removed }} imported records.`}{" "}
+              {undone.left === 0
+                ? null
+                : undone.left === 1
+                  ? gt`1 is still here:`
+                  : gt`${{ count: undone.left }} are still here:`}
+            </span>
+          )}
           {shown.length === 0 ? null : (
             <ul className="list-disc ps-4 text-xs">
               {shown.map((one) => (
