@@ -142,7 +142,7 @@ const fileFacts = Arbitrary.all({
 });
 
 it.prop(
-  "a file never starts wider than its doc, its folders or what they stand for",
+  "a file never starts wider than its doc, its folders' marks or the nearest record's folder",
   [fileFacts],
   ([raw]) => {
     const own = avalonPrivateScopeId(AvalonPersonId.make("ada"));
@@ -173,9 +173,10 @@ it.prop(
     if (docScope === own) return assert.strictEqual(scope, own);
     if (docScope !== undefined) assert.strictEqual(narrowerScope(scope, docScope), scope);
     const roles = chain.flatMap((one) => (one.role === null ? [] : [one.role.split("~")[0]!]));
-    for (const role of roles)
-      if (/^(?:client|project|task):/.test(role))
-        assert.strictEqual(narrowerScope(scope, gateOf(role) ?? AVALON_SCOPE_OWNERS), scope);
+    // The nearest record's folder speaks for what is in it, not every one above.
+    const gate = roles.findLast((role) => /^(?:client|project|task):/.test(role));
+    if (gate !== undefined)
+      assert.strictEqual(narrowerScope(scope, gateOf(gate) ?? AVALON_SCOPE_OWNERS), scope);
     if (
       raw.stale ||
       chain.some((one) => one.trashed || one.audience === "owners") ||

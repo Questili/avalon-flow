@@ -48,6 +48,7 @@ import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd, SpaceStore } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
+import { onScreen } from "../store/readTurns.ts";
 import { toldOf } from "./told.ts";
 import { peopleNames } from "../store/titles.ts";
 import { beaten } from "../history/beaten.ts";
@@ -302,14 +303,16 @@ const make = Effect.gen(function* () {
         Effect.flatMap(theirs),
         Effect.flatMap((view) => withUnasked(one, view)),
       );
-      return yield* withReadSession(sql, drawn);
+      return yield* withReadSession(sql, one.org, drawn).pipe(onScreen(input));
     },
     settled,
     withSql,
   );
   const list = Effect.fn("SpaceEngine.list")(
     function* (people: People, input: AvalonEngineListInput) {
-      return yield* theirs(yield* drawList(yield* asker(people, input.orgId), input));
+      return yield* theirs(
+        yield* drawList(yield* asker(people, input.orgId), input).pipe(onScreen(input)),
+      );
     },
     settled,
     withSql,

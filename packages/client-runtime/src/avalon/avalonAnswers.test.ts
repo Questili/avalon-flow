@@ -1,4 +1,8 @@
-import { EnvironmentAuthorizationError, AvalonChatError } from "@t3tools/contracts";
+import {
+  AVALON_READ_STOPPED,
+  EnvironmentAuthorizationError,
+  AvalonChatError,
+} from "@t3tools/contracts";
 import { mSource, type M, type Msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -133,6 +137,12 @@ describe("avalonReadView", () => {
       text: "Couldn't load what needs attention. Try again.",
       retry: true,
     });
+  });
+
+  it("says a read took too long, not that nothing answers", () => {
+    expect(
+      avalonFailure(refusal("unavailable", AVALON_READ_STOPPED), "That didn't go through."),
+    ).toEqual({ kind: "busy", text: "This took too long to load.", retry: true });
   });
 
   it("offers Try again for every failure that isn't a refusal or nothing there", () => {

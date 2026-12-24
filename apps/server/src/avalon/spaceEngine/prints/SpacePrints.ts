@@ -467,11 +467,11 @@ const make = Effect.gen(function* () {
       if (Option.isNone(files) || Option.isNone(asks) || Option.isNone(chats))
         return yield* invalid("Email sending isn't set up on this host.");
 
-      const to = input.to.map((one) => one.trim()).filter((one) => one !== "");
+      const typed = input.to.map((one) => one.trim()).filter((one) => one !== "");
+      // A record's mistyped address leaves To for its card to ask, and never sends to only some.
+      const to = typed.every((addr) => EMAIL_RE.test(addr)) ? typed : [];
       const cc = (input.cc ?? []).map((one) => one.trim()).filter((one) => one !== "");
       const subject = input.subject.trim();
-      if (to.length === 0 || to.some((addr) => !EMAIL_RE.test(addr)))
-        return yield* invalid("Enter a valid recipient email address.");
       if (cc.some((addr) => !EMAIL_RE.test(addr)))
         return yield* invalid("One of the Cc email addresses isn't valid.");
       if (subject === "") return yield* invalid("Add a subject line.");

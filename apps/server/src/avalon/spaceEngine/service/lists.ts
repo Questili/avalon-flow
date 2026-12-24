@@ -1,6 +1,7 @@
 // What a list is and how it is drawn, for a page and for a view alike.
 import {
   AVALON_NO_CURRENCY,
+  AVALON_READ_STOPPED,
   type AvalonEngineCard,
   type AvalonEngineDoable,
   type AvalonEngineListBlock,
@@ -492,6 +493,8 @@ type Shown = {
   readonly boardBy?: string | undefined;
   readonly calendarOn?: string | undefined;
   readonly group?: string | undefined;
+  /** Its read ran past the limit, so it holds no answer. */
+  readonly stopped?: boolean | undefined;
 };
 
 export const canSet = ({ c, rights }: Room, kindName: string, name: string) => {
@@ -587,7 +590,12 @@ export const listBlock = (
           }
         : {}),
       ...(answer.next === undefined ? {} : { next: answer.next }),
-      empty: spec.list?.where === undefined ? `No ${many} yet.` : `No ${many} here now.`,
+      ...(shown.stopped ? { stopped: AVALON_READ_STOPPED } : {}),
+      empty: shown.stopped
+        ? AVALON_READ_STOPPED
+        : spec.list?.where === undefined
+          ? `No ${many} yet.`
+          : `No ${many} here now.`,
       ...(spec.from === undefined ? {} : { from: spec.from }),
       ...(spec.insteadOf === undefined ? {} : { insteadOf: spec.insteadOf }),
       ...(spec.later && answer.count > 0 ? { later: true as const } : {}),
@@ -597,7 +605,13 @@ export const listBlock = (
     group === undefined
       ? undefined
       : { type: typeIn(kind, group)!, values: (answer.groups ?? []).map((one) => one.value) };
-  return { rows: answer.rows, count: answer.count, grouped, draw };
+  return {
+    rows: answer.rows,
+    count: answer.count,
+    stopped: shown.stopped === true,
+    grouped,
+    draw,
+  };
 };
 export const manyOf = (room: Room, kind: string) =>
   kindWords(kind, room.c.kinds[kind]!.d as never).many.toLowerCase();

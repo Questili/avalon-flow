@@ -1,5 +1,7 @@
+import * as NodeWorkerThreads from "node:worker_threads";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
   AvalonEngineActInput,
   AvalonEngineActResult,
@@ -9,10 +11,13 @@ import {
   AvalonOrgId,
   AvalonPersonId,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { classifySqliteError, SqlError } from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
@@ -23,6 +28,8 @@ import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testki
 import { wireBytes } from "../../wireBudget.testkit.ts";
 import { FACTORY, STUDIO } from "../fixtures/firstMonths.ts";
 import { starterSources } from "../starters/starters.ts";
+import { tableOf } from "../store/catalog.ts";
+import { inTurn } from "../store/readTurns.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
@@ -38,6 +45,13 @@ const sendPage = Schema.encodeEffect(AvalonEnginePageView);
 const sendList = Schema.encodeEffect(AvalonEngineListBlock);
 const database = AvalonPersistence.layer.pipe(
   Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-engine-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
+const onDisk = SpaceEngine.layer.pipe(
+  Layer.provideMerge(SpaceRecords.layer),
+  Layer.provideMerge(AvalonPersistence.layer),
+  Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-engine-" })),
   Layer.provideMerge(NodeServices.layer),
 );
@@ -1337,4 +1351,163 @@ it.effect("saves no amount before a new company's country is chosen, and everyth
     yield* setProfile(orgId, by, { country: "IN" }, undefined);
     assert.strictEqual((yield* invoice(fee))._tag, "done");
   }).pipe(Effect.provide(STORES.database)),
+);
+
+/** A place among 20,000 records keeps SQLite busy for longer than any test may take. */
+const RANKED = `space: ranked
+name: Ranked
+kinds:
+  deals:
+    title: name
+    fields: { name: { type: text, need: true }, score: { type: number, places: 0, need: true }, day: { type: date } }
+    values:
+      place: "1 + count(deals where score > this.score)"
+      recent: "count(deals on day from today to today + 36500)"
+  notes: { title: name, fields: { name: { type: text, need: true } } }
+screens:
+  home:
+    deals: { list: deals, sort: place, show: [name, place] }
+    notes: { list: notes, show: [name] }
+  quiet: { deals: { list: deals, sort: recent, show: [name, recent] }, notes: { list: notes, show: [name] } }
+`;
+it.effect("a list that takes too long is stopped, and holds up nobody else's", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const engine = yield* SpaceEngine.SpaceEngine;
+    const other = AvalonOrgId.make("other");
+    for (const [org, name] of [
+      [orgId, "rhea"],
+      [other, "omar"],
+    ] as const) {
+      yield* sql`INSERT INTO avalon_orgs VALUES (${org}, ${org}, ${TODAY})`;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${name}, ${org}, ${name}, ${name}, ${TODAY}, 'owner')`;
+      const made = yield* store.publish(org, {
+        sources: [{ space: "ranked", version: 1, body: RANKED }],
+        over: 0,
+        checkId: "check",
+        by: name,
+      });
+      assert.isTrue(made.ok);
+    }
+    const [first] = yield* act("rhea", [
+      { do: "add", kind: "deals", as: "a", with: { name: "Deal", score: 1, day: TODAY } },
+      { do: "add", kind: "notes", with: { name: "Read me" } },
+    ]).pipe(
+      Effect.flatMap(
+        (made) => sql<{ rid: number; kind: number }>`SELECT rid, kind FROM avalon_engine_ids
+          WHERE id = ${idOf(made, "a")}`,
+      ),
+    );
+    yield* sql`INSERT INTO avalon_engine_ids (rid, org_id, kind, id, made_at, made_by)
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+      SELECT 1000 + i, ${orgId}, ${first!.kind}, 'deals:x' || i, 0, 'rhea' FROM n`;
+    const table = tableOf(first!.kind);
+    const deals = sql(table);
+    const columns = yield* sql<{
+      name: string;
+    }>`SELECT name FROM pragma_table_info(${table})
+      WHERE name <> 'rid'`;
+    const kept = sql.literal(columns.map((one) => `d."${one.name}"`).join(", "));
+    const into = sql.literal(columns.map((one) => `"${one.name}"`).join(", "));
+    yield* sql`INSERT INTO ${deals} (rid, ${into}) SELECT i.rid, ${kept}
+      FROM avalon_engine_ids i, ${deals} d WHERE i.rid > 1000 AND d.rid = ${first!.rid}`;
+
+    // Told when SQLite is on the long question of a second page: that is all one screen may hold.
+    let given = 0;
+    const questions: Array<string> = [];
+    const two = yield* Deferred.make<void>();
+    const { postMessage } = NodeWorkerThreads.Worker.prototype;
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(NodeWorkerThreads.Worker.prototype, "postMessage").mockImplementation(function (
+          this: NodeWorkerThreads.Worker,
+          message,
+          ...rest
+        ) {
+          Reflect.apply(postMessage, this, [message, ...rest]);
+          if (!message?.sql?.includes("OVER (") || !message.sql.includes(table)) return;
+          questions.push(message.sql);
+          given += 1;
+          if (given === 2) Deferred.doneUnsafe(two, Effect.void);
+        }),
+      ),
+      (spy) => Effect.sync(() => spy.mockRestore()),
+    );
+    const open = (name: string, org: AvalonOrgId, screen: string) =>
+      engine.page(as(name, org), { orgId: org, space: "ranked", screen });
+    const slow = yield* Effect.forEach(Array.from({ length: 6 }), () =>
+      Effect.forkChild(open("rhea", orgId, "home"), { startImmediately: true }),
+    );
+    yield* Deferred.await(two);
+
+    // Neither another company nor another screen waits, though nothing slow has ended.
+    assert.isAbove((yield* open("omar", other, "home")).blocks.length, 0);
+    assert.isAbove((yield* open("rhea", orgId, "quiet")).blocks.length, 0);
+    // Its sum is the same for every record. Asking for each would have SQLite add it up for each.
+    assert.deepEqual(
+      questions.map((one) => one.includes("avalon_go_on")),
+      [true, true, false],
+    );
+    assert.isTrue(slow.every((one) => one.pollUnsafe() === undefined));
+
+    yield* TestClock.adjust("3 seconds");
+    const drawn = yield* Fiber.join(slow[0]!);
+    yield* sendPage(drawn);
+    const [deals_, notes] = ["home.deals", "home.notes"].map((id) =>
+      drawn.blocks.find((block) => block.id === id),
+    );
+    assert.deepInclude(deals_, { rows: [], stopped: "This took too long to load." });
+    assert.deepInclude(notes, { count: 1 });
+    // The pages still waiting are closed: SQLite lets go of them at once.
+    yield* Fiber.interruptAll(slow);
+    assert.isAbove((yield* open("rhea", orgId, "quiet")).blocks.length, 0);
+  }).pipe(Effect.scoped, Effect.provide(onDisk)),
+);
+
+it.effect("exports and agents' long reads leave their own company's screens and saves a turn", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seed;
+    const long = yield* Effect.forEach(Array.from({ length: 5 }), () =>
+      Effect.forkChild(inTurn(sql, orgId, Effect.never), { startImmediately: true }),
+    );
+    assert.isAbove((yield* page("rhea", "deals")).blocks.length, 0);
+    yield* act("rhea", [{ do: "add", kind: "clients", with: { name: "Read me" } }]);
+    assert.isTrue(long.every((one) => one.pollUnsafe() === undefined));
+    yield* Fiber.interruptAll(long);
+  }).pipe(Effect.scoped, Effect.provide(onDisk)),
+);
+
+it.effect("a chart whose figure took too long says so, and is not drawn empty", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const drawn = yield* page("rhea", "deals");
+    const said = drawn.blocks.flatMap((block) => (block._tag === "figures" ? block.items : []));
+    assert.include(
+      said.map((one) => one.value),
+      "This took too long to load.",
+    );
+    assert.isFalse(drawn.blocks.some((block) => block._tag === "bars"));
+  }).pipe(
+    Effect.provide(
+      SpaceEngine.layer.pipe(
+        Layer.provideMerge(
+          Layer.sync(SpaceRecords.SpaceRecords, () => ({
+            ...makeMemoryStore({ sources, today: () => TODAY }),
+            figure: () =>
+              Effect.fail(
+                new SqlError({
+                  reason: classifySqliteError(
+                    Object.assign(new Error("read stopped"), { errcode: 9 }),
+                  ),
+                }),
+              ),
+          })),
+        ),
+        Layer.provideMerge(database),
+      ),
+    ),
+  ),
 );

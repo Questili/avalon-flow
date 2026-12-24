@@ -15,7 +15,7 @@ export const isPersonField = (c: C, kind: string, field: string) => {
   return type === "person" || type === "people";
 };
 /** Whether there is what a trigger of this Space watches. */
-export const isThere = (c: C, space: string, when: When): boolean => {
+const isThere = (c: C, space: string, when: When): boolean => {
   if (when._tag === "figure") {
     const key = figureKeyOf(space, when.figure);
     const type = c.figures[key]?.node.ty.t;

@@ -29,7 +29,6 @@ export const AVALON_ENGINE_FILES = {
   onlyOne: msg("This keeps one file. Add them one at a time."),
   elsewhere: msg("Paste or drop it on the field it belongs to."),
   notAdded: msg("It wasn't added."),
-  saved: msg("Saved on the record."),
   notSaved: msg("Not saved on the record. Its place there may hold another file."),
   gone: msg("Not in Files any more"),
 } as const;

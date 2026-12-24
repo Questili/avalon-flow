@@ -1,4 +1,3 @@
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import type {
   AvalonEngineResolvedKey,
   AvalonEngineSearchHit,
@@ -17,6 +16,7 @@ import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
 import type { Query } from "../sql.ts";
 import { filesNamed } from "../store/held.ts";
+import { readInTurn } from "../store/readTurns.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
 import type { Company } from "../types.ts";
 import { hasKeysTable, normalizeKey, prefixEnd, shortKeyOf } from "./keys.ts";
@@ -240,159 +240,159 @@ export const runSqlSearch = Effect.fn("SpaceSearch.runSqlSearch")(function* (
   const includeDone = input.includeDone ?? true;
   const company = yield* one.store.company(one.org);
 
-  return yield* NodeSqliteClient.readOnly(
-    sql.withTransaction(
-      Effect.gen(function* () {
-        const viewer = yield* openViewer(one, company);
-        const { c, catalog, names } = viewer;
-        const spaceOf = spacesOf(company);
-        const kinds = Object.keys(c.kinds).filter(
-          (kind) =>
-            viewer.opens(kind) &&
-            (input.space === undefined || spaceOf.get(kind)?.space === input.space),
-        );
-        if (kinds.length === 0) return { hits: [], more: false };
-        const kindOf = new Map(kinds.map((kind) => [catalog.get(kind)!.kind, kind]));
+  return yield* readInTurn(
+    sql,
+    one.org,
+    Effect.gen(function* () {
+      const viewer = yield* openViewer(one, company);
+      const { c, catalog, names } = viewer;
+      const spaceOf = spacesOf(company);
+      const kinds = Object.keys(c.kinds).filter(
+        (kind) =>
+          viewer.opens(kind) &&
+          (input.space === undefined || spaceOf.get(kind)?.space === input.space),
+      );
+      if (kinds.length === 0) return { hits: [], more: false };
+      const kindOf = new Map(kinds.map((kind) => [catalog.get(kind)!.kind, kind]));
 
-        const everyone = yield* sql<{ id: string; name: string; handle: string }>`
+      const everyone = yield* sql<{ id: string; name: string; handle: string }>`
           SELECT person_id AS id, display_name AS name, handle AS handle FROM avalon_people
             WHERE org_id = ${one.org}
           UNION ALL
           SELECT agent_id AS id, display_name AS name, '' AS handle FROM avalon_agents
             WHERE org_id = ${one.org}`;
-        const matchedPeople = new Map(
-          everyone.flatMap((person) => {
-            const words = matchedWordsForPerson(person, query.normWords);
-            return words.length === 0
-              ? []
-              : [[person.id, { name: person.name, words: new Set(words) }] as const];
-          }),
-        );
-        const named = query.normWords.map((word) =>
-          [...matchedPeople].flatMap(([id, person]) => (person.words.has(word) ? [id] : [])),
-        );
+      const matchedPeople = new Map(
+        everyone.flatMap((person) => {
+          const words = matchedWordsForPerson(person, query.normWords);
+          return words.length === 0
+            ? []
+            : [[person.id, { name: person.name, words: new Set(words) }] as const];
+        }),
+      );
+      const named = query.normWords.map((word) =>
+        [...matchedPeople].flatMap(([id, person]) => (person.words.has(word) ? [id] : [])),
+      );
 
-        // One more than asked for from each kind, so a full page always knows there is more.
-        const most = limit + 1;
-        const found: Array<Found> = [];
-        const aliases = new Map<number, string>();
+      // One more than asked for from each kind, so a full page always knows there is more.
+      const most = limit + 1;
+      const found: Array<Found> = [];
+      const aliases = new Map<number, string>();
 
-        const idLower = query.raw.toLowerCase();
-        const idKind = kindOfId(idLower);
-        if (idLower.includes(":") && kinds.includes(idKind)) {
-          const q = viewer.query();
-          const a = q.alias();
-          found.push(
-            ...(yield* viewer.run<Found>(
-              q.done(`SELECT i.kind, ${a}.rid FROM avalon_engine_ids i
+      const idLower = query.raw.toLowerCase();
+      const idKind = kindOfId(idLower);
+      if (idLower.includes(":") && kinds.includes(idKind)) {
+        const q = viewer.query();
+        const a = q.alias();
+        found.push(
+          ...(yield* viewer.run<Found>(
+            q.done(`SELECT i.kind, ${a}.rid FROM avalon_engine_ids i
                 JOIN ${names.table(idKind)} ${a} ON ${a}.rid = i.rid
                 WHERE i.org_id = ${q.bind(one.org)} AND i.id >= ${q.bind(idLower)}
                   AND i.id < ${q.bind(prefixEnd(idLower))} AND ${viewer.seen(q, idKind, a)}
                 ORDER BY length(i.id), i.id LIMIT ${q.bind(most)}`),
-            )),
-          );
-        }
+          )),
+        );
+      }
 
-        const keyed = yield* hasKeysTable();
-        if (keyed) {
-          const key = normalizeKey(query.raw);
-          const withKey = yield* sql<{ kind: number }>`SELECT DISTINCT i.kind
+      const keyed = yield* hasKeysTable();
+      if (keyed) {
+        const key = normalizeKey(query.raw);
+        const withKey = yield* sql<{ kind: number }>`SELECT DISTINCT i.kind
             FROM avalon_engine_keys k JOIN avalon_engine_ids i ON i.rid = k.rid
             WHERE k.org_id = ${one.org} AND k.key >= ${key} AND k.key < ${prefixEnd(key)}`;
-          for (const { kind: number } of withKey) {
-            const kind = kindOf.get(number);
-            if (kind === undefined) continue;
-            const q = viewer.query();
-            const a = q.alias();
-            const rows = yield* viewer.run<Found & { readonly key: string }>(
-              q.done(`SELECT ${q.bind(number)} AS kind, ${a}.rid, k.key FROM avalon_engine_keys k
+        for (const { kind: number } of withKey) {
+          const kind = kindOf.get(number);
+          if (kind === undefined) continue;
+          const q = viewer.query();
+          const a = q.alias();
+          const rows = yield* viewer.run<Found & { readonly key: string }>(
+            q.done(`SELECT ${q.bind(number)} AS kind, ${a}.rid, k.key FROM avalon_engine_keys k
                 JOIN ${names.table(kind)} ${a} ON ${a}.rid = k.rid
                 WHERE k.org_id = ${q.bind(one.org)} AND k.key >= ${q.bind(key)}
                   AND k.key < ${q.bind(prefixEnd(key))} AND ${viewer.seen(q, kind, a)}
                 ORDER BY length(k.key), k.key LIMIT ${q.bind(most)}`),
-            );
-            found.push(...rows);
-            for (const row of rows) if (!aliases.has(row.rid)) aliases.set(row.rid, row.key);
-          }
+          );
+          found.push(...rows);
+          for (const row of rows) if (!aliases.has(row.rid)) aliases.set(row.rid, row.key);
         }
+      }
 
-        const holding = yield* Effect.forEach(query.words, (word) =>
-          Effect.map(
-            sql<{ readonly kind: number; readonly field: number; readonly rids: string }>`
+      const holding = yield* Effect.forEach(query.words, (word) =>
+        Effect.map(
+          sql<{ readonly kind: number; readonly field: number; readonly rids: string }>`
               SELECT o.kind, o.field, group_concat(o.rid) AS rids FROM avalon_engine_words w
               JOIN avalon_engine_words_of o ON o.word_id = w.rowid
               WHERE avalon_engine_words MATCH ${`"${word}"*`} AND o.org_id = ${one.org}
               GROUP BY o.kind, o.field`,
-            (rows) => Map.groupBy(rows, (row) => row.kind),
-          ),
+          (rows) => Map.groupBy(rows, (row) => row.kind),
+        ),
+      );
+      // A kind at a time: all of them together pass what SQLite takes in one statement.
+      for (const kind of kinds) {
+        const q = viewer.query();
+        const here = holding.map(
+          (of) => new Map((of.get(names.kind(kind)) ?? []).map((row) => [row.field, row.rids])),
         );
-        // A kind at a time: all of them together pass what SQLite takes in one statement.
-        for (const kind of kinds) {
-          const q = viewer.query();
-          const here = holding.map(
-            (of) => new Map((of.get(names.kind(kind)) ?? []).map((row) => [row.field, row.rids])),
-          );
-          const matches = matchesIn(viewer, q, kind, query, here, named, includeDone, most);
-          if (matches !== undefined) found.push(...(yield* viewer.run<Found>(q.done(matches))));
-        }
+        const matches = matchesIn(viewer, q, kind, query, here, named, includeDone, most);
+        if (matches !== undefined) found.push(...(yield* viewer.run<Found>(q.done(matches))));
+      }
 
-        const byKind = Map.groupBy(found, (row) => row.kind);
-        const full = [...byKind.values()].some((some) => some.length >= most);
-        const hydrated: Array<Held> = [];
-        for (const [number, some] of byKind) {
-          const kind = kindOf.get(number)!;
-          const rids = [...new Set(some.map((row) => row.rid))];
-          hydrated.push(...(yield* viewer.rows(kind, { rids }, searchColumns(c, kind))));
-        }
-        if (hydrated.length === 0) return { hits: [], more: false };
-        if (keyed) {
-          const rows = yield* sql<{
-            rid: number;
-            key: string;
-          }>`SELECT rid, key FROM avalon_engine_keys
+      const byKind = Map.groupBy(found, (row) => row.kind);
+      const full = [...byKind.values()].some((some) => some.length >= most);
+      const hydrated: Array<Held> = [];
+      for (const [number, some] of byKind) {
+        const kind = kindOf.get(number)!;
+        const rids = [...new Set(some.map((row) => row.rid))];
+        hydrated.push(...(yield* viewer.rows(kind, { rids }, searchColumns(c, kind))));
+      }
+      if (hydrated.length === 0) return { hits: [], more: false };
+      if (keyed) {
+        const rows = yield* sql<{
+          rid: number;
+          key: string;
+        }>`SELECT rid, key FROM avalon_engine_keys
             WHERE org_id = ${one.org} AND ${sql.in(
               "rid",
               hydrated.map((row) => row.rid),
             )}`;
-          for (const row of rows) if (!aliases.has(row.rid)) aliases.set(row.rid, row.key);
-        }
+        for (const row of rows) if (!aliases.has(row.rid)) aliases.set(row.rid, row.key);
+      }
 
-        const inThem = mentioned(
+      const inThem = mentioned(
+        c,
+        hydrated.map(({ row }) => row),
+      );
+      const lookup = {
+        titles: yield* viewer.titles(inThem.records),
+        files: yield* filesNamed(one.org, [...inThem.files]),
+        people: new Map(everyone.map((person) => [person.id, person.name])),
+        home: viewer.home,
+        locale: viewer.locale,
+      };
+      const scored: Array<{ readonly rid: number; readonly hit: AvalonEngineSearchHit }> = [];
+      for (const { rid, row } of hydrated) {
+        const space = spaceOf.get(row.kind);
+        if (space === undefined) continue;
+        const hit = verifyAndScore({
           c,
-          hydrated.map(({ row }) => row),
-        );
-        const lookup = {
-          titles: yield* viewer.titles(inThem.records),
-          files: yield* filesNamed(one.org, [...inThem.files]),
-          people: new Map(everyone.map((person) => [person.id, person.name])),
-          home: viewer.home,
-          locale: viewer.locale,
-        };
-        const scored: Array<{ readonly rid: number; readonly hit: AvalonEngineSearchHit }> = [];
-        for (const { rid, row } of hydrated) {
-          const space = spaceOf.get(row.kind);
-          if (space === undefined) continue;
-          const hit = verifyAndScore({
-            c,
-            row,
-            space,
-            lookup,
-            query,
-            matchedPeople,
-            aliasKey: aliases.get(rid),
-            me: one.who.id,
-            now: viewer.now,
-            includeDone,
-          });
-          if (hit !== undefined) scored.push({ rid, hit });
-        }
-        scored.sort((x, y) => y.hit.score - x.hit.score || y.rid - x.rid);
-        return {
-          hits: scored.slice(0, limit).map(({ hit }) => hit),
-          more: scored.length > limit || full,
-        };
-      }),
-    ),
+          row,
+          space,
+          lookup,
+          query,
+          matchedPeople,
+          aliasKey: aliases.get(rid),
+          me: one.who.id,
+          now: viewer.now,
+          includeDone,
+        });
+        if (hit !== undefined) scored.push({ rid, hit });
+      }
+      scored.sort((x, y) => y.hit.score - x.hit.score || y.rid - x.rid);
+      return {
+        hits: scored.slice(0, limit).map(({ hit }) => hit),
+        more: scored.length > limit || full,
+      };
+    }),
   );
 });
 
@@ -406,68 +406,69 @@ export const runSqlResolveKey = Effect.fn("SpaceSearch.runSqlResolveKey")(functi
   if (trimmed === "") return null;
   const company = yield* one.store.company(one.org);
 
-  return yield* NodeSqliteClient.readOnly(
-    sql.withTransaction(
-      Effect.gen(function* () {
-        const viewer = yield* openViewer(one, company);
-        const { c, catalog, names } = viewer;
-        const keyed = yield* hasKeysTable();
+  return yield* readInTurn(
+    sql,
+    one.org,
+    Effect.gen(function* () {
+      const viewer = yield* openViewer(one, company);
+      const { c, catalog, names } = viewer;
+      const keyed = yield* hasKeysTable();
 
-        const byId = Effect.map(
-          viewer.rows(kindOfId(trimmed.toLowerCase()), { ids: [trimmed, trimmed.toLowerCase()] }),
-          (rows) => rows[0],
-        );
-        const byAlias = Effect.gen(function* () {
-          if (!keyed) return undefined;
-          const [kept] = yield* sql<Found>`SELECT k.rid, i.kind FROM avalon_engine_keys k
+      const byId = Effect.map(
+        viewer.rows(kindOfId(trimmed.toLowerCase()), { ids: [trimmed, trimmed.toLowerCase()] }),
+        (rows) => rows[0],
+      );
+      const byAlias = Effect.gen(function* () {
+        if (!keyed) return undefined;
+        const [kept] = yield* sql<Found>`SELECT k.rid, i.kind FROM avalon_engine_keys k
             JOIN avalon_engine_ids i ON i.rid = k.rid
             WHERE k.org_id = ${one.org} AND k.key = ${normalizeKey(trimmed)}`;
-          const kind = [...catalog.values()].find((table) => table.kind === kept?.kind)?.name;
-          return kept && kind ? (yield* viewer.rows(kind, { rids: [kept.rid] }))[0] : undefined;
-        });
-        const bySerial = Effect.gen(function* () {
-          const q = viewer.query();
-          const wanted = `lower(${q.bind(trimmed)})`;
-          const found = Object.values(c.kinds).flatMap((kind) => {
-            if (!viewer.opens(kind.name)) return [];
-            const a = q.alias();
-            const holding = Object.values(kind.fields).flatMap((field) => {
-              const gate =
-                field.d.type === "serial" ? viewer.gate(q, kind.name, a, field.name) : false;
-              if (gate === false) return [];
-              const same = `lower(${a}.${names.column(kind.name, field.name)}) = ${wanted}`;
-              return [gate === undefined ? same : `(${same} AND ${gate})`];
-            });
-            if (holding.length === 0) return [];
-            return [
-              `SELECT ${q.bind(names.kind(kind.name))} AS kind, ${a}.rid AS rid FROM ${names.table(kind.name)} ${a} WHERE (${holding.join(" OR ")}) AND ${viewer.seen(q, kind.name, a)}`,
-            ];
+        const kind = [...catalog.values()].find((table) => table.kind === kept?.kind)?.name;
+        return kept && kind ? (yield* viewer.rows(kind, { rids: [kept.rid] }))[0] : undefined;
+      });
+      const bySerial = Effect.gen(function* () {
+        const q = viewer.query();
+        const wanted = `lower(${q.bind(trimmed)})`;
+        const found = Object.values(c.kinds).flatMap((kind) => {
+          if (!viewer.opens(kind.name)) return [];
+          const a = q.alias();
+          const holding = Object.values(kind.fields).flatMap((field) => {
+            const gate =
+              field.d.type === "serial" ? viewer.gate(q, kind.name, a, field.name) : false;
+            if (gate === false) return [];
+            const same = `lower(${a}.${names.column(kind.name, field.name)}) = ${wanted}`;
+            return [gate === undefined ? same : `(${same} AND ${gate})`];
           });
-          if (found.length === 0) return undefined;
-          const [row] = yield* viewer.run<Found>(q.done(`${found.join(" UNION ALL ")} LIMIT 1`));
-          const kind = [...catalog.values()].find((table) => table.kind === row?.kind)?.name;
-          return row && kind ? (yield* viewer.rows(kind, { rids: [row.rid] }))[0] : undefined;
+          if (holding.length === 0) return [];
+          return [
+            `SELECT ${q.bind(names.kind(kind.name))} AS kind, ${a}.rid AS rid FROM ${names.table(kind.name)} ${a} WHERE (${holding.join(" OR ")}) AND ${viewer.seen(q, kind.name, a)}`,
+          ];
         });
-        const target = (yield* byId) ?? (yield* byAlias) ?? (yield* bySerial);
-        if (target === undefined) return null;
-        const { row, rid } = target;
-        const space = spacesOf(company).get(row.kind);
-        if (space === undefined) return null;
-        const [alias] = keyed
-          ? yield* sql<{ key: string }>`SELECT key FROM avalon_engine_keys
+        if (found.length === 0) return undefined;
+        const [row] = yield* viewer.run<Found>(q.done(`${found.join(" UNION ALL ")} LIMIT 1`));
+        const kind = [...catalog.values()].find((table) => table.kind === row?.kind)?.name;
+        return row && kind ? (yield* viewer.rows(kind, { rids: [row.rid] }))[0] : undefined;
+      });
+      const target = (yield* byId) ?? (yield* byAlias) ?? (yield* bySerial);
+      if (target === undefined) return null;
+      const { row, rid } = target;
+      const space = spacesOf(company).get(row.kind);
+      if (space === undefined) return null;
+      const [alias] = keyed
+        ? yield* sql<{ key: string }>`SELECT key FROM avalon_engine_keys
               WHERE org_id = ${one.org} AND rid = ${rid} LIMIT 1`
-          : [];
-        return {
-          id: row.id,
-          key: shortKeyOf(c, row, alias?.key),
-          space: space.space,
-          spaceName: space.name,
-          kind: row.kind,
-          kindLabel: kindWords(row.kind, c.kinds[row.kind]!.d as never).one,
-          title: (yield* viewer.titles([row.id])).get(row.id)!,
-          rev: row.rev,
-        };
-      }),
-    ),
+        : [];
+      return {
+        id: row.id,
+        key: shortKeyOf(c, row, alias?.key),
+        space: space.space,
+        spaceName: space.name,
+        kind: row.kind,
+        kindLabel: kindWords(row.kind, c.kinds[row.kind]!.d as never).one,
+        title: (yield* viewer.titles([row.id])).get(row.id)!,
+        rev: row.rev,
+      };
+    }),
+    true,
   );
 });

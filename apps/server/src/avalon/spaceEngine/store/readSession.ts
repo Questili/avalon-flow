@@ -1,4 +1,3 @@
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -7,11 +6,14 @@ import type { SqlError } from "effect/sql/SqlError";
 import { topAggs } from "../engine.ts";
 import type { C, Node } from "../lang.ts";
 import type { PreparedPass } from "../sql.ts";
+import type { Who } from "../types.ts";
+import { readInTurn } from "./readTurns.ts";
 
 /** Per-request read state: one read-only snapshot, shared lookups, and temp tables dropped on exit. */
 export interface ActiveReadSession {
   readonly cache: Map<string, unknown>;
-  readonly passes: Map<string, PreparedPass>;
+  /** By whom they were worked out for (`passesOf`): one person's hold only what that person sees. */
+  readonly passes: Map<string, Map<string, PreparedPass>>;
   readonly tables: Array<string>;
   /**
    * What each list and figure of this read asks of a kind, once whoever draws it has said. Null
@@ -19,6 +21,16 @@ export interface ActiveReadSession {
    */
   readonly uses: Map<string, Array<Node | undefined>> | null;
 }
+
+export const personKey = ({ id, owner, roles }: Who) => JSON.stringify([id, owner, roles]);
+export const passesOf = ({ passes }: ActiveReadSession, who: Who) => {
+  const key = personKey(who);
+  const had = passes.get(key);
+  if (had) return had;
+  const none = new Map<string, PreparedPass>();
+  passes.set(key, none);
+  return none;
+};
 
 export const CurrentReadSession = Context.Reference<ActiveReadSession | undefined>(
   "t3/avalon/spaceEngine/store/CurrentReadSession",
@@ -31,6 +43,7 @@ export const CurrentReadSession = Context.Reference<ActiveReadSession | undefine
  */
 export const withReadSession = <A, E, R>(
   sql: SqlClient.SqlClient,
+  org: string,
   effect: Effect.Effect<A, E, R>,
   few = false,
 ): Effect.Effect<A, E | SqlError, R> =>
@@ -47,10 +60,10 @@ export const withReadSession = <A, E, R>(
       (table) => sql.unsafe(`DROP TABLE IF EXISTS temp.${table}`).pipe(Effect.ignore),
       { discard: true },
     );
-    return NodeSqliteClient.readOnly(
-      sql.withTransaction(
-        Effect.provideService(effect, CurrentReadSession, session).pipe(Effect.ensuring(cleanup)),
-      ),
+    return readInTurn(
+      sql,
+      org,
+      Effect.provideService(effect, CurrentReadSession, session).pipe(Effect.ensuring(cleanup)),
     );
   });
 

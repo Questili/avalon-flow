@@ -855,6 +855,20 @@ describe("SpacePrints", () => {
       if ("bytes" in readBack) assert.strictEqual(sha256Hex(readBack.bytes), sha256Hex(FAKE_PDF));
       const zoyaBlocked = yield* mailFilesBlocked(files, orgId, zoya.personId, prepared, "changed");
       assert.isNotNull(zoyaBlocked);
+
+      // A mistyped address on the record still makes the card, which asks who it goes to.
+      const asking = yield* prints.mail([rhea], {
+        orgId,
+        space: "invoices",
+        record: seeded.invoiceId,
+        variant: "invoice",
+        to: ["billing@kaveri.example", "accounts@kaveri"],
+        subject: "Invoice INV/26-27/001",
+        body: "Please find your invoice attached.",
+      });
+      const unsent = yield* repo.getWidget({ orgId, widgetId: asking.widgetId });
+      if (unsent._tag !== "Some") throw new Error("missing send card widget");
+      assert.deepStrictEqual(decodeChoice(unsent.value.state).send?.to, []);
     }).pipe(Effect.provide(makeFullLayer())),
   );
 

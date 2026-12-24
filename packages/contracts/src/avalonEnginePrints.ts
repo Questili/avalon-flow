@@ -52,7 +52,8 @@ export const AvalonEnginePrintMailInput = Schema.Struct({
   space: Name,
   record: RecordId,
   variant: Schema.optional(Variant),
-  to: Schema.Array(AvalonTrimmedText).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+  /** Empty when the record names nobody: the card asks for it before it sends. */
+  to: Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20)),
   cc: Schema.optional(Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20))),
   subject: AvalonTrimmedText.check(Schema.isMaxLength(300)),
   body: Schema.String.check(Schema.isMaxLength(20_000)),

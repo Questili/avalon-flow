@@ -231,6 +231,8 @@ export const AvalonEngineFigure = Schema.Struct({
 });
 export type AvalonEngineFigure = typeof AvalonEngineFigure.Type;
 
+/** Said in place of a read stopped at its limit: the host sends it and the apps know it by its words. */
+export const AVALON_READ_STOPPED = "This took too long to load.";
 const BlockId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
   id: BlockId,
@@ -272,6 +274,8 @@ export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
   insteadOf: Schema.optional(BlockId),
   /** It stands behind another tab, so only its count was read: ask for its rows when it is opened. */
   later: Schema.optional(Schema.Literal(true)),
+  /** Reading it took too long and was stopped: what to say in its place. It may well hold records. */
+  stopped: Schema.optional(Words),
 });
 export type AvalonEngineListBlock = typeof AvalonEngineListBlock.Type;
 export const AvalonEngineBlockView = Schema.Union([

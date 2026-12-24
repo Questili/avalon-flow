@@ -1,4 +1,3 @@
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import {
   AvalonChatError,
   AvalonEngineViewChoice,
@@ -28,6 +27,7 @@ import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { fromSql, Query, type After, type Statement } from "../sql.ts";
 import { pageAndSums, tallied, toRow, type Row } from "../store/answers.ts";
 import { namesOf, readCatalog } from "../store/catalog.ts";
+import { readInTurn, withinLimit } from "../store/readTurns.ts";
 import { everyoneNamed } from "../store/titles.ts";
 import type { ListAnswer } from "../types.ts";
 import { drawViewListBlock, resolveListSpec, sanitizeChoice, viewAllowed } from "./spec.ts";
@@ -97,9 +97,9 @@ const make = Effect.gen(function* () {
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
 
   const run = (statement: Statement) =>
-    sql.unsafe<Row>(statement.text, statement.values as ReadonlyArray<unknown>);
-  const reading = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-    NodeSqliteClient.readOnly(sql.withTransaction(effect.pipe(withSql)));
+    withinLimit(sql, sql.unsafe<Row>(statement.text, statement.values as ReadonlyArray<unknown>));
+  const reading = <A, E>(org: string, effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    readInTurn(sql, org, effect.pipe(withSql));
 
   const query = Effect.fn("SpaceViews.query")(
     function* (asker: SpaceAsker, input: AvalonEngineViewQueryInput) {
@@ -118,6 +118,7 @@ const make = Effect.gen(function* () {
           : (input.group ?? (spec.views[0] === "board" ? spec.boardBy : undefined));
       const size = Math.min(MOST, Math.max(1, Math.trunc(input.size ?? spec.size)));
       const answer: ListAnswer = yield* reading(
+        asker.org,
         Effect.gen(function* () {
           const catalog = yield* readCatalog(asker.org);
           const names = namesOf(catalog);

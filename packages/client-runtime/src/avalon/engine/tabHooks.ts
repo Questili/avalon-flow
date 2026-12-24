@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { avalonPageTabs, avalonTabActs } from "./spaceLook.ts";
+import { avalonListHolds, avalonPageTabs, avalonTabActs } from "./spaceLook.ts";
 import type {
   AvalonActionsLook,
   AvalonListLook,
@@ -62,10 +62,13 @@ export function useAvalonPageTabs(
   const places = avalonPageTabs(look).filter((one) => one._tag === "tabs");
   const listOf = ({ id, lists, open }: AvalonTabsLook) =>
     lists.find((one) => one.id === picked[id]) ?? lists.find((one) => one.id === open) ?? lists[0]!;
+  // One whose read was stopped has no count, so it hasn't grown once it does answer.
   const counts: Readonly<Record<string, Counts>> = Object.fromEntries(
     places.map(({ id, lists }) => [
       id,
-      Object.fromEntries(lists.map((one) => [one.id, one.count])),
+      Object.fromEntries(
+        lists.flatMap((one) => (one.block.stopped === undefined ? [[one.id, one.count]] : [])),
+      ),
     ]),
   );
   const [read, setRead] = useState({ seq, counts, before: counts });
@@ -78,7 +81,7 @@ export function useAvalonPageTabs(
       const holds = avalonLandedList(tabs.lists, at, landed, before[tabs.id] ?? {});
       return holds === undefined ? [] : [[tabs.id, holds.id]];
     }
-    const holds = [at, ...tabs.lists].find((one) => one.count > 0);
+    const holds = [at, ...tabs.lists].find(avalonListHolds);
     return picked[tabs.id] !== undefined || holds === undefined ? [] : [[tabs.id, holds.id]];
   });
   if (isNew || (landed === null && seen !== undefined)) setSeen(landed?.at);
