@@ -434,7 +434,7 @@ function useAvalonChatsBar(
   const environmentId = target?.environmentId ?? NO_ENVIRONMENT;
   const canAddGroup = useAtomValue(avalonClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(avalonClient.inviteCreate.permissionAtom(environmentId));
-  const base = { title: "Avalon Flow", ...bar };
+  const base = { title: gt`Chats`, ...bar };
   if (!target) return base;
   const message = {
     id: "person",
