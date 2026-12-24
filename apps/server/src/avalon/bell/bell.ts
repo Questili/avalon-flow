@@ -18,15 +18,14 @@ import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { addDate } from "../spaceEngine/reader.ts";
 import type { FigureAsk } from "../spaceEngine/types.ts";
 import {
+  dueClock,
   EVERYTHING,
   inOnePicture,
   readRecordWords,
   readSpaceWaits,
   type SpaceWaitItem,
 } from "../spaceEngine/waits/query.ts";
-import { formatDueDay } from "../spaceEngine/waits/tell.ts";
-import { validZone } from "../triggers/quietHold.ts";
-import { textLocale } from "../work/companyProfile.ts";
+import { clocksOf, formatDue } from "../spaceEngine/waits/tell.ts";
 import { timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 
@@ -151,13 +150,8 @@ const COLUMNS = `seq, at, title, line, records_json AS "recordsJson", wait, unfi
 const namedIn = (row: Row) => (row.recordsJson === null ? [] : decodeIds(row.recordsJson));
 
 const dueWords = (item: SpaceWaitItem, today: string, locale: string) => {
-  const by = item.by ?? today;
-  const time = by.length > 10 ? ` at ${by.slice(11, 16)}` : "";
-  return item.state === "late"
-    ? `Was due ${formatDueDay(by, today, locale)}`
-    : item.state === "today"
-      ? `Due today${time}`
-      : `Due tomorrow${time}`;
+  const due = formatDue({ ...item, by: item.by ?? today }, today, locale);
+  return `${item.state === "late" ? "Was due" : "Due"} ${due}`;
 };
 
 /** Each fact once: "Was due 24 Dec" goes where "Return was due 24 Dec" is said too. */
@@ -168,7 +162,7 @@ const factsOnce = (lines: ReadonlyArray<string>) => {
   );
 };
 
-const WHEN_DUE = /(^| )(was |is )?due( \S+){1,4}$/i;
+const WHEN_DUE = /(^| )(was |is )?due( \S+){1,3}( at .+)?$/i;
 
 /** What decides which of these rows still say something to this person, and in what words. */
 const standing = Effect.fn("AvalonBell.standing")(function* (
@@ -176,23 +170,20 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
   personId: AvalonPersonId,
   rows: ReadonlyArray<Row>,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const store = yield* spaceStore();
   const who = yield* whoFor(orgId, personId);
-  const [own] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM avalon_people
-    WHERE org_id = ${orgId} AND person_id = ${personId}`;
-  const zone = validZone(own?.zone) ?? (yield* ownerZone(orgId));
-  const moment = timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 16);
-  const today = moment.slice(0, 10);
-  const company = yield* momentIn(orgId);
-  const locale = yield* textLocale(orgId);
+  const clocks = yield* clocksOf(orgId, personId, yield* Clock.currentTimeMillis);
+  // One moment for all of it: a time of day is late for everyone at once.
+  const clock = dueClock(clocks);
+  const { locale } = clocks;
+  const { moment, today } = clock;
   const named = rows.map(namedIn);
   const words = yield* readRecordWords({ orgId, who, moment, ids: [...new Set(named.flat())] });
   // Something finished by a record they can't open still looks open to them.
   const truly = yield* readRecordWords({
     orgId,
     who: EVERYTHING,
-    moment: company,
+    moment,
     ids: [...new Set(rows.flatMap((row, at) => (row.unfinished === 1 ? named[at]! : [])))],
   });
   const waiting = rows.flatMap((row, at) => (row.wait === null ? [] : named[at]!));
@@ -200,12 +191,12 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
   if (waiting.length > 0) {
     const ask = { orgId, on: personId, ids: [...new Set(waiting)] };
     const stand = new Set(
-      (yield* readSpaceWaits({ ...ask, who: EVERYTHING, moment: company })).map(
+      (yield* readSpaceWaits({ ...ask, who: EVERYTHING, moment })).map(
         (item) => `${item.id}\0${item.wait}`,
       ),
     );
     const tomorrow = addDate(today, 1, "days") ?? today;
-    for (const item of yield* readSpaceWaits({ ...ask, who, moment, dueBy: tomorrow }))
+    for (const item of yield* readSpaceWaits({ ...ask, who, ...clock, dueBy: tomorrow }))
       if (stand.has(`${item.id}\0${item.wait}`)) waits.set(`${item.id}\0${item.wait}`, item);
   }
   const figures = new Set<string>();

@@ -2,6 +2,7 @@ import {
   formatAvalonWhen,
   isCalendarDay,
   avalonCurrency,
+  avalonDueElsewhere,
   type AvalonEngineCell,
   type AvalonEngineColumn,
   type AvalonEngineValueType,
@@ -57,11 +58,26 @@ export function avalonEngineTime(value: string, context: AvalonLookContext): str
   });
 }
 
-export function avalonEngineDay(value: string, context: AvalonLookContext): string {
+const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** How the company's time reads for someone whose own clock shows another then. */
+const elsewhereOf = (moment: string, { now, zone, readerZone, locale }: AvalonLookContext) =>
+  zone === undefined || HAS_ZONE.test(moment) || !isCalendarDay(moment.slice(0, 10))
+    ? undefined
+    : avalonDueElsewhere(moment, zone, readerZone ?? deviceZone(), now, locale);
+/** The company's zone, to name beside the times of this day for a reader elsewhere. */
+export const avalonZoneBeside = (day: string, context: AvalonLookContext) =>
+  elsewhereOf(`${day.slice(0, 10)}T12:00`, context)?.zone;
+
+export function avalonEngineDay(
+  value: string,
+  context: AvalonLookContext,
+  /** "Today" would be another day for this reader, so the day itself is said. */
+  asDate = false,
+): string {
   const m = resolver(context);
   const day = value.slice(0, 10);
   if (!isCalendarDay(day)) return value;
-  const away = avalonDaysFrom(avalonEngineToday(context), day);
+  const away = asDate ? undefined : avalonDaysFrom(avalonEngineToday(context), day);
   if (away === 0) return m(COPY.today);
   if (away === 1) return m(COPY.tomorrow);
   if (away === -1) return m(COPY.yesterday);
@@ -72,11 +88,14 @@ export function avalonEngineDay(value: string, context: AvalonLookContext): stri
   });
 }
 
-/** "Today, 11:00", "15 Dec". */
+/** "Today, 11:00", "15 Dec"; "15 Dec, 11:00 Eastern Time" for a reader on another clock. */
 function avalonEngineWhen(value: string, context: AvalonLookContext): string {
-  const day = avalonEngineDay(value, context);
   const time = avalonEngineTime(value, context);
-  return time === null ? day : resolver(context)(COPY.dayAt(day, time));
+  if (time === null) return avalonEngineDay(value, context);
+  const elsewhere = elsewhereOf(value, context);
+  const day = avalonEngineDay(value, context, elsewhere?.sameDay === false);
+  const said = elsewhere === undefined ? time : `${time} ${elsewhere.zone}`;
+  return resolver(context)(COPY.dayAt(day, said));
 }
 
 /** When something happened: "Just now", "5 minutes ago", "Yesterday, 4:10 pm". */

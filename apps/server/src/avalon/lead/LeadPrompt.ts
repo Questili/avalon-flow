@@ -1657,6 +1657,8 @@ export class AvalonLeadPrompt extends Context.Service<
                 AND m.left_at IS NULL) AS "inCompany"
           FROM avalon_people p WHERE p.org_id = ${events[0]!.orgId} ORDER BY p.person_id`;
           const people = new Map(rows.map((row) => [row.personId, row]));
+          const company = yield* cache.readOwnerTimeZone(events[0]!.orgId);
+          const spacesZone = company._tag === "zone" ? company.zone : undefined;
           // The owner as every other line names them: `access = 'owner'` now, as `companyOwnerSql`.
           const theOwner = rows.find((row) => row.access === "owner")?.personId ?? ownerPersonId;
           const nameOf = (personId: string | undefined) =>
@@ -1677,7 +1679,13 @@ export class AvalonLeadPrompt extends Context.Service<
               ...(role.length === 0 ? [] : [`role ${encoded(role.join(", "))}`]),
               ...(row?.zone === null || row?.zone === undefined
                 ? []
-                : [`their times are in ${encoded(row.zone)}`]),
+                : [
+                    `their times are in ${encoded(row.zone)}${
+                      spacesZone === undefined || spacesZone === row.zone
+                        ? ""
+                        : `, times in Spaces in ${encoded(spacesZone)}`
+                    }`,
+                  ]),
               ...(row?.access === "co_owner" ? [] : [placesLine(row?.inCompany === 1)]),
             ].join("; ");
             return `${encoded(nameOf(personId) || "a teammate")} (${about})`;

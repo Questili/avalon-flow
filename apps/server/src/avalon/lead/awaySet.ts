@@ -17,8 +17,7 @@ import { profileSets } from "../people/profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import { awayAt, leaveAhead } from "../triggers/quietHours.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
-import { readSpaceWaits } from "../spaceEngine/waits/query.ts";
-import { timeIn } from "../work/money.ts";
+import { dueClock, dueDayOf, readSpaceWaits } from "../spaceEngine/waits/query.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { turnAsker } from "./Audience.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
@@ -245,12 +244,17 @@ export const setAway = Effect.fn("AvalonAwaySet.set")(function* (
             (yield* readSpaceWaits({
               orgId: lead.orgId,
               who: yield* whoFor(lead.orgId, outcome.personId),
-              moment: timeIn(outcome.now, outcome.zone).slice(0, 16),
+              ...dueClock({
+                company: yield* ownerZone(lead.orgId),
+                reader: outcome.zone,
+                at: outcome.now,
+              }),
               on: outcome.personId,
               dueBy: dayAfter(outcome.back, { days: -1 }),
             }))
               .filter(
-                (one) => one.state !== "late" && (outcome.from === null || one.by! >= outcome.from),
+                (one) =>
+                  one.state !== "late" && (outcome.from === null || dueDayOf(one)! >= outcome.from),
               )
               .toSorted((a, b) => (a.by! < b.by! ? -1 : a.by! > b.by! ? 1 : 0))
               .map((one) => one.id),

@@ -20,6 +20,7 @@ import {
   type SpaceBriefFigureGroup,
 } from "../spaceEngine/brief/index.ts";
 import { waitFact } from "../spaceEngine/waits/facts.ts";
+import { dueDayOf } from "../spaceEngine/waits/query.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
 import { workingDays } from "../work/companyProfile.ts";
@@ -258,7 +259,7 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
       untoldNeeds.length > 0 ||
       brief.figureGroups.length > 0 ||
       brief.amounts.length > 0 ||
-      activeComing.some(({ item }) => item.by?.slice(0, 10) === tomorrow);
+      activeComing.some(({ item }) => dueDayOf(item) === tomorrow);
     if (!news) {
       yield* sql`INSERT INTO avalon_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
         VALUES (${orgId}, ${personId}, ${morningKey(day)}, 'none', ${day}, ${at})
@@ -292,7 +293,7 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
         ...untoldFacts.slice(0, SHOWN),
         ...activeComing
           .slice(0, SHOWN)
-          .filter(({ item }) => item.by?.slice(0, 10) === tomorrow)
+          .filter(({ item }) => dueDayOf(item) === tomorrow)
           .map(({ fact }) => fact),
       ],
       at,

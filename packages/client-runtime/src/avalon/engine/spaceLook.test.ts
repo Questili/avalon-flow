@@ -14,6 +14,7 @@ import {
 const context: AvalonLookContext = {
   now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
   zone: "Asia/Kolkata",
+  readerZone: "Asia/Kolkata",
   locale: "en-GB",
 };
 const lookAt = (name: keyof typeof AVALON_ENGINE_SAMPLES) =>

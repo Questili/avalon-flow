@@ -1,5 +1,7 @@
 import {
+  avalonDueElsewhere,
   AvalonOrgId,
+  type AvalonDueElsewhere,
   type AvalonEngineWaitItem,
   type AvalonEngineWaitsResult,
 } from "@t3tools/contracts";
@@ -10,8 +12,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { DAY_MS } from "../../durations.ts";
 import { holdsFor, type Hold } from "../../pulse/holds.ts";
 import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
+import { timeIn } from "../../work/money.ts";
 import { kindOfId } from "../engine.ts";
 import { ANY, asksWho, type C, type CKind, type Node, type Wait } from "../lang.ts";
+import { addDate } from "../reader.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
@@ -44,7 +48,10 @@ export interface SpaceWaitItem {
   readonly holders: ReadonlyArray<string>;
   /** Set when it waits on a role. */
   readonly role?: string;
+  /** Its day, or its moment on the company's clock. */
   readonly by: string | null;
+  /** Set for a moment when its reader's own clock shows another one then. */
+  readonly elsewhere?: AvalonDueElsewhere;
   readonly say: string | undefined;
   /** `open` waits with no day of its own; `undated` could have one and doesn't yet. */
   readonly state: "late" | "today" | "coming" | "open" | "undated";
@@ -400,17 +407,41 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   };
 });
 
+/** The clocks what is due is read by: a time of day is the company's, for whoever reads it. */
+export interface DueClock {
+  readonly company: string;
+  readonly reader: string;
+  readonly at: number;
+  readonly locale?: string;
+}
+/** What `readSpaceWaits` goes by for a person: a time by the company's clock, a day by their own. */
+export const dueClock = (clock: DueClock) => ({
+  moment: timeIn(clock.at, clock.company).slice(0, 16),
+  today: timeIn(clock.at, clock.reader).slice(0, 10),
+  clock,
+});
+/** The day something is due where its reader is. */
+export const dueDayOf = (item: Pick<SpaceWaitItem, "by" | "elsewhere">) =>
+  item.elsewhere?.day ?? item.by?.slice(0, 10);
+
 const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 const standing = (
   by: string | null,
   moment: string,
+  today = moment.slice(0, 10),
+  elsewhere?: AvalonDueElsewhere,
 ): Pick<SpaceWaitItem, "state" | "daysOverdue"> => {
   if (by === null) return { state: "open", daysOverdue: null };
-  const today = moment.slice(0, 10);
-  if (by < moment.slice(0, by.length))
-    return { state: "late", daysOverdue: Math.max(0, daysBetween(by.slice(0, 10), today)) };
-  return { state: by.slice(0, 10) === today ? "today" : "coming", daysOverdue: null };
+  const isTimed = by.length > 10;
+  if (by < (isTimed ? moment : today)) {
+    const days = daysBetween(by.slice(0, 10), isTimed ? moment.slice(0, 10) : today);
+    return { state: "late", daysOverdue: Math.max(0, days) };
+  }
+  return {
+    state: (elsewhere?.day ?? by.slice(0, 10)) === today ? "today" : "coming",
+    daysOverdue: null,
+  };
 };
 
 type Titled = { readonly raw: string | number | null; readonly holds: string | undefined };
@@ -483,8 +514,12 @@ const aboutFields = (kind: CKind) => {
 export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   readonly orgId: string;
   readonly who: Who;
-  /** Now, on the clock it is read by: `2026-12-22T10:05`. */
+  /** Now, on the company's clock: `2026-12-22T10:05`. */
   readonly moment: string;
+  /** The reader's own day, which a date without a time goes by; the company's without it. */
+  readonly today?: string | undefined;
+  /** For a reader who may be in another zone (`dueClock`). */
+  readonly clock?: DueClock | undefined;
   /** Only what waits on this person. */
   readonly on?: string | undefined;
   /** Only what is due by the end of this day, so nothing without a date. */
@@ -494,8 +529,11 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   /** Also says what each is for: an invoice's client, a step's task. */
   readonly withAbout?: boolean | undefined;
 }) {
-  const { orgId, who, moment } = input;
+  const { orgId, who, moment, clock, dueBy } = input;
   const store = yield* spaceStore();
+  // A time may fall two days later on the company's calendar than where its reader is.
+  const upTo =
+    dueBy === undefined || clock === undefined ? dueBy : (addDate(dueBy, 2, "days") ?? dueBy);
   const asked = input.ids && new Set(input.ids.map(kindOfId));
   return yield* inOnePicture(
     Effect.gen(function* () {
@@ -522,10 +560,15 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
             title,
             about,
             on: input.on,
-            dueBy: input.dueBy,
+            dueBy: upTo,
             ids: input.ids,
           });
-          for (const { due, ...row } of rows)
+          for (const { due, ...row } of rows) {
+            const elsewhere =
+              due === null || clock === undefined
+                ? undefined
+                : avalonDueElsewhere(due, clock.company, clock.reader, clock.at, clock.locale);
+            if (dueBy !== undefined && (elsewhere?.day ?? due!.slice(0, 10)) > dueBy) continue;
             found.push({
               space: kind.space,
               spaceName,
@@ -536,13 +579,15 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               holders: row.holders,
               ...(wait.who === undefined ? { role: wait.on } : {}),
               by: due,
+              ...(elsewhere === undefined ? {} : { elsewhere }),
               say: wait.say,
               ...(due === null && mayHaveDay
                 ? { state: "undated" as const, daysOverdue: null }
-                : standing(due, moment)),
+                : standing(due, moment, input.today, elsewhere)),
               titled: titledBy(kind, title, row),
               about: row.about.map((raw) => ({ raw, holds: "link" })),
             });
+          }
         }
       }
       const words = yield* readTitles(
@@ -573,6 +618,8 @@ export const readSharedSpaceWaits = Effect.fn("SpaceWaits.readShared")(function*
   readonly orgId: string;
   readonly viewers: ReadonlyArray<Who>;
   readonly moment: string;
+  readonly today?: string | undefined;
+  readonly clock?: DueClock | undefined;
   readonly dueBy: string;
   readonly on?: string | undefined;
 }) {
@@ -624,6 +671,7 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
   readonly orgId: string;
   readonly who: Who;
   readonly moment: string;
+  readonly clock?: DueClock | undefined;
   readonly holds: ReadonlyArray<Hold>;
 }) {
   const reader = { _tag: "people" as const, people: [input.who.id] };
@@ -643,6 +691,9 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       ...(one.of === undefined ? {} : { of: one.of }),
       ...(one.say === undefined ? {} : { say: one.say }),
       ...(one.by === null ? {} : { by: one.by }),
+      ...(one.by === null || one.by.length === 10 || input.clock === undefined
+        ? {}
+        : { zone: input.clock.company }),
       late: one.state === "late",
       dueToday: one.state === "today",
     }))

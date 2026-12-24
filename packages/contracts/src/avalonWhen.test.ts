@@ -1,10 +1,13 @@
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   formatAvalonWhen,
   AVALON_TEXT_LOCALE,
   avalonDayName,
+  avalonDueElsewhere,
   avalonEndsWithDay,
+  avalonInstantOf,
   avalonWhenParts,
 } from "./avalonWhen.ts";
 
@@ -43,6 +46,41 @@ describe("one way to write a day and a time", () => {
       expect(avalonEndsWithDay(`Visit, ${avalonDayName(moment, locale)}`, moment)).toBe(true);
       expect(avalonEndsWithDay(avalonDayName("2026-05-01T15:46", locale), moment)).toBe(false);
     }
+  });
+
+  it("finds when a company's time comes, on both days its clocks change", () => {
+    const comes = (moment: string, zone: string) =>
+      DateTime.formatIso(DateTime.makeUnsafe(avalonInstantOf(moment, zone))).slice(0, 16);
+    // New York goes from 02:00 to 03:00 on 14 March 2027, and has 01:00 to 02:00 twice on 7 November.
+    expect(
+      ["2027-03-14T01:59", "2027-03-14T02:30", "2027-03-14T03:00", "2027-11-07T01:30"].map((one) =>
+        comes(one, "America/New_York"),
+      ),
+    ).toEqual(["2027-03-14T06:59", "2027-03-14T07:00", "2027-03-14T07:00", "2027-11-07T05:30"]);
+    // Lord Howe moves by half an hour.
+    expect(comes("2027-10-03T02:15", "Australia/Lord_Howe")).toBe("2027-10-02T15:30");
+  });
+
+  it("names the company's zone to a reader on another clock, and whose day it is there", () => {
+    const due = (reader: string, now: string, company = "America/New_York") => {
+      const said = avalonDueElsewhere(
+        "2027-03-13T17:00",
+        company,
+        reader,
+        Date.parse(now),
+        "en-US",
+      );
+      return said && [said.zone, said.day, said.sameDay];
+    };
+    // Tomorrow for both; then today in New York, and still tomorrow in Kolkata.
+    expect(due("Pacific/Auckland", "2027-03-13T04:30Z")).toEqual([
+      "Eastern Time",
+      "2027-03-14",
+      true,
+    ]);
+    expect(due("Asia/Kolkata", "2027-03-13T10:00Z")).toEqual(["Eastern Time", "2027-03-14", false]);
+    expect(due("America/Toronto", "2027-03-13T10:00Z")).toBeUndefined();
+    expect(due("Asia/Calcutta", "2027-03-13T10:00Z", "Asia/Kolkata")).toBeUndefined();
   });
 
   it("reads an instant's calendar fields in a zone", () => {

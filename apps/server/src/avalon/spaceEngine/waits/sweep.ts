@@ -32,6 +32,7 @@ export const sweepOrg = Effect.fn("SpaceWaits.sweepOrg")(function* (
     orgId,
     at,
     companyMoment,
+    companyZone: zone,
     people: yield* reachable(orgId, zone),
   };
   const doneNotified = yield* sweepDone(input);

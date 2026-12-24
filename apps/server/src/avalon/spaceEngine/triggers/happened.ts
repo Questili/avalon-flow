@@ -1,4 +1,4 @@
-import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import { avalonDueElsewhere, type AvalonOrgId, type AvalonPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 
@@ -9,7 +9,8 @@ import { textLocale } from "../../work/companyProfile.ts";
 import { listed } from "../build/words.ts";
 import { figureLabel, labelOf } from "../service/words.ts";
 import type { Company, SpaceStore } from "../types.ts";
-import { formatDueDay } from "../waits/tell.ts";
+import { dueClock, type DueClock } from "../waits/query.ts";
+import { formatDueDay, formatDueTime } from "../waits/tell.ts";
 import {
   formatFigureValue,
   kindManyWord,
@@ -22,14 +23,24 @@ import type { Fact, RecordFact } from "./facts.ts";
 import type { FireCandidate, Seen } from "./readers.ts";
 import { dateLabel } from "./say.ts";
 
-const lateSays = ({ c }: Company, fact: RecordFact, one: string, today: string, locale: string) => {
+const isPast = (due: string, moment: string) => due < moment.slice(0, due.length);
+const lateSays = (
+  { c }: Company,
+  fact: RecordFact,
+  one: string,
+  moment: string,
+  locale: string,
+) => {
+  const today = moment.slice(0, 10);
   const due = fact.due ?? today;
   const day = formatDueDay(due, today, locale);
   const over = Math.round((Date.parse(today) - Date.parse(due.slice(0, 10))) / DAY_MS);
   const date = dateLabel(c, fact.when.kind, fact.wait);
   const of = date === undefined ? one : `“${date}” on ${one}`;
-  if (over < 0 || (over === 0 && due.length === 10))
-    return over === 0 ? `${of} is due today` : `${of} is due on ${day}`;
+  if (!isPast(due, moment))
+    return over === 0
+      ? `${of} is due today${formatDueTime(due, locale)}`
+      : `${of} is due on ${day}`;
   return over < 2 ? `${of} is late (due ${day})` : `${of} is ${over} days late (due ${day})`;
 };
 
@@ -40,19 +51,20 @@ const lateSays = ({ c }: Company, fact: RecordFact, one: string, today: string, 
 export const whatHappened = (
   { c }: Company,
   fact: RecordFact,
-  /** Whoever reads it, and who gave it. */
-  to: { readonly personId: string; readonly giver: string },
-  today: string,
-  locale: string,
+  /** Whoever reads it, their zone, and who gave it. */
+  to: { readonly personId: string; readonly giver: string; readonly zone: string },
+  now: Pick<DueClock, "company" | "at"> & { readonly locale: string },
 ) => {
   const { when } = fact;
   if (when._tag === "added") return `New ${kindOneWord(c, when.kind).toLowerCase()}`;
   if (when._tag === "stage") return stageWord(c, when.kind, when.stage);
   if (when._tag === "late") {
+    const { moment, today } = dueClock({ ...now, reader: now.company });
     const due = fact.due ?? today;
     const date = dateLabel(c, when.kind, fact.wait);
-    const over = due.slice(0, 10) < today;
-    const day = formatDueDay(due, today, locale);
+    const over = isPast(due, moment);
+    const zone = avalonDueElsewhere(due, now.company, to.zone, now.at, now.locale)?.zone;
+    const day = formatDueDay(due, today, now.locale, zone);
     return date === undefined
       ? `${over ? "Was due" : "Due"} ${day}`
       : `${date} ${over ? "was due" : "is due"} ${day}`;
@@ -97,8 +109,7 @@ export const manyContext = (
   const facts = some.flatMap(({ fact }) => (fact._tag === "record" ? [fact] : []));
   const { when } = facts[0]!;
   const many = kindManyWord(c, when.kind).toLowerCase();
-  const over = (due = moment) => due < moment.slice(0, due.length);
-  const late = facts.filter((fact) => over(fact.due)).length;
+  const late = facts.filter((fact) => isPast(fact.due ?? moment, moment)).length;
   const said =
     when._tag === "added"
       ? `${facts.length} new ${many}`
@@ -159,7 +170,7 @@ const contextOf = (
   spaceName: string,
   { fact }: FireCandidate,
   seen: Seen,
-  today: string,
+  moment: string,
   locale: string,
 ): FireContext => {
   const { c } = company;
@@ -181,7 +192,7 @@ const contextOf = (
         ? `${one} reached ${stageWord(c, when.kind, when.stage)}`
         : when._tag === "given"
           ? `${one} has someone new under “${labelOf(when.field, c.kinds[when.kind]?.fields[when.field]?.d)}”`
-          : lateSays(company, fact, one, today, locale);
+          : lateSays(company, fact, one, moment, locale);
   return {
     headline: `${spaceName}: ${said}.`,
     record: { id: recordId, ...seen },
@@ -202,14 +213,7 @@ export const contextFor = Effect.fn("SpaceTriggers.contextFor")(function* (
   const about =
     seen === undefined
       ? manyContext(company, spaceName, some, moment)
-      : contextOf(
-          company,
-          spaceName,
-          some[0]!,
-          seen,
-          moment.slice(0, 10),
-          yield* textLocale(orgId),
-        );
+      : contextOf(company, spaceName, some[0]!, seen, moment, yield* textLocale(orgId));
   const context: FireContext =
     giver === undefined
       ? about

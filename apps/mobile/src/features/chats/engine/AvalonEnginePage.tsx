@@ -10,6 +10,7 @@ import {
   avalonEngineDay,
   avalonEngineNow,
   avalonEngineTime,
+  avalonZoneBeside,
 } from "@t3tools/client-runtime/avalon/engine/cells";
 import { avalonFormCommand } from "@t3tools/client-runtime/avalon/engine/forms";
 import {
@@ -255,7 +256,11 @@ function Page(
   const unused = draft === undefined ? avalonUnused(page, context) : null;
   const items = enginePageItems(
     look,
-    { day: (day) => avalonEngineDay(day, context), undated: gt`No date` },
+    {
+      day: (day) => avalonEngineDay(day, context),
+      zone: (day) => avalonZoneBeside(day, context),
+      undated: gt`No date`,
+    },
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
     {
       picked: tabs.picked,

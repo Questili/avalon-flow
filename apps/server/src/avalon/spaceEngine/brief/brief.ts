@@ -20,11 +20,14 @@ import { spaceStore } from "../service/SpaceRecords.ts";
 import type { Who } from "../types.ts";
 import { waitFact, waitKey } from "../waits/facts.ts";
 import {
+  dueClock,
+  dueDayOf,
   EVERYTHING,
   readSharedSpaceWaits,
   readSpaceWaits,
   type SpaceWaitItem,
 } from "../waits/query.ts";
+import { formatDueTime } from "../waits/tell.ts";
 import { readSpaceBriefFigures, type SpaceBriefFigureGroup } from "./figures.ts";
 import { unseenAmountLines, unseenAmounts } from "./unseenAmounts.ts";
 import { peopleNames } from "../store/titles.ts";
@@ -45,15 +48,23 @@ const formatDay = (day: string, locale: string) =>
   });
 
 export const formatWaitLine = (
-  item: Pick<SpaceWaitItem, "title" | "spaceName" | "say" | "state" | "daysOverdue" | "by">,
+  item: Pick<
+    SpaceWaitItem,
+    "title" | "spaceName" | "say" | "state" | "daysOverdue" | "by" | "elsewhere"
+  >,
   locale: string,
 ) => {
   const place = `${item.title} (${item.spaceName})`;
   const note = item.say ? `: ${item.say}` : "";
   if (item.state === "late") return `${place}, ${overdueText(item.daysOverdue ?? 0)}${note}.`;
-  if (item.state === "today") return `${place}, due today${note}.`;
-  if (item.state === "coming" && item.by !== null)
-    return `${place}, due ${formatDay(item.by, locale)}${note}.`;
+  const { by, elsewhere } = item;
+  // On another clock a day alone could be the wrong one.
+  const time =
+    by === null || elsewhere === undefined ? "" : formatDueTime(by, locale, elsewhere.zone);
+  if (item.state === "today" && elsewhere?.sameDay !== false)
+    return `${place}, due today${time}${note}.`;
+  if ((item.state === "today" || item.state === "coming") && by !== null)
+    return `${place}, due ${formatDay(by, locale)}${time}${note}.`;
   return item.say ? `${place}: ${item.say}.` : `${place}, waiting on you.`;
 };
 
@@ -94,13 +105,18 @@ export const buildPersonMorning = Effect.fn("SpaceBrief.personMorning")(function
 }) {
   const store = yield* spaceStore();
   const who = yield* store.who(input.orgId, { id: input.personId, owner: input.owner });
+  const locale = yield* textLocale(input.orgId);
   const waits = yield* readSpaceWaits({
     orgId: input.orgId,
     who,
-    moment: clockOf(input.at, input.zone),
+    ...dueClock({
+      company: yield* ownerZone(input.orgId),
+      reader: input.zone,
+      at: input.at,
+      locale,
+    }),
     on: input.personId,
   });
-  const locale = yield* textLocale(input.orgId);
   const today = dayIn(input.at, input.zone);
   const horizon = addDays(today, COMING_DAYS);
   const needsYou = waits
@@ -108,9 +124,7 @@ export const buildPersonMorning = Effect.fn("SpaceBrief.personMorning")(function
     .toSorted(sortNeedsYou)
     .map((item) => ({ item, line: formatWaitLine(item, locale) }));
   const comingUp = waits
-    .filter(
-      (item) => item.state === "coming" && item.by !== null && item.by.slice(0, 10) <= horizon,
-    )
+    .filter((item) => item.state === "coming" && dueDayOf(item)! <= horizon)
     .toSorted(sortComing)
     .map((item) => ({ item, line: formatWaitLine(item, locale) }));
   const figureGroups = input.owner
@@ -472,11 +486,11 @@ export const hasSpaceBriefNews = Effect.fn("SpaceBrief.hasNews")(function* (inpu
   const waits = yield* readSharedSpaceWaits({
     orgId: input.orgId,
     viewers: yield* viewersOf(input.orgId, input.viewers),
-    moment: clockOf(input.at, input.zone),
+    ...dueClock({ company: yield* ownerZone(input.orgId), reader: input.zone, at: input.at }),
     dueBy: today,
     ...(input.viewers.length === 1 && !first.owner ? { on: first.personId } : {}),
   });
-  return waits.some((item) => !input.todayOnly || item.by?.slice(0, 10) === today);
+  return waits.some((item) => !input.todayOnly || dueDayOf(item) === today);
 });
 
 /** Whether the company has a Space that is not paused. */

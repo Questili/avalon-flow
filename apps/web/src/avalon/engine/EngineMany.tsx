@@ -250,6 +250,7 @@ export function EngineManyDialog(props: {
           currency={host.currency}
           country={host.country}
           today={avalonEngineToday(host)}
+          zone={host.zone}
           busy={form.saving}
           first={at === 0}
           stray="leaves"
