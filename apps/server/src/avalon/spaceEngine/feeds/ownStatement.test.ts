@@ -137,6 +137,15 @@ describe("a person's own statement", () => {
         const rows = JSON.stringify(yield* sql`SELECT * FROM ${sql(name)}`);
         assert.isFalse(/PETAL|PAYMENT RECEIVED|SAN FRANCISCO|1188/.test(rows), name);
       }
+      // The list can be let go. What was added stays.
+      yield* feeds.turn([zoya], {
+        orgId,
+        feedId: statement!.feedId,
+        to: "removed",
+        mark: statement!.mark,
+      });
+      assert.isNull((yield* feeds.list([zoya], own)).statement);
+      assert.lengthOf(yield* expenses, 1);
     }).pipe(Effect.provide(layer)),
   );
 
