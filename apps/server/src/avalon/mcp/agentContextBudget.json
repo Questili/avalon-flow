@@ -5,7 +5,7 @@
     "owner": 9978,
     "confined": 9967
   },
-  "avalonSharedInstructionsHash": "39d1b225cfed79dad9091d06331a796f147d41bcc63bc739e3b173c788bb58de",
+  "avalonSharedInstructionsHash": "5150116d0d3fcf79ae42eed865c790b90d289816c39750bec8829db6c54a9204",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
@@ -174,7 +174,7 @@
     },
     "avalon_document": {
       "desc": 966,
-      "schema": 721
+      "schema": 1769
     },
     "avalon_github_comment": {
       "desc": 218,

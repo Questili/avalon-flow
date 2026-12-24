@@ -64,6 +64,8 @@ export interface PrintContext {
   readonly today: string;
   readonly locale: string;
   readonly zone: string;
+  /** Whole amounts without their zero decimals, as the page's look may ask. */
+  readonly whole: boolean;
 }
 
 export interface PrintItem {
@@ -173,7 +175,16 @@ const printing = (ctx: PrintContext) => {
   const say = (name: string): string | null => {
     if (!reads(name)) return null;
     const type = typeIn(kind, name);
-    const text = formatPrintValue(kind, name, row.cells[name], row.currency, lookup, locale, zone);
+    const text = formatPrintValue(
+      kind,
+      name,
+      row.cells[name],
+      row.currency,
+      lookup,
+      locale,
+      zone,
+      ctx.whole,
+    );
     return (type?.t === "link" || type?.t === "links") && text === PRIVATE ? null : text;
   };
   /** Whether it is blank or comes to nothing. */
@@ -207,6 +218,7 @@ const printing = (ctx: PrintContext) => {
                   lookup,
                   locale,
                   zone,
+                  ctx.whole,
                 ) ?? undefined),
           ),
         );
@@ -229,6 +241,7 @@ const printing = (ctx: PrintContext) => {
             lookup,
             locale,
             zone,
+            ctx.whole,
           ) ?? "");
     };
     const total =
@@ -242,6 +255,7 @@ const printing = (ctx: PrintContext) => {
             lookup,
             locale,
             zone,
+            ctx.whole,
           );
     return {
       label: list.label,
@@ -342,6 +356,7 @@ const said = (page: Printing, print: PrintDef): PrintBody => {
             lookup,
             locale,
             zone,
+            ctx.whole,
           ),
         isEmpty: (name) => saysNothing(typeIn(of, name)!, each.cells[name]),
       };

@@ -90,7 +90,7 @@ Use recorded totals, currencies apart; don't convert or estimate. Do requested a
   {
     tag: "ordinary",
     text: `# Files
-A record's PDF (quote, invoice, any) is avalon_document with record alone, which supplies the number, tax and totals: never work them out or lay out a second one. In mail, attach the record. Draft payment reminders in the recorded account and thread, with record figures.`,
+A record's PDF (quote, invoice, any) is avalon_document with record alone: never work out its figures or lay out a second one. With look it changes how they all look. In mail, attach the record. Draft payment reminders in the recorded account and thread, with record figures.`,
   },
   {
     tag: "ordinary",

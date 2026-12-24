@@ -63,7 +63,11 @@ import { cx, decide, empty, run, type Cmd } from "../engine.ts";
 import { starterSources } from "../starters/starters.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
+import { planFor } from "../../widgets/cardPlans.ts";
+import { CodingAgentTap } from "../../work/keyCall.ts";
 import type { PrintDocumentData } from "./layout.ts";
+import { contrast, lookRefusal, type PrintLook, styleOf } from "./look.ts";
+import { changeLook, takeLook } from "./offerLook.ts";
 import * as SpacePrints from "./SpacePrints.ts";
 
 const pdfSaying = (words: string) =>
@@ -84,6 +88,10 @@ type SheetCapture = {
 let lastSheet: SheetCapture | undefined;
 /** What the renderer makes next. */
 let drawn = FAKE_PDF;
+/** Why no page can be drawn in a look. */
+let unfit: string | undefined;
+type LookedSheet = { readonly look?: { readonly accent: string; readonly table: string } };
+const lastLook = () => (lastSheet!.data as LookedSheet).look;
 
 const mockRenderer = Layer.succeed(
   AvalonDocRenderer,
@@ -92,6 +100,8 @@ const mockRenderer = Layer.succeed(
     drawable: () => Effect.undefined,
     store: () => Effect.succeed("unused"),
     sheet: (input) => {
+      if (unfit !== undefined && (input.data as LookedSheet).look !== undefined)
+        return Effect.succeed({ _tag: "failed", reason: unfit });
       lastSheet = {
         template: input.template,
         data: input.data as PrintDocumentData,
@@ -303,11 +313,18 @@ const seedCompany = Effect.fn("test.seedPrints")(function* () {
 
 const readDocCard = Schema.decodeUnknownSync(Schema.fromJsonString(AvalonDocCardState));
 
+type AgentAsks = Omit<LeadDocuments.RecordInput, "sourceEventId">;
+type AgentScope = Parameters<typeof LeadDocuments.ofRecord>[0];
 /** `avalon_document` with these arguments, in a turn `who`'s message in `chatId` woke. */
-const asksForPdf = Effect.fn("test.asksForPdf")(function* (
+const asksForPdf = (who: typeof rhea, chatId: AvalonChatId, input: AgentAsks) =>
+  inTurn(who, chatId, input, LeadDocuments.ofRecord);
+const asksForLook = (who: typeof rhea, chatId: AvalonChatId, record: string, look: PrintLook) =>
+  inTurn(who, chatId, { record, look }, changeLook);
+const inTurn = Effect.fn("test.inTurn")(function* <A, E, R>(
   who: typeof rhea,
   chatId: AvalonChatId,
-  input: Omit<LeadDocuments.RecordInput, "sourceEventId">,
+  input: AgentAsks,
+  tool: (scope: AgentScope, input: LeadDocuments.RecordInput) => Effect.Effect<A, E, R>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
@@ -331,8 +348,8 @@ const asksForPdf = Effect.fn("test.asksForPdf")(function* (
     },
     capabilities: new Set<never>(),
     issuedAt: 0,
-  } as unknown as Parameters<typeof LeadDocuments.ofRecord>[0];
-  return yield* LeadDocuments.ofRecord(scope, {
+  } as unknown as AgentScope;
+  return yield* tool(scope, {
     ...input,
     sourceEventId: event!.id,
   } as LeadDocuments.RecordInput).pipe(
@@ -439,6 +456,166 @@ describe("a record's PDF from an agent", () => {
       assert.lengthOf(yield* docCards(groupId), 0);
     }).pipe(Effect.provide(agentLayer())),
   );
+});
+
+describe("a page's own look", () => {
+  const DARK: PrintLook = {
+    page: "#101312",
+    text: "#f5efe0",
+    accent: "#7fd8b5",
+    onAccent: "#10231c",
+    heading: "Libertinus Serif",
+    top: "heading",
+    table: "band",
+    foot: "page",
+    whole: true,
+  };
+  const tap = { orgId, personId: rhea.personId };
+  const lookCards = Effect.fn("test.lookCards")(function* (chatId: AvalonChatId) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ id: string; open: number; state: string }>`SELECT widget_id AS id,
+        closed_at IS NULL AS open, state_json AS state FROM avalon_widgets
+      WHERE org_id = ${orgId} AND chat_id = ${chatId} AND type = 'choice' ORDER BY rowid`;
+    return yield* Effect.forEach(rows, ({ id, open, state }) =>
+      Effect.map(planFor({ orgId, chatId, widgetId: id, optionId: "option-1" }), (sealed) => {
+        if (sealed?.plan?.kind !== "print_look") throw new Error("no look on this card");
+        return { plan: sealed.plan, open: open === 1, state };
+      }),
+    );
+  });
+  const directWith = (who: typeof rhea) =>
+    Effect.flatMap(AvalonChatService, (chats) => chats.createDirect(who, { orgId, agentId })).pipe(
+      Effect.map((chat) => chat.chatId),
+    );
+
+  it.effect("is shown on a record, used on an owner's own tap, and never on what went out", () =>
+    Effect.gen(function* () {
+      const { invoiceId: draft, clientId } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const chat = yield* directWith(rhea);
+      const print = Effect.fn("test.print")(function* (record: string) {
+        const made = yield* prints.print([rhea], { orgId, space: "invoices", record });
+        return { data: lastSheet!.data, look: lastLook(), plain: made.plain };
+      });
+      const bill = { client: clientId, what: "Print", tax_percent: 18, typed_total: 118000 };
+      const { wrote } = yield* act(rhea, [
+        { do: "add", kind: "invoices", as: "before", with: bill },
+        { do: "add", kind: "invoices", as: "during", with: bill },
+      ]);
+      const id = (as: string) => wrote.find((one) => one.as === as)!.id;
+      const issue = (record: string) =>
+        act(rhea, [{ do: "move", id: record, by: "issue", with: { issued: "2026-11-20" } }]);
+      yield* issue(id("before"));
+      const before = yield* print(id("before"));
+
+      const dim = yield* asksForLook(rhea, chat, draft, { ...DARK, text: "#444444" }).pipe(
+        Effect.flip,
+      );
+      assert.include(dim.message, "text #444444 can't be read on page #101312");
+      assert.lengthOf(yield* lookCards(chat), 0);
+      yield* asksForLook(rhea, chat, draft, DARK);
+      assert.strictEqual(lastLook()?.accent, "#7fd8b5");
+      assert.isUndefined((yield* print(draft)).look);
+      // One thing changed on what they were last shown; the older card can't be tapped any more.
+      const blue = yield* asksForLook(rhea, chat, draft, { accent: "#8ab4ff" });
+      assert.deepStrictEqual(blue.look, { ...DARK, accent: "#8ab4ff" });
+      const cards = yield* lookCards(chat);
+      assert.deepStrictEqual(
+        cards.map((one) => one.open),
+        [false, true],
+      );
+      assert.include(cards[1]!.state, "Any that already went out keep the look they had.");
+
+      const { plan } = cards[1]!;
+      const agentTap = takeLook(tap, plan).pipe(
+        Effect.provideService(CodingAgentTap, { sessionId: "key", label: "laptop" }),
+      );
+      const teammate = takeLook({ orgId, personId: zoya.personId }, plan);
+      for (const refused of [agentTap, teammate])
+        assert.strictEqual((yield* Effect.flip(refused)).message.slice(0, 13), "Only an owner");
+      assert.strictEqual((yield* takeLook(tap, plan)).title, "In use");
+
+      const dark = yield* print(draft);
+      assert.strictEqual(dark.look?.table, "band");
+      assert.strictEqual(dark.data.totals[0]?.value, "₹1,00,000");
+      assert.deepStrictEqual(yield* print(id("before")), before);
+
+      // By the order of changes: issued, and put away, within one moment of the clock.
+      yield* issue(id("during"));
+      const looks = (on: boolean) =>
+        prints.setLook([rhea], { orgId, space: "invoices", kind: "invoices", on });
+      assert.deepStrictEqual((yield* looks(false)).pages, [
+        { kind: "invoices", label: "Invoice", on: false },
+      ]);
+      assert.isUndefined((yield* print(draft)).look);
+      assert.strictEqual((yield* print(id("during"))).look?.accent, "#8ab4ff");
+      // Company details saved meanwhile leave it be.
+      yield* setProfile(
+        orgId,
+        { _tag: "person", personId: rhea.personId },
+        { tradeName: "Tide" },
+        undefined,
+      );
+      yield* looks(true);
+      assert.strictEqual((yield* print(draft)).look?.accent, "#8ab4ff");
+      const others = yield* prints
+        .setLook([zoya], { orgId, space: "invoices", kind: "invoices", on: false })
+        .pipe(Effect.flip);
+      assert.strictEqual(others.reason, "not_allowed");
+
+      unfit = "template.typ line 3: unknown variable";
+      const plain = yield* print(draft);
+      const { next } = yield* asksForPdf(rhea, chat, { record: draft });
+      unfit = undefined;
+      assert.deepStrictEqual([plain.plain, plain.look], [true, undefined]);
+      assert.strictEqual(plain.data.totals[0]?.value, "₹1,00,000.00");
+      assert.include(next!, "its look couldn't be drawn (template.typ line 3");
+
+      // One a later version wrote is no look here, and takes no detail of the company's with it.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_company_profile
+        SET profile_json = json_set(profile_json, '$.printLooks.invoices.look.table', 'ribbon')`;
+      const odd = yield* print(draft);
+      assert.isUndefined(odd.look);
+      assert.strictEqual(odd.data.company.name, "Tidewater Freight Pvt Ltd");
+    }).pipe(Effect.provide(agentLayer())),
+  );
+
+  it.effect("says so on the card when no page of a kind is ever kept as it was", () =>
+    Effect.gen(function* () {
+      const { projectId } = yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const chat = yield* directWith(rhea);
+      yield* asksForLook(rhea, chat, projectId, { accent: "#1d4ed8" });
+      const [card] = yield* lookCards(chat);
+      assert.include(card!.state, "All of them print in it, older ones too.");
+
+      yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, ${zoya.personId}, 'files', ${rhea.personId}, 0)`;
+      yield* sql`INSERT INTO avalon_session_bindings (org_id, person_id, session_id, bound_at)
+        VALUES (${orgId}, ${zoya.personId}, 'zoya-phone', 0)`;
+      const theirs = yield* directWith(zoya);
+      const refused = yield* asksForLook(zoya, theirs, projectId, { accent: "#1d4ed8" }).pipe(
+        Effect.flip,
+      );
+      assert.include(refused.message, "Only an owner");
+      assert.lengthOf(yield* lookCards(theirs), 0);
+    }).pipe(Effect.provide(agentLayer())),
+  );
+
+  it("refuses what can't be read or drawn, and keeps a stamp visible on any page", () => {
+    assert.isUndefined(lookRefusal(DARK, null));
+    assert.include(lookRefusal({ page: "black" }, null)!, "written like #1f2933");
+    assert.include(lookRefusal({ heading: "Comic Sans" }, null)!, "Libertinus Serif, ");
+    assert.include(lookRefusal({ accent: "#ffff00", onAccent: "#ffffff" }, null)!, "onAccent");
+    assert.include(lookRefusal({ soft: "#dddddd" }, null)!, "it takes 3");
+    for (const page of ["#000000", "#101312", "#7a1f1f", "#777777", "#dc2626", "#ffffff"]) {
+      const { stamp, warn, mark } = styleOf({ page, text: "#ffffff" }, "#1d4ed8");
+      assert.isAtLeast(contrast(stamp, page), 1.3);
+      assert.isAtLeast(contrast(warn, page), 4);
+      assert.isAtLeast(contrast(mark, page), 3);
+    }
+  });
 });
 
 describe("SpacePrints", () => {

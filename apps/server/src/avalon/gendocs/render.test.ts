@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 
 import { ServerConfig } from "../../config.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
+import { styleOf } from "../spaceEngine/prints/look.ts";
 import { PRINT_TEMPLATE } from "../spaceEngine/prints/template.ts";
 import { runCapped } from "../runCapped.ts";
 import { decodeProblem } from "./brand.ts";
@@ -288,6 +289,48 @@ What is left.
         });
         assert.strictEqual(yield* pagesWith("Kaveri Foods"), 1);
         assert.isAbove((yield* pagesWith("Kaverifoods".repeat(800))) ?? 0, 1);
+      }),
+  );
+
+  it.effect.skipIf(typst === undefined)(
+    "draws a record's page in a look of its own, a long one over as many sheets as it takes",
+    () =>
+      Effect.gen(function* () {
+        const renderer = yield* Render.AvalonDocRenderer;
+        const look = styleOf(
+          {
+            page: "#101312",
+            text: "#f5efe0",
+            top: "heading",
+            table: "band",
+            foot: "page",
+            bigTotal: true,
+          },
+          "#7fd8b5",
+        );
+        const pagesOf = Effect.fnUntraced(function* (lines: number) {
+          const columns = ["What", "Amount"].map((label) => ({ label, align: "left" }));
+          const rows = Array.from({ length: lines }, (_, at) => [`Line ${at + 1}`, "$10.00"]);
+          const made = yield* renderer.sheet({
+            template: PRINT_TEMPLATE,
+            data: {
+              ...EMPTY_PAGE,
+              party: null,
+              tables: [{ label: "Lines", columns, wide: 0, rows }],
+              totals: [{ label: "Total", value: "$600.00", big: true }],
+              pay: ["Sample Bank"],
+              look,
+            },
+            files: [],
+            day: "2026-11-20",
+          });
+          assert(made._tag === "made", JSON.stringify(made));
+          return made.files[0]!.pages;
+        });
+        assert.deepStrictEqual(
+          [yield* pagesOf(1), yield* pagesOf(12), yield* pagesOf(60)],
+          [1, 1, 3],
+        );
       }),
   );
 

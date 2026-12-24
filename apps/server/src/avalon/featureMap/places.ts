@@ -677,7 +677,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A Space that prints its records has the button on the record, for whoever may open it.",
+    "note": "A Space that prints its records has the button on the record, for whoever may open it. An owner asks an agent for a look of their own; Manage › Versions goes back to the plain page or brings the look back.",
     "form": false
   },
   {
