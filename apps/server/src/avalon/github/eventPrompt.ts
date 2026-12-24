@@ -114,7 +114,9 @@ const REVIEW = (
             ? ""
             : " Post once on this pull request with avalon_github_review: event COMMENT, or REQUEST_CHANGES to block."
         }`,
-  hasShell ? "" : CALLS(repo, trigger, chatOnly),
+  hasShell || (trigger.pull?.headSha === undefined && trigger.pull?.diff === undefined)
+    ? ""
+    : CALLS(repo, trigger, chatOnly),
   chatOnly ? "" : OWNERS_OWN(trigger),
 ];
 
