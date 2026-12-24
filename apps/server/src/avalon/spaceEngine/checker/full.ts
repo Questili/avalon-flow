@@ -3,6 +3,7 @@ import { playExamples } from "../examples.ts";
 import type { CheckAsk, CheckReport } from "../types.ts";
 import { behaviourOf, joinedKey } from "./behaviour.ts";
 import { changesBetween } from "./changes.ts";
+import { easeOf } from "./ease.ts";
 import { ENGINE_ID } from "./engineId.ts";
 import { undrawn } from "./pages.ts";
 import { ofThisSearch, SEARCH_ID, type Pass } from "./passes.ts";
@@ -127,6 +128,14 @@ export function checkOnce(
   }
   if (!c.def.examples?.length)
     add("examples", "There are no examples. Add at least one an owner can agree with.");
+
+  // Also known in a moment. What is hard to use and stops nothing is in `hard`, for whoever builds it.
+  const { block } = easeOf(sources, before);
+  for (const { at, say } of block) add(at, say);
+  if (block.length) {
+    stopped("The full search waits until its pages can be used.");
+    return { report: report() };
+  }
 
   if (before.length && !live)
     stopped(

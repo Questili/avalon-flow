@@ -38,6 +38,7 @@ screens:
   home:
     do: { buttons: [add requests] }
     open: { list: requests, where: "stage = 'asked'", show: [called, who, first_day], sort: first_day }
+    all: { list: requests, show: [called, who, first_day, stage], sort: -first_day }
 examples:
   - say: Zoya asks for Monday and Rhea approves it. Nobody approves their own.
     today: 2026-12-10

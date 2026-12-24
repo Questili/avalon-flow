@@ -1,0 +1,701 @@
+# Twelve Spaces an agent could write that are right and hard to use. `checker/ease.test.ts` says how each fares.
+---
+space: nine
+name: Front desk
+icon: box
+kinds:
+  visits:
+    title: guest
+    words: { one: Visit, many: Visits }
+    asks: [guest, host, day]
+    fields:
+      guest: { type: text, need: true }
+      host: { type: person, need: true, start: "me" }
+      day: { type: date, need: true }
+      badge: { type: choice, of: [visitor, contractor, courier], start: "'visitor'" }
+    stages: { expected: {}, inside: {}, left: { locks: true }, no_show: { locks: true } }
+    moves:
+      arrive: { from: [expected], to: inside }
+      leave: { from: [inside], to: left }
+      miss: { from: [expected], to: no_show }
+    done: "stage in ('left', 'no_show')"
+roles:
+  team:
+    visits: { see: all, do: [add, edit, arrive, leave, miss] }
+screens:
+  home:
+    do: { buttons: [add visits] }
+    today: { list: visits, where: "day = today and stage = 'expected'", show: [guest, host, day] }
+    mine: { list: visits, where: "host = me", show: [guest, day, stage] }
+    inside: { list: visits, where: "stage = 'inside'", show: [guest, host, day] }
+    upcoming: { list: visits, where: "stage = 'expected'", show: [guest, host, day], sort: day }
+    contractors: { list: visits, where: "badge = 'contractor'", show: [guest, host, stage] }
+    couriers: { list: visits, where: "badge = 'courier'", show: [guest, host, stage] }
+    missed: { list: visits, where: "stage = 'no_show'", show: [guest, host, day] }
+    left: { list: visits, where: "stage = 'left'", show: [guest, host, day] }
+    everything: { list: visits, show: [guest, host, day, stage, badge] }
+examples:
+  - say: Three people are expected. One comes and goes, one never shows.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: visits, as: ann, with: { guest: Ann Rao, day: 2026-12-22 } }
+      - { add: visits, as: bo, with: { guest: Bo Lind, day: 2026-12-22, badge: contractor } }
+      - { add: visits, as: cy, with: { guest: Cy Park, day: 2026-12-22, badge: courier } }
+      - { expect: { ann.done: false } }
+      - { move: ann, by: arrive }
+      - { expect: { ann.done: false } }
+      - { move: ann, by: leave }
+      - { move: bo, by: miss }
+      - { expect: { ann.done: true, bo.done: true, cy.done: false } }
+---
+space: alike
+name: Supply requests
+icon: box
+kinds:
+  requests:
+    title: item
+    words: { one: Request, many: Requests }
+    fields:
+      item: { type: choice, of: [paper, toner, chair], need: true }
+      why: { type: text, long: true }
+      asked_by: { type: person, need: true, start: "me" }
+      wanted: { type: date, need: true }
+    stages: { asked: {}, ordered: {}, arrived: { locks: true } }
+    moves:
+      order: { from: [asked], to: ordered }
+      receive: { from: [ordered], to: arrived }
+    done: "stage = 'arrived'"
+roles:
+  team:
+    requests: { see: all, do: [add, edit, order, receive] }
+screens:
+  home:
+    do: { buttons: [add requests] }
+    open: { list: requests, where: "stage != 'arrived'", show: [item] }
+    arrived: { list: requests, where: "stage = 'arrived'", show: [item] }
+examples:
+  - say: Zoya and Bo each ask for toner on different days. Zoya's arrives.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: requests, as: a, with: { item: toner, wanted: 2026-12-24 } }
+      - { add: requests, as: b, with: { item: toner, wanted: 2026-12-30, asked_by: bo } }
+      - { add: requests, as: d, with: { item: toner, wanted: 2026-12-28, asked_by: cy } }
+      - { expect: { a.done: false } }
+      - { move: a, by: order }
+      - { expect: { a.done: false } }
+      - { move: a, by: receive }
+      - { expect: { a.done: true, b.done: false } }
+---
+space: badge
+name: Permits
+icon: box
+kinds:
+  permits:
+    title: name
+    words: { one: Permit, many: Permits }
+    fields:
+      name: { type: text, need: true }
+      holder: { type: person, need: true, start: "me" }
+      ends: { type: date, need: true }
+    stages: { held: {}, closed: { locks: true } }
+    moves:
+      close: { from: [held], to: closed }
+    done: "stage = 'closed'"
+    waits: { on: holder, by: ends, say: "Renew it" }
+roles:
+  team:
+    permits: { see: "holder = me", do: [add] }
+  desk:
+    permits: { see: all, do: [add, edit, close] }
+screens:
+  home:
+    do: { buttons: [add permits] }
+    held: { list: permits, where: "stage = 'held'", show: [name, holder, ends], sort: ends }
+    closed: { list: permits, where: "stage = 'closed'", show: [name, holder, ends] }
+examples:
+  - say: Zoya's site permit waits on her until the desk closes it.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: permits, as: a, with: { name: Site permit, ends: 2026-12-24 } }
+      - { add: permits, as: b, with: { name: Lift permit, ends: 2026-12-29 } }
+      - { expect: { a.done: false } }
+      - { move: a, by: close }
+      - { expect: { a.done: true, b.done: false } }
+---
+space: twins
+name: Leave
+icon: box
+kinds:
+  leaves:
+    title: reason
+    words: { one: Leave, many: Leave }
+    fields:
+      reason: { type: text, need: true }
+      who: { type: person, need: true, start: "me" }
+      from: { type: date, need: true }
+      lead_ok: { type: date, auto: true, words: Approved }
+      hr_ok: { type: date, auto: true, words: Approved }
+    stages: { asked: {}, checked: {}, granted: { locks: true }, refused: { locks: true } }
+    moves:
+      lead_approve: { words: Approve, from: [asked], to: checked, sets: { lead_ok: "today" } }
+      hr_approve: { words: Approve, from: [asked, checked], to: granted, sets: { hr_ok: "today" } }
+      refuse: { from: [asked, checked], to: refused }
+    done: "stage in ('granted', 'refused')"
+roles:
+  team:
+    leaves: { see: "who = me", do: [add] }
+  hr:
+    leaves: { see: all, do: [add, edit, lead_approve, hr_approve, refuse] }
+screens:
+  home:
+    do: { buttons: [add leaves] }
+    open: { list: leaves, where: "stage in ('asked', 'checked')", show: [reason, who, from, stage] }
+    settled:
+      {
+        words: Open,
+        list: leaves,
+        where: "stage in ('granted', 'refused')",
+        show: [reason, who, from, stage],
+      }
+  leave:
+    of: leaves
+    info: { record: [who, from, lead_ok, hr_ok, stage] }
+    do: { buttons: [lead_approve, hr_approve, refuse] }
+examples:
+  - say: One leave is granted after two looks, one is refused.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: leaves, as: a, with: { reason: Wedding, from: 2027-01-04 } }
+      - { add: leaves, as: b, with: { reason: Moving house, from: 2027-01-05 } }
+      - { add: leaves, as: d, with: { reason: Trip, from: 2027-01-09 } }
+      - { expect: { a.done: false } }
+      - { move: a, by: lead_approve }
+      - { expect: { a.done: false } }
+      - { move: a, by: hr_approve }
+      - { move: b, by: refuse }
+      - { expect: { a.done: true, b.done: true } }
+---
+space: unmarked
+name: Room bookings
+icon: calendar
+kinds:
+  bookings:
+    title: what_for
+    words: { one: Booking, many: Bookings }
+    fields:
+      what_for: { type: text, need: true }
+      who: { type: person, need: true, start: "me" }
+      day: { type: date, need: true }
+    stages:
+      {
+        asked: {},
+        agreed: {},
+        turned_down: { locks: true },
+        called_off: { locks: true },
+        held: { locks: true },
+      }
+    moves:
+      agree: { from: [asked], to: agreed }
+      turn_down: { from: [asked], to: turned_down }
+      call_off: { from: [asked, agreed], to: called_off }
+      hold: { from: [agreed], to: held }
+    done: "stage in ('turned_down', 'called_off', 'held')"
+roles:
+  team:
+    bookings: { see: all, do: [add, edit, agree, turn_down, call_off, hold] }
+screens:
+  home:
+    do: { buttons: [add bookings] }
+    all: { list: bookings, show: [what_for, who, day], sort: day }
+examples:
+  - say: Four bookings, and only one of them is on.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: bookings, as: a, with: { what_for: Board meeting, day: 2026-12-23 } }
+      - { add: bookings, as: b, with: { what_for: Interview, day: 2026-12-23 } }
+      - { add: bookings, as: d, with: { what_for: Training, day: 2026-12-24 } }
+      - { add: bookings, as: e, with: { what_for: Lunch talk, day: 2026-12-28 } }
+      - { expect: { a.done: false } }
+      - { move: a, by: agree }
+      - { expect: { a.done: false } }
+      - { move: b, by: turn_down }
+      - { move: d, by: call_off }
+      - { move: e, by: agree }
+      - { move: e, by: hold }
+      - { expect: { b.done: true, d.done: true, e.done: true } }
+---
+space: firstday
+name: Site jobs
+icon: box
+kinds:
+  sites:
+    title: name
+    words: { one: Site, many: Sites }
+    fields:
+      name: { type: text, need: true }
+      manager: { type: person, need: true }
+  jobs:
+    title: what
+    words: { one: Job, many: Jobs }
+    fields:
+      what: { type: text, need: true }
+      site: { type: link, to: sites, need: true }
+      by: { type: date, need: true }
+    stages: { open: {}, done: { locks: true } }
+    moves:
+      finish: { from: [open], to: done }
+    done: "stage = 'done'"
+roles:
+  crew:
+    sites: { see: all }
+    jobs: { see: all, do: [add, edit, finish] }
+screens:
+  home:
+    open: { list: jobs, where: "stage = 'open'", show: [what, site, by], sort: by }
+    done: { list: jobs, where: "stage = 'done'", show: [what, site, by] }
+examples:
+  - say: One job on one site gets done.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: sites, as: s, with: { name: Harbour yard, manager: bo } }
+      - { add: jobs, as: a, with: { what: Fix the gate, site: s, by: 2026-12-24 } }
+      - { add: jobs, as: b, with: { what: Paint the fence, site: s, by: 2026-12-28 } }
+      - { expect: { a.done: false } }
+      - { move: a, by: finish }
+      - { expect: { a.done: true } }
+---
+space: bigform
+name: Repairs
+icon: box
+kinds:
+  repairs:
+    title: machine
+    words: { one: Repair, many: Repairs }
+    fields:
+      machine: { type: text, need: true }
+      fault_code: { type: text, need: true }
+      reported_by: { type: person, need: true, start: "me" }
+      reported_on: { type: date, need: true, start: "today" }
+      cause: { type: text, need: true }
+      engineer: { type: person, need: true }
+      part_number: { type: text, need: true }
+      supplier: { type: text, need: true }
+      final_cost: { type: money, need: true }
+      hours_spent: { type: number, need: true }
+      fixed_on: { type: date, need: true }
+      signed_off_by: { type: person, need: true }
+      warranty: { type: choice, of: ["yes", "no"] }
+      notes: { type: text, long: true }
+    stages: { broken: {}, fixed: { locks: true } }
+    moves:
+      fix: { from: [broken], to: fixed }
+    done: "stage = 'fixed'"
+roles:
+  team:
+    repairs: { see: all, do: [add, edit, fix] }
+screens:
+  home:
+    do: { buttons: [add repairs] }
+    broken: { list: repairs, where: "stage = 'broken'", show: [machine, engineer, reported_on] }
+    fixed: { list: repairs, where: "stage = 'fixed'", show: [machine, engineer, fixed_on] }
+examples:
+  - say: A drill breaks and is fixed.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - {
+          add: repairs,
+          as: a,
+          with:
+            {
+              machine: Drill 4,
+              fault_code: E22,
+              cause: Worn belt,
+              engineer: bo,
+              part_number: B-9,
+              supplier: Acme,
+              final_cost: 40,
+              hours_spent: 2,
+              fixed_on: 2026-12-23,
+              signed_off_by: cy,
+            },
+        }
+      - {
+          add: repairs,
+          as: b,
+          with:
+            {
+              machine: Saw 1,
+              fault_code: E03,
+              cause: Blade,
+              engineer: bo,
+              part_number: S-1,
+              supplier: Acme,
+              final_cost: 25,
+              hours_spent: 1,
+              fixed_on: 2026-12-24,
+              signed_off_by: cy,
+            },
+        }
+      - { expect: { a.done: false } }
+      - { move: a, by: fix }
+      - { expect: { a.done: true } }
+---
+space: longpage
+name: Asset register
+icon: box
+kinds:
+  assets:
+    title: name
+    words: { one: Asset, many: Assets }
+    asks: [name, code, room]
+    fields:
+      name: { type: text, need: true }
+      code: { type: text }
+      kind_of_asset: { type: text }
+      maker: { type: text }
+      model: { type: text }
+      serial_no: { type: text }
+      colour: { type: text }
+      size: { type: text }
+      weight: { type: text }
+      power: { type: text }
+      voltage: { type: text }
+      floor: { type: text }
+      room: { type: text }
+      shelf: { type: text }
+      keeper_note: { type: text }
+      bought_from: { type: text }
+      order_ref: { type: text }
+      bill_ref: { type: text }
+      insurer: { type: text }
+      policy_ref: { type: text }
+      service_firm: { type: text }
+      service_phone: { type: text }
+      manual_link: { type: text }
+      spare_parts: { type: text }
+      last_checked_by: { type: text }
+      condition_note: { type: text }
+      disposal_plan: { type: text }
+    stages: { in_use: {}, retired: { locks: true } }
+    moves:
+      retire: { from: [in_use], to: retired }
+    done: "stage = 'retired'"
+  checks:
+    title: found
+    posted: true
+    same: [found, asset, day]
+    words: { one: Check, many: Checks }
+    fields:
+      found: { type: text, need: true }
+      asset: { type: link, to: assets, need: true }
+      day: { type: date, need: true, start: "today" }
+roles:
+  team:
+    assets: { see: all, do: [add, edit, retire] }
+    checks: { see: all, do: [add] }
+screens:
+  home:
+    do: { buttons: [add assets] }
+    in_use: { list: assets, where: "stage = 'in_use'", show: [name, code, room] }
+    retired: { list: assets, where: "stage = 'retired'", show: [name, code, room] }
+examples:
+  - say: Two assets, one retired after a check.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - {
+          add: assets,
+          as: a,
+          with:
+            {
+              name: name one,
+              code: code one,
+              kind_of_asset: kind of asset one,
+              maker: maker one,
+              model: model one,
+              serial_no: serial no one,
+              colour: colour one,
+              size: size one,
+              weight: weight one,
+              power: power one,
+              voltage: voltage one,
+              floor: floor one,
+              room: room one,
+              shelf: shelf one,
+              keeper_note: keeper note one,
+              bought_from: bought from one,
+              order_ref: order ref one,
+              bill_ref: bill ref one,
+              insurer: insurer one,
+              policy_ref: policy ref one,
+              service_firm: service firm one,
+              service_phone: service phone one,
+              manual_link: manual link one,
+              spare_parts: spare parts one,
+              last_checked_by: last checked by one,
+              condition_note: condition note one,
+              disposal_plan: disposal plan one,
+            },
+        }
+      - {
+          add: assets,
+          as: b,
+          with:
+            {
+              name: name two,
+              code: code two,
+              kind_of_asset: kind of asset two,
+              maker: maker two,
+              model: model two,
+              serial_no: serial no two,
+              colour: colour two,
+              size: size two,
+              weight: weight two,
+              power: power two,
+              voltage: voltage two,
+              floor: floor two,
+              room: room two,
+              shelf: shelf two,
+              keeper_note: keeper note two,
+              bought_from: bought from two,
+              order_ref: order ref two,
+              bill_ref: bill ref two,
+              insurer: insurer two,
+              policy_ref: policy ref two,
+              service_firm: service firm two,
+              service_phone: service phone two,
+              manual_link: manual link two,
+              spare_parts: spare parts two,
+              last_checked_by: last checked by two,
+              condition_note: condition note two,
+              disposal_plan: disposal plan two,
+            },
+        }
+      - { add: checks, with: { found: All well, asset: a } }
+      - { expect: { a.done: false } }
+      - { move: b, by: retire }
+      - { expect: { b.done: true } }
+---
+space: private
+name: Home visits
+icon: home
+kinds:
+  families:
+    title: name
+    words: { one: Family, many: Families }
+    fields:
+      name: { type: text, need: true }
+      notes: { type: text, long: true }
+  visits:
+    title: family
+    words: { one: Visit, many: Visits }
+    fields:
+      family: { type: link, to: families, need: true }
+      nurse: { type: person, need: true, start: "me" }
+      day: { type: date, need: true }
+    stages: { planned: {}, done: { locks: true } }
+    moves:
+      finish: { from: [planned], to: done }
+    done: "stage = 'done'"
+roles:
+  nurses:
+    visits: { see: "nurse = me", do: [edit, finish] }
+  office:
+    families: { see: all, do: [add, edit] }
+    visits: { see: all, do: [add, edit, finish] }
+screens:
+  home:
+    do: { buttons: [add visits, add families] }
+    planned: { list: visits, where: "stage = 'planned'", show: [family, day], sort: day }
+    done: { list: visits, where: "stage = 'done'", show: [family, day] }
+examples:
+  - say: Two families, three visits, one of them done.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: families, as: r, with: { name: The Raos } }
+      - { add: families, as: p, with: { name: The Parks } }
+      - { add: visits, as: a, with: { family: r, day: 2026-12-22 } }
+      - { add: visits, as: b, with: { family: p, day: 2026-12-22 } }
+      - { add: visits, as: d, with: { family: p, day: 2026-12-24 } }
+      - { expect: { a.done: false } }
+      - { move: a, by: finish }
+      - { expect: { a.done: true } }
+---
+space: lost
+name: Complaints
+icon: flag
+kinds:
+  complaints:
+    title: about
+    words: { one: Complaint, many: Complaints }
+    fields:
+      about: { type: text, need: true }
+      looks_after: { type: person, need: true, start: "me" }
+      came_on: { type: date, need: true, start: "today" }
+    stages: { fresh: {}, looking_into: {}, on_hold: {}, settled: { locks: true } }
+    moves:
+      begin: { from: [fresh], to: looking_into }
+      pause: { from: [looking_into], to: on_hold }
+      resume: { from: [on_hold], to: looking_into }
+      settle: { from: [looking_into], to: settled }
+    done: "stage = 'settled'"
+roles:
+  team:
+    complaints: { see: all, do: [add, edit, begin, pause, resume, settle] }
+screens:
+  home:
+    do: { buttons: [add complaints] }
+    fresh: { list: complaints, where: "stage = 'fresh'", show: [about, looks_after, came_on] }
+    active:
+      { list: complaints, where: "stage = 'looking_into'", show: [about, looks_after, came_on] }
+examples:
+  - say: One is new, one is paused, one is settled.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: complaints, as: a, with: { about: Late delivery } }
+      - { add: complaints, as: b, with: { about: Broken cup } }
+      - { add: complaints, as: d, with: { about: Rude call } }
+      - { expect: { a.done: false } }
+      - { move: b, by: begin }
+      - { expect: { b.done: false } }
+      - { move: b, by: pause }
+      - { expect: { b.done: false } }
+      - { move: d, by: begin }
+      - { move: d, by: settle }
+      - { expect: { d.done: true } }
+---
+space: figures
+name: Enquiries
+icon: chart
+kinds:
+  enquiries:
+    title: who
+    words: { one: Enquiry, many: Enquiries }
+    fields:
+      who: { type: text, need: true }
+      came: { type: date, need: true, start: "today" }
+      how: { type: choice, of: [phone, web, walk_in], need: true }
+      reply_by: { type: date, need: true }
+    stages: { open: {}, won: { locks: true }, gone: { locks: true } }
+    moves:
+      win: { from: [open], to: won }
+      lose: { from: [open], to: gone }
+    done: "stage != 'open'"
+figures:
+  total: "count(enquiries)"
+  open_now: { is: "count(enquiries where stage = 'open')", words: Open }
+  not_closed: { is: "count(enquiries where stage not in ('won', 'gone'))", words: Open }
+  won: "count(enquiries where stage = 'won')"
+  gone: "count(enquiries where stage = 'gone')"
+  by_phone: "count(enquiries where how = 'phone')"
+  by_web: "count(enquiries where how = 'web')"
+  by_walk_in: "count(enquiries where how = 'walk_in')"
+  past_reply: { is: "count(enquiries where reply_by < today)", words: Overdue, late: true }
+roles:
+  team:
+    enquiries: { see: all, do: [add, edit, win, lose] }
+screens:
+  home:
+    now: { figures: [total, open_now, not_closed, won, gone, past_reply] }
+    do: { buttons: [add enquiries] }
+    open: { list: enquiries, where: "stage = 'open'", show: [who, how, reply_by], sort: reply_by }
+    closed: { list: enquiries, where: "stage != 'open'", show: [who, how, stage] }
+examples:
+  - say: Four enquiries came. One is won and one is gone, both after the day we should have replied.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: enquiries, as: a, with: { who: Ann Rao, how: phone, reply_by: 2026-12-21 } }
+      - { add: enquiries, as: b, with: { who: Bo Lind, how: web, reply_by: 2026-12-20 } }
+      - { add: enquiries, as: d, with: { who: Cy Park, how: walk_in, reply_by: 2026-12-22 } }
+      - { add: enquiries, as: e, with: { who: Di Moss, how: phone, reply_by: 2026-12-28 } }
+      - {
+          expect:
+            {
+              a.done: false,
+              total: 4,
+              open_now: 4,
+              not_closed: 4,
+              won: 0,
+              gone: 0,
+              by_phone: 2,
+              by_web: 1,
+              by_walk_in: 1,
+              past_reply: 2,
+            },
+        }
+      - { move: a, by: win }
+      - { move: b, by: lose }
+      - {
+          expect:
+            {
+              a.done: true,
+              b.done: true,
+              total: 4,
+              open_now: 2,
+              not_closed: 2,
+              won: 1,
+              gone: 1,
+              by_phone: 2,
+              by_web: 1,
+              by_walk_in: 1,
+              past_reply: 2,
+            },
+        }
+---
+space: emptytab
+name: Orders
+icon: cart
+kinds:
+  orders:
+    title: customer
+    words: { one: Order, many: Orders }
+    fields:
+      customer: { type: text, need: true }
+      packer: { type: person }
+      ship_by: { type: date, need: true }
+    stages: { placed: {}, packed: {}, shipped: { locks: true } }
+    moves:
+      pack: { from: [placed], to: packed, sets: { packer: "me" } }
+      ship: { from: [packed], to: shipped }
+    done: "stage = 'shipped'"
+roles:
+  sales:
+    orders: { see: all, do: [add, edit] }
+  packers:
+    orders: { see: all, do: [pack, ship] }
+screens:
+  home:
+    do: { buttons: [add orders] }
+    mine:
+      {
+        words: Mine,
+        list: orders,
+        where: "packer = me and stage = 'packed'",
+        show: [customer, ship_by],
+      }
+    placed: { list: orders, where: "stage = 'placed'", show: [customer, ship_by] }
+    shipped: { list: orders, where: "stage = 'shipped'", show: [customer, packer] }
+examples:
+  - say: Six orders are placed and one ships.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - { add: orders, as: a, with: { customer: Ann Rao, ship_by: 2026-12-23 } }
+      - { add: orders, as: b, with: { customer: Bo Lind, ship_by: 2026-12-23 } }
+      - { add: orders, as: d, with: { customer: Cy Park, ship_by: 2026-12-24 } }
+      - { add: orders, as: e, with: { customer: Di Moss, ship_by: 2026-12-24 } }
+      - { expect: { a.done: false } }
+      - { move: a, by: pack }
+      - { expect: { a.done: false } }
+      - { move: a, by: ship }
+      - { expect: { a.done: true } }

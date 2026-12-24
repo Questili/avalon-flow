@@ -46,6 +46,7 @@ screens:
     now: {figures: [late, lent_now]}
     do: {buttons: [add loans, add items]}
     out: {list: loans, where: "stage = 'out'", show: [what_for, item, holder, back_by], sort: back_by}
+    back: {list: loans, where: "stage = 'returned'", show: [what_for, item, holder, back_by], sort: -back_by}
 examples:
   - say: We own two cameras and Zoya has both. One is late, one is due today, and nobody can borrow a third.
     today: 2026-12-22
