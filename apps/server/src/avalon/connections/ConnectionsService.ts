@@ -8272,7 +8272,7 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       // What the service said back: a result, or a tool's own error text. Nothing else is an answer.
       const answered = state === "sent" || Predicate.hasProperty(result, "quoted");
-      const wrote = yield* sql.withTransaction(
+      yield* sql.withTransaction(
         Effect.gen(function* () {
           const updated = yield* sql<{
             widgetId: string | null;
@@ -8352,17 +8352,14 @@ const make = Effect.gen(function* () {
                 SET result_json = json_set(COALESCE(result_json, '{}'), '$.answer', 'elsewhere')
                 WHERE org_id = ${orgId} AND ask_id = ${askId}`;
           }
-          return { updated, source };
+          // Told in this step too: a restart looks only for sends that never settled.
+          if (held?.kind === "email" && held.widgetId !== null)
+            yield* tellSend(orgId, held.widgetId, now);
+          // A teammate's call: the chat it was asked in hears how it went, and what it returned.
+          if (held?.teammateHeld === 1 && held.widgetId !== null)
+            yield* tellAsker(orgId, held.widgetId, now, source);
         }),
       );
-      if (wrote.updated.length > 0) {
-        const [row] = wrote.updated;
-        if (row?.kind === "email" && row.widgetId !== null)
-          yield* tellSend(orgId, row.widgetId, now);
-        // A teammate's call: the chat it was asked in hears how it went, and what it returned.
-        if (row !== undefined && row.teammateHeld === 1 && row.widgetId !== null)
-          yield* tellAsker(orgId, row.widgetId, now, wrote.source);
-      }
       yield* touched(orgId);
       const answer = yield* answerOf(orgId, askId);
       return { state, reason, ...(answer === undefined ? {} : { answer }) } satisfies AskOutcome;
@@ -9066,29 +9063,30 @@ const make = Effect.gen(function* () {
                       ? "Check the account's sent mail before you confirm the same mail below."
                       : "Check before trying again."
                   }`;
-        const [moved] = yield* sql.withTransaction(
-          sql`UPDATE avalon_connection_asks
-            SET state = 'failed', reason = ${reason}, done_at = ${now}, owes_card = ${email ? 1 : 0},
-              result_json = ${row.dispatchedAt === null ? null : toJson(MAY_HAVE_GONE)}
-          WHERE org_id = ${orgId} AND ask_id = ${row.askId} AND state = 'sending'
-          RETURNING ask_id`.pipe(
-            Effect.tap(([moved]) =>
-              moved === undefined
-                ? Effect.void
-                : Operations.syncAskOperations(sql, orgId, [row.askId], "error", reason, now).pipe(
-                    Effect.andThen(
-                      prepared?._tag === "email" && row.widgetId !== null
-                        ? tellSend(orgId, row.widgetId, now)
-                        : Effect.void,
-                    ),
-                  ),
-            ),
-          ),
+        const moved = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const [updated] = yield* sql`UPDATE avalon_connection_asks
+              SET state = 'failed', reason = ${reason}, done_at = ${now}, owes_card = ${email ? 1 : 0},
+                result_json = ${row.dispatchedAt === null ? null : toJson(MAY_HAVE_GONE)}
+              WHERE org_id = ${orgId} AND ask_id = ${row.askId} AND state = 'sending'
+              RETURNING ask_id`;
+            if (updated === undefined) return false;
+            yield* Operations.syncAskOperations(sql, orgId, [row.askId], "error", reason, now);
+            if (row.widgetId === null) return true;
+            if (prepared?._tag === "email") yield* tellSend(orgId, row.widgetId, now);
+            if (row.teammateHeld === 1) yield* tellAsker(orgId, row.widgetId, now, undefined);
+            else if (row.sharedHeld === 1 && row.decidedBy !== null)
+              yield* tellAsker(
+                orgId,
+                row.widgetId,
+                now,
+                undefined,
+                AvalonPersonId.make(row.decidedBy),
+              );
+            return true;
+          }),
         );
-        if (moved === undefined || row.widgetId === null) continue;
-        if (row.teammateHeld === 1) yield* tellAsker(orgId, row.widgetId, now, undefined);
-        else if (row.sharedHeld === 1 && row.decidedBy !== null)
-          yield* tellAsker(orgId, row.widgetId, now, undefined, AvalonPersonId.make(row.decidedBy));
+        if (!moved || row.widgetId === null) continue;
         outcomes.push({
           widgetId: row.widgetId,
           state: "failed",
